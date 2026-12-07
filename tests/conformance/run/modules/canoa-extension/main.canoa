@@ -1,0 +1,29 @@
+// A case in the extension `.canoa` (ID2): the same language as `.cn`. It also runs `for` over both
+// forms of a range (SYN7), and `while`.
+fn sumTo(n: int): int {
+  let total = 0
+  for (const i of 1..=n) {
+    total += i
+  }
+  return total
+}
+
+fn evensBelow(n: int): int {
+  let count = 0
+  for (const i of 0..<n) {
+    if (i % 2 == 0) {
+      count += 1
+    }
+  }
+  return count
+}
+
+export fn main() {
+  let i = 0
+  while (i <= 3) {
+    print(`sum to ${i} = ${sumTo(i)}`)
+    i += 1
+  }
+  print(`even numbers below 7: ${evensBelow(7)}`)
+  print(`sum to 100 = ${sumTo(100)}`)
+}

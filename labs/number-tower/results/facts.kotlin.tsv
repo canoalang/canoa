@@ -1,0 +1,15 @@
+FACT	kotlin	01 type of a char	`Char` is one UTF-16 code unit (2 bytes) and cannot hold U+1F600; a Canoa `char` must be an `Int` code point (4 bytes)
+FACT	kotlin	02 a value that is not a scalar (U+D800)	can exist in a `String` (a lone surrogate) and in an `Int`
+FACT	kotlin	03 native length	1 1 2 1 2 4 4 8 (UTF-16 code units)
+FACT	kotlin	04 length in scalars (helper)	1 1 2 1 1 2 2 5
+FACT	kotlin	05 native: U+00E9 == U+0065 U+0301	false
+FACT	kotlin	06 native: U+0065 U+0301 starts with U+0065	true
+FACT	kotlin	07 native: U+0065 U+0301 includes U+0065	true
+FACT	kotlin	08 native: U+FF5E < U+1F600	false
+FACT	kotlin	09 native map: keys U+00E9 and U+0065 U+0301	2 keys
+FACT	kotlin	10 native upper case of U+00DF, U+0149	U+0053 U+0053 | U+02BC U+004E
+FACT	kotlin	11 native lower case of U+0391 U+03A3, U+0130	U+03B1 U+03C2 | U+0069 U+0307
+FACT	kotlin	12 native trim removes	U+0009 U+000B U+001C U+001F U+00A0 U+1680 U+2028 U+202F U+3000
+FACT	kotlin	13 native split of "a,b,,c" by ","	4 parts
+FACT	kotlin	14 native split of "ab" by ""	4 parts
+FACT	kotlin	15 at(1), slice(1, 3), indexOf of U+1F600 in "a" U+1F600 "b" U+1F600 (helpers)	U+1F600 | U+1F600 U+0062 | 1

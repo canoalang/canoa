@@ -1,0 +1,13 @@
+// The string program of the POC corpus (`examples/legacy/e02`), ported to Canoa, with the same
+// output. A string is a sequence of scalars (STR1): `count()` counts scalars, `==` does not
+// normalize, and `<` orders by scalars, not by UTF-16 units (STR5). The one change: the count is
+// `s.count()`, because `s.length` does not exist (STR2).
+export fn main() {
+  const a = "é"
+  const b = "e\u{301}"
+  print(`${a.count()} ${b.count()} ${a == b}`)
+  const face = "\u{1F600}"
+  print(`${face.count()} ${"\u{FF5E}" < face}`)
+  const name = "Ana"
+  print(`Hi, ${name}! ` + name)
+}

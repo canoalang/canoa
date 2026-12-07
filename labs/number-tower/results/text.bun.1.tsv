@@ -1,0 +1,76 @@
+RESULT	ts-bun	length ascii 64	scalars	48.80	49.00	8192
+RESULT	ts-bun	length ascii 64	scalars, walk only (no test for surrogates)	45.95	46.16	8192
+RESULT	ts-bun	length ascii 64	native	0.78	0.82	8192
+RESULT	ts-bun	at ascii 64	scalars	30.76	32.02	10717
+RESULT	ts-bun	at ascii 64	scalars, walk only (no test for surrogates)	24.30	25.05	10717
+RESULT	ts-bun	at ascii 64	native	1.12	1.14	10717
+RESULT	ts-bun	slice ascii 64	scalars	66.55	68.63	10717
+RESULT	ts-bun	slice ascii 64	native	28.99	31.66	10717
+RESULT	ts-bun	indexOf ascii 64	scalars	64.55	67.27	6144
+RESULT	ts-bun	indexOf ascii 64	native	18.99	19.50	6144
+RESULT	ts-bun	iterate ascii 64	scalars: codePointAt loop (a number for each char)	87.50	89.38	86610
+RESULT	ts-bun	iterate ascii 64	scalars: for (const c of s) (a string for each char)	142.12	143.13	86610
+RESULT	ts-bun	iterate ascii 64	native: charCodeAt loop (UTF-16 units)	32.37	32.50	86610
+RESULT	ts-bun	chars() ascii 64	scalars: number[]	141.12	166.19	2576
+RESULT	ts-bun	chars() ascii 64	scalars: Array.from(s) (string[])	247.94	274.81	2576
+RESULT	ts-bun	chars() ascii 64	native: s.split("")	114.44	127.31	2576
+RESULT	ts-bun	length ascii 65536	scalars	40191.66	41062.14	4194304
+RESULT	ts-bun	length ascii 65536	scalars, walk only (no test for surrogates)	40176.31	41052.00	4194304
+RESULT	ts-bun	length ascii 65536	native	0.75	0.78	4194304
+RESULT	ts-bun	at ascii 65536	scalars	13199.81	13510.34	5308
+RESULT	ts-bun	at ascii 65536	scalars, walk only (no test for surrogates)	21374.80	22940.59	5308
+RESULT	ts-bun	at ascii 65536	native	1.11	1.14	5308
+RESULT	ts-bun	slice ascii 65536	scalars	13234.58	13551.02	5308
+RESULT	ts-bun	slice ascii 65536	native	28.89	29.64	5308
+RESULT	ts-bun	indexOf ascii 65536	scalars	7856.20	7899.06	1047552
+RESULT	ts-bun	indexOf ascii 65536	native	1090.31	1114.44	1047552
+RESULT	ts-bun	iterate ascii 65536	scalars: codePointAt loop (a number for each char)	80304	80332	5581824
+RESULT	ts-bun	iterate ascii 65536	scalars: for (const c of s) (a string for each char)	137331	140282	5581824
+RESULT	ts-bun	iterate ascii 65536	native: charCodeAt loop (UTF-16 units)	29088	29106	5581824
+RESULT	ts-bun	chars() ascii 65536	scalars: number[]	136305	143580	65614
+RESULT	ts-bun	chars() ascii 65536	scalars: Array.from(s) (string[])	215181	221541	65614
+RESULT	ts-bun	chars() ascii 65536	native: s.split("")	92336	92952	65614
+RESULT	ts-bun	index loop ascii 4096	scalars: at(i) for each i	3534653	3613019	349093
+RESULT	ts-bun	index loop ascii 4096	scalars: for c of s	6007	6013	349093
+RESULT	ts-bun	index loop ascii 4096	native: UTF-16 unit at i	1917	1920	349093
+RESULT	ts-bun	index loop ascii 16384	scalars: at(i) for each i	56722717	56796374	1395456
+RESULT	ts-bun	index loop ascii 16384	scalars: for c of s	23441	23450	1395456
+RESULT	ts-bun	index loop ascii 16384	native: UTF-16 unit at i	7562	7722	1395456
+RESULT	ts-bun	length non-BMP 64	scalars	99.40	101.21	8192
+RESULT	ts-bun	length non-BMP 64	scalars, walk only (no test for surrogates)	72.57	73.28	8192
+RESULT	ts-bun	length non-BMP 64	native	0.66	0.68	8648
+RESULT	ts-bun	at non-BMP 64	scalars	53.61	55.37	945688
+RESULT	ts-bun	at non-BMP 64	scalars, walk only (no test for surrogates)	39.11	39.86	945688
+RESULT	ts-bun	at non-BMP 64	native	1.20	1.24	1008488
+RESULT	ts-bun	slice non-BMP 64	scalars	101.80	114.00	945688
+RESULT	ts-bun	slice non-BMP 64	native	34.23	35.54	1008488
+RESULT	ts-bun	indexOf non-BMP 64	scalars	108.75	110.16	6144
+RESULT	ts-bun	indexOf non-BMP 64	native	21.97	22.48	6512
+RESULT	ts-bun	iterate non-BMP 64	scalars: codePointAt loop (a number for each char)	110.44	111.56	8622542
+RESULT	ts-bun	iterate non-BMP 64	scalars: for (const c of s) (a string for each char)	325.38	339.88	8622542
+RESULT	ts-bun	iterate non-BMP 64	native: charCodeAt loop (UTF-16 units)	47.62	48.38	7692131
+RESULT	ts-bun	chars() non-BMP 64	scalars: number[]	152.19	178.31	2718
+RESULT	ts-bun	chars() non-BMP 64	scalars: Array.from(s) (string[])	385.37	434.56	2718
+RESULT	ts-bun	chars() non-BMP 64	native: s.split("")	209.06	245.44	2775
+RESULT	ts-bun	length non-BMP 65536	scalars	94057.48	96491.52	4194304
+RESULT	ts-bun	length non-BMP 65536	scalars, walk only (no test for surrogates)	85466.19	88024.41	4194304
+RESULT	ts-bun	length non-BMP 65536	native	0.73	0.77	4456448
+RESULT	ts-bun	at non-BMP 65536	scalars	46429.36	47538.66	452732
+RESULT	ts-bun	at non-BMP 65536	scalars, walk only (no test for surrogates)	44827.34	47069.62	452732
+RESULT	ts-bun	at non-BMP 65536	native	1.19	1.23	369329
+RESULT	ts-bun	slice non-BMP 65536	scalars	42000.09	43069.67	452732
+RESULT	ts-bun	slice non-BMP 65536	native	33.50	35.44	369329
+RESULT	ts-bun	indexOf non-BMP 65536	scalars	97633.31	99702.44	4193280
+RESULT	ts-bun	indexOf non-BMP 65536	native	7332.48	7368.39	4455360
+RESULT	ts-bun	iterate non-BMP 65536	scalars: codePointAt loop (a number for each char)	115401	118701	615932696
+RESULT	ts-bun	iterate non-BMP 65536	scalars: for (const c of s) (a string for each char)	422540	474754	615932696
+RESULT	ts-bun	iterate non-BMP 65536	native: charCodeAt loop (UTF-16 units)	42692	43600	549073688
+RESULT	ts-bun	chars() non-BMP 65536	scalars: number[]	162962	170970	65622
+RESULT	ts-bun	chars() non-BMP 65536	scalars: Array.from(s) (string[])	428100	485180	65622
+RESULT	ts-bun	chars() non-BMP 65536	native: s.split("")	287371	341092	69718
+RESULT	ts-bun	index loop non-BMP 4096	scalars: at(i) for each i	11856566	12918154	38506853
+RESULT	ts-bun	index loop non-BMP 4096	scalars: for c of s	6368	6469	38506853
+RESULT	ts-bun	index loop non-BMP 4096	native: UTF-16 unit at i	2696	2699	34328165
+RESULT	ts-bun	index loop non-BMP 16384	scalars: at(i) for each i	207231845	212009885	153981930
+RESULT	ts-bun	index loop non-BMP 16384	scalars: for c of s	25526	25788	153981930
+RESULT	ts-bun	index loop non-BMP 16384	native: UTF-16 unit at i	10924	10932	137267178

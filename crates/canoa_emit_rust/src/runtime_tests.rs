@@ -1,0 +1,212 @@
+//! Native tests of the runtime, `runtime/cn_rt.rs`: the text of floats against Node, the checked operations at the
+//! edges of the number lab, the trap lines of ERR2 and the order of strings. The start function ends the process
+//! on a trap (the flush, the line on standard error, the status 70), so `target_tests` checks that on compiled
+//! programs.
+
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::Once;
+
+use crate::cn_rt::{self, CnTrap};
+
+/// `<the 16 hex digits of the bits> <the text>`: `String(x)` of Node 26.14.0 for the 1,000 seeded doubles of the
+/// number lab (`labs/number-tower`, `run.sh floattext`), then for the 285 cases of its `cases/floattext.in`.
+const FLOAT_TEXT: &str = include_str!("../runtime/test/float_text.txt");
+
+/// `<operation> <operands> [# note] => <result>`: the cases of `labs/number-tower/cases/edges.expected` on `int`
+/// and `float`, then the index functions of NUM1, which the lab did not run.
+const INT_EDGES: &str = include_str!("../runtime/test/int_edges.txt");
+
+/// The result of `f`, or the line of the trap that it raises.
+fn run<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    quiet();
+    panic::catch_unwind(AssertUnwindSafe(f)).map_err(|payload| match payload.downcast::<CnTrap>() {
+        Ok(trap) => trap.line,
+        Err(_) => "a panic that is not a trap".to_owned(),
+    })
+}
+
+/// A trap is a panic. This hook keeps the panics of traps off standard error; it passes every other panic on.
+fn quiet() {
+    static HOOK: Once = Once::new();
+    HOOK.call_once(|| {
+        let previous = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            if !info.payload().is::<CnTrap>() {
+                previous(info);
+            }
+        }));
+    });
+}
+
+fn from_bits(text: &str) -> f64 {
+    let hex = text.strip_prefix("f:").unwrap_or(text);
+    f64::from_bits(u64::from_str_radix(hex, 16).expect("16 hex digits"))
+}
+
+/// The bits of `x`, with one NaN: the sign and the payload of a NaN are not part of the value (VAL10).
+fn bits(x: f64) -> String {
+    let x = if x.is_nan() { f64::NAN } else { x };
+    format!("f:{:016x}", x.to_bits())
+}
+
+fn float_text(x: f64) -> String {
+    let mut out = String::new();
+    cn_rt::write_float(&mut out, x);
+    out
+}
+
+#[test]
+fn the_text_of_a_float_is_that_of_node() {
+    for line in FLOAT_TEXT.lines() {
+        let (hex, text) = line.split_once(' ').expect("the bits and the text");
+        assert_eq!(float_text(from_bits(hex)), text, "the bits {hex}");
+    }
+    assert_eq!(FLOAT_TEXT.lines().count(), 1_285);
+}
+
+/// The kind of trap of an edge case (ERR2).
+fn trap_kind(op: &str, operands: &[&str]) -> &'static str {
+    match op {
+        "a.div" | "a.rem" => "division by zero",
+        "a.pow" if operands[1].starts_with('-') => "negative exponent",
+        "a.add" | "a.sub" | "a.mul" | "a.pow" => "integer overflow",
+        "a.floor" | "a.ceil" | "a.trunc" | "a.round" => "conversion out of range",
+        "idx.add" | "idx.mul" | "idx.cadd" | "idx.cmul" => "index out of range",
+        _ => panic!("no case of `{op}` traps"),
+    }
+}
+
+/// Each operation through the runtime function or the native form that the Rust column of
+/// `numbers-and-text.md`, section 6, prints for it.
+#[test]
+fn the_checked_operations_meet_the_edges_of_the_lab() {
+    for line in INT_EDGES.lines() {
+        let (case, expected) = line.split_once(" => ").expect("a result");
+        let case = case.split(" #").next().unwrap_or(case);
+        let mut words = case.split(' ');
+        let op = words.next().expect("an operation");
+        let operands: Vec<&str> = words.collect();
+        let int = |i: usize| operands[i].parse::<i64>().expect("an int");
+        let float = |i: usize| from_bits(operands[i]);
+        let actual = run(|| match op {
+            "a.add" => cn_rt::int_add(int(0), int(1)).to_string(),
+            "a.sub" => cn_rt::int_sub(int(0), int(1)).to_string(),
+            "a.mul" => cn_rt::int_mul(int(0), int(1)).to_string(),
+            "a.neg" => (-int(0)).to_string(),
+            "a.div" => cn_rt::int_div(int(0), int(1)).to_string(),
+            "a.rem" => cn_rt::int_rem(int(0), int(1)).to_string(),
+            "a.fdiv" => bits(int(0) as f64 / int(1) as f64),
+            "a.pow" => cn_rt::int_pow(int(0), int(1)).to_string(),
+            "a.floor" => cn_rt::int_from_float(float(0).floor()).to_string(),
+            "a.ceil" => cn_rt::int_from_float(float(0).ceil()).to_string(),
+            "a.trunc" => cn_rt::int_from_float(float(0).trunc()).to_string(),
+            "a.round" => cn_rt::int_from_float(cn_rt::round_half_up(float(0))).to_string(),
+            "a.text" => {
+                let mut out = String::new();
+                cn_rt::write_int(&mut out, int(0));
+                format!("\"{out}\"")
+            }
+            "tofloat" => bits(int(1) as f64),
+            "f.rem" => bits(float(0) % float(1)),
+            "idx.add" => cn_rt::idx_add(int(0), int(1)).to_string(),
+            "idx.mul" => cn_rt::idx_mul(int(0), int(1)).to_string(),
+            "idx.cadd" => cn_rt::idx_checked_add(int(0), int(1)).to_string(),
+            "idx.cmul" => cn_rt::idx_checked_mul(int(0), int(1)).to_string(),
+            _ => panic!("an operation of the fixture: {op}"),
+        });
+        let expected = match expected {
+            "trap" => Err(format!("canoa: trap: {}", trap_kind(op, &operands))),
+            value => Ok(value.to_owned()),
+        };
+        assert_eq!(actual, expected, "{line}");
+    }
+}
+
+#[test]
+fn traps_carry_the_lines_of_err2() {
+    assert_eq!(
+        run(|| cn_rt::trap("the message")),
+        Err::<(), _>("canoa: trap: the message".to_owned())
+    );
+    assert_eq!(
+        run(|| cn_rt::assert(false, "never written")),
+        Err("canoa: trap: assertion failed".to_owned())
+    );
+    assert_eq!(run(|| cn_rt::assert(true, "")), Ok(()));
+    assert_eq!(
+        run(|| cn_rt::int_from_float(f64::NAN)),
+        Err("canoa: trap: conversion out of range".to_owned())
+    );
+    assert_eq!(run(|| cn_rt::int_from_float(-0.0)), Ok(0));
+}
+
+/// The line that the start function writes for each panic that reaches it (ERR2, ERR5).
+#[test]
+fn a_panic_gives_the_line_of_its_trap() {
+    quiet();
+    let line = |f: fn() -> i64| {
+        let payload = panic::catch_unwind(f).expect_err("a panic");
+        cn_rt::trap_line(payload.as_ref()).to_owned()
+    };
+    assert_eq!(
+        line(|| cn_rt::int_div(7, 0)),
+        "canoa: trap: division by zero"
+    );
+    assert_eq!(
+        line(|| 7 / std::hint::black_box(0)),
+        "canoa: trap: division by zero"
+    );
+    assert_eq!(
+        line(|| 7 % std::hint::black_box(0)),
+        "canoa: trap: division by zero"
+    );
+    assert_eq!(line(|| unreachable!()), "canoa: trap: foreign exception");
+}
+
+#[test]
+fn the_float_functions_follow_ecmascript() {
+    let pow = |a: f64, b: f64| float_text(cn_rt::float_pow(a, b));
+    assert_eq!(pow(2.0, 10.0), "1024");
+    assert_eq!(pow(1.0, f64::INFINITY), "NaN");
+    assert_eq!(pow(-1.0, f64::NEG_INFINITY), "NaN");
+    assert_eq!(pow(2.0, f64::NAN), "NaN");
+    assert_eq!(pow(f64::NAN, 0.0), "1");
+    assert_eq!(pow(-8.0, 1.0 / 3.0), "NaN");
+    assert_eq!(pow(0.5, f64::INFINITY), "0");
+    let round = |x: f64| float_text(cn_rt::round_half_up(x));
+    assert_eq!(round(2.5), "3");
+    assert_eq!(round(-2.5), "-2");
+    assert_eq!(round(0.49999999999999994), "0");
+    assert_eq!(round(4503599627370495.5), "4503599627370496");
+}
+
+#[test]
+fn the_text_of_an_int_has_its_digits() {
+    let text = |x: i64| {
+        let mut out = String::from(">");
+        cn_rt::write_int(&mut out, x);
+        out
+    };
+    assert_eq!(text(0), ">0");
+    assert_eq!(text(-42), ">-42");
+    assert_eq!(text(i64::MIN), ">-9223372036854775808");
+}
+
+/// STR5: scalar by scalar, which is the order of the UTF-8 bytes.
+#[test]
+fn strings_compare_by_scalars() {
+    let pairs = [
+        ("", "", 0),
+        ("", "a", -1),
+        ("b", "a", 1),
+        ("ab", "abc", -1),
+        ("Z", "a", -1),
+        ("\u{E9}", "e\u{301}", 1),
+        ("\u{FF5E}", "\u{1F600}", -1),
+        ("a\u{0}", "a", 1),
+        ("\u{7F}", "\u{80}", -1),
+    ];
+    for (a, b, order) in pairs {
+        assert_eq!(cn_rt::str_compare(a, b), order, "{a:?} and {b:?}");
+    }
+}

@@ -1,0 +1,232 @@
+// The native tests of the Kotlin runtime (`cn_rt.kt`), run by the target test of `canoa_emit_kotlin`
+// (`CANOA_TARGET_TESTS=1`). The fixtures come from the number lab (`labs/number-tower`):
+// - `floattext.txt`: the IEEE bits and the text that Node's `Number.prototype.toString` gives, for the 285 chosen
+//   values of the lab and 1,000 values of its generator (`tools/gen_cases.ts doubles`);
+// - `edges.txt`: the edge cases of design A (`int`) and of the float operations of M1, with the kind of each trap.
+//
+//   check <floattext.txt> <edges.txt>   prints one line for each group of checks; status 1 when one fails
+//   trap <name>                          runs a trap under the start function; the test reads its output
+package cnrttest
+
+import canoa.cn_rt.*
+import java.io.File
+
+private var failures = 0
+
+private fun expectEq(what: String, got: Any?, want: Any?) {
+    if (got != want) {
+        failures++
+        println("FAIL $what: got $got, want $want")
+    }
+}
+
+private fun bits(s: String): Double = Double.fromBits(java.lang.Long.parseUnsignedLong(s, 16))
+
+/** The lab writes every NaN as the quiet NaN of JavaScript. */
+private fun hex(x: Double): String =
+    if (x.isNaN()) "f:7ff8000000000000" else "f:" + java.lang.Long.toHexString(x.toRawBits()).padStart(16, '0')
+
+/** The result of one call: its value, or the trap kind. */
+private fun result(f: () -> String): String =
+    try {
+        f()
+    } catch (e: CnTrap) {
+        "trap: " + e.line.removePrefix("canoa: trap: ")
+    }
+
+private fun floatText(path: String): Int {
+    val lines = File(path).readLines()
+    for (line in lines) {
+        val x = bits(line.substringBefore(' '))
+        val want = line.substringAfter(' ')
+        expectEq("text of $line", cnFloatText(x), want)
+        val sb = StringBuilder("[")
+        cnAppendFloat(sb, x)
+        expectEq("append of $line", sb.toString(), "[$want")
+    }
+    return lines.size
+}
+
+private fun edge(op: String, a: List<String>): String {
+    fun i(k: Int) = a[k].toLong()
+    fun f(k: Int) = bits(a[k].removePrefix("f:"))
+    return when (op) {
+        "a.add" -> cnIntAdd(i(0), i(1)).toString()
+        "a.sub" -> cnIntSub(i(0), i(1)).toString()
+        "a.mul" -> cnIntMul(i(0), i(1)).toString()
+        "a.neg" -> (-i(0)).toString()
+        "a.div" -> cnIntDiv(i(0), i(1)).toString()
+        "a.rem" -> cnIntRem(i(0), i(1)).toString()
+        "a.pow" -> cnIntPow(i(0), i(1)).toString()
+        "a.fdiv" -> hex(i(0).toDouble() / i(1).toDouble())
+        "a.floor" -> cnIntFromFloat(Math.floor(f(0))).toString()
+        "a.ceil" -> cnIntFromFloat(Math.ceil(f(0))).toString()
+        "a.trunc" -> cnIntFromFloat(f(0)).toString()
+        "a.round" -> cnIntFromFloat(cnRoundHalfUp(f(0))).toString()
+        "a.text" -> "\"" + StringBuilder().append(i(0)) + "\""
+        "tofloat" -> hex(a[1].toLong().toDouble())
+        "f.rem" -> hex(f(0) % f(1))
+        else -> error("unknown operation $op")
+    }
+}
+
+private fun edges(path: String): Int {
+    val lines = File(path).readLines()
+    for (line in lines) {
+        val (case, want) = line.split(" => ")
+        val parts = case.split(' ')
+        expectEq(case, result { edge(parts[0], parts.drop(1)) }, want)
+    }
+    return lines.size
+}
+
+/** The index functions of section 3.3.7, which the lab did not run. */
+private fun indexes(): Int {
+    val cases = listOf(
+        result { cnIdxCheckedAdd(CN_MAX_INT, 0L).toString() } to "9007199254740991",
+        result { cnIdxCheckedAdd(CN_MAX_INT, 1L).toString() } to "trap: index out of range",
+        result { cnIdxCheckedAdd(-CN_MAX_INT, -1L).toString() } to "trap: index out of range",
+        result { cnIdxCheckedMul(94906265L, 94906265L).toString() } to "9007199136250225",
+        result { cnIdxCheckedMul(94906266L, 94906266L).toString() } to "trap: index out of range",
+        result { cnIdxCheckedMul(1L shl 53, 1L shl 12).toString() } to "trap: index out of range",
+        result { cnIdxAdd(CN_MAX_INT, 1L).toString() } to "9007199254740992",
+        result { cnIdxAdd(Long.MAX_VALUE, 1L).toString() } to "trap: index out of range",
+        result { cnIdxAdd(Long.MIN_VALUE, -1L).toString() } to "trap: index out of range",
+        result { cnIdxMul(1L shl 53, 1L shl 9).toString() } to "4611686018427387904",
+        result { cnIdxMul(1L shl 53, 1L shl 12).toString() } to "trap: index out of range",
+        result { cnIdxMul(-1L, Long.MIN_VALUE).toString() } to "trap: index out of range",
+        result { cnIntMul(1L shl 53, 1L shl 12).toString() } to "trap: integer overflow",
+        result { cnIntIn(CN_MAX_INT).toString() } to "9007199254740991",
+        result { cnIntIn(-CN_MAX_INT - 1L).toString() } to "trap: conversion out of range",
+    )
+    cases.forEachIndexed { k, (got, want) -> expectEq("index case $k", got, want) }
+    return cases.size
+}
+
+/** The order of strings (STR5) and the table of numbers-and-text, section 8.5. */
+private fun strings(): Int {
+    val cases = listOf(
+        Triple("", "", 0L),
+        Triple("", "a", -1L),
+        Triple("ab", "abc", -1L),
+        Triple("abc", "ab", 1L),
+        Triple("Z", "a", -1L),
+        Triple("é", "é", 1L),
+        Triple("～", "😀", -1L),
+        Triple("😀", "～", 1L),
+        Triple("", "𐀀", -1L),
+        Triple("😀", "😁", -1L),
+        Triple("퟿", "", -1L),
+    )
+    for ((a, b, want) in cases) expectEq("compare ${a.toList()} ${b.toList()}", cnStrCompare(a, b), want)
+    return cases.size
+}
+
+/** The four states of a lazy cell (execution, section 4.2). */
+private fun cells(): Int {
+    var runs = 0
+    val plain = CnCell("plain") {
+        runs++
+        7L
+    }
+    expectEq("first use", plain.use().value, 7L)
+    plain.use().value = 8L
+    expectEq("write and read", plain.use().value, 8L)
+    expectEq("one run", runs, 1)
+    lateinit var self: CnCell<Long>
+    self = CnCell("self") { self.use().value + 1L }
+    expectEq("cycle", result { self.use().value.toString() }, "trap: self is used while it is being initialized")
+    expectEq("failed", result { self.use().value.toString() }, "trap: initializer of self failed")
+    val failing = CnCell<Long>("failing") { cnIntAdd(CN_MAX_INT, 1L) }
+    expectEq("trap in the initializer", result { failing.use().value.toString() }, "trap: integer overflow")
+    expectEq("after the trap", result { failing.use().value.toString() }, "trap: initializer of failing failed")
+    return 6
+}
+
+/** `print` without the start function writes through, and `cnAssert` traps only on false. */
+private fun printing(): Int {
+    val saved = System.out
+    val bytes = java.io.ByteArrayOutputStream()
+    System.setOut(java.io.PrintStream(bytes))
+    val first: String
+    val partial: String
+    val after: Int
+    try {
+        cnPrint { cn_o -> cn_o.append("aé😀") }
+        first = bytes.toString(Charsets.UTF_8)
+        partial = result {
+            cnPrint { cn_o ->
+                cn_o.append("x")
+                cnTrap("in the argument")
+            }
+            "printed"
+        }
+        after = bytes.size()
+    } finally {
+        System.setOut(saved)
+    }
+    expectEq("print writes through", first, "aé😀\n")
+    expectEq("a trap in the argument", partial, "trap: in the argument")
+    expectEq("no part of the line", after, 8)
+    expectEq("assert true", result { cnAssert(true, "m"); "ok" }, "ok")
+    expectEq("assert false", result { cnAssert(false, "m"); "ok" }, "trap: assertion failed")
+    expectEq("assert without message", result { cnAssert(false); "ok" }, "trap: assertion failed")
+    return 6
+}
+
+private fun check(floatPath: String, edgePath: String) {
+    println("ok float text ${floatText(floatPath)}")
+    val old = cnOldDoubleText
+    cnOldDoubleText = true
+    println("ok float text for old JDKs ${floatText(floatPath)}")
+    cnOldDoubleText = old
+    println("ok edges ${edges(edgePath)}")
+    println("ok indexes ${indexes()}")
+    println("ok strings ${strings()}")
+    println("ok cells ${cells()}")
+    println("ok printing ${printing()}")
+    if (failures > 0) {
+        println("$failures failures")
+        System.exit(1)
+    }
+}
+
+/** Each run prints `before` and then traps or ends; the target test compares the output, the first line of standard error and the status. */
+private fun trap(name: String): Int =
+    cnRunMain {
+        cnPrint { cn_o -> cn_o.append("before") }
+        when (name) {
+            "overflow" -> cnIntAdd(CN_MAX_INT, 1L)
+            "division" -> cnIntDiv(1L, 0L)
+            "rem" -> cnIntRem(1L, 0L)
+            "exponent" -> cnIntPow(2L, -1L)
+            "conversion" -> cnIntFromFloat(Double.NaN)
+            "index" -> cnIdxAdd(Long.MAX_VALUE, 1L)
+            "assert" -> {
+                cnAssert(false, "not written")
+                0L
+            }
+            "message" -> cnTrap("custom message\nsecond line")
+            "status" -> 256L
+            "negative" -> -1L
+            "exit" -> 3L
+            "foreign" -> throw IllegalStateException("not a trap")
+            "limit" -> throw StackOverflowError()
+            "big" -> {
+                // More than the buffer: earlier lines first, then the big line at once, then a trap.
+                val big = "x".repeat(70000)
+                cnPrint { cn_o -> cn_o.append(big) }
+                cnPrint { cn_o -> cn_o.append("after") }
+                cnTrap("late")
+            }
+            else -> error("unknown trap $name")
+        }
+    }
+
+fun main(args: Array<String>) {
+    when (args[0]) {
+        "check" -> check(args[1], args[2])
+        "trap" -> System.exit(trap(args[1]))
+        else -> error("unknown mode ${args[0]}")
+    }
+}

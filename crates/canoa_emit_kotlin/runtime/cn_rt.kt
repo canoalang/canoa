@@ -1,0 +1,401 @@
+// The Kotlin runtime of Canoa (TGT6). `canoa_emit_kotlin::project_files` writes it after the header line
+// and the package line, with the parts between `// region <part>` and `// endregion` that the modules need.
+
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.system.exitProcess
+
+// region core
+
+/** The exception of a trap (ERR3). `line` is the first line: `canoa: trap: <kind>`. */
+class CnTrap(val line: String) : RuntimeException(line)
+
+/** Raises the trap whose first line is `canoa: trap: <text>` (ERR2). */
+fun cnTrap(text: String): Nothing = throw CnTrap("canoa: trap: $text")
+
+/** `assert(condition, message)` outside a test: the trap `assertion failed`; the message is not written (MOD4). */
+fun cnAssert(condition: Boolean, message: String = "") {
+    if (!condition) cnTrap("assertion failed")
+}
+
+/** A point that no execution reaches. Reaching it is a bug of the compiler, so it is a foreign exception. */
+fun cnUnreachable(): Nothing = throw IllegalStateException("canoa: unreachable code was reached")
+
+/** A dropped value (TGT5). */
+fun cnDiscard(value: Any?) {}
+
+/** The thread of the isolate (FFI10): the start function sets it. */
+val cnIsolate = java.util.concurrent.atomic.AtomicReference<Thread?>()
+
+/** The most bytes that the buffer of `print` holds (STR7). */
+private const val CN_OUT_MAX = 65536
+
+/** The buffer of `print`; it exists only under the start function (execution, section 3.7). */
+private var cnOut: ByteArray? = null
+private var cnOutLength = 0
+private var cnTerminal = false
+
+/** `print`: the text that `f` writes, one line feed, in UTF-8 (STR7). */
+fun cnPrint(f: (StringBuilder) -> Unit) {
+    val text = StringBuilder()
+    f(text)
+    text.append('\n')
+    val bytes = text.toString().toByteArray(Charsets.UTF_8)
+    val out = cnOut
+    if (out == null || cnTerminal || Thread.currentThread() !== cnIsolate.get()) return cnWriteOut(bytes, bytes.size)
+    if (cnOutLength + bytes.size > CN_OUT_MAX) cnFlush()
+    if (bytes.size > CN_OUT_MAX) return cnWriteOut(bytes, bytes.size)
+    System.arraycopy(bytes, 0, out, cnOutLength, bytes.size)
+    cnOutLength += bytes.size
+}
+
+/** Writes the bytes that the buffer holds; only the thread of the isolate owns it (execution, section 3.7). */
+fun cnFlush() {
+    val out = cnOut ?: return
+    if (cnOutLength == 0 || Thread.currentThread() !== cnIsolate.get()) return
+    val length = cnOutLength
+    cnOutLength = 0
+    cnWriteOut(out, length)
+}
+
+/** The native write of standard output; an error is ignored (STR7). */
+private fun cnWriteOut(bytes: ByteArray, length: Int) {
+    System.out.write(bytes, 0, length)
+    System.out.flush()
+}
+
+/** The native write of a trap line: the line and its line feed in one write (execution, section 3.7). */
+private fun cnWriteErr(line: String) {
+    val bytes = (line + "\n").toByteArray(Charsets.UTF_8)
+    System.err.write(bytes, 0, bytes.size)
+    System.err.flush()
+}
+
+// spec gap: no target chapter gives the Kotlin test of a terminal. From JDK 22 `System.console()` exists also
+// when the streams are not a terminal and `Console.isTerminal()` tells; JDK 21 has no `isTerminal` and no console then.
+private fun cnStdoutIsTerminal(): Boolean {
+    val console = System.console() ?: return false
+    return try {
+        java.io.Console::class.java.getMethod("isTerminal").invoke(console) == true
+    } catch (e: ReflectiveOperationException) {
+        true
+    }
+}
+
+/**
+ * The start function of MOD3 (execution, sections 3.6 and 5.5). It runs `main` inside the boundary of the main
+ * task and gives the exit status; after a trap it flushes, writes the trap line and exits with 70.
+ */
+fun cnRunMain(main: () -> Long): Int {
+    cnIsolate.set(Thread.currentThread())
+    cnTerminal = cnStdoutIsTerminal()
+    cnOut = ByteArray(CN_OUT_MAX)
+    val status = try {
+        val result = main()
+        if (result < 0L || result > 255L) cnTrap("conversion out of range")
+        result.toInt()
+    } catch (e: Throwable) {
+        cnStop(e)
+    }
+    cnFlush()
+    return status
+}
+
+/** A trap, a limit or a foreign exception that reaches the boundary of the main task (execution, section 5.6). */
+private fun cnStop(e: Throwable): Nothing {
+    if (e is CancellationException) throw e
+    cnFlush()
+    cnWriteErr(
+        when (e) {
+            is CnTrap -> e.line
+            is VirtualMachineError -> e.toString()
+            else -> "canoa: trap: foreign exception"
+        }
+    )
+    exitProcess(70)
+}
+
+// endregion
+// region entry
+
+/**
+ * The native entry of a `public` function (CD-interop-37): a trap, a limit and a cancellation pass on unchanged;
+ * every other exception becomes the trap `foreign exception` (ERR3, point 7).
+ */
+inline fun <T> cnEntry(body: () -> T): T =
+    try {
+        body()
+    } catch (e: CnTrap) {
+        throw e
+    } catch (e: VirtualMachineError) {
+        throw e
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        throw CnTrap("canoa: trap: foreign exception")
+    }
+
+/** The entry conversion of an `int` (FFI9, rule 5). */
+fun cnIntIn(x: Long): Long {
+    if (x > 9007199254740991L || x < -9007199254740991L) cnTrap("conversion out of range")
+    return x
+}
+
+// endregion
+// region int
+
+/** The greatest `int`, 2^53 - 1 (NUM1). */
+const val CN_MAX_INT = 9007199254740991L
+
+/** Checked `+` of `int` (NUM1): two values in the range add to less than 2^54, so one range test is exact. */
+fun cnIntAdd(a: Long, b: Long): Long {
+    val r = a + b
+    if (r > CN_MAX_INT || r < -CN_MAX_INT) cnTrap("integer overflow")
+    return r
+}
+
+fun cnIntSub(a: Long, b: Long): Long {
+    val r = a - b
+    if (r > CN_MAX_INT || r < -CN_MAX_INT) cnTrap("integer overflow")
+    return r
+}
+
+/** Checked `*` of `int`: the 64-bit overflow first, then the range (numbers-and-text, section 6.1). */
+fun cnIntMul(a: Long, b: Long): Long {
+    val r = a * b
+    if (Math.multiplyHigh(a, b) != (r shr 63) || r > CN_MAX_INT || r < -CN_MAX_INT) cnTrap("integer overflow")
+    return r
+}
+
+fun cnIntDiv(a: Long, b: Long): Long {
+    if (b == 0L) cnTrap("division by zero")
+    return a / b
+}
+
+fun cnIntRem(a: Long, b: Long): Long {
+    if (b == 0L) cnTrap("division by zero")
+    return a % b
+}
+
+/** `a ** b` of `int`: it squares `base` only when a higher bit of `e` needs it (numbers-and-text, section 6.1). */
+fun cnIntPow(a: Long, b: Long): Long {
+    if (b < 0L) cnTrap("negative exponent")
+    var r = 1L
+    var base = a
+    var e = b
+    while (e > 0L) {
+        if (e and 1L == 1L) r = cnIntMul(r, base)
+        e = e shr 1
+        if (e > 0L) base = cnIntMul(base, base)
+    }
+    return r
+}
+
+/** `+` in index position with the proof `Index`: only the 64-bit word is tested (section 3.3.7). */
+fun cnIdxAdd(a: Long, b: Long): Long {
+    val r = a + b
+    if ((a xor r) and (b xor r) < 0L) cnTrap("index out of range")
+    return r
+}
+
+fun cnIdxMul(a: Long, b: Long): Long {
+    val r = a * b
+    if (Math.multiplyHigh(a, b) != (r shr 63)) cnTrap("index out of range")
+    return r
+}
+
+/** Checked `+` in index position: `cnIntAdd` with the trap `index out of range`. */
+fun cnIdxCheckedAdd(a: Long, b: Long): Long {
+    val r = a + b
+    if (r > CN_MAX_INT || r < -CN_MAX_INT) cnTrap("index out of range")
+    return r
+}
+
+fun cnIdxCheckedMul(a: Long, b: Long): Long {
+    val r = a * b
+    if (Math.multiplyHigh(a, b) != (r shr 63) || r > CN_MAX_INT || r < -CN_MAX_INT) cnTrap("index out of range")
+    return r
+}
+
+/** A `float` to `int`: the test is false for NaN; the conversion to `Long` rounds toward zero. */
+fun cnIntFromFloat(x: Double): Long {
+    if (!(x >= -9007199254740991.0 && x <= 9007199254740991.0)) cnTrap("conversion out of range")
+    return x.toLong()
+}
+
+/** The rounding step of `Math.round`: half up, as ECMAScript (numbers-and-text, section 4.3). */
+fun cnRoundHalfUp(x: Double): Double {
+    val f = Math.floor(x)
+    return if (x - f >= 0.5) f + 1.0 else f
+}
+
+// endregion
+// region float
+
+/** The text of a `float` (NUM5): ECMAScript `Number::toString`. */
+fun cnFloatText(x: Double): String {
+    val out = StringBuilder(24)
+    cnAppendFloat(out, x)
+    return out.toString()
+}
+
+/**
+ * Appends the text of a `float` (numbers-and-text, section 7.2). The digits come from `Double.toString`, with two
+ * repairs: one digit where the JDK writes two, and the shortest digits on a JDK older than 19.
+ */
+fun cnAppendFloat(sb: StringBuilder, x: Double) {
+    if (x != x) {
+        sb.append("NaN")
+        return
+    }
+    if (x == 0.0) {
+        sb.append('0')
+        return
+    }
+    if (x < 0.0) sb.append('-')
+    val a = Math.abs(x)
+    if (a == Double.POSITIVE_INFINITY) {
+        sb.append("Infinity")
+        return
+    }
+    if (a < 9007199254740992.0 && a == Math.rint(a)) {
+        sb.append(a.toLong())
+        return
+    }
+    val j = if (cnOldDoubleText) cnShortestDigits(a) else a.toString()
+    // The value is 0.d1..dk * 10^n.
+    val d = CharArray(j.length)
+    var k = 0
+    var n = 0
+    var point = false
+    var p = 0
+    while (p < j.length) {
+        val c = j[p]
+        if (c == 'E') {
+            n += j.substring(p + 1).toInt()
+            break
+        }
+        if (c == '.') {
+            point = true
+        } else if (k == 0 && c == '0') {
+            if (point) n--
+        } else {
+            d[k++] = c
+            if (!point) n++
+        }
+        p++
+    }
+    while (k > 1 && d[k - 1] == '0') k--
+    if (k == 2 && n < -300) {
+        // `Double.toString` writes two digits at least: take one digit when it reads back, the closer one.
+        val exact = java.math.BigDecimal(a)
+        var best: java.math.BigDecimal? = null
+        var bestDigit = 0
+        for (digit in (d[0] - '0')..(d[0] - '0' + 1)) {
+            val c = java.math.BigDecimal(java.math.BigInteger.valueOf(digit.toLong()), 1 - n)
+            if (c.toDouble() != a) continue
+            val distance = c.subtract(exact).abs()
+            if (best == null || distance < best) {
+                best = distance
+                bestDigit = digit
+            }
+        }
+        if (best != null) {
+            k = 1
+            if (bestDigit == 10) {
+                d[0] = '1'
+                n++
+            } else {
+                d[0] = '0' + bestDigit
+            }
+        }
+    }
+    if (k <= n && n <= 21) {
+        sb.append(d, 0, k)
+        for (z in 0 until n - k) sb.append('0')
+    } else if (0 < n && n <= 21) {
+        sb.append(d, 0, n).append('.').append(d, n, k - n)
+    } else if (-6 < n && n <= 0) {
+        sb.append("0.")
+        for (z in 0 until -n) sb.append('0')
+        sb.append(d, 0, k)
+    } else {
+        sb.append(d[0])
+        if (k > 1) sb.append('.').append(d, 1, k - 1)
+        sb.append('e').append(if (n - 1 < 0) '-' else '+').append(Math.abs(n - 1))
+    }
+}
+
+/** True on a JDK older than 19, whose `Double.toString` does not give the shortest digits. Tests may set it. */
+var cnOldDoubleText: Boolean = (5.684341886080802E-14).toString().length > 21
+
+/** The shortest digits of `a` by exact arithmetic, in the form `0.<digits>E<n>`. */
+fun cnShortestDigits(a: Double): String {
+    val exact = java.math.BigDecimal(a)
+    for (p in 1..17) {
+        val down = exact.round(java.math.MathContext(p, java.math.RoundingMode.DOWN))
+        val up = exact.round(java.math.MathContext(p, java.math.RoundingMode.UP))
+        val okDown = down.toDouble() == a
+        val okUp = up.toDouble() == a
+        if (!okDown && !okUp) continue
+        val side = if (okDown && okUp) exact.subtract(down).compareTo(up.subtract(exact)) else if (okDown) -1 else 1
+        val pick = if (side < 0 || (side == 0 && !down.unscaledValue().testBit(0))) down else up
+        val digits = pick.unscaledValue().toString()
+        return "0." + digits + "E" + (digits.length - pick.scale())
+    }
+    return a.toString()
+}
+
+// endregion
+// region str
+
+/** The order of strings by scalars (STR5) on UTF-16: -1, 0 or 1 (numbers-and-text, section 8.5). */
+fun cnStrCompare(a: String, b: String): Long {
+    val n = minOf(a.length, b.length)
+    var i = 0
+    while (i < n && a[i] == b[i]) i++
+    if (i == n) return if (a.length < b.length) -1L else if (a.length > b.length) 1L else 0L
+    var x = a[i].code
+    var y = b[i].code
+    if (x >= 0xD800 && y >= 0xD800) {
+        x = if (x < 0xE000) x + 0x2000 else x - 0x800
+        y = if (y < 0xE000) y + 0x2000 else y - 0x800
+    }
+    return if (x < y) -1L else 1L
+}
+
+// endregion
+// region cell
+
+/** A lazy cell of module state with its four states (VAL8; execution, section 4.2). `name` is the binding. */
+class CnCell<T>(private val name: String, private val init: () -> T) {
+    /** 0: not initialized, 1: running, 2: done, 3: failed. */
+    private var state = 0
+    private var stored: Any? = null
+
+    /** One use: runs the initializer at the first use, or traps in the states "running" and "failed". */
+    fun use(): CnCell<T> {
+        when (state) {
+            2 -> return this
+            1 -> cnTrap("$name is used while it is being initialized")
+            3 -> cnTrap("initializer of $name failed")
+        }
+        state = 1
+        try {
+            stored = init()
+            state = 2
+        } finally {
+            if (state == 1) state = 3
+        }
+        return this
+    }
+
+    /** The value of the cell after `use`. */
+    var value: T
+        @Suppress("UNCHECKED_CAST")
+        get() = stored as T
+        set(v) {
+            stored = v
+        }
+}
+
+// endregion

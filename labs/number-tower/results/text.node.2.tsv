@@ -1,0 +1,76 @@
+RESULT	ts-node	length ascii 64	scalars	13.51	13.83	8192
+RESULT	ts-node	length ascii 64	scalars, walk only (no test for surrogates)	96.04	96.20	8192
+RESULT	ts-node	length ascii 64	native	0.78	0.79	8192
+RESULT	ts-node	at ascii 64	scalars	17.70	17.93	10717
+RESULT	ts-node	at ascii 64	scalars, walk only (no test for surrogates)	59.24	59.54	10717
+RESULT	ts-node	at ascii 64	native	1.97	1.99	10717
+RESULT	ts-node	slice ascii 64	scalars	36.30	36.72	10717
+RESULT	ts-node	slice ascii 64	native	7.75	7.92	10717
+RESULT	ts-node	indexOf ascii 64	scalars	35.54	36.26	6144
+RESULT	ts-node	indexOf ascii 64	native	19.87	20.14	6144
+RESULT	ts-node	iterate ascii 64	scalars: codePointAt loop (a number for each char)	114.12	114.37	86610
+RESULT	ts-node	iterate ascii 64	scalars: for (const c of s) (a string for each char)	258.56	264.56	86610
+RESULT	ts-node	iterate ascii 64	native: charCodeAt loop (UTF-16 units)	96.94	97.12	86610
+RESULT	ts-node	chars() ascii 64	scalars: number[]	216.00	223.00	2576
+RESULT	ts-node	chars() ascii 64	scalars: Array.from(s) (string[])	252.50	255.00	2576
+RESULT	ts-node	chars() ascii 64	native: s.split("")	41.19	42.31	2576
+RESULT	ts-node	length ascii 65536	scalars	12.83	13.42	4194304
+RESULT	ts-node	length ascii 65536	scalars, walk only (no test for surrogates)	93780.25	94990.84	4194304
+RESULT	ts-node	length ascii 65536	native	0.92	0.95	4194304
+RESULT	ts-node	at ascii 65536	scalars	16.69	17.06	5308
+RESULT	ts-node	at ascii 65536	scalars, walk only (no test for surrogates)	60435.11	60488.20	5308
+RESULT	ts-node	at ascii 65536	native	2.06	2.11	5308
+RESULT	ts-node	slice ascii 65536	scalars	36.80	37.23	5308
+RESULT	ts-node	slice ascii 65536	native	7.91	8.13	5308
+RESULT	ts-node	indexOf ascii 65536	scalars	6126.97	6269.84	1047552
+RESULT	ts-node	indexOf ascii 65536	native	6095.59	6134.08	1047552
+RESULT	ts-node	iterate ascii 65536	scalars: codePointAt loop (a number for each char)	107075	109333	5581824
+RESULT	ts-node	iterate ascii 65536	scalars: for (const c of s) (a string for each char)	254512	256489	5581824
+RESULT	ts-node	iterate ascii 65536	native: charCodeAt loop (UTF-16 units)	93719	95675	5581824
+RESULT	ts-node	chars() ascii 65536	scalars: number[]	329695	343349	65614
+RESULT	ts-node	chars() ascii 65536	scalars: Array.from(s) (string[])	260284	300583	65614
+RESULT	ts-node	chars() ascii 65536	native: s.split("")	73586	76392	65614
+RESULT	ts-node	index loop ascii 4096	scalars: at(i) for each i	75499	80886	349093
+RESULT	ts-node	index loop ascii 4096	scalars: for c of s	11162	11697	349093
+RESULT	ts-node	index loop ascii 4096	native: UTF-16 unit at i	9269	9299	349093
+RESULT	ts-node	index loop ascii 16384	scalars: at(i) for each i	273154	289859	1395456
+RESULT	ts-node	index loop ascii 16384	scalars: for c of s	43534	44481	1395456
+RESULT	ts-node	index loop ascii 16384	native: UTF-16 unit at i	36841	36926	1395456
+RESULT	ts-node	length non-BMP 64	scalars	153.41	154.65	8192
+RESULT	ts-node	length non-BMP 64	scalars, walk only (no test for surrogates)	120.42	121.59	8192
+RESULT	ts-node	length non-BMP 64	native	0.76	0.77	8648
+RESULT	ts-node	at non-BMP 64	scalars	82.60	85.30	945688
+RESULT	ts-node	at non-BMP 64	scalars, walk only (no test for surrogates)	68.82	69.35	945688
+RESULT	ts-node	at non-BMP 64	native	1.97	2.00	1008488
+RESULT	ts-node	slice non-BMP 64	scalars	116.91	119.16	945688
+RESULT	ts-node	slice non-BMP 64	native	9.81	10.14	1008488
+RESULT	ts-node	indexOf non-BMP 64	scalars	155.30	158.02	6144
+RESULT	ts-node	indexOf non-BMP 64	native	20.70	20.94	6512
+RESULT	ts-node	iterate non-BMP 64	scalars: codePointAt loop (a number for each char)	146.44	148.56	8622542
+RESULT	ts-node	iterate non-BMP 64	scalars: for (const c of s) (a string for each char)	306.81	314.56	8622542
+RESULT	ts-node	iterate non-BMP 64	native: charCodeAt loop (UTF-16 units)	96.88	97.88	7692131
+RESULT	ts-node	chars() non-BMP 64	scalars: number[]	222.31	227.63	2718
+RESULT	ts-node	chars() non-BMP 64	scalars: Array.from(s) (string[])	274.94	279.75	2718
+RESULT	ts-node	chars() non-BMP 64	native: s.split("")	503.31	513.69	2775
+RESULT	ts-node	length non-BMP 65536	scalars	129899.02	132590.30	4194304
+RESULT	ts-node	length non-BMP 65536	scalars, walk only (no test for surrogates)	122864.53	125593.78	4194304
+RESULT	ts-node	length non-BMP 65536	native	0.91	0.94	4456448
+RESULT	ts-node	at non-BMP 65536	scalars	67281.98	69102.67	452732
+RESULT	ts-node	at non-BMP 65536	scalars, walk only (no test for surrogates)	70975.92	71774.41	452732
+RESULT	ts-node	at non-BMP 65536	native	2.17	2.22	369329
+RESULT	ts-node	slice non-BMP 65536	scalars	62056.80	64104.47	452732
+RESULT	ts-node	slice non-BMP 65536	native	10.52	11.16	369329
+RESULT	ts-node	indexOf non-BMP 65536	scalars	157712.16	161222.22	4193280
+RESULT	ts-node	indexOf non-BMP 65536	native	28125.47	28755.55	4455360
+RESULT	ts-node	iterate non-BMP 65536	scalars: codePointAt loop (a number for each char)	144610	148248	615932696
+RESULT	ts-node	iterate non-BMP 65536	scalars: for (const c of s) (a string for each char)	313275	324306	615932696
+RESULT	ts-node	iterate non-BMP 65536	native: charCodeAt loop (UTF-16 units)	92487	93048	549073688
+RESULT	ts-node	chars() non-BMP 65536	scalars: number[]	345806	361252	65622
+RESULT	ts-node	chars() non-BMP 65536	scalars: Array.from(s) (string[])	305998	435123	65622
+RESULT	ts-node	chars() non-BMP 65536	native: s.split("")	546306	605753	69718
+RESULT	ts-node	index loop non-BMP 4096	scalars: at(i) for each i	25886338	26145818	38506853
+RESULT	ts-node	index loop non-BMP 4096	scalars: for c of s	12472	12530	38506853
+RESULT	ts-node	index loop non-BMP 4096	native: UTF-16 unit at i	9389	9598	34328165
+RESULT	ts-node	index loop non-BMP 16384	scalars: at(i) for each i	408285223	412820074	153981930
+RESULT	ts-node	index loop non-BMP 16384	scalars: for c of s	48788	48993	153981930
+RESULT	ts-node	index loop non-BMP 16384	native: UTF-16 unit at i	37398	38203	137267178

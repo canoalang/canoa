@@ -1,0 +1,1511 @@
+# The language server, the editor extensions and the grammars
+
+Status: chapter of the Canoa specification, stage [0.1]. Normative.
+
+This chapter says how Canoa works inside an editor. It gives the language server `canoa lsp`: its process, its loop, the sync of documents, the two tiers of diagnostics, positions, and an exact algorithm for each feature of the first set. It gives the TypeScript engine of step M7 and its fallback, the tests of the server, the VS Code extension, the Zed extension, the tree-sitter grammar, and the one source of the keyword and operator lists. It makes TOOL7 and TOOL8 exact, with the parts of FFI5a, FFI9, PRJ5, ID2, ID3, TEST2 and ROAD that touch the editor.
+
+The decisions in `../decisions/` win, then the foundation chapters. A decision is cited by its id in parentheses, for example (TOOL7). A sentence marked "(CD-editors-n)" is a chapter decision: the decisions and the foundation chapters do not fix the point, and this chapter fixes it with the simplest rule that fits the goals and the rules around it. Section 12 lists all chapter decisions and the problems that this chapter found.
+
+Each part has a stage mark. **[0.1]** is in the release 0.1. **[next]** comes in the first releases after 0.1. **[later]** comes after them (ROAD). A part with no mark is [0.1]. Inside [0.1], the step of ROAD that builds a part is named where it matters: the VS Code extension and the first set of features at M4, the tree-sitter grammar and Zed at M6, the TypeScript engine at M7 (TOOL8).
+
+Other chapters hold rules that this chapter uses and does not repeat:
+
+- `architecture.md`: the crates `canoa_ide`, `canoa_lsp` and `canoa_host`, the workspace and snapshots (section 12), the loop of the language server (section 13.4), span maps (section 14), and the line index (section 5.7).
+- `../language/grammar.md`: the tokens, the end of a statement, the syntax tree, the vocabulary of section 8.4 for the grammars, and the canonical format.
+- `../language/types-and-checking.md`: scopes, the lookup of names and members, the leading dot and expected types, and foreign values.
+- `../language/interop.md`: raw text, the TypeScript check (sections 6.7 and 12), the editor part of FFI5a (section 6.12), and the recorded API (section 10.2).
+- `../language/diagnostics.md`: the diagnostic value, fixes and the code table.
+- `../language/typescript-forms.md`: the rounds of `canoa fix` (section 2.7), which the source action "fix all" uses.
+- `cli-and-projects.md`: the command line, `canoa.json` and its JSON Schema (section 5.5), and how an editor finds the executable (section 9).
+- `npm-and-vite.md`: the npm scope and the launcher (sections 3.1 and 3.5), and the release (section 4.4).
+- `testing.md`: the test suites and CI.
+
+## Contents
+
+1. [Terms](#1-terms)
+2. [The language server: process and loop](#2-the-language-server-process-and-loop)
+3. [The features of the first set](#3-the-features-of-the-first-set)
+4. [The TypeScript engine [0.1, step M7]](#4-the-typescript-engine-01-step-m7)
+5. [Tests of the server](#5-tests-of-the-server)
+6. [The VS Code extension](#6-the-vs-code-extension)
+7. [The Zed extension](#7-the-zed-extension)
+8. [The tree-sitter grammar](#8-the-tree-sitter-grammar)
+9. [One source for keywords and operators](#9-one-source-for-keywords-and-operators)
+10. [Budgets](#10-budgets)
+11. [Stage notes](#11-stage-notes)
+12. [Chapter decisions and problems](#12-chapter-decisions-and-problems)
+
+## 1. Terms
+
+- **Editor.** A program in which a person edits Canoa files: VS Code or Zed in 0.1.
+- **Client.** The part of the editor that speaks the Language Server Protocol (LSP) with the server. In VS Code it is the extension with the library `vscode-languageclient`; in Zed it is Zed itself.
+- **Server.** The process `canoa lsp` (TOOL7).
+- **Message.** One JSON-RPC message of LSP: a request (it has an id and needs an answer), a notification (no id, no answer), or a response.
+- **Document.** A text that the client has opened with `textDocument/didOpen` and not yet closed. Its **version** is the integer that the client sends with each change.
+- **Open file.** A source file whose text comes from a document, not from the disk.
+- **Root package.** The package of a `canoa.json` that the server uses as the root of a build unit (PRJ4; `architecture.md`, section 1). Section 2.2 says which ones exist.
+- **Owner of a file.** The root package whose folder holds the nearest `canoa.json` at or above the file (section 2.2).
+- **Workspace.** The value `Workspace` of `architecture.md`, section 12.2: the slots of one build unit. **Snapshot.** An immutable view of a workspace (TOOL1).
+- **Loose file.** A source file with no `canoa.json` at or above its folder, a source file outside the build unit of its owner, or a document whose URI does not have the scheme `file` (section 2.2).
+- **Tier 1** and **tier 2.** The two sets of diagnostics of TOOL7 (`architecture.md`, section 1): tier 1 holds the diagnostics of steps 1 to 3 and of the project model; tier 2 holds the diagnostics that need step 4 or step 5, and the errors of stage B.
+- **Job.** Work that runs on a helper thread and ends with an event: a tier-2 job or a stage-B job (`architecture.md`, section 13.4).
+- **Offset.** A UTF-8 byte offset in the text of one file (`architecture.md`, section 5.1). **LSP position.** A line and a character in the encoding of section 2.7.
+- **Foreign place.** An offset where a request is about a TypeScript value or raw `ts` text, by the table of section 4.6. It does not depend on the engine. **Foreign position.** A foreign place whose engine is running: there the TypeScript engine answers (section 4.6).
+- **Engine.** The child process `tsc --api` of the project's `typescript` package (TOOL7, FFI5a; section 4).
+- **Check folder.** The folder `.canoa/check/ts/` of a root package (ID3; `../language/interop.md`, section 12.2).
+- **Generated list.** A list of keywords or operators in an editor file that a test of `canoa_syntax` writes from the tables `KEYWORDS` and `OPERATORS` (TOOL8; section 9).
+- **Canonical shape** of a raw text: its opening fence is the last thing on its line, and its closing fence is the first thing on its line after white space (TOOL8; `../language/grammar.md`, section 3.8).
+- **Scene.** A test of the server: a list of messages sent to the server and the answers expected from it (TEST2; section 5).
+
+## 2. The language server: process and loop
+
+### 2.1 The command and the transport
+
+1. `canoa lsp` starts the server (TOOL7). The function is `canoa_lsp::run_lsp` (`architecture.md`, section 4.4). The transport is JSON-RPC 2.0 with `Content-Length` frames on standard input and output, through the crate `lsp-server` 0.10.0. The types of the messages come from `gen-lsp-types` 0.11.0 (`architecture.md`, section 4.3).
+2. The command takes no argument. It accepts the argument `--stdio` and ignores it, because some clients add it. Any other argument writes one line to standard error, "canoa lsp takes no argument except --stdio.", and ends the process with exit code 2, the code of a configuration error (TOOL5). (CD-editors-1)
+3. Standard error is the log of the server. The server writes a log line for each `HostError` (`architecture.md`, section 13, CD-architecture-36), for each panic that the catch of `architecture.md`, section 16 stops, for each start and end of the engine, for each call that the engine answers with an error (section 4.7), and for each error response of the client (section 2.5, rule 7). It writes no other line. It sends no `window/logMessage`.
+4. The exit codes are those of `architecture.md`, section 13.4, point 5: 0 when `exit` comes after `shutdown`, 1 when `exit` comes without `shutdown` or when the input ends before `exit`.
+5. The server writes no file, except the files of the check folder of each root package (TOOL7; section 2.6, rule 6, and section 4.4).
+
+### 2.2 Root packages, workspaces and loose files
+
+A project can hold several packages: the template `workspace` of PRJ3 puts several packages around one `shared/` folder, and an editor opens their common folder. Each package with its dependencies is one build unit (PRJ4), and a workspace holds one build unit (`architecture.md`, section 12.2). So the server holds one workspace for each root package that it uses. (CD-editors-2)
+
+1. **The owner of a file.** For a path `p`, walk from the folder of `p` up to the root of the file system. The first folder that holds a file `canoa.json` is the folder of the owner of `p`. With no such folder, `p` has no owner.
+2. **The workspace folders.** The client gives them in `initialize`: the list `workspaceFolders`, else the one folder `rootUri`, else none.
+3. **Workspaces at the start.** For each workspace folder that holds a file `canoa.json` directly, in the order of the list, the server makes the workspace of that root package (rule 5). This is the start of `architecture.md`, section 13.4, point 1.
+4. **Workspaces made later.** On `didOpen` of a source file whose owner has no workspace yet, the server makes the workspace of the owner (rule 5) before it handles the text. A workspace lives until the server ends.
+5. **Making a workspace.** `Workspace::new(threads)` (`architecture.md`, section 12.2). Read the root `canoa.json` with `canoa_host` and call `set_text` with it. Take a snapshot; for each dependency package of the project model whose `canoa.json` has no slot, read it and call `set_text`; repeat until no new package appears. Then call `find_sources` on the source folder of each package (`architecture.md`, section 13.1, rule 3) and call `set_text` for each file that is not open, or `set_not_utf8` when the file is not UTF-8. For each open document whose path is in the build unit, call `set_text` with the text of the document. Workspace paths are relative to the folder of the root `canoa.json` (`architecture.md`, section 1).
+   **Discovery again.** After a `canoa.json` of a workspace gets a new text (a sync event of section 2.4), the server does the discovery of this rule again for that workspace: it reads each package of the new project model that has no slot, then the sources of every source folder of the model. It calls `set_text` for each file that the workspace does not hold yet, and `remove` for each `canoa.json` and source file that the model no longer reaches. So the workspace always holds exactly the files of this rule. (CD-editors-52)
+6. **One text, several workspaces.** A source file can be in the build unit of several root packages: a file of `shared/` is in the build unit of each package that lists `shared` as a dependency, and in the build unit of `shared` itself when `shared` has a workspace. Each text event of section 2.4 goes to every workspace whose build unit holds the path, each with its own workspace path.
+7. **The workspace of a request.** A request about a file is answered from the workspace of the owner of the file. So the diagnostics of `shared/todo.cn` are those of the package `shared`, which checks the targets that `shared` promises (PRJ4).
+8. **Loose files.** A document with no owner, a source file that the build unit of its owner does not hold (a file outside the source folder of its package), or a document with a URI whose scheme is not `file`, is a loose file. For a loose file the server gives only the diagnostics of the lexer and the parser (`canoa_syntax::parse`) and formatting (section 3.8). Every other request about a loose file is answered with the empty result of its method (`null` or an empty list). The first time the server sees a loose file, it sends one `window/showMessage` of type Info: "This file is not inside a Canoa package: no `canoa.json` above it. Only syntax errors and formatting work." For a file outside the source folder the text is "This file is outside the source folder of its package `<path of canoa.json>`. Only syntax errors and formatting work." (CD-editors-3)
+9. **A path from a URI.** A URI with the scheme `file` becomes an absolute path: decode each `%XX`, and on Windows drop the `/` before the drive letter and write the drive letter in upper case. A path becomes a URI by the reverse steps. The server compares paths as strings after this step; it does not follow symbolic links. (CD-editors-4)
+
+### 2.3 The loop
+
+The loop is the algorithm of `architecture.md`, section 13.4, with the workspaces of section 2.2. One thread, the loop thread, owns every workspace and answers every message. All events reach it through one channel (`architecture.md`, CD-architecture-41). The events are:
+
+| Event | Comes from |
+| --- | --- |
+| a message of the client | the forward thread of `lsp-server` |
+| the end of a tier-2 job: the root package, the texts it was made for, its diagnostics | the tier-2 thread |
+| the end of a stage-B job: the root package, the texts it was made for, its diagnostics, the output files it wrote to the check folder | the stage-B thread |
+| a frame of the engine, or its end | the reader thread of `Child` (section 4) |
+
+The algorithm:
+
+1. **Start.** Do the initialize handshake: answer `initialize` with the capabilities of section 2.8, then wait for `initialized`. Make the workspaces of section 2.2, rule 3. Register the file watchers: send the request `client/registerCapability` for `workspace/didChangeWatchedFiles` with the glob patterns `**/*.cn`, `**/*.canoa` and `**/canoa.json`, when the client says in `workspace.didChangeWatchedFiles.dynamicRegistration` that it can take it.
+2. **Wait** for the next event. When no event comes for 100 ms, and a workspace has an open file with no current tier-2 result (section 2.6, rule 5), and no tier-2 job runs, start a tier-2 job (section 2.6, rule 4). Then wait again.
+3. **Take all.** Move every event that is already in the channel into a queue, without waiting.
+4. **Handle each event of the queue, in order,** by sections 2.4 to 2.6 and 4. A request is answered by section 2.5.
+5. **Go to point 2**, until the event `exit` ends the loop.
+
+The loop thread never waits for a job or for the engine. It never runs a target tool (TOOL13; `architecture.md`, section 13.2, rule 4).
+
+### 2.4 Document sync and snapshots
+
+The sync is full text: each change sends the whole text of the document (`TextDocumentSyncKind.Full`; `architecture.md`, section 13.4, point 1). The server keeps, for each document, its path, its version and its text.
+
+| Notification | What the server does |
+| --- | --- |
+| `textDocument/didOpen` | Keep the document. For a source file, make the workspace of its owner when it has none (section 2.2, rule 4). For each workspace whose build unit holds the path, call `set_text` with the text. A `canoa.json` is handled the same way, for the workspaces whose project model reads it. |
+| `textDocument/didChange` | Replace the text and the version of the document. Call `set_text` as for `didOpen`. |
+| `textDocument/didClose` | Forget the document. For each workspace whose build unit holds the path: read the file from the disk and call `set_text`, or call `remove` when the file does not exist. |
+| `textDocument/didSave` | Put into the stage-B queue each root package whose build unit holds the file or whose project model reads it (section 2.6, rule 6). |
+| `workspace/didChangeWatchedFiles` | For each path that is not an open document: when it is a `.cn` or `.canoa` file, read it and call `set_text`, or call `remove` when it does not exist, in each workspace whose build unit holds the path or whose source folders hold it; when it is a `canoa.json`, do the same in each workspace whose project model reads it. A new `canoa.json` with no workspace makes none. |
+
+Rules:
+
+1. `set_text` with a text equal to the text of the slot changes nothing (`architecture.md`, section 12.2). So an editor that sends a change with no new text costs nothing.
+2. A request takes `Workspace::snapshot()` of the workspace of section 2.2, rule 7, right before its handler runs. All work of the request uses that one snapshot. The snapshot is immutable, so the answer is a pure function of it (TOOL7).
+3. The language id that the client sends is not read. The extension of the path decides: `.cn` and `.canoa` are source files (ID2), and a path whose last part is `canoa.json` is a project file.
+4. A text that is longer than `u32::MAX` bytes is not given to the workspace. The server logs the `HostError::TooLarge` of `architecture.md`, section 5.1, rule 3, and the file keeps its last text.
+5. **The edit counter.** The server keeps one counter for each workspace. It grows by one at each call of `set_text`, `set_not_utf8` or `remove` on that workspace, except for a `didChange` whose text equals the text that the server keeps for the document. A job records the counter of its workspace when it takes its snapshot (section 2.6, rule 5). (CD-editors-51)
+
+### 2.5 Cancelled and stale requests
+
+A request in the queue of section 2.3 is handled by these rules, in this order (TOOL7; `architecture.md`, section 13.4, point 4):
+
+1. **Cancelled.** When a `$/cancelRequest` for its id stands later in the queue, answer the error `RequestCancelled` (-32800). A cancel for a request that was already answered is ignored.
+2. **Stale.** When a `didChange` or `didClose` of its document stands later in the queue, answer the error `ContentModified` (-32801).
+3. **Shutdown.** After `shutdown`, every request is answered with the error `InvalidRequest` (-32600), as LSP requires.
+4. **Unknown method.** A request of a method that the server does not announce in section 2.8 is answered with the error `MethodNotFound` (-32601). An unknown notification is ignored.
+5. **Answer.** Otherwise take the snapshot and call the handler of the method (section 3) inside the catch of `architecture.md`, section 16. A panic gives the error `InternalError` (-32603) with the message "internal error in canoa; see the log", and the server goes on.
+6. **Engine requests.** A request that goes to the engine (section 4.6) is not answered at once. The server keeps it with its id and answers when the engine answers (section 4.7). A cancel that comes while it waits answers -32800 at once, and the late answer of the engine is dropped.
+7. **Responses of the client.** The client answers the requests of the server (`client/registerCapability`, `workspace/diagnostic/refresh`). The server reads each such response and drops it; an error response gives one log line (section 2.1, rule 3).
+
+So the server never answers from a text that the editor has already replaced.
+
+### 2.6 The two tiers of diagnostics
+
+Diagnostics are pulled (TOOL7). The client asks with `textDocument/diagnostic`; the server never sends `textDocument/publishDiagnostics` in 0.1. A client that does not announce `textDocument.diagnostic` in its capabilities gets no diagnostics, and the server sends one `window/showMessage` of type Warning: "This editor does not pull diagnostics (LSP 3.17), so Canoa shows none." Pushed diagnostics for such clients are [next]. (CD-editors-5)
+
+1. **Tier 1** is computed for every pull, on the snapshot of the pull: `canoa_ide::diagnostics(s, file, Tier::One)`, the diagnostics of steps 1 to 3 of the file (`architecture.md`, section 3.4). For a `canoa.json`, tier 1 is the diagnostics of the project model on that file (`../language/diagnostics.md`, section 8.1, CD-diagnostics-35).
+2. **Tier 2** is the diagnostics of the step `4+` (the warnings that read facts, among them the initializer warning of VAL8; `../language/diagnostics.md`, section 8.1) and of step 5 (the copy warnings, hints and lints), and the diagnostics of stage B (TOOL7). The server never computes them for a pull. A pull returns a tier-2 result or a stage-B result only when it is current (rule 5).
+3. **The answer of a pull** is the full report: the diagnostics of tier 1, of the current tier-2 result and of the current stage-B result of the file, with equal values given once, sorted by the total order of `architecture.md`, section 5.5. Its `resultId` is the decimal text of a counter of the file that grows by one each time the list differs from the list of the last answer. When the client sends `previousResultId` equal to the current id and the list is equal, the answer is the report of kind `unchanged`. (CD-editors-6)
+4. **A tier-2 job** starts at point 2 of section 2.3. It takes the snapshot of one workspace and calls `canoa_ide::diagnostics(s, file, Tier::Two)` for each open file of that workspace whose owner is that root package; that function calls `build` with `Goal::Copies` (`architecture.md`, section 4.4). One tier-2 job runs at a time for all workspaces; when several workspaces wait, the first in the order in which they were made goes first. (CD-editors-7)
+5. **A current result.** A job records the edit counter of its workspace (section 2.4, rule 5) when it takes its snapshot. Its result is current while the counter keeps that value, so any change of a text of the build unit makes every result of the workspace old. An old result is kept until the next job of the same kind for that workspace ends, but it is never returned. (CD-editors-51)
+6. **Stage B.** The server keeps one stage-B queue for all workspaces: a list of root packages, each at most once, in the order in which a save put them there (section 2.4). When no stage-B job runs, the first root package `R` of the queue leaves it, and a job starts for `R` when `R` has the target `ts` and tier 1 of its build unit has no error (`architecture.md`, sections 3.2 and 12.4, CD-architecture-32); otherwise nothing starts for `R`. One stage-B job runs at a time, as `architecture.md`, section 13.4 says; a save during the job of `R` puts `R` into the queue again, so the job runs again after it. The job runs stage B of `architecture.md`, section 3.2 on its own thread: it finds the project's `tsc` (`../language/interop.md`, section 12.1, rule 1); it runs steps 5 and 6 for the `ts` target with `--debug`, the `platform` of `canoa.json` and `EmitOptions::check_layout`, takes the runtime file of step 7, and writes the folder of `../language/interop.md`, section 12.2; it runs `tsc` and maps its errors with `map_tool_errors` (`architecture.md`, sections 12.7 and 14.3). When the `tsc` cannot run (no `typescript` package, no platform package, no runtime), the result of the job is the one warning `typescript-not-checked` on the key `ts` of `"targets"` in the root `canoa.json` (`../language/diagnostics.md`, section 7.12), with the reason of `../language/interop.md`, section 12.2, rule 3, as in `canoa check`. (CD-editors-50)
+7. **Refresh.** When a job ends and its result changed the list of a file, the server sends `workspace/diagnostic/refresh` when the client announces `workspace.diagnostics.refreshSupport`. The client then pulls again.
+8. **Project diagnostics.** The client pulls the diagnostics of a `canoa.json` only when it has opened it. When the project model of a workspace has an error and no `canoa.json` of that workspace is open, the server sends one `window/showMessage` of type Error with the text "`<path>`: `<message>`" of the first such error in the order of `architecture.md`, section 5.5, where `<path>` is the workspace path of the file, and sends it again only when that first error changes. A warning of a `canoa.json` (`typescript-not-checked`) gives no message. (CD-editors-8)
+
+**The fields.** A `Diagnostic` of `canoa_base` becomes an LSP diagnostic by this table:
+
+| LSP field | Value |
+| --- | --- |
+| `range` | the primary span, converted by section 2.7 |
+| `severity` | `error` is 1, `warning` is 2, `hint` is 4 |
+| `code` | the code as a string, `"CN2003"` |
+| `codeDescription.href` | `https://canoalang.org/errors/CN2003`: the site of ID1 and the name of the page `website/errors/<code>.md` (`../language/diagnostics.md`, section 6.4); absent for a code CN0xxx, which has no page (CD-editors-49) |
+| `source` | `"canoa"`; for `target-text-error`, `target-text-warning` and `internal-target-error`, the tool that their first note names, `"tsc"` (`../language/diagnostics.md`, section 7.10, rule 3) |
+| `message` | the message; when the diagnostic has notes, one empty line and then the notes, one on each line |
+| `relatedInformation` | one entry for each label: its file, its span and its text, in the order of the labels |
+| `tags` | `[1]` (Unnecessary) when the mark "unnecessary" is set (`../language/diagnostics.md`, section 2.5) |
+
+A label in a file that the client cannot open (a declaration file `canoa:prelude/core.canoa`) is dropped from `relatedInformation`. (CD-editors-9)
+
+### 2.7 Positions
+
+1. **The encoding.** In `initialize` the client lists the encodings it accepts in `general.positionEncodings`. The server takes `utf-8` when the list holds it, and `utf-16` in every other case, also when the list is absent. It names its choice in `positionEncoding` of its capabilities (TOOL7; `architecture.md`, section 13.4, point 1). VS Code offers only UTF-16 (evidence `canoa-specs/survey/research-editors.md`, section 3.3). (CD-editors-10)
+2. **From an offset to a position.** `LineIndex::line_col(text, offset, encoding)` of `architecture.md`, section 5.7, with the text of the snapshot. A span becomes a range of two positions.
+3. **From a position to an offset.** `LineIndex::offset(text, position, encoding)`. A character past the end of its line gives the end of the line; a line past the end gives the end of the text. A character that falls inside a scalar (inside a surrogate pair in UTF-16, inside a multi-byte scalar in UTF-8) gives the offset after the scalar.
+4. **The line index** of a text is made from the text of the snapshot, never inside a step (`architecture.md`, section 5.7). The server keeps one line index for each text and makes it again when the text changes.
+5. **The engine** uses UTF-16 offsets from the start of a file (`../language/interop.md`, section 6.12, rule 2). Section 4.5 gives that conversion.
+
+### 2.8 The capabilities
+
+The server answers `initialize` with these capabilities and no others (CD-editors-11):
+
+| Capability | Value | Feature |
+| --- | --- | --- |
+| `positionEncoding` | `"utf-8"` or `"utf-16"` | section 2.7 |
+| `textDocumentSync` | `{ openClose: true, change: 1, save: { includeText: false } }` (1 is Full) | section 2.4 |
+| `diagnosticProvider` | `{ identifier: "canoa", interFileDependencies: true, workspaceDiagnostics: false }` | section 2.6 |
+| `completionProvider` | `{ triggerCharacters: [".", "\""], resolveProvider: true }` | section 3.3 |
+| `hoverProvider` | `true` | section 3.4 |
+| `definitionProvider` | `true` | section 3.5 |
+| `signatureHelpProvider` | `{ triggerCharacters: ["(", ","], retriggerCharacters: [")"] }` | section 3.6 |
+| `documentSymbolProvider` | `true` | section 3.7 |
+| `documentFormattingProvider` | `true` | section 3.8 |
+| `codeActionProvider` | `{ codeActionKinds: ["quickfix", "source.fixAll.canoa"] }` | section 3.9 |
+
+`serverInfo` is `{ name: "canoa", version: <the version of the binary> }`. The server reads from the capabilities of the client only `general.positionEncodings`, `textDocument.diagnostic`, `workspace.diagnostics.refreshSupport` and `workspace.didChangeWatchedFiles.dynamicRegistration`. It sends no snippet, so it does not read `snippetSupport`.
+
+The requests that the server serves in 0.1 are therefore: `initialize`, `shutdown`, `textDocument/diagnostic`, `textDocument/completion`, `completionItem/resolve`, `textDocument/hover`, `textDocument/definition`, `textDocument/signatureHelp`, `textDocument/documentSymbol`, `textDocument/formatting` and `textDocument/codeAction`. The notifications it reads are `initialized`, `exit`, `$/cancelRequest`, the four of `textDocument` sync and `workspace/didChangeWatchedFiles`. It sends the requests `client/registerCapability` and `workspace/diagnostic/refresh`, and the notification `window/showMessage`.
+
+`architecture.md` assumes two tiers and these requests; it assumes no other request.
+
+## 3. The features of the first set
+
+Each feature is a function of `canoa_ide` on one snapshot (`architecture.md`, section 4.4). `canoa_lsp` converts the positions at the border (section 2.7) and builds the LSP value. The functions read the outputs of steps 1 and 3 (`Built::files`) and the signatures; none of them reads the text with a regular expression (evidence `canoa-specs/survey/poc-impl-editors.md`, the defects of the POC).
+
+### 3.1 Shared steps
+
+**The token at an offset.** For an offset `o` in a file, the **left token** is the last significant token (not trivia) of the tree whose start is before `o`. The **word at `o`** is the token of kind `IDENT` or of a keyword kind whose range holds `o` or ends at `o` (two such tokens never touch, so at most one qualifies). In the content of a raw text, which is one token, the word at `o` is the longest run of ASCII letters, digits, `_`, `$` and scalars outside ASCII that holds `o` or ends at `o`, because the engine answers there in TypeScript (CD-editors-54). The **word range** is the range of the word, or the empty range at `o` when there is no word.
+
+**The target of a name.** The algorithm `resolve(file, o)` finds what the name at `o` names. Its result is a **target**: a local of a body, a declaration (`DefId`), a field or a variant of a declaration, a module, a type parameter, a primitive type, or a foreign value (a name of a `ts:` import, or a member of a foreign value).
+
+1. Search `FileHir::index.occurrences` (sorted by span; `architecture.md`, section 7.2) for the occurrence `O` whose span holds `o`; when none holds it, the occurrence whose span ends at `o`. With none, the result is none.
+2. By the role of `O`:
+   - `Decl`: the thing that `O` declares: the item whose name has the span of `O`, else the local whose span in `BodySpans::locals` is the span of `O`, else the field, the variant or the payload field whose name has that span.
+   - `Ref`, `Member`, `ShorthandField`: in the body whose span holds `O`, the expression with the smallest span that holds the span of `O` and has a `res` (`BodyTypes::res`). `Res::Local` gives the local, `Res::Def` the declaration, `Res::Field` and `Res::Variant` the field and the variant, `Res::Module` the module, `Res::Foreign` a foreign value. A shorthand field `{ title }` gives the local `title`.
+   - `ImportName`, `ImportAlias`: the declaration that the import target of the import exports under the imported name; for a module alias, the module; for a foreign module (FFI4), a foreign value.
+   - an occurrence in a type: the lookup of the name in the type space (`../language/types-and-checking.md`, sections 3.1 and 3.2), from the item that holds it: its type parameters, the module scope, the prelude scope. A primitive type name gives the primitive type.
+3. When step 2 finds nothing, the result is none.
+
+**The text of a type.** A type is written in hover and in the detail of completion items as the messages write it (`../language/diagnostics.md`, section 5): Canoa syntax, `{foreign}` for a foreign value, `{error}` for the error type. One function writes it for both. (CD-editors-12)
+
+**The head of a declaration.** The source text of a declaration from its first token after its doc comment, attributes and marks, to the end of its signature: for a `fn`, up to its result type, or up to its parameters when it has none; for a `type`, an `enum` or an `extern type`, the whole declaration without a raw body; for a `const` or a `let`, up to its written type, or up to its pattern when it has none, followed by `: ` and the text of its type when the type is not written. Each run of white space, line ends included, becomes one space, and a comment inside it is removed. (CD-editors-13)
+
+### 3.2 Diagnostics
+
+`textDocument/diagnostic` returns the report of section 2.6, rule 3. The work is `canoa_ide::diagnostics(s, file, Tier::One)` on the snapshot of the pull, plus the kept results of tier 2 and stage B. A pull for a loose file returns the errors of `canoa_syntax::parse` of its text. A pull for a document that is not open returns the empty report.
+
+### 3.3 Completion
+
+`textDocument/completion` calls `canoa_ide::completions(s, file, o)`. The result is total: `isIncomplete` is false. When `o` is a foreign position, the request goes to the engine (section 4.6).
+
+**The context.** The function finds the context of `o` from the tree, with the first row of this table that applies (CD-editors-14):
+
+| # | Where `o` stands | Context | What it offers |
+| --- | --- | --- | --- |
+| 1 | inside a comment, a number, a `char` literal, the text of a template, the content of a raw text or of an attribute text; inside a string literal that rows 2 and 6 do not take | none | nothing; the content of a raw `ts` text goes to the engine at M7 (section 4.6) |
+| 2 | inside the `STRING_LIT` of an `ImportDecl` or an `ExportFromDecl` | module path | every module of the build unit, except the file itself, as the specifier that MOD1 writes from this file: `./days` for a module of the same package (relative to the folder of the file, with `../` where needed), `shared/todo` for a module of a dependency; then the `std` modules (`std:json`, ...). The item replaces the text between the quotes. |
+| 3 | inside the braces of an import clause | import names | the exported names of the import target that the braces do not list yet. For a foreign module, nothing in 0.1. |
+| 4 | the left token is `.` or `?.`, and its parent is a `MemberExpr` | member | the members of the receiver (below) |
+| 5 | the left token is `.`, and its parent is a `VariantExpr` or a `VariantPattern` (the leading dot) | variant | the variants of the expected enum (below) |
+| 6 | inside a `STRING_LIT` whose expected type is a raw-value enum | raw value | each variant of that enum that has a raw value (below) |
+| 7 | at a place where the grammar reads a `Type`: after the `:` of a parameter, a field, a binding or a result type; after `extends`; after `as`; inside type arguments; after the `=` of a `type` declaration; inside a `PathType` | type | the names of the type space at the place (`../language/types-and-checking.md`, section 3.2): type parameters, the types of the module and the imported types, the prelude types, the primitive types; then the module aliases, for `m.Type` |
+| 8 | at the start of an item: the top level of a module, the body of an `impl`, the body of a top-level `#if` branch, at a token with `nl` or after `;` | item | the words that start an item: at the top level `import`, `export`, `public`, `extern`, `async`, `fn`, `type`, `enum`, `impl`, `const`, `let`, `test`, `#if`; in an `impl` `fn`, `async`, `#if` |
+| 9 | anywhere else in a body | expression | the names of the value space at `o`, then the names of the type space, then the keywords of the place (below) |
+
+**The members of a receiver** (row 4), by the lookup of `q.name` of `../language/types-and-checking.md`, section 3.7, with `q` the expression before the `.`:
+
+1. `q` is a module alias: the exported declarations of the module.
+2. `q` names a type `T` or a prelude name space: the variants of the enum `T`; `from` and `all` of a raw-value enum; the static functions of the `impl` blocks of `T`; the static constants of the prelude.
+3. `q` is a value of type `A`, from `BodyTypes::exprs`:
+   - `{error}`: nothing;
+   - `{foreign}`: the engine at M7 (section 4.6); nothing without it;
+   - `T?`: the members of `T` by the next points; the checker then reports `optional-member` until the user writes `?.`;
+   - a record: its fields; an enum narrowed to one variant: the payload fields of that variant; a raw-value enum: `raw`;
+   - every type: the methods of the `impl` blocks of its declaration, and the methods of the prelude `impl` of a built-in type. A method marked `@property` is offered as a field.
+
+**The expected enum** (rows 5 and 6). The function finds the expected type `E` of the expression at `o` by the first of these contexts that holds. They are the contexts of `../language/types-and-checking.md`, section 6.2, that a completion needs; every other context gives no expected type. The types come from `BodyTypes` and the signatures, so the function needs no new output of step 3. (CD-editors-15)
+
+1. An argument of a call: the type of parameter `i` of the declaration that the callee resolves to, where `i` is the index of the argument; a `self` parameter does not count.
+2. The initializer of a binding with a written type: the type of the local.
+3. The value of `return`: the result type of the enclosing function, from the signatures, or of the enclosing lambda, from its type.
+4. The value of an assignment `p = e`: the type of `p`.
+5. An operand of `==` or `!=`: the type of the other operand.
+6. A pattern of a `match` arm: the type of the matched value. The right side of `is`: the type of its left operand.
+7. A field of a record literal: the type of that field of the record type of the literal.
+8. A default value of a parameter or a field: the type of the parameter or the field.
+9. An element of an array literal whose type is `T[]`: `T`.
+
+Let `D` be `E` without its outer `?`. When `D` is an enum, row 5 offers its variants, and row 6 offers its variants that have a raw value when `D` is a raw-value enum. Otherwise the row offers nothing.
+
+**The names of the value space** (row 9), from the innermost scope out (`../language/types-and-checking.md`, section 3.2): the locals of the enclosing blocks whose declaration ends before `o` (from `BodyTypes::locals` and `BodySpans::locals`), the parameters of the enclosing functions and lambdas, the declarations of the module, the imported names and the module aliases, the prelude names. A name that an inner scope hides is not offered again.
+
+**The keywords of the place** (row 9), by `../language/grammar.md`, sections 8.3 (the node kinds) and 3.4. The **expression words** are `match`, `try`, `await`, `spawn`, `new`, `async` (a lambda), `true`, `false` and `null`. In statement position (after a token with `nl`, after `;` or `{` in a block) the server offers `const`, `let`, `if`, `for`, `while`, `return`, `break`, `continue`, `#if` and the expression words. In an expression that is not at the start of a statement it offers the expression words, and right after `??` also `return`, `break` and `continue` (ERR1). `if` is a statement, never an expression: the conditional is `? :`. Inside a function of an `impl` that has a `self` parameter it also offers `self`. The words for later and the TypeScript words are never offered.
+
+**The items.** Each `Completion` of `canoa_ide` becomes one LSP completion item:
+
+| LSP field | Value |
+| --- | --- |
+| `label` | the name; `.Left` for row 6 |
+| `kind` | `Local` is 6 (Variable), `Function` is 3, `Type` is 22 (Struct), `Field` is 5, `Variant` is 20 (EnumMember), `Module` is 9, `Keyword` is 14 |
+| `detail` | the head line of the target of the item (section 3.4, part 1); absent for a keyword |
+| `sortText` | the index of the item in the list, in decimal, with zeros in front to the width of the largest index and at least four digits: `0000`, `0001`, ... |
+| `filterText` | for row 6, the raw value of the variant as a string literal with its quotes, `"right"`; absent otherwise |
+| `textEdit` | the `edit` of the `Completion`: it replaces the word range with the label (row 2: the text between the quotes; row 6: the whole literal, quotes included) |
+| `insertTextFormat` | 1 (plain text); the server sends no snippet |
+| `data` | `{ "uri", "version", "offset", "index" }`: the document, its version, `o` and the index of the item; absent on an item of the engine (section 4.7) |
+
+The order of the list is the order of the groups of the context (for row 9: locals from the innermost scope out, parameters, module declarations, imported names, prelude names, types, keywords), and inside each group the byte order of the label. An item whose label and kind equal those of an item before it in the list is left out. (CD-editors-14)
+
+**Resolve.** `completionItem/resolve` fills `documentation`. When the document has the version of `data`, the server takes a snapshot, calls `completions` again at `data.offset`, takes the item at `data.index`, and when its label equals the label of the item, sets `documentation` to the Markdown of `resolve_completion`: the doc comment of the declaration (`../language/grammar.md`, section 2.4, rule 5). In every other case it returns the item unchanged. (CD-editors-16)
+
+```canoa
+export enum Align: string { Left = "left", Right = "right" }
+
+export enum Shape { Circle(radius: float), Rect(width: float, height: float), Empty }
+
+export fn pad(text: string, align: Align): string {
+  return align == .Left ? `${text} ` : ` ${text}`
+}
+
+export fn area(shape: Shape): float {
+  return match (shape) {
+    .Circle(r) => Math.PI * r * r,
+    .Rect(w, h) => w * h,
+    .Empty => 0.0,
+  }
+}
+```
+
+In the file `layout.cn` above, completion after the `.` of `align == .` offers `Left` and `Right` (row 5, context 5); after the `.` at the start of an arm it offers `Circle`, `Rect` and `Empty` (row 5, context 6). In a call `pad("x", "r")` with the cursor after `r`, it offers `.Right` with the filter text `"right"`, which the client matches against the `"r` typed so far, and the edit replaces `"r"` with `.Right` (row 6, context 1).
+
+### 3.4 Hover
+
+`textDocument/hover` calls `canoa_ide::hover(s, file, o)`. When `o` is a foreign position, the request goes to the engine (section 4.6).
+
+1. `resolve(file, o)` (section 3.1). With no target, the answer is `null`.
+2. The `range` of the answer is the span of the occurrence of step 1 of `resolve`.
+3. The `contents` are Markdown (`MarkupKind.Markdown`), made of these parts, in this order, separated by one empty line (CD-editors-17):
+   1. A fence tagged `canoa` that holds the **head line** of the target:
+      - a local: `const name: T` or `let name: T` for a binding of a `const` or `let` statement, and `name: T` for a parameter, a lambda parameter, a loop binding and a pattern binding, with `T` the text of the type of the local;
+      - a declaration: its head (section 3.1); for a function of an `impl`, the line `impl Name` before it;
+      - a field: `Name.field: T`; a variant: `Name.Variant` followed by its payload fields in parentheses, and ` = <raw value>` for a raw-value enum;
+      - a module: `module <path>`, with the module path of `../language/interop.md`, section 10.2, rule 3;
+      - a type parameter: `<name> extends <constraint>`, or the name alone;
+      - a primitive type: its name;
+      - a foreign value: `<name>: {foreign}`, with the name of the occurrence (`textContent: {foreign}`).
+   2. The text of the doc comment of the declaration, when it has one (`../language/grammar.md`, section 2.4).
+   3. **The native signatures** (FFI9, rule 7; `../language/interop.md`, section 9.3, rule 7), for a declaration that is `public` or `extern`: for each target of the `targets` of the root `canoa.json`, in the order `ts`, `rust`, `swift`, `kotlin`, one line `**<target>**` and a fence tagged with the target name that holds the native text of the entry line of the recorded API (`../language/interop.md`, section 10.2, rule 4), followed by its marks (`[free]`, `[if ios && !debug]`) on the line after the fence. The text is made by the one path of `architecture.md`, section 11.5: `lower_api`, `legalize` and `print_api`, on the one declaration. A declaration that is `extern` and not `public` has no line in the recorded API; the same path runs on it, so its line has the same form. (CD-editors-18)
+4. The native signatures need the facts of step 4 (`architecture.md`, section 11.5). When the build unit has an error of steps 1 to 3, part 3 is the one line "Native signatures appear when the package has no errors." (CD-editors-19)
+
+```canoa
+/** The text with one space on the side of the alignment. */
+public fn pad(text: string, align: Align): string {
+  return align == .Left ? `${text} ` : ` ${text}`
+}
+
+public enum Align: string { Left = "left", Right = "right" }
+```
+
+A hover on `pad` in this file `pad.cn`, in a package with the targets `ts` and `swift`, shows the fence `public fn pad(text: string, align: Align): string`, the doc text, then `**ts**` with the TypeScript head of `pad` and `**swift**` with its Swift head, each as the recorded API writes it.
+
+### 3.5 Go to definition
+
+`textDocument/definition` calls `canoa_ide::definition(s, file, o)`.
+
+1. `resolve(file, o)`. With no target, the answer is `null`.
+2. The location of the target:
+   - a local: the span of its binding in `BodySpans::locals`;
+   - a declaration, a field, a variant: the span of its name in its file (the `Decl` occurrence);
+   - a module: the empty span at offset 0 of the module file;
+   - a type parameter: the span of its name;
+   - a primitive type, a prelude declaration or a `std` declaration: the span of its name in its declaration file. The client cannot open a path `canoa:...`, so the answer is `null` for a target in a declaration file (ids 0 to 9). (CD-editors-20)
+   - a foreign value: `null` in 0.1; the engine does not answer this request (TOOL7).
+3. The answer is a list of `Location` values: one for each declaration of the target. A function declared in two disjoint `#if` branches (`../language/types-and-checking.md`, section 2.4) gives both, in source order.
+
+### 3.6 Signature help
+
+`textDocument/signatureHelp` calls `canoa_ide::signature_help(s, file, o)`. When the callee of the call is a foreign value, the request goes to the engine (section 4.6).
+
+1. Find the innermost `CallExpr` whose argument list holds `o`: `o` is after its `(` and at or before its `)`, or the `)` is missing. With none, the answer is `null`.
+2. The callee resolves by `res` to a declaration or a local of function type. With neither, the answer is `null`.
+3. The label is the head of the function (section 3.1), or for a value of function type the text of its type. `params` are the spans, inside the label, of the parameters, `self` left out. Each becomes the `label` of a `ParameterInformation` as `[start, end]` offsets in the label, counted in the position encoding of section 2.7.
+4. The active parameter is the number of top-level commas of the argument list before `o`. A `...` parameter stays active for every later argument. An index past the last parameter is sent as it is, and the client then marks no parameter. The **argument count** is the active parameter plus 1 (section 4.7).
+5. The answer has one signature, because Canoa has no overloads; `activeSignature` is 0, and `activeParameter` stands in the `SignatureHelp`. The documentation of the signature is the doc comment of the declaration, as Markdown. (CD-editors-21)
+
+### 3.7 Document symbols
+
+`textDocument/documentSymbol` calls `canoa_ide::symbols(s, file)` and answers a tree of `DocumentSymbol` values (CD-editors-22):
+
+| Item | `kind` | `children` |
+| --- | --- | --- |
+| `fn`, `extern fn` | 12 (Function); 6 (Method) inside `impl` | none |
+| `type` with a record type | 23 (Struct) | its fields, 8 (Field) |
+| `type` alias, `extern type` | 26 (TypeParameter) for an alias; 5 (Class) for an `extern type` | none |
+| `enum` | 10 (Enum) | its variants, 22 (EnumMember) |
+| `impl` | 5 (Class), with the name `impl Name` | its functions and constants |
+| `const` | 14 (Constant) | none |
+| `let` | 13 (Variable) | none |
+| `test` | 12 (Function), with the name `test "<name>"` | none |
+
+`range` is the span of the item, its doc comment and attributes included; `selectionRange` is the span of its name: the type name after `impl` for an `impl`, the string literal for a `test`. A field and a variant have no children; the payload fields of a variant are not symbols. An item inside an `#if` branch appears at the level of the branch; the branch is not a symbol. Imports and raw blocks are not symbols. The order is the source order.
+
+### 3.8 Formatting
+
+`textDocument/formatting` calls `canoa_ide::format(s, file)`, which runs `canoa_fmt::format` (`architecture.md`, section 4.4; `../language/grammar.md`, section 10). (CD-editors-23)
+
+1. When the file has a syntax error, the answer is `null`: the formatter never guesses (TOOL6; `../language/grammar.md`, section 10.6, rule 1). The syntax error is already in tier 1.
+2. Otherwise the answer is one `TextEdit` that turns the old text `A` into the formatted text `B`. When they are equal, the answer is the empty list. Else let `p` be the length in bytes of the longest common prefix of `A` and `B`, moved back to the start of the scalar that holds it; let `s` be the length of the longest common suffix that is at most `min(len(A), len(B)) − p`, made shorter until `len(A) − s` is a scalar border. The edit replaces the range `[p, len(A) − s)` of `A` with `B[p .. len(B) − s]`; the range is converted by section 2.7 on the text `A`.
+3. The options of the request (`tabSize`, `insertSpaces`) are not read: the format has no options (`../language/grammar.md`, section 10).
+4. Range formatting and formatting on type are not offered.
+
+A loose file is formatted by the same rules from `canoa_syntax::parse` of its text.
+
+### 3.9 Code actions
+
+`textDocument/codeAction` answers these actions (TOOL7; `../language/diagnostics.md`, section 4.1, rule 7; `../language/typescript-forms.md`, section 2.7, CD-tsforms-9):
+
+**The filter.** The request can carry `context.only`, a list of kinds. A kind `k` passes an entry `e` of the list when `k` equals `e` or starts with `e` followed by `.` (LSP 3.17), so `source.fixAll.canoa` passes `source`, `source.fixAll` and `source.fixAll.canoa`, and `quickfix` passes `quickfix`. With no `only`, every kind passes. VS Code sends `only: ["source.fixAll.canoa"]` for the `codeActionsOnSave` of section 6.2.
+
+1. **Quick fixes**, when the kind `quickfix` passes. `canoa_ide::code_actions(s, file, span)` with the span of the range of the request gives the fixes of the tier-1 diagnostics whose primary span meets the range (two spans `[a, b)` and `[c, d)` meet when `a <= d` and `c <= b`), and the server adds the fixes of the diagnostics of the current tier-2 result of the file (section 2.6, rule 5) whose span meets it. Each fix is one action: `title` is the title of the fix, `kind` is `quickfix`, `diagnostics` is the one diagnostic of the fix, `isPreferred` is true for a safe fix, and `edit` is a `WorkspaceEdit` with `changes` for each file of its edits. Every fix is offered, safe or not (`../language/diagnostics.md`, section 4.1, rule 7). The fixes of the rows of SYN14 are among them.
+2. **Fix all**, when the kind `source.fixAll.canoa` passes. The server adds the action `source.fixAll.canoa` with the title "Apply all safe fixes" when the tier-1 diagnostics of the file have at least one safe fix. Its `edit` comes from the rounds of `../language/typescript-forms.md`, section 2.7, steps 2 to 6, on this one file, in memory: the server makes a copy of the workspace, applies the edits of each round to the text of the file with `set_text` on the copy, and takes a snapshot of the copy for the next round. A fix with an edit in another file is skipped. At the end it drops the copy and answers one `TextEdit` from the first text to the last, made as in section 3.8, rule 2. The workspace of the server never changes. (CD-editors-24)
+3. A loose file has no code actions.
+
+The copy shares the slots of the workspace (each is an `Arc`); a round makes new slots only for the one file. `architecture.md` has no function for such a copy; section 12.2 lists the problem.
+
+### 3.10 The second set of features [next]
+
+These come after 0.1 (TOOL7). Each reads the roles of `SourceIndex::occurrences`, never the text (`architecture.md`, section 4.4):
+
+- references (`textDocument/references`);
+- rename (`textDocument/rename` and `textDocument/prepareRename`), with the rename test of TEST2;
+- semantic tokens (`textDocument/semanticTokens/full`);
+- inlay hints: types, copies and parameter names (`textDocument/inlayHint`).
+
+Also [next]: pushed diagnostics for clients without pull (section 2.6), and completion of the names of a foreign module in import braces (section 3.3, row 3).
+
+## 4. The TypeScript engine [0.1, step M7]
+
+The engine gives hover, completion and signature help on foreign values and inside raw `ts` text (TOOL7, TOOL8; FFI5a, the editor part; `../language/interop.md`, section 6.12). This section is the module `engine` of `canoa_lsp` (`architecture.md`, section 13.2, rule 5, CD-architecture-39).
+
+### 4.1 The stage and the fallback
+
+1. The engine is step M7, the last step of 0.1. It is not a gate of the release (ROAD). Its gate is the gate of M7: a scripted session over stdio gets a completion after `document.` and a hover on a member of an npm type, at Canoa positions, on the oldest supported `tsc` from 7.0 and on the newest (section 5).
+2. Lab L4, the first task of M5, fixes the interface of the client and measures its size on 7.0 and on 7.1 (ROAD). Sections 4.3 and 4.7 are the interface that L4 tests. The forms of 7.0 in section 4.7 were run on `tsc` 7.0.2; the forms of 7.1 are read from the source of 7.1.1-rc (evidence `canoa-specs/survey/research-ts-types.md`, section 3.4). When L4 measures a form of 7.1 that differs, the measured form replaces the form of section 4.7 before M7 starts, and nothing else in this chapter changes.
+3. **The fallback** (`../language/interop.md`, section 6.12, rule 5; FFI5a; ROAD, L4). When L4 shows that the API cannot be used, or when M7 is not done at the release, sections 4.2 to 4.8 move to **[next]**, and 0.1 ships with the check of `../language/interop.md`, section 6.7 alone. Then:
+   - the module `engine` is not built, and the server starts no child process;
+   - no position is a foreign position: a request at a foreign place is answered by Canoa itself (section 3). A hover on a foreign value shows the head line with the type `{foreign}`; completion after the `.` of a foreign value offers nothing; signature help on a foreign callee answers `null`;
+   - the errors of foreign values come from stage B on save, at tier 2 (section 2.6, rule 6), as in `canoa check`.
+
+   No other part of this chapter depends on the engine.
+
+### 4.2 Finding and starting the engine
+
+The server keeps at most one engine for each root package. For a root package `R`:
+
+1. **The `tsc` of the project.** Find the package `typescript` from the folder of the `canoa.json` of `R` upwards in `node_modules`, take its real path, and read its version, by `../language/interop.md`, section 12.1, rule 1. For a version from 7.0, resolve `@typescript/typescript-<platform>-<arch>` from the folder of the `typescript` package and take its file `lib/tsc` (`lib/tsc.exe` on Windows).
+2. **When the engine is on.** All of these hold: `R` has the target `ts`; the package `typescript` exists; its major and minor version is a row of the table of supported versions of TOOL9 from 7.0 and has a wire form in section 4.7 (7.0 and 7.1 in 0.1); the file of rule 1 exists.
+3. **When it is off,** the server sends one `window/showMessage` of type Info for `R`, the first time a request stands at a foreign place of a file of `R` (TOOL7: "the server says so one time"), with the first text that applies (CD-editors-25):
+   - no package `typescript`: "The project has no `typescript` package, so Canoa gives no suggestions on TypeScript values.";
+   - a version older than 7.0: "TypeScript `<version>` has no editor API. Suggestions on TypeScript values need `typescript` 7.0 or later.";
+   - a version from 7.0 that is not in the table: "TypeScript `<version>` is not a supported version for suggestions: `<versions>`.";
+   - no platform package: "`typescript` `<version>` needs the package `@typescript/typescript-<platform>-<arch>`."
+
+   A root package without the target `ts` gets no message.
+4. **When it starts.** The engine of `R` starts when the first stage-B job of `R` has written the check folder, because the engine reads that folder (`../language/interop.md`, section 6.12, rule 1). Before that, a request at a foreign place of `R` gets the answer of Canoa (section 4.1, rule 3). (CD-editors-26)
+5. **The command.** `<tsc> --api --async --cwd <the folder of the canoa.json of R>`, started with `canoa_host::Child::start` (`architecture.md`, section 13.2, rule 5). The server never passes `--runExternalCode`: with it the engine would start programs that the `tsconfig.json` names (evidence `canoa-specs/survey/research-ts-types.md`, section 9.2).
+6. **The handshake.** The client sends `initialize`, then opens the project of `.canoa/check/ts/tsconfig.json` of `R` (section 4.7). That file extends the project's own `tsconfig.json` (`../language/interop.md`, section 12.2), so the engine sees the options of the project.
+7. **The life.** The engine lives until the server ends or the engine fails (section 4.8). At `exit` the server closes the standard input of each engine, waits at most 1 second, and then ends the process. `canoa_host::Child` has only `start` and `send` (`architecture.md`, section 13), so this needs a method `Child::stop`; section 12.2 lists the problem.
+
+### 4.3 The client interface
+
+```rust
+// crates/canoa_lsp/src/engine.rs (the interface of the engine client; step M7)
+use std::path::PathBuf;
+use std::sync::{mpsc::Sender, Arc};
+use std::time::Instant;
+
+use canoa_host::{Child, HostError};
+use lsp_server::RequestId;
+
+/// The wire form of one minor version of `tsc --api` (section 4.7).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wire { V7_0, V7_1 }
+
+/// A position in a file of the check folder: its absolute path and a UTF-16 offset from the start of the file.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct EnginePos { pub file: PathBuf, pub utf16: u32 }
+
+/// One question of the server (section 4.6).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Ask {
+    Hover(EnginePos),
+    Completion(EnginePos),
+    /// The position is the last character of the callee of the call.
+    Signature(EnginePos),
+}
+
+/// One entry of `getCompletionsAtPosition`. `kind` is a number of the LSP `CompletionItemKind` (measured on 7.0.2).
+/// `replace` is its `replacementSpan` as a start and an end in UTF-16 units, when it has one.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct EngineItem { pub name: String, pub kind: u32, pub sort: String, pub replace: Option<(u32, u32)> }
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Answer {
+    Hover { type_text: String, doc: String },
+    Completion(Vec<EngineItem>),
+    Signature { labels: Vec<String>, doc: String },
+    /// The engine had no answer, or a call failed.
+    Nothing,
+}
+
+/// The engine of one root package. Its private fields also hold the handles of its snapshot and project
+/// and the questions in progress; they are not shown here.
+pub struct Engine { child: Child, wire: Wire, next_id: u64 }
+
+impl Engine {
+    /// Starts `<tsc> --api --async --cwd <root>`, sends `initialize`, and opens
+    /// `<root>/.canoa/check/ts/tsconfig.json`. Frames go to `events`.
+    pub fn start(tsc: PathBuf, root: PathBuf, wire: Wire, events: Sender<Event>) -> Result<Engine, HostError> { todo!() }
+    /// Tells the engine that the server wrote these files of the check folder, with these texts.
+    pub fn changed(&mut self, files: &[(PathBuf, Arc<str>)]) { todo!() }
+    /// Sends the first call of a question. The answer comes later from `on_frame`.
+    pub fn ask(&mut self, waiting: RequestId, ask: Ask) { todo!() }
+    /// Reads one frame of the engine. Returns the answer of a question when its last call is answered.
+    pub fn on_frame(&mut self, frame: &[u8]) -> Option<(RequestId, Answer)> { todo!() }
+    /// The questions that wait, with the time at which each was asked.
+    pub fn waiting(&self) -> Vec<(RequestId, Instant)> { todo!() }
+    /// Closes the standard input of the child, waits at most 1 second, then ends it (needs `Child::stop`, section 4.2, rule 7).
+    pub fn stop(self) { todo!() }
+}
+
+/// A UTF-8 offset of `text` as a UTF-16 offset.
+pub fn to_utf16(text: &str, offset: u32) -> u32 {
+    text[..offset as usize].encode_utf16().count() as u32
+}
+
+/// A UTF-16 offset of `text` as a UTF-8 offset. An offset inside a surrogate pair gives the offset after the pair;
+/// an offset past the end gives the end.
+pub fn from_utf16(text: &str, units: u32) -> u32 {
+    let mut seen = 0;
+    for (i, c) in text.char_indices() {
+        if seen >= units {
+            return i as u32;
+        }
+        seen += c.len_utf16() as u32;
+    }
+    text.len() as u32
+}
+```
+
+`Event` is the event of the loop (section 2.3). `canoa_host` knows only frames; every method name and field of the protocol lives in this module (`architecture.md`, CD-architecture-39). A question is a short list of calls (section 4.7). `ask` sends the first call; `on_frame` takes each answer, sends the next call, and returns the `Answer` after the last one. The loop never waits for the engine (TOOL7).
+
+**The time limit.** A question that has no answer 2 seconds after `ask` is answered to the editor with the answer of Canoa (section 4.1, rule 3), and its late answer is dropped. The loop computes its wait of section 2.3, point 2, as the smaller of 100 ms and the time to the next limit. (CD-editors-27)
+
+### 4.4 The files that the engine sees
+
+The engine reads only the check folder of its root package (`../language/interop.md`, section 6.12, rule 1). A stage-B job writes the whole folder: the generated file of each module, the runtime file, the copies of the hand-written TypeScript files and `tsconfig.json` (`../language/interop.md`, section 12.2). The server keeps, for each generated file of the folder, the `OutputFile` that it last wrote there (its text and its span map, `architecture.md`, section 14.1) and the Canoa text that it was made from, and the `WritePlan` that it applied last to the folder. When a stage-B job of `R` ends and the engine of `R` runs, the server calls `Engine::changed` with the files that the job wrote.
+
+Before a question about a file `F` of the root package `R`, the server makes the folder hold the generated file of the current text of `F` (CD-editors-28):
+
+1. When a stage-B job of `R` runs, the server asks nothing; the request gets the answer of Canoa.
+2. When the generated file of `F` was made from the current text of `F`, go to step 5.
+3. When tier 1 of `F` has an error, the server asks nothing: a file with an error has no output (`architecture.md`, section 12.4, CD-architecture-32). The request gets the answer of Canoa.
+4. Build `F` with `Files::One(F)` and the goal and options of stage B (section 2.6, rule 6: `Goal::Emit` for the target `ts`, `--debug`, the `platform` of `canoa.json`, `EmitOptions::check_layout`). Write the `OutputFile` of `F` to its path in the check folder with `canoa_host::apply` (`architecture.md`, section 13.1, rule 4) and a `WritePlan` that the server makes itself: `write` holds that one file, `remove` is empty, and `manifest` is the manifest of the last plan applied to the folder with the new hash of that file. `plan_writes` is not used here: with one output it would remove every other generated file of the folder. Then call `Engine::changed` with the file.
+5. Map the position (section 4.5) and call `Engine::ask`.
+
+**The probe.** A completion right after `.` or `?.` has no member name yet, so the text has a syntax error, and step 3 would stop it. For such a completion the server uses the text of `F` with the **probe word** `x` inserted at `o`: it makes a copy of the workspace as in section 3.9, rule 2, calls `set_text` on the copy with that text, and does steps 3 to 5 on the copy. A Canoa member access on a foreign value is not checked by Canoa (`../language/interop.md`, section 6.7), so the probe gives no error of its own. The position sent to the engine is the start of the probe word in the generated file. The generated file then holds the probe; it is written again before the next question about `F` (step 2 sees that it was not made from the current text) and by the next stage-B job. (CD-editors-28)
+
+Measured with `tsc` 7.0.2: after `document.x` was written into a generated file and `updateSnapshot` took the change, `getCompletionsAtPosition` at the start of `x` gave 271 entries, among them `createElement`, `body` and `title` (measured for this chapter).
+
+### 4.5 Positions in both directions
+
+**From Canoa to the engine.** For an offset `o` in the Canoa file `F`:
+
+1. Take the `OutputFile` `G` of `F` of section 4.4.
+2. Find the output offset `b` of `o` by the reverse lookup of `architecture.md`, section 14.3, with one change: an entry qualifies when its source range holds `o` or ends at `o` (`source.start <= o <= source.end`), so the end of a word, where a completion asks, still finds the entry of the word. Take the qualifying `Source` or `Raw` entry with the shortest source range; on a tie, the one that holds `o`. For a `Raw` entry, and for an entry whose two ranges have the same length, `b = out.start + (o − source.start)`; else `b = out.start`. With no such entry, the position has no engine position, and the request gets the answer of Canoa. (CD-editors-53)
+3. The engine position is the path of `G` and `to_utf16(G.text, b)` (section 4.3). Positions of the API are UTF-16 code units (`../language/interop.md`, section 6.12, rule 2).
+
+**From the engine to Canoa.** For a UTF-16 span `[u1, u2)` in the file `G`, the `replacementSpan` of a completion entry (section 4.7):
+
+1. `b1 = from_utf16(G.text, u1)` and `b2 = from_utf16(G.text, u2)`.
+2. `E = SpanMap::find(b1)` (`architecture.md`, section 14.3). When `E` is a `Raw` entry, or a `Source` entry whose two ranges have the same length, and `b2 <= E.out.end`, the Canoa range is `[E.source.start + (b1 − E.out.start), E.source.start + (b2 − E.out.start))`. Otherwise the span has no Canoa range, and the item uses the word range of section 3.1 instead. (CD-editors-53)
+
+### 4.6 The requests that go to the engine
+
+An offset `o` of a file `F` is a **foreign place** for a request when one row of this table holds (`../language/interop.md`, section 6.12, rule 3; TOOL8). It is a **foreign position** when, in addition, the engine of the owner of `F` is on and running; only then does the request go to the engine.
+
+| Request | `o` is a foreign place when | Question |
+| --- | --- | --- |
+| `textDocument/hover` | `o` is in the content of a raw text with the tag `ts`; or the target of `resolve(F, o)` is a foreign value; or the innermost expression whose span holds `o` has the type `{foreign}` | `Ask::Hover` at `o` |
+| `textDocument/completion` | `o` is in the content of a raw text with the tag `ts`; or the context is a member (section 3.3, row 4) and the receiver has the type `{foreign}` | `Ask::Completion` at `o`, with the probe of section 4.4 when the member name is empty |
+| `textDocument/signatureHelp` | `o` is in the content of a raw text with the tag `ts`; or the callee of the call of section 3.6, step 1 has the type `{foreign}` | `Ask::Signature` at the last character of the callee |
+
+**A call in raw text.** Canoa does not parse the content of a raw text, so for signature help there the call is found from the characters: walk back from `o` inside the content, counting `)`, `]` and `}` against `(`, `[` and `{`, to the first `(` that is open at `o`. The argument index is the number of `,` at depth 0 between that `(` and `o`, and the argument count is that index plus 1. The callee ends at the last character before the `(` that is not white space. With no such `(` in the content, the answer is `null`. Strings and comments of the content are not skipped. (CD-editors-29)
+
+A raw text with the tag `ts` stands in the body of an inline `extern fn`, in an `extern type`, or at the top level of a module (FFI2, FFI3). Its content is printed byte for byte with a `Raw` entry (`architecture.md`, section 14.1), so every offset of it maps. A raw text inside a branch of `#if` that the configuration of stage B does not take is not in the generated file and does not map (section 4.5, step 2).
+
+Every other request, and every request at a foreign place that is not a foreign position, is answered by Canoa (section 3). The engine never answers a request on a position that is not foreign. Raw text of the targets `rust`, `swift` and `kotlin` has no suggestions in 0.1 (TOOL8).
+
+### 4.7 The calls and the answers
+
+The frames are JSON-RPC 2.0 with the `Content-Length` header of LSP, on the standard input and output of the child. Each call names the snapshot `S` and the project `P` that the last `updateSnapshot` or `createSnapshot` gave.
+
+| Step | Wire 7.0 (run on `tsc` 7.0.2) | Wire 7.1 (read from the source of 7.1.1-rc) |
+| --- | --- | --- |
+| start | `initialize {}` gives `{ useCaseSensitiveFileNames, currentDirectory }` | `initialize {}` gives `{ caseSensitivity, currentDirectory }` |
+| open | `updateSnapshot { openProjects: [<tsconfig path>] }` gives `{ snapshot, projects }`; `P` is `projects[0].id`, the path of the `tsconfig.json` | `createSnapshot { openProjects: [<tsconfig path>] }` gives `{ snapshot, projects }`; `P` is `projects[0].id`, a number |
+| a file was written | `updateSnapshot { fileChanges: { changed: [<paths>] } }`, then `release { snapshot: <old S> }` | `updateSnapshot { snapshot: S, changes: { fileSystem: { kind: "layer", files: { <path>: <text> } } } }`, then `release { snapshot: <old S> }` |
+
+The questions use the same methods and fields on both wires; only the type of `P` differs:
+
+1. **Hover.** `getSymbolAtPosition { snapshot, project, file, position }`. When the symbol has the flag `Alias`, `getAliasedSymbol { snapshot, project, symbol }`, because the documentation of an alias is empty. Then `getTypeAtPosition { snapshot, project, file, position }` and `typeToString { snapshot, project, type, flags: 1 }` (1 is `NoTruncation`), and `getDocumentationComment { snapshot, project, symbol }`. The hover of the editor is a fence tagged `ts` that holds `<name>: <type text>` (the type text alone when there is no symbol), then the documentation. Its range is the word range at `o` (section 3.1).
+2. **Completion.** `getCompletionsAtPosition { snapshot, project, file, position, triggerCharacter: "." }` (no `triggerCharacter` inside raw text). Each entry gives one completion item: `label` is its `name`, `kind` is its `kind` (a number of the LSP `CompletionItemKind`, measured on 7.0.2), `sortText` is its `sortText`, and the `textEdit` replaces the word range, or the range that its `replacementSpan` maps to (section 4.5), with the name. These items have no `data` and are not resolved: `completionItem/resolve` returns them unchanged.
+3. **Signature help.** `getTypeAtPosition` at the last character of the callee, then `typeToString { ..., flags: 1 }`. The text is one signature `(a: A, b?: B) => R`, or several in the form `{ <sig>; <sig>; }`. The labels are the text, or the parts between the outer braces cut at each `;` at bracket depth 0, trimmed; a part that does not start with `(` or `<` is a property, not a signature, and is dropped. When no label is left, the answer is `Answer::Nothing`. The parameters of a label are the parts of its first list in parentheses at depth 0 (after an optional `<...>`), cut at each `,` at depth 0, trimmed; the depth counts `(`, `[`, `{` and `<` against `)`, `]`, `}` and a `>` that does not follow `=`. The active signature is the first one whose parameter count is at least the argument count of section 3.6, step 4 (in raw text, of section 4.6), or the last one when none is; the active parameter is the argument index of the same rule. The parameters become `[start, end]` offsets in the label, as in section 3.6, step 3. The documentation comes from `getSymbolAtPosition` and `getDocumentationComment` at the same position. Wire 7.0 has no `signatureToString` (measured: "unknown API method"), so both wires use `typeToString`. (CD-editors-29)
+
+A call that the engine answers with an error ends the question with `Answer::Nothing`; the request gets the answer of Canoa, and the server writes a log line. The engine stays on.
+
+### 4.8 When the engine is missing or fails
+
+| Case | What the server does |
+| --- | --- |
+| the engine is off (section 4.2, rule 3) | one message for the root package; every request gets the answer of Canoa |
+| the engine does not start (`HostError`) | a log line and one `window/showMessage` of type Warning: "The TypeScript engine did not start: `<reason>`." The engine of the root package is off until the server restarts. |
+| the engine ends (`on_event` gets `None`; `architecture.md`, section 13.2, rule 5) | every waiting question gets the answer of Canoa; one `window/showMessage` of type Warning: "The TypeScript engine stopped. Suggestions on TypeScript values are off until the language server restarts." The server does not start it again in the same session. |
+| a frame that is not JSON-RPC, or an answer to an unknown id | the server stops the engine (section 4.2, rule 7) and handles it as the row above |
+| a call answered with an error | section 4.7: that question gets the answer of Canoa; the engine stays on |
+| no answer within 2 seconds | section 4.3: that question gets the answer of Canoa |
+
+An engine that is off never stops the other features. (CD-editors-25)
+
+## 5. Tests of the server
+
+The server has two kinds of tests: scenes in memory, which `cargo test` runs on every CI host of TEST6, and sessions over stdio, which run the real binary for the gates of M4 and M7.
+
+### 5.1 Scenes in memory
+
+A scene runs the server through a connection in memory: `lsp_server::Connection::memory()` (TEST2; `architecture.md`, section 13.4). (CD-editors-30)
+
+1. **The entry.** `run_lsp` reads the arguments, makes the stdio connection, and calls `serve(connection, ServeOptions { idle: Idle::Timer })`, which holds the whole loop. A scene calls `serve` on a thread with one end of `Connection::memory()` and `Idle::Manual`, and speaks to it with the other end:
+
+   ```rust
+   // crates/canoa_lsp/src/lib.rs (the entry of the loop)
+   pub struct ServeOptions { pub idle: Idle }
+
+   /// `Timer`: the waits of sections 2.3 and 4.3 run on the clock. `Manual`: a scene drives them (point 3).
+   #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+   pub enum Idle { Timer, Manual }
+
+   /// Runs the loop of section 2.3 on the connection until `exit`; returns the exit code of section 2.1, rule 4.
+   pub fn serve(connection: lsp_server::Connection, options: ServeOptions) -> i32 { todo!() }
+   ```
+
+2. **The files.** A scene writes its project into a new folder under the temporary folder of the system: each `canoa.json` and each source file. The host layer reads the files from there, as in the editor.
+3. **Determinism.** Two parts of the loop depend on time: the idle wait of section 2.3, point 2, and the time limit of section 4.3. Under `Idle::Manual` both are off: the loop waits with no limit, and a question to the engine has no time limit. The scene sends the notification `canoa/idle` (a method that the server accepts only under `Idle::Manual`) where the editor would be idle, and the loop then does what point 2 of section 2.3 does after 100 ms. And a scene can give the loop a queue of several messages at once with `canoa/batch` (same option), whose parameter is a list of messages: the loop handles them as one queue of section 2.3, point 3. So rules 1 and 2 of section 2.5 are tested without a race. (CD-editors-30)
+4. **The checks.** Each answer and each message of the server is compared, as JSON with sorted keys, with an inline snapshot of `expect-test` (`architecture.md`, section 19, rule 7). Paths in the JSON are written relative to the folder of the scene.
+
+The scenes of 0.1, one test each at least. The scenes of the rows tiers, completion, hover, definition and formatting run once on a `.cn` file and once on a `.canoa` file (`testing.md`, section 3.4, test 6):
+
+| Area | Scenes |
+| --- | --- |
+| process | initialize and capabilities with and without `utf-8` in `positionEncodings`; `shutdown` then `exit` gives 0; `exit` alone gives 1; a request after `shutdown`; an unknown method; an argument other than `--stdio` |
+| sync | open, change, close of a file that exists on disk and of one that does not; a watched-file event for a file that is not open; a change that keeps the text |
+| requests in a queue | a request and its cancel in one batch (-32800); a request and a change of its document in one batch (-32801); a request and a change of another document (answered) |
+| tiers | a pull gives tier 1 only before `canoa/idle`; after `canoa/idle` and the end of the job, `workspace/diagnostic/refresh`, then a pull gives both tiers; `unchanged` with an equal `previousResultId`; a tier-2 result of an old text is not returned |
+| project | an error in `canoa.json` with the file open (pulled) and closed (`showMessage`); a dependency package edited in its own document |
+| root packages | the template `workspace` of PRJ3: a file of `shared/` answered from the workspace of `shared`, and its change seen in a file of `web/`; a dependency added to `canoa.json` and then removed (discovery again); a loose file with no owner and one outside the source folder (syntax errors, formatting, one `showMessage`) |
+| positions | a text with `é`, an emoji and a CJK character, with UTF-16 and with UTF-8 |
+| completion | each row of section 3.3 and each context of the expected enum; resolve with the same and with a newer version |
+| hover | a local, a parameter, a function of an `impl`, a field, a variant, a module alias, a type parameter; a `public` declaration with the native lines of two targets; the same with an error in another file; a non-`public` `extern fn` |
+| definition | a local, an imported name, a module, a field through a shorthand field, a prelude name (`null`) |
+| signature help | the active parameter at each comma; a `...` parameter; a call with no `)` |
+| symbols | every row of section 3.7, items in `#if` |
+| formatting | a text that changes, a text that does not, a text with a syntax error (`null`) |
+| code actions | the fix of a row of SYN14 (safe, preferred); a fix that is not safe; `source.fixAll.canoa` over three rounds; the filters `["source.fixAll.canoa"]` (the request of `codeActionsOnSave`), `["source"]` and `["quickfix"]` |
+| stage B | a save puts its root packages into the queue; a save during a job runs the job again; a project with no `typescript` package gives `typescript-not-checked` on `canoa.json` |
+| errors | a panic in a handler gives -32603 and the next request is answered |
+
+A scene is a few lines of Rust:
+
+```rust
+// crates/canoa_lsp/tests/scenes.rs (one scene)
+#[test]
+fn completion_offers_variants_after_a_leading_dot() {
+    let mut scene = Scene::new(&[
+        ("canoa.json", r#"{ "targets": { "ts": { "platform": "node" } } }"#),
+        ("src/layout.cn", "export enum Align { Left, Right }\nexport fn f(a: Align): bool { return a == . }\n"),
+    ]);
+    scene.open("src/layout.cn");
+    let answer = scene.request("textDocument/completion", scene.at("src/layout.cn", 1, 43));
+    expect![[r#"["Left", "Right"]"#]].assert_eq(&scene.labels(&answer));
+}
+```
+
+### 5.2 Sessions over stdio
+
+1. **The gate of M4** (ROAD): a script starts the built binary `canoa lsp`, opens a project with a `.cn` file and a `.canoa` file, and gets diagnostics, completion, hover, definition and formatting in each. The time of the gate, from an edit of one function body in a file of 2,000 lines to its diagnostics, is the row "an edit to the diagnostics" of the compiler benchmark of `testing.md`, section 12.6, on the machine of section 12.4 there: 50 ms, the one number of TEST4 (TOOL7). The script does not measure time, because a CI runner is not that machine. (CD-editors-55)
+2. **The gate of M7** (ROAD): a script opens the example web project with its `node_modules`, saves a file so that stage B writes the check folder, and gets a completion after `document.` and a hover on a member of an npm type, at Canoa positions. It runs two times: with the oldest supported `typescript` from 7.0 and with the newest (TOOL9). It is not a gate of 0.1 (section 4.1).
+3. Both scripts are Rust tests in `crates/canoa_lsp/tests/stdio.rs` that start the binary with `canoa_host`; CI runs them on Linux x64 (TEST6).
+
+## 6. The VS Code extension
+
+The extension is a thin client: the TextMate grammar `source.canoa`, snippets, the JSON schema of `canoa.json`, and a client that starts `canoa lsp` (TOOL8). It comes at M4 (TOOL8, ROAD).
+
+### 6.1 The files
+
+| File | Content |
+| --- | --- |
+| `editors/vscode/package.json` | the manifest of section 6.2 |
+| `editors/vscode/package-lock.json` | the exact versions of the npm packages |
+| `editors/vscode/tsconfig.json` | the TypeScript settings of `src/` (`strict`, `module` and `moduleResolution` `node16`, `noEmit`), which `npm run typecheck` checks, because esbuild does not check types |
+| `editors/vscode/esbuild.mjs` | the bundle step: `src/extension.ts` into `dist/extension.js`, with `bundle: true`, `platform: "node"`, `format: "cjs"`, `external: ["vscode"]` |
+| `editors/vscode/src/extension.ts` | `activate` and `deactivate`: the client (section 6.3) |
+| `editors/vscode/src/binary.ts` | `findCanoa`: the lookup of PRJ5 (section 6.3) |
+| `editors/vscode/language-configuration.json` | comments, brackets, pairs, indentation (section 6.6) |
+| `editors/vscode/syntaxes/canoa.tmLanguage.json` | the TextMate grammar (section 6.5); its keyword and operator lists are generated (section 9) |
+| `editors/vscode/snippets/canoa.json` | the snippets (section 6.7) |
+| `editors/vscode/schemas/canoa.schema.json` | the JSON schema of `canoa.json` (section 6.8) |
+| `editors/vscode/test/grammar.test.mjs` and `editors/vscode/test/fixtures/` | the grammar tests (section 6.9) |
+| `editors/vscode/test/extension/` and `editors/vscode/.vscode-test.mjs` | the extension tests (section 6.9) |
+| `editors/vscode/images/icon.png` | the icon, a PNG of 256 by 256 pixels (`vsce` refuses SVG) |
+| `editors/vscode/README.md`, `CHANGELOG.md`, `LICENSE` | the page of the Marketplace, the changes, the license of the repository |
+| `editors/vscode/.vscodeignore` | everything except `dist/`, `syntaxes/`, `snippets/`, `schemas/`, `images/`, `language-configuration.json`, `package.json`, `README.md`, `CHANGELOG.md` and `LICENSE` |
+
+`dist/` and `node_modules/` are not committed.
+
+### 6.2 The manifest `package.json`
+
+```json
+{
+  "name": "canoa",
+  "displayName": "Canoa",
+  "description": "Canoa: diagnostics, completion, hover, formatting and colors for .cn and .canoa files.",
+  "publisher": "canoalang",
+  "version": "0.1.0",
+  "license": "SEE LICENSE IN LICENSE",
+  "private": true,
+  "repository": { "type": "git", "url": "https://github.com/canoalang/canoa", "directory": "editors/vscode" },
+  "engines": { "vscode": "^1.91.0" },
+  "categories": ["Programming Languages", "Formatters", "Snippets"],
+  "icon": "images/icon.png",
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "The language server runs the project's own canoa and tsc, so it starts only in a trusted workspace. Colors and snippets work in every workspace."
+    },
+    "virtualWorkspaces": { "supported": false, "description": "The Canoa language server reads files on disk." }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "canoa",
+        "aliases": ["Canoa", "canoa"],
+        "extensions": [".cn", ".canoa"],
+        "configuration": "./language-configuration.json",
+        "icon": { "light": "./images/icon.png", "dark": "./images/icon.png" }
+      },
+      { "id": "jsonc", "filenames": ["canoa.json"] }
+    ],
+    "grammars": [
+      {
+        "language": "canoa",
+        "scopeName": "source.canoa",
+        "path": "./syntaxes/canoa.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.typescript": "typescript",
+          "meta.embedded.line.typescript": "typescript",
+          "meta.embedded.block.rust": "rust",
+          "meta.embedded.line.rust": "rust",
+          "meta.embedded.block.swift": "swift",
+          "meta.embedded.line.swift": "swift",
+          "meta.embedded.block.kotlin": "kotlin",
+          "meta.embedded.line.kotlin": "kotlin"
+        }
+      }
+    ],
+    "snippets": [{ "language": "canoa", "path": "./snippets/canoa.json" }],
+    "jsonValidation": [{ "fileMatch": "canoa.json", "url": "./schemas/canoa.schema.json" }],
+    "configurationDefaults": {
+      "[canoa]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true,
+        "editor.codeActionsOnSave": { "source.fixAll.canoa": "explicit" }
+      }
+    },
+    "commands": [{ "command": "canoa.restartServer", "title": "Restart Language Server", "category": "Canoa" }]
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test test/grammar.test.mjs",
+    "test:extension": "vscode-test",
+    "package": "vsce package --no-dependencies --out dist/canoa.vsix"
+  },
+  "dependencies": { "vscode-languageclient": "12.0.0" },
+  "devDependencies": {
+    "@types/vscode": "1.91.0",
+    "@vscode/test-cli": "0.0.15",
+    "@vscode/test-electron": "3.1.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "ovsx": "1.4.0",
+    "typescript": "7.0.2",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.4.0"
+  }
+}
+```
+
+Rules (evidence `canoa-specs/survey/research-editors.md`, sections 2 and 3):
+
+1. **One language id.** `.cn` and `.canoa` both map to the language id `canoa` (ID2, ID3, TOOL8). The alias `Canoa` is the name in the language picker.
+2. **`canoa.json` is JSON with comments** (PRJ1): the second entry of `languages` gives it the language `jsonc`, and `jsonValidation` gives it the schema. The client also syncs it (section 6.3), so the client pulls its diagnostics from the server (section 2.6, rule 8).
+3. **Activation.** `activationEvents` is empty: VS Code activates an extension for the languages it contributes. The extension does not activate on a folder that holds only `canoa.json`.
+4. **The floor** `^1.91.0` is the floor of `vscode-languageclient` 12.0.0, and `@types/vscode` is pinned to it, because `vsce` refuses a newer one.
+5. **No setting for the binary.** The extension has no setting `canoa.server.path`: the binary comes from the rule of PRJ5 only (TOOL8), and `CANOA_BINARY` serves the case of a binary outside the project. (CD-editors-31)
+6. **No format on save by default.** The format is canonical, but a save that reformats code that a person did not touch is a choice of the person. `editor.formatOnSave` stays at its default. `source.fixAll.canoa` on an explicit save is the default (`../language/typescript-forms.md`, CD-tsforms-9). (CD-editors-32)
+7. **No semantic tokens** in 0.1: they are in the second set (TOOL7), so no `semanticTokenScopes` and no setting for them.
+
+### 6.3 The client and the binary
+
+`src/extension.ts`:
+
+1. **`activate(context)`** makes the output channel "Canoa" (its log takes the standard error of the server), registers the command `canoa.restartServer`, and subscribes to `vscode.workspace.onDidGrantWorkspaceTrust`. Then it calls `start()`.
+2. **`start()`**: when `vscode.workspace.isTrusted` is false, it does nothing: in Restricted Mode no server starts, because the server runs the project's binary and the project's `tsc` (section 2.6, rule 6; section 4). On a grant of trust it calls `start()` again. (CD-editors-33) When trusted, it calls `findCanoa()`, which gives the path of the binary or an error message. With an error message it shows that message as an error, with the button "Retry", which calls `start()`. With a binary it makes the client:
+   - `ServerOptions`: `{ command: <path>, args: ["lsp"] }`, with no `transport`, so the client speaks on stdio and adds no argument;
+   - `LanguageClientOptions`: `documentSelector` `[{ scheme: "file", language: "canoa" }, { scheme: "untitled", language: "canoa" }, { scheme: "file", pattern: "**/canoa.json" }]`, `outputChannel` the channel of point 1, and `diagnosticPullOptions` `{ onChange: true, onSave: true }`;
+   - the client id `canoa` and the name "Canoa", so the setting `canoa.trace.server` of `vscode-languageclient` works without a declaration.
+3. **`canoa.restartServer`** stops the client when it runs, then calls `start()`, so a new `npm install` is seen.
+4. **`deactivate()`** stops the client and returns its promise.
+
+`src/binary.ts`, `findCanoa()`, is the rule of PRJ5, which editors use too (PRJ5, TOOL8), as `cli-and-projects.md`, section 9 writes it out. It runs in the extension host, which has Node and `fs`:
+
+1. The environment variable `CANOA_BINARY` of the extension host, when it is not empty. The path is used as it is; a path that does not exist gives the message "CANOA_BINARY names `<path>`, which does not exist."
+2. **The manifest folder** `M`: the folder of the `canoa.json` that owns the **activating document** (section 2.2, rule 1): the first entry of `vscode.workspace.textDocuments` whose `languageId` is `canoa` and whose URI has the scheme `file`, at the time of `start()`. When there is no such document, or it has no owner, `M` is the first workspace folder. From `M` upwards, the first folder that holds `node_modules/canoa`. Take its real path `r` (`fs.realpathSync`), and then the file `<dirname(r)>/@canoa/cli-<platform>-<arch>/canoa`, with `canoa.exe` on Windows, where `<platform>` is `process.platform` (`darwin`, `linux`, `win32`) and `<arch>` is `process.arch` (`x64`, `arm64`). With npm the real path is the folder itself; with pnpm it is the folder inside `node_modules/.pnpm/`, where the platform package is its sibling. When the file exists, it is the binary. When `node_modules/canoa` exists and the file does not, the lookup stops with the message of `cli-and-projects.md`, section 9: "`r` has no package @canoa/cli-<platform>-<arch>. Run `npm install`." It does not go on to point 3. (CD-editors-34)
+3. `canoa` on `PATH`: the first folder of `PATH`, in order, that holds a file `canoa` (on Windows `canoa.exe`, else `canoa.cmd`). The file can be the launcher of the npm package, so the extension runs it one time with the argument `--exe-path` (through the shell for a `.cmd` file) and takes the first line of its output as the binary (`cli-and-projects.md`, sections 4.15 and 9; `npm-and-vite.md`, section 3.5). When that run fails, nothing is found.
+4. Nothing found: the message of PRJ5, "Run `npm install`, or put canoa on PATH, or set CANOA_BINARY."
+
+The scope `@canoa` is one constant of `src/binary.ts`: the test of the release job checks that it equals the scope of `npm-and-vite.md`, section 3.1, which becomes `@canoalang` when `@canoa` is not free (`npm-and-vite.md`, section 4.4, step 2). The extension never runs `node_modules/.bin/canoa`, which is a shell script under pnpm and a `.cmd` file on Windows, and starts Node only through the launcher on `PATH`, one time, in point 3 (PRJ5, TOOL8).
+
+The extension holds no binary of its own: the binary is the version that the project pins, so the editor and `canoa check` give the same diagnostics. The package is one VSIX for all platforms (section 6.10). (CD-editors-35)
+
+### 6.4 Trust
+
+`capabilities.untrustedWorkspaces.supported` is `"limited"`. In Restricted Mode the declarative parts work (the grammar, the snippets, the language configuration, the schema), and no server starts (section 6.3, point 2). Both modes are tested (section 6.9).
+
+### 6.5 The TextMate grammar
+
+`syntaxes/canoa.tmLanguage.json` has the `scopeName` `source.canoa`. It is lexical: it colors tokens and never resolves a name (`../language/grammar.md`, section 8.4; evidence `canoa-specs/survey/research-editors.md`, section 3.6). Its scopes are the scopes of the table of `../language/grammar.md`, section 8.4, with the suffix `.canoa`.
+
+**The top-level patterns**, in this order: `#comments`, `#raw`, `#attribute`, `#strings`, `#template`, `#numbers`, `#member`, `#function-name`, `#keywords`, `#type-name`, `#operators`, `#punctuation`. TextMate takes the match that starts first on the line, and of two matches that start at the same place, the one of the earlier pattern. A member name and the name of a function take any Word, keywords included (`../language/grammar.md`, section 3.4, rule 5), so their entries come before `#keywords`: in `x.match(y)` and in `fn new()` inside an `impl`, the Word is a name. `#type-name` comes after `#keywords`, so that in `for (const type of types)` the word `of` stays a keyword. The repository holds one entry for each:
+
+| Entry | Rule |
+| --- | --- |
+| `comments` | `/**` (not followed by `/`) to `*/` as `comment.block.documentation.canoa`; `/*` to `*/` as `comment.block.canoa`; `//` to the line end as `comment.line.double-slash.canoa` |
+| `raw` | the twelve rules of the raw text below |
+| `attribute` | `@` followed at once by a tag and `(`, to the matching `)`, as `meta.decorator.canoa`; a nested rule counts the parentheses (`../language/grammar.md`, section 3.9); a mark `@` followed by a Word, as `meta.decorator.canoa` |
+| `strings` | `"` to `"` as `string.quoted.double.canoa` and `'` to `'` as `string.quoted.single.canoa`, each with the escapes of `../language/grammar.md`, section 3.6 as `constant.character.escape.canoa` |
+| `template` | `` ` `` to `` ` `` as `string.template.canoa`, with escapes, and holes `${` to `}` with the scopes of the hole punctuation; inside a hole the top-level patterns, with a nested rule for `{` and `}` so that the hole ends at its own `}` |
+| `numbers` | the literals of `../language/grammar.md`, section 3.5, as `constant.numeric.canoa` |
+| `member` | `(?<=[^.]\.\|^\.)[A-Za-z_][A-Za-z0-9_]*` as `variable.other.property.canoa`: a Word after `.` or `?.`, and not after the `..` of a range or the `...` of a spread |
+| `function-name` | `(?<=\bfn )[A-Za-z_][A-Za-z0-9_]*` as `entity.name.function.canoa` |
+| `keywords` | **generated** (section 9): first the patterns of the contextual keywords below, in the order of their table; then one `match` for each scope of the table of `../language/grammar.md`, section 8.4, in the order of its rows, with the reserved words of that scope, sorted by code point, as `\b(?:w1\|w2\|...)\b`. The pattern of `keyword.control.canoa` ends with `\|#(?:else\|if)\b`, for `#if` and `#else` |
+| `type-name` | `(?<=\btype \|\benum \|\bimpl )[A-Za-z_][A-Za-z0-9_]*` as `entity.name.type.canoa`; it also takes the name after `extern type` |
+| `operators` | **generated** (section 9): the Canoa operators (section 9.2, rule 2) as `keyword.operator.canoa`, longest first |
+| `punctuation` | `,` `;` `:` and the brackets |
+
+**Contextual keywords** (`../language/grammar.md`, section 3.4, rule 2). A contextual word gets a keyword scope only in the place where it is a keyword; everywhere else it is a plain identifier: in `const type = event.type` neither `type` is a keyword, and in `for (const of of ofs)` only the second `of` is. Each pattern is a `match` whose group 1, the word, takes the scope (`captures`), so the blanks before the word take none. Each lookbehind is a choice of parts of fixed width, which Oniguruma accepts. The generated patterns are (CD-editors-36):
+
+| Word | Pattern | Scope |
+| --- | --- | --- |
+| `from` | `\b(from)\b(?=[ \t]*")` | `keyword.control.import.canoa` |
+| `of` | `(?<=[\w)\]}] )(?<!\bconst \|\blet )(of)\b(?= )` | `keyword.operator.expression.canoa` |
+| `type` | three patterns: `(?:^[ \t]*\|(?<=\bexport \|\bpublic \|\bextern ))(type)\b(?=[ \t]+[A-Za-z_])`; `(?<=\bimport )(type)\b(?=[ \t]*[{*])`; `(?<=\bexport )(type)\b(?=[ \t]*\{)` | `storage.type.canoa` |
+| `test` | `^[ \t]*(test)\b(?=[ \t]*")` | `storage.type.canoa` |
+| `ts`, `rust`, `swift`, `kotlin` | only inside the rules `raw` and `attribute` | `entity.name.function.tagged-template.canoa` in `raw` |
+
+A lexical grammar does not see every place of `../language/grammar.md`, section 3.4, rule 2: `type` after an attribute or a mark on the same line gets no scope, and the name after it still gets `entity.name.type.canoa`. The words for later and the TypeScript words have no keyword scope; the diagnostics mark them (`../language/grammar.md`, section 8.4).
+
+**Raw text** (TOOL8; `../language/grammar.md`, section 3.8). For each tag `t` with its language `L` and grammar `G` (`ts`: `typescript`, `source.ts`; `rust`: `rust`, `source.rust`; `swift`: `swift`, `source.swift`; `kotlin`: `kotlin`, `source.kotlin`), the entry `raw` holds three rules, in this order. `n` is the length of the opening fence, captured as group 2 and matched again by a back-reference. (CD-editors-37)
+
+1. **The block**, the canonical shape with a line end: `begin` is `` \b(t)(`+)[ \t]*$ ``, the tag and an opening fence that ends its line. `end` is `` ^[ \t]*(\2)(?!`) ``, a closing fence of exactly `n` backticks first on its line. The tag is `entity.name.function.tagged-template.canoa`, the fences `punctuation.definition.raw.begin.canoa` and `punctuation.definition.raw.end.canoa`. Inside, one rule with `begin` `(^|\G)(\s*)(.*)`, `while` `` (^|\G)(?![ \t]*`) ``, `contentName` `meta.embedded.block.L`, and the patterns `include: G`. The `while` is tested at the start of each line before `G` sees the line, so the embedded grammar can never run past the closing fence, whatever it leaves open (a quote, a `/*`, a `<`), also when text follows the fence on its line (`` ``` } ``).
+2. **The line**: `match` `` \b(t)(`+)(.*?)(?<!`)(\2)(?!`) `` on one line, with group 3 named `meta.embedded.line.L` and the patterns `include: G` inside that capture.
+3. **Any other shape**: `begin` `` \b(t)(`+) ``, `end` `` (?<!`)(\2)(?!`) ``, `contentName` `string.template.canoa`, no patterns: the end is the fence of FFI3, a run of exactly `n` backticks (TOOL8).
+
+In rule 1, the `while` cannot know `n`: a `while` sees only the captures of its own `begin`. So every line whose first character after blanks is a backtick ends the embedded rule: the line of the closing fence, which the `end` then matches, and a line of the content that starts with a backtick, which the `end` does not match. After such a content line, the inner rule starts again on the next line. So a content line that starts with a backtick has no color of `G`, and every other line keeps it. VS Code has no Kotlin grammar of its own; with no extension that gives `source.kotlin`, the content of a `kotlin` raw text has only its `meta.embedded` scope. The content scope names use the language ids of VS Code (`meta.embedded.block.typescript`), which `embeddedLanguages` maps (section 6.2). (CD-editors-37)
+
+````canoa
+ts```
+function clamp01(x: number): number {
+  return Math.min(1, Math.max(0, x));
+}
+```
+
+extern fn opacity(level: float): float { ts`clamp01(level)` }
+
+extern fn label(n: int): string { ts`` `n=${n}` `` }
+````
+
+In this file `raw.cn`, the first raw text has the canonical shape and gets `meta.embedded.block.typescript` (rule 1); `` ts`clamp01(level)` `` stands on one line and gets `meta.embedded.line.typescript` (rule 2); `` ts`` `n=${n}` `` `` has a fence of two backticks, and its content, a TypeScript template, is colored by rule 2, because the single backticks inside are not its fence.
+
+### 6.6 The language configuration
+
+`language-configuration.json`:
+
+```json
+{
+  "comments": { "lineComment": "//", "blockComment": ["/*", "*/"] },
+  "brackets": [["{", "}"], ["[", "]"], ["(", ")"]],
+  "autoClosingPairs": [
+    { "open": "{", "close": "}" },
+    { "open": "[", "close": "]" },
+    { "open": "(", "close": ")" },
+    { "open": "\"", "close": "\"", "notIn": ["string", "comment"] },
+    { "open": "'", "close": "'", "notIn": ["string", "comment"] },
+    { "open": "`", "close": "`", "notIn": ["string", "comment"] },
+    { "open": "/**", "close": " */", "notIn": ["string"] }
+  ],
+  "surroundingPairs": [["{", "}"], ["[", "]"], ["(", ")"], ["\"", "\""], ["'", "'"], ["`", "`"]],
+  "indentationRules": {
+    "increaseIndentPattern": "^.*(\\{[^}]*|\\([^)]*|\\[[^\\]]*)$",
+    "decreaseIndentPattern": "^\\s*[\\}\\]\\)]"
+  },
+  "onEnterRules": [
+    { "beforeText": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$", "afterText": "^\\s*\\*/$", "action": { "indent": "indentOutdent", "appendText": " * " } },
+    { "beforeText": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$", "action": { "indent": "none", "appendText": " * " } },
+    { "beforeText": "^(\\t|[ ])*[ ]\\*([ ]([^\\*]|\\*(?!/))*)?$", "action": { "indent": "none", "appendText": "* " } }
+  ]
+}
+```
+
+The indentation is the format of `../language/grammar.md`, section 10.1: two spaces, no tab (section 6.2, `configurationDefaults`). `'` pairs because Canoa has `char` literals. The rules of `onEnterRules` continue a doc comment (`../language/grammar.md`, section 2.4).
+
+### 6.7 Snippets
+
+`snippets/canoa.json` holds these snippets, each for the language `canoa`. Each body, with its placeholders filled, is valid Canoa in the canonical format (CD-editors-38):
+
+| Prefix | Description | Body |
+| --- | --- | --- |
+| `fn` | function | `fn ${1:name}(${2}): ${3:int} {` / `  $0` / `}` |
+| `efn` | exported function | `export fn ${1:name}(${2}): ${3:int} {` / `  $0` / `}` |
+| `type` | record type | `type ${1:Name} = { ${2:field}: ${3:int} }` |
+| `enum` | enum | `enum ${1:Name} { ${2:First}, ${3:Second} }` |
+| `impl` | impl block | `impl ${1:Name} {` / `  fn ${2:name}(self): ${3:int} {` / `    $0` / `  }` / `}` |
+| `test` | test | `test "${1:name}" {` / `  $0` / `}` |
+| `match` | match | `match (${1:value}) {` / `  ${2:.First} => ${3:0},` / `  $0` / `}` |
+| `for` | loop over a list | `for (const ${1:item} of ${2:items}) {` / `  $0` / `}` |
+| `import` | named import | `import { $2 } from "${1:./module}"` |
+| `extern` | extern function with TypeScript text | `` extern fn ${1:name}(${2}): ${3:int} { ts`${4:0}` } `` |
+| `#if` | target condition | `#if (${1:browser}) {` / `  $0` / `}` |
+
+`/` marks a line end of the body. The snippet file is JSON in the format of VS Code: a key for each snippet with `prefix`, `body` (a list of lines) and `description`.
+
+### 6.8 The JSON schema of `canoa.json`
+
+`schemas/canoa.schema.json` is the JSON Schema of `cli-and-projects.md`, section 5.5, copied as it stands there: JSON Schema draft 2020-12, the keys of PRJ1 and no other, because an unknown key is an error (PRJ1; `../language/diagnostics.md`, section 7.12). That section is the one source of the schema; this file is its copy for the editor. In short: the root needs `targets` with at least one of `ts`, `rust`, `swift` and `kotlin`; `targets.ts` needs `platform`, `targets.swift` needs `module`, `targets.kotlin` needs `package` and `platform`; names, paths, modules and packages have patterns; and every object has `additionalProperties: false`.
+
+Its `$id` is the one of section 5.5, `https://canoa.dev/schema/0.1/canoa.json`, which names a site other than the one of ID1 (section 12.2, problem 16). VS Code does not fetch the `$id`: `jsonValidation` names the local file (section 6.2).
+
+A test of `canoa_project` reads `editors/vscode/schemas/canoa.schema.json` and checks that each object has exactly the keys, the required keys and the closed lists that the reader of `canoa.json` accepts, so the copy and the reader cannot drift. When `cli-and-projects.md` changes the schema, the copy changes in the same commit. (CD-editors-39)
+
+### 6.9 Tests of the extension
+
+1. **The grammar** (`npm test`): `test/grammar.test.mjs` loads `syntaxes/canoa.tmLanguage.json` with `vscode-textmate` 9.4.0 and `vscode-oniguruma` 2.0.1, under `node --test`, and tokenizes each file of `test/fixtures/`. Each fixture `x.cn` has a file `x.scopes` with the expected scopes of each token; `UPDATE_SCOPES=1` writes them. The fixtures cover: each generated keyword and operator; each contextual word in its place and as an identifier; templates with nested holes and nested templates; attribute text with nested parentheses; and for each of the four tags, raw text in the three shapes of section 6.5, a block that leaves a quote, a `/*`, a `<` and a `{` open, a fence of three backticks around a content with single backticks, a closing fence followed by ` }` on its line, a content line that starts with a backtick, and a Canoa line after each block that keeps the scopes of Canoa; a keyword after `.` (`x.match`), `fn new` inside an `impl`, `for (const type of types)`, a spread `[...xs]`, a range `0..n`, and `#if` and `#else`. The embedded grammars are not loaded in this test; the test checks the `meta.embedded` scopes and the scopes of Canoa around them.
+2. **The extension** (`npm run test:extension`): `@vscode/test-cli` 0.0.15 with `@vscode/test-electron` 3.1.0. Tests: activation on a `.cn` file and on a `.canoa` file; the lookup of section 6.3 with `CANOA_BINARY`, with an npm layout and a pnpm layout of `node_modules` (a fixture binary that answers `initialize`), with `node_modules/canoa` and no platform package (the message of point 2), with `PATH` (a fixture launcher that answers `--exe-path`), and with nothing (the message of point 4); one pull of diagnostics through the real server; the schema: a `canoa.json` with an unknown key gets a warning, and completion in `targets.ts.platform` offers the four values; Restricted Mode starts no server, and a grant of trust starts it. On Linux the job runs under `xvfb`.
+3. CI runs `npm run typecheck`, `npm test` and `npm run test:extension` on the three hosts of TEST6.
+
+### 6.10 Packages and release
+
+1. **Build.** `npm ci`, `npm run build`, `npm run package`: `vsce package --no-dependencies` makes `dist/canoa.vsix` from the bundle. `--no-dependencies` is right because esbuild bundled `vscode-languageclient` into `dist/extension.js`.
+2. **One VSIX for all platforms.** The package is built with no `--target`: it holds no binary (section 6.3).
+3. **The version.** The extension has the version of the release of `canoa` that it comes with, `major.minor.patch`. The Marketplace takes no pre-release tag in a version, so a pre-release of `canoa` makes no release of the extension. (CD-editors-40)
+4. **Publishing** runs in the release workflow of GitHub Actions, with `permissions: { contents: read, id-token: write }`, from M4 on: `npx @vscode/vsce publish --oidc --skip-duplicate --packagePath dist/canoa.vsix` to the Visual Studio Marketplace, and `npx ovsx publish --trusted-publishing --skip-duplicate --packagePath dist/canoa.vsix` to Open VSX, under the publisher and namespace `canoalang`. Both use trusted publishing; no token is stored.
+
+## 7. The Zed extension
+
+The Zed extension comes at M6, after the syntax is frozen (TOOL8, ROAD). It is Rust compiled to WebAssembly, with its own Cargo workspace (TOOL8). Zed builds it with `cargo build --target wasm32-wasip2` inside its folder.
+
+### 7.1 The files
+
+| File | Content |
+| --- | --- |
+| `editors/zed/extension.toml` | the manifest (section 7.2) |
+| `editors/zed/Cargo.toml` | the crate `zed_canoa`, with an empty `[workspace]` table, so that Cargo does not join it to the workspace of the compiler |
+| `editors/zed/Cargo.lock` | the exact versions |
+| `editors/zed/src/lib.rs` | the code of section 7.3 |
+| `editors/zed/languages/canoa/config.toml` | the language (section 7.4) |
+| `editors/zed/languages/canoa/highlights.scm` | colors; its keyword and operator lists are generated (section 9) |
+| `editors/zed/languages/canoa/brackets.scm` | bracket pairs |
+| `editors/zed/languages/canoa/indents.scm` | indentation |
+| `editors/zed/languages/canoa/outline.scm` | the outline |
+| `editors/zed/languages/canoa/injections.scm` | the languages of raw text and attribute text |
+| `editors/zed/languages/canoa/overrides.scm` | the scopes `string` and `comment` that `not_in` of the brackets names (section 7.4) |
+| `editors/zed/LICENSE` | the license of the repository; Zed requires it in the folder of the extension |
+| `editors/zed/README.md` | what the extension does and how it finds the binary |
+
+`target/`, and the `grammars/` and `extension.wasm` that an install of the dev extension writes, are not committed (evidence `canoa-specs/survey/research-editors.md`, section 4.8).
+
+### 7.2 The manifest `extension.toml`
+
+```toml
+id = "canoa"
+name = "Canoa"
+version = "0.1.0"
+schema_version = 1
+authors = ["The Canoa authors"]
+description = "Canoa: diagnostics, completion, hover and colors for .cn and .canoa files."
+repository = "https://github.com/canoalang/canoa"
+
+[language_servers.canoa]
+name = "Canoa"
+languages = ["Canoa"]
+language_ids = { "Canoa" = "canoa" }
+
+[grammars.canoa]
+repository = "https://github.com/canoalang/canoa"
+rev = "0000000000000000000000000000000000000000"
+path = "grammars/tree-sitter-canoa"
+
+[[capabilities]]
+kind = "process:exec"
+command = "*"
+args = ["--exe-path"]
+```
+
+Rules (evidence `canoa-specs/survey/research-editors.md`, section 4):
+
+1. **`rev`** is the full hash of a commit of `canoalang/canoa` on its main branch whose folder `grammars/tree-sitter-canoa` holds the generated parser (section 8.5). The zeros above stand for that hash. A change of the grammar takes two commits: the first changes the grammar and its generated files; the second sets `rev` to the hash of the first. A `file://` URL is never committed (evidence `canoa-specs/survey/poc-impl-editors.md`, the defects of the POC).
+2. **The version** of the extension is the version of the release of `canoa` that it comes with, as in VS Code (section 6.10, rule 3).
+3. **One capability.** The extension declares `process:exec` for any command with the one argument `--exe-path`: it runs the `canoa` that it found on `PATH` one time, to learn the real binary (`cli-and-projects.md`, section 9; section 7.3, point 3). It downloads no file. A user can withdraw the capability with the setting `granted_extension_capabilities`; then the run fails, and the extension returns the file on `PATH` as it is. Zed starts the command that the extension returns. (CD-editors-41)
+4. **The language id.** `language_ids` gives the documents of `Canoa` the language id `canoa`, as in VS Code (ID2; evidence `canoa-specs/survey/research-editors.md`, section 4.1); the server does not read it (section 2.4, rule 3).
+
+`Cargo.toml`:
+
+```toml
+[workspace]
+
+[package]
+name = "zed_canoa"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+zed_extension_api = "=0.7.0"
+```
+
+`license` is the license of the repository; `MIT` stands here as in the evidence and follows the repository when it changes.
+
+### 7.3 The Rust code and the binary
+
+```rust
+//! The Zed extension of Canoa: it finds the `canoa` binary of the project and starts `canoa lsp` (TOOL8, PRJ5).
+use zed_extension_api::{self as zed, process, Architecture, LanguageServerId, Os, Result, Worktree};
+
+/// The npm scope of the platform packages (`npm-and-vite.md`, section 3.1); the release job checks it.
+const SCOPE: &str = "@canoa";
+const NOT_FOUND: &str = "Run `npm install`, or put canoa on PATH, or set CANOA_BINARY.";
+
+struct Canoa;
+
+/// The npm names of the platform and the processor (TOOL9), or `None` for a host with no platform package.
+fn npm_platform() -> Option<(&'static str, &'static str, &'static str)> {
+    let (os, arch) = zed::current_platform();
+    let (platform, file) = match os {
+        Os::Mac => ("darwin", "canoa"),
+        Os::Linux => ("linux", "canoa"),
+        Os::Windows => ("win32", "canoa.exe"),
+    };
+    let arch = match arch {
+        Architecture::Aarch64 => "arm64",
+        Architecture::X8664 => "x64",
+        Architecture::X86 => return None,
+    };
+    Some((platform, arch, file))
+}
+
+/// Point 2: the binary of the platform package, at the two places where npm, Bun and pnpm put it in the
+/// worktree; an error when `node_modules/canoa` is there without it (`cli-and-projects.md`, section 9).
+fn project_binary(worktree: &Worktree) -> Result<Option<String>> {
+    let Some((platform, arch, file)) = npm_platform() else { return Ok(None) };
+    let package = format!("{SCOPE}/cli-{platform}-{arch}");
+    let root = worktree.root_path();
+    let found = ["node_modules", "node_modules/.pnpm/node_modules"].into_iter().find_map(|folder| {
+        let dir = format!("{folder}/{package}");
+        worktree.read_text_file(&format!("{dir}/package.json")).ok()?;
+        Some(format!("{root}/{dir}/{file}"))
+    });
+    if found.is_none() && worktree.read_text_file("node_modules/canoa/package.json").is_ok() {
+        return Err(format!("{root}/node_modules/canoa has no package {package}. Run `npm install`."));
+    }
+    Ok(found)
+}
+
+/// Point 3: `canoa` on `PATH`, and the real binary behind it, which `canoa --exe-path` prints.
+fn path_binary(worktree: &Worktree, env: &[(String, String)]) -> Option<String> {
+    let found = worktree.which("canoa")?;
+    let real = process::Command::new(&found)
+        .arg("--exe-path")
+        .envs(env.iter().cloned())
+        .output()
+        .ok()
+        .filter(|out| out.status == Some(0))
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .and_then(|text| text.lines().next().map(str::to_owned))
+        .filter(|line| !line.is_empty());
+    Some(real.unwrap_or(found))
+}
+
+impl zed::Extension for Canoa {
+    fn new() -> Self {
+        Canoa
+    }
+
+    fn language_server_command(&mut self, _id: &LanguageServerId, worktree: &Worktree) -> Result<zed::Command> {
+        let env = worktree.shell_env();
+        let from_env = env.iter().find(|(key, value)| key == "CANOA_BINARY" && !value.is_empty());
+        let command = match from_env {
+            Some((_, value)) => value.clone(),
+            None => project_binary(worktree)?
+                .or_else(|| path_binary(worktree, &env))
+                .ok_or_else(|| NOT_FOUND.to_string())?,
+        };
+        Ok(zed::Command { command, args: vec!["lsp".into()], env })
+    }
+}
+
+zed::register_extension!(Canoa);
+```
+
+This code was built for `wasm32-wasip2` with `zed_extension_api` 0.7.0 and Rust 1.100.1, with no warning of `cargo build` and of `cargo clippy`.
+
+**The lookup in Zed** is the rule of PRJ5 as far as the API of Zed lets an extension read the project. The API gives `root_path`, `read_text_file`, `which`, `shell_env` and, with the capability of section 7.2, `process::Command`; it gives no `stat` and no real path (evidence `canoa-specs/survey/research-editors.md`, section 4.6). So (CD-editors-42):
+
+1. `CANOA_BINARY` from the environment of the shell of the worktree (PRJ5, point 1).
+2. The platform package of the project (PRJ5, point 2), at the root of the worktree: `node_modules/@canoa/cli-<platform>-<arch>/`, where npm and Bun put it, then `node_modules/.pnpm/node_modules/@canoa/cli-<platform>-<arch>/`, where pnpm hoists it. The extension reads the `package.json` of that folder to learn that it exists, and returns the binary inside. When neither folder has it and `node_modules/canoa/package.json` can be read, the extension stops with the message of `cli-and-projects.md`, section 9, which names `<root>/node_modules/canoa`, because the API gives no real path. It does not walk up from a nested `canoa.json`. A project whose `node_modules` is not at the root of the worktree, or a pnpm project that does not hoist, uses point 1 or point 3.
+3. `canoa` on `PATH`, through `which` (PRJ5, point 3). The extension runs that file one time with the argument `--exe-path` and the environment of the shell of the worktree, and takes the first line of the output as the binary (`cli-and-projects.md`, section 9). When the run fails or prints nothing, the extension returns the file as it is; when that file is the launcher of the npm package, the launcher starts the binary, at the cost of one Node process.
+4. Nothing found: the message of PRJ5, which Zed shows for the language server.
+
+`SCOPE` is the scope of `npm-and-vite.md`, section 3.1; the test of the release job checks it, as it checks the constant of VS Code (section 6.3). Like VS Code, the extension holds no binary and downloads none: the binary is the one the project pins (TOOL8). It never runs `node_modules/.bin/canoa`, and it starts Node only through the launcher of point 3. A machine without Node takes the executable from the GitHub Release of `canoa` (`npm-and-vite.md`, section 4.4) and puts it on `PATH` or names it in `CANOA_BINARY` (section 12.2, problem 15). Zed starts language servers only in a trusted worktree (evidence `canoa-specs/survey/research-editors.md`, section 4.7).
+
+Not measured yet: whether `read_text_file` reads a file inside a `node_modules` folder that `.gitignore` names. The test of the gate of M6 (section 7.6) uses an example installed with npm and one installed with pnpm. When Zed does not read there, point 2 finds nothing, and the README tells the user to set `CANOA_BINARY` or to put `canoa` on `PATH`.
+
+### 7.4 The language config
+
+`languages/canoa/config.toml`:
+
+```toml
+name = "Canoa"
+grammar = "canoa"
+path_suffixes = ["cn", "canoa"]
+line_comments = ["// "]
+tab_size = 2
+hard_tabs = false
+brackets = [
+  { start = "{", end = "}", close = true, newline = true },
+  { start = "[", end = "]", close = true, newline = true },
+  { start = "(", end = ")", close = true, newline = true },
+  { start = "\"", end = "\"", close = true, newline = false, not_in = ["string", "comment"] },
+  { start = "'", end = "'", close = true, newline = false, not_in = ["string", "comment"] },
+  { start = "`", end = "`", close = true, newline = false, not_in = ["string", "comment"] },
+]
+```
+
+Both suffixes map to the one language `Canoa`, whose documents the server gets with the language id `canoa` (section 7.2, rule 4; ID2, ID3, TOOL8). The brackets with `not_in` need the scopes of `overrides.scm` (section 7.5). `tab_size` is the two spaces of the format (`../language/grammar.md`, section 10.1).
+
+### 7.5 The queries
+
+The queries use the node names of `../language/grammar.md`, section 8.4: the kinds in snake_case, the named tokens and the fields. CI compiles each query against the generated parser (section 9.3).
+
+**`highlights.scm`** is the table of `../language/grammar.md`, section 8.4, with the capture names of Zed. The lists of keywords and operators stand between the lines `; BEGIN GENERATED` and `; END GENERATED` and are generated (section 9). The rest is written by hand:
+
+```scheme
+(fn_decl name: (_) @function)
+(call_expr . (name_expr) @function)
+(call_expr . (member_expr name: (_) @function))
+(type_decl name: (_) @type)
+(enum_decl name: (_) @type)
+(impl_decl name: (_) @type)
+(extern_type_decl name: (_) @type)
+(path_type) @type
+((path_type . (ident) @type.builtin .)
+  (#match? @type.builtin "^(int|float|bool|char|string|i8|i16|i32|i64|u8|u16|u32|u64|f32)$"))
+(variant name: (_) @variant)
+(variant_expr name: (_) @variant)
+(variant_pattern name: (_) @variant)
+(param (bind_pattern) @variable.parameter)
+(param "self" @variable.special)
+(self_expr) @variable.special
+(member_expr name: (_) @property)
+(field_decl name: (_) @property)
+(record_field name: (_) @property)
+(payload_field name: (_) @property)
+(field_pattern name: (_) @property)
+(labeled_stmt . (ident) @label)
+(break_expr (ident) @label)
+(continue_expr (ident) @label)
+(mark) @attribute
+(attribute_text) @attribute
+[(string_lit) (char_lit) (template_text) "`"] @string
+[(int_lit) (float_lit)] @number
+[(line_comment) (block_comment)] @comment
+(doc_comment) @comment.doc
+(template_hole "${" @punctuation.special "}" @punctuation.special)
+(raw_content) @embedded
+```
+
+The row "an escape" of the table of `../language/grammar.md`, section 8.4 has no capture in Zed: `string_lit` and `char_lit` are tokens with no children (rule 2 of that section), so an escape has no node. Section 12.2 lists the problem. The field `name` stands also on Words that are not declared names, as section 8.2, rule 3 lists.
+
+**`brackets.scm`**:
+
+```scheme
+("(" @open ")" @close)
+("[" @open "]" @close)
+("{" @open "}" @close)
+(template_hole "${" @open "}" @close)
+```
+
+**`indents.scm`**:
+
+```scheme
+(block "}" @end) @indent
+(record_expr "}" @end) @indent
+(record_type "}" @end) @indent
+(enum_decl "}" @end) @indent
+(impl_decl "}" @end) @indent
+(directive_body "}" @end) @indent
+(match_expr "}" @end) @indent
+(arg_list ")" @end) @indent
+(param_list ")" @end) @indent
+(array_expr "]" @end) @indent
+```
+
+**`outline.scm`**: one `@item` with its `@name` for each declaration, the items of the document symbols of section 3.7 as far as a query can select them:
+
+```scheme
+(fn_decl "fn" @context name: (_) @name) @item
+(type_decl "type" @context name: (_) @name) @item
+(type_decl (record_type (field_decl name: (_) @name) @item))
+(enum_decl "enum" @context name: (_) @name) @item
+(enum_decl (variant name: (_) @name) @item)
+(impl_decl "impl" @context name: (_) @name) @item
+(extern_type_decl "type" @context name: (_) @name) @item
+(root (const_decl "const" @context (bind_pattern) @name) @item)
+(root (let_decl "let" @context (bind_pattern) @name) @item)
+(impl_decl (const_decl "const" @context (bind_pattern) @name) @item)
+(root (if_directive (directive_body (const_decl "const" @context (bind_pattern) @name) @item)))
+(root (if_directive (directive_body (let_decl "let" @context (bind_pattern) @name) @item)))
+(test_decl "test" @context (string_lit) @name) @item
+(doc_comment) @annotation
+```
+
+A `const` or a `let` is an item at the top level, in an `impl` and in a branch of a top-level `#if`, one level deep; a local `const` or `let` in a block is not, as in section 3.7. A field is an item only in the record type of a `type` declaration. Unlike section 3.7, a `fn` declared in a block is an item too, and a `const` with a pattern other than a Name is not.
+
+**`overrides.scm`**: the scopes that `not_in` of the brackets of section 7.4 names. Without them, Zed closes a quote inside a string or a comment too:
+
+```scheme
+[(string_lit) (char_lit) (template_expr)] @string
+[(line_comment) (block_comment) (doc_comment)] @comment.inclusive
+```
+
+`.inclusive` makes the scope of a line comment reach the end of its line, as in the queries of JavaScript in Zed (evidence `canoa-specs/survey/research-editors.md`, sections 4.4 and 4.5).
+
+**`injections.scm`** (`../language/grammar.md`, section 8.4: not combined):
+
+```scheme
+((raw_text (raw_tag) @_tag (raw_content) @injection.content)
+  (#eq? @_tag "ts") (#set! injection.language "typescript"))
+((raw_text (raw_tag) @_tag (raw_content) @injection.content)
+  (#eq? @_tag "rust") (#set! injection.language "rust"))
+((raw_text (raw_tag) @_tag (raw_content) @injection.content)
+  (#eq? @_tag "swift") (#set! injection.language "swift"))
+((raw_text (raw_tag) @_tag (raw_content) @injection.content)
+  (#eq? @_tag "kotlin") (#set! injection.language "kotlin"))
+((attribute_text (attribute_tag) @_tag (attribute_content) @injection.content)
+  (#eq? @_tag "ts") (#set! injection.language "typescript"))
+((attribute_text (attribute_tag) @_tag (attribute_content) @injection.content)
+  (#eq? @_tag "rust") (#set! injection.language "rust"))
+((attribute_text (attribute_tag) @_tag (attribute_content) @injection.content)
+  (#eq? @_tag "swift") (#set! injection.language "swift"))
+((attribute_text (attribute_tag) @_tag (attribute_content) @injection.content)
+  (#eq? @_tag "kotlin") (#set! injection.language "kotlin"))
+```
+
+Zed finds the injected language by its name, so the content of a `kotlin` raw text has colors only when a Kotlin extension is installed. `overrides.scm` is in 0.1, because the brackets of section 7.4 need it; the queries `textobjects.scm` and `runnables.scm` are [next]. (CD-editors-43)
+
+### 7.6 Release
+
+The extension is published by a pull request to `zed-industries/extensions`. The pull request adds the repository as a submodule over HTTPS, `git submodule add https://github.com/canoalang/canoa.git extensions/canoa`, at a commit of a branch, adds this entry to `extensions.toml`, and runs `pnpm sort-extensions`:
+
+```toml
+[canoa]
+submodule = "extensions/canoa"
+path = "editors/zed"
+version = "0.1.0"
+```
+
+The key and `version` are the `id` and the `version` of `extension.toml` at that commit (section 7.2). Each later release is a pull request that moves the submodule to the commit of the release of `canoa` and sets `version`. The gate of M6 is that Zed opens a `.cn` file and a `.canoa` file of an example with diagnostics and completion (ROAD); its test uses an example installed with npm and one installed with pnpm (section 7.3).
+
+## 8. The tree-sitter grammar
+
+The grammar comes at M6, written one time, after the syntax is frozen (TOOL8, R2-011). It is the full grammar: for text with no syntax error it builds the nodes of the parser of `canoa_syntax` (TOOL6), expressions included, with the names and the fields of `../language/grammar.md`, section 8.4. Text with a syntax error can parse with the `ERROR` node of tree-sitter.
+
+### 8.1 The files
+
+| File | Content |
+| --- | --- |
+| `grammars/tree-sitter-canoa/grammar.js` | the grammar (section 8.2), written by hand |
+| `grammars/tree-sitter-canoa/words.js` | the keyword and operator lists, generated (section 9) |
+| `grammars/tree-sitter-canoa/src/scanner.c` | the external scanner (section 8.3), written by hand in plain C |
+| `grammars/tree-sitter-canoa/src/parser.c`, `src/grammar.json`, `src/node-types.json`, `src/tree_sitter/parser.h`, `src/tree_sitter/alloc.h`, `src/tree_sitter/array.h` | the output of `tree-sitter generate`, committed (section 8.5) |
+| `grammars/tree-sitter-canoa/tree-sitter.json` | the name `canoa`, the scope `source.canoa`, the file types `cn` and `canoa`, the version, and no bindings |
+| `grammars/tree-sitter-canoa/test/corpus/*.txt` | the corpus tests (section 8.4) |
+| `grammars/tree-sitter-canoa/LICENSE`, `README.md` | the license of the repository; what the grammar is and how to generate it |
+
+The folder has no bindings for Node, Rust, Python, Go or Swift in 0.1: Zed compiles `src/` itself, and no other user needs a binding. (CD-editors-44)
+
+### 8.2 The plan of `grammar.js`
+
+```js
+// grammars/tree-sitter-canoa/grammar.js (the frame; the rules follow the table below)
+const words = require("./words.js");
+
+module.exports = grammar({
+  name: "canoa",
+  word: ($) => $.ident,
+  extras: ($) => [/[ \t\r\n\f\u00A0\uFEFF]/, $.line_comment, $.block_comment, $.doc_comment],
+  externals: ($) => [$._line_end, $._body_mark, $.raw_tag, $.raw_fence, $.raw_content,
+                     $.template_text, $.attribute_content, $._error_sentinel],
+  reserved: { global: ($) => words.reserved, names: ($) => [] },
+  conflicts: ($) => [[$.binary_expr, $.type_arg_list]],
+  rules: {
+    root: ($) => seq(repeat(seq($._top, $._end)), optional($._top)),
+    _end: ($) => choice($._line_end, ";"),
+    // ... one rule for each node kind of grammar.md, section 8.3
+  },
+});
+```
+
+The rules (CD-editors-45):
+
+1. **Names.** The rule of a node kind is the kind in snake_case: `FnDecl` is `fn_decl`, `Root` is `root`, `TypeArgList` is `type_arg_list` (`../language/grammar.md`, section 8.4, rule 1). The named tokens are `ident`, `int_lit`, `float_lit`, `string_lit`, `char_lit`, `template_text`, `line_comment`, `block_comment` and `doc_comment` (rule 2). Keywords and punctuation are anonymous nodes with their text.
+2. **Children.** The body of a rule is the row of the node in `../language/grammar.md`, section 8.3, written with the combinators of tree-sitter: a sequence is `seq`, `A | B` is `choice`, `X?` is `optional`, `X*` is `repeat`, `X+` is `repeat1`, `X,*` is `optional(list(X))` and `X,+` is `list(X)`, where `list(X)` is `seq(X, repeat(seq(",", X)), optional(","))`. A group (`Type`, `Pattern`, `Expr`, `Stmt`, `Item`) is a hidden rule `_type`, `_pattern`, `_expr`, `_stmt`, `_item` that is a `choice` of its kinds.
+3. **Fields.** Only the fields of `../language/grammar.md`, section 8.4, rule 4: `name`, `type`, `value`, `body`, `condition`, `left`, `operator` and `right`. `name` stands on the declared name of a declaration, a variant, a `field_decl` and a `payload_field`; on the Word of a `member_expr` and of a `variant_expr`; on the last Word of a `variant_pattern` (`Rect` in `Shape.Rect`); and on the Word before `:` of a `record_field` and a `field_pattern`, or on their `ident` in the short form (`{ title }`). Section 12.2, problem 8 lists this use of `name` beyond the declared name.
+4. **Statement ends.** In each line-sensitive place of `../language/grammar.md`, section 4.1, the items and statements are separated by `_end`, the external `_line_end` or `;`, as in `root` above. A bracket place has no `_end`. A `fn` body is `optional(seq(optional($._body_mark), $.block))`, so that the scanner knows the place of rule 3 of section 4.2 (section 8.3).
+5. **Words as names.** In the places of `../language/grammar.md`, section 3.4, rule 5 (a member name, a field name with `:`, a payload field name, a function name inside `impl`, the name before `as` in an import, the name of a mark), the rule is `reserved("names", $.ident)`, so a reserved word is taken there. Everywhere else `words.reserved` are not identifiers. Contextual words are anonymous tokens in their places and identifiers elsewhere, through the `word` rule.
+6. **Precedence.** The binary and prefix operators take `prec.left` and `prec.right` with the levels of `../language/grammar.md`, section 6. A level `n` of that table has the tree-sitter precedence `20 − n`, so level 1 binds tightest.
+7. **`>` and the joined operators.** As in the parser (`../language/grammar.md`, section 3.11, case 3), `>` is always a token of one character. `>=`, `>>` and `>>=` are `seq(">", token.immediate("="))`, `seq(">", token.immediate(">"))` and `seq(">", token.immediate(">"), token.immediate("="))` in the operator position. So `Map<string, Set<int>>` closes two lists.
+8. **The one declared conflict** is `<` after a Name or the Word of a member access: the operator of a `binary_expr`, or the start of the `type_arg_list` of a call (`../language/grammar.md`, section 8.4, rule 7). The `call_expr` with type arguments has `prec.dynamic(1)`, so where both parses succeed, the call wins, as `../language/grammar.md`, section 3.11, case 4 says. Every other ambiguity of `../language/grammar.md`, section 7 is resolved with `prec` and `prec.dynamic`, and `tree-sitter generate` reports no other conflict.
+9. **No rule for errors.** `ErrorNode` and `TsForm` have no rule (`../language/grammar.md`, section 8.4, rule 5). So the TypeScript forms of `../language/grammar.md`, section 9.4, among them `ts-multi-binding` (`let a = 1, b = 2`) and `ts-type-param-default` (`<T = int>`), parse with an `ERROR` node, and the language server, not the grammar, reports them.
+
+### 8.3 The external scanner
+
+`src/scanner.c` is plain C with no header other than `tree_sitter/parser.h`, `stdlib.h` and `string.h`, because Zed compiles it with wasi-sdk (`../language/grammar.md`, section 8.4, rule 6). Its state is one `uint32_t`: the length `n` of the fence of the raw text that is open, 0 when none; it serializes to 4 bytes.
+
+The function `scan` takes the valid symbols and does the first of these that applies (CD-editors-46):
+
+1. **Error recovery.** When `_error_sentinel` is valid, the parser is recovering: return false.
+2. **`raw_content`**, when valid and `n > 0`: read up to the next run of exactly `n` backticks, or to the end of the file. A run of another length is content (FFI3). The token ends before the closing run. Empty content gives no token.
+3. **`raw_fence`**, when valid and the next character is a backtick: read the run. With `n = 0`, it is the opening fence: set `n` to its length. Else it is the closing fence when its length is `n`: set `n` to 0; a run of another length is no token.
+4. **`template_text`**, when valid and `_line_end` is not: read up to the next unescaped backtick, the next `${`, or the end of the file. A `\` takes the next character with it. Empty text gives no token. The end of a hole is the `}` of the rule `template_hole`; the parse state tells it from every other `}`, so the scanner keeps no stack of modes.
+5. **`attribute_content`**, when valid: read up to the `)` that matches the `(` before it, counting nested parentheses and nothing else (`../language/grammar.md`, section 3.9). At the end of the file, no token.
+6. **`raw_tag`**, when valid and `_line_end` is not: skip white space; read an identifier; it is a `raw_tag` only when it is `ts`, `rust`, `swift` or `kotlin` and a backtick follows at once (`../language/grammar.md`, section 3.8, rule 1). Otherwise no token, and the lexer of tree-sitter reads the identifier.
+7. **`_line_end`**, when valid: mark the end here, so the token has no width. Skip spaces, tabs, line ends and comments, and note whether a line end was skipped. Stop with no token at a lone `/`, which is the division operator and continues the line. Give the token at the end of the file. Give it when a line end was skipped, unless `_body_mark` is valid and the next character is `{` (`../language/grammar.md`, section 4.2, rule 3), or the next token is in the continuation set of `../language/grammar.md`, section 4.2, rule 2.
+8. Otherwise return false.
+
+**The continuation set** as characters, for rule 7: a word `else`, `is`, `as`, `in`, `instanceof` or `#else` that no identifier character follows; `.` not followed by `..` (so `...` starts a statement, and `.`, `..<`, `..=` and `..` continue); `?`, `:`, `*`, `/`, `%`, `=`, `<`, `>`, `|` and `^` followed by anything; `!` followed by `=`; `&` followed by `&` or `=`; `+` and `-` followed by `=`. Every other character ends the statement: `+`, `-`, `&`, `!`, `~`, `(`, `[`, `{`, a backtick, a word, a literal.
+
+The scanner reads only what a regular token cannot. Every other token is a token of `grammar.js`.
+
+These rules were tested with tree-sitter 0.27.2 on a part of the grammar: a member chain over three lines with a comment between them continues; `+ tax` at the start of a line starts a statement; `return` alone on its line returns nothing; a `fn` body on the next line is the body; templates nest in holes with a plain `}`; a raw text with a fence of three backticks holds runs of one and two; a fence of four holds a run of three; two raw texts on one line give a missing statement end; a raw text with no closing fence gives a missing `raw_fence`; `reserved("names", ...)` takes `a.return` and rejects `const return = 1`.
+
+### 8.4 Tests
+
+1. **The corpus.** `test/corpus/` holds one file for each area: declarations, types, patterns, statements, expressions (one case for each level of `../language/grammar.md`, section 6), statement ends (each row of the table of `../language/grammar.md`, section 4.3), ambiguities (each case of `../language/grammar.md`, section 7.1), templates, raw text (each shape and each fence length), attributes and marks, and errors (TypeScript forms that give `ERROR`). Each case is the text and its expected tree in the format of `tree-sitter test`.
+2. **The examples.** Every Canoa file of `examples/` and every case of the conformance suite that must compile parses with no `ERROR` and no `MISSING` node (section 9.3, check 3).
+3. **The queries.** Each query of `editors/zed/languages/canoa/` compiles against the generated parser (section 9.3, check 2).
+
+### 8.5 The committed parser
+
+1. The generator is the tree-sitter CLI **0.27.2**, pinned exactly in CI. It writes ABI 15, its default.
+2. `tree-sitter generate`, run in `grammars/tree-sitter-canoa/`, writes the files of `src/` named in section 8.1. They are committed, because Zed builds the grammar from the commit that `rev` names and does not run the generator (TOOL8; section 7.2).
+3. A change of `grammar.js`, `words.js` or `src/scanner.c` is committed with the files that `tree-sitter generate` writes from it. CI fails otherwise (section 9.3, check 1).
+4. The JavaScript runtime of `tree-sitter generate` is Node, as the CLI expects by default.
+
+## 9. One source for keywords and operators
+
+### 9.1 The tables
+
+`canoa_syntax` holds the only lists of keywords and operators: `KEYWORDS: &[(&str, SyntaxKind, WordClass)]` and `OPERATORS: &[(&str, SyntaxKind)]`, with `WordClass { Reserved, Contextual, Later, TypeScript }` (`architecture.md`, section 6.1, CD-architecture-15). The classes are those of `../language/grammar.md`, section 3.4.
+
+### 9.2 The generated files
+
+A test of `canoa_syntax`, `editor_lists`, writes each generated part with `expect_file!` of `expect-test`: it fails when a committed file differs, and `UPDATE_EXPECT=1 cargo test -p canoa_syntax` writes the new file (`architecture.md`, CD-architecture-15). (CD-editors-47)
+
+| File | Generated part | Lists |
+| --- | --- | --- |
+| `editors/vscode/syntaxes/canoa.tmLanguage.json` | the values of `repository.keywords` and `repository.operators`; the test reads the file with `serde_json`, replaces the two values, and writes the whole file with two spaces of indentation, sorted keys and a line end at the end | in `keywords`, first the patterns of the `Contextual` words except the four tags, as section 6.5 gives them, then one `match` for each scope of the table of `../language/grammar.md`, section 8.4, in the order of its rows, with the `Reserved` words of that scope, and `#if` and `#else` at the end of the pattern of `keyword.control.canoa` (section 6.5); in `operators`, the Canoa operators, each escaped for Oniguruma |
+| `grammars/tree-sitter-canoa/words.js` | the whole file: `module.exports = { reserved: [...], contextual: [...], operators: [...] }` | `reserved`: the `Reserved` words except `_`, `true`, `false`, `null` and `self`, which are rules of their own; `contextual`: the `Contextual` words except the four tags; `operators`: the Canoa operators of `OPERATORS` |
+| `editors/zed/languages/canoa/highlights.scm` | the lines between `; BEGIN GENERATED` and `; END GENERATED` | `[ ... ] @keyword` with the `Reserved` words except `_`, `true`, `false`, `null` and `self`, the contextual keywords `from`, `of`, `type` and `test`, and `#if` and `#else`; `["true" "false"] @boolean`; `"null" @constant.builtin`; `[ ... ] @operator` with the Canoa operators; the brackets and the delimiters of `../language/grammar.md`, section 8.4 |
+
+Rules:
+
+1. **Which words.** The words for later and the TypeScript words are in no generated list: they have no keyword scope (`../language/grammar.md`, section 8.4), and the tree-sitter grammar reads them as identifiers or as part of an `ERROR`.
+2. **Which operators.** `OPERATORS` holds every token of the table of `../language/grammar.md`, section 3.10: the operators, the punctuation, and `#if` and `#else` (`architecture.md`, section 6.1). "The Canoa operators" are its entries without three groups: the TypeScript tokens of that table (`===`, `!==`, `**=`, `&&=`, `||=` and `..`), which only the parser of `canoa_syntax` reads, to report them; the punctuation `(` `)` `[` `]` `{` `}` `,` `;` `:` `.` `?.` and `@`; and `#if` and `#else`, which take the scope and the capture of a keyword (`../language/grammar.md`, section 8.4). A query that names a token that the grammar does not have does not compile (section 9.3).
+3. **The scope map.** The test holds the map from each `Reserved` and `Contextual` word to its TextMate scope and its Zed capture, by the tables of `../language/grammar.md`, section 8.4. `_` maps to no scope and no capture, and the four tags map to the scope of the tag in `raw` (section 6.5) and to no capture. The test asserts that every such word of `KEYWORDS` has exactly one entry and that the map names no other word. So a new keyword fails the test until it has its scope. (CD-editors-47)
+4. **The punctuation** of the second group of rule 2 is no operator. The TextMate grammar writes it by hand in `punctuation` (section 6.5). The generated part of `highlights.scm` holds it as two fixed lines, by the rows of `../language/grammar.md`, section 8.4: `["(" ")" "[" "]" "{" "}"] @punctuation.bracket` and `["," ";" ":" "." "?."] @punctuation.delimiter`. `@` takes its color from `(mark) @attribute`.
+5. **The order.** Each generated list of words is sorted by code point. The operators are sorted longest first, then by code point, so that a regular expression takes the longest token.
+
+### 9.3 The three CI checks
+
+The job "editors" runs on Linux x64 (TEST6) on every pull request. It fails when any of these fails (TOOL8, R2-011):
+
+1. **A generated file is out of date.** `cargo test -p canoa_syntax` fails when a generated list differs from `KEYWORDS` and `OPERATORS` (section 9.2). Then, in `grammars/tree-sitter-canoa/`, `tree-sitter generate` runs, and `git diff --exit-code -- src/` fails when the committed parser differs from what `grammar.js`, `words.js` and `src/scanner.c` give.
+2. **A query does not compile.** For each file `q` of `editors/zed/languages/canoa/*.scm`: `tree-sitter query -p grammars/tree-sitter-canoa q examples/hello.cn`. A query that names a node or a field that the generated parser does not have ends with the exit code 1 ("Query compilation failed"; measured with 0.27.2).
+3. **An example parses with an `ERROR` node.** `tree-sitter parse -q -p grammars/tree-sitter-canoa` on every `.cn` and `.canoa` file of `examples/` and of the conformance cases that must compile. The command ends with the exit code 1 when a file has an `ERROR` or a `MISSING` node (measured with 0.27.2). A `MISSING` node is a syntax error too, so it fails the check. (CD-editors-48)
+
+The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS Code (section 6.9).
+
+## 10. Budgets
+
+1. **Tier 1.** From an edit of one function body in a file of 2,000 lines to the diagnostics of that file: 50 ms. This is the one number of TEST4 for the path from an edit to the diagnostics, and TOOL7 and the gate of M4 cite it. The compiler benchmark of `testing.md`, section 12.6 measures it (section 5.2, point 1).
+2. **The idle time** before a tier-2 job is 100 ms (`architecture.md`, section 13.4, CD-architecture-42). It is a wait, not a budget.
+3. **The engine** has a time limit of 2 seconds for each question (section 4.3). It is a limit, not a budget.
+4. The other features have no number in 0.1. Each runs `build` with `Files::One` and `Goal::Check` on a snapshot whose memo cells the edit left warm (`architecture.md`, section 12.5), so it costs about one tier-1 pull. Hover with native signatures and `source.fixAll.canoa` cost more: the first needs the facts of step 4, the second up to 16 rounds.
+
+## 11. Stage notes
+
+| Part | Stage | Step of ROAD |
+| --- | --- | --- |
+| The process, the loop, sync, snapshots, cancelled and stale requests, the two tiers, positions, capabilities (section 2) | [0.1] | M4 |
+| The first set of features (section 3, without 3.10) | [0.1] | M4 |
+| The scenes in memory and the session of the gate of M4 (section 5) | [0.1] | M4 |
+| The VS Code extension (section 6) | [0.1] | M4 |
+| The tree-sitter grammar and the generated lists of `grammar.js` and `highlights.scm` (sections 8 and 9) | [0.1] | M6 |
+| The Zed extension (section 7) | [0.1] | M6 |
+| The TypeScript engine (section 4), not a gate of 0.1 | [0.1] | M7 |
+| The TypeScript engine when lab L4 fails or M7 is not done at the release (section 4.1, rule 3) | [next] | |
+| The second set of features: references, rename, semantic tokens, inlay hints (section 3.10) | [next] | |
+| Pushed diagnostics for clients without pull (section 2.6) | [next] | |
+| Completion of the names of a foreign module in import braces (section 3.3, row 3) | [next] | |
+| The Zed queries `textobjects.scm` and `runnables.scm` (section 7.5) | [next] | |
+| Bindings of the tree-sitter grammar for other programs, and a WebAssembly build of it for the site (section 8.1) | [later] | |
+
+## 12. Chapter decisions and problems
+
+### 12.1 The chapter decisions
+
+| Id | Rule | Section |
+| --- | --- | --- |
+| CD-editors-1 | `canoa lsp` takes no argument except `--stdio`, which it ignores; any other argument ends it with exit code 2. | 2.1 |
+| CD-editors-2 | The server holds one workspace for each root package: the owner of a file is the nearest `canoa.json` above it; a text goes to every workspace whose build unit holds it; a request is answered from the workspace of the owner. | 2.2 |
+| CD-editors-3 | A loose file (no owner, outside the build unit of its owner, or a URI scheme other than `file`) gets only syntax errors and formatting, and one message says why. | 2.2 |
+| CD-editors-4 | Only the URI scheme `file` names a source file; the path is the decoded URI, with no link followed. | 2.2 |
+| CD-editors-5 | Diagnostics are pulled only; a client without pull gets one message; pushed diagnostics are [next]. | 2.6 |
+| CD-editors-6 | `resultId` is a counter of the file; an equal list with an equal id answers `unchanged`. | 2.6 |
+| CD-editors-7 | A tier-2 job covers the open files of one workspace; one job runs at a time, workspaces in the order they were made. | 2.6 |
+| CD-editors-8 | The diagnostics of a `canoa.json` are pulled when it is open; otherwise one `showMessage` names the first project error in the order of `architecture.md`, section 5.5; a warning gives no message. | 2.6 |
+| CD-editors-9 | A label in a declaration file is dropped from `relatedInformation`. | 2.6 |
+| CD-editors-10 | The server takes UTF-8 when the client offers it, else UTF-16. | 2.7 |
+| CD-editors-11 | The capabilities of the table of section 2.8 and no others. | 2.8 |
+| CD-editors-12 | Hover and completion write a type with the one function that writes types in messages. | 3.1 |
+| CD-editors-13 | The head of a declaration is its source text up to the end of its signature, with white space made single and comments removed. | 3.1 |
+| CD-editors-14 | The nine contexts of completion, from the tree, with their offers and their order; an item with the label and the kind of an earlier item is left out. | 3.3 |
+| CD-editors-15 | The expected enum of completion comes from nine contexts read from `BodyTypes` and the signatures. | 3.3 |
+| CD-editors-16 | Resolve runs completion again on the same version and adds the doc comment. | 3.3 |
+| CD-editors-17 | The contents of a hover: a `canoa` fence with the head line, the doc text, the native signatures. | 3.4 |
+| CD-editors-18 | The native line of a non-`public` `extern` declaration comes from the same path as the recorded API. | 3.4 |
+| CD-editors-19 | With an error in the build unit, the hover shows one line in place of the native signatures. | 3.4 |
+| CD-editors-20 | Go to definition answers `null` for a target in a declaration file. | 3.5 |
+| CD-editors-21 | Signature help: one signature, the active parameter by commas, `...` stays active. | 3.6 |
+| CD-editors-22 | The kinds, ranges, selection ranges and children of document symbols. | 3.7 |
+| CD-editors-23 | Formatting answers one minimal edit, `null` on a syntax error, and ignores the options. | 3.8 |
+| CD-editors-24 | `source.fixAll.canoa` is offered when its kind passes the `only` filter by the prefix rule of LSP 3.17, and runs the rounds of `canoa fix` on a copy of the workspace; a fix with an edit in another file is skipped. | 3.9 |
+| CD-editors-25 | The messages when the engine is off, and an engine that is off never stops other features. | 4.2, 4.8 |
+| CD-editors-26 | The engine starts after the first stage-B job of its root package, and is not started again in a session after it ends. | 4.2 |
+| CD-editors-27 | A question to the engine has a time limit of 2 seconds. | 4.3 |
+| CD-editors-28 | Before a question, the server writes the generated file of the current text into the check folder with a `WritePlan` of that one file that it makes itself, never with `plan_writes`; a completion after `.` uses the probe word `x`. | 4.4 |
+| CD-editors-29 | Signature help on both wires comes from `typeToString` of the callee type; parts that are properties are dropped; in raw text the call is found from the characters. | 4.6, 4.7 |
+| CD-editors-30 | Scenes call `serve(connection, ServeOptions { idle: Idle::Manual })` with a connection in memory; `canoa/idle` and `canoa/batch` make them deterministic. | 5.1 |
+| CD-editors-31 | The VS Code extension has no setting for the path of the binary. | 6.2 |
+| CD-editors-32 | The VS Code extension does not turn on format on save. | 6.2 |
+| CD-editors-33 | In Restricted Mode the VS Code extension starts no server. | 6.3 |
+| CD-editors-34 | In VS Code, the manifest folder of PRJ5 is the folder of the `canoa.json` that owns the first open Canoa document with the scheme `file`; a `node_modules/canoa` without the platform package stops the lookup with the message of `cli-and-projects.md`, section 9; a `canoa` on `PATH` is run one time with `--exe-path`. | 6.3 |
+| CD-editors-35 | The VS Code extension holds no binary; it is one VSIX for all platforms. | 6.3 |
+| CD-editors-36 | The TextMate patterns of the contextual keywords, with the word as group 1, and the order of the top-level patterns that puts member names and function names before keywords and type names after them. | 6.5 |
+| CD-editors-37 | The three TextMate rules of raw text for each tag, whose block `while` ends at every line that starts with a backtick, and content scopes named with the language ids of VS Code. | 6.5 |
+| CD-editors-38 | The snippets. | 6.7 |
+| CD-editors-39 | `schemas/canoa.schema.json` is the copy of the JSON Schema of `cli-and-projects.md`, section 5.5; a test keeps it equal to the reader of `canoa.json`. | 6.8 |
+| CD-editors-40 | The extensions take the version of the release of `canoa`; a pre-release makes no release of them. | 6.10 |
+| CD-editors-41 | The Zed extension declares one capability, `process:exec` of any command with the one argument `--exe-path`, and downloads no file; when the run is refused, it starts the file on `PATH` as it is. | 7.2 |
+| CD-editors-42 | The lookup of the binary in Zed: `CANOA_BINARY`; the platform package at two places under the root of the worktree, with the message of `cli-and-projects.md`, section 9 when `node_modules/canoa` is there without it; `PATH`, through `canoa --exe-path`. | 7.3 |
+| CD-editors-43 | The injections of Zed name the languages `typescript`, `rust`, `swift`, `kotlin`; `overrides.scm` is in 0.1; `textobjects.scm` and `runnables.scm` are [next]. | 7.5 |
+| CD-editors-44 | The tree-sitter folder has no bindings in 0.1. | 8.1 |
+| CD-editors-45 | The rules of `grammar.js`: names, children, fields (with the Words that carry `name`), statement ends, words as names, precedence, `>`, the one conflict, no rule for errors. | 8.2 |
+| CD-editors-46 | The algorithm of the external scanner. | 8.3 |
+| CD-editors-47 | The generated parts of the three editor files, the lists they hold and their order; the Canoa operators are `OPERATORS` without the TypeScript tokens, the punctuation, `#if` and `#else`; the scope map test. | 9.2 |
+| CD-editors-48 | A `MISSING` node fails the check of the examples, as an `ERROR` node does. | 9.3 |
+| CD-editors-49 | `codeDescription.href` is `https://canoalang.org/errors/<code>`; a code CN0xxx has none. | 2.6 |
+| CD-editors-50 | One stage-B queue for all workspaces and one stage-B job at a time; a root package whose `tsc` cannot run gets the one warning `typescript-not-checked` on its root `canoa.json`. | 2.6 |
+| CD-editors-51 | One edit counter for each workspace; a result is current while the counter keeps the value that its job recorded. | 2.4, 2.6 |
+| CD-editors-52 | A new text of a `canoa.json` runs the discovery of section 2.2 again for its workspace. | 2.2 |
+| CD-editors-53 | From Canoa to the engine, the entry that holds or ends at the offset, the shortest one; from the engine to Canoa, a span maps only inside one `Raw` entry or one entry whose two ranges have the same length. | 4.5 |
+| CD-editors-54 | In the content of a raw text, the word at an offset is the run of TypeScript name characters that holds it or ends at it. | 3.1 |
+| CD-editors-55 | The time of the gate of M4 is the row of the compiler benchmark of `testing.md`, section 12.6; the session script checks the features, not the time. | 5.2, 10 |
+
+### 12.2 Problems in the decisions and the foundation chapters
+
+1. **One workspace for each process.** `architecture.md`, section 12.2 says "a process has one workspace, except the test runners", section 12.8 gives the language server one workspace, and section 13.4, point 1 finds "the root `canoa.json`". The template `workspace` of PRJ3 and the packages of PRJ4 give an editor folder with several root packages, each one build unit. This chapter holds one workspace for each root package (CD-editors-2). Proposal: section 12.2 says "a process has one workspace for each root package it serves", and sections 12.8 and 13.4 point to section 2.2 of this chapter.
+2. **`DocSymbol` has no kind and no name span.** `architecture.md`, section 4.4 gives `DocSymbol { name, span, children }`; LSP needs a `kind` and a `selectionRange`. Proposal: `DocSymbol { name, kind: SymbolKind, span, name_span, children }`, with `SymbolKind` the rows of section 3.7.
+3. **`Completion` has no filter text.** Row 6 of section 3.3 replaces `"r"` with `.Right` and needs the filter text `"right"`. Proposal: add `filter: Option<String>` to `Completion` in `architecture.md`, section 4.4.
+4. **No copy of a workspace.** `source.fixAll.canoa` (`../language/typescript-forms.md`, CD-tsforms-9) runs rounds in memory, and the probe of the engine checks a text that the editor does not hold; "a request never changes the workspace" (`architecture.md`, section 12.2). Proposal: add `Workspace::fork(&self) -> Workspace`, a shallow copy that shares the slots and the facts cell.
+5. **The native signature of an `extern` declaration that is not `public`.** FFI9, rule 7 and `../language/interop.md`, section 9.3, rule 7 show it on hover and say that "the text is the line of the recorded API"; the recorded API holds only `public` declarations (`../language/interop.md`, section 10.2; `architecture.md`, section 11.5). Also `canoa_ide` reaches lowering and the printers only through `canoa_project` (`architecture.md`, section 4.2), and no function there gives the line of one declaration. Proposal: section 9.3, rule 7 says "the line that the path of the recorded API makes for the declaration", and `architecture.md`, section 11.5 adds `Snapshot::native_head(&self, def: DefId, target: Target) -> Option<String>`.
+6. **Escapes in the highlight table.** `../language/grammar.md`, section 8.4 maps "an escape" to `@string.escape`, but rule 2 of the same section makes `string_lit` and `char_lit` tokens, which have no children. Proposal: drop the row, or split `string_lit` in tree-sitter only, as `raw_text` is split.
+7. **The end of a hole in the scanner.** `../language/grammar.md`, section 8.4, rule 6 gives the external scanner "the end of a hole (the stack of section 3.7)". In tree-sitter the parse state tells the `}` of a hole from every other `}`, so a plain token is enough (tested, section 8.3). Proposal: drop "and the end of a hole" from rule 6.
+8. **The field `name`.** `../language/grammar.md`, section 8.4, rule 4 defines `name` as the declared name, but its highlight table needs the Word of a `MemberExpr`, a `VariantExpr`, a `VariantPattern` (its last Word), a `RecordField` and a `FieldPattern`. This chapter puts `name` on them (section 8.2, rule 3; CD-editors-45). Proposal: rule 4 adds these Words to `name`.
+9. **`MISSING` nodes.** TOOL8 and R2-011 name only the `ERROR` node in the check of the examples; tree-sitter also inserts `MISSING` nodes for syntax errors, and `tree-sitter parse` fails on both. Proposal: TOOL8 says "an `ERROR` or `MISSING` node" (CD-editors-48).
+10. **PRJ5 in Zed.** PRJ5, point 2 walks up from the manifest and takes a real path; the API of Zed has neither a walk outside the worktree nor a real path. Proposal: PRJ5 adds "An editor that cannot read the file system looks for the platform package under `node_modules` and `node_modules/.pnpm/node_modules` at the root of its folder" (CD-editors-42).
+11. **UTF-16 only in section 12.8.** `architecture.md`, section 12.8 says the clients convert to "UTF-16 columns for the editor"; section 13.4 and TOOL7 take UTF-8 when the editor offers it. Proposal: section 12.8 says "UTF-8 or UTF-16 columns for the editor (section 13.4)".
+12. **No entry for scenes.** TEST2 runs the scenes through a connection in memory, and `architecture.md`, section 4.4 gives only `run_lsp() -> i32`, which owns standard input and output. Proposal: add `pub fn serve(connection: lsp_server::Connection, options: ServeOptions) -> i32` to `canoa_lsp` (CD-editors-30).
+13. **`Child` cannot stop.** `architecture.md`, section 13 gives `canoa_host::Child` only `start` and `send`. The engine must be ended at `exit` and after its time limit (section 4.2, rule 7; section 4.3). Proposal: add `Child::stop(self, wait: Duration)`, which closes the standard input of the child, waits at most `wait` for it to end, and then kills it.
+14. **The reverse lookup at the end of a word.** `architecture.md`, section 14.3 ("the other direction") takes the innermost entry whose source range contains the offset. A completion asks at the end of a word, where no entry of that word contains the offset, so the lookup finds the entry around it or none. This chapter takes an entry that holds the offset or ends at it, the shortest one (section 4.5; CD-editors-53). Proposal: section 14.3 says the same.
+15. **Where the Zed extension takes the executable.** `npm-and-vite.md`, section 4.4, step 8 says "The Zed extension and machines without Node take the executable from here" (the GitHub Release). TOOL8 and PRJ5 have the editors use the binary that the project pins, and the Zed extension downloads nothing (section 7.3; CD-editors-41). Proposal: step 8 says "Machines without Node take the executable from here and put it on `PATH` or name it in `CANOA_BINARY`."
+16. **The `$id` of the schema.** `cli-and-projects.md`, section 5.5 gives the schema of `canoa.json` the `$id` `https://canoa.dev/schema/0.1/canoa.json`, but the site is `canoalang.org` (ID1). `npm-and-vite.md`, section 15 lists the same problem as P12. Proposal: `https://canoalang.org/schema/0.1/canoa.json`, and the same host for the other schemas of `cli-and-projects.md`.
+17. **No address for the pages of the codes.** `../language/diagnostics.md`, section 6.4, step 5 names the page `website/errors/<code>.md` but gives no URL, and LSP needs one for `codeDescription.href`. This chapter uses `https://canoalang.org/errors/<code>` (section 2.6; CD-editors-49). Proposal: section 6.4 says that the page is served at `https://canoalang.org/errors/<code>`.
+18. **`ContentModified` for a change in the queue.** `architecture.md`, section 13.4, point 4 answers a request whose document changes later in the queue with `ContentModified` (-32801), and section 2.5, rule 2 follows it. LSP 3.17 says that a server should not send this code when it sees the change in its own unprocessed messages, because a result on the older text can still be of use. `vscode-languageclient` treats this code as a cancel and shows no error, so nothing breaks in VS Code. Proposal: keep the rule and cite the note of LSP in section 13.4, or answer such a request on the snapshot of its own version.
+19. **Stale copies in the check folder.** `../language/interop.md`, section 12.2, rule 4 removes a copy whose source file is gone. `architecture.md`, section 13.1, rule 2 lets `canoa_host::apply` remove only a file whose first line is the header of PRJ6, and a copy of a hand-written file has no header. So no function of `architecture.md` removes such a copy, and stage B (section 2.6, rule 6) cannot follow rule 4. Proposal: the manifest of the check folder lists the copies, and `apply` removes a listed copy without the header test.
+20. **When stage B runs.** `architecture.md`, section 3.2 says that stage B "runs when ... the project has a `typescript` package", and some lines later that stage B gives a note when the project has no `typescript` package. `../language/diagnostics.md`, section 7.12 makes that note the warning `typescript-not-checked` (CD-diagnostics-29). This chapter runs the job with no `typescript` package and gives the warning (section 2.6, rule 6; CD-editors-50). Proposal: section 3.2 says "It runs when the build unit has the target `ts` and steps 1 to 3 gave no error; with no runnable `tsc` it gives only the warning `typescript-not-checked`."
+

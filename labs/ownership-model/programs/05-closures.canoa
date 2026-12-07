@@ -1,0 +1,81 @@
+// 05: closures. A counter factory; two lambdas that share one `let`; a lambda passed to
+// `map` / `filter` that reads locals; a record of functions.
+
+type Counter = { next: () => int, reset: () => void }
+type Ops = { inc: (n: int) => int, label: (n: int) => string }
+type Visitor = { name: string, visits: int }
+
+fn makeCounter(start: int): () => int {
+  let n = start
+  return () => {
+    n = n + 1
+    return n
+  }
+}
+
+fn makeCounterRecord(start: int): Counter {
+  let n = start
+  return {
+    next: () => {
+      n = n + 1
+      return n
+    },
+    reset: () => {
+      n = start
+    },
+  }
+}
+
+fn applyTwice(f: (n: int) => int, x: int): int {
+  return f(f(x))
+}
+
+export fn main() {
+  // 1. a counter factory
+  const a = makeCounter(0)
+  const b = makeCounter(10)
+  print(`${a()} ${a()} ${b()} ${a()}`)
+
+  // 2. two lambdas share one `let`
+  let total = 0
+  const add = (x: int) => {
+    total = total + x
+  }
+  const get = () => total
+  add(5)
+  add(7)
+  total = total + 100
+  print(`${get()} ${total}`)
+
+  // 3. lambdas passed to `filter`, `map`, `forEach` read and change locals
+  const limit = 3
+  let seen: int[] = []
+  const xs = [1, 2, 3, 4, 5, 6]
+  const big = xs.filter((x) => x > limit)
+  const scaled = big.map((x) => x * limit)
+  xs.forEach((x) => {
+    seen.push(x * 2)
+  })
+  print(`${big.join(",")} | ${scaled.join(",")} | ${seen.length}`)
+
+  // 4. a record of functions
+  const ops: Ops = { inc: (n) => n + limit, label: (n) => `#${n}` }
+  print(ops.label(applyTwice(ops.inc, 1)))
+  const c = makeCounterRecord(5)
+  const d = c
+  print(`${c.next()} ${d.next()} ${c.next()}`)
+  c.reset()
+  print(`${d.next()}`)
+
+  // 5. a captured record: a call of the lambda changes the variable
+  let user: Visitor = { name: "Ana", visits: 0 }
+  const visit = () => {
+    user.visits = user.visits + 1
+  }
+  visit()
+  visit()
+  user.name = "Bia"
+  const snapshot = user
+  visit()
+  print(`${user.name} ${user.visits} ${snapshot.visits}`)
+}

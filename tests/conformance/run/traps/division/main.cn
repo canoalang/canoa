@@ -1,0 +1,15 @@
+// `.div` and `%` with a zero divisor trap with `division by zero` (NUM2, ERR2). `/` gives a `float`
+// and never traps.
+fn share(total: int, parts: int): int {
+  return total.div(parts)
+}
+
+export fn main() {
+  print(share(10, 3))
+  print(share(-10, 3))
+  print(10 % 3)
+  print(10 / 4)
+  print(1 / 0)
+  print(share(10, 0))
+  print("not reached")
+}

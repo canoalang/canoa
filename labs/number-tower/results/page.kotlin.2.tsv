@@ -1,0 +1,6 @@
+RESULT	kotlin	page	StringBuilder, chained append, capacity 64 kB (STR4)	32986.00	36017.00	53693
+RESULT	kotlin	page	StringBuilder, chained append, no capacity	42704.00	44781.00	53693
+RESULT	kotlin	page	StringBuilder, one template for each row	67424.00	70960.00	53693
+RESULT	kotlin	page	rows.joinToString	97685.00	102637.00	53693
+RESULT	kotlin	page	`out += template` on a String, for each row	8944772.00	9623207.00	53693
+RESULT	kotlin	page	`out += piece` on a String, for each piece	65614038.00	66496978.00	53693

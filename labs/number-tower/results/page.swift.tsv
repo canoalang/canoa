@@ -1,0 +1,7 @@
+RESULT	swift	page	byte writer over [UInt8], then String (STR4)	52049.00	53341.00	53693
+RESULT	swift	page	byte writer over [UInt8], no capacity	53736.00	60918.00	53693
+RESULT	swift	page	byte writer over raw memory, then String	23840.00	24163.00	53693
+RESULT	swift	page	byte writer over raw memory, bytes only	21583.00	22131.00	53693
+RESULT	swift	page	`out += piece`, numbers through String(n)	167410.00	171571.00	53693
+RESULT	swift	page	one interpolation for each row	269625.00	270950.00	53693
+RESULT	swift	page	rows.map { .. }.joined()	299686.00	308411.00	53693

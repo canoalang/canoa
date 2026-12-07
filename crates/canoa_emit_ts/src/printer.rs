@@ -1,0 +1,1369 @@
+//! The TypeScript printer (`toolchain/ir.md`, section 12): one legalized module to its text and its span map.
+//! The forms are those of `language/numbers-and-text.md`, sections 6, 8, 11 and 13, and of
+//! `language/execution.md`, sections 3 and 4. The printer derives nothing: every name, mark and scratch local
+//! comes from the IR.
+
+use std::cell::Cell;
+
+use canoa_base::{IdVec, Span};
+use canoa_ir::{
+    Arg, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind, FileIr,
+    Func, ImportName, Intrinsic, ItemId, ItemKind, ItemRef, LabelId, Lit, Local, LocalId,
+    LocalKind, MainFn, Name, OpMark, Origin, OtherKind, OutputFile, Place, Proof, Root, Scratch,
+    StateCell, StateInit, Stmt, StmtKind, TempPrefix, Template, TemplatePart, Type, TypeId, UnOp,
+    Vis, header_line,
+};
+
+use crate::float_text::float_literal;
+
+#[cfg(test)]
+mod tests;
+
+/// `int.MAX` (NUM1): the bound of the checked forms.
+const MAX: &str = "9007199254740991";
+const INDENT: &str = "  ";
+
+/// The functions of the runtime that printed text names, in the order of the import (TGT6).
+#[derive(Clone, Copy)]
+enum Rt {
+    Assert,
+    ConvTrap,
+    DivTrap,
+    IndexTrap,
+    IntPow,
+    OverflowTrap,
+    Print,
+    Start,
+    StrCompare,
+    Trap,
+}
+
+const RT_NAMES: [&str; 10] = [
+    "cn_assert",
+    "cn_convTrap",
+    "cn_divTrap",
+    "cn_indexTrap",
+    "cn_intPow",
+    "cn_overflowTrap",
+    "cn_print",
+    "cn_start",
+    "cn_strCompare",
+    "cn_trap",
+];
+
+/// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
+/// declared with the reserved prefix and exported as written (MOD5).
+// spec gap: MOD5 mangles the reserved words only; a user name `Math`, `String`, `NaN` or `Infinity` would hide
+// the global that a printed form names, so it is mangled too.
+const RESERVED: &[&str] = &[
+    "Infinity",
+    "Math",
+    "NaN",
+    "String",
+    "arguments",
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "eval",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "function",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "instanceof",
+    "interface",
+    "let",
+    "new",
+    "null",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "static",
+    "super",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typeof",
+    "var",
+    "void",
+    "while",
+    "with",
+    "yield",
+];
+
+/// The TypeScript spelling of a name (`toolchain/ir.md`, section 12.5; MOD5).
+fn spell(name: &Name) -> String {
+    match name {
+        Name::User(text) if RESERVED.contains(&&**text) => format!("cn_{text}"),
+        Name::User(text) => text.to_string(),
+        Name::Temp { prefix, n } => {
+            let prefix = match prefix {
+                TempPrefix::T => 't',
+                TempPrefix::B => 'b',
+                TempPrefix::S => 's',
+                TempPrefix::I => 'i',
+                TempPrefix::W => 'w',
+            };
+            format!("cn_{prefix}{n}")
+        }
+        Name::Label(n) => format!("cn_l{n}"),
+    }
+}
+
+/// The name as the source writes it: the exported name, the part of a made name (`cn_get_<x>`) and the name in a
+/// trap line.
+fn canonical(name: &Name) -> &str {
+    match name {
+        Name::User(text) => text,
+        Name::Temp { .. } | Name::Label(_) => panic!("a module-level name is a user name"),
+    }
+}
+
+/// The TypeScript type of an IR type (TGT2).
+fn ts_type(ty: &Type) -> &'static str {
+    match ty {
+        Type::Void => "void",
+        Type::Never => "never",
+        Type::Bool => "boolean",
+        Type::Int | Type::Float => "number",
+        Type::String => "string",
+    }
+}
+
+/// The file of a module, relative to the output folder: `[<name space>/]<module path>.cn.ts`.
+// spec gap: `language/interop.md`, section 10.4, names the file of `x.canoa` `x.canoa.ts`, but an import names the
+// module path only (ID2: `Import::module`, `OtherItem::module`), so a printer cannot tell `./util.canoa.ts` from
+// `./util.cn.ts`. Every module file is `<path>.cn.ts`, so the imports between generated files always resolve.
+fn module_file(module: &str, options: &EmitOptions) -> String {
+    match &options.namespace {
+        Some(space) => format!("{space}/{module}.cn.ts"),
+        None => format!("{module}.cn.ts"),
+    }
+}
+
+/// The relative specifier from the module `from` to the module `to`: `../util.cn.ts`; `../util.cn` in Vite (TGT2).
+fn module_specifier(from: &str, to: &str, options: &EmitOptions) -> String {
+    let from: Vec<&str> = from.split('/').collect();
+    let to: Vec<&str> = to.split('/').collect();
+    let (from_dirs, to_dirs) = (&from[..from.len() - 1], &to[..to.len() - 1]);
+    let common = from_dirs
+        .iter()
+        .zip(to_dirs)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let up = from_dirs.len() - common;
+    let start = if up == 0 {
+        "./".to_string()
+    } else {
+        "../".repeat(up)
+    };
+    let end = if options.vite { ".cn" } else { ".cn.ts" };
+    format!("{start}{}{end}", to[common..].join("/"))
+}
+
+/// Prints one module; also gives the bits of the functions of the runtime that it names. Two passes: the first finds
+/// those functions, so the import of the runtime holds exactly them (`noUnusedLocals` of TEST3).
+pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u32) {
+    let first = Printer {
+        ir,
+        options,
+        used: Cell::new(0),
+    };
+    first.items(&mut CodeWriter::new(INDENT));
+    let printer = Printer {
+        ir,
+        options,
+        used: Cell::new(0),
+    };
+    let mut w = CodeWriter::new(INDENT);
+    w.text(&header_line(&ir.source.file));
+    printer.imports(&mut w, first.used.get());
+    printer.items(&mut w);
+    w.newline();
+    (
+        w.finish(module_file(&ir.module, options).into()),
+        printer.used.get(),
+    )
+}
+
+/// The tables of the function being printed.
+#[derive(Clone, Copy)]
+struct Fx<'a> {
+    locals: &'a IdVec<LocalId, Local>,
+    labels: Option<&'a IdVec<LabelId, Name>>,
+}
+
+impl Fx<'_> {
+    /// The name of a local; a parameter or a loop variable that no node reads has the prefix `_`
+    /// (`toolchain/ir.md`, section 12.4).
+    fn local(self, id: LocalId) -> String {
+        let local = &self.locals[id];
+        match &local.name {
+            Name::User(text)
+                if local.unused && matches!(local.kind, LocalKind::Param | LocalKind::LoopVar) =>
+            {
+                format!("_{text}")
+            }
+            name => spell(name),
+        }
+    }
+
+    fn label(self, label: LabelId) -> String {
+        spell(&self.labels.expect("a label stands in a function")[label])
+    }
+}
+
+/// An operand of a form: an expression, the place of a compound assignment, or a scratch local.
+#[derive(Clone, Copy)]
+enum Opd<'e> {
+    Expr(&'e Expr),
+    Place(&'e Place),
+    Scratch(LocalId),
+}
+
+/// A piece of a form: text, an operand (`A`, `B`; in parentheses unless atomic), an operand in the place of an
+/// argument (`ArgA`, `ArgB`), or a function of the runtime.
+enum P<'s> {
+    T(&'s str),
+    A,
+    B,
+    ArgA,
+    ArgB,
+    R(Rt),
+}
+use P::{A, ArgA, ArgB, B, R, T};
+
+struct Printer<'a> {
+    ir: &'a FileIr,
+    options: &'a EmitOptions,
+    /// One bit for each entry of `RT_NAMES` that the text names.
+    used: Cell<u32>,
+}
+
+impl<'a> Printer<'a> {
+    fn rt(&self, w: &mut CodeWriter, rt: Rt) {
+        self.used.set(self.used.get() | 1 << rt as u32);
+        w.text(RT_NAMES[rt as usize]);
+    }
+
+    fn ty(&self, id: TypeId) -> &'a Type {
+        &self.ir.types[id]
+    }
+
+    fn item(&self, id: ItemId) -> &'a ItemKind {
+        &self.ir.items[id.0 as usize].kind
+    }
+
+    // ----- The module -----
+
+    fn imports(&self, w: &mut CodeWriter, used: u32) {
+        if used != 0 {
+            let names: Vec<&str> = (0..RT_NAMES.len())
+                .filter(|bit| used & 1 << bit != 0)
+                .map(|bit| RT_NAMES[bit])
+                .collect();
+            // spec gap: no target chapter names the runtime module. It is `cn_rt.ts` at the root of the output folder
+            // (the sample of `language/execution.md`, section 5.8), and `virtual:canoa/runtime` in Vite (TGT6).
+            let from = if self.options.vite {
+                "virtual:canoa/runtime".to_string()
+            } else {
+                let depth = module_file(&self.ir.module, self.options)
+                    .matches('/')
+                    .count();
+                let root = if depth == 0 {
+                    "./".to_string()
+                } else {
+                    "../".repeat(depth)
+                };
+                format!("{root}cn_rt.ts")
+            };
+            w.newline();
+            w.text(&format!(
+                "import {{ {} }} from \"{from}\";",
+                names.join(", ")
+            ));
+        }
+        for import in &self.ir.imports {
+            let names: Vec<String> = import
+                .names
+                .iter()
+                .map(|ImportName::Item(id)| {
+                    let (exported, local) = self.other_names(&self.ir.others[*id].kind);
+                    if exported == local {
+                        local
+                    } else {
+                        format!("{exported} as {local}")
+                    }
+                })
+                .collect();
+            let specifier = module_specifier(&self.ir.module, &import.module, self.options);
+            w.newline();
+            w.text(&format!(
+                "import {{ {} }} from \"{specifier}\";",
+                names.join(", ")
+            ));
+        }
+    }
+
+    /// The name that another module exports for one of its items, and the name of its binding here.
+    fn other_names(&self, kind: &OtherKind) -> (String, String) {
+        let (exported, local) = match kind {
+            OtherKind::Fn(func) if func.vis == Vis::Public => {
+                (format!("cn_b_{}", canonical(&func.name)), None)
+            }
+            OtherKind::Fn(Func { name, .. })
+            | OtherKind::State {
+                name,
+                constant: true,
+                ..
+            } => (canonical(name).to_string(), Some(spell(name))),
+            OtherKind::State { name, .. } => (format!("cn_get_{}", canonical(name)), None),
+        };
+        let local = local.unwrap_or_else(|| exported.clone());
+        (exported, local)
+    }
+
+    fn items(&self, w: &mut CodeWriter) {
+        for item in &self.ir.items {
+            w.newline();
+            w.newline();
+            self.position(w, item.origin);
+            w.newline();
+            w.mapped(item.origin, |w| match &item.kind {
+                ItemKind::Fn(func) => self.func(w, func),
+                ItemKind::State(cell) => self.state(w, cell),
+                ItemKind::Main(main) => self.main(w, main),
+            });
+        }
+    }
+
+    /// The position comment `// <path>:<line>` (CD-architecture-45).
+    fn position(&self, w: &mut CodeWriter, origin: Origin) {
+        let start = span_of(origin).start;
+        let line = self
+            .ir
+            .source
+            .line_starts
+            .partition_point(|&line_start| line_start <= start);
+        w.text(&format!("// {}:{}", self.ir.source.file, line.max(1)));
+    }
+
+    /// `export ` for a name that is exported as written; a mangled name is exported after its declaration.
+    fn export_keyword(w: &mut CodeWriter, vis: Vis, name: &Name) {
+        if vis != Vis::Private && spell(name) == canonical(name) {
+            w.text("export ");
+        }
+    }
+
+    fn export_mangled(w: &mut CodeWriter, vis: Vis, name: &Name) {
+        let spelled = spell(name);
+        if vis != Vis::Private && spelled != canonical(name) {
+            w.newline();
+            w.text(&format!("export {{ {spelled} as {} }};", canonical(name)));
+        }
+    }
+
+    fn func(&self, w: &mut CodeWriter, func: &Func) {
+        assert!(
+            func.vis != Vis::Public,
+            "the TypeScript printer of M1 has no native entry of a `public` function (CD-interop-37)"
+        );
+        assert!(
+            !func.is_async,
+            "the TypeScript printer of M1 prints no `async` function"
+        );
+        let fx = Fx {
+            locals: &func.locals,
+            labels: Some(&func.labels),
+        };
+        Self::export_keyword(w, func.vis, &func.name);
+        w.text("function ");
+        w.text(&spell(&func.name));
+        w.text("(");
+        for (index, param) in func.params.iter().enumerate() {
+            if index > 0 {
+                w.text(", ");
+            }
+            let local = &func.locals[param.local];
+            w.mapped(local.origin, |w| {
+                w.text(&fx.local(param.local));
+                self.annotation(w, local.ty);
+            });
+        }
+        w.text(")");
+        self.annotation(w, func.result);
+        w.text(" ");
+        self.block(w, fx, &func.body);
+        Self::export_mangled(w, func.vis, &func.name);
+    }
+
+    /// `: <type>`, as type-only text (TGT2).
+    fn annotation(&self, w: &mut CodeWriter, ty: TypeId) {
+        w.type_text(|w| w.text(&format!(": {}", ts_type(self.ty(ty)))));
+    }
+
+    /// A top-level `const` or `let` (`language/execution.md`, section 4.7).
+    fn state(&self, w: &mut CodeWriter, cell: &StateCell) {
+        let fx = Fx {
+            locals: &cell.locals,
+            labels: None,
+        };
+        match &cell.init {
+            StateInit::Constant(init) => {
+                Self::export_keyword(w, cell.vis, &cell.name);
+                w.text(if cell.is_let { "let " } else { "const " });
+                w.text(&spell(&cell.name));
+                self.annotation(w, cell.ty);
+                w.text(" = ");
+                self.expr(w, fx, init);
+                w.text(";");
+                Self::export_mangled(w, cell.vis, &cell.name);
+            }
+            StateInit::Lazy(block) => self.lazy(w, fx, cell, block),
+        }
+    }
+
+    /// A lazy cell (`language/execution.md`, sections 4.2 and 4.7): the state `cn_cell_<x>` (0 not initialized,
+    /// 1 running, 2 done, 3 failed), the value, and the access function `cn_get_<x>` that runs the table.
+    // spec gap: section 4.7 asks for a `let` of the state, a `let` of the value and a function, and section 12.5
+    // names two of them; the value keeps the name of the binding, and the initializer runs in an arrow function.
+    fn lazy(&self, w: &mut CodeWriter, fx: Fx, cell: &StateCell, block: &Block) {
+        let x = canonical(&cell.name);
+        let (state, value) = (format!("cn_cell_{x}"), spell(&cell.name));
+        w.text(&format!("let {state} = 0;"));
+        w.newline();
+        w.text(&format!("let {value}"));
+        self.annotation(w, cell.ty);
+        w.text(";");
+        w.newline();
+        w.text(if cell.vis == Vis::Private {
+            "function "
+        } else {
+            "export function "
+        });
+        w.text(&format!("cn_get_{x}()"));
+        self.annotation(w, cell.ty);
+        w.text(" {");
+        w.indented(|w| {
+            w.newline();
+            w.text(&format!("if ({state} !== 2) {{"));
+            w.indented(|w| {
+                for (code, line) in [
+                    (1, format!("{x} is used while it is being initialized")),
+                    (3, format!("initializer of {x} failed")),
+                ] {
+                    w.newline();
+                    w.text(&format!("if ({state} === {code}) "));
+                    self.rt(w, Rt::Trap);
+                    w.text(&format!("({});", string_literal(&line)));
+                }
+                w.newline();
+                w.text(&format!("{state} = 1;"));
+                w.newline();
+                w.text("try {");
+                w.indented(|w| {
+                    w.newline();
+                    w.text(&format!("{value} = (()"));
+                    self.annotation(w, cell.ty);
+                    w.text(" => ");
+                    self.block(w, fx, block);
+                    w.text(")();");
+                    w.newline();
+                    w.text(&format!("{state} = 2;"));
+                });
+                w.newline();
+                w.text("} finally {");
+                w.indented(|w| {
+                    w.newline();
+                    w.text(&format!("if ({state} === 1) {state} = 3;"));
+                });
+                w.newline();
+                w.text("}");
+            });
+            w.newline();
+            w.text("}");
+            w.newline();
+            w.text(&format!("return {value};"));
+        });
+        w.newline();
+        w.text("}");
+    }
+
+    /// The start function of MOD3 (`language/execution.md`, section 3.5): `export function cn_main(): void`, or the
+    /// name that the caller chose (TEST1).
+    fn main(&self, w: &mut CodeWriter, main: &MainFn) {
+        assert!(
+            !main.is_async,
+            "the TypeScript printer of M1 prints no `async` main"
+        );
+        let ItemKind::Fn(func) = self.item(main.main) else {
+            panic!("`MainFn::main` names a function");
+        };
+        w.text("export function ");
+        w.text(self.options.entry.as_deref().unwrap_or("cn_main"));
+        w.text("()");
+        w.type_text(|w| w.text(": void"));
+        w.text(" {");
+        w.indented(|w| {
+            w.newline();
+            self.rt(w, Rt::Start);
+            w.text(&format!("({});", spell(&func.name)));
+        });
+        w.newline();
+        w.text("}");
+    }
+
+    // ----- Statements -----
+
+    fn block(&self, w: &mut CodeWriter, fx: Fx, block: &Block) {
+        // spec gap: no chapter spells `Unreachable` in TypeScript. The flow analysis of tsc already ends the paths
+        // that M1 marks (after a `return`, or a call of a function whose result is `never`), so it prints nothing.
+        let stmts: Vec<&Stmt> = block
+            .stmts
+            .iter()
+            .filter(|stmt| !matches!(stmt.kind, StmtKind::Unreachable))
+            .collect();
+        if stmts.is_empty() {
+            w.text("{}");
+            return;
+        }
+        w.text("{");
+        w.indented(|w| {
+            let mut rest = stmts.as_slice();
+            while let [first, ..] = rest {
+                w.newline();
+                let run = rest
+                    .iter()
+                    .take_while(|stmt| is_scratch_let(fx, stmt))
+                    .count();
+                if run > 0 {
+                    self.scratch_lets(w, fx, &rest[..run]);
+                    rest = &rest[run..];
+                } else {
+                    self.stmt(w, fx, first);
+                    rest = &rest[1..];
+                }
+            }
+        });
+        w.newline();
+        w.text("}");
+    }
+
+    /// The scratch locals at the start of a body in one declaration: `let cn_t1 = 0, cn_t2 = 0;`
+    /// (`language/numbers-and-text.md`, section 1.1).
+    fn scratch_lets(&self, w: &mut CodeWriter, fx: Fx, run: &[&Stmt]) {
+        w.text("let ");
+        for (index, stmt) in run.iter().enumerate() {
+            let StmtKind::Let { local, init } = &stmt.kind else {
+                unreachable!("a run of scratch declarations");
+            };
+            if index > 0 {
+                w.text(", ");
+            }
+            w.mapped(stmt.origin, |w| {
+                w.text(&fx.local(*local));
+                w.text(" = ");
+                match init {
+                    Some(init) => self.expr(w, fx, init),
+                    None => w.text("0"),
+                }
+            });
+        }
+        w.text(";");
+    }
+
+    fn stmt(&self, w: &mut CodeWriter, fx: Fx, stmt: &Stmt) {
+        w.mapped(stmt.origin, |w| match &stmt.kind {
+            StmtKind::Let { local: id, init } => {
+                let local = &fx.locals[*id];
+                w.text(if local.changed || init.is_none() {
+                    "let "
+                } else {
+                    "const "
+                });
+                w.text(&fx.local(*id));
+                // spec gap: the type of a local is written, so tsc sees `number`, not the literal type `5`, in
+                // `const n = 5; n == m` (TS2367 compares literal types).
+                self.annotation(w, local.ty);
+                if let Some(init) = init {
+                    w.text(" = ");
+                    self.expr(w, fx, init);
+                }
+                w.text(";");
+            }
+            StmtKind::Assign {
+                place,
+                op,
+                value,
+                mark,
+                scratch,
+            } => self.assign(w, fx, place, *op, value, *mark, *scratch),
+            StmtKind::Expr(expr) => {
+                self.expr(w, fx, expr);
+                w.text(";");
+            }
+            StmtKind::If { cond, then, els } => self.if_stmt(w, fx, cond, then, els),
+            StmtKind::While { label, cond, body } => {
+                self.label(w, fx, *label);
+                w.text("while (");
+                self.expr(w, fx, cond);
+                w.text(") ");
+                self.block(w, fx, body);
+            }
+            StmtKind::ForRange {
+                label,
+                counter,
+                range,
+                body,
+            } => {
+                // Lowering hoists a bound that is not a literal or an unchanged local (`toolchain/ir.md`, 10.2).
+                self.label(w, fx, *label);
+                let counter = fx.local(*counter);
+                w.text(&format!("for (let {counter} = "));
+                self.expr(w, fx, &range.from);
+                w.text(&format!(
+                    "; {counter} {} ",
+                    if range.closed { "<=" } else { "<" }
+                ));
+                self.expr(w, fx, &range.to);
+                w.text(&format!("; {counter}++) "));
+                self.block(w, fx, body);
+            }
+            StmtKind::Return(value) => {
+                w.text("return");
+                if let Some(value) = value {
+                    w.text(" ");
+                    self.expr(w, fx, value);
+                }
+                w.text(";");
+            }
+            StmtKind::Break(label) => self.jump(w, fx, "break", *label),
+            StmtKind::Continue(label) => self.jump(w, fx, "continue", *label),
+            StmtKind::Unreachable => {}
+        });
+    }
+
+    fn if_stmt(&self, w: &mut CodeWriter, fx: Fx, cond: &Expr, then: &Block, els: &Block) {
+        w.text("if (");
+        self.expr(w, fx, cond);
+        w.text(") ");
+        self.block(w, fx, then);
+        match els.stmts.as_slice() {
+            [] => {}
+            [
+                chained @ Stmt {
+                    kind: StmtKind::If { cond, then, els },
+                    ..
+                },
+            ] => {
+                w.text(" else ");
+                w.mapped(chained.origin, |w| self.if_stmt(w, fx, cond, then, els));
+            }
+            _ => {
+                w.text(" else ");
+                self.block(w, fx, els);
+            }
+        }
+    }
+
+    fn label(&self, w: &mut CodeWriter, fx: Fx, label: Option<LabelId>) {
+        if let Some(label) = label {
+            w.text(&format!("{}: ", fx.label(label)));
+        }
+    }
+
+    fn jump(&self, w: &mut CodeWriter, fx: Fx, keyword: &str, label: Option<LabelId>) {
+        w.text(keyword);
+        if let Some(label) = label {
+            w.text(&format!(" {}", fx.label(label)));
+        }
+        w.text(";");
+    }
+
+    /// `v = e`; and `v op= e` as `v = <the form of v op e>`, except `+=` and `-=` on an `int` marked `In53` and `+=`
+    /// on a `string` (`language/numbers-and-text.md`, section 6, rule 5, and section 11.2).
+    #[allow(clippy::too_many_arguments)] // the fields of `StmtKind::Assign`
+    fn assign(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx,
+        place: &Place,
+        op: Option<AssignOp>,
+        value: &Expr,
+        mark: OpMark,
+        scratch: Scratch,
+    ) {
+        let ty = self.place_type(fx, place);
+        let native = match (op, ty, mark.proof) {
+            (Some(AssignOp::Add), Type::String, _)
+            | (Some(AssignOp::Add), Type::Int, Proof::In53) => Some(" += "),
+            (Some(AssignOp::Sub), Type::Int, Proof::In53) => Some(" -= "),
+            _ => None,
+        };
+        if let (true, Some(x)) = (op.is_none() || native.is_some(), self.lazy_cell(place)) {
+            // A store uses the cell first (`language/execution.md`, section 4.3); the other forms read it first.
+            w.text(&format!("cn_get_{x}();"));
+            w.newline();
+        }
+        w.text(&self.store_place(fx, place));
+        match (op, native) {
+            (_, Some(native)) => {
+                w.text(native);
+                self.expr(w, fx, value);
+            }
+            (None, None) => {
+                w.text(" = ");
+                self.expr(w, fx, value);
+            }
+            (Some(op), None) => {
+                w.text(" = ");
+                let op = match op {
+                    AssignOp::Add => BinOp::Add,
+                    AssignOp::Sub => BinOp::Sub,
+                    AssignOp::Mul => BinOp::Mul,
+                    AssignOp::Rem => BinOp::Rem,
+                    AssignOp::Div => BinOp::Div,
+                };
+                self.binary(
+                    w,
+                    fx,
+                    op,
+                    Opd::Place(place),
+                    Opd::Expr(value),
+                    ty,
+                    mark,
+                    scratch,
+                );
+            }
+        }
+        w.text(";");
+    }
+
+    // ----- Places -----
+
+    /// The name of the lazy cell of this module that the place names.
+    fn lazy_cell(&self, place: &Place) -> Option<&'a str> {
+        match place.root {
+            Root::State(ItemRef::Own(id)) => match self.item(id) {
+                ItemKind::State(StateCell {
+                    name,
+                    init: StateInit::Lazy(_),
+                    ..
+                }) => Some(canonical(name)),
+                _ => None,
+            },
+            Root::Local(_) | Root::State(ItemRef::Other(_)) => None,
+        }
+    }
+
+    /// A read of a place: a name, or the access function of a lazy cell.
+    fn read_place(&self, fx: Fx, place: &Place) -> String {
+        match place.root {
+            Root::Local(id) => fx.local(id),
+            Root::State(ItemRef::Own(id)) => match self.item(id) {
+                ItemKind::State(cell) => match cell.init {
+                    StateInit::Constant(_) => spell(&cell.name),
+                    StateInit::Lazy(_) => format!("cn_get_{}()", canonical(&cell.name)),
+                },
+                ItemKind::Fn(_) | ItemKind::Main(_) => panic!("a state place names a `State` item"),
+            },
+            Root::State(ItemRef::Other(id)) => {
+                let kind = &self.ir.others[id].kind;
+                let (_, local) = self.other_names(kind);
+                match kind {
+                    OtherKind::State { constant: true, .. } => local,
+                    OtherKind::State { .. } => format!("{local}()"),
+                    OtherKind::Fn(_) => panic!("a state place names a `State` item"),
+                }
+            }
+        }
+    }
+
+    /// The target of a store: the variable itself.
+    fn store_place(&self, fx: Fx, place: &Place) -> String {
+        match place.root {
+            Root::Local(id) => fx.local(id),
+            Root::State(ItemRef::Own(id)) => match self.item(id) {
+                ItemKind::State(cell) => spell(&cell.name),
+                ItemKind::Fn(_) | ItemKind::Main(_) => panic!("a state place names a `State` item"),
+            },
+            Root::State(ItemRef::Other(_)) => {
+                panic!(
+                    "the TypeScript printer of M1 writes no top-level `let` of another module (`cn_set_<x>`)"
+                )
+            }
+        }
+    }
+
+    fn place_type(&self, fx: Fx, place: &Place) -> &'a Type {
+        let ty = match place.root {
+            Root::Local(id) => fx.locals[id].ty,
+            Root::State(ItemRef::Own(id)) => match self.item(id) {
+                ItemKind::State(cell) => cell.ty,
+                ItemKind::Fn(_) | ItemKind::Main(_) => panic!("a state place names a `State` item"),
+            },
+            Root::State(ItemRef::Other(id)) => match &self.ir.others[id].kind {
+                OtherKind::State { ty, .. } => *ty,
+                OtherKind::Fn(_) => panic!("a state place names a `State` item"),
+            },
+        };
+        self.ty(ty)
+    }
+
+    // ----- Expressions -----
+
+    fn expr(&self, w: &mut CodeWriter, fx: Fx, expr: &Expr) {
+        w.mapped(expr.origin, |w| self.expr_text(w, fx, expr));
+    }
+
+    fn expr_text(&self, w: &mut CodeWriter, fx: Fx, expr: &Expr) {
+        match &expr.kind {
+            ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Use { place, .. } => w.text(&self.read_place(fx, place)),
+            ExprKind::Call(call) => self.call(w, fx, call),
+            ExprKind::Unary { op, operand, .. } => {
+                let a = Opd::Expr(operand);
+                match (op, self.ty(operand.ty)) {
+                    (UnOp::Neg, Type::Int) => self.seq(w, fx, a, a, &[T("(0 - "), A, T(")")]),
+                    (UnOp::Neg, _) => self.seq(w, fx, a, a, &[T("(-"), A, T(")")]),
+                    (UnOp::Not, _) => self.seq(w, fx, a, a, &[T("!"), A]),
+                }
+            }
+            ExprKind::Binary {
+                op,
+                lhs,
+                rhs,
+                mark,
+                scratch,
+            } => {
+                let ty = self.ty(lhs.ty);
+                self.binary(
+                    w,
+                    fx,
+                    *op,
+                    Opd::Expr(lhs),
+                    Opd::Expr(rhs),
+                    ty,
+                    *mark,
+                    *scratch,
+                );
+            }
+            ExprKind::And(lhs, rhs) => {
+                self.seq(w, fx, Opd::Expr(lhs), Opd::Expr(rhs), &[A, T(" && "), B])
+            }
+            ExprKind::Or(lhs, rhs) => {
+                self.seq(w, fx, Opd::Expr(lhs), Opd::Expr(rhs), &[A, T(" || "), B])
+            }
+            ExprKind::Template(template) => self.template(w, fx, template),
+        }
+    }
+
+    /// Whether the printed form of `expr` is a name, a literal, a call, a member access or a parenthesized
+    /// expression, so it needs no parentheses as an operand (`language/numbers-and-text.md`, section 6, rule 1).
+    /// It follows `expr_text`.
+    fn atomic(&self, expr: &Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Lit(Lit::Int(value)) => *value >= 0,
+            ExprKind::Lit(Lit::Float(value)) => !value.is_sign_negative() || value.is_nan(),
+            ExprKind::Lit(Lit::Bool(_) | Lit::Str(_))
+            | ExprKind::Use { .. }
+            | ExprKind::Template(_) => true,
+            ExprKind::Unary { op, .. } => *op == UnOp::Neg,
+            ExprKind::And(..) | ExprKind::Or(..) => false,
+            ExprKind::Binary {
+                op, lhs, scratch, ..
+            } => {
+                let order = matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge);
+                scratch.x.is_some()
+                    || scratch.y.is_some()
+                    || match self.ty(lhs.ty) {
+                        Type::Int => !order,
+                        Type::Float => {
+                            matches!(op, BinOp::Rem | BinOp::Pow | BinOp::Eq | BinOp::Ne)
+                        }
+                        Type::String => *op != BinOp::Add,
+                        Type::Bool | Type::Void | Type::Never => true,
+                    }
+            }
+            ExprKind::Call(call) => match call.callee {
+                Callee::Fn(_) => true,
+                Callee::Intrinsic(key) => match key {
+                    Intrinsic::IntConstruct | Intrinsic::FloatConstruct => {
+                        self.atomic(arg(call, 0))
+                    }
+                    Intrinsic::StringConstruct => {
+                        let value = arg(call, 0);
+                        *self.ty(value.ty) != Type::String || self.atomic(value)
+                    }
+                    Intrinsic::IntMIN => false,
+                    Intrinsic::CorePrint
+                    | Intrinsic::CoreAssert
+                    | Intrinsic::CoreTrap
+                    | Intrinsic::IntMAX
+                    | Intrinsic::IntDiv
+                    | Intrinsic::FloatNaN
+                    | Intrinsic::FloatInfinity
+                    | Intrinsic::MathFloor
+                    | Intrinsic::MathCeil
+                    | Intrinsic::MathTrunc
+                    | Intrinsic::MathRound
+                    | Intrinsic::MathSqrt => true,
+                },
+            },
+        }
+    }
+
+    /// Writes the pieces of one form with the operands `a` and `b`.
+    fn seq(&self, w: &mut CodeWriter, fx: Fx, a: Opd, b: Opd, pieces: &[P]) {
+        for piece in pieces {
+            match piece {
+                T(text) => w.text(text),
+                A => self.operand(w, fx, a, true),
+                B => self.operand(w, fx, b, true),
+                ArgA => self.operand(w, fx, a, false),
+                ArgB => self.operand(w, fx, b, false),
+                R(rt) => self.rt(w, *rt),
+            }
+        }
+    }
+
+    /// An operand; with `wrap`, in parentheses unless it is atomic.
+    fn operand(&self, w: &mut CodeWriter, fx: Fx, operand: Opd, wrap: bool) {
+        match operand {
+            Opd::Expr(expr) if wrap && !self.atomic(expr) => {
+                w.text("(");
+                self.expr(w, fx, expr);
+                w.text(")");
+            }
+            Opd::Expr(expr) => self.expr(w, fx, expr),
+            Opd::Place(place) => w.text(&self.read_place(fx, place)),
+            Opd::Scratch(id) => w.text(&fx.local(id)),
+        }
+    }
+
+    /// With the scratch locals `x` and `y`, a form first stores its operands: `(cn_x = A, cn_y = B, <form>)`
+    /// (`language/numbers-and-text.md`, section 1.1). `form` prints the form with the operands it gets.
+    fn stored<'e>(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx,
+        (a, b): (Opd<'e>, Opd<'e>),
+        scratch: Scratch,
+        form: impl FnOnce(&mut CodeWriter, Opd<'e>, Opd<'e>),
+    ) {
+        if scratch.x.is_none() && scratch.y.is_none() {
+            return form(w, a, b);
+        }
+        w.text("(");
+        let store = |w: &mut CodeWriter, slot: Option<LocalId>, operand: Opd<'e>| match slot {
+            Some(id) => {
+                w.text(&format!("{} = ", fx.local(id)));
+                self.operand(w, fx, operand, false);
+                w.text(", ");
+                Opd::Scratch(id)
+            }
+            None => operand,
+        };
+        let a = store(w, scratch.x, a);
+        let b = store(w, scratch.y, b);
+        form(w, a, b);
+        w.text(")");
+    }
+
+    /// The name of a scratch local that a form names.
+    fn scratch(fx: Fx, slot: Option<LocalId>) -> String {
+        fx.local(slot.expect("the form names its scratch local (`toolchain/ir.md`, V15)"))
+    }
+
+    /// A binary form of `language/numbers-and-text.md`, sections 6.1, 6.2 and 8.5, by the type of the operands.
+    #[allow(clippy::too_many_arguments)] // the fields of the node
+    fn binary(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx,
+        op: BinOp,
+        a: Opd,
+        b: Opd,
+        ty: &Type,
+        mark: OpMark,
+        scratch: Scratch,
+    ) {
+        self.stored(w, fx, (a, b), scratch, |w, a, b| {
+            let seq = |w: &mut CodeWriter, pieces: &[P]| self.seq(w, fx, a, b, pieces);
+            let trap = R(if mark.in_index {
+                Rt::IndexTrap
+            } else {
+                Rt::OverflowTrap
+            });
+            match (ty, op, mark.proof) {
+                (Type::Int, BinOp::Add | BinOp::Sub, Proof::Checked) => {
+                    let t = Self::scratch(fx, scratch.t);
+                    let (head, test, tail) = (
+                        format!("({t} = "),
+                        format!(", {t} !== ({t} | 0) && ({t} > {MAX} || {t} < -{MAX}) && "),
+                        format!("(), {t})"),
+                    );
+                    seq(
+                        w,
+                        &[T(&head), A, T(operator(op)), B, T(&test), trap, T(&tail)],
+                    );
+                }
+                (Type::Int, BinOp::Add | BinOp::Sub, Proof::In32) => {
+                    seq(w, &[T("(("), A, T(operator(op)), B, T(") | 0)")])
+                }
+                (Type::Int, BinOp::Add | BinOp::Sub, Proof::In53 | Proof::Index) => {
+                    seq(w, &[T("("), A, T(operator(op)), B, T(")")]);
+                }
+                (Type::Int, BinOp::Mul, Proof::Checked) => {
+                    let (t, p) = (Self::scratch(fx, scratch.t), Self::scratch(fx, scratch.p));
+                    let (head, middle, test, tail) = (
+                        format!("({t} = Math.imul("),
+                        format!("), {t} !== ({p} = "),
+                        format!(") && (({p} > {MAX} || {p} < -{MAX}) && "),
+                        format!("(), {t} = {p}), {t})"),
+                    );
+                    seq(
+                        w,
+                        &[
+                            T(&head),
+                            ArgA,
+                            T(", "),
+                            ArgB,
+                            T(&middle),
+                            A,
+                            T(" * "),
+                            B,
+                            T(&test),
+                            trap,
+                            T(&tail),
+                        ],
+                    );
+                }
+                (Type::Int, BinOp::Mul, Proof::In32) => {
+                    seq(w, &[T("Math.imul("), ArgA, T(", "), ArgB, T(")")])
+                }
+                (Type::Int, BinOp::Mul, Proof::In53) if !mark.non_negative => {
+                    seq(w, &[T("("), A, T(" * "), B, T(" + 0)")])
+                }
+                (Type::Int, BinOp::Mul, Proof::In53 | Proof::Index) => {
+                    seq(w, &[T("("), A, T(" * "), B, T(")")])
+                }
+                (Type::Int, BinOp::Add | BinOp::Sub | BinOp::Mul, Proof::NoCheck) => {
+                    panic!("`+`, `-` and `*` on `int` carry a range mark (NUM1)")
+                }
+                (Type::Int, BinOp::Div, _) => seq(w, &[T("("), A, T(" / "), B, T(")")]),
+                (Type::Int, BinOp::Rem, _) => {
+                    let end = if mark.non_negative { ")" } else { " + 0)" };
+                    if mark.zero_test {
+                        seq(
+                            w,
+                            &[
+                                T("("),
+                                B,
+                                T(" === 0 && "),
+                                R(Rt::DivTrap),
+                                T("(), "),
+                                A,
+                                T(" % "),
+                                B,
+                                T(end),
+                            ],
+                        );
+                    } else {
+                        seq(w, &[T("("), A, T(" % "), B, T(end)]);
+                    }
+                }
+                (Type::Int, BinOp::Pow, _) => {
+                    seq(w, &[R(Rt::IntPow), T("("), ArgA, T(", "), ArgB, T(")")])
+                }
+                (Type::Float, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div, _) => {
+                    seq(w, &[A, T(operator(op)), B])
+                }
+                (Type::Float, BinOp::Rem | BinOp::Pow, _) => {
+                    seq(w, &[T("("), A, T(operator(op)), B, T(")")])
+                }
+                (Type::String, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, _) => {
+                    let end = format!("){}0)", operator(op));
+                    seq(
+                        w,
+                        &[
+                            T("("),
+                            R(Rt::StrCompare),
+                            T("("),
+                            ArgA,
+                            T(", "),
+                            ArgB,
+                            T(&end),
+                        ],
+                    );
+                }
+                (Type::String, BinOp::Add, _) => seq(w, &[A, T(" + "), B]),
+                (_, BinOp::Eq | BinOp::Ne, _) => seq(w, &[T("("), A, T(operator(op)), B, T(")")]),
+                (Type::Int | Type::Float, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, _) => {
+                    seq(w, &[A, T(operator(op)), B]);
+                }
+                _ => panic!("no TypeScript form of {op:?} on {ty:?}"),
+            }
+        });
+    }
+
+    fn call(&self, w: &mut CodeWriter, fx: Fx, call: &Call) {
+        let key = match call.callee {
+            Callee::Fn(item) => {
+                w.text(&self.callee_name(item));
+                return self.args(w, fx, call);
+            }
+            Callee::Intrinsic(key) => key,
+        };
+        match key {
+            Intrinsic::CorePrint => {
+                self.rt(w, Rt::Print);
+                w.text("(");
+                self.text_of(w, fx, arg(call, 0));
+                w.text(")");
+            }
+            // spec gap: no chapter spells `assert` in TypeScript; the call of the runtime keeps the order of
+            // evaluation of the two arguments.
+            Intrinsic::CoreAssert => {
+                self.rt(w, Rt::Assert);
+                self.args(w, fx, call);
+            }
+            Intrinsic::CoreTrap => {
+                self.rt(w, Rt::Trap);
+                self.args(w, fx, call);
+            }
+            Intrinsic::IntConstruct => {
+                let value = arg(call, 0);
+                assert!(
+                    *self.ty(value.ty) == Type::Int,
+                    "the TypeScript printer of M1 has no fixed-width numbers for `int(x)`"
+                );
+                self.expr(w, fx, value);
+            }
+            Intrinsic::IntMIN => w.text(&format!("-{MAX}")),
+            Intrinsic::IntMAX => w.text(MAX),
+            Intrinsic::IntDiv => {
+                let operands = (Opd::Expr(arg(call, 0)), Opd::Expr(arg(call, 1)));
+                self.stored(w, fx, operands, call.scratch, |w, a, b| {
+                    let mut pieces = if call.mark.zero_test {
+                        vec![T("("), B, T(" === 0 && "), R(Rt::DivTrap), T("(), ")]
+                    } else {
+                        vec![T("(")]
+                    };
+                    if call.mark.proof == Proof::In32 {
+                        pieces.extend([T("("), A, T(" / "), B, T(") | 0)")]);
+                    } else {
+                        pieces.extend([T("Math.trunc("), A, T(" / "), B, T(") + 0)")]);
+                    }
+                    self.seq(w, fx, a, b, &pieces);
+                });
+            }
+            Intrinsic::FloatConstruct => self.expr(w, fx, arg(call, 0)),
+            Intrinsic::FloatNaN => w.text("NaN"),
+            Intrinsic::FloatInfinity => w.text("Infinity"),
+            Intrinsic::MathFloor => self.rounding(w, fx, call, "floor"),
+            Intrinsic::MathCeil => self.rounding(w, fx, call, "ceil"),
+            Intrinsic::MathTrunc => self.rounding(w, fx, call, "trunc"),
+            Intrinsic::MathRound => self.rounding(w, fx, call, "round"),
+            Intrinsic::MathSqrt => {
+                let x = Opd::Expr(arg(call, 0));
+                self.seq(w, fx, x, x, &[T("Math.sqrt("), ArgA, T(")")]);
+            }
+            Intrinsic::StringConstruct => self.text_of(w, fx, arg(call, 0)),
+        }
+    }
+
+    /// `Math.floor(x)` and its three siblings: the conversion to `int` with its range test (section 6.1).
+    fn rounding(&self, w: &mut CodeWriter, fx: Fx, call: &Call, function: &str) {
+        let t = Self::scratch(fx, call.scratch.t);
+        let (head, test, tail) = (
+            format!("({t} = Math.{function}("),
+            format!("), {t} >= -{MAX} && {t} <= {MAX} || "),
+            format!("(), {t} + 0)"),
+        );
+        let x = Opd::Expr(arg(call, 0));
+        self.seq(
+            w,
+            fx,
+            x,
+            x,
+            &[T(&head), ArgA, T(&test), R(Rt::ConvTrap), T(&tail)],
+        );
+    }
+
+    /// `(arg, arg)`: the arguments of a call, in order.
+    fn args(&self, w: &mut CodeWriter, fx: Fx, call: &Call) {
+        w.text("(");
+        for (index, Arg::Value(value)) in call.args.iter().enumerate() {
+            if index > 0 {
+                w.text(", ");
+            }
+            self.expr(w, fx, value);
+        }
+        w.text(")");
+    }
+
+    /// The text of a value at the top level (section 13.1): a string is itself; a number and a `bool` use the
+    /// native `String(x)`, which is the text of STR7 for them.
+    fn text_of(&self, w: &mut CodeWriter, fx: Fx, value: &Expr) {
+        match self.ty(value.ty) {
+            Type::String => self.expr(w, fx, value),
+            Type::Int | Type::Float | Type::Bool => {
+                w.text("String(");
+                self.expr(w, fx, value);
+                w.text(")");
+            }
+            ty @ (Type::Void | Type::Never) => panic!("a value of type {ty:?} has no text"),
+        }
+    }
+
+    fn callee_name(&self, item: ItemRef) -> String {
+        match item {
+            ItemRef::Own(id) => match self.item(id) {
+                ItemKind::Fn(func) if func.vis == Vis::Public => {
+                    format!("cn_b_{}", canonical(&func.name))
+                }
+                ItemKind::Fn(func) => spell(&func.name),
+                ItemKind::State(_) | ItemKind::Main(_) => panic!("a callee names a function"),
+            },
+            ItemRef::Other(id) => self.other_names(&self.ir.others[id].kind).1,
+        }
+    }
+
+    /// A template literal (section 11.1): nested templates flattened; with no hole, a string literal.
+    fn template(&self, w: &mut CodeWriter, fx: Fx, template: &Template) {
+        let mut parts = Vec::new();
+        flatten(template, &mut parts);
+        if let [] | [Part::Text(_)] = parts.as_slice() {
+            let text = match parts.first() {
+                Some(Part::Text(text)) => text.as_str(),
+                _ => "",
+            };
+            return w.text(&string_literal(text));
+        }
+        w.text("`");
+        for part in &parts {
+            match part {
+                Part::Text(text) => w.text(&escape(text, true)),
+                Part::Hole(hole) => {
+                    w.text("${");
+                    self.expr(w, fx, hole);
+                    w.text("}");
+                }
+            }
+        }
+        w.text("`");
+    }
+}
+
+/// A part of a flattened template; adjacent texts are merged, so a `$` and a `{` of two texts are escaped together.
+enum Part<'a> {
+    Text(String),
+    Hole(&'a Expr),
+}
+
+fn flatten<'a>(template: &'a Template, out: &mut Vec<Part<'a>>) {
+    for part in &template.parts {
+        match part {
+            TemplatePart::Text(text) => match out.last_mut() {
+                Some(Part::Text(last)) => last.push_str(text),
+                _ => out.push(Part::Text(text.to_string())),
+            },
+            TemplatePart::Hole(Expr {
+                kind: ExprKind::Template(inner),
+                ..
+            }) => flatten(inner, out),
+            TemplatePart::Hole(hole) => out.push(Part::Hole(hole)),
+        }
+    }
+}
+
+fn arg(call: &Call, index: usize) -> &Expr {
+    match call.args.get(index) {
+        Some(Arg::Value(value)) => value,
+        None => panic!("the call has an argument {index}"),
+    }
+}
+
+fn operator(op: BinOp) -> &'static str {
+    match op {
+        BinOp::Add => " + ",
+        BinOp::Sub => " - ",
+        BinOp::Mul => " * ",
+        BinOp::Div => " / ",
+        BinOp::Rem => " % ",
+        BinOp::Pow => " ** ",
+        BinOp::Eq => " === ",
+        BinOp::Ne => " !== ",
+        BinOp::Lt => " < ",
+        BinOp::Le => " <= ",
+        BinOp::Gt => " > ",
+        BinOp::Ge => " >= ",
+    }
+}
+
+fn is_scratch_let(fx: Fx, stmt: &Stmt) -> bool {
+    matches!(stmt.kind, StmtKind::Let { local, .. } if fx.locals[local].kind == LocalKind::Scratch)
+}
+
+fn literal(lit: &Lit) -> String {
+    match lit {
+        Lit::Bool(value) => value.to_string(),
+        Lit::Int(value) => value.to_string(),
+        Lit::Float(value) => float_literal(*value),
+        Lit::Str(text) => string_literal(text),
+    }
+}
+
+/// A string literal (`language/numbers-and-text.md`, section 8.3).
+fn string_literal(text: &str) -> String {
+    format!("\"{}\"", escape(text, false))
+}
+
+/// The escapes of section 8.3; in a template literal also `` ` `` and `${`.
+fn escape(text: &str, template: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '`' if template => out.push_str("\\`"),
+            '$' if template && chars.peek() == Some(&'{') => out.push_str("\\$"),
+            '\0'..='\u{1f}' | '\u{7f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {
+                out.push_str(&format!("\\u{{{:x}}}", u32::from(c)));
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The span of an origin.
+fn span_of(origin: Origin) -> Span {
+    let (Origin::Source(span) | Origin::Made(span) | Origin::Raw(span) | Origin::Host(span)) =
+        origin;
+    span
+}

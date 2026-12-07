@@ -1,0 +1,587 @@
+//! The IR of one module (`toolchain/ir.md`, section 4), for the language of M1. Each type has the shape
+//! that the chapter gives it; a later step adds the fields and variants of its forms.
+
+use canoa_base::{Diagnostic, IdVec, Span, Target};
+
+use crate::{Intrinsic, ItemId, LabelId, LocalId, OtherId, TypeId};
+
+/// One bit for each target: bit 0 Ts, bit 1 Rust, bit 2 Swift, bit 3 Kotlin.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct TargetSet(pub u8);
+
+impl TargetSet {
+    pub const ALL: TargetSet = TargetSet(0b1111);
+    pub fn contains(self, target: Target) -> bool {
+        self.0 & (1 << target.index()) != 0
+    }
+}
+
+/// Where a piece of IR comes from (architecture.md, section 14.1).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Origin {
+    /// A construct of the source, at this span.
+    Source(Span),
+    /// Made by the compiler for the construct at this span.
+    Made(Span),
+    /// Raw target text, printed byte for byte from this span (FFI3).
+    Raw(Span),
+    /// A host reference (TOOL11): a check line or check function, the name of a host function in an import,
+    /// the specifier of the TypeScript import of `host.ts`, or the whole wrapper `cn_x_<name>`.
+    Host(Span),
+}
+
+/// A name. The printer spells it with the name table of its target (section 12.5).
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum Name {
+    /// A name written in the source, as written.
+    User(Box<str>),
+    /// A temporary or a scratch local: `cn_<prefix><n>`, for example `cn_t3` (section 9.4).
+    Temp { prefix: TempPrefix, n: u32 },
+    /// A label that the compiler makes: `cn_l<n>`.
+    Label(u32),
+}
+
+/// The prefix of a temporary (`language/numbers-and-text.md`, section 1.1).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum TempPrefix {
+    /// `cn_t`: a temporary of section 9, and a TypeScript scratch local of type `number`.
+    T,
+    /// `cn_b`: a TypeScript scratch local of type `bigint`.
+    B,
+    /// `cn_s`: the buffer of a Rust template value, or the string of a loop over code points.
+    S,
+    /// `cn_i`: the index of a loop over code points or of a join into a buffer.
+    I,
+    /// `cn_w`: the writer of a Swift template value.
+    W,
+}
+
+// ----- The file (section 4.2) -----
+
+#[derive(Debug)]
+pub struct FileIr {
+    /// The module path (MOD5), for example `app/todo`.
+    pub module: Box<str>,
+    pub source: SourceInfo,
+    /// The plain and speed forms that step 5 used (section 3.3).
+    pub options: LowerOptions,
+    /// Interned types.
+    pub types: IdVec<TypeId, Type>,
+    /// The class of each type (`language/values-and-ownership.md`, section 3.1).
+    pub classes: IdVec<TypeId, TypeClass>,
+    /// The items of other modules that the nodes name, in the order of their first occurrence (rule 6).
+    pub others: IdVec<OtherId, OtherItem>,
+    pub imports: Vec<Import>,
+    /// Items in source order; a made item follows the item that caused it.
+    pub items: Vec<Item>,
+    /// Every copy that step 5 left, with its reason (VAL9).
+    pub copies: Vec<CopySite>,
+    /// W1 and W2 of VAL13 and the lints and hints of VAL9 (TOOL2). Never an error.
+    pub warnings: Vec<Diagnostic>,
+    /// The target that `legalize` prepared this IR for; `None` after step 5.
+    pub legal_for: Option<Target>,
+}
+
+#[derive(Debug)]
+pub struct SourceInfo {
+    /// The workspace path of the source file.
+    pub file: Box<str>,
+    /// The byte offset of the start of each line (TOOL11).
+    pub line_starts: Vec<u32>,
+}
+
+/// Each field is on for the speed form and off for the plain form (ROAD, rule 4),
+/// except `conservative_facts`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct LowerOptions {
+    /// Off is `--ownership=off`: the plain form of the ownership marks (TEST1).
+    pub ownership: bool,
+    /// On is `--facts=conservative` (MOD7).
+    pub conservative_facts: bool,
+    /// The interval proof of NUM1; off: every operation is `Checked`.
+    pub interval_proof: bool,
+    /// The chain nodes of STD1; off: one call for each method.
+    pub chain_nodes: bool,
+    /// The builders of STR4; off: a plain string.
+    pub builders: bool,
+    /// The append forms of STR4; off: a call, and its result is appended.
+    pub append_forms: bool,
+    /// The Kotlin primitive lists of TGT5; off: `MutableList<T>`.
+    pub primitive_lists: bool,
+    /// Kotlin `inline fun` (TGT5); off: a plain function.
+    pub kotlin_inline: bool,
+    /// A test build: `test` items are lowered (MOD4).
+    pub tests: bool,
+    /// The probe build of TEST7, point 3: probe calls after each statement (section 10.1, sub-step 2).
+    pub probe: bool,
+}
+
+/// The class of a type (`language/values-and-ownership.md`, section 3.1).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TypeClass {
+    Plain,
+    Handle,
+    SharedHeap,
+    Owned,
+}
+
+/// The names that the file uses from one Canoa module (section 11.3, step 12).
+#[derive(Debug)]
+pub struct Import {
+    pub module: Box<str>,
+    pub names: Vec<ImportName>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ImportName {
+    Item(OtherId),
+}
+
+/// An item of another module that a node of this file names (rule 6).
+#[derive(Debug)]
+pub struct OtherItem {
+    /// The module that declares the item (MOD5).
+    pub module: Box<str>,
+    pub kind: OtherKind,
+}
+
+#[derive(Debug)]
+pub enum OtherKind {
+    /// A function, a method or a hidden default function: its head. `Func::locals` holds the parameters
+    /// only, and the body is empty.
+    Fn(Func),
+    /// A top-level `const` or `let`; `constant` when it is a plain binding (VAL8).
+    State {
+        name: Name,
+        vis: Vis,
+        ty: TypeId,
+        is_let: bool,
+        constant: bool,
+    },
+}
+
+// ----- Items (section 4.3) -----
+
+#[derive(Debug)]
+pub struct Item {
+    pub kind: ItemKind,
+    pub origin: Origin,
+}
+
+#[derive(Debug)]
+pub enum ItemKind {
+    Fn(Func),
+    State(StateCell),
+    /// The start function `cn_main` of a program (MOD3).
+    Main(MainFn),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Vis {
+    Private,
+    Export,
+    Public,
+}
+
+#[derive(Debug)]
+pub struct MainFn {
+    pub main: ItemId,
+    pub takes_args: bool,
+    pub returns_int: bool,
+    pub is_async: bool,
+}
+
+/// A top-level `const` or `let` (VAL8).
+#[derive(Debug)]
+pub struct StateCell {
+    pub name: Name,
+    pub vis: Vis,
+    pub ty: TypeId,
+    pub is_let: bool,
+    pub init: StateInit,
+    /// The locals of a lazy initializer.
+    pub locals: IdVec<LocalId, Local>,
+}
+
+#[derive(Debug)]
+pub enum StateInit {
+    /// A constant initializer: a plain binding with no state and no guard (VAL8).
+    Constant(Expr),
+    /// A lazy cell with four states; the block ends with `return value`.
+    Lazy(Block),
+}
+
+// ----- Functions (section 4.5) -----
+
+#[derive(Debug)]
+pub struct Func {
+    pub name: Name,
+    pub vis: Vis,
+    pub params: Vec<Param>,
+    pub result: TypeId,
+    pub is_async: bool,
+    pub isolation: Isolation,
+    /// Kotlin `inline fun` (TGT5).
+    pub kotlin_inline: bool,
+    /// Parameters first, then the other locals of the item in IR order.
+    pub locals: IdVec<LocalId, Local>,
+    pub labels: IdVec<LabelId, Name>,
+    pub body: Block,
+}
+
+#[derive(Debug)]
+pub struct Param {
+    pub local: LocalId,
+    pub mode: ParamMode,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ParamMode {
+    /// Read-only: a view (VAL5).
+    Read,
+    /// Stored on every path (VAL5).
+    Owned,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Isolation {
+    Nonisolated,
+    MainActor,
+}
+
+// ----- Locals (section 4.6) -----
+
+#[derive(Debug)]
+pub struct Local {
+    pub name: Name,
+    pub ty: TypeId,
+    pub kind: LocalKind,
+    pub repr: LocalRepr,
+    /// Assigned or changed in place after its first value (Rust `mut`, TypeScript `let`).
+    pub changed: bool,
+    /// Never read (section 10.3): TypeScript writes an unused parameter or loop variable with the prefix `_`,
+    /// and Swift writes an unused loop variable as `_`.
+    pub unused: bool,
+    /// The counter of a range loop: its counter mark (NUM1).
+    pub counter: Option<CounterMark>,
+    pub origin: Origin,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LocalKind {
+    Param,
+    Const,
+    Let,
+    LoopVar,
+    Temp,
+    Scratch,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LocalRepr {
+    Plain,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CounterMark {
+    Counter32,
+    Counter64,
+}
+
+// ----- Statements (section 4.7) -----
+
+#[derive(Debug, Default)]
+pub struct Block {
+    pub stmts: Vec<Stmt>,
+}
+
+#[derive(Debug)]
+pub struct Stmt {
+    pub kind: StmtKind,
+    pub origin: Origin,
+}
+
+#[derive(Debug)]
+pub enum StmtKind {
+    /// `init` is `None` only for a temporary that every path assigns before a read.
+    Let {
+        local: LocalId,
+        init: Option<Expr>,
+    },
+    /// `mark` and `scratch` belong to the operation of a compound assignment (`op` is `Some`).
+    Assign {
+        place: Place,
+        op: Option<AssignOp>,
+        value: Expr,
+        mark: OpMark,
+        scratch: Scratch,
+    },
+    /// A call used as a statement.
+    Expr(Expr),
+    If {
+        cond: Expr,
+        then: Block,
+        els: Block,
+    },
+    While {
+        label: Option<LabelId>,
+        cond: Expr,
+        body: Block,
+    },
+    ForRange {
+        label: Option<LabelId>,
+        counter: LocalId,
+        range: RangeExpr,
+        body: Block,
+    },
+    Return(Option<Expr>),
+    Break(Option<LabelId>),
+    Continue(Option<LabelId>),
+    /// A point that no execution reaches.
+    Unreachable,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AssignOp {
+    Add,
+    Sub,
+    Mul,
+    Rem,
+    Div,
+}
+
+// ----- Expressions (section 4.8) -----
+
+#[derive(Debug)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub ty: TypeId,
+    pub origin: Origin,
+}
+
+#[derive(Debug)]
+pub enum ExprKind {
+    Lit(Lit),
+    /// The only read of a place. `how` is the context and the store decision.
+    Use {
+        place: Place,
+        how: Use,
+    },
+    Call(Call),
+    Unary {
+        op: UnOp,
+        operand: Box<Expr>,
+        mark: OpMark,
+        scratch: Scratch,
+    },
+    Binary {
+        op: BinOp,
+        lhs: Box<Expr>,
+        rhs: Box<Expr>,
+        mark: OpMark,
+        scratch: Scratch,
+    },
+    And(Box<Expr>, Box<Expr>),
+    Or(Box<Expr>, Box<Expr>),
+    Template(Template),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Lit {
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(Box<str>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UnOp {
+    Neg,
+    Not,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Pow,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+/// The marks of an operation (NUM1; section 6.4).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OpMark {
+    pub proof: Proof,
+    pub zero_test: bool,
+    pub non_negative: bool,
+    /// A `+` or `*` on `int` in index position (NUM1; section 6.4, point 2).
+    pub in_index: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Proof {
+    NoCheck,
+    In32,
+    In53,
+    Index,
+    Checked,
+}
+
+/// The scratch locals of one form (section 9.4). Every field is `None` after step 5; `legalize` sets them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Scratch {
+    /// `cn_t` (or `cn_b`) of the TypeScript tables: the result of a checked form.
+    pub t: Option<LocalId>,
+    /// `cn_p` of the TypeScript tables: the exact product of a checked `*`.
+    pub p: Option<LocalId>,
+    /// `cn_x` and `cn_y`: the number operands of a TypeScript form that reads an operand twice.
+    pub x: Option<LocalId>,
+    pub y: Option<LocalId>,
+    /// The buffer `cn_s` of a Rust template value.
+    pub s: Option<LocalId>,
+    /// The index of a loop over code points or of a join into a buffer.
+    pub i: Option<LocalId>,
+}
+
+#[derive(Debug)]
+pub struct Call {
+    pub callee: Callee,
+    pub type_args: Vec<TypeId>,
+    /// The receiver of a method is argument 0.
+    pub args: Vec<Arg>,
+    /// The marks of an intrinsic with a check of NUM1: `int.div`, `%` of `math`, a conversion (section 6.4).
+    pub mark: OpMark,
+    /// `fitTest` of a conversion (NUM1).
+    pub fit_test: bool,
+    pub scratch: Scratch,
+}
+
+#[derive(Debug)]
+pub enum Callee {
+    Fn(ItemRef),
+    Intrinsic(Intrinsic),
+}
+
+/// An item of this file, or an item of another module by its entry in `FileIr::others`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ItemRef {
+    Own(ItemId),
+    Other(OtherId),
+}
+
+#[derive(Debug)]
+pub enum Arg {
+    Value(Expr),
+}
+
+#[derive(Debug)]
+pub struct RangeExpr {
+    pub from: Box<Expr>,
+    pub to: Box<Expr>,
+    pub closed: bool,
+}
+
+#[derive(Debug)]
+pub struct Template {
+    pub parts: Vec<TemplatePart>,
+    pub scratch: Scratch,
+}
+
+#[derive(Debug)]
+pub enum TemplatePart {
+    Text(Box<str>),
+    Hole(Expr),
+}
+
+// ----- Places (section 4.9) -----
+
+#[derive(Debug)]
+pub struct Place {
+    pub root: Root,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Root {
+    Local(LocalId),
+    State(ItemRef),
+}
+
+/// The context of a read and the decision of a store (section 6.2).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Use {
+    Read,
+    Store(StoreMark),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StoreMark {
+    /// A value of a plain type (values-and-ownership.md, section 3.1): no mark.
+    Plain,
+    Move,
+    Alias,
+    /// A second reference to a handle (a function value, a `Task`, a foreign type): not a copy.
+    Share,
+    Copy(CopyReason),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CopyReason {
+    /// The copy that lowering writes; only `--ownership=off` keeps it (section 6.2).
+    Unproved,
+    UsedLater,
+    ChangesWhileViewed,
+    ParamStored,
+    SharedAcrossCall,
+    CopyInOut,
+    Capture,
+    FrozenCapture,
+    SwiftPayload,
+    Boundary,
+}
+
+#[derive(Debug)]
+pub struct CopySite {
+    pub origin: Origin,
+    pub ty: TypeId,
+    pub reason: CopyReason,
+    pub in_loop: bool,
+    /// The targets where the copy exists (all, or the one target of its reason).
+    pub targets: TargetSet,
+}
+
+// ----- Types (section 4.10) -----
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum Type {
+    Void,
+    Never,
+    Bool,
+    Int,
+    Float,
+    String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_target_set_holds_its_bits() {
+        let rust_only = TargetSet(1 << Target::Rust.index());
+        assert!(rust_only.contains(Target::Rust));
+        assert!(!rust_only.contains(Target::Ts));
+        assert!(
+            Target::ALL
+                .into_iter()
+                .all(|target| TargetSet::ALL.contains(target))
+        );
+    }
+}

@@ -1,0 +1,525 @@
+//! The host layer (architecture, section 13; TOOL3): the only crate that touches files, folders,
+//! processes and the clock. It decides nothing about a program: it moves bytes between the disk, the
+//! processes and `canoa_project`. `watch` (M4) and `Child` (M7) come with their steps.
+
+// The one crate that touches the machine (architecture, section 19, rule 2).
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+use std::ffi::OsString;
+use std::fmt;
+use std::fs::File;
+use std::io::{ErrorKind, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use canoa_project::{WritePlan, is_header_line};
+
+/// The file of PRJ6 in each output folder.
+pub const MANIFEST: &str = ".canoa-manifest.json";
+
+/// The one error type of the host: what failed, and on which path or program.
+#[derive(Debug)]
+pub enum HostError {
+    Io {
+        path: PathBuf,
+        error: std::io::Error,
+    },
+    // spec gap: `set_not_utf8` takes the valid text before the first bad byte (section 12.2), and a
+    // command reads each file one time (section 13.1, point 5), so the error carries that text.
+    /// `valid_up_to`: the offset of the first byte that is not part of well-formed UTF-8; `prefix`: the text before it.
+    NotUtf8 {
+        path: PathBuf,
+        valid_up_to: u32,
+        prefix: Arc<str>,
+    },
+    /// Larger than `u32::MAX` bytes (section 5.1).
+    TooLarge { path: PathBuf },
+    Spawn {
+        program: PathBuf,
+        error: std::io::Error,
+    },
+}
+
+/// The message that the CLI prints before it exits with 2 (architecture, section 13).
+impl fmt::Display for HostError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            HostError::Io { path, error } => write!(f, "{}: {error}", path.display()),
+            HostError::NotUtf8 {
+                path, valid_up_to, ..
+            } => {
+                write!(
+                    f,
+                    "{}: the byte at offset {valid_up_to} is not UTF-8",
+                    path.display()
+                )
+            }
+            HostError::TooLarge { path } => {
+                write!(
+                    f,
+                    "{}: the file has more than {} bytes",
+                    path.display(),
+                    u32::MAX
+                )
+            }
+            HostError::Spawn { program, error } => {
+                write!(f, "{}: cannot start: {error}", program.display())
+            }
+        }
+    }
+}
+
+fn io(path: &Path, error: std::io::Error) -> HostError {
+    HostError::Io {
+        path: path.to_path_buf(),
+        error,
+    }
+}
+
+/// `None` when the file does not exist.
+pub fn read_text(path: &Path) -> Result<Option<Arc<str>>, HostError> {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(io(path, error)),
+    };
+    let too_large = || HostError::TooLarge {
+        path: path.to_path_buf(),
+    };
+    let len = file.metadata().map_err(|error| io(path, error))?.len();
+    if len > u64::from(u32::MAX) {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::with_capacity(len as usize);
+    file.read_to_end(&mut bytes)
+        .map_err(|error| io(path, error))?;
+    if bytes.len() > u32::MAX as usize {
+        return Err(too_large());
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(Some(text.into())),
+        Err(error) => {
+            let valid_up_to = error.utf8_error().valid_up_to();
+            let mut bytes = error.into_bytes();
+            bytes.truncate(valid_up_to);
+            Err(HostError::NotUtf8 {
+                path: path.to_path_buf(),
+                valid_up_to: valid_up_to as u32,
+                prefix: String::from_utf8(bytes).unwrap_or_default().into(),
+            })
+        }
+    }
+}
+
+/// Every `.cn` and `.canoa` file under the folders, sorted by path. It skips `node_modules` and `.canoa`,
+/// and it does not follow a symbolic link to a folder, so a walk always ends (section 13.1, point 3).
+pub fn find_sources(dirs: &[PathBuf]) -> Result<Vec<PathBuf>, HostError> {
+    let mut found = Vec::new();
+    let mut stack = dirs.to_vec();
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).map_err(|error| io(&dir, error))? {
+            let entry = entry.map_err(|error| io(&dir, error))?;
+            let path = entry.path();
+            let kind = entry.file_type().map_err(|error| io(&path, error))?;
+            if kind.is_dir() {
+                let name = entry.file_name();
+                if name != "node_modules" && name != ".canoa" {
+                    stack.push(path);
+                }
+            } else if is_source(&path) && (kind.is_file() || path.is_file()) {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+fn is_source(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext == "cn" || ext == "canoa")
+}
+
+/// Executes a plan in the folder `dir`; returns the paths that it wrote or removed (section 13.1, point 4).
+pub fn apply(dir: &Path, plan: &WritePlan<'_>) -> Result<Vec<PathBuf>, HostError> {
+    let mut done = Vec::new();
+    for file in &plan.write {
+        let path = dir.join(&*file.path);
+        if write_if_changed(&path, file.text.as_bytes())? {
+            done.push(path);
+        }
+    }
+    for path in &plan.remove {
+        let path = dir.join(&**path);
+        if starts_with_header(&path)? {
+            std::fs::remove_file(&path).map_err(|error| io(&path, error))?;
+            done.push(path);
+        }
+    }
+    // Last, so a build that stops in the middle leaves the old manifest.
+    let path = dir.join(MANIFEST);
+    if write_if_changed(&path, plan.manifest.to_json().as_bytes())? {
+        done.push(path);
+    }
+    done.sort();
+    Ok(done)
+}
+
+/// An equal file keeps its time. Else the bytes go to a temporary file in the same folder, which is
+/// renamed to the path, so a reader never sees half a file.
+fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool, HostError> {
+    match std::fs::read(path) {
+        Ok(old) if old == bytes => return Ok(false),
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(io(path, error)),
+    }
+    let folder = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(folder).map_err(|error| io(folder, error))?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temp = folder.join(format!(".{name}.{}.tmp", std::process::id()));
+    std::fs::write(&temp, bytes).map_err(|error| io(&temp, error))?;
+    std::fs::rename(&temp, path).map_err(|error| {
+        let _ = std::fs::remove_file(&temp);
+        io(path, error)
+    })?;
+    Ok(true)
+}
+
+/// Whether the file exists and its first line is the header line of PRJ6.
+fn starts_with_header(path: &Path) -> Result<bool, HostError> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(io(path, error)),
+    };
+    let line = bytes
+        .split(|&byte| byte == b'\n')
+        .next()
+        .unwrap_or_default();
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    Ok(std::str::from_utf8(line).is_ok_and(is_header_line))
+}
+
+pub struct ToolRun {
+    pub status: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub timed_out: bool,
+}
+
+/// Runs a program to its end, with no input. `None` waits with no limit. Standard output and standard
+/// error are read on two threads, so a full pipe never stops the tool (section 13.2).
+pub fn run(
+    program: &Path,
+    args: &[&str],
+    dir: &Path,
+    limit: Option<Duration>,
+) -> Result<ToolRun, HostError> {
+    let mut child = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| HostError::Spawn {
+            program: program.to_path_buf(),
+            error,
+        })?;
+    let stdout = child.stdout.take().map(read_all);
+    let stderr = child.stderr.take().map(read_all);
+    let (status, timed_out) = wait(&mut child, limit).map_err(|error| io(program, error))?;
+    let text = |reader: Option<JoinHandle<Vec<u8>>>| {
+        let bytes = reader
+            .and_then(|reader| reader.join().ok())
+            .unwrap_or_default();
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    Ok(ToolRun {
+        status,
+        stdout: text(stdout),
+        stderr: text(stderr),
+        timed_out,
+    })
+}
+
+fn read_all(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        bytes
+    })
+}
+
+/// With a limit, a process that is still running when the time is over is stopped: `(None, true)`.
+fn wait(child: &mut Child, limit: Option<Duration>) -> std::io::Result<(Option<i32>, bool)> {
+    let Some(limit) = limit else {
+        return Ok((child.wait()?.code(), false));
+    };
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok((status.code(), false));
+        }
+        if start.elapsed() >= limit {
+            let _ = child.kill();
+            child.wait()?;
+            return Ok((None, true));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The thread count: `std::thread::available_parallelism`, or 1.
+pub fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+// spec gap: a client turns paths into workspace paths and finds the root `canoa.json` from where it
+// runs (architecture, sections 12.8 and 13.1), and only the host may read the environment
+// (section 19, rule 2), so the host gives the current folder.
+/// The folder that the command runs in, as an absolute path.
+pub fn current_dir() -> Result<PathBuf, HostError> {
+    std::env::current_dir().map_err(|error| HostError::Io {
+        path: PathBuf::from("."),
+        error,
+    })
+}
+
+// spec gap: `canoa_conformance` has arguments and may not use `lexopt` (architecture, section 4.1),
+// and only the host may read the environment (section 19, rule 2), so the host gives them.
+/// The arguments of the process, without the name of the program.
+pub fn args() -> Vec<OsString> {
+    std::env::args_os().skip(1).collect()
+}
+
+/// The one clock of the clients: `--timings` (TOOL5) measures each phase with it.
+pub struct Stopwatch(Instant);
+
+impl Stopwatch {
+    pub fn start() -> Stopwatch {
+        Stopwatch(Instant::now())
+    }
+
+    pub fn elapsed(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use canoa_project::{Manifest, OutputFile, plan_writes};
+    use expect_test::expect;
+
+    use super::*;
+
+    /// A fresh folder for one test.
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("canoa-host-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a temporary folder");
+        dir
+    }
+
+    fn write(path: &Path, bytes: &[u8]) {
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+        std::fs::write(path, bytes).expect("a file");
+    }
+
+    fn output(path: &str, text: &str) -> OutputFile {
+        OutputFile {
+            path: path.into(),
+            text: format!("// Generated by canoa from src/main.cn. Do not edit.\n{text}"),
+            map: Default::default(),
+            type_text: Vec::new(),
+        }
+    }
+
+    fn names(dir: &Path, paths: &[PathBuf]) -> Vec<String> {
+        let names = paths.iter().map(|path| {
+            path.strip_prefix(dir)
+                .expect("inside")
+                .to_string_lossy()
+                .replace('\\', "/")
+        });
+        names.collect()
+    }
+
+    #[test]
+    fn an_error_names_its_path() {
+        let error = HostError::NotUtf8 {
+            path: PathBuf::from("/p/src/main.cn"),
+            valid_up_to: 7,
+            prefix: Arc::from("fn main"),
+        };
+        expect!["/p/src/main.cn: the byte at offset 7 is not UTF-8"].assert_eq(&error.to_string());
+    }
+
+    #[test]
+    fn there_is_at_least_one_thread() {
+        assert!(threads() >= 1);
+    }
+
+    #[test]
+    fn read_text_gives_the_text_none_or_the_valid_prefix() {
+        let dir = folder("read");
+        write(&dir.join("a.cn"), "fn é() {}".as_bytes());
+        write(&dir.join("b.cn"), b"ab\ncd\xff\xfe");
+        assert_eq!(
+            read_text(&dir.join("a.cn")).expect("a text").as_deref(),
+            Some("fn é() {}")
+        );
+        assert!(
+            read_text(&dir.join("missing.cn"))
+                .expect("no error")
+                .is_none()
+        );
+        match read_text(&dir.join("b.cn")) {
+            Err(HostError::NotUtf8 {
+                valid_up_to,
+                prefix,
+                ..
+            }) => assert_eq!((valid_up_to, &*prefix), (5, "ab\ncd")),
+            _ => panic!("expected NotUtf8"),
+        }
+        assert!(matches!(read_text(&dir), Err(HostError::Io { .. })));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_sources_walks_the_folders_in_path_order() {
+        let dir = folder("find");
+        for path in [
+            "src/main.cn",
+            "src/b/util.canoa",
+            "src/a.cn.ts",
+            "src/node_modules/x.cn",
+            "src/.canoa/y.cn",
+            "src/b/c/d.cn",
+        ] {
+            write(&dir.join(path), b"");
+        }
+        let found = find_sources(&[dir.join("src")]).expect("sources");
+        assert_eq!(
+            names(&dir, &found),
+            ["src/b/c/d.cn", "src/b/util.canoa", "src/main.cn"]
+        );
+        assert!(matches!(
+            find_sources(&[dir.join("none")]),
+            Err(HostError::Io { .. })
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_writes_changed_files_and_removes_only_its_own() {
+        let dir = folder("apply");
+        let owner = "../canoa.json";
+        let first = [
+            output("main.cn.ts", "1"),
+            output("old.cn.ts", "2"),
+            output("keep.cn.ts", "3"),
+        ];
+        let plan = plan_writes(&first, &Manifest::default(), owner);
+        let done = apply(&dir, &plan).expect("written");
+        assert_eq!(
+            names(&dir, &done),
+            [
+                ".canoa-manifest.json",
+                "keep.cn.ts",
+                "main.cn.ts",
+                "old.cn.ts"
+            ]
+        );
+        let manifest = Manifest::from_json(
+            &read_text(&dir.join(MANIFEST))
+                .expect("read")
+                .expect("a manifest"),
+        );
+        assert_eq!(manifest, plan.manifest);
+
+        // The same outputs: nothing is written again.
+        assert_eq!(
+            apply(&dir, &plan_writes(&first, &manifest, owner)).expect("applied"),
+            Vec::<PathBuf>::new()
+        );
+
+        // A file that the user wrote over loses its header: it stays. A file not in the manifest stays.
+        write(&dir.join("keep.cn.ts"), b"my own text\n");
+        write(
+            &dir.join("user.ts"),
+            b"// Generated by canoa from x.cn. Do not edit.\n",
+        );
+        let second = [
+            output("main.cn.ts", "changed"),
+            output("api/new.cn.ts", "4"),
+        ];
+        let done = apply(&dir, &plan_writes(&second, &manifest, owner)).expect("applied");
+        assert_eq!(
+            names(&dir, &done),
+            [
+                ".canoa-manifest.json",
+                "api/new.cn.ts",
+                "main.cn.ts",
+                "old.cn.ts"
+            ]
+        );
+        assert!(!dir.join("old.cn.ts").exists());
+        assert_eq!(
+            std::fs::read(dir.join("keep.cn.ts")).expect("kept"),
+            b"my own text\n"
+        );
+        assert!(dir.join("user.ts").exists());
+        let text = read_text(&dir.join("main.cn.ts"))
+            .expect("read")
+            .expect("a file");
+        assert!(text.ends_with("changed"));
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .expect("a folder")
+            .map(|entry| entry.expect("an entry").file_name())
+            .collect();
+        assert!(
+            left.iter()
+                .all(|name| !name.to_string_lossy().ends_with(".tmp"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_reads_both_pipes_and_stops_at_the_limit() {
+        let dir = folder("run");
+        let sh = Path::new("/bin/sh");
+        let done = run(
+            sh,
+            &["-c", "printf out; printf err >&2; exit 3"],
+            &dir,
+            None,
+        )
+        .expect("a run");
+        assert_eq!(
+            (
+                done.status,
+                done.stdout.as_str(),
+                done.stderr.as_str(),
+                done.timed_out
+            ),
+            (Some(3), "out", "err", false)
+        );
+        let slow = run(
+            sh,
+            &["-c", "exec sleep 5"],
+            &dir,
+            Some(Duration::from_millis(100)),
+        )
+        .expect("a run");
+        assert_eq!((slow.status, slow.timed_out), (None, true));
+        let missing = run(&dir.join("no-such-tool"), &[], &dir, None);
+        assert!(matches!(missing, Err(HostError::Spawn { .. })));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

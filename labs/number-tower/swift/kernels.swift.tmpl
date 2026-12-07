@@ -1,0 +1,120 @@
+func sum_@V@(_ xs: [INT]) -> INT {
+    var s: INT = 0
+    for x in xs {
+        s = ADD(s, x)
+    }
+    return s
+}
+
+func sum_bytes_@V@(_ xs: [UInt8]) -> INT {
+    var s: INT = 0
+    for x in xs {
+        s = ADDPA(s, INT(x))
+    }
+    return s
+}
+
+func dot_@V@(_ a: [INT], _ b: [INT]) -> INT {
+    let n: INT = MIN(LEN(a), LEN(b))
+    var s: INT = 0
+    for i in RNGP(0, n) {
+        s = ADD(s, MUL(ATP(a, i), ATP(b, i)))
+    }
+    return s
+}
+
+func fib_@V@(_ n: INT) -> INT {
+    if n < 2 {
+        return n
+    }
+    return ADD(fib_@V@(SUBP(n, 1)), fib_@V@(SUBP(n, 2)))
+}
+
+func sieve_@V@(_ n: INT) -> INT {
+    var composite = [Bool](repeating: false, count: IDX(ADD(n, 1)))
+    var i: INT = 2
+    while MUL(i, i) <= n {
+        if !AT(composite, i) {
+            var j: INT = MUL(i, i)
+            while j <= n {
+                SET(composite, j, true)
+                j = ADDPA(j, i)
+            }
+        }
+        i = ADDP(i, 1)
+    }
+    var count: INT = 0
+    for k in RNGC(2, n) {
+        if !AT(composite, k) {
+            count = ADD(count, 1)
+        }
+    }
+    return count
+}
+
+func format_@V@(_ n: INT, _ base: INT) -> INT {
+    var out = CnWriter()
+    for i in RNG(0, n) {
+        let v: INT = ADD(base, REMCP(MUL(i, 7919), 1000003))
+        out.write(v)
+        out.write(byte: 44)
+    }
+    return STRLEN(out)
+}
+
+func bsearch_@V@(_ xs: [INT], _ key: INT) -> INT {
+    var lo: INT = 0
+    var hi: INT = LEN(xs)
+    while lo < hi {
+        let mid: INT = ADDPA(lo, DIV2P(SUBP(hi, lo)))
+        if AT(xs, mid) < key {
+            lo = ADDP(mid, 1)
+        } else {
+            hi = mid
+        }
+    }
+    return lo < LEN(xs) && ATP(xs, lo) == key ? lo : -1
+}
+
+func bsearch_all_@V@(_ xs: [INT], _ keys: [INT]) -> INT {
+    var hits: INT = 0
+    for k in keys {
+        if bsearch_@V@(xs, k) >= 0 {
+            hits = ADD(hits, 1)
+        }
+    }
+    return hits
+}
+
+func matmul_@V@(_ a: [Double], _ b: [Double], _ c: inout [Double], _ n: INT) {
+    for i in RNG(0, n) {
+        for k in RNG(0, n) {
+            let aik = AT(a, ADD(MUL(i, n), k))
+            for j in RNG(0, n) {
+                let ij: INT = ADD(MUL(i, n), j)
+                SETP(c, ij, AT(c, ij) + aik * AT(b, ADD(MUL(k, n), j)))
+            }
+        }
+    }
+}
+
+func run_@V@(_ h: inout H, _ d: Data) {
+    h.bench("sum", "@VN@") { Int(sum_@V@(opaque(d.XS))) }
+    h.bench("sumBytes", "@VN@") { Int(sum_bytes_@V@(opaque(d.bytes))) }
+    h.bench("dot", "@VN@") { Int(dot_@V@(opaque(d.DA), opaque(d.DB))) }
+    h.bench("fib", "@VN@") { Int(fib_@V@(INT(opaque(d.fibN)))) }
+    h.bench("sieve", "@VN@") { Int(sieve_@V@(INT(opaque(d.sieveN)))) }
+    h.bench("format", "@VN@") { Int(format_@V@(INT(opaque(d.formatN)), 0)) }
+    h.bench("bsearch", "@VN@") { Int(bsearch_all_@V@(opaque(d.SORTED), opaque(d.KEYS))) }
+    h.bench("matmul", "@VN@") {
+        var c = [Double](repeating: 0, count: d.ma.count)
+        matmul_@V@(opaque(d.ma), opaque(d.mb), &c, INT(opaque(d.matN)))
+        return matChecksum(c)
+    }
+}
+//#if big
+func run_big_@V@(_ h: inout H, _ d: Data) {
+    h.bench("sumBig", "@VN@") { Int(sum_@V@(opaque(d.big64))) }
+    h.bench("formatBig", "@VN@") { Int(format_@V@(INT(opaque(d.formatN)), INT(opaque(d.bigBase)))) }
+}
+//#endif

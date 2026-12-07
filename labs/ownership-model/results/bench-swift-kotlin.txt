@@ -1,0 +1,61 @@
+# machine: Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz, 20 logical cores, governor powersave
+# Swift version 6.4.2 (swift-6.4.2-RELEASE)
+# Kotlin compiler kotlin-compiler-embeddable-2.4.10.jar, language version 2.2, openjdk version "25.0.5.1" 2026-11-17
+
+swift A no history, in place         generated = hand                             0.009 ms      0.05 us/action  check 546957961
+swift A no history, immutable        generated (map; letter = refined)           76.502 ms    382.51 us/action  check 546957961
+swift A no history, immutable        generated (consuming, loop in place)         1.438 ms      7.19 us/action  check 546957961
+swift A no history, immutable        the same, `consume s` at the call            1.450 ms      7.25 us/action  check 546957961
+swift A no history, immutable        hand (copy, then change)                    20.279 ms    101.39 us/action  check 546957961
+swift A no history, immutable        hand (`consuming`, change in place)          0.011 ms      0.05 us/action  check 546957961
+swift B history, in place            generated = hand                             6.334 ms    126.68 us/action  check 355666460
+swift B history, immutable           generated (map; letter = refined)           20.452 ms    409.03 us/action  check 355666460
+swift B history, immutable           generated (consuming, loop in place)         7.008 ms    140.16 us/action  check 355666460
+swift B history, immutable           hand (copy, then change)                     6.485 ms    129.69 us/action  check 355666460
+swift B history, in place            R10: Item is an immutable final class        4.201 ms     84.03 us/action  check 355666460
+swift A no history, in place         R10: Item is an immutable final class        0.234 ms      1.17 us/action  check 546957961
+swift D one copy of 10,000 items     R10: [ItemR], copy on write                  0.067 ms     67.37 us/copy  check 20000
+swift D one copy of 10,000 items     [Item]: copy on write                        0.051 ms     51.50 us/copy  check 20000
+swift C recount x100                 generated (letter = refined)                 0.643 ms      6.43 us/call  check 29994
+swift C recount x100                 hand                                         0.654 ms      6.54 us/call  check 29994
+swift E machine, 10,000 lines        local, borrowed parameter                   13.462 ms     67.31 us/event  check 10206
+swift E machine, 10,000 lines        local, `consuming` (text of program 7)      13.537 ms     67.69 us/event  check 10206
+swift E machine, 10,000 lines        local, `consuming` + `consume doc`          13.536 ms     67.68 us/event  check 10206
+swift E machine, 10,000 lines        local, refined (`switch consume doc`)        0.001 ms      0.00 us/event  check 10206
+swift E machine, 10,000 lines        the same, `consume doc` at the call          0.001 ms      0.00 us/event  check 10206
+swift E machine, 10,000 lines        local, second destructuring (as Rust)        0.004 ms      0.02 us/event  check 10206
+swift E machine, 10,000 lines        field of an `&` record (copy)               13.315 ms     66.58 us/event  check 10206
+swift E machine, 10,000 lines        field, in place: bind and store back        13.491 ms     67.45 us/event  check 10206
+swift E machine, 10,000 lines        field, in place: empty the field first       0.001 ms      0.01 us/event  check 10206
+
+swift SSR all forms give the same page: true, scalars 94277
+swift SSR 1000 rows  g0 letter (template string, then copy; bytes)        562.3 us/page  bytes 94277
+swift SSR 1000 rows  g1 refined (parts into a byte writer)                374.7 us/page  bytes 94277
+swift SSR 1000 rows  g1 with `replacing` of the Swift library             821.6 us/page  bytes 94277
+swift SSR 1000 rows  g2 refined (parts into a String writer)              455.1 us/page  bytes 94277
+swift SSR 1000 rows  hand 1 (String, +=, interpolation)                   1450.6 us/page  bytes 94277
+swift SSR 1000 rows  hand 2 (bytes, reserved, one-pass escape)            287.3 us/page  bytes 94277
+
+kotlin A no history, in place         generated = hand                             0.041 ms      0.21 us/action  check 546957961
+kotlin A no history, immutable        g0 (letter)                                 30.742 ms    153.71 us/action  check 546957961
+kotlin A no history, immutable        g1 (refined, mapTo)                          7.467 ms     37.34 us/action  check 546957961
+kotlin A no history, immutable        g2 (refined, loop in place)                  2.185 ms     10.93 us/action  check 546957961
+kotlin A no history, immutable        hand (data class, map)                       6.988 ms     34.94 us/action  check 546957961
+kotlin A no history, immutable        hand (data class, list copy)                 0.916 ms      4.58 us/action  check 546957961
+kotlin B history, in place            generated (copy, then apply)                 7.471 ms    149.43 us/action  check 355666460
+kotlin B history, immutable           g0 (letter)                                 16.236 ms    324.71 us/action  check 355666460
+kotlin B history, immutable           g1 (refined, mapTo)                          9.606 ms    192.11 us/action  check 355666460
+kotlin B history                      hand (data class, map, sharing)              1.992 ms     39.84 us/action  check 355666460
+kotlin B history                      hand (data class, list copy, sharing)        0.313 ms      6.25 us/action  check 355666460
+kotlin D one copy of 10,000 items     State.copy() (deep)                          0.187 ms    187.34 us/copy  check 20000
+kotlin C recount x100                 g0 (letter: copy)                           17.761 ms    177.61 us/call  check 29994
+kotlin C recount x100                 g1 (refined) = hand                          1.979 ms     19.79 us/call  check 29994
+kotlin E machine, 10,000 lines        local, letter (copy the payload)             1.657 ms      8.28 us/event  check 10206
+kotlin E machine, 10,000 lines        local, refined (move)                        0.006 ms      0.03 us/event  check 10206
+kotlin E machine, 10,000 lines        field of an `&` record (copy)                1.637 ms      8.19 us/event  check 10206
+kotlin E machine, 10,000 lines        field, payload changed in place              0.006 ms      0.03 us/event  check 10206
+kotlin SSR all forms give the same page: true, scalars 94277
+kotlin SSR 1000 rows  g0 letter (template string, then append)             228.7 us/page  chars 94277
+kotlin SSR 1000 rows  g1 refined (parts into the StringBuilder)            188.9 us/page  chars 94277
+kotlin SSR 1000 rows  hand 1 (buildString, templates)                      250.3 us/page  chars 94277
+kotlin SSR 1000 rows  hand 2 (sized builder, one-pass escape)              209.8 us/page  chars 94277

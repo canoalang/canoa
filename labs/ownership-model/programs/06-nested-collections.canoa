@@ -1,0 +1,90 @@
+// 06: nested records with a map and a set; a function that returns a part of its parameter
+// (`first(xs)`); a function that stores its parameter in a list.
+
+type Member = { name: string, roles: Set<string> }
+type Team = { name: string, members: Member[], scores: Map<string, int> }
+type Org = { teams: Map<string, Team>, tags: Set<string> }
+
+fn first(xs: Member[]): Member {
+  return xs[0]
+}
+
+fn firstOf<T>(xs: T[]): T? {
+  return xs.length > 0 ? xs[0] : null
+}
+
+fn register(&all: Member[], m: Member) {
+  all.push(m)
+}
+
+fn addTeam(&org: Org, team: Team) {
+  org.tags.add(team.name)
+  org.teams.set(team.name, team)
+}
+
+fn teamSize(org: Org, name: string): int {
+  const team = org.teams.get(name)
+  return team == null ? 0 : team.members.length
+}
+
+fn roles(m: Member): string {
+  let text = ""
+  for (const role of m.roles) {
+    if (!text.isEmpty) {
+      text += "+"
+    }
+    text += role
+  }
+  return `${m.name}:${text}`
+}
+
+fn describe(team: Team): string {
+  let parts: string[] = []
+  for (const m of team.members) {
+    parts.push(roles(m))
+  }
+  for (const [who, score] of team.scores) {
+    parts.push(`${who}=${score}`)
+  }
+  return `${team.name} [${parts.join(" ")}]`
+}
+
+export fn main() {
+  let org: Org = { teams: Map(), tags: Set() }
+
+  let ana: Member = { name: "Ana", roles: Set(["admin"]) }
+  const bia: Member = { name: "Bia", roles: Set(["dev"]) }
+
+  let core: Team = { name: "core", members: [], scores: Map() }
+  register(&core.members, ana)
+  register(&core.members, bia)
+  ana.roles.add("owner")
+  core.scores.set("ana", 10)
+  core.scores.set("bia", 7)
+
+  addTeam(&org, core)
+  core.name = "core-2"
+  core.members[0].roles.add("lead")
+  core.scores.set("ana", 11)
+  addTeam(&org, core)
+
+  print(roles(ana))
+  print(describe(org.teams.get("core")!))
+  print(describe(org.teams.get("core-2")!))
+
+  const f = first(org.teams.get("core")!.members)
+  let g = firstOf(org.teams.get("core-2")!.members)
+  if (g != null) {
+    g.roles.add("guest")
+    print(roles(g))
+  }
+  print(roles(f))
+  print(roles(org.teams.get("core-2")!.members[0]))
+  print(`${teamSize(org, "core")} ${teamSize(org, "none")} ${org.tags.size} ${org.tags.has("core-2")}`)
+
+  // a view of a map entry; the map changes after the last use of the view
+  const team = org.teams.get("core")!
+  const size = team.members.length
+  org.teams.set("empty", { name: "empty", members: [], scores: Map() })
+  print(`${size} ${org.teams.size}`)
+}

@@ -1,0 +1,879 @@
+//! The project model, slots, the workspace and its snapshots (architecture, sections 12.2 and 12.3).
+
+use std::sync::Arc;
+
+use canoa_base::{
+    Code, Configs, Diagnostic, FileId, FxHashMap, FxHashSet, Label, Platform, Span, Target,
+};
+use canoa_check::{
+    DeclKind, Facts, FactsMode, FactsView, FileHir, FileTypes, ImportTarget, LocalFacts,
+    ResolveInput, SigError, SigPlace, Signatures, declaration_files, resolve,
+};
+use canoa_ir::{EmitOptions, FileIr, LowerOptions, Output};
+use canoa_lower::Branch;
+use canoa_syntax::Parse;
+
+use crate::internal::{catch, step1};
+use crate::project::{ProjectFile, candidates, configs, inside, join, parent, read_project};
+use crate::{Memo, MemoSet};
+
+/// The project model, from the `canoa.json` files (PRJ1).
+pub struct Project {
+    /// The root package first, then each dependency (PRJ4).
+    pub packages: Vec<Package>,
+    pub targets: Vec<TargetConfig>,
+    pub configs: Configs,
+    /// The thread count of `par_map`.
+    pub threads: usize,
+}
+
+/// `dir`: the folder of the `canoa.json` of the package; `source`: its source folder (PRJ1). Both are workspace paths.
+pub struct Package {
+    pub name: Box<str>,
+    pub dir: Box<str>,
+    pub source: Box<str>,
+}
+
+/// One target of the root `canoa.json`, in the order of the file (PRJ1).
+pub struct TargetConfig {
+    pub target: Target,
+    /// `out` of PRJ1, as a workspace path; `None` gives the default place of PRJ2.
+    pub out: Option<Box<str>>,
+    /// The platforms of the configurations of the target (section 5.4). On TypeScript and Kotlin the
+    /// first is `platform` of `canoa.json`, then `serverPlatform` when it differs; on Swift and Rust the
+    /// five systems of `language/interop.md`, section 7.2.
+    pub platforms: Vec<Platform>,
+    // spec gap: PRJ1 gives the Kotlin target a `package`, MOD5 makes it the base of every package
+    // name, and the architecture gives it no field. `build` copies it into `EmitOptions::kotlin_package`.
+    /// Kotlin only: `package` of PRJ1; `None` on the other targets and when the file names none.
+    pub package: Option<Box<str>>,
+}
+
+/// One slot for each source file (TOOL1). `set_text` makes `parse` and `hir`; the rest is made on demand.
+pub struct Slot {
+    pub path: Box<str>,
+    pub text: Arc<str>,
+    pub parse: Arc<Parse>,
+    pub hir: Arc<FileHir>,
+    /// Grows when the new summary is not `==` to the summary of the slot that this one replaced.
+    pub summary_gen: u64,
+    /// `text` is the valid prefix of a file that is not UTF-8 (`set_not_utf8`).
+    not_utf8: bool,
+    /// A panic of `check` gives the fallback of section 16 with the CN0001 in its diagnostics.
+    pub(crate) types: Memo<CheckKey, FileTypes>,
+    /// `Err` is the CN0001 of a panic in step 5.
+    pub(crate) ir: MemoSet<IrKey, Result<Arc<FileIr>, Diagnostic>>,
+    /// `Err` is the CN0001 of a panic in step 6.
+    pub(crate) out: MemoSet<OutKey, Result<Output, Diagnostic>>,
+}
+
+/// The id of the root `canoa.json`, reserved by `Workspace::new`: a diagnostic of the project and the
+/// CN0001 of a project step always have a file (section 16, CD-architecture-29).
+pub(crate) const ROOT: FileId = FileId(FileId::DECLARATION_FILES);
+const ROOT_PATH: &str = "canoa.json";
+/// The prelude files: the reach of every file holds them (section 12.3).
+const PRELUDE: [FileId; 4] = [FileId(0), FileId(1), FileId(2), FileId(3)];
+
+/// Mutable, owned by one thread.
+pub struct Workspace {
+    slots: Vec<Option<Arc<Slot>>>,
+    ids: Arc<FxHashMap<Box<str>, FileId>>,
+    /// The path of each id.
+    paths: Arc<Vec<Box<str>>>,
+    projects: Arc<FxHashMap<FileId, Arc<str>>>,
+    project: Arc<Project>,
+    project_file: ProjectFile,
+    project_gen: u64,
+    next_gen: u64,
+    signatures: Arc<Signatures>,
+    keys: Arc<[Option<CheckKey>]>,
+    facts: Arc<Memo<FactsKey, Solved>>,
+    unit: Arc<Unit>,
+    /// A text changed since the last snapshot.
+    changed: bool,
+    /// A `canoa.json` changed: parse the project again.
+    project_changed: bool,
+    /// A summary or the set of files changed: run step 2 again.
+    summaries_changed: bool,
+    last: Option<Arc<Snapshot>>,
+}
+
+/// The result of step 4 in the facts cell: the CN0001 of a panic stays with its fallback (section 16).
+pub(crate) struct Solved {
+    pub facts: Facts,
+    pub panic: Option<Diagnostic>,
+}
+
+/// The build unit as `snapshot` finds it: its files, their module paths, and the errors that need paths.
+#[derive(Default)]
+pub(crate) struct Unit {
+    /// The source files in the source folder of the root package, sorted by workspace path.
+    pub files: Vec<FileId>,
+    /// The module path of each file of the unit (MOD5): its path in the source folder without the extension.
+    pub modules: FxHashMap<FileId, Box<str>>,
+    /// `module-not-found` and `import-leaves-source` at their imports: only paths show them.
+    pub import_errors: Vec<SigError>,
+    /// `bad-module-name` and `same-module-name` on the files, and the errors of `canoa.json` on `ROOT`.
+    pub diagnostics: Vec<(FileId, Diagnostic)>,
+    /// The CN0001 of step 2: `build` then ends after the diagnostics of step 1 (section 16).
+    pub resolve_panic: Option<Diagnostic>,
+}
+
+impl Workspace {
+    /// Parses the ten declaration files and gives them the ids 0 to 9; the root `canoa.json` gets the id 10.
+    pub fn new(threads: usize) -> Workspace {
+        let mut workspace = Workspace {
+            slots: Vec::new(),
+            ids: Arc::default(),
+            paths: Arc::default(),
+            projects: Arc::default(),
+            project: Arc::new(Project {
+                packages: Vec::new(),
+                targets: Vec::new(),
+                configs: Configs::default(),
+                threads: threads.max(1),
+            }),
+            project_file: read_project(""),
+            project_gen: 0,
+            next_gen: 0,
+            signatures: Arc::default(),
+            keys: Arc::from([]),
+            facts: Arc::default(),
+            unit: Arc::default(),
+            changed: true,
+            project_changed: true,
+            summaries_changed: true,
+            last: None,
+        };
+        for (path, text) in declaration_files() {
+            let file = workspace.id(path);
+            let (parse, hir) = step1(file, text);
+            workspace.put(file, path, Arc::from(*text), parse, hir, false);
+        }
+        workspace.id(ROOT_PATH);
+        workspace
+    }
+
+    /// Sets the text of a source file or of a `canoa.json`. For a source file it runs step 1 on that file only.
+    /// The build unit is the source files below the source folder of the root `canoa.json` (`src`, PRJ1).
+    pub fn set_text(&mut self, path: &str, text: Arc<str>) -> FileId {
+        let file = self.id(path);
+        if file.is_declaration() {
+            return file;
+        }
+        if is_project(path) {
+            if self.projects.get(&file) != Some(&text) {
+                Arc::make_mut(&mut self.projects).insert(file, text);
+                self.project_changed = true;
+                self.changed = true;
+            }
+            return file;
+        }
+        if let Some(slot) = &self.slots[file.0 as usize]
+            && !slot.not_utf8
+            && slot.text == text
+        {
+            return file;
+        }
+        let (parse, hir) = step1(file, &text);
+        self.put(file, path, text, parse, hir, false);
+        file
+    }
+
+    /// A source file whose bytes are not UTF-8: `prefix` is the valid text before the first bad byte.
+    pub fn set_not_utf8(&mut self, path: &str, prefix: Arc<str>) -> FileId {
+        let file = self.id(path);
+        if file.is_declaration() {
+            return file;
+        }
+        if let Some(slot) = &self.slots[file.0 as usize]
+            && slot.not_utf8
+            && slot.text == prefix
+        {
+            return file;
+        }
+        let (parse, mut hir) = step1(file, "");
+        let at = prefix.len() as u32;
+        hir.diagnostics.push(Diagnostic::new(
+            Code(1001),
+            Span::new(at, at),
+            "This file is not UTF-8 text.",
+        ));
+        self.put(file, path, prefix, parse, hir, true);
+        file
+    }
+
+    /// The id stays reserved for the path; the slot becomes empty.
+    pub fn remove(&mut self, path: &str) {
+        let Some(&file) = self.ids.get(path) else {
+            return;
+        };
+        if file.is_declaration() {
+            return;
+        }
+        if self.projects.contains_key(&file) {
+            Arc::make_mut(&mut self.projects).remove(&file);
+            self.project_changed = true;
+            self.changed = true;
+        }
+        if self.slots[file.0 as usize].take().is_some() {
+            self.summaries_changed = true;
+            self.changed = true;
+        }
+    }
+
+    /// Runs step 2 again when a summary, an import target or the project model changed. Cheap when nothing changed.
+    pub fn snapshot(&mut self) -> Arc<Snapshot> {
+        if !self.changed
+            && let Some(last) = &self.last
+        {
+            return last.clone();
+        }
+        if self.project_changed {
+            // spec gap: packages are step M4 (PRJ4), so only the root `canoa.json` makes the model in M1.
+            let text = self
+                .projects
+                .get(&ROOT)
+                .cloned()
+                .unwrap_or_else(|| Arc::from(""));
+            self.project_file = read_project(&text);
+            let file = &self.project_file;
+            self.project = Arc::new(Project {
+                packages: vec![Package {
+                    name: file.name.clone(),
+                    dir: "".into(),
+                    source: file.source.clone(),
+                }],
+                configs: configs(&file.targets),
+                targets: file
+                    .targets
+                    .iter()
+                    .map(|config| TargetConfig {
+                        target: config.target,
+                        out: config.out.clone(),
+                        platforms: config.platforms.clone(),
+                        package: config.package.clone(),
+                    })
+                    .collect(),
+                threads: self.project.threads,
+            });
+            self.project_gen += 1;
+        }
+        if self.project_changed || self.summaries_changed {
+            self.find_unit();
+        }
+        let snapshot = Arc::new(Snapshot {
+            project: self.project.clone(),
+            project_gen: self.project_gen,
+            slots: Arc::from(self.slots.as_slice()),
+            paths: self.ids.clone(),
+            signatures: self.signatures.clone(),
+            keys: self.keys.clone(),
+            facts: self.facts.clone(),
+            names: self.paths.clone(),
+            projects: self.projects.clone(),
+            unit: self.unit.clone(),
+        });
+        self.changed = false;
+        self.project_changed = false;
+        self.summaries_changed = false;
+        self.last = Some(snapshot.clone());
+        snapshot
+    }
+
+    fn id(&mut self, path: &str) -> FileId {
+        if let Some(&file) = self.ids.get(path) {
+            return file;
+        }
+        let file = FileId(self.slots.len() as u32);
+        self.slots.push(None);
+        Arc::make_mut(&mut self.paths).push(path.into());
+        Arc::make_mut(&mut self.ids).insert(path.into(), file);
+        file
+    }
+
+    fn put(
+        &mut self,
+        file: FileId,
+        path: &str,
+        text: Arc<str>,
+        parse: Parse,
+        hir: FileHir,
+        not_utf8: bool,
+    ) {
+        let old = self.slots[file.0 as usize].take();
+        let summary_gen = match old {
+            Some(old) if old.hir.summary == hir.summary => old.summary_gen,
+            _ => {
+                self.next_gen += 1;
+                self.summaries_changed = true;
+                self.next_gen
+            }
+        };
+        self.slots[file.0 as usize] = Some(Arc::new(Slot {
+            path: path.into(),
+            text,
+            parse: Arc::new(parse),
+            hir: Arc::new(hir),
+            summary_gen,
+            not_utf8,
+            types: Memo::new(),
+            ir: MemoSet::new(),
+            out: MemoSet::new(),
+        }));
+        self.changed = true;
+    }
+
+    /// Point 3 of `snapshot` (section 12.2): the import targets, the keys, and step 2.
+    fn find_unit(&mut self) {
+        let source = self.project_file.source.clone();
+        let slot = |file: FileId| self.slots[file.0 as usize].as_deref();
+        let mut files: Vec<FileId> = (ROOT.0 + 1..self.slots.len() as u32)
+            .map(FileId)
+            .filter(|&file| slot(file).is_some_and(|slot| inside(&slot.path, &source)))
+            .collect();
+        files.sort_by(|a, b| self.paths[a.0 as usize].cmp(&self.paths[b.0 as usize]));
+        let by_path: FxHashMap<&str, FileId> = files
+            .iter()
+            .map(|&file| (&*self.paths[file.0 as usize], file))
+            .collect();
+
+        let mut diagnostics: Vec<(FileId, Diagnostic)> = self
+            .project_file
+            .diagnostics
+            .iter()
+            .map(|error| (ROOT, error.clone()))
+            .collect();
+        let mut modules = FxHashMap::default();
+        let mut by_module: FxHashMap<Box<str>, FileId> = FxHashMap::default();
+        let mut by_native: FxHashMap<String, FileId> = FxHashMap::default();
+        for &file in &files {
+            let path = &*self.paths[file.0 as usize];
+            let module = module_path(path, &source);
+            if let Some(message) = bad_module_name(&module, path) {
+                diagnostics.push((file, Diagnostic::new(Code(2011), Span::default(), message)));
+            }
+            if let Some(&other) = by_module.get(&module) {
+                let other_path = &self.paths[other.0 as usize];
+                let mut error = Diagnostic::new(
+                    Code(2200),
+                    Span::default(),
+                    format!("`{other_path}` and `{path}` name one module."),
+                );
+                error.labels.push(Label {
+                    file: other,
+                    span: Span::default(),
+                    message: format!("the module `{module}` is also here"),
+                });
+                diagnostics.push((file, error));
+            } else if let Some(&other) = by_native.get(&module.replace('-', "_")) {
+                let other_path = &self.paths[other.0 as usize];
+                diagnostics.push((
+                    file,
+                    Diagnostic::new(
+                        Code(2011),
+                        Span::default(),
+                        format!(
+                            "`{other_path}` and `{path}` are one module after `-` becomes `_`."
+                        ),
+                    ),
+                ));
+            }
+            by_module.entry(module.clone()).or_insert(file);
+            by_native.entry(module.replace('-', "_")).or_insert(file);
+            modules.insert(file, module);
+        }
+
+        // Point 3.1: the import target of every import of the declaration files and the unit.
+        let mut imports: Vec<Option<Arc<[ImportTarget]>>> = vec![None; self.slots.len()];
+        let mut import_errors = Vec::new();
+        let resolved: Vec<FileId> = (0..FileId::DECLARATION_FILES)
+            .map(FileId)
+            .chain(files.iter().copied())
+            .collect();
+        for &file in &resolved {
+            let Some(slot) = slot(file) else { continue };
+            let targets = slot
+                .hir
+                .summary
+                .imports
+                .iter()
+                .enumerate()
+                .map(|(i, import)| {
+                    let (target, error) =
+                        import_target(&slot.path, &import.spec, &source, &by_path);
+                    if let Some(diagnostic) = error {
+                        import_errors.push(SigError {
+                            diagnostic,
+                            at: SigPlace::Import(file, i as u32),
+                            label_at: Vec::new(),
+                            edit_at: Vec::new(),
+                        });
+                    }
+                    target
+                });
+            imports[file.0 as usize] = Some(targets.collect());
+        }
+
+        // The entry module of `main` (MOD3; `language/execution.md`, section 10).
+        if let Some((main, span)) = &self.project_file.main {
+            let found = candidates(main)
+                .into_iter()
+                .find_map(|path| Some((*by_path.get(path.as_str())?, path)));
+            match found {
+                None => diagnostics.push((
+                    ROOT,
+                    Diagnostic::new(
+                        Code(5006),
+                        *span,
+                        format!("Cannot find the entry module `{main}`."),
+                    ),
+                )),
+                Some((file, path)) => {
+                    let declares_main = slot(file).is_some_and(|slot| {
+                        slot.hir.summary.decls.iter().any(|decl| {
+                            &*decl.name == "main"
+                                && decl.owner.is_none()
+                                && matches!(decl.kind, DeclKind::Fn(_))
+                        })
+                    });
+                    if !declares_main {
+                        // The message of MOD3 (`language/execution.md`, section 3.1).
+                        diagnostics.push((
+                            ROOT,
+                            Diagnostic::new(
+                                Code(5007),
+                                *span,
+                                format!(
+                                    "The entry module `{path}` has no `export fn main()`. Add one, or remove `\"main\"` from `canoa.json` to build a library."
+                                ),
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+
+        // Point 3.2: the reach of every file and its check key (section 12.3).
+        let mut keys = vec![None; self.slots.len()];
+        for &file in &files {
+            let mut seen: FxHashSet<FileId> = FxHashSet::default();
+            let mut reach = Vec::new();
+            let mut stack: Vec<FileId> = PRELUDE.to_vec();
+            stack.extend(modules_of(&imports[file.0 as usize]));
+            while let Some(next) = stack.pop() {
+                if seen.insert(next) {
+                    reach.push(next);
+                    stack.extend(modules_of(&imports[next.0 as usize]));
+                }
+            }
+            reach.sort();
+            keys[file.0 as usize] = Some(CheckKey {
+                project: self.project_gen,
+                imports: imports[file.0 as usize]
+                    .clone()
+                    .unwrap_or_else(|| Arc::from([])),
+                reach: reach
+                    .iter()
+                    .map(|&next| (next, slot(next).map_or(0, |slot| slot.summary_gen)))
+                    .collect(),
+            });
+        }
+
+        // Point 3.3: step 2, on the declaration files in id order, then the unit in path order.
+        let inputs: Vec<ResolveInput<'_>> = resolved
+            .iter()
+            .filter_map(|&file| {
+                Some(ResolveInput {
+                    file,
+                    summary: &slot(file)?.hir.summary,
+                    imports: imports[file.0 as usize].as_deref().unwrap_or(&[]),
+                })
+            })
+            .collect();
+        let (signatures, resolve_panic) =
+            match catch("resolve", || resolve(&inputs, &self.project.configs)) {
+                Ok(signatures) => (signatures, None),
+                Err(panic) => (Signatures::default(), Some(panic)),
+            };
+        self.signatures = Arc::new(signatures);
+        self.keys = keys.into();
+        self.unit = Arc::new(Unit {
+            files,
+            modules,
+            import_errors,
+            diagnostics,
+            resolve_panic,
+        });
+    }
+}
+
+fn is_project(path: &str) -> bool {
+    path == ROOT_PATH || path.ends_with("/canoa.json")
+}
+
+fn modules_of(imports: &Option<Arc<[ImportTarget]>>) -> impl Iterator<Item = FileId> + '_ {
+    imports
+        .iter()
+        .flat_map(|imports| imports.iter())
+        .filter_map(|target| match target {
+            ImportTarget::Module(file) => Some(*file),
+            _ => None,
+        })
+}
+
+/// The module path (MOD5): the path in the source folder without the extension, `api/user` for `src/api/user.cn`.
+pub(crate) fn module_path(path: &str, source: &str) -> Box<str> {
+    let path = if source.is_empty() {
+        path
+    } else {
+        path.strip_prefix(source)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .unwrap_or(path)
+    };
+    let path = path
+        .strip_suffix(".cn")
+        .or_else(|| path.strip_suffix(".canoa"))
+        .unwrap_or(path);
+    path.into()
+}
+
+/// The rules of MOD5 on one module path: each part matches `[A-Za-z_][A-Za-z0-9_-]*`, is not a word that
+/// Rust cannot escape, and does not start with the reserved prefix of ID3 after `-` becomes `_`.
+/// The message names the file at `path`.
+fn bad_module_name(module: &str, path: &str) -> Option<String> {
+    let legal = |part: &str| {
+        let mut chars = part.chars();
+        chars
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            && !matches!(part, "self" | "super" | "crate" | "Self")
+    };
+    let reserved = |part: &str| {
+        let part = part.replace('-', "_");
+        let bytes = part.as_bytes();
+        part.starts_with("cn_")
+            || ((part.starts_with("cn") || part.starts_with("Cn"))
+                && bytes.get(2).is_some_and(u8::is_ascii_uppercase))
+    };
+    let parts = || module.split('/');
+    if !parts().all(legal) {
+        Some(format!("`{path}` is not a legal module name."))
+    } else if parts().any(reserved) {
+        Some(format!(
+            "`{path}` starts with a reserved prefix: `cn_`, or `Cn` or `cn` and an upper-case letter."
+        ))
+    } else {
+        None
+    }
+}
+
+/// Where the import `spec` of the file at `from` leads (section 12.2, point 3.1), with the error of
+/// `language/types-and-checking.md`, section 3.5, point 5, when it leads nowhere.
+fn import_target(
+    from: &str,
+    spec: &str,
+    source: &str,
+    files: &FxHashMap<&str, FileId>,
+) -> (ImportTarget, Option<Diagnostic>) {
+    let missing = |code, message: String| {
+        (
+            ImportTarget::Missing,
+            Some(Diagnostic::new(Code(code), Span::default(), message)),
+        )
+    };
+    let not_found = || missing(2007, format!("Cannot find the module `{spec}`."));
+    if let Some(name) = spec.strip_prefix("std:") {
+        let path = format!("canoa:std/{name}.canoa");
+        return match declaration_files()
+            .iter()
+            .position(|(file, _)| *file == path)
+        {
+            Some(i) => (ImportTarget::Module(FileId(i as u32)), None),
+            None => not_found(),
+        };
+    }
+    for target in Target::ALL {
+        if let Some(rest) = spec
+            .strip_prefix(crate::target_name(target))
+            .and_then(|rest| rest.strip_prefix(':'))
+        {
+            return (
+                ImportTarget::Foreign {
+                    target,
+                    spec: rest.into(),
+                },
+                None,
+            );
+        }
+    }
+    // spec gap: a specifier with no `./` and no prefix names a module of a dependency (PRJ4), which is
+    // step M4; in M1 it names no module.
+    if !(spec == "." || spec == ".." || spec.starts_with("./") || spec.starts_with("../")) {
+        return not_found();
+    }
+    let Some(path) = join(parent(from), spec).filter(|path| inside(path, source)) else {
+        return missing(
+            2008,
+            format!("`{spec}` leaves the source folder of the package."),
+        );
+    };
+    match candidates(&path)
+        .iter()
+        .find_map(|path| files.get(path.as_str()))
+    {
+        Some(&file) => (ImportTarget::Module(file), None),
+        None => not_found(),
+    }
+}
+
+/// Immutable for its readers: every value it gives is a function of the inputs it was made from.
+pub struct Snapshot {
+    pub(crate) project: Arc<Project>,
+    pub(crate) project_gen: u64,
+    pub(crate) slots: Arc<[Option<Arc<Slot>>]>,
+    paths: Arc<FxHashMap<Box<str>, FileId>>,
+    pub(crate) signatures: Arc<Signatures>,
+    pub(crate) keys: Arc<[Option<CheckKey>]>,
+    pub(crate) facts: Arc<Memo<FactsKey, Solved>>,
+    /// The path of each id.
+    names: Arc<Vec<Box<str>>>,
+    /// The texts of the `canoa.json` files.
+    projects: Arc<FxHashMap<FileId, Arc<str>>>,
+    pub(crate) unit: Arc<Unit>,
+}
+
+impl Snapshot {
+    pub fn project(&self) -> &Project {
+        &self.project
+    }
+
+    pub fn file(&self, path: &str) -> Option<FileId> {
+        self.paths.get(path).copied()
+    }
+
+    /// The workspace path of a file: a source file, a declaration file (`canoa:prelude/core.canoa`) or a `canoa.json`.
+    pub fn path(&self, file: FileId) -> &str {
+        self.names.get(file.0 as usize).map_or("", |path| path)
+    }
+
+    /// The text of a file, for the line index of a client and the snippets of the human form.
+    pub fn text(&self, file: FileId) -> Arc<str> {
+        if let Some(slot) = self.slot(file) {
+            return slot.text.clone();
+        }
+        self.projects
+            .get(&file)
+            .cloned()
+            .unwrap_or_else(|| Arc::from(""))
+    }
+
+    pub(crate) fn slot(&self, file: FileId) -> Option<&Arc<Slot>> {
+        self.slots.get(file.0 as usize)?.as_ref()
+    }
+}
+
+/// What step 3 of one file reads besides its own slot: the project model, where its imports lead,
+/// and the summary generation of every file that its imports reach.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct CheckKey {
+    pub project: u64,
+    pub imports: Arc<[ImportTarget]>,
+    pub reach: Arc<[(FileId, u64)]>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct IrKey {
+    pub check: CheckKey,
+    pub branches: Vec<Branch>,
+    pub options: LowerOptions,
+    pub facts: FactsView,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct OutKey {
+    pub ir: IrKey,
+    pub target: Target,
+    pub emit: EmitOptions,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct FactsKey {
+    pub mode: FactsMode,
+    pub locals: Vec<(FileId, Arc<LocalFacts>)>,
+}
+
+#[cfg(test)]
+mod tests {
+    use expect_test::expect;
+
+    use super::*;
+
+    fn workspace(files: &[(&str, &str)]) -> Workspace {
+        let mut workspace = Workspace::new(2);
+        for (path, text) in files {
+            workspace.set_text(path, Arc::from(*text));
+        }
+        workspace
+    }
+
+    fn show(snapshot: &Snapshot) -> String {
+        let unit = &snapshot.unit;
+        let mut out = String::new();
+        for file in &unit.files {
+            out += &format!("{} = {}\n", snapshot.path(*file), unit.modules[file]);
+        }
+        for (file, error) in &unit.diagnostics {
+            out += &format!(
+                "{} {}: {}\n",
+                snapshot.path(*file),
+                error.code,
+                error.message
+            );
+        }
+        for error in &unit.import_errors {
+            let SigPlace::Import(file, i) = error.at else {
+                continue;
+            };
+            out += &format!(
+                "{} import {i} {}: {}\n",
+                snapshot.path(file),
+                error.diagnostic.code,
+                error.diagnostic.message
+            );
+        }
+        out
+    }
+
+    #[test]
+    fn ids_paths_and_texts() {
+        let mut workspace = workspace(&[
+            ("canoa.json", "{\"targets\": {}}"),
+            ("src/main.cn", "fn main() {}"),
+        ]);
+        let snapshot = workspace.snapshot();
+        assert_eq!(snapshot.path(FileId(0)), "canoa:prelude/core.canoa");
+        assert_eq!(snapshot.path(FileId(9)), "canoa:std/http.canoa");
+        assert_eq!(snapshot.file("canoa.json"), Some(ROOT));
+        assert_eq!(snapshot.file("src/main.cn"), Some(FileId(11)));
+        assert_eq!(&*snapshot.text(ROOT), "{\"targets\": {}}");
+        assert_eq!(&*snapshot.text(FileId(11)), "fn main() {}");
+        assert_eq!(snapshot.path(FileId(99)), "");
+        assert_eq!(&*snapshot.text(FileId(99)), "");
+        // Nothing changed: the same snapshot.
+        assert!(Arc::ptr_eq(&snapshot, &workspace.snapshot()));
+        workspace.set_text("src/main.cn", Arc::from("fn main() {}"));
+        assert!(Arc::ptr_eq(&snapshot, &workspace.snapshot()));
+        workspace.remove("src/main.cn");
+        let after = workspace.snapshot();
+        assert!(after.slot(FileId(11)).is_none() && snapshot.slot(FileId(11)).is_some());
+        assert_eq!(after.file("src/main.cn"), Some(FileId(11)));
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_is_an_empty_module_with_one_error() {
+        let mut workspace = workspace(&[("canoa.json", "{\"targets\": {}}")]);
+        let file = workspace.set_not_utf8("src/main.cn", Arc::from("ab\ncd"));
+        let snapshot = workspace.snapshot();
+        let slot = snapshot.slot(file).expect("a slot");
+        assert_eq!(&*slot.text, "ab\ncd");
+        let error = slot.hir.diagnostics.last().expect("an error");
+        assert_eq!((error.code, error.span), (Code(1001), Span::new(5, 5)));
+    }
+
+    #[test]
+    fn modules_imports_and_their_errors() {
+        let snapshot = workspace(&[
+            ("canoa.json", r#"{"main": "app.cn", "targets": {}}"#),
+            ("src/main.cn", "import { a } from \"./util\"\n"),
+            ("src/util.cn", ""),
+            ("src/util.canoa", ""),
+            ("src/my-mod.cn", ""),
+            ("src/my_mod.cn", ""),
+            ("src/2fa/x.cn", ""),
+            ("src/cn-rt/x.cn", ""),
+            ("src/a.b.cn", ""),
+            ("lib/outside.cn", ""),
+        ])
+        .snapshot();
+        expect![[r#"
+            src/2fa/x.cn = 2fa/x
+            src/a.b.cn = a.b
+            src/cn-rt/x.cn = cn-rt/x
+            src/main.cn = main
+            src/my-mod.cn = my-mod
+            src/my_mod.cn = my_mod
+            src/util.canoa = util
+            src/util.cn = util
+            src/2fa/x.cn CN2011: `src/2fa/x.cn` is not a legal module name.
+            src/a.b.cn CN2011: `src/a.b.cn` is not a legal module name.
+            src/cn-rt/x.cn CN2011: `src/cn-rt/x.cn` starts with a reserved prefix: `cn_`, or `Cn` or `cn` and an upper-case letter.
+            src/my_mod.cn CN2011: `src/my-mod.cn` and `src/my_mod.cn` are one module after `-` becomes `_`.
+            src/util.cn CN2200: `src/util.canoa` and `src/util.cn` name one module.
+            canoa.json CN5006: Cannot find the entry module `src/app.cn`.
+        "#]]
+        .assert_eq(&show(&snapshot));
+    }
+
+    #[test]
+    fn an_entry_module_without_main_is_an_error() {
+        let snapshot = workspace(&[
+            ("canoa.json", r#"{"main": "util", "targets": {}}"#),
+            ("src/util.cn", "export fn f() {}\n"),
+        ])
+        .snapshot();
+        expect![[r#"
+            src/util.cn = util
+            canoa.json CN5007: The entry module `src/util.cn` has no `export fn main()`. Add one, or remove `"main"` from `canoa.json` to build a library.
+        "#]]
+        .assert_eq(&show(&snapshot));
+    }
+
+    #[test]
+    fn import_targets() {
+        let files = [
+            ("src/main.cn", FileId(11)),
+            ("src/api/user.canoa", FileId(12)),
+        ];
+        let files: FxHashMap<&str, FileId> = files.into_iter().collect();
+        let target = |from: &str, spec: &str| {
+            let (target, error) = import_target(from, spec, "src", &files);
+            format!(
+                "{target:?} {:?}",
+                error.map(|error| (error.code.0, error.message))
+            )
+        };
+        let out = [
+            target("src/main.cn", "./api/user"),
+            target("src/api/user.canoa", "../main.cn"),
+            target("src/main.cn", "./api/user.cn"),
+            target("src/main.cn", "../outside"),
+            target("src/main.cn", "std:json"),
+            target("src/main.cn", "std:yaml"),
+            target("src/main.cn", "ts:node:fs"),
+            target("src/main.cn", "swift:Foundation"),
+            target("src/main.cn", "shared/todo"),
+        ];
+        expect![[r#"
+            Module(FileId(12)) None
+            Module(FileId(11)) None
+            Missing Some((2007, "Cannot find the module `./api/user.cn`."))
+            Missing Some((2008, "`../outside` leaves the source folder of the package."))
+            Module(FileId(4)) None
+            Missing Some((2007, "Cannot find the module `std:yaml`."))
+            Foreign { target: Ts, spec: "node:fs" } None
+            Foreign { target: Swift, spec: "Foundation" } None
+            Missing Some((2007, "Cannot find the module `shared/todo`."))"#]]
+        .assert_eq(&out.join("\n"));
+    }
+
+    #[test]
+    fn module_paths_drop_the_source_folder_and_the_extension() {
+        assert_eq!(&*module_path("src/api/user.cn", "src"), "api/user");
+        assert_eq!(&*module_path("main.canoa", ""), "main");
+        let bad = |module| bad_module_name(module, "x.cn").is_some();
+        assert!(!bad("api/user_2") && !bad("Cnx") && !bad("cn"));
+        assert!(bad("self") && bad("cnMain") && bad("api/CnFoo") && bad("a/") && bad("x y"));
+    }
+}

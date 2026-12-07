@@ -1,0 +1,5 @@
+// `+` never converts a number to text (SYN8); a template does.
+export fn label(n: int): string {
+  const fine = `n = ${n}`
+  return fine + ", " + n //~ CN2023
+}

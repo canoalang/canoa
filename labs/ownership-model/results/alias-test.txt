@@ -1,0 +1,41 @@
+ok   01-record-copy: 4 probe points, 0 alias problems, output equal
+ok   02-todo-list: 3 probe points, 0 alias problems, output equal
+ok   03-reducer: 3 probe points, 0 alias problems, output equal
+ok   04-ssr-table: 0 probe points, 0 alias problems, output equal
+ok   05-closures: 2 probe points, 0 alias problems, output equal
+ok   06-nested-collections: 4 probe points, 0 alias problems, output equal
+ok   07-state-machine: 6 probe points, 0 alias problems, output equal
+ok   08-self-change: 4 probe points, 0 alias problems, output equal
+ok   refined 03-reducer: 2 probe points, 0 alias problems, output equal
+ok   refined 07-state-machine: 6 probe points, 0 alias problems, output equal
+ok   counter/fixes.ts: 10 probe points, 0 alias problems, 14 of 14 cases ok
+ok   control alias-c01-alias-then-move.ts: caught (4 problems)
+       after c changed: `b` and `c` share {n:99,tags:[x,y]}
+       after c changed: `b` and `c` share [x,y]
+ok   control alias-c02-view-as-move-source.ts: caught (3 problems)
+       after picked changed: `picked` and `todos` share {title:a,done:true}
+       after picked changed: a change of `todos` is visible through `picked`
+ok   control alias-c03-move-in-loop.ts: caught (2 problems)
+       after out[0] changed: `out` holds one object at two places: {n:5}
+ok   control alias-c04-lambda-changes-argument.ts: caught (1 problems)
+       sumAfter: after later(): view `xs` changed while it lives: [1,2,3] -> [1,2,3,100]
+ok   control alias-c06-escaping-capture-of-parameter.ts: caught (3 problems)
+       after u changed: `capturedByGreet` and `u` share {name:Bia}
+       after u changed: a change of `u` is visible through `capturedByGreet`
+ok   control alias-c07-function-value-owned-param.ts: caught (3 problems)
+       after todos changed: `saved` and `todos` share {done:true}
+       after todos changed: a change of `todos` is visible through `saved`
+ok   control alias-c08-enum-payload-move.ts: caught (5 problems)
+       addLine: next changed: an object inside an enum value changed: {title:a,lines:[1]} -> {title:a,lines:[1,2]}
+       addLine: next changed: an object inside an enum value changed: [1] -> [1,2]
+ok   control alias-c10-generic-no-witness.ts: caught (1 problems)
+       after ps[0] changed: `ps` holds one object at two places: {n:5}
+ok   control alias-c12-lambda-body-move.ts: caught (2 problems)
+       after out[0] changed: `out` holds one object at two places: {n:5}
+ok   control alias-c19-alias-while-element-changes.ts: caught (1 problems)
+       after todos[i] changed: view `first` changed while it lives: {title:a,done:false} -> {title:a,done:true}
+ok   control alias-c20-captured-let-call.ts: caught (1 problems)
+       after visit(): view `snapshot` changed while it lives: {visits:0} -> {visits:1}
+ok   control alias-c21-try-unwraps-shared-enum.ts: caught (8 problems)
+       bump: s changed: `s` can change an object inside an enum value of `cached`: {items:[1,2]}
+       bump: s changed: `s` can change an object inside an enum value of `cached`: [1,2]

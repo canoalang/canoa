@@ -1,0 +1,6 @@
+// `main` with the result `int`: the result is the exit status of the program (MOD3; execution,
+// section 3.4).
+export fn main(): int {
+  print("exit with 3")
+  return 3
+}

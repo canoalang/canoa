@@ -1,0 +1,97 @@
+// 08: a loop that changes the array it iterates; a `match` on a value that the arm changes;
+// a top-level `let` read while a called function changes it.
+
+type Job = { id: int, retries: int }
+
+enum Phase {
+  Idle,
+  Running(job: Job, step: int),
+  Done(summary: string),
+}
+
+let queue: Job[] = []
+let log: string[] = []
+let processed = 0
+
+fn enqueue(id: int) {
+  queue.push({ id: id, retries: 0 })
+}
+
+fn note(text: string) {
+  log.push(text)
+}
+
+fn grow(): int {
+  enqueue(99)
+  return queue.length
+}
+
+fn sizeThen(jobs: Job[], after: int): string {
+  return `${jobs.length} then ${after}`
+}
+
+// The loop reads `queue`. The body calls `enqueue`, which changes `queue`.
+fn drain(): int {
+  let count = 0
+  for (const job of queue) {
+    count = count + 1
+    if (job.id < 3) {
+      enqueue(job.id + 10)
+    }
+  }
+  processed = processed + count
+  return count
+}
+
+fn phaseText(phase: Phase): string {
+  return match (phase) {
+    .Idle => "idle",
+    .Running(job, step) => `running ${job.id} step ${step}`,
+    .Done(summary) => `done: ${summary}`,
+  }
+}
+
+export fn main() {
+  // 1. a loop that changes the array it iterates
+  let xs = [1, 2, 3]
+  for (const x of xs) {
+    if (x < 3) {
+      xs.push(x * 10)
+    }
+  }
+  print(xs.join(","))
+
+  let jobs: Job[] = [{ id: 1, retries: 0 }, { id: 2, retries: 0 }]
+  for (const job of jobs) {
+    jobs[0].retries = jobs[0].retries + job.id
+    jobs.push({ id: job.id + 100, retries: job.retries })
+  }
+  print(`${jobs.length} ${jobs[0].retries} ${jobs[2].id} ${jobs[3].id} ${jobs[2].retries}`)
+
+  // 2. a match on a value that the arm changes
+  let phase = Phase.Running({ id: 7, retries: 1 }, 1)
+  match (phase) {
+    .Running(job, step) => {
+      phase = .Done(`job ${job.id}`)
+      print(`${job.id} ${job.retries} ${step} -> ${phaseText(phase)}`)
+    }
+    _ => {
+      print("not running")
+    }
+  }
+
+  // 3. a top-level `let` read while a called function changes it
+  enqueue(1)
+  enqueue(2)
+  enqueue(5)
+  const before = queue
+  const n = drain()
+  print(`${before.length} ${n} ${queue.length} ${processed}`)
+
+  const head = queue[0]
+  note(`head ${head.id}`)
+  print(`${head.id} ${log.length}`)
+
+  print(sizeThen(queue, grow()))
+  print(`${queue.length} ${queue[5].id}`)
+}

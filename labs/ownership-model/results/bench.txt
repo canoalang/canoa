@@ -1,0 +1,93 @@
+# 2026-12-06T10:36Z  rustc 1.100.1 (20ddd0171 2026-11-25)  bun 1.4.5  node v26.14.0
+# Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz, governor powersave
+# rustc flags: --edition 2024 -C opt-level=3 -C codegen-units=1 -C panic=unwind
+# Rust runs with MALLOC_TRIM_THRESHOLD_ and MALLOC_TOP_PAD_ set, so that glibc keeps freed memory
+# (without them the history tasks pay page faults in every run and vary by 40%).
+# best of 9 runs (reducer), best of 15 runs of 200 pages (SSR)
+rust  A no history, in place       g0 = g1                     0.014 ms       0.07 us/action  check 546957961
+rust  A no history, immutable      g0 (letter)               205.902 ms    1029.51 us/action  check 546957961
+rust  A no history, immutable      g1 (refined)                5.604 ms      28.02 us/action  check 546957961
+rust  A no history, in place       hand                        0.016 ms       0.08 us/action  check 546957961
+rust  A no history, immutable      hand (by value)             0.017 ms       0.08 us/action  check 546957961
+rust  B history, in place          g0 = g1                    29.333 ms     586.66 us/action  check 355666460
+rust  B history, immutable         g0 (letter)                88.268 ms    1765.36 us/action  check 355666460
+rust  B history, immutable         g1 (refined)               32.950 ms     659.00 us/action  check 355666460
+rust  B history                    hand (clone)               32.694 ms     653.89 us/action  check 355666460
+rust  B history                    hand (Rc sharing)           2.032 ms      40.64 us/action  check 355666460
+rust  D one copy of 10,000 items   String, Vec<String>         0.635 ms     634.90 us/action  check 10000
+rust  D one copy of 10,000 items   Arc<str>, Vec<Arc<str>>      0.258 ms     258.48 us/action  check 10008
+rust  D one copy of 10,000 items   Rc<str>, Rc<[Rc<str>]>      0.049 ms      49.11 us/action  check 10008
+rust  D one copy of 10,000 items   Vec<Arc<Item>>              0.079 ms      79.14 us/action  check 10000
+rust  D one copy of 10,000 items   Vec<Rc<Item>>               0.028 ms      28.01 us/action  check 10000
+rust  C recount x100               g0 (letter: copy)          94.271 ms     942.71 us/action  check 29994
+rust  C recount x100               g1 (refined)                0.844 ms       8.44 us/action  check 29994
+rust  C recount x100               hand                        0.815 ms       8.15 us/action  check 29994
+bun   A no history, in place       g0 = g1                     0.040 ms       0.20 us/action  check 546957961
+bun   A no history, in place       hand                        0.040 ms       0.20 us/action  check 546957961
+bun   A no history, immutable      g0 (letter)                39.926 ms     199.63 us/action  check 546957961
+bun   A no history, immutable      g1 (refined)               14.440 ms      72.20 us/action  check 546957961
+bun   A no history, in place       g2 (immutable Item)         0.077 ms       0.39 us/action  check 546957961
+bun   A no history, immutable      g2 (immutable Item)        12.275 ms      61.38 us/action  check 546957961
+bun   A no history, immutable      hand (map)                 14.444 ms      72.22 us/action  check 546957961
+bun   A no history, immutable      hand (slice)                2.383 ms      11.92 us/action  check 546957961
+bun   B history, in place          g0 = g1                     8.504 ms     170.08 us/action  check 355666460
+bun   B history, immutable         g0 (letter)                17.665 ms     353.29 us/action  check 355666460
+bun   B history, immutable         g1 (refined)               11.411 ms     228.21 us/action  check 355666460
+bun   B history, in place          g2 (immutable Item)         0.490 ms       9.80 us/action  check 355666460
+bun   B history, immutable         g2 (immutable Item)         3.311 ms      66.22 us/action  check 355666460
+bun   B history, immutable         hand (map)                  3.440 ms      68.81 us/action  check 355666460
+bun   B history, immutable         hand (slice)                0.482 ms       9.65 us/action  check 355666460
+bun   C recount x100               g0 (letter: copy)          21.931 ms     219.31 us/action  check 29994
+bun   C recount x100               g1 (refined)                2.001 ms      20.01 us/action  check 29994
+bun   C recount x100               hand                        1.772 ms      17.72 us/action  check 29994
+node  A no history, in place       g0 = g1                     0.059 ms       0.29 us/action  check 546957961
+node  A no history, in place       hand                        0.073 ms       0.36 us/action  check 546957961
+node  A no history, immutable      g0 (letter)                35.942 ms     179.71 us/action  check 546957961
+node  A no history, immutable      g1 (refined)               16.020 ms      80.10 us/action  check 546957961
+node  A no history, in place       g2 (immutable Item)         0.079 ms       0.40 us/action  check 546957961
+node  A no history, immutable      g2 (immutable Item)        16.020 ms      80.10 us/action  check 546957961
+node  A no history, immutable      hand (map)                 16.119 ms      80.60 us/action  check 546957961
+node  A no history, immutable      hand (slice)                1.157 ms       5.78 us/action  check 546957961
+node  B history, in place          g0 = g1                    24.289 ms     485.78 us/action  check 355666460
+node  B history, immutable         g0 (letter)                36.732 ms     734.63 us/action  check 355666460
+node  B history, immutable         g1 (refined)               26.057 ms     521.15 us/action  check 355666460
+node  B history, in place          g2 (immutable Item)         0.299 ms       5.99 us/action  check 355666460
+node  B history, immutable         g2 (immutable Item)         4.360 ms      87.21 us/action  check 355666460
+node  B history, immutable         hand (map)                  4.079 ms      81.57 us/action  check 355666460
+node  B history, immutable         hand (slice)                0.423 ms       8.46 us/action  check 355666460
+node  C recount x100               g0 (letter: copy)          16.083 ms     160.83 us/action  check 29994
+node  C recount x100               g1 (refined)                1.997 ms      19.97 us/action  check 29994
+node  C recount x100               hand                        1.338 ms      13.38 us/action  check 29994
+rust  E machine, 10,000 lines      local, letter (copy the payload)      243.99 us/event  check 10206
+rust  E machine, 10,000 lines      local, refined (move)                   0.05 us/event  check 10206
+rust  E machine, 10,000 lines      field of an `&` record (copy)         244.99 us/event  check 10206
+rust  E machine, 10,000 lines      field, payload changed in place         0.05 us/event  check 10206
+bun   E machine, 10,000 lines      local, letter (copy the payload)       12.36 us/event  check 10206
+bun   E machine, 10,000 lines      local, refined (move)                   0.01 us/event  check 10206
+bun   E machine, 10,000 lines      field of an `&` record (copy)          12.57 us/event  check 10206
+bun   E machine, 10,000 lines      field, payload changed in place         0.01 us/event  check 10206
+node  E machine, 10,000 lines      local, letter (copy the payload)       12.66 us/event  check 10206
+node  E machine, 10,000 lines      local, refined (move)                   0.06 us/event  check 10206
+node  E machine, 10,000 lines      field of an `&` record (copy)          17.27 us/event  check 10206
+node  E machine, 10,000 lines      field, payload changed in place         0.06 us/event  check 10206
+rust  SSR 1,000 rows               g0 (letter)                    269.9 us/page  94277 bytes
+rust  SSR 1,000 rows               g1 (refined)                   151.6 us/page  94277 bytes
+rust  SSR 1,000 rows               hand (same escape)             136.8 us/page  94277 bytes
+rust  SSR 1,000 rows               hand                            98.8 us/page  94277 bytes
+bun   SSR 1,000 rows               g0 = g1                        291.0 us/page  94277 chars
+bun   SSR 1,000 rows               hand (+= and templates)        221.1 us/page  94277 chars
+bun   SSR 1,000 rows               hand (map and join)            223.8 us/page  94277 chars
+node  SSR 1,000 rows               g0 = g1                        259.3 us/page  94277 chars
+node  SSR 1,000 rows               hand (+= and templates)        206.7 us/page  94277 chars
+node  SSR 1,000 rows               hand (map and join)            234.7 us/page  94277 chars
+# TypeScript SSR taken apart (us per page): writer shape against escape check
+bun   V1 g0 (object writer, includes)    258.3
+bun   V2 object writer, regex            239.2
+bun   V3 hand structure, includes        228.9
+bun   V4 string threaded, includes       285.0
+bun   V5 parts array + join, includes    275.6
+node  V1 g0 (object writer, includes)    262.3
+node  V2 object writer, regex            229.4
+node  V3 hand structure, includes        227.8
+node  V4 string threaded, includes       252.4
+node  V5 parts array + join, includes    322.7

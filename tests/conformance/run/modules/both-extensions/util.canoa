@@ -1,0 +1,8 @@
+// The helper module of `main.cn`, in the extension `.canoa`.
+export fn greet(name: string): string {
+  return `hello, ${name}`
+}
+
+export fn twice(n: int): int {
+  return n * 2
+}

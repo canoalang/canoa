@@ -1,0 +1,9 @@
+[x] 1. WRITE SPEC
+MEASURE, SHIP IT
+2 of 4 done
+[x] 3. MEASURE
+[x] 1. WRITE SPEC
+[x] 2. BUILD LAB
+[ ] 3. MEASURE
+[ ] 4. SHIP IT
+2,4,6 next 5

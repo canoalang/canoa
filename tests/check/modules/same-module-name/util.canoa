@@ -1,0 +1,5 @@
+// `util.canoa` next to `util.cn`: two files that name one module (ID2). The error stands on the
+// first line of the file whose workspace path sorts second, `util.cn`.
+export fn twice(n: int): int {
+  return n * 2
+}

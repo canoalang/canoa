@@ -1,0 +1,45 @@
+// prelude/numbers.canoa: conversions, number members, Math
+// M1 declares only what its language uses (architecture, section 20.1, point 5). The full text is
+// appendix A.2 of `language/prelude-and-std.md`.
+
+impl int {
+  @intrinsic("int.construct")
+  fn construct<N extends AnyWhole>(value: N): int
+
+  @intrinsic("int.MIN")
+  const MIN: int = -9007199254740991
+
+  @intrinsic("int.MAX")
+  const MAX: int = 9007199254740991
+
+  @intrinsic("int.div")
+  fn div(self, divisor: int): int
+}
+
+impl float {
+  @intrinsic("float.construct")
+  fn construct<N extends AnyNumber>(value: N): float
+
+  @intrinsic("float.NaN")
+  const NaN: float
+
+  @intrinsic("float.Infinity")
+  const Infinity: float
+}
+
+impl Math {
+  @intrinsic("math.floor")
+  fn floor(x: float): int
+
+  @intrinsic("math.ceil")
+  fn ceil(x: float): int
+
+  @intrinsic("math.trunc")
+  fn trunc(x: float): int
+
+  @intrinsic("math.round")
+  fn round(x: float): int
+
+  @intrinsic("math.sqrt")
+  fn sqrt(x: float): float
+}

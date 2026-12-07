@@ -1,0 +1,60 @@
+RESULT	rust	length ascii 64	scalars	6.51	6.53	8192
+RESULT	rust	length ascii 64	native	0.38	0.41	8192
+RESULT	rust	at ascii 64	scalars	22.18	22.27	10717
+RESULT	rust	at ascii 64	native	0.90	0.92	10717
+RESULT	rust	slice ascii 64	scalars	36.78	36.94	10717
+RESULT	rust	slice ascii 64	native	1.22	1.25	10717
+RESULT	rust	indexOf ascii 64	scalars	37.62	38.21	6144
+RESULT	rust	indexOf ascii 64	native	29.69	29.78	6144
+RESULT	rust	iterate ascii 64	scalars: for c in s.chars()	25.25	25.94	86610
+RESULT	rust	iterate ascii 64	native: bytes	9.62	9.75	86610
+RESULT	rust	chars() ascii 64	scalars: Vec<char>	79.88	97.62	2576
+RESULT	rust	chars() ascii 64	native: Vec<u8>	10.00	10.19	2576
+RESULT	rust	length ascii 65536	scalars	2246.61	2294.25	4194304
+RESULT	rust	length ascii 65536	native	0.41	0.44	4194304
+RESULT	rust	at ascii 65536	scalars	1715.50	1744.02	5308
+RESULT	rust	at ascii 65536	native	0.91	0.95	5308
+RESULT	rust	slice ascii 65536	scalars	1792.45	1800.53	5308
+RESULT	rust	slice ascii 65536	native	1.28	1.33	5308
+RESULT	rust	indexOf ascii 65536	scalars	3241.48	3311.86	1047552
+RESULT	rust	indexOf ascii 65536	native	1305.91	1320.50	1047552
+RESULT	rust	iterate ascii 65536	scalars: for c in s.chars()	22689.00	23245.00	5581824
+RESULT	rust	iterate ascii 65536	native: bytes	7556.00	7716.00	5581824
+RESULT	rust	chars() ascii 65536	scalars: Vec<char>	36961.00	37243.00	65614
+RESULT	rust	chars() ascii 65536	native: Vec<u8>	1024.00	1083.00	65614
+RESULT	rust	index loop ascii 4096	scalars: at(i) for each i	583122.00	595632.00	349093
+RESULT	rust	index loop ascii 4096	scalars: for c of s	1423.00	1617.00	349093
+RESULT	rust	index loop ascii 4096	native: byte at i	515.00	530.00	349093
+RESULT	rust	index loop ascii 16384	scalars: at(i) for each i	7599636.00	7765537.00	1395456
+RESULT	rust	index loop ascii 16384	scalars: for c of s	5676.00	6402.00	1395456
+RESULT	rust	index loop ascii 16384	native: byte at i	2069.00	2117.00	1395456
+RESULT	rust	length non-BMP 64	scalars	8.95	9.02	8192
+RESULT	rust	length non-BMP 64	native	0.38	0.41	11096
+RESULT	rust	at non-BMP 64	scalars	26.70	28.09	945688
+RESULT	rust	at non-BMP 64	native	0.88	0.91	15398
+RESULT	rust	slice non-BMP 64	scalars	40.66	41.41	945688
+RESULT	rust	slice non-BMP 64	native	1.23	1.25	15398
+RESULT	rust	indexOf non-BMP 64	scalars	46.91	47.39	6144
+RESULT	rust	indexOf non-BMP 64	native	36.44	36.62	8416
+RESULT	rust	iterate non-BMP 64	scalars: for c in s.chars()	33.25	34.25	8622542
+RESULT	rust	iterate non-BMP 64	native: bytes	12.12	12.56	171153
+RESULT	rust	chars() non-BMP 64	scalars: Vec<char>	128.81	139.69	2718
+RESULT	rust	chars() non-BMP 64	native: Vec<u8>	11.00	11.25	2953
+RESULT	rust	length non-BMP 65536	scalars	3090.91	3122.12	4194304
+RESULT	rust	length non-BMP 65536	native	0.42	0.45	5767168
+RESULT	rust	at non-BMP 65536	scalars	2357.67	2375.67	452732
+RESULT	rust	at non-BMP 65536	native	0.91	0.95	7959
+RESULT	rust	slice non-BMP 65536	scalars	2460.92	2514.16	452732
+RESULT	rust	slice non-BMP 65536	native	1.28	1.34	7959
+RESULT	rust	indexOf non-BMP 65536	scalars	16329.62	16573.48	4193280
+RESULT	rust	indexOf non-BMP 65536	native	9950.78	10155.88	5765632
+RESULT	rust	iterate non-BMP 65536	scalars: for c in s.chars()	30807.00	31711.00	615932696
+RESULT	rust	iterate non-BMP 65536	native: bytes	10378.00	10384.00	11189560
+RESULT	rust	chars() non-BMP 65536	scalars: Vec<char>	37859.00	38882.00	65622
+RESULT	rust	chars() non-BMP 65536	native: Vec<u8>	1552.00	2090.00	90198
+RESULT	rust	index loop non-BMP 4096	scalars: at(i) for each i	798273.00	800662.00	38506853
+RESULT	rust	index loop non-BMP 4096	scalars: for c of s	2111.00	2179.00	38506853
+RESULT	rust	index loop non-BMP 4096	native: byte at i	700.00	722.00	699382
+RESULT	rust	index loop non-BMP 16384	scalars: at(i) for each i	10411742.00	10558609.00	153981930
+RESULT	rust	index loop non-BMP 16384	scalars: for c of s	7868.00	8234.00	153981930
+RESULT	rust	index loop non-BMP 16384	native: byte at i	2787.00	2848.00	2796398

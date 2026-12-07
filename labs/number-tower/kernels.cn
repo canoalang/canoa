@@ -1,0 +1,107 @@
+// The Canoa source of the number kernels (draft 1 syntax).
+// The files <target>/kernels.*.tmpl hold the code that an emitter prints for this source.
+// A comment `// P`, `// PA` or `// -` after an operation says what a simple range analysis proves:
+//   P   proved in range in design A (53 bits) and in design B (32 bits): no check
+//   PA  proved in design A only: a check stays in design B
+//   -   not proved: the check stays in A and in B
+
+// K1: sum of one million values
+fn sum(xs: int[]): int {
+  let s = 0
+  for (const x of xs) { s += x }                       // -
+  return s
+}
+
+// K1b: sum of bytes. The result is below 2^31 * 255 < 2^39: proved in design A, not in design B.
+fn sumBytes(xs: u8[]): int {
+  let s = 0
+  for (const x of xs) { s += x }                       // PA
+  return s
+}
+
+// K2: dot product
+fn dot(a: int[], b: int[]): int {
+  const n = Math.min(a.length, b.length)
+  let s = 0
+  for (const i of 0..<n) { s += a[i] * b[i] }          // * -   + -   (both indexes proved: i < n <= length)
+  return s
+}
+
+// K3: recursion
+fn fib(n: int): int {
+  if (n < 2) { return n }
+  return fib(n - 1) + fib(n - 2)                       // n - 1 P   n - 2 P   + -
+}
+
+// K4: FNV-1a over bytes. Fixed-width wrapping types (NUM3): the same code in designs A, B and C.
+fn fnv1a(data: u8[]): u32 {
+  let h: u32 = 0x811c9dc5
+  for (const b of data) { h = (h ^ u32(b)) * 0x01000193 }
+  return h
+}
+fn fnv1a64(data: u8[]): u64 {
+  let h: u64 = 0xcbf29ce484222325
+  for (const b of data) { h = (h ^ u64(b)) * 0x100000001b3 }
+  return h
+}
+
+// K5: sieve of primes
+fn sieve(n: int): int {
+  let composite = Array.filled(n + 1, false)           // -
+  let i = 2
+  while (i * i <= n) {                                 // -
+    if (!composite[i]) {
+      let j = i * i                                    // -
+      while (j <= n) {
+        composite[j] = true
+        j += i                                         // PA  (j and i were indexes: both < 2^31, the sum < 2^32)
+      }
+    }
+    i += 1                                             // P   (i was an index)
+  }
+  let count = 0
+  for (const k of 2..=n) {
+    if (!composite[k]) { count += 1 }                  // -
+  }
+  return count
+}
+
+// K6: whole numbers into text
+fn format(n: int, base: int): int {
+  let out = ""                                         // only appended to: emitted as a builder (STR4)
+  for (const i of 0..<n) {
+    const v = base + (i * 7919) % 1000003              // * -   + -
+    out += `${v},`
+  }
+  return out.byteLength                                // the lab reads the native length here
+}
+
+// K7a: binary search (index arithmetic)
+fn bsearch(xs: int[], key: int): int {
+  let lo = 0
+  let hi = xs.length
+  while (lo < hi) {
+    const mid = lo + (hi - lo).div(2)                  // hi - lo P (two lengths)   lo + .. PA (< 1.5 * 2^31)
+    if (xs[mid] < key) { lo = mid + 1 } else { hi = mid }   // mid + 1 P (mid was an index)
+  }
+  return lo < xs.length && xs[lo] == key ? lo : -1
+}
+fn bsearchAll(xs: int[], keys: int[]): int {
+  let hits = 0
+  for (const k of keys) {
+    if (bsearch(xs, k) >= 0) { hits += 1 }             // -
+  }
+  return hits
+}
+
+// K7b: matrix multiply with index arithmetic. The matrices are float[] of n * n elements.
+fn matmul(a: float[], b: float[], c: &float[], n: int) {
+  for (const i of 0..<n) {
+    for (const k of 0..<n) {
+      const aik = a[i * n + k]                         // * -   + -   (n is not bounded: nothing is proved)
+      for (const j of 0..<n) {
+        c[i * n + j] += aik * b[k * n + j]             // * -   + -   * -   + -
+      }
+    }
+  }
+}

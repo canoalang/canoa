@@ -1,0 +1,14 @@
+hello
+
+a"b
+back\slash
+tab	here
+two
+lines
+é ü 漢字 😀
+HI
+hello, world!
+worldworld
+concat
+1 -2.5 true s
+420.5false

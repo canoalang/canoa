@@ -1,0 +1,181 @@
+// 07: an enum state machine with payloads that is replaced as a whole, `match`, `Result` with
+// `try`, optional values with narrowing.
+
+type Draft = { title: string, lines: string[] }
+
+enum Doc {
+  Empty,
+  Editing(draft: Draft, dirty: bool),
+  Saved(draft: Draft, revision: int),
+  Failed(reason: string),
+}
+
+enum Event {
+  Open(title: string),
+  Type(line: string),
+  Save,
+  Fail(reason: string),
+}
+
+enum ParseError {
+  Empty,
+  Unknown(word: string),
+}
+
+fn parse(line: string): Result<Event, ParseError> {
+  const text = line.trim()
+  if (text.isEmpty) {
+    return .Err(.Empty)
+  }
+  if (text.startsWith("open ")) {
+    return .Ok(.Open(text.slice(5)))
+  }
+  if (text.startsWith("type ")) {
+    return .Ok(.Type(text.slice(5)))
+  }
+  if (text == "save") {
+    return .Ok(.Save)
+  }
+  if (text.startsWith("fail ")) {
+    return .Ok(.Fail(text.slice(5)))
+  }
+  return .Err(.Unknown(text))
+}
+
+fn step(doc: Doc, event: Event): Doc {
+  match (doc) {
+    .Empty => {
+      match (event) {
+        .Open(title) => {
+          return .Editing({ title: title, lines: [] }, false)
+        }
+        _ => {
+          return doc
+        }
+      }
+    }
+    .Editing(draft, dirty) => {
+      match (event) {
+        .Type(line) => {
+          let next = draft
+          next.lines.push(line)
+          return .Editing(next, true)
+        }
+        .Save => {
+          return dirty ? .Saved(draft, 1) : doc
+        }
+        .Fail(reason) => {
+          return .Failed(reason)
+        }
+        .Open(_) => {
+          return doc
+        }
+      }
+    }
+    .Saved(draft, revision) => {
+      match (event) {
+        .Type(line) => {
+          let next = draft
+          next.lines.push(line)
+          return .Editing(next, true)
+        }
+        .Save => {
+          return .Saved(draft, revision + 1)
+        }
+        _ => {
+          return doc
+        }
+      }
+    }
+    .Failed(_) => {
+      return doc
+    }
+  }
+}
+
+fn run(script: string[]): Result<Doc, ParseError> {
+  let doc = Doc.Empty
+  for (const line of script) {
+    const event = try parse(line)
+    doc = step(doc, event)
+  }
+  return .Ok(doc)
+}
+
+fn title(doc: Doc): string? {
+  return match (doc) {
+    .Editing(draft, _) => draft.title,
+    .Saved(draft, _) => draft.title,
+    _ => null,
+  }
+}
+
+fn describe(doc: Doc): string {
+  const t = title(doc)
+  if (t == null) {
+    return "no title"
+  }
+  return `"${t}" (${t.length})`
+}
+
+fn show(doc: Doc): string {
+  return match (doc) {
+    .Empty => "empty",
+    .Editing(draft, dirty) => `editing ${draft.title}: ${draft.lines.join("|")}${dirty ? " *" : ""}`,
+    .Saved(draft, revision) => `saved ${draft.title} r${revision}: ${draft.lines.join("|")}`,
+    .Failed(reason) => `failed: ${reason}`,
+  }
+}
+
+export fn main() {
+  const ok = run(["open notes", "type hello", "type world", "save", "save", "type again"])
+  match (ok) {
+    .Ok(doc) => {
+      print(describe(doc))
+      print(show(doc))
+    }
+    .Err(_) => {
+      print("error")
+    }
+  }
+
+  const bad = run(["open x", "dance", "save"])
+  match (bad) {
+    .Ok(_) => {
+      print("unexpected")
+    }
+    .Err(e) => {
+      match (e) {
+        .Empty => {
+          print("empty line")
+        }
+        .Unknown(word) => {
+          print(`unknown: ${word}`)
+        }
+      }
+    }
+  }
+  const blank = run(["open x", "   "])
+  print(blank is .Err ? "blank line rejected" : "unexpected")
+
+  // An enum value is replaced as a whole. A const keeps the old value.
+  let doc = Doc.Editing({ title: "a", lines: ["1"] }, false)
+  const before = doc
+  doc = step(doc, .Type("2"))
+  doc = step(doc, .Save)
+  print(show(before))
+  print(show(doc))
+
+  // Optional values with narrowing.
+  let current: Draft? = null
+  print(current == null ? "no draft" : current.title)
+  current = { title: "b", lines: [] }
+  if (current != null) {
+    current.lines.push("x")
+    const kept = current
+    current.lines.push("y")
+    print(`${kept.lines.length} ${current.lines.length}`)
+  }
+  print(describe(.Failed("disk")))
+  print(describe(doc))
+}

@@ -1,0 +1,26 @@
+// The text of `bool` values (STR7) and the operators that give them: the IEEE comparisons of
+// `float` (NUM2), and the order of strings by scalars with no normalization (STR5).
+export fn main() {
+  print(true)
+  print(false)
+  print(1 < 2)
+  print(2 <= 1)
+  print(3 == 3)
+  print(3 != 3)
+  print(!true)
+  print(true && false)
+  print(false || true)
+  print(0.1 + 0.2 == 0.3)
+  print(float.NaN == float.NaN)
+  print(float.NaN != float.NaN)
+  print(0.0 == -0.0)
+  print("a" < "b")
+  print("Z" < "a")
+  print("" < "a")
+  print("ab" < "abc")
+  print("é" == "e\u{301}")
+  print("\u{FF5E}" < "\u{1F600}")
+  const t = 1 < 2
+  print(`t = ${t}, !t = ${!t}`)
+  print(string(false))
+}

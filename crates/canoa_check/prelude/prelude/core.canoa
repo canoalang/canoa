@@ -1,0 +1,12 @@
+// prelude/core.canoa: global functions, Error, Result, Task, TextWriter, Bytes, Range
+// M1 declares only what its language uses (architecture, section 20.1, point 5). The full text is
+// appendix A.1 of `language/prelude-and-std.md`.
+
+@intrinsic("core.print")
+fn print<T extends Display>(value: T)
+
+@intrinsic("core.assert")
+fn assert(condition: bool, message?: string)
+
+@intrinsic("core.trap")
+fn trap(message: string): never

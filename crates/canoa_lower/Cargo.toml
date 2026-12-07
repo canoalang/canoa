@@ -1,0 +1,17 @@
+[package]
+name = "canoa_lower"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+canoa_base.workspace = true
+canoa_check.workspace = true
+canoa_ir.workspace = true
+
+[dev-dependencies]
+expect-test.workspace = true
+
+[lints]
+workspace = true

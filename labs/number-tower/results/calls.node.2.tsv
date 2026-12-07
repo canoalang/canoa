@@ -1,0 +1,30 @@
+RESULT	ts-node	sum	A-chk-call	1440470	1485481	499766434
+RESULT	ts-node	sumBytes	A-chk-call	2098279	2142464	127469701
+RESULT	ts-node	dot	A-chk-call	2801249	2939698	81082
+RESULT	ts-node	fib	A-chk-call	96349076	96882811	9227465
+RESULT	ts-node	sieve	A-chk-call	143911137	145846410	348513
+RESULT	ts-node	format	A-chk-call	4794328	5094643	1377780
+RESULT	ts-node	bsearch	A-chk-call	50577345	51699285	99993
+RESULT	ts-node	matmul	A-chk-call	43565974	45987801	1020647330
+RESULT	ts-node	sum	B-chk-call	466002	478880	499766434
+RESULT	ts-node	sumBytes	B-chk-call	1227278	1253100	127469701
+RESULT	ts-node	dot	B-chk-call	5481342	5630609	81082
+RESULT	ts-node	fib	B-chk-call	96515700	96944051	9227465
+RESULT	ts-node	sieve	B-chk-call	130928313	133365640	348513
+RESULT	ts-node	format	B-chk-call	4960410	6020280	1377780
+RESULT	ts-node	bsearch	B-chk-call	34562122	35659273	99993
+RESULT	ts-node	matmul	B-chk-call	42878408	43972920	1020647330
+RESULT	ts-node	dot	idx call at (??)	3356881	3523556	81082
+RESULT	ts-node	dot	idx call atOpt (len)	3196333	3335346	81082
+RESULT	ts-node	matmul	idx call at (??)	30156304	32312658	1020647330
+RESULT	ts-node	matmul	idx call atOpt (len)	37545204	39543936	1020647330
+RESULT	ts-node	sumBig	A-chk-call	1995799	2114603	5000495057077530
+RESULT	ts-node	formatBig	A-chk-call	10995087	12137331	2800000
+RESULT	ts-node	sum	A-chk-call (helpers saw big values)	2170268	2314462	499766434
+RESULT	ts-node	sumBytes	A-chk-call (helpers saw big values)	2802695	2879574	127469701
+RESULT	ts-node	dot	A-chk-call (helpers saw big values)	8461025	8876752	81082
+RESULT	ts-node	fib	A-chk-call (helpers saw big values)	130296137	133756729	9227465
+RESULT	ts-node	sieve	A-chk-call (helpers saw big values)	161371667	163306632	348513
+RESULT	ts-node	format	A-chk-call (helpers saw big values)	5643628	6718494	1377780
+RESULT	ts-node	bsearch	A-chk-call (helpers saw big values)	71978627	74475781	99993
+RESULT	ts-node	matmul	A-chk-call (helpers saw big values)	50737316	52161000	1020647330

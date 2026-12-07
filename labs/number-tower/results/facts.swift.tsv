@@ -1,0 +1,15 @@
+FACT	swift	01 type of a char	`Unicode.Scalar`: a scalar value, 4 bytes (`Character` is a grapheme cluster, 16 bytes)
+FACT	swift	02 a value that is not a scalar (U+D800)	cannot exist in a `Unicode.Scalar` or in a `String`
+FACT	swift	03 native length	1 1 1 1 1 1 1 1 (grapheme clusters)
+FACT	swift	04 length in scalars (helper)	1 1 2 1 1 2 2 5
+FACT	swift	05 native: U+00E9 == U+0065 U+0301	true
+FACT	swift	06 native: U+0065 U+0301 starts with U+0065	false
+FACT	swift	07 native: U+0065 U+0301 includes U+0065	false
+FACT	swift	08 native: U+FF5E < U+1F600	true
+FACT	swift	09 native map: keys U+00E9 and U+0065 U+0301	1 keys
+FACT	swift	10 native upper case of U+00DF, U+0149	U+0053 U+0053 | U+02BC U+004E
+FACT	swift	11 native lower case of U+0391 U+03A3, U+0130	U+03B1 U+03C3 | U+0069 U+0307
+FACT	swift	12 native trim removes	(no trim in the standard library; Foundation has one)
+FACT	swift	13 native split of "a,b,,c" by ","	3 parts
+FACT	swift	14 native split of "ab" by ""	(no split by a text in the standard library without the regex module)
+FACT	swift	15 at(1), slice(1, 3), indexOf of U+1F600 in "a" U+1F600 "b" U+1F600 (helpers)	U+1F600 | U+1F600 U+0062 | 1

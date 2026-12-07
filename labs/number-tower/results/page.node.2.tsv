@@ -1,0 +1,10 @@
+RESULT	ts-node	page	`out += template` for each row (STR4), a flat string	49716	53707	53693
+RESULT	ts-node	page	`out += template` for each row (STR4), then UTF-8 bytes	55511	58372	53693
+RESULT	ts-node	page	`out += piece` for each piece, a flat string	48127	50985	53693
+RESULT	ts-node	page	`out += piece` for each piece, then UTF-8 bytes	51334	54773	53693
+RESULT	ts-node	page	parts.push(row), then join, a flat string	64461	68745	53693
+RESULT	ts-node	page	parts.push(row), then join, then UTF-8 bytes	68284	72713	53693
+RESULT	ts-node	page	rows.map(..).join(""), a flat string	68083	71843	53693
+RESULT	ts-node	page	rows.map(..).join(""), then UTF-8 bytes	66565	71079	53693
+RESULT	ts-node	page	`out += template` for each row (STR4), made flat, then UTF-8 bytes	53820	58271	53693
+RESULT	ts-node	page	`out += template` for each row (STR4), not read: a tree of pieces, not a page	31890	34145	53693

@@ -1,0 +1,7 @@
+in place:  total 399 version 40 checksum 696339265
+immutable: total 399 version 40 checksum 696339265
+same result: true
+history: 40 states, versions 780, totals 785010, first 29994, last 399
+current: total 399 version 40 same true
+log: 40 states, same history true
+recount: 399

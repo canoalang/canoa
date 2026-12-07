@@ -1,0 +1,7 @@
+// A whole literal with no expected type is an `int`, whose range is -(2^53 - 1) to 2^53 - 1 (NUM1,
+// NUM4). The `-` in front of a literal counts for its range, so the first literal fits.
+export fn edges(): int {
+  const low = -9007199254740991
+  const high = 9007199254740992 //~ CN2020
+  return low + high
+}

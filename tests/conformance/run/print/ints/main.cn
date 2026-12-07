@@ -1,0 +1,22 @@
+// The text of `int` values (NUM5, STR7): the decimal digits, with `-` in front of a negative value,
+// and nothing else. A literal is printed from its value, not from its text (NUM4).
+export fn main() {
+  print(0)
+  print(7)
+  print(-7)
+  print(-0)
+  print(1_000_000)
+  print(0xff)
+  print(0b1010)
+  print(0o755)
+  print(9007199254740991)
+  print(-9007199254740991)
+  print(int.MAX)
+  print(int.MIN)
+  print(7.div(2))
+  print(-7 % 3)
+  print(7 % -3)
+  const n = 42
+  print(`n = ${n}, -n = ${-n}, n * n = ${n * n}`)
+  print(string(n) + "!")
+}

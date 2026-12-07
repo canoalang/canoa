@@ -1,0 +1,30 @@
+RESULT	ts-bun	sum	A-chk-call	382029	389789	499766434
+RESULT	ts-bun	sumBytes	A-chk-call	288166	288291	127469701
+RESULT	ts-bun	dot	A-chk-call	2862004	2958998	81082
+RESULT	ts-bun	fib	A-chk-call	66124487	71811590	9227465
+RESULT	ts-bun	sieve	A-chk-call	100503056	121439167	348513
+RESULT	ts-bun	format	A-chk-call	10194136	10583156	1377780
+RESULT	ts-bun	bsearch	A-chk-call	49708151	55431474	99993
+RESULT	ts-bun	matmul	A-chk-call	52910057	54861027	1020647330
+RESULT	ts-bun	sum	B-chk-call	384977	404408	499766434
+RESULT	ts-bun	sumBytes	B-chk-call	288166	296914	127469701
+RESULT	ts-bun	dot	B-chk-call	3075859	3142302	81082
+RESULT	ts-bun	fib	B-chk-call	63931623	66109249	9227465
+RESULT	ts-bun	sieve	B-chk-call	84043569	92680652	348513
+RESULT	ts-bun	format	B-chk-call	7744747	7904982	1377780
+RESULT	ts-bun	bsearch	B-chk-call	39891606	50686331	99993
+RESULT	ts-bun	matmul	B-chk-call	12948973	13197503	1020647330
+RESULT	ts-bun	dot	idx call at (??)	1904369	2041673	81082
+RESULT	ts-bun	dot	idx call atOpt (len)	1030413	1107524	81082
+RESULT	ts-bun	matmul	idx call at (??)	12957115	13234535	1020647330
+RESULT	ts-bun	matmul	idx call atOpt (len)	7758354	7927509	1020647330
+RESULT	ts-bun	sumBig	A-chk-call	1436736	1501641	5000495057077530
+RESULT	ts-bun	formatBig	A-chk-call	13954766	14112575	2800000
+RESULT	ts-bun	sum	A-chk-call (helpers saw big values)	828246	860175	499766434
+RESULT	ts-bun	sumBytes	A-chk-call (helpers saw big values)	817213	836176	127469701
+RESULT	ts-bun	dot	A-chk-call (helpers saw big values)	3959189	4039988	81082
+RESULT	ts-bun	fib	A-chk-call (helpers saw big values)	78523488	79113950	9227465
+RESULT	ts-bun	sieve	A-chk-call (helpers saw big values)	96235197	104347955	348513
+RESULT	ts-bun	format	A-chk-call (helpers saw big values)	10019867	10243043	1377780
+RESULT	ts-bun	bsearch	A-chk-call (helpers saw big values)	67729508	68557777	99993
+RESULT	ts-bun	matmul	A-chk-call (helpers saw big values)	52139915	52577217	1020647330

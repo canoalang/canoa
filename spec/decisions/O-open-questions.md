@@ -1,0 +1,119 @@
+# O. Open, for the owner
+
+C-n, A1 to A6, "issue n" and R1-n to R4-n name items of the design lead rulings (`canoa-specs/survey/design-lead-rulings.md`; the R keys are in Part 6).
+
+Only the owner can answer these. Each question has a proposal, or an answer that the design lead gave (O5, O6, O12). The owner can reverse every answer. The decisions hold the proposal or the answer until the owner answers.
+
+## O1 — Free npm names
+
+**Question.** Are the npm scope `@canoa`, the name `canoa` and the name `create-canoa` free?
+
+**Proposal.** Check before the first publish; fallback `@canoalang` and `create-canoalang`.
+
+## O2 — License of the repository
+
+**Question.** License of the repository.
+
+**Proposal.** MIT OR Apache-2.0 (the usual choice of Rust tools). The Zed extension cannot be published without a license file.
+
+## O3 — The 53-bit `int` against the POC rule
+
+**Question.** `int` as the 53-bit safe integer (NUM1) changes the POC rule (32 bits).
+
+**Proposal.** **Answered by the number lab: accept NUM1.** 32 bits with a trap gains nothing on Rust, Swift and Node and makes every value above 2^31 a `bigint` in TypeScript.
+
+Cost to accept: an arithmetic kernel on `int` runs 1.31 to 2.05 times slower than wrapping 32-bit code; a developer who needs that speed writes `i32` (NUM3).
+
+## O4 — The leading dot and `impl` with `self`
+
+**Question.** `enum` with the leading dot (SYN5) and `impl` with `self` (SYN12) are new spellings against the POC.
+
+**Proposal.** Keep both. Review them with the one-page surface of `../language/tour.md`. Until that chapter is written, the first text of the surface is in `canoa-specs/survey/critique-ts-developer-experience.md`, section 4.4.
+
+## O5 — TypeScript libraries with types in 0.1
+
+**Question.** How much "TypeScript library interop with types" must 0.1 hold (C-5)?
+
+**Answer** (decided, C-5; A2). Typed access to TypeScript libraries is in 0.1, in two parts (FFI5a). The design lead answered this question; the owner can reverse it.
+
+- The language part, in step M5. A name from a `ts:` import is a foreign value. The project's own `tsc` checks the generated file (FFI11), and its errors come back at Canoa positions.
+- The editor part, in step M7. Hover, completion and signature help on foreign values and inside raw `ts` text come from `tsc --api`. M7 is not a gate of the release. If lab L4 shows that the API cannot be used, this part moves to [next], and 0.1 ships with the check alone.
+
+FFI5b stays [next]. Declarations by hand (`extern fn`, `extern type`) stay legal in 0.1, and `tsc` checks them (FFI5, FFI11).
+
+Lab L4, the first task of M5, measures the size of the engine client. The owner reviews this answer with that number (ROAD).
+
+**Why.** The owner asked for TypeScript libraries with types and suggestions, and the owner's own libraries are called with lambdas and object literals. The language part needs no engine: the project's `tsc` already checks generated files (FFI11). Only the editor part needs `tsc --api`, and it cannot block the release (C-5). Draft 2 proposed 0.1 with checked declarations by hand, and the engine as the first step after 0.1. The engine in M5 would move the release by about one month of one engineer (the estimate of the interop critique, `canoa-specs/survey/critique-interop-project-integration.md`).
+
+## O6 — Immutable record types
+
+**Question.** Immutable record types (VAL11, C-10). Without them a program that keeps old states (undo, history, time travel) copies the state for each step: 2.5 to 6 times slower than usual TypeScript code. With them the cost is gone, and the language has one more kind of record and one more keyword.
+
+**Answer** (decided, C-10; A4). The rule is specified now (VAL11), and the types are built right after 0.1 (SCOPE). The word `readonly` is reserved now (SYN4), before the syntax is frozen at M3. The design lead answered this part; the owner can reverse it.
+
+**Still open.** The exact form of the types. It is decided with the owner when they are built.
+
+**Why.** The proposal said "reserve the form now", but no word was reserved, and the syntax is frozen after M3 (issue 40). The reserved word is `readonly` (A4).
+
+## O7 — `npm install` as the one install path
+
+**Question.** Is `npm install` the one install path also inside Cargo, SwiftPM and Gradle projects (PRJ5)? A Rust, Swift or Android developer then needs Node and a `package.json` in the project.
+
+**Proposal.** Yes for 0.1 (one compiler version for editor and build); `CANOA_BINARY` and `PATH` are the ways without npm. Native channels (crates.io, an artifact bundle, Maven Central) are [next] with the build plugins.
+
+## O8 — Two limits on Swift in 0.1
+
+**Question.** Two limits on Swift in 0.1: all stateful Canoa code runs on the main actor (ASY3), and a trap always stops the process, also in a task, a request handler and a test (ERR3).
+
+**Proposal.** Accept both for 0.1. The first ends with workers (ASY4). The second has no fix that Swift allows.
+
+## O9 — The shape of the examples
+
+**Question.** The shape of the examples (TEST5): a Swift package built on Linux and macOS, or an iOS app; a JVM application, or an Android app.
+
+**Proposal.** A Swift package with a command-line target, and a JVM application, are built and run in CI. An iOS app and an Android module are templates that CI builds when a macOS host and the Android SDK exist (O10).
+
+## O10 — CI hosts
+
+**Question.** CI hosts (TEST6): macOS arm64 and Windows x64 runners cost money, and Swift on Apple platforms cannot be tested without macOS.
+
+**Proposal.** Linux, macOS and Windows as in TEST6. Without macOS no `darwin` package and no Apple claim is published.
+
+## O11 — The first user in the order of work
+
+**Question.** The order of work (ROAD) puts a library with tests on four targets and an editor (M4) before async, `std` and the web app (M5). Is that the right first user?
+
+**Proposal.** Yes: shared logic inside existing projects is useful early and tests the hard parts first. If the first user must be a web developer, M5 comes before M4.
+
+## O12 — Where the HTTP server lives in 0.1
+
+**Question.** Where the HTTP server lives in 0.1 (C-6): inside `std` for Rust only, in the templates as hand-written host code, or on four targets.
+
+**Answer** (decided, C-6). `http.serve` in `std`, in the Rust runtime only; `fetch` on TypeScript only; the types on four targets (STD4). The design lead answered this question; the owner can reverse it.
+
+Lab L3, the first task of M5 (A3), confirms it or moves the server to the template. The first item of [next] for `std:http` is `serve` on TypeScript (Node, Bun, Deno).
+
+## O13 — Costs that stay in 0.1
+
+**Question.** The costs that stay in 0.1 and that the documentation must say plainly:
+
+- A copy of a record or a collection is a deep copy.
+- `int` checks cost 1.3 to 2 times in arithmetic kernels.
+- A value that enters from native code is checked at every depth: a `public` function with a read-only `int[]` parameter checks every element at each native call (FFI9, rule 5).
+- A `public` function that stores an argument copies it.
+- A user function that returns a part of state copies it (a cached page of 52.8 kB: 99 times in Rust).
+- A call of a function value costs 3.2 times a direct call in Rust.
+- The ordered map costs 1.25 times in Rust.
+- String `==` on Swift costs 7 to 8 ns more on short equal strings.
+- `i64` and `u64` are `bigint` in TypeScript (2.8 to 65 times slower than `number`).
+- An index loop over a string is quadratic (use `for of`).
+- `let user = users[0]; user.active = true; save(user)` changes a copy, and `users[0]` keeps its value. A TypeScript developer reads it as a change of the element. In 0.1 the hint W3 of VAL9 says so (issue 16).
+- A reference cycle through native objects is never freed on Rust and Swift (TYP12).
+
+**Proposal.** Accept, and print this list in the performance chapter. Each item has a named way out (VAL11, NUM3, C-1, C-9, STR2). For the copy of an element, W3 names the way out: `users[0].active = true` or `for (&u of users)`. For the entry check, a `float[]` parameter is never checked, and a fixed-width array (`i32[]`, NUM3) is not checked on Rust, Swift and Kotlin. For a cycle through native objects, host code breaks the cycle (TYP12).
+
+## O14 — Runtime floors
+
+**Question.** Are the runtime floors right for the first users: Node 24 and Bun 1.4 (TGT2); Rust 1.98 (TGT3); Swift 6.2, with macOS 15, iOS 18, tvOS 18 and visionOS 2 and no watchOS (TGT4); JDK 21 and Android API 34 (TGT5)?
+
+**Proposal.** Yes. A lower floor makes the Unicode version of G10, point 4, older, and the chapters then name the new version. A Node older than 24 lacks parts of ES2025 (TGT2). watchOS stays out, because its `arm64_32` code has a 32-bit `Int` (TGT4).

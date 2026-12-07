@@ -1,0 +1,150 @@
+// 03: a reducer over 10,000 records in two styles (change in place, and the immutable style),
+// and a history list that keeps every old state.
+
+export type Item = { id: int, name: string, qty: int, tags: string[] }
+export type Meta = { owner: string, labels: string[] }
+export type State = { items: Item[], total: int, version: int, meta: Meta }
+
+export enum Action {
+  Add(id: int, amount: int),
+  Rename(id: int, name: string),
+  Clear,
+}
+
+export fn initial(n: int): State {
+  let items: Item[] = []
+  let total = 0
+  for (const i of 0..<n) {
+    const qty = i % 7
+    items.push({ id: i, name: `item ${i}`, qty: qty, tags: ["new", "stock"] })
+    total = total + qty
+  }
+  return { items: items, total: total, version: 0, meta: { owner: "lab", labels: ["a", "b"] } }
+}
+
+export fn script(n: int, count: int): Action[] {
+  let out: Action[] = []
+  for (const i of 0..<count) {
+    const id = (i * 7919) % n
+    if (i % 10 == 9) {
+      out.push(.Rename(id, `renamed ${i}`))
+    } else if (i == 25) {
+      out.push(.Clear)
+    } else {
+      out.push(.Add(id, i + 1))
+    }
+  }
+  return out
+}
+
+// Style 1: change in place.
+export fn apply(&state: State, action: Action) {
+  match (action) {
+    .Add(id, amount) => {
+      state.items[id].qty = state.items[id].qty + amount
+      state.total = state.total + amount
+    }
+    .Rename(id, name) => {
+      state.items[id].name = name
+    }
+    .Clear => {
+      for (&it of state.items) {
+        it.qty = 0
+      }
+      state.total = 0
+    }
+  }
+  state.version = state.version + 1
+}
+
+// Style 2: the immutable style.
+export fn reduce(state: State, action: Action): State {
+  match (action) {
+    .Add(id, amount) => {
+      return {
+        ...state,
+        items: state.items.map((it) => it.id == id ? { ...it, qty: it.qty + amount } : it),
+        total: state.total + amount,
+        version: state.version + 1,
+      }
+    }
+    .Rename(id, name) => {
+      return {
+        ...state,
+        items: state.items.map((it) => it.id == id ? { ...it, name: name } : it),
+        version: state.version + 1,
+      }
+    }
+    .Clear => {
+      return {
+        ...state,
+        items: state.items.map((it) => ({ ...it, qty: 0 })),
+        total: 0,
+        version: state.version + 1,
+      }
+    }
+  }
+}
+
+// The loop reads `state.items` and the body changes `state.total`: two parts of one root.
+export fn recount(&state: State) {
+  state.total = 0
+  for (const it of state.items) {
+    state.total = state.total + it.qty
+  }
+}
+
+export fn checksum(state: State): int {
+  let sum = 0
+  for (const it of state.items) {
+    sum = (sum * 31 + it.qty + it.id) % 1000000007
+    if (it.name.startsWith("renamed")) {
+      sum = sum + 1
+    }
+  }
+  return sum + state.total + state.version
+}
+
+export fn main() {
+  const n = 10000
+  const actions = script(n, 40)
+
+  let a = initial(n)
+  for (const action of actions) {
+    apply(&a, action)
+  }
+  print(`in place:  total ${a.total} version ${a.version} checksum ${checksum(a)}`)
+
+  let b = initial(n)
+  for (const action of actions) {
+    b = reduce(b, action)
+  }
+  print(`immutable: total ${b.total} version ${b.version} checksum ${checksum(b)}`)
+  print(`same result: ${a == b}`)
+
+  let history: State[] = []
+  let c = initial(n)
+  for (const action of actions) {
+    history.push(c)
+    c = reduce(c, action)
+  }
+  let versions = 0
+  let totals = 0
+  for (const old of history) {
+    versions = versions + old.version
+    totals = totals + old.total
+  }
+  print(`history: ${history.length} states, versions ${versions}, totals ${totals}, first ${history[0].total}, last ${history[39].total}`)
+  print(`current: total ${c.total} version ${c.version} same ${c == a}`)
+
+  let log: State[] = []
+  let d = initial(n)
+  for (const action of actions) {
+    log.push(d)
+    apply(&d, action)
+  }
+  print(`log: ${log.length} states, same history ${log == history}`)
+
+  recount(&a)
+  print(`recount: ${a.total}`)
+}

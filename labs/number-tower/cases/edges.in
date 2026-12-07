@@ -1,0 +1,2945 @@
+a.add 9007199254740991 0
+a.add 9007199254740991 1
+a.add 9007199254740990 1
+a.add -9007199254740991 -1
+a.add -9007199254740991 0
+a.add 9007199254740991 9007199254740991
+a.add -9007199254740991 -9007199254740991
+a.add 9007199254740991 -9007199254740991
+a.add 4503599627370496 4503599627370495
+a.add 4503599627370496 4503599627370496
+a.add 0 0
+a.add -1 1
+a.add 2147483647 1
+a.add -2147483648 -1
+a.add 4294967295 1
+a.sub 9007199254740991 0
+a.sub 9007199254740991 -1
+a.sub -9007199254740991 1
+a.sub -9007199254740991 0
+a.sub 0 9007199254740991
+a.sub 0 -9007199254740991
+a.sub -9007199254740991 9007199254740991
+a.sub 9007199254740991 9007199254740991
+a.sub -1 9007199254740991
+a.sub -2 9007199254740991
+a.sub 0 0
+a.sub -2147483648 1
+a.sub 0 -2147483648
+a.mul 94906265 94906265 # largest square in range
+a.mul 94906266 94906266 # first square out of range
+a.mul 94906265 94906266
+a.mul 94906267 94906265
+a.mul 9007199254740991 1
+a.mul 9007199254740991 -1
+a.mul -9007199254740991 -1
+a.mul 9007199254740991 2
+a.mul 4503599627370496 2 # 2^53
+a.mul 4503599627370495 2
+a.mul -4503599627370496 2 # -2^53
+a.mul 3 3002399751580330
+a.mul 3 3002399751580331
+a.mul 4294967296 4294967296 # 2^64: the 64-bit product wraps to 0
+a.mul 4294967296 2147483648 # 2^63: the 64-bit product wraps to the minimum
+a.mul 3037000500 3037000500 # above 2^63
+a.mul -3037000500 3037000500
+a.mul 9007199254740991 9007199254740991
+a.mul -9007199254740991 9007199254740991
+a.mul 67108864 67108864 # 2^52
+a.mul 67108864 134217728 # 2^53
+a.mul 134217727 67108864
+a.mul 0 -5 # 0 * -5 is -0 in JavaScript: the result must be 0
+a.mul -3 0 # -0 in JavaScript
+a.mul 0 0
+a.mul -1 -1
+a.mul 65536 65536
+a.mul 46341 46341
+a.mul 2147483647 2147483647
+a.mul -2147483648 -2147483648
+a.mul 123456789 987654
+a.mul -123456789 72957603
+a.mul -123456789 72957604
+a.neg 0 # -0 in JavaScript
+a.neg 1
+a.neg -1
+a.neg 9007199254740991
+a.neg -9007199254740991
+a.div 7 2
+a.rem 7 2
+a.fdiv 7 2
+a.div -7 2
+a.rem -7 2
+a.fdiv -7 2
+a.div 7 -2
+a.rem 7 -2
+a.fdiv 7 -2
+a.div -7 -2
+a.rem -7 -2
+a.fdiv -7 -2
+a.div 6 3
+a.rem 6 3
+a.fdiv 6 3
+a.div -6 3
+a.rem -6 3
+a.fdiv -6 3
+a.div 0 5
+a.rem 0 5
+a.fdiv 0 5
+a.div 0 -5
+a.rem 0 -5 # -0 in JavaScript
+a.fdiv 0 -5
+a.div 1 2
+a.rem 1 2
+a.fdiv 1 2
+a.div -1 2
+a.rem -1 2
+a.fdiv -1 2
+a.div 5 0
+a.rem 5 0
+a.fdiv 5 0
+a.div 0 0
+a.rem 0 0
+a.fdiv 0 0
+a.div -5 0
+a.rem -5 0
+a.fdiv -5 0
+a.div 9007199254740991 1
+a.rem 9007199254740991 1
+a.fdiv 9007199254740991 1
+a.div 9007199254740991 -1
+a.rem 9007199254740991 -1
+a.fdiv 9007199254740991 -1
+a.div -9007199254740991 -1
+a.rem -9007199254740991 -1
+a.fdiv -9007199254740991 -1
+a.div -9007199254740991 1
+a.rem -9007199254740991 1
+a.fdiv -9007199254740991 1
+a.div 9007199254740991 9007199254740991
+a.rem 9007199254740991 9007199254740991
+a.fdiv 9007199254740991 9007199254740991
+a.div -9007199254740991 9007199254740991
+a.rem -9007199254740991 9007199254740991
+a.fdiv -9007199254740991 9007199254740991
+a.div 9007199254740991 2
+a.rem 9007199254740991 2
+a.fdiv 9007199254740991 2
+a.div -9007199254740991 2
+a.rem -9007199254740991 2
+a.fdiv -9007199254740991 2
+a.div 9007199254740991 3
+a.rem 9007199254740991 3
+a.fdiv 9007199254740991 3
+a.div 9007199254740990 9007199254740991
+a.rem 9007199254740990 9007199254740991
+a.fdiv 9007199254740990 9007199254740991
+a.div 1 9007199254740991
+a.rem 1 9007199254740991
+a.fdiv 1 9007199254740991
+a.div -1 9007199254740991
+a.rem -1 9007199254740991
+a.fdiv -1 9007199254740991
+a.div 9007199254740990 94906265
+a.rem 9007199254740990 94906265
+a.fdiv 9007199254740990 94906265
+a.div -9007199254740990 94906265
+a.rem -9007199254740990 94906265
+a.fdiv -9007199254740990 94906265
+a.div 9007199254740991 4503599627370496
+a.rem 9007199254740991 4503599627370496
+a.fdiv 9007199254740991 4503599627370496
+a.div -4 2
+a.rem -4 2 # -0 in JavaScript
+a.fdiv -4 2
+a.div 4 -2
+a.rem 4 -2
+a.fdiv 4 -2
+a.pow 2 0
+a.pow 2 1
+a.pow 2 10
+a.pow 2 52
+a.pow 2 53
+a.pow -2 52
+a.pow -2 53
+a.pow -2 51
+a.pow 3 33
+a.pow 3 34
+a.pow -3 33
+a.pow 10 15
+a.pow 10 16
+a.pow 0 0
+a.pow 0 5
+a.pow 7 0
+a.pow -7 0
+a.pow 1 9007199254740991
+a.pow -1 9007199254740991
+a.pow -1 9007199254740990
+a.pow 0 9007199254740991
+a.pow 2 -1
+a.pow 1 -1
+a.pow 0 -1
+a.pow 94906265 2
+a.pow 94906266 2
+a.pow 208063 3
+a.pow 208064 3
+a.pow 5 22
+a.pow 5 23
+a.pow 2 64
+a.pow 2 1000
+a.pow 9007199254740991 1
+a.pow 9007199254740991 2
+a.pow -9007199254740991 1
+a.pow 3 2
+a.round f:0000000000000000 # 0
+a.round f:8000000000000000 # -0
+a.round f:3fe0000000000000 # 0.5
+a.round f:bfe0000000000000 # -0.5
+a.round f:3ff8000000000000 # 1.5
+a.round f:bff8000000000000 # -1.5
+a.round f:4004000000000000 # 2.5
+a.round f:c004000000000000 # -2.5
+a.round f:400c000000000000 # 3.5
+a.round f:c00c000000000000 # -3.5
+a.round f:3fdfffffffffffff # 0.49999999999999994
+a.round f:bfdfffffffffffff # -0.49999999999999994
+a.round f:3fe0000000000001 # 0.5000000000000001
+a.round f:bfe0000000000001 # -0.5000000000000001
+a.round f:00000000000007e8 # 1e-320
+a.round f:80000000000007e8 # -1e-320
+a.round f:0000000000000001 # 5e-324
+a.round f:8000000000000001 # -5e-324
+a.round f:3fb999999999999a # 0.1
+a.round f:bfb999999999999a # -0.1
+a.round f:3fefffffffffffff # 0.9999999999999999
+a.round f:bfefffffffffffff # -0.9999999999999999
+a.round f:3ff0000000000000 # 1
+a.round f:bff0000000000000 # -1
+a.round f:3ff7ffffffffffff # 1.4999999999999998
+a.round f:432fffffffffffff # 4503599627370495.5
+a.round f:c32fffffffffffff # -4503599627370495.5
+a.round f:4330000000000000 # 4503599627370496
+a.round f:4330000000000001 # 4503599627370497
+a.round f:c330000000000001 # -4503599627370497
+a.round f:431ffffffffffffe # 2251799813685247.5
+a.round f:4320000000000001 # 2251799813685248.5
+a.round f:433ffffffffffffe # 9007199254740990
+a.round f:433fffffffffffff # 9007199254740991
+a.round f:c33fffffffffffff # -9007199254740991
+a.round f:4340000000000000 # 9007199254740992
+a.round f:c340000000000000 # -9007199254740992
+a.round f:4340000000000001 # 9007199254740994
+a.round f:4341c37937e08000 # 10000000000000000
+a.round f:c341c37937e08000 # -10000000000000000
+a.round f:7e37e43c8800759c # 1e+300
+a.round f:fe37e43c8800759c # -1e+300
+a.round f:7fefffffffffffff # 1.7976931348623157e+308
+a.round f:7ff8000000000000 # NaN
+a.round f:7ff0000000000000 # Infinity
+a.round f:fff0000000000000 # -Infinity
+a.round f:41dfffffffe00000 # 2147483647.5
+a.round f:c1e0000000100000 # -2147483648.5
+a.round f:41effffffff00000 # 4294967295.5
+a.round f:419d6f3456000000 # 123456789.5
+a.round f:c19d6f3456000000 # -123456789.5
+a.round f:430c6bf526340004 # 1000000000000000.5
+a.round f:c30c6bf526340004 # -1000000000000000.5
+a.round f:3fd3333333333333 # 0.3
+a.round f:bfe6666666666666 # -0.7
+a.floor f:0000000000000000 # 0
+a.floor f:8000000000000000 # -0
+a.floor f:3fe0000000000000 # 0.5
+a.floor f:bfe0000000000000 # -0.5
+a.floor f:3ff8000000000000 # 1.5
+a.floor f:bff8000000000000 # -1.5
+a.floor f:4004000000000000 # 2.5
+a.floor f:c004000000000000 # -2.5
+a.floor f:400c000000000000 # 3.5
+a.floor f:c00c000000000000 # -3.5
+a.floor f:3fdfffffffffffff # 0.49999999999999994
+a.floor f:bfdfffffffffffff # -0.49999999999999994
+a.floor f:3fe0000000000001 # 0.5000000000000001
+a.floor f:bfe0000000000001 # -0.5000000000000001
+a.floor f:00000000000007e8 # 1e-320
+a.floor f:80000000000007e8 # -1e-320
+a.floor f:0000000000000001 # 5e-324
+a.floor f:8000000000000001 # -5e-324
+a.floor f:3fb999999999999a # 0.1
+a.floor f:bfb999999999999a # -0.1
+a.floor f:3fefffffffffffff # 0.9999999999999999
+a.floor f:bfefffffffffffff # -0.9999999999999999
+a.floor f:3ff0000000000000 # 1
+a.floor f:bff0000000000000 # -1
+a.floor f:3ff7ffffffffffff # 1.4999999999999998
+a.floor f:432fffffffffffff # 4503599627370495.5
+a.floor f:c32fffffffffffff # -4503599627370495.5
+a.floor f:4330000000000000 # 4503599627370496
+a.floor f:4330000000000001 # 4503599627370497
+a.floor f:c330000000000001 # -4503599627370497
+a.floor f:431ffffffffffffe # 2251799813685247.5
+a.floor f:4320000000000001 # 2251799813685248.5
+a.floor f:433ffffffffffffe # 9007199254740990
+a.floor f:433fffffffffffff # 9007199254740991
+a.floor f:c33fffffffffffff # -9007199254740991
+a.floor f:4340000000000000 # 9007199254740992
+a.floor f:c340000000000000 # -9007199254740992
+a.floor f:4340000000000001 # 9007199254740994
+a.floor f:4341c37937e08000 # 10000000000000000
+a.floor f:c341c37937e08000 # -10000000000000000
+a.floor f:7e37e43c8800759c # 1e+300
+a.floor f:fe37e43c8800759c # -1e+300
+a.floor f:7fefffffffffffff # 1.7976931348623157e+308
+a.floor f:7ff8000000000000 # NaN
+a.floor f:7ff0000000000000 # Infinity
+a.floor f:fff0000000000000 # -Infinity
+a.floor f:41dfffffffe00000 # 2147483647.5
+a.floor f:c1e0000000100000 # -2147483648.5
+a.floor f:41effffffff00000 # 4294967295.5
+a.floor f:419d6f3456000000 # 123456789.5
+a.floor f:c19d6f3456000000 # -123456789.5
+a.floor f:430c6bf526340004 # 1000000000000000.5
+a.floor f:c30c6bf526340004 # -1000000000000000.5
+a.floor f:3fd3333333333333 # 0.3
+a.floor f:bfe6666666666666 # -0.7
+a.trunc f:0000000000000000 # 0
+a.trunc f:8000000000000000 # -0
+a.trunc f:3fe0000000000000 # 0.5
+a.trunc f:bfe0000000000000 # -0.5
+a.trunc f:3ff8000000000000 # 1.5
+a.trunc f:bff8000000000000 # -1.5
+a.trunc f:4004000000000000 # 2.5
+a.trunc f:c004000000000000 # -2.5
+a.trunc f:400c000000000000 # 3.5
+a.trunc f:c00c000000000000 # -3.5
+a.trunc f:3fdfffffffffffff # 0.49999999999999994
+a.trunc f:bfdfffffffffffff # -0.49999999999999994
+a.trunc f:3fe0000000000001 # 0.5000000000000001
+a.trunc f:bfe0000000000001 # -0.5000000000000001
+a.trunc f:00000000000007e8 # 1e-320
+a.trunc f:80000000000007e8 # -1e-320
+a.trunc f:0000000000000001 # 5e-324
+a.trunc f:8000000000000001 # -5e-324
+a.trunc f:3fb999999999999a # 0.1
+a.trunc f:bfb999999999999a # -0.1
+a.trunc f:3fefffffffffffff # 0.9999999999999999
+a.trunc f:bfefffffffffffff # -0.9999999999999999
+a.trunc f:3ff0000000000000 # 1
+a.trunc f:bff0000000000000 # -1
+a.trunc f:3ff7ffffffffffff # 1.4999999999999998
+a.trunc f:432fffffffffffff # 4503599627370495.5
+a.trunc f:c32fffffffffffff # -4503599627370495.5
+a.trunc f:4330000000000000 # 4503599627370496
+a.trunc f:4330000000000001 # 4503599627370497
+a.trunc f:c330000000000001 # -4503599627370497
+a.trunc f:431ffffffffffffe # 2251799813685247.5
+a.trunc f:4320000000000001 # 2251799813685248.5
+a.trunc f:433ffffffffffffe # 9007199254740990
+a.trunc f:433fffffffffffff # 9007199254740991
+a.trunc f:c33fffffffffffff # -9007199254740991
+a.trunc f:4340000000000000 # 9007199254740992
+a.trunc f:c340000000000000 # -9007199254740992
+a.trunc f:4340000000000001 # 9007199254740994
+a.trunc f:4341c37937e08000 # 10000000000000000
+a.trunc f:c341c37937e08000 # -10000000000000000
+a.trunc f:7e37e43c8800759c # 1e+300
+a.trunc f:fe37e43c8800759c # -1e+300
+a.trunc f:7fefffffffffffff # 1.7976931348623157e+308
+a.trunc f:7ff8000000000000 # NaN
+a.trunc f:7ff0000000000000 # Infinity
+a.trunc f:fff0000000000000 # -Infinity
+a.trunc f:41dfffffffe00000 # 2147483647.5
+a.trunc f:c1e0000000100000 # -2147483648.5
+a.trunc f:41effffffff00000 # 4294967295.5
+a.trunc f:419d6f3456000000 # 123456789.5
+a.trunc f:c19d6f3456000000 # -123456789.5
+a.trunc f:430c6bf526340004 # 1000000000000000.5
+a.trunc f:c30c6bf526340004 # -1000000000000000.5
+a.trunc f:3fd3333333333333 # 0.3
+a.trunc f:bfe6666666666666 # -0.7
+a.ceil f:0000000000000000 # 0
+a.ceil f:8000000000000000 # -0
+a.ceil f:3fe0000000000000 # 0.5
+a.ceil f:bfe0000000000000 # -0.5
+a.ceil f:3ff8000000000000 # 1.5
+a.ceil f:bff8000000000000 # -1.5
+a.ceil f:4004000000000000 # 2.5
+a.ceil f:c004000000000000 # -2.5
+a.ceil f:400c000000000000 # 3.5
+a.ceil f:c00c000000000000 # -3.5
+a.ceil f:3fdfffffffffffff # 0.49999999999999994
+a.ceil f:bfdfffffffffffff # -0.49999999999999994
+a.ceil f:3fe0000000000001 # 0.5000000000000001
+a.ceil f:bfe0000000000001 # -0.5000000000000001
+a.ceil f:00000000000007e8 # 1e-320
+a.ceil f:80000000000007e8 # -1e-320
+a.ceil f:0000000000000001 # 5e-324
+a.ceil f:8000000000000001 # -5e-324
+a.ceil f:3fb999999999999a # 0.1
+a.ceil f:bfb999999999999a # -0.1
+a.ceil f:3fefffffffffffff # 0.9999999999999999
+a.ceil f:bfefffffffffffff # -0.9999999999999999
+a.ceil f:3ff0000000000000 # 1
+a.ceil f:bff0000000000000 # -1
+a.ceil f:3ff7ffffffffffff # 1.4999999999999998
+a.ceil f:432fffffffffffff # 4503599627370495.5
+a.ceil f:c32fffffffffffff # -4503599627370495.5
+a.ceil f:4330000000000000 # 4503599627370496
+a.ceil f:4330000000000001 # 4503599627370497
+a.ceil f:c330000000000001 # -4503599627370497
+a.ceil f:431ffffffffffffe # 2251799813685247.5
+a.ceil f:4320000000000001 # 2251799813685248.5
+a.ceil f:433ffffffffffffe # 9007199254740990
+a.ceil f:433fffffffffffff # 9007199254740991
+a.ceil f:c33fffffffffffff # -9007199254740991
+a.ceil f:4340000000000000 # 9007199254740992
+a.ceil f:c340000000000000 # -9007199254740992
+a.ceil f:4340000000000001 # 9007199254740994
+a.ceil f:4341c37937e08000 # 10000000000000000
+a.ceil f:c341c37937e08000 # -10000000000000000
+a.ceil f:7e37e43c8800759c # 1e+300
+a.ceil f:fe37e43c8800759c # -1e+300
+a.ceil f:7fefffffffffffff # 1.7976931348623157e+308
+a.ceil f:7ff8000000000000 # NaN
+a.ceil f:7ff0000000000000 # Infinity
+a.ceil f:fff0000000000000 # -Infinity
+a.ceil f:41dfffffffe00000 # 2147483647.5
+a.ceil f:c1e0000000100000 # -2147483648.5
+a.ceil f:41effffffff00000 # 4294967295.5
+a.ceil f:419d6f3456000000 # 123456789.5
+a.ceil f:c19d6f3456000000 # -123456789.5
+a.ceil f:430c6bf526340004 # 1000000000000000.5
+a.ceil f:c30c6bf526340004 # -1000000000000000.5
+a.ceil f:3fd3333333333333 # 0.3
+a.ceil f:bfe6666666666666 # -0.7
+a.text 0
+a.text 9007199254740991
+a.text -9007199254740991
+a.text 1000000
+a.text -1
+b.add 2147483647 1
+b.sub 2147483647 1
+b.mul 2147483647 1
+b.div 2147483647 1
+b.rem 2147483647 1
+b.add 2147483647 0
+b.sub 2147483647 0
+b.mul 2147483647 0
+b.div 2147483647 0
+b.rem 2147483647 0
+b.add -2147483648 -1
+b.sub -2147483648 -1
+b.mul -2147483648 -1
+b.div -2147483648 -1
+b.rem -2147483648 -1
+b.add -2147483648 1
+b.sub -2147483648 1
+b.mul -2147483648 1
+b.div -2147483648 1
+b.rem -2147483648 1
+b.add 2147483647 2147483647
+b.sub 2147483647 2147483647
+b.mul 2147483647 2147483647
+b.div 2147483647 2147483647
+b.rem 2147483647 2147483647
+b.add -2147483648 -2147483648
+b.sub -2147483648 -2147483648
+b.mul -2147483648 -2147483648
+b.div -2147483648 -2147483648
+b.rem -2147483648 -2147483648
+b.add 46340 46340
+b.sub 46340 46340
+b.mul 46340 46340
+b.div 46340 46340
+b.rem 46340 46340
+b.add 46341 46341
+b.sub 46341 46341
+b.mul 46341 46341
+b.div 46341 46341
+b.rem 46341 46341
+b.add 65536 65536
+b.sub 65536 65536
+b.mul 65536 65536
+b.div 65536 65536
+b.rem 65536 65536
+b.add -2147483648 2147483647
+b.sub -2147483648 2147483647
+b.mul -2147483648 2147483647
+b.div -2147483648 2147483647
+b.rem -2147483648 2147483647
+b.add 0 -5
+b.sub 0 -5
+b.mul 0 -5
+b.div 0 -5
+b.rem 0 -5
+b.add 7 2
+b.sub 7 2
+b.mul 7 2
+b.div 7 2
+b.rem 7 2
+b.add -7 2
+b.sub -7 2
+b.mul -7 2
+b.div -7 2
+b.rem -7 2
+b.add 7 -2
+b.sub 7 -2
+b.mul 7 -2
+b.div 7 -2
+b.rem 7 -2
+b.add -7 -2
+b.sub -7 -2
+b.mul -7 -2
+b.div -7 -2
+b.rem -7 -2
+b.add 5 0
+b.sub 5 0
+b.mul 5 0
+b.div 5 0
+b.rem 5 0
+b.add 0 0
+b.sub 0 0
+b.mul 0 0
+b.div 0 0
+b.rem 0 0
+b.add -2147483648 2
+b.sub -2147483648 2
+b.mul -2147483648 2
+b.div -2147483648 2
+b.rem -2147483648 2
+b.add 1 -2147483648
+b.sub 1 -2147483648
+b.mul 1 -2147483648
+b.div 1 -2147483648
+b.rem 1 -2147483648
+b.add -4 2
+b.sub -4 2
+b.mul -4 2
+b.div -4 2
+b.rem -4 2
+b.add 123456 17395
+b.sub 123456 17395
+b.mul 123456 17395
+b.div 123456 17395
+b.rem 123456 17395
+b.add 123456 17396
+b.sub 123456 17396
+b.mul 123456 17396
+b.div 123456 17396
+b.rem 123456 17396
+b.add -123456 17396
+b.sub -123456 17396
+b.mul -123456 17396
+b.div -123456 17396
+b.rem -123456 17396
+b.neg 0
+b.neg 1
+b.neg 2147483647
+b.neg -2147483648
+c.add 2147483647 1
+c.sub 2147483647 1
+c.mul 2147483647 1
+c.div 2147483647 1
+c.rem 2147483647 1
+c.add 2147483647 0
+c.sub 2147483647 0
+c.mul 2147483647 0
+c.div 2147483647 0
+c.rem 2147483647 0
+c.add -2147483648 -1
+c.sub -2147483648 -1
+c.mul -2147483648 -1
+c.div -2147483648 -1
+c.rem -2147483648 -1
+c.add -2147483648 1
+c.sub -2147483648 1
+c.mul -2147483648 1
+c.div -2147483648 1
+c.rem -2147483648 1
+c.add 2147483647 2147483647
+c.sub 2147483647 2147483647
+c.mul 2147483647 2147483647
+c.div 2147483647 2147483647
+c.rem 2147483647 2147483647
+c.add -2147483648 -2147483648
+c.sub -2147483648 -2147483648
+c.mul -2147483648 -2147483648
+c.div -2147483648 -2147483648
+c.rem -2147483648 -2147483648
+c.add 46340 46340
+c.sub 46340 46340
+c.mul 46340 46340
+c.div 46340 46340
+c.rem 46340 46340
+c.add 46341 46341
+c.sub 46341 46341
+c.mul 46341 46341
+c.div 46341 46341
+c.rem 46341 46341
+c.add 65536 65536
+c.sub 65536 65536
+c.mul 65536 65536
+c.div 65536 65536
+c.rem 65536 65536
+c.add -2147483648 2147483647
+c.sub -2147483648 2147483647
+c.mul -2147483648 2147483647
+c.div -2147483648 2147483647
+c.rem -2147483648 2147483647
+c.add 0 -5
+c.sub 0 -5
+c.mul 0 -5
+c.div 0 -5
+c.rem 0 -5
+c.add 7 2
+c.sub 7 2
+c.mul 7 2
+c.div 7 2
+c.rem 7 2
+c.add -7 2
+c.sub -7 2
+c.mul -7 2
+c.div -7 2
+c.rem -7 2
+c.add 7 -2
+c.sub 7 -2
+c.mul 7 -2
+c.div 7 -2
+c.rem 7 -2
+c.add -7 -2
+c.sub -7 -2
+c.mul -7 -2
+c.div -7 -2
+c.rem -7 -2
+c.add 5 0
+c.sub 5 0
+c.mul 5 0
+c.div 5 0
+c.rem 5 0
+c.add 0 0
+c.sub 0 0
+c.mul 0 0
+c.div 0 0
+c.rem 0 0
+c.add -2147483648 2
+c.sub -2147483648 2
+c.mul -2147483648 2
+c.div -2147483648 2
+c.rem -2147483648 2
+c.add 1 -2147483648
+c.sub 1 -2147483648
+c.mul 1 -2147483648
+c.div 1 -2147483648
+c.rem 1 -2147483648
+c.add -4 2
+c.sub -4 2
+c.mul -4 2
+c.div -4 2
+c.rem -4 2
+c.add 123456 17395
+c.sub 123456 17395
+c.mul 123456 17395
+c.div 123456 17395
+c.rem 123456 17395
+c.add 123456 17396
+c.sub 123456 17396
+c.mul 123456 17396
+c.div 123456 17396
+c.rem 123456 17396
+c.add -123456 17396
+c.sub -123456 17396
+c.mul -123456 17396
+c.div -123456 17396
+c.rem -123456 17396
+c.neg 0
+c.neg 1
+c.neg 2147483647
+c.neg -2147483648
+w.add i8 127 1
+w.sub i8 127 1
+w.mul i8 127 1
+w.div i8 127 1
+w.rem i8 127 1
+w.and i8 127 1
+w.or i8 127 1
+w.xor i8 127 1
+w.add i8 -128 1
+w.sub i8 -128 1
+w.mul i8 -128 1
+w.div i8 -128 1
+w.rem i8 -128 1
+w.and i8 -128 1
+w.or i8 -128 1
+w.xor i8 -128 1
+w.add i8 127 127
+w.sub i8 127 127
+w.mul i8 127 127
+w.div i8 127 127
+w.rem i8 127 127
+w.and i8 127 127
+w.or i8 127 127
+w.xor i8 127 127
+w.add i8 -128 127
+w.sub i8 -128 127
+w.mul i8 -128 127
+w.div i8 -128 127
+w.rem i8 -128 127
+w.and i8 -128 127
+w.or i8 -128 127
+w.xor i8 -128 127
+w.add i8 1 127
+w.sub i8 1 127
+w.mul i8 1 127
+w.div i8 1 127
+w.rem i8 1 127
+w.and i8 1 127
+w.or i8 1 127
+w.xor i8 1 127
+w.add i8 0 1
+w.sub i8 0 1
+w.mul i8 0 1
+w.div i8 0 1
+w.rem i8 0 1
+w.and i8 0 1
+w.or i8 0 1
+w.xor i8 0 1
+w.add i8 63 3
+w.sub i8 63 3
+w.mul i8 63 3
+w.div i8 63 3
+w.rem i8 63 3
+w.and i8 63 3
+w.or i8 63 3
+w.xor i8 63 3
+w.add i8 43 7
+w.sub i8 43 7
+w.mul i8 43 7
+w.div i8 43 7
+w.rem i8 43 7
+w.and i8 43 7
+w.or i8 43 7
+w.xor i8 43 7
+w.add i8 -128 -1
+w.sub i8 -128 -1
+w.mul i8 -128 -1
+w.div i8 -128 -1
+w.rem i8 -128 -1
+w.and i8 -128 -1
+w.or i8 -128 -1
+w.xor i8 -128 -1
+w.add i8 -1 -1
+w.sub i8 -1 -1
+w.mul i8 -1 -1
+w.div i8 -1 -1
+w.rem i8 -1 -1
+w.and i8 -1 -1
+w.or i8 -1 -1
+w.xor i8 -1 -1
+w.add i8 -7 2
+w.sub i8 -7 2
+w.mul i8 -7 2
+w.div i8 -7 2
+w.rem i8 -7 2
+w.and i8 -7 2
+w.or i8 -7 2
+w.xor i8 -7 2
+w.add i8 7 -2
+w.sub i8 7 -2
+w.mul i8 7 -2
+w.div i8 7 -2
+w.rem i8 7 -2
+w.and i8 7 -2
+w.or i8 7 -2
+w.xor i8 7 -2
+w.add i8 -128 -128
+w.sub i8 -128 -128
+w.mul i8 -128 -128
+w.div i8 -128 -128
+w.rem i8 -128 -128
+w.and i8 -128 -128
+w.or i8 -128 -128
+w.xor i8 -128 -128
+w.div i8 127 0
+w.rem i8 127 0
+w.shl i8 1 0
+w.shr i8 1 0
+w.shl i8 1 1
+w.shr i8 1 1
+w.shl i8 1 7
+w.shr i8 1 7
+w.shl i8 1 8 # count >= width
+w.shr i8 1 8 # count >= width
+w.shl i8 1 9 # count >= width
+w.shr i8 1 9 # count >= width
+w.shl i8 1 15 # count >= width
+w.shr i8 1 15 # count >= width
+w.shl i8 1 3
+w.shr i8 1 3
+w.neg i8 1
+w.not i8 1
+w.shl i8 -1 0
+w.shr i8 -1 0
+w.shl i8 -1 1
+w.shr i8 -1 1
+w.shl i8 -1 7
+w.shr i8 -1 7
+w.shl i8 -1 8 # count >= width
+w.shr i8 -1 8 # count >= width
+w.shl i8 -1 9 # count >= width
+w.shr i8 -1 9 # count >= width
+w.shl i8 -1 15 # count >= width
+w.shr i8 -1 15 # count >= width
+w.shl i8 -1 3
+w.shr i8 -1 3
+w.neg i8 -1
+w.not i8 -1
+w.shl i8 -128 0
+w.shr i8 -128 0
+w.shl i8 -128 1
+w.shr i8 -128 1
+w.shl i8 -128 7
+w.shr i8 -128 7
+w.shl i8 -128 8 # count >= width
+w.shr i8 -128 8 # count >= width
+w.shl i8 -128 9 # count >= width
+w.shr i8 -128 9 # count >= width
+w.shl i8 -128 15 # count >= width
+w.shr i8 -128 15 # count >= width
+w.shl i8 -128 3
+w.shr i8 -128 3
+w.neg i8 -128
+w.not i8 -128
+w.shl i8 127 0
+w.shr i8 127 0
+w.shl i8 127 1
+w.shr i8 127 1
+w.shl i8 127 7
+w.shr i8 127 7
+w.shl i8 127 8 # count >= width
+w.shr i8 127 8 # count >= width
+w.shl i8 127 9 # count >= width
+w.shr i8 127 9 # count >= width
+w.shl i8 127 15 # count >= width
+w.shr i8 127 15 # count >= width
+w.shl i8 127 3
+w.shr i8 127 3
+w.neg i8 127
+w.not i8 127
+w.shl i8 -8 0
+w.shr i8 -8 0
+w.shl i8 -8 1
+w.shr i8 -8 1
+w.shl i8 -8 7
+w.shr i8 -8 7
+w.shl i8 -8 8 # count >= width
+w.shr i8 -8 8 # count >= width
+w.shl i8 -8 9 # count >= width
+w.shr i8 -8 9 # count >= width
+w.shl i8 -8 15 # count >= width
+w.shr i8 -8 15 # count >= width
+w.shl i8 -8 3
+w.shr i8 -8 3
+w.neg i8 -8
+w.not i8 -8
+w.add i16 32767 1
+w.sub i16 32767 1
+w.mul i16 32767 1
+w.div i16 32767 1
+w.rem i16 32767 1
+w.and i16 32767 1
+w.or i16 32767 1
+w.xor i16 32767 1
+w.add i16 -32768 1
+w.sub i16 -32768 1
+w.mul i16 -32768 1
+w.div i16 -32768 1
+w.rem i16 -32768 1
+w.and i16 -32768 1
+w.or i16 -32768 1
+w.xor i16 -32768 1
+w.add i16 32767 32767
+w.sub i16 32767 32767
+w.mul i16 32767 32767
+w.div i16 32767 32767
+w.rem i16 32767 32767
+w.and i16 32767 32767
+w.or i16 32767 32767
+w.xor i16 32767 32767
+w.add i16 -32768 32767
+w.sub i16 -32768 32767
+w.mul i16 -32768 32767
+w.div i16 -32768 32767
+w.rem i16 -32768 32767
+w.and i16 -32768 32767
+w.or i16 -32768 32767
+w.xor i16 -32768 32767
+w.add i16 1 32767
+w.sub i16 1 32767
+w.mul i16 1 32767
+w.div i16 1 32767
+w.rem i16 1 32767
+w.and i16 1 32767
+w.or i16 1 32767
+w.xor i16 1 32767
+w.add i16 0 1
+w.sub i16 0 1
+w.mul i16 0 1
+w.div i16 0 1
+w.rem i16 0 1
+w.and i16 0 1
+w.or i16 0 1
+w.xor i16 0 1
+w.add i16 16383 3
+w.sub i16 16383 3
+w.mul i16 16383 3
+w.div i16 16383 3
+w.rem i16 16383 3
+w.and i16 16383 3
+w.or i16 16383 3
+w.xor i16 16383 3
+w.add i16 10923 7
+w.sub i16 10923 7
+w.mul i16 10923 7
+w.div i16 10923 7
+w.rem i16 10923 7
+w.and i16 10923 7
+w.or i16 10923 7
+w.xor i16 10923 7
+w.add i16 -32768 -1
+w.sub i16 -32768 -1
+w.mul i16 -32768 -1
+w.div i16 -32768 -1
+w.rem i16 -32768 -1
+w.and i16 -32768 -1
+w.or i16 -32768 -1
+w.xor i16 -32768 -1
+w.add i16 -1 -1
+w.sub i16 -1 -1
+w.mul i16 -1 -1
+w.div i16 -1 -1
+w.rem i16 -1 -1
+w.and i16 -1 -1
+w.or i16 -1 -1
+w.xor i16 -1 -1
+w.add i16 -7 2
+w.sub i16 -7 2
+w.mul i16 -7 2
+w.div i16 -7 2
+w.rem i16 -7 2
+w.and i16 -7 2
+w.or i16 -7 2
+w.xor i16 -7 2
+w.add i16 7 -2
+w.sub i16 7 -2
+w.mul i16 7 -2
+w.div i16 7 -2
+w.rem i16 7 -2
+w.and i16 7 -2
+w.or i16 7 -2
+w.xor i16 7 -2
+w.add i16 -32768 -32768
+w.sub i16 -32768 -32768
+w.mul i16 -32768 -32768
+w.div i16 -32768 -32768
+w.rem i16 -32768 -32768
+w.and i16 -32768 -32768
+w.or i16 -32768 -32768
+w.xor i16 -32768 -32768
+w.div i16 32767 0
+w.rem i16 32767 0
+w.shl i16 1 0
+w.shr i16 1 0
+w.shl i16 1 1
+w.shr i16 1 1
+w.shl i16 1 15
+w.shr i16 1 15
+w.shl i16 1 16 # count >= width
+w.shr i16 1 16 # count >= width
+w.shl i16 1 17 # count >= width
+w.shr i16 1 17 # count >= width
+w.shl i16 1 31 # count >= width
+w.shr i16 1 31 # count >= width
+w.shl i16 1 3
+w.shr i16 1 3
+w.neg i16 1
+w.not i16 1
+w.shl i16 -1 0
+w.shr i16 -1 0
+w.shl i16 -1 1
+w.shr i16 -1 1
+w.shl i16 -1 15
+w.shr i16 -1 15
+w.shl i16 -1 16 # count >= width
+w.shr i16 -1 16 # count >= width
+w.shl i16 -1 17 # count >= width
+w.shr i16 -1 17 # count >= width
+w.shl i16 -1 31 # count >= width
+w.shr i16 -1 31 # count >= width
+w.shl i16 -1 3
+w.shr i16 -1 3
+w.neg i16 -1
+w.not i16 -1
+w.shl i16 -32768 0
+w.shr i16 -32768 0
+w.shl i16 -32768 1
+w.shr i16 -32768 1
+w.shl i16 -32768 15
+w.shr i16 -32768 15
+w.shl i16 -32768 16 # count >= width
+w.shr i16 -32768 16 # count >= width
+w.shl i16 -32768 17 # count >= width
+w.shr i16 -32768 17 # count >= width
+w.shl i16 -32768 31 # count >= width
+w.shr i16 -32768 31 # count >= width
+w.shl i16 -32768 3
+w.shr i16 -32768 3
+w.neg i16 -32768
+w.not i16 -32768
+w.shl i16 32767 0
+w.shr i16 32767 0
+w.shl i16 32767 1
+w.shr i16 32767 1
+w.shl i16 32767 15
+w.shr i16 32767 15
+w.shl i16 32767 16 # count >= width
+w.shr i16 32767 16 # count >= width
+w.shl i16 32767 17 # count >= width
+w.shr i16 32767 17 # count >= width
+w.shl i16 32767 31 # count >= width
+w.shr i16 32767 31 # count >= width
+w.shl i16 32767 3
+w.shr i16 32767 3
+w.neg i16 32767
+w.not i16 32767
+w.shl i16 -8 0
+w.shr i16 -8 0
+w.shl i16 -8 1
+w.shr i16 -8 1
+w.shl i16 -8 15
+w.shr i16 -8 15
+w.shl i16 -8 16 # count >= width
+w.shr i16 -8 16 # count >= width
+w.shl i16 -8 17 # count >= width
+w.shr i16 -8 17 # count >= width
+w.shl i16 -8 31 # count >= width
+w.shr i16 -8 31 # count >= width
+w.shl i16 -8 3
+w.shr i16 -8 3
+w.neg i16 -8
+w.not i16 -8
+w.add i32 2147483647 1
+w.sub i32 2147483647 1
+w.mul i32 2147483647 1
+w.div i32 2147483647 1
+w.rem i32 2147483647 1
+w.and i32 2147483647 1
+w.or i32 2147483647 1
+w.xor i32 2147483647 1
+w.add i32 -2147483648 1
+w.sub i32 -2147483648 1
+w.mul i32 -2147483648 1
+w.div i32 -2147483648 1
+w.rem i32 -2147483648 1
+w.and i32 -2147483648 1
+w.or i32 -2147483648 1
+w.xor i32 -2147483648 1
+w.add i32 2147483647 2147483647
+w.sub i32 2147483647 2147483647
+w.mul i32 2147483647 2147483647
+w.div i32 2147483647 2147483647
+w.rem i32 2147483647 2147483647
+w.and i32 2147483647 2147483647
+w.or i32 2147483647 2147483647
+w.xor i32 2147483647 2147483647
+w.add i32 -2147483648 2147483647
+w.sub i32 -2147483648 2147483647
+w.mul i32 -2147483648 2147483647
+w.div i32 -2147483648 2147483647
+w.rem i32 -2147483648 2147483647
+w.and i32 -2147483648 2147483647
+w.or i32 -2147483648 2147483647
+w.xor i32 -2147483648 2147483647
+w.add i32 1 2147483647
+w.sub i32 1 2147483647
+w.mul i32 1 2147483647
+w.div i32 1 2147483647
+w.rem i32 1 2147483647
+w.and i32 1 2147483647
+w.or i32 1 2147483647
+w.xor i32 1 2147483647
+w.add i32 0 1
+w.sub i32 0 1
+w.mul i32 0 1
+w.div i32 0 1
+w.rem i32 0 1
+w.and i32 0 1
+w.or i32 0 1
+w.xor i32 0 1
+w.add i32 1073741823 3
+w.sub i32 1073741823 3
+w.mul i32 1073741823 3
+w.div i32 1073741823 3
+w.rem i32 1073741823 3
+w.and i32 1073741823 3
+w.or i32 1073741823 3
+w.xor i32 1073741823 3
+w.add i32 715827883 7
+w.sub i32 715827883 7
+w.mul i32 715827883 7
+w.div i32 715827883 7
+w.rem i32 715827883 7
+w.and i32 715827883 7
+w.or i32 715827883 7
+w.xor i32 715827883 7
+w.add i32 -2147483648 -1
+w.sub i32 -2147483648 -1
+w.mul i32 -2147483648 -1
+w.div i32 -2147483648 -1
+w.rem i32 -2147483648 -1
+w.and i32 -2147483648 -1
+w.or i32 -2147483648 -1
+w.xor i32 -2147483648 -1
+w.add i32 -1 -1
+w.sub i32 -1 -1
+w.mul i32 -1 -1
+w.div i32 -1 -1
+w.rem i32 -1 -1
+w.and i32 -1 -1
+w.or i32 -1 -1
+w.xor i32 -1 -1
+w.add i32 -7 2
+w.sub i32 -7 2
+w.mul i32 -7 2
+w.div i32 -7 2
+w.rem i32 -7 2
+w.and i32 -7 2
+w.or i32 -7 2
+w.xor i32 -7 2
+w.add i32 7 -2
+w.sub i32 7 -2
+w.mul i32 7 -2
+w.div i32 7 -2
+w.rem i32 7 -2
+w.and i32 7 -2
+w.or i32 7 -2
+w.xor i32 7 -2
+w.add i32 -2147483648 -2147483648
+w.sub i32 -2147483648 -2147483648
+w.mul i32 -2147483648 -2147483648
+w.div i32 -2147483648 -2147483648
+w.rem i32 -2147483648 -2147483648
+w.and i32 -2147483648 -2147483648
+w.or i32 -2147483648 -2147483648
+w.xor i32 -2147483648 -2147483648
+w.div i32 2147483647 0
+w.rem i32 2147483647 0
+w.shl i32 1 0
+w.shr i32 1 0
+w.shl i32 1 1
+w.shr i32 1 1
+w.shl i32 1 31
+w.shr i32 1 31
+w.shl i32 1 32 # count >= width
+w.shr i32 1 32 # count >= width
+w.shl i32 1 33 # count >= width
+w.shr i32 1 33 # count >= width
+w.shl i32 1 63 # count >= width
+w.shr i32 1 63 # count >= width
+w.shl i32 1 3
+w.shr i32 1 3
+w.neg i32 1
+w.not i32 1
+w.shl i32 -1 0
+w.shr i32 -1 0
+w.shl i32 -1 1
+w.shr i32 -1 1
+w.shl i32 -1 31
+w.shr i32 -1 31
+w.shl i32 -1 32 # count >= width
+w.shr i32 -1 32 # count >= width
+w.shl i32 -1 33 # count >= width
+w.shr i32 -1 33 # count >= width
+w.shl i32 -1 63 # count >= width
+w.shr i32 -1 63 # count >= width
+w.shl i32 -1 3
+w.shr i32 -1 3
+w.neg i32 -1
+w.not i32 -1
+w.shl i32 -2147483648 0
+w.shr i32 -2147483648 0
+w.shl i32 -2147483648 1
+w.shr i32 -2147483648 1
+w.shl i32 -2147483648 31
+w.shr i32 -2147483648 31
+w.shl i32 -2147483648 32 # count >= width
+w.shr i32 -2147483648 32 # count >= width
+w.shl i32 -2147483648 33 # count >= width
+w.shr i32 -2147483648 33 # count >= width
+w.shl i32 -2147483648 63 # count >= width
+w.shr i32 -2147483648 63 # count >= width
+w.shl i32 -2147483648 3
+w.shr i32 -2147483648 3
+w.neg i32 -2147483648
+w.not i32 -2147483648
+w.shl i32 2147483647 0
+w.shr i32 2147483647 0
+w.shl i32 2147483647 1
+w.shr i32 2147483647 1
+w.shl i32 2147483647 31
+w.shr i32 2147483647 31
+w.shl i32 2147483647 32 # count >= width
+w.shr i32 2147483647 32 # count >= width
+w.shl i32 2147483647 33 # count >= width
+w.shr i32 2147483647 33 # count >= width
+w.shl i32 2147483647 63 # count >= width
+w.shr i32 2147483647 63 # count >= width
+w.shl i32 2147483647 3
+w.shr i32 2147483647 3
+w.neg i32 2147483647
+w.not i32 2147483647
+w.shl i32 -8 0
+w.shr i32 -8 0
+w.shl i32 -8 1
+w.shr i32 -8 1
+w.shl i32 -8 31
+w.shr i32 -8 31
+w.shl i32 -8 32 # count >= width
+w.shr i32 -8 32 # count >= width
+w.shl i32 -8 33 # count >= width
+w.shr i32 -8 33 # count >= width
+w.shl i32 -8 63 # count >= width
+w.shr i32 -8 63 # count >= width
+w.shl i32 -8 3
+w.shr i32 -8 3
+w.neg i32 -8
+w.not i32 -8
+w.add i64 9223372036854775807 1
+w.sub i64 9223372036854775807 1
+w.mul i64 9223372036854775807 1
+w.div i64 9223372036854775807 1
+w.rem i64 9223372036854775807 1
+w.and i64 9223372036854775807 1
+w.or i64 9223372036854775807 1
+w.xor i64 9223372036854775807 1
+w.add i64 -9223372036854775808 1
+w.sub i64 -9223372036854775808 1
+w.mul i64 -9223372036854775808 1
+w.div i64 -9223372036854775808 1
+w.rem i64 -9223372036854775808 1
+w.and i64 -9223372036854775808 1
+w.or i64 -9223372036854775808 1
+w.xor i64 -9223372036854775808 1
+w.add i64 9223372036854775807 9223372036854775807
+w.sub i64 9223372036854775807 9223372036854775807
+w.mul i64 9223372036854775807 9223372036854775807
+w.div i64 9223372036854775807 9223372036854775807
+w.rem i64 9223372036854775807 9223372036854775807
+w.and i64 9223372036854775807 9223372036854775807
+w.or i64 9223372036854775807 9223372036854775807
+w.xor i64 9223372036854775807 9223372036854775807
+w.add i64 -9223372036854775808 9223372036854775807
+w.sub i64 -9223372036854775808 9223372036854775807
+w.mul i64 -9223372036854775808 9223372036854775807
+w.div i64 -9223372036854775808 9223372036854775807
+w.rem i64 -9223372036854775808 9223372036854775807
+w.and i64 -9223372036854775808 9223372036854775807
+w.or i64 -9223372036854775808 9223372036854775807
+w.xor i64 -9223372036854775808 9223372036854775807
+w.add i64 1 9223372036854775807
+w.sub i64 1 9223372036854775807
+w.mul i64 1 9223372036854775807
+w.div i64 1 9223372036854775807
+w.rem i64 1 9223372036854775807
+w.and i64 1 9223372036854775807
+w.or i64 1 9223372036854775807
+w.xor i64 1 9223372036854775807
+w.add i64 0 1
+w.sub i64 0 1
+w.mul i64 0 1
+w.div i64 0 1
+w.rem i64 0 1
+w.and i64 0 1
+w.or i64 0 1
+w.xor i64 0 1
+w.add i64 4611686018427387903 3
+w.sub i64 4611686018427387903 3
+w.mul i64 4611686018427387903 3
+w.div i64 4611686018427387903 3
+w.rem i64 4611686018427387903 3
+w.and i64 4611686018427387903 3
+w.or i64 4611686018427387903 3
+w.xor i64 4611686018427387903 3
+w.add i64 3074457345618258603 7
+w.sub i64 3074457345618258603 7
+w.mul i64 3074457345618258603 7
+w.div i64 3074457345618258603 7
+w.rem i64 3074457345618258603 7
+w.and i64 3074457345618258603 7
+w.or i64 3074457345618258603 7
+w.xor i64 3074457345618258603 7
+w.add i64 -9223372036854775808 -1
+w.sub i64 -9223372036854775808 -1
+w.mul i64 -9223372036854775808 -1
+w.div i64 -9223372036854775808 -1
+w.rem i64 -9223372036854775808 -1
+w.and i64 -9223372036854775808 -1
+w.or i64 -9223372036854775808 -1
+w.xor i64 -9223372036854775808 -1
+w.add i64 -1 -1
+w.sub i64 -1 -1
+w.mul i64 -1 -1
+w.div i64 -1 -1
+w.rem i64 -1 -1
+w.and i64 -1 -1
+w.or i64 -1 -1
+w.xor i64 -1 -1
+w.add i64 -7 2
+w.sub i64 -7 2
+w.mul i64 -7 2
+w.div i64 -7 2
+w.rem i64 -7 2
+w.and i64 -7 2
+w.or i64 -7 2
+w.xor i64 -7 2
+w.add i64 7 -2
+w.sub i64 7 -2
+w.mul i64 7 -2
+w.div i64 7 -2
+w.rem i64 7 -2
+w.and i64 7 -2
+w.or i64 7 -2
+w.xor i64 7 -2
+w.add i64 -9223372036854775808 -9223372036854775808
+w.sub i64 -9223372036854775808 -9223372036854775808
+w.mul i64 -9223372036854775808 -9223372036854775808
+w.div i64 -9223372036854775808 -9223372036854775808
+w.rem i64 -9223372036854775808 -9223372036854775808
+w.and i64 -9223372036854775808 -9223372036854775808
+w.or i64 -9223372036854775808 -9223372036854775808
+w.xor i64 -9223372036854775808 -9223372036854775808
+w.div i64 9223372036854775807 0
+w.rem i64 9223372036854775807 0
+w.shl i64 1 0
+w.shr i64 1 0
+w.shl i64 1 1
+w.shr i64 1 1
+w.shl i64 1 63
+w.shr i64 1 63
+w.shl i64 1 64 # count >= width
+w.shr i64 1 64 # count >= width
+w.shl i64 1 65 # count >= width
+w.shr i64 1 65 # count >= width
+w.shl i64 1 127 # count >= width
+w.shr i64 1 127 # count >= width
+w.shl i64 1 3
+w.shr i64 1 3
+w.neg i64 1
+w.not i64 1
+w.shl i64 -1 0
+w.shr i64 -1 0
+w.shl i64 -1 1
+w.shr i64 -1 1
+w.shl i64 -1 63
+w.shr i64 -1 63
+w.shl i64 -1 64 # count >= width
+w.shr i64 -1 64 # count >= width
+w.shl i64 -1 65 # count >= width
+w.shr i64 -1 65 # count >= width
+w.shl i64 -1 127 # count >= width
+w.shr i64 -1 127 # count >= width
+w.shl i64 -1 3
+w.shr i64 -1 3
+w.neg i64 -1
+w.not i64 -1
+w.shl i64 -9223372036854775808 0
+w.shr i64 -9223372036854775808 0
+w.shl i64 -9223372036854775808 1
+w.shr i64 -9223372036854775808 1
+w.shl i64 -9223372036854775808 63
+w.shr i64 -9223372036854775808 63
+w.shl i64 -9223372036854775808 64 # count >= width
+w.shr i64 -9223372036854775808 64 # count >= width
+w.shl i64 -9223372036854775808 65 # count >= width
+w.shr i64 -9223372036854775808 65 # count >= width
+w.shl i64 -9223372036854775808 127 # count >= width
+w.shr i64 -9223372036854775808 127 # count >= width
+w.shl i64 -9223372036854775808 3
+w.shr i64 -9223372036854775808 3
+w.neg i64 -9223372036854775808
+w.not i64 -9223372036854775808
+w.shl i64 9223372036854775807 0
+w.shr i64 9223372036854775807 0
+w.shl i64 9223372036854775807 1
+w.shr i64 9223372036854775807 1
+w.shl i64 9223372036854775807 63
+w.shr i64 9223372036854775807 63
+w.shl i64 9223372036854775807 64 # count >= width
+w.shr i64 9223372036854775807 64 # count >= width
+w.shl i64 9223372036854775807 65 # count >= width
+w.shr i64 9223372036854775807 65 # count >= width
+w.shl i64 9223372036854775807 127 # count >= width
+w.shr i64 9223372036854775807 127 # count >= width
+w.shl i64 9223372036854775807 3
+w.shr i64 9223372036854775807 3
+w.neg i64 9223372036854775807
+w.not i64 9223372036854775807
+w.shl i64 -8 0
+w.shr i64 -8 0
+w.shl i64 -8 1
+w.shr i64 -8 1
+w.shl i64 -8 63
+w.shr i64 -8 63
+w.shl i64 -8 64 # count >= width
+w.shr i64 -8 64 # count >= width
+w.shl i64 -8 65 # count >= width
+w.shr i64 -8 65 # count >= width
+w.shl i64 -8 127 # count >= width
+w.shr i64 -8 127 # count >= width
+w.shl i64 -8 3
+w.shr i64 -8 3
+w.neg i64 -8
+w.not i64 -8
+w.add u8 255 1
+w.sub u8 255 1
+w.mul u8 255 1
+w.div u8 255 1
+w.rem u8 255 1
+w.and u8 255 1
+w.or u8 255 1
+w.xor u8 255 1
+w.add u8 0 1
+w.sub u8 0 1
+w.mul u8 0 1
+w.div u8 0 1
+w.rem u8 0 1
+w.and u8 0 1
+w.or u8 0 1
+w.xor u8 0 1
+w.add u8 255 255
+w.sub u8 255 255
+w.mul u8 255 255
+w.div u8 255 255
+w.rem u8 255 255
+w.and u8 255 255
+w.or u8 255 255
+w.xor u8 255 255
+w.add u8 0 255
+w.sub u8 0 255
+w.mul u8 0 255
+w.div u8 0 255
+w.rem u8 0 255
+w.and u8 0 255
+w.or u8 0 255
+w.xor u8 0 255
+w.add u8 1 255
+w.sub u8 1 255
+w.mul u8 1 255
+w.div u8 1 255
+w.rem u8 1 255
+w.and u8 1 255
+w.or u8 1 255
+w.xor u8 1 255
+w.add u8 0 1
+w.sub u8 0 1
+w.mul u8 0 1
+w.div u8 0 1
+w.rem u8 0 1
+w.and u8 0 1
+w.or u8 0 1
+w.xor u8 0 1
+w.add u8 127 3
+w.sub u8 127 3
+w.mul u8 127 3
+w.div u8 127 3
+w.rem u8 127 3
+w.and u8 127 3
+w.or u8 127 3
+w.xor u8 127 3
+w.add u8 85 7
+w.sub u8 85 7
+w.mul u8 85 7
+w.div u8 85 7
+w.rem u8 85 7
+w.and u8 85 7
+w.or u8 85 7
+w.xor u8 85 7
+w.div u8 255 0
+w.rem u8 255 0
+w.shl u8 1 0
+w.shr u8 1 0
+w.shl u8 1 1
+w.shr u8 1 1
+w.shl u8 1 7
+w.shr u8 1 7
+w.shl u8 1 8 # count >= width
+w.shr u8 1 8 # count >= width
+w.shl u8 1 9 # count >= width
+w.shr u8 1 9 # count >= width
+w.shl u8 1 15 # count >= width
+w.shr u8 1 15 # count >= width
+w.shl u8 1 3
+w.shr u8 1 3
+w.neg u8 1
+w.not u8 1
+w.shl u8 255 0
+w.shr u8 255 0
+w.shl u8 255 1
+w.shr u8 255 1
+w.shl u8 255 7
+w.shr u8 255 7
+w.shl u8 255 8 # count >= width
+w.shr u8 255 8 # count >= width
+w.shl u8 255 9 # count >= width
+w.shr u8 255 9 # count >= width
+w.shl u8 255 15 # count >= width
+w.shr u8 255 15 # count >= width
+w.shl u8 255 3
+w.shr u8 255 3
+w.neg u8 255
+w.not u8 255
+w.shl u8 248 0
+w.shr u8 248 0
+w.shl u8 248 1
+w.shr u8 248 1
+w.shl u8 248 7
+w.shr u8 248 7
+w.shl u8 248 8 # count >= width
+w.shr u8 248 8 # count >= width
+w.shl u8 248 9 # count >= width
+w.shr u8 248 9 # count >= width
+w.shl u8 248 15 # count >= width
+w.shr u8 248 15 # count >= width
+w.shl u8 248 3
+w.shr u8 248 3
+w.neg u8 248
+w.not u8 248
+w.add u16 65535 1
+w.sub u16 65535 1
+w.mul u16 65535 1
+w.div u16 65535 1
+w.rem u16 65535 1
+w.and u16 65535 1
+w.or u16 65535 1
+w.xor u16 65535 1
+w.add u16 0 1
+w.sub u16 0 1
+w.mul u16 0 1
+w.div u16 0 1
+w.rem u16 0 1
+w.and u16 0 1
+w.or u16 0 1
+w.xor u16 0 1
+w.add u16 65535 65535
+w.sub u16 65535 65535
+w.mul u16 65535 65535
+w.div u16 65535 65535
+w.rem u16 65535 65535
+w.and u16 65535 65535
+w.or u16 65535 65535
+w.xor u16 65535 65535
+w.add u16 0 65535
+w.sub u16 0 65535
+w.mul u16 0 65535
+w.div u16 0 65535
+w.rem u16 0 65535
+w.and u16 0 65535
+w.or u16 0 65535
+w.xor u16 0 65535
+w.add u16 1 65535
+w.sub u16 1 65535
+w.mul u16 1 65535
+w.div u16 1 65535
+w.rem u16 1 65535
+w.and u16 1 65535
+w.or u16 1 65535
+w.xor u16 1 65535
+w.add u16 0 1
+w.sub u16 0 1
+w.mul u16 0 1
+w.div u16 0 1
+w.rem u16 0 1
+w.and u16 0 1
+w.or u16 0 1
+w.xor u16 0 1
+w.add u16 32767 3
+w.sub u16 32767 3
+w.mul u16 32767 3
+w.div u16 32767 3
+w.rem u16 32767 3
+w.and u16 32767 3
+w.or u16 32767 3
+w.xor u16 32767 3
+w.add u16 21845 7
+w.sub u16 21845 7
+w.mul u16 21845 7
+w.div u16 21845 7
+w.rem u16 21845 7
+w.and u16 21845 7
+w.or u16 21845 7
+w.xor u16 21845 7
+w.div u16 65535 0
+w.rem u16 65535 0
+w.shl u16 1 0
+w.shr u16 1 0
+w.shl u16 1 1
+w.shr u16 1 1
+w.shl u16 1 15
+w.shr u16 1 15
+w.shl u16 1 16 # count >= width
+w.shr u16 1 16 # count >= width
+w.shl u16 1 17 # count >= width
+w.shr u16 1 17 # count >= width
+w.shl u16 1 31 # count >= width
+w.shr u16 1 31 # count >= width
+w.shl u16 1 3
+w.shr u16 1 3
+w.neg u16 1
+w.not u16 1
+w.shl u16 65535 0
+w.shr u16 65535 0
+w.shl u16 65535 1
+w.shr u16 65535 1
+w.shl u16 65535 15
+w.shr u16 65535 15
+w.shl u16 65535 16 # count >= width
+w.shr u16 65535 16 # count >= width
+w.shl u16 65535 17 # count >= width
+w.shr u16 65535 17 # count >= width
+w.shl u16 65535 31 # count >= width
+w.shr u16 65535 31 # count >= width
+w.shl u16 65535 3
+w.shr u16 65535 3
+w.neg u16 65535
+w.not u16 65535
+w.shl u16 65528 0
+w.shr u16 65528 0
+w.shl u16 65528 1
+w.shr u16 65528 1
+w.shl u16 65528 15
+w.shr u16 65528 15
+w.shl u16 65528 16 # count >= width
+w.shr u16 65528 16 # count >= width
+w.shl u16 65528 17 # count >= width
+w.shr u16 65528 17 # count >= width
+w.shl u16 65528 31 # count >= width
+w.shr u16 65528 31 # count >= width
+w.shl u16 65528 3
+w.shr u16 65528 3
+w.neg u16 65528
+w.not u16 65528
+w.add u32 4294967295 1
+w.sub u32 4294967295 1
+w.mul u32 4294967295 1
+w.div u32 4294967295 1
+w.rem u32 4294967295 1
+w.and u32 4294967295 1
+w.or u32 4294967295 1
+w.xor u32 4294967295 1
+w.add u32 0 1
+w.sub u32 0 1
+w.mul u32 0 1
+w.div u32 0 1
+w.rem u32 0 1
+w.and u32 0 1
+w.or u32 0 1
+w.xor u32 0 1
+w.add u32 4294967295 4294967295
+w.sub u32 4294967295 4294967295
+w.mul u32 4294967295 4294967295
+w.div u32 4294967295 4294967295
+w.rem u32 4294967295 4294967295
+w.and u32 4294967295 4294967295
+w.or u32 4294967295 4294967295
+w.xor u32 4294967295 4294967295
+w.add u32 0 4294967295
+w.sub u32 0 4294967295
+w.mul u32 0 4294967295
+w.div u32 0 4294967295
+w.rem u32 0 4294967295
+w.and u32 0 4294967295
+w.or u32 0 4294967295
+w.xor u32 0 4294967295
+w.add u32 1 4294967295
+w.sub u32 1 4294967295
+w.mul u32 1 4294967295
+w.div u32 1 4294967295
+w.rem u32 1 4294967295
+w.and u32 1 4294967295
+w.or u32 1 4294967295
+w.xor u32 1 4294967295
+w.add u32 0 1
+w.sub u32 0 1
+w.mul u32 0 1
+w.div u32 0 1
+w.rem u32 0 1
+w.and u32 0 1
+w.or u32 0 1
+w.xor u32 0 1
+w.add u32 2147483647 3
+w.sub u32 2147483647 3
+w.mul u32 2147483647 3
+w.div u32 2147483647 3
+w.rem u32 2147483647 3
+w.and u32 2147483647 3
+w.or u32 2147483647 3
+w.xor u32 2147483647 3
+w.add u32 1431655765 7
+w.sub u32 1431655765 7
+w.mul u32 1431655765 7
+w.div u32 1431655765 7
+w.rem u32 1431655765 7
+w.and u32 1431655765 7
+w.or u32 1431655765 7
+w.xor u32 1431655765 7
+w.div u32 4294967295 0
+w.rem u32 4294967295 0
+w.shl u32 1 0
+w.shr u32 1 0
+w.shl u32 1 1
+w.shr u32 1 1
+w.shl u32 1 31
+w.shr u32 1 31
+w.shl u32 1 32 # count >= width
+w.shr u32 1 32 # count >= width
+w.shl u32 1 33 # count >= width
+w.shr u32 1 33 # count >= width
+w.shl u32 1 63 # count >= width
+w.shr u32 1 63 # count >= width
+w.shl u32 1 3
+w.shr u32 1 3
+w.neg u32 1
+w.not u32 1
+w.shl u32 4294967295 0
+w.shr u32 4294967295 0
+w.shl u32 4294967295 1
+w.shr u32 4294967295 1
+w.shl u32 4294967295 31
+w.shr u32 4294967295 31
+w.shl u32 4294967295 32 # count >= width
+w.shr u32 4294967295 32 # count >= width
+w.shl u32 4294967295 33 # count >= width
+w.shr u32 4294967295 33 # count >= width
+w.shl u32 4294967295 63 # count >= width
+w.shr u32 4294967295 63 # count >= width
+w.shl u32 4294967295 3
+w.shr u32 4294967295 3
+w.neg u32 4294967295
+w.not u32 4294967295
+w.shl u32 4294967288 0
+w.shr u32 4294967288 0
+w.shl u32 4294967288 1
+w.shr u32 4294967288 1
+w.shl u32 4294967288 31
+w.shr u32 4294967288 31
+w.shl u32 4294967288 32 # count >= width
+w.shr u32 4294967288 32 # count >= width
+w.shl u32 4294967288 33 # count >= width
+w.shr u32 4294967288 33 # count >= width
+w.shl u32 4294967288 63 # count >= width
+w.shr u32 4294967288 63 # count >= width
+w.shl u32 4294967288 3
+w.shr u32 4294967288 3
+w.neg u32 4294967288
+w.not u32 4294967288
+w.add u64 18446744073709551615 1
+w.sub u64 18446744073709551615 1
+w.mul u64 18446744073709551615 1
+w.div u64 18446744073709551615 1
+w.rem u64 18446744073709551615 1
+w.and u64 18446744073709551615 1
+w.or u64 18446744073709551615 1
+w.xor u64 18446744073709551615 1
+w.add u64 0 1
+w.sub u64 0 1
+w.mul u64 0 1
+w.div u64 0 1
+w.rem u64 0 1
+w.and u64 0 1
+w.or u64 0 1
+w.xor u64 0 1
+w.add u64 18446744073709551615 18446744073709551615
+w.sub u64 18446744073709551615 18446744073709551615
+w.mul u64 18446744073709551615 18446744073709551615
+w.div u64 18446744073709551615 18446744073709551615
+w.rem u64 18446744073709551615 18446744073709551615
+w.and u64 18446744073709551615 18446744073709551615
+w.or u64 18446744073709551615 18446744073709551615
+w.xor u64 18446744073709551615 18446744073709551615
+w.add u64 0 18446744073709551615
+w.sub u64 0 18446744073709551615
+w.mul u64 0 18446744073709551615
+w.div u64 0 18446744073709551615
+w.rem u64 0 18446744073709551615
+w.and u64 0 18446744073709551615
+w.or u64 0 18446744073709551615
+w.xor u64 0 18446744073709551615
+w.add u64 1 18446744073709551615
+w.sub u64 1 18446744073709551615
+w.mul u64 1 18446744073709551615
+w.div u64 1 18446744073709551615
+w.rem u64 1 18446744073709551615
+w.and u64 1 18446744073709551615
+w.or u64 1 18446744073709551615
+w.xor u64 1 18446744073709551615
+w.add u64 0 1
+w.sub u64 0 1
+w.mul u64 0 1
+w.div u64 0 1
+w.rem u64 0 1
+w.and u64 0 1
+w.or u64 0 1
+w.xor u64 0 1
+w.add u64 9223372036854775807 3
+w.sub u64 9223372036854775807 3
+w.mul u64 9223372036854775807 3
+w.div u64 9223372036854775807 3
+w.rem u64 9223372036854775807 3
+w.and u64 9223372036854775807 3
+w.or u64 9223372036854775807 3
+w.xor u64 9223372036854775807 3
+w.add u64 6148914691236517205 7
+w.sub u64 6148914691236517205 7
+w.mul u64 6148914691236517205 7
+w.div u64 6148914691236517205 7
+w.rem u64 6148914691236517205 7
+w.and u64 6148914691236517205 7
+w.or u64 6148914691236517205 7
+w.xor u64 6148914691236517205 7
+w.div u64 18446744073709551615 0
+w.rem u64 18446744073709551615 0
+w.shl u64 1 0
+w.shr u64 1 0
+w.shl u64 1 1
+w.shr u64 1 1
+w.shl u64 1 63
+w.shr u64 1 63
+w.shl u64 1 64 # count >= width
+w.shr u64 1 64 # count >= width
+w.shl u64 1 65 # count >= width
+w.shr u64 1 65 # count >= width
+w.shl u64 1 127 # count >= width
+w.shr u64 1 127 # count >= width
+w.shl u64 1 3
+w.shr u64 1 3
+w.neg u64 1
+w.not u64 1
+w.shl u64 18446744073709551615 0
+w.shr u64 18446744073709551615 0
+w.shl u64 18446744073709551615 1
+w.shr u64 18446744073709551615 1
+w.shl u64 18446744073709551615 63
+w.shr u64 18446744073709551615 63
+w.shl u64 18446744073709551615 64 # count >= width
+w.shr u64 18446744073709551615 64 # count >= width
+w.shl u64 18446744073709551615 65 # count >= width
+w.shr u64 18446744073709551615 65 # count >= width
+w.shl u64 18446744073709551615 127 # count >= width
+w.shr u64 18446744073709551615 127 # count >= width
+w.shl u64 18446744073709551615 3
+w.shr u64 18446744073709551615 3
+w.neg u64 18446744073709551615
+w.not u64 18446744073709551615
+w.shl u64 18446744073709551608 0
+w.shr u64 18446744073709551608 0
+w.shl u64 18446744073709551608 1
+w.shr u64 18446744073709551608 1
+w.shl u64 18446744073709551608 63
+w.shr u64 18446744073709551608 63
+w.shl u64 18446744073709551608 64 # count >= width
+w.shr u64 18446744073709551608 64 # count >= width
+w.shl u64 18446744073709551608 65 # count >= width
+w.shr u64 18446744073709551608 65 # count >= width
+w.shl u64 18446744073709551608 127 # count >= width
+w.shr u64 18446744073709551608 127 # count >= width
+w.shl u64 18446744073709551608 3
+w.shr u64 18446744073709551608 3
+w.neg u64 18446744073709551608
+w.not u64 18446744073709551608
+conv int i8 -9007199254740991
+wrap int i8 -9007199254740991
+conv int i8 -9007199254740990
+wrap int i8 -9007199254740990
+conv int i8 -129
+wrap int i8 -129
+conv int i8 -128
+wrap int i8 -128
+conv int i8 -1
+wrap int i8 -1
+conv int i8 0
+wrap int i8 0
+conv int i8 1
+wrap int i8 1
+conv int i8 64
+wrap int i8 64
+conv int i8 127
+wrap int i8 127
+conv int i8 128
+wrap int i8 128
+conv int i8 9007199254740990
+wrap int i8 9007199254740990
+conv int i8 9007199254740991
+wrap int i8 9007199254740991
+conv int i16 -9007199254740991
+wrap int i16 -9007199254740991
+conv int i16 -9007199254740990
+wrap int i16 -9007199254740990
+conv int i16 -32769
+wrap int i16 -32769
+conv int i16 -32768
+wrap int i16 -32768
+conv int i16 -1
+wrap int i16 -1
+conv int i16 0
+wrap int i16 0
+conv int i16 1
+wrap int i16 1
+conv int i16 16384
+wrap int i16 16384
+conv int i16 32767
+wrap int i16 32767
+conv int i16 32768
+wrap int i16 32768
+conv int i16 9007199254740990
+wrap int i16 9007199254740990
+conv int i16 9007199254740991
+wrap int i16 9007199254740991
+conv int i32 -9007199254740991
+wrap int i32 -9007199254740991
+conv int i32 -9007199254740990
+wrap int i32 -9007199254740990
+conv int i32 -2147483649
+wrap int i32 -2147483649
+conv int i32 -2147483648
+wrap int i32 -2147483648
+conv int i32 -1
+wrap int i32 -1
+conv int i32 0
+wrap int i32 0
+conv int i32 1
+wrap int i32 1
+conv int i32 1073741824
+wrap int i32 1073741824
+conv int i32 2147483647
+wrap int i32 2147483647
+conv int i32 2147483648
+wrap int i32 2147483648
+conv int i32 9007199254740990
+wrap int i32 9007199254740990
+conv int i32 9007199254740991
+wrap int i32 9007199254740991
+conv int i64 -9007199254740991
+wrap int i64 -9007199254740991
+conv int i64 -9007199254740990
+wrap int i64 -9007199254740990
+conv int i64 -1
+wrap int i64 -1
+conv int i64 0
+wrap int i64 0
+conv int i64 1
+wrap int i64 1
+conv int i64 9007199254740990
+wrap int i64 9007199254740990
+conv int i64 9007199254740991
+wrap int i64 9007199254740991
+conv int u8 -9007199254740991
+wrap int u8 -9007199254740991
+conv int u8 -9007199254740990
+wrap int u8 -9007199254740990
+conv int u8 -1
+wrap int u8 -1
+conv int u8 0
+wrap int u8 0
+conv int u8 1
+wrap int u8 1
+conv int u8 128
+wrap int u8 128
+conv int u8 255
+wrap int u8 255
+conv int u8 256
+wrap int u8 256
+conv int u8 9007199254740990
+wrap int u8 9007199254740990
+conv int u8 9007199254740991
+wrap int u8 9007199254740991
+conv int u16 -9007199254740991
+wrap int u16 -9007199254740991
+conv int u16 -9007199254740990
+wrap int u16 -9007199254740990
+conv int u16 -1
+wrap int u16 -1
+conv int u16 0
+wrap int u16 0
+conv int u16 1
+wrap int u16 1
+conv int u16 32768
+wrap int u16 32768
+conv int u16 65535
+wrap int u16 65535
+conv int u16 65536
+wrap int u16 65536
+conv int u16 9007199254740990
+wrap int u16 9007199254740990
+conv int u16 9007199254740991
+wrap int u16 9007199254740991
+conv int u32 -9007199254740991
+wrap int u32 -9007199254740991
+conv int u32 -9007199254740990
+wrap int u32 -9007199254740990
+conv int u32 -1
+wrap int u32 -1
+conv int u32 0
+wrap int u32 0
+conv int u32 1
+wrap int u32 1
+conv int u32 2147483648
+wrap int u32 2147483648
+conv int u32 4294967295
+wrap int u32 4294967295
+conv int u32 4294967296
+wrap int u32 4294967296
+conv int u32 9007199254740990
+wrap int u32 9007199254740990
+conv int u32 9007199254740991
+wrap int u32 9007199254740991
+conv int u64 -9007199254740991
+wrap int u64 -9007199254740991
+conv int u64 -9007199254740990
+wrap int u64 -9007199254740990
+conv int u64 -1
+wrap int u64 -1
+conv int u64 0
+wrap int u64 0
+conv int u64 1
+wrap int u64 1
+conv int u64 9007199254740990
+wrap int u64 9007199254740990
+conv int u64 9007199254740991
+wrap int u64 9007199254740991
+conv i8 int -128
+conv i8 int -127
+conv i8 int -1
+conv i8 int 0
+conv i8 int 1
+conv i8 int 126
+conv i8 int 127
+conv i8 i16 -128
+wrap i8 i16 -128
+conv i8 i16 -127
+wrap i8 i16 -127
+conv i8 i16 -1
+wrap i8 i16 -1
+conv i8 i16 0
+wrap i8 i16 0
+conv i8 i16 1
+wrap i8 i16 1
+conv i8 i16 126
+wrap i8 i16 126
+conv i8 i16 127
+wrap i8 i16 127
+conv i8 i32 -128
+wrap i8 i32 -128
+conv i8 i32 -127
+wrap i8 i32 -127
+conv i8 i32 -1
+wrap i8 i32 -1
+conv i8 i32 0
+wrap i8 i32 0
+conv i8 i32 1
+wrap i8 i32 1
+conv i8 i32 126
+wrap i8 i32 126
+conv i8 i32 127
+wrap i8 i32 127
+conv i8 i64 -128
+wrap i8 i64 -128
+conv i8 i64 -127
+wrap i8 i64 -127
+conv i8 i64 -1
+wrap i8 i64 -1
+conv i8 i64 0
+wrap i8 i64 0
+conv i8 i64 1
+wrap i8 i64 1
+conv i8 i64 126
+wrap i8 i64 126
+conv i8 i64 127
+wrap i8 i64 127
+conv i8 u8 -128
+wrap i8 u8 -128
+conv i8 u8 -127
+wrap i8 u8 -127
+conv i8 u8 -1
+wrap i8 u8 -1
+conv i8 u8 0
+wrap i8 u8 0
+conv i8 u8 1
+wrap i8 u8 1
+conv i8 u8 126
+wrap i8 u8 126
+conv i8 u8 127
+wrap i8 u8 127
+conv i8 u16 -128
+wrap i8 u16 -128
+conv i8 u16 -127
+wrap i8 u16 -127
+conv i8 u16 -1
+wrap i8 u16 -1
+conv i8 u16 0
+wrap i8 u16 0
+conv i8 u16 1
+wrap i8 u16 1
+conv i8 u16 126
+wrap i8 u16 126
+conv i8 u16 127
+wrap i8 u16 127
+conv i8 u32 -128
+wrap i8 u32 -128
+conv i8 u32 -127
+wrap i8 u32 -127
+conv i8 u32 -1
+wrap i8 u32 -1
+conv i8 u32 0
+wrap i8 u32 0
+conv i8 u32 1
+wrap i8 u32 1
+conv i8 u32 126
+wrap i8 u32 126
+conv i8 u32 127
+wrap i8 u32 127
+conv i8 u64 -128
+wrap i8 u64 -128
+conv i8 u64 -127
+wrap i8 u64 -127
+conv i8 u64 -1
+wrap i8 u64 -1
+conv i8 u64 0
+wrap i8 u64 0
+conv i8 u64 1
+wrap i8 u64 1
+conv i8 u64 126
+wrap i8 u64 126
+conv i8 u64 127
+wrap i8 u64 127
+conv i16 int -32768
+conv i16 int -32767
+conv i16 int -1
+conv i16 int 0
+conv i16 int 1
+conv i16 int 32766
+conv i16 int 32767
+conv i16 i8 -32768
+wrap i16 i8 -32768
+conv i16 i8 -32767
+wrap i16 i8 -32767
+conv i16 i8 -129
+wrap i16 i8 -129
+conv i16 i8 -128
+wrap i16 i8 -128
+conv i16 i8 -1
+wrap i16 i8 -1
+conv i16 i8 0
+wrap i16 i8 0
+conv i16 i8 1
+wrap i16 i8 1
+conv i16 i8 64
+wrap i16 i8 64
+conv i16 i8 127
+wrap i16 i8 127
+conv i16 i8 128
+wrap i16 i8 128
+conv i16 i8 32766
+wrap i16 i8 32766
+conv i16 i8 32767
+wrap i16 i8 32767
+conv i16 i32 -32768
+wrap i16 i32 -32768
+conv i16 i32 -32767
+wrap i16 i32 -32767
+conv i16 i32 -1
+wrap i16 i32 -1
+conv i16 i32 0
+wrap i16 i32 0
+conv i16 i32 1
+wrap i16 i32 1
+conv i16 i32 32766
+wrap i16 i32 32766
+conv i16 i32 32767
+wrap i16 i32 32767
+conv i16 i64 -32768
+wrap i16 i64 -32768
+conv i16 i64 -32767
+wrap i16 i64 -32767
+conv i16 i64 -1
+wrap i16 i64 -1
+conv i16 i64 0
+wrap i16 i64 0
+conv i16 i64 1
+wrap i16 i64 1
+conv i16 i64 32766
+wrap i16 i64 32766
+conv i16 i64 32767
+wrap i16 i64 32767
+conv i16 u8 -32768
+wrap i16 u8 -32768
+conv i16 u8 -32767
+wrap i16 u8 -32767
+conv i16 u8 -1
+wrap i16 u8 -1
+conv i16 u8 0
+wrap i16 u8 0
+conv i16 u8 1
+wrap i16 u8 1
+conv i16 u8 128
+wrap i16 u8 128
+conv i16 u8 255
+wrap i16 u8 255
+conv i16 u8 256
+wrap i16 u8 256
+conv i16 u8 32766
+wrap i16 u8 32766
+conv i16 u8 32767
+wrap i16 u8 32767
+conv i16 u16 -32768
+wrap i16 u16 -32768
+conv i16 u16 -32767
+wrap i16 u16 -32767
+conv i16 u16 -1
+wrap i16 u16 -1
+conv i16 u16 0
+wrap i16 u16 0
+conv i16 u16 1
+wrap i16 u16 1
+conv i16 u16 32766
+wrap i16 u16 32766
+conv i16 u16 32767
+wrap i16 u16 32767
+conv i16 u32 -32768
+wrap i16 u32 -32768
+conv i16 u32 -32767
+wrap i16 u32 -32767
+conv i16 u32 -1
+wrap i16 u32 -1
+conv i16 u32 0
+wrap i16 u32 0
+conv i16 u32 1
+wrap i16 u32 1
+conv i16 u32 32766
+wrap i16 u32 32766
+conv i16 u32 32767
+wrap i16 u32 32767
+conv i16 u64 -32768
+wrap i16 u64 -32768
+conv i16 u64 -32767
+wrap i16 u64 -32767
+conv i16 u64 -1
+wrap i16 u64 -1
+conv i16 u64 0
+wrap i16 u64 0
+conv i16 u64 1
+wrap i16 u64 1
+conv i16 u64 32766
+wrap i16 u64 32766
+conv i16 u64 32767
+wrap i16 u64 32767
+conv i32 int -2147483648
+conv i32 int -2147483647
+conv i32 int -1
+conv i32 int 0
+conv i32 int 1
+conv i32 int 2147483646
+conv i32 int 2147483647
+conv i32 i8 -2147483648
+wrap i32 i8 -2147483648
+conv i32 i8 -2147483647
+wrap i32 i8 -2147483647
+conv i32 i8 -129
+wrap i32 i8 -129
+conv i32 i8 -128
+wrap i32 i8 -128
+conv i32 i8 -1
+wrap i32 i8 -1
+conv i32 i8 0
+wrap i32 i8 0
+conv i32 i8 1
+wrap i32 i8 1
+conv i32 i8 64
+wrap i32 i8 64
+conv i32 i8 127
+wrap i32 i8 127
+conv i32 i8 128
+wrap i32 i8 128
+conv i32 i8 2147483646
+wrap i32 i8 2147483646
+conv i32 i8 2147483647
+wrap i32 i8 2147483647
+conv i32 i16 -2147483648
+wrap i32 i16 -2147483648
+conv i32 i16 -2147483647
+wrap i32 i16 -2147483647
+conv i32 i16 -32769
+wrap i32 i16 -32769
+conv i32 i16 -32768
+wrap i32 i16 -32768
+conv i32 i16 -1
+wrap i32 i16 -1
+conv i32 i16 0
+wrap i32 i16 0
+conv i32 i16 1
+wrap i32 i16 1
+conv i32 i16 16384
+wrap i32 i16 16384
+conv i32 i16 32767
+wrap i32 i16 32767
+conv i32 i16 32768
+wrap i32 i16 32768
+conv i32 i16 2147483646
+wrap i32 i16 2147483646
+conv i32 i16 2147483647
+wrap i32 i16 2147483647
+conv i32 i64 -2147483648
+wrap i32 i64 -2147483648
+conv i32 i64 -2147483647
+wrap i32 i64 -2147483647
+conv i32 i64 -1
+wrap i32 i64 -1
+conv i32 i64 0
+wrap i32 i64 0
+conv i32 i64 1
+wrap i32 i64 1
+conv i32 i64 2147483646
+wrap i32 i64 2147483646
+conv i32 i64 2147483647
+wrap i32 i64 2147483647
+conv i32 u8 -2147483648
+wrap i32 u8 -2147483648
+conv i32 u8 -2147483647
+wrap i32 u8 -2147483647
+conv i32 u8 -1
+wrap i32 u8 -1
+conv i32 u8 0
+wrap i32 u8 0
+conv i32 u8 1
+wrap i32 u8 1
+conv i32 u8 128
+wrap i32 u8 128
+conv i32 u8 255
+wrap i32 u8 255
+conv i32 u8 256
+wrap i32 u8 256
+conv i32 u8 2147483646
+wrap i32 u8 2147483646
+conv i32 u8 2147483647
+wrap i32 u8 2147483647
+conv i32 u16 -2147483648
+wrap i32 u16 -2147483648
+conv i32 u16 -2147483647
+wrap i32 u16 -2147483647
+conv i32 u16 -1
+wrap i32 u16 -1
+conv i32 u16 0
+wrap i32 u16 0
+conv i32 u16 1
+wrap i32 u16 1
+conv i32 u16 32768
+wrap i32 u16 32768
+conv i32 u16 65535
+wrap i32 u16 65535
+conv i32 u16 65536
+wrap i32 u16 65536
+conv i32 u16 2147483646
+wrap i32 u16 2147483646
+conv i32 u16 2147483647
+wrap i32 u16 2147483647
+conv i32 u32 -2147483648
+wrap i32 u32 -2147483648
+conv i32 u32 -2147483647
+wrap i32 u32 -2147483647
+conv i32 u32 -1
+wrap i32 u32 -1
+conv i32 u32 0
+wrap i32 u32 0
+conv i32 u32 1
+wrap i32 u32 1
+conv i32 u32 2147483646
+wrap i32 u32 2147483646
+conv i32 u32 2147483647
+wrap i32 u32 2147483647
+conv i32 u64 -2147483648
+wrap i32 u64 -2147483648
+conv i32 u64 -2147483647
+wrap i32 u64 -2147483647
+conv i32 u64 -1
+wrap i32 u64 -1
+conv i32 u64 0
+wrap i32 u64 0
+conv i32 u64 1
+wrap i32 u64 1
+conv i32 u64 2147483646
+wrap i32 u64 2147483646
+conv i32 u64 2147483647
+wrap i32 u64 2147483647
+conv i64 int -9223372036854775808
+conv i64 int -9223372036854775807
+conv i64 int -9007199254740992
+conv i64 int -9007199254740991
+conv i64 int -1
+conv i64 int 0
+conv i64 int 1
+conv i64 int 4503599627370496
+conv i64 int 9007199254740991
+conv i64 int 9007199254740992
+conv i64 int 9223372036854775806
+conv i64 int 9223372036854775807
+conv i64 i8 -9223372036854775808
+wrap i64 i8 -9223372036854775808
+conv i64 i8 -9223372036854775807
+wrap i64 i8 -9223372036854775807
+conv i64 i8 -129
+wrap i64 i8 -129
+conv i64 i8 -128
+wrap i64 i8 -128
+conv i64 i8 -1
+wrap i64 i8 -1
+conv i64 i8 0
+wrap i64 i8 0
+conv i64 i8 1
+wrap i64 i8 1
+conv i64 i8 64
+wrap i64 i8 64
+conv i64 i8 127
+wrap i64 i8 127
+conv i64 i8 128
+wrap i64 i8 128
+conv i64 i8 9223372036854775806
+wrap i64 i8 9223372036854775806
+conv i64 i8 9223372036854775807
+wrap i64 i8 9223372036854775807
+conv i64 i16 -9223372036854775808
+wrap i64 i16 -9223372036854775808
+conv i64 i16 -9223372036854775807
+wrap i64 i16 -9223372036854775807
+conv i64 i16 -32769
+wrap i64 i16 -32769
+conv i64 i16 -32768
+wrap i64 i16 -32768
+conv i64 i16 -1
+wrap i64 i16 -1
+conv i64 i16 0
+wrap i64 i16 0
+conv i64 i16 1
+wrap i64 i16 1
+conv i64 i16 16384
+wrap i64 i16 16384
+conv i64 i16 32767
+wrap i64 i16 32767
+conv i64 i16 32768
+wrap i64 i16 32768
+conv i64 i16 9223372036854775806
+wrap i64 i16 9223372036854775806
+conv i64 i16 9223372036854775807
+wrap i64 i16 9223372036854775807
+conv i64 i32 -9223372036854775808
+wrap i64 i32 -9223372036854775808
+conv i64 i32 -9223372036854775807
+wrap i64 i32 -9223372036854775807
+conv i64 i32 -2147483649
+wrap i64 i32 -2147483649
+conv i64 i32 -2147483648
+wrap i64 i32 -2147483648
+conv i64 i32 -1
+wrap i64 i32 -1
+conv i64 i32 0
+wrap i64 i32 0
+conv i64 i32 1
+wrap i64 i32 1
+conv i64 i32 1073741824
+wrap i64 i32 1073741824
+conv i64 i32 2147483647
+wrap i64 i32 2147483647
+conv i64 i32 2147483648
+wrap i64 i32 2147483648
+conv i64 i32 9223372036854775806
+wrap i64 i32 9223372036854775806
+conv i64 i32 9223372036854775807
+wrap i64 i32 9223372036854775807
+conv i64 u8 -9223372036854775808
+wrap i64 u8 -9223372036854775808
+conv i64 u8 -9223372036854775807
+wrap i64 u8 -9223372036854775807
+conv i64 u8 -1
+wrap i64 u8 -1
+conv i64 u8 0
+wrap i64 u8 0
+conv i64 u8 1
+wrap i64 u8 1
+conv i64 u8 128
+wrap i64 u8 128
+conv i64 u8 255
+wrap i64 u8 255
+conv i64 u8 256
+wrap i64 u8 256
+conv i64 u8 9223372036854775806
+wrap i64 u8 9223372036854775806
+conv i64 u8 9223372036854775807
+wrap i64 u8 9223372036854775807
+conv i64 u16 -9223372036854775808
+wrap i64 u16 -9223372036854775808
+conv i64 u16 -9223372036854775807
+wrap i64 u16 -9223372036854775807
+conv i64 u16 -1
+wrap i64 u16 -1
+conv i64 u16 0
+wrap i64 u16 0
+conv i64 u16 1
+wrap i64 u16 1
+conv i64 u16 32768
+wrap i64 u16 32768
+conv i64 u16 65535
+wrap i64 u16 65535
+conv i64 u16 65536
+wrap i64 u16 65536
+conv i64 u16 9223372036854775806
+wrap i64 u16 9223372036854775806
+conv i64 u16 9223372036854775807
+wrap i64 u16 9223372036854775807
+conv i64 u32 -9223372036854775808
+wrap i64 u32 -9223372036854775808
+conv i64 u32 -9223372036854775807
+wrap i64 u32 -9223372036854775807
+conv i64 u32 -1
+wrap i64 u32 -1
+conv i64 u32 0
+wrap i64 u32 0
+conv i64 u32 1
+wrap i64 u32 1
+conv i64 u32 2147483648
+wrap i64 u32 2147483648
+conv i64 u32 4294967295
+wrap i64 u32 4294967295
+conv i64 u32 4294967296
+wrap i64 u32 4294967296
+conv i64 u32 9223372036854775806
+wrap i64 u32 9223372036854775806
+conv i64 u32 9223372036854775807
+wrap i64 u32 9223372036854775807
+conv i64 u64 -9223372036854775808
+wrap i64 u64 -9223372036854775808
+conv i64 u64 -9223372036854775807
+wrap i64 u64 -9223372036854775807
+conv i64 u64 -1
+wrap i64 u64 -1
+conv i64 u64 0
+wrap i64 u64 0
+conv i64 u64 1
+wrap i64 u64 1
+conv i64 u64 9223372036854775806
+wrap i64 u64 9223372036854775806
+conv i64 u64 9223372036854775807
+wrap i64 u64 9223372036854775807
+conv u8 int 0
+conv u8 int 1
+conv u8 int 254
+conv u8 int 255
+conv u8 i8 0
+wrap u8 i8 0
+conv u8 i8 1
+wrap u8 i8 1
+conv u8 i8 64
+wrap u8 i8 64
+conv u8 i8 127
+wrap u8 i8 127
+conv u8 i8 128
+wrap u8 i8 128
+conv u8 i8 254
+wrap u8 i8 254
+conv u8 i8 255
+wrap u8 i8 255
+conv u8 i16 0
+wrap u8 i16 0
+conv u8 i16 1
+wrap u8 i16 1
+conv u8 i16 254
+wrap u8 i16 254
+conv u8 i16 255
+wrap u8 i16 255
+conv u8 i32 0
+wrap u8 i32 0
+conv u8 i32 1
+wrap u8 i32 1
+conv u8 i32 254
+wrap u8 i32 254
+conv u8 i32 255
+wrap u8 i32 255
+conv u8 i64 0
+wrap u8 i64 0
+conv u8 i64 1
+wrap u8 i64 1
+conv u8 i64 254
+wrap u8 i64 254
+conv u8 i64 255
+wrap u8 i64 255
+conv u8 u16 0
+wrap u8 u16 0
+conv u8 u16 1
+wrap u8 u16 1
+conv u8 u16 254
+wrap u8 u16 254
+conv u8 u16 255
+wrap u8 u16 255
+conv u8 u32 0
+wrap u8 u32 0
+conv u8 u32 1
+wrap u8 u32 1
+conv u8 u32 254
+wrap u8 u32 254
+conv u8 u32 255
+wrap u8 u32 255
+conv u8 u64 0
+wrap u8 u64 0
+conv u8 u64 1
+wrap u8 u64 1
+conv u8 u64 254
+wrap u8 u64 254
+conv u8 u64 255
+wrap u8 u64 255
+conv u16 int 0
+conv u16 int 1
+conv u16 int 65534
+conv u16 int 65535
+conv u16 i8 0
+wrap u16 i8 0
+conv u16 i8 1
+wrap u16 i8 1
+conv u16 i8 64
+wrap u16 i8 64
+conv u16 i8 127
+wrap u16 i8 127
+conv u16 i8 128
+wrap u16 i8 128
+conv u16 i8 65534
+wrap u16 i8 65534
+conv u16 i8 65535
+wrap u16 i8 65535
+conv u16 i16 0
+wrap u16 i16 0
+conv u16 i16 1
+wrap u16 i16 1
+conv u16 i16 16384
+wrap u16 i16 16384
+conv u16 i16 32767
+wrap u16 i16 32767
+conv u16 i16 32768
+wrap u16 i16 32768
+conv u16 i16 65534
+wrap u16 i16 65534
+conv u16 i16 65535
+wrap u16 i16 65535
+conv u16 i32 0
+wrap u16 i32 0
+conv u16 i32 1
+wrap u16 i32 1
+conv u16 i32 65534
+wrap u16 i32 65534
+conv u16 i32 65535
+wrap u16 i32 65535
+conv u16 i64 0
+wrap u16 i64 0
+conv u16 i64 1
+wrap u16 i64 1
+conv u16 i64 65534
+wrap u16 i64 65534
+conv u16 i64 65535
+wrap u16 i64 65535
+conv u16 u8 0
+wrap u16 u8 0
+conv u16 u8 1
+wrap u16 u8 1
+conv u16 u8 128
+wrap u16 u8 128
+conv u16 u8 255
+wrap u16 u8 255
+conv u16 u8 256
+wrap u16 u8 256
+conv u16 u8 65534
+wrap u16 u8 65534
+conv u16 u8 65535
+wrap u16 u8 65535
+conv u16 u32 0
+wrap u16 u32 0
+conv u16 u32 1
+wrap u16 u32 1
+conv u16 u32 65534
+wrap u16 u32 65534
+conv u16 u32 65535
+wrap u16 u32 65535
+conv u16 u64 0
+wrap u16 u64 0
+conv u16 u64 1
+wrap u16 u64 1
+conv u16 u64 65534
+wrap u16 u64 65534
+conv u16 u64 65535
+wrap u16 u64 65535
+conv u32 int 0
+conv u32 int 1
+conv u32 int 4294967294
+conv u32 int 4294967295
+conv u32 i8 0
+wrap u32 i8 0
+conv u32 i8 1
+wrap u32 i8 1
+conv u32 i8 64
+wrap u32 i8 64
+conv u32 i8 127
+wrap u32 i8 127
+conv u32 i8 128
+wrap u32 i8 128
+conv u32 i8 4294967294
+wrap u32 i8 4294967294
+conv u32 i8 4294967295
+wrap u32 i8 4294967295
+conv u32 i16 0
+wrap u32 i16 0
+conv u32 i16 1
+wrap u32 i16 1
+conv u32 i16 16384
+wrap u32 i16 16384
+conv u32 i16 32767
+wrap u32 i16 32767
+conv u32 i16 32768
+wrap u32 i16 32768
+conv u32 i16 4294967294
+wrap u32 i16 4294967294
+conv u32 i16 4294967295
+wrap u32 i16 4294967295
+conv u32 i32 0
+wrap u32 i32 0
+conv u32 i32 1
+wrap u32 i32 1
+conv u32 i32 1073741824
+wrap u32 i32 1073741824
+conv u32 i32 2147483647
+wrap u32 i32 2147483647
+conv u32 i32 2147483648
+wrap u32 i32 2147483648
+conv u32 i32 4294967294
+wrap u32 i32 4294967294
+conv u32 i32 4294967295
+wrap u32 i32 4294967295
+conv u32 i64 0
+wrap u32 i64 0
+conv u32 i64 1
+wrap u32 i64 1
+conv u32 i64 4294967294
+wrap u32 i64 4294967294
+conv u32 i64 4294967295
+wrap u32 i64 4294967295
+conv u32 u8 0
+wrap u32 u8 0
+conv u32 u8 1
+wrap u32 u8 1
+conv u32 u8 128
+wrap u32 u8 128
+conv u32 u8 255
+wrap u32 u8 255
+conv u32 u8 256
+wrap u32 u8 256
+conv u32 u8 4294967294
+wrap u32 u8 4294967294
+conv u32 u8 4294967295
+wrap u32 u8 4294967295
+conv u32 u16 0
+wrap u32 u16 0
+conv u32 u16 1
+wrap u32 u16 1
+conv u32 u16 32768
+wrap u32 u16 32768
+conv u32 u16 65535
+wrap u32 u16 65535
+conv u32 u16 65536
+wrap u32 u16 65536
+conv u32 u16 4294967294
+wrap u32 u16 4294967294
+conv u32 u16 4294967295
+wrap u32 u16 4294967295
+conv u32 u64 0
+wrap u32 u64 0
+conv u32 u64 1
+wrap u32 u64 1
+conv u32 u64 4294967294
+wrap u32 u64 4294967294
+conv u32 u64 4294967295
+wrap u32 u64 4294967295
+conv u64 int 0
+conv u64 int 1
+conv u64 int 4503599627370496
+conv u64 int 9007199254740991
+conv u64 int 9007199254740992
+conv u64 int 18446744073709551614
+conv u64 int 18446744073709551615
+conv u64 i8 0
+wrap u64 i8 0
+conv u64 i8 1
+wrap u64 i8 1
+conv u64 i8 64
+wrap u64 i8 64
+conv u64 i8 127
+wrap u64 i8 127
+conv u64 i8 128
+wrap u64 i8 128
+conv u64 i8 18446744073709551614
+wrap u64 i8 18446744073709551614
+conv u64 i8 18446744073709551615
+wrap u64 i8 18446744073709551615
+conv u64 i16 0
+wrap u64 i16 0
+conv u64 i16 1
+wrap u64 i16 1
+conv u64 i16 16384
+wrap u64 i16 16384
+conv u64 i16 32767
+wrap u64 i16 32767
+conv u64 i16 32768
+wrap u64 i16 32768
+conv u64 i16 18446744073709551614
+wrap u64 i16 18446744073709551614
+conv u64 i16 18446744073709551615
+wrap u64 i16 18446744073709551615
+conv u64 i32 0
+wrap u64 i32 0
+conv u64 i32 1
+wrap u64 i32 1
+conv u64 i32 1073741824
+wrap u64 i32 1073741824
+conv u64 i32 2147483647
+wrap u64 i32 2147483647
+conv u64 i32 2147483648
+wrap u64 i32 2147483648
+conv u64 i32 18446744073709551614
+wrap u64 i32 18446744073709551614
+conv u64 i32 18446744073709551615
+wrap u64 i32 18446744073709551615
+conv u64 i64 0
+wrap u64 i64 0
+conv u64 i64 1
+wrap u64 i64 1
+conv u64 i64 4611686018427387904
+wrap u64 i64 4611686018427387904
+conv u64 i64 9223372036854775807
+wrap u64 i64 9223372036854775807
+conv u64 i64 9223372036854775808
+wrap u64 i64 9223372036854775808
+conv u64 i64 18446744073709551614
+wrap u64 i64 18446744073709551614
+conv u64 i64 18446744073709551615
+wrap u64 i64 18446744073709551615
+conv u64 u8 0
+wrap u64 u8 0
+conv u64 u8 1
+wrap u64 u8 1
+conv u64 u8 128
+wrap u64 u8 128
+conv u64 u8 255
+wrap u64 u8 255
+conv u64 u8 256
+wrap u64 u8 256
+conv u64 u8 18446744073709551614
+wrap u64 u8 18446744073709551614
+conv u64 u8 18446744073709551615
+wrap u64 u8 18446744073709551615
+conv u64 u16 0
+wrap u64 u16 0
+conv u64 u16 1
+wrap u64 u16 1
+conv u64 u16 32768
+wrap u64 u16 32768
+conv u64 u16 65535
+wrap u64 u16 65535
+conv u64 u16 65536
+wrap u64 u16 65536
+conv u64 u16 18446744073709551614
+wrap u64 u16 18446744073709551614
+conv u64 u16 18446744073709551615
+wrap u64 u16 18446744073709551615
+conv u64 u32 0
+wrap u64 u32 0
+conv u64 u32 1
+wrap u64 u32 1
+conv u64 u32 2147483648
+wrap u64 u32 2147483648
+conv u64 u32 4294967295
+wrap u64 u32 4294967295
+conv u64 u32 4294967296
+wrap u64 u32 4294967296
+conv u64 u32 18446744073709551614
+wrap u64 u32 18446744073709551614
+conv u64 u32 18446744073709551615
+wrap u64 u32 18446744073709551615
+tofloat int 9007199254740991
+tofloat int -9007199254740991
+tofloat int 0
+tofloat i64 9223372036854775807
+tofloat i64 -9223372036854775808
+tofloat i64 9007199254740993
+tofloat i64 9007199254740995
+tofloat i64 1152921504606847105
+tofloat u64 18446744073709551615
+tofloat u64 18446744073709550591
+tofloat u64 9223372036854775808
+tofloat u64 9007199254740993
+tofloat i32 -2147483648
+tofloat u32 4294967295
+tofloat i64 123456789012345678
+tofloat u64 12345678901234567890
+tofloat i64 -9223372036854775807
+tofloat u64 9223372036854775809
+tof32 int 9007199254740991
+tof32 int 16777217
+tof32 int 16777219
+tof32 i32 2147483647
+tof32 u64 18446744073709551615
+tof32 i64 -9223372036854775808
+tof32 int 0
+tof32 i64 1152921573326323713 # 2^60 + 2^36 + 1: one rounding gives 2^60 + 2^37, the rule `f32(float(x))` gives 2^60
+f32.of f:3fb999999999999a # 0.1
+f32.of f:3fc999999999999a # 0.2
+f32.of f:3fd5555555555555 # 0.3333333333333333
+f32.of f:4170000010000000 # 16777217
+f32.of f:47efffffe0000000 # 3.4028234663852886e+38
+f32.of f:47effffff0000000 # 3.4028235677973366e+38
+f32.of f:48078287f49c4a1d # 1e+39
+f32.of f:c8078287f49c4a1d # -1e+39
+f32.of f:366244ce242c5561 # 1e-46
+f32.of f:36a0000000000000 # 1.401298464324817e-45
+f32.of f:3690000000000000 # 7.006492321624085e-46
+f32.of f:7ff8000000000000 # NaN
+f32.of f:8000000000000000 # 0
+f32.of f:3ff0000010000000 # 1.0000000596046448
+f32.add f:3fb999999999999a f:3fc999999999999a # 0.1 0.2
+f32.mul f:3fb999999999999a f:3fc999999999999a # 0.1 0.2
+f32.div f:3fb999999999999a f:3fc999999999999a # 0.1 0.2
+f32.add f:4170000000000000 f:3ff0000000000000 # 16777216 1
+f32.mul f:4170000000000000 f:3ff0000000000000 # 16777216 1
+f32.div f:4170000000000000 f:3ff0000000000000 # 16777216 1
+f32.add f:47d2ced32a16a1b1 f:47d2ced32a16a1b1 # 1e+38 1e+38
+f32.mul f:47d2ced32a16a1b1 f:47d2ced32a16a1b1 # 1e+38 1e+38
+f32.div f:47d2ced32a16a1b1 f:47d2ced32a16a1b1 # 1e+38 1e+38
+f32.add f:39b4484bfeebc2a0 f:39b4484bfeebc2a0 # 1e-30 1e-30
+f32.mul f:39b4484bfeebc2a0 f:39b4484bfeebc2a0 # 1e-30 1e-30
+f32.div f:39b4484bfeebc2a0 f:39b4484bfeebc2a0 # 1e-30 1e-30
+f32.add f:3fd5555555555555 f:4008000000000000 # 0.3333333333333333 3
+f32.mul f:3fd5555555555555 f:4008000000000000 # 0.3333333333333333 3
+f32.div f:3fd5555555555555 f:4008000000000000 # 0.3333333333333333 3
+f32.add f:3fe6666666666666 f:3fb999999999999a # 0.7 0.1
+f32.mul f:3fe6666666666666 f:3fb999999999999a # 0.7 0.1
+f32.div f:3fe6666666666666 f:3fb999999999999a # 0.7 0.1
+f.rem f:4016000000000000 f:4000000000000000 # 5.5 % 2
+f.rem f:c016000000000000 f:4000000000000000 # -5.5 % 2
+f.rem f:4016000000000000 f:c000000000000000 # 5.5 % -2
+f.rem f:c016000000000000 f:c000000000000000 # -5.5 % -2
+f.rem f:3ff0000000000000 f:0000000000000000 # 1 % 0
+f.rem f:0000000000000000 f:3ff0000000000000 # 0 % 1
+f.rem f:8000000000000000 f:3ff0000000000000 # 0 % 1
+f.rem f:7ff0000000000000 f:4000000000000000 # Infinity % 2
+f.rem f:4000000000000000 f:7ff0000000000000 # 2 % Infinity
+f.rem f:7fe1ccf385ebc8a0 f:000730d67819e8d2 # 1e+308 % 1e-308
+f.rem f:4010000000000000 f:4000000000000000 # 4 % 2
+f.rem f:c010000000000000 f:4000000000000000 # -4 % 2

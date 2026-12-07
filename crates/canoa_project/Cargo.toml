@@ -1,0 +1,25 @@
+[package]
+name = "canoa_project"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+canoa_base.workspace = true
+canoa_syntax.workspace = true
+canoa_check.workspace = true
+canoa_ir.workspace = true
+canoa_lower.workspace = true
+canoa_emit_ts.workspace = true
+canoa_emit_rust.workspace = true
+canoa_emit_swift.workspace = true
+canoa_emit_kotlin.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+expect-test.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,11 @@
+// The two errors of NUM2 in a body: `/` gives a `float`, so an `int` result needs `.div`; and a
+// `let` that starts as a whole literal is an `int`, so a `float` cannot be stored in it later.
+export fn half(n: int): int {
+  return n / 2 //~ CN2017
+}
+
+export fn bump(n: int): int {
+  let total = 0
+  total = n + 0.5 //~ CN2018
+  return total
+}

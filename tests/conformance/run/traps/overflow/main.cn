@@ -1,0 +1,15 @@
+// An `int` result outside -(2^53 - 1) to 2^53 - 1 traps with `integer overflow` (NUM1, ERR2), at the
+// same place on every target: 2^52 * 2 is 2^53, one more than the largest `int`, although a
+// native 64-bit integer holds it. The lines printed before the trap are flushed first (STR7).
+export fn main() {
+  let n = 1
+  let i = 0
+  while (i < 60) {
+    n = n * 2
+    i += 1
+    if (i >= 50) {
+      print(`2^${i} = ${n}`)
+    }
+  }
+  print("not reached")
+}

@@ -1,0 +1,163 @@
+// The native tests of the Swift runtime (`cn_rt.swift`), run by the target tests of `canoa_emit_swift`
+// (`CANOA_TARGET_TESTS=1`), which compile this file with the runtime and read the output. The fixtures come from
+// the number lab (`labs/number-tower`):
+// - `float_text.txt`: the IEEE bits and the text of Node's `Number.prototype.toString` (NUM5) for the 285 values of
+//   `cases/floattext.in` and the 1,000 values of `tools/gen_cases.ts doubles`;
+// - `int_edges.txt`: the cases of design A (`int`), `f.rem` and `tofloat int` of `cases/edges.expected`, and the
+//   index functions of section 6.1 of `language/numbers-and-text.md`.
+//
+//   main floats < float_text.txt   `<bits> <text>` for each line, under the start function
+//   main edges < int_edges.txt     `<case> => <result>` for each case, with the forms that the printer writes
+//   main trap <case>               `before`, then the case under the start function: it traps
+//   main <scenario> [n]            the scenarios at the end of this file
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
+
+func fbits(_ x: Double) -> String {
+    if x.isNaN { return "f:7ff8000000000000" }
+    let h = String(x.bitPattern, radix: 16)
+    return "f:" + String(repeating: "0", count: 16 - h.count) + h
+}
+
+func pf(_ s: Substring) -> Double { Double(bitPattern: UInt64(s.dropFirst(2), radix: 16)!) }
+
+/// One case of `int_edges.txt`, with the Swift forms of `language/numbers-and-text.md`, section 6.1.
+func eval(_ op: Substring, _ a: [Substring]) -> String {
+    func i(_ k: Int) -> Int { Int(a[k])! }
+    func f(_ k: Int) -> Double { pf(a[k]) }
+    switch op {
+    case "a.add": return String(cnIntAdd(i(0), i(1)))
+    case "a.sub": return String(cnIntSub(i(0), i(1)))
+    case "a.mul": return String(cnIntMul(i(0), i(1)))
+    case "a.neg": return String((-i(0)))
+    case "a.div": return String(cnIntDiv(i(0), i(1)))
+    case "a.rem": return String(cnIntRem(i(0), i(1)))
+    case "a.pow": return String(cnIntPow(i(0), i(1)))
+    case "a.fdiv": return fbits((Double(i(0)) / Double(i(1))))
+    case "a.floor": return String(cnIntFromFloat(f(0).rounded(.down)))
+    case "a.ceil": return String(cnIntFromFloat(f(0).rounded(.up)))
+    case "a.trunc": return String(cnIntFromFloat(f(0).rounded(.towardZero)))
+    case "a.round": return String(cnIntFromFloat(cnRoundHalfUp(f(0))))
+    case "a.text":
+        var w = CnWriter()
+        w.write(i(0))
+        return "\"" + w.finish() + "\""
+    case "f.rem": return fbits(f(0).truncatingRemainder(dividingBy: f(1)))
+    case "tofloat": return fbits(Double(i(1))) // `tofloat int <n>`
+    case "idx.add": return String(cnIdxAdd(i(0), i(1)))
+    case "idx.mul": return String(cnIdxMul(i(0), i(1)))
+    case "idx.cadd": return String(cnIdxCheckedAdd(i(0), i(1)))
+    case "idx.cmul": return String(cnIdxCheckedMul(i(0), i(1)))
+    default: fatalError("unknown operation \(op)")
+    }
+}
+
+/// `op arg arg # comment` without the comment, as the operation and its arguments.
+func parse(_ text: Substring) -> (Substring, [Substring]) {
+    let words = (text.split(separator: "#").first ?? "").split(separator: " ")
+    return (words[0], Array(words.dropFirst()))
+}
+
+func printLine(_ text: String) { cnPrint { cn_o in cn_o.write(text) } }
+
+let args = CommandLine.arguments
+switch args.count > 1 ? args[1] : "" {
+case "floats":
+    cnStart()
+    while let line = readLine() {
+        let bits = line.prefix(16)
+        let x = Double(bitPattern: UInt64(bits, radix: 16)!)
+        cnPrint { cn_o in
+            cn_o.write(bits)
+            cn_o.write(" ")
+            cnWriteFloat(&cn_o, x)
+        }
+        if cnFloatText(x) != line.dropFirst(17) { printLine("cnFloatText differs from cnWriteFloat") }
+    }
+    exit(cnEnd(0))
+case "edges":
+    while let line = readLine() {
+        let left = line[..<line.firstRange(of: " => ")!.lowerBound]
+        let (op, a) = parse(left)
+        printLine(left + " => " + eval(op, a))
+    }
+case "trap":
+    cnStart()
+    printLine("before")
+    let (op, a) = parse(Substring(args.dropFirst(2).joined(separator: " ")))
+    printLine("after " + eval(op, a))
+    exit(cnEnd(0))
+case "message":
+    cnStart()
+    printLine("before")
+    cnTrap("the message")
+case "assert":
+    cnStart()
+    cnAssert(true)
+    printLine("before")
+    cnAssert(false, "this text is not written")
+    exit(cnEnd(0))
+case "int-in":
+    cnStart()
+    printLine("before")
+    printLine(String(cnIntIn(9_007_199_254_740_991)))
+    printLine(String(cnIntIn(-9_007_199_254_740_992)))
+    exit(cnEnd(0))
+case "no-start":
+    printLine("before")
+    cnTrap("outside the start function")
+case "native":
+    // A failure of Swift itself under the start function: the handler of SIGILL and SIGTRAP flushes and ends with 70.
+    cnStart()
+    printLine("before")
+    let xs = [1, 2, 3]
+    printLine(String(xs[args.count + 5]))
+    exit(cnEnd(0))
+case "end":
+    cnStart()
+    printLine("before")
+    exit(cnEnd(Int(args[2])!))
+case "big":
+    // More than the 65,536 bytes of the buffer, then one line longer than the buffer: the order stays.
+    cnStart()
+    for i in 0..<2_000 { cnPrint { cn_o in cn_o.write(i); cn_o.write(String(repeating: "-", count: 95)) } }
+    printLine(String(repeating: "x", count: 70_000))
+    printLine("end")
+    exit(cnEnd(0))
+case "strings":
+    let pairs: [(String, String)] = [
+        ("", ""), ("", "a"), ("a", "b"), ("ab", "abc"), ("Z", "a"), ("\u{E9}", "e\u{301}"), ("e\u{301}", "e\u{301}"),
+        ("\u{FF5E}", "\u{1F600}"), ("\u{1F600}", "\u{1F600}"), ("a\u{0}", "a"), ("\u{7F}", "\u{80}"),
+    ]
+    for (a, b) in pairs { printLine("\(cnStrEq(a, b)) \(cnStrCompare(a, b))") }
+case "writer":
+    var w = CnWriter(capacity: 1)
+    w.write("ab")
+    w.write("xcdx".dropFirst().dropLast())
+    w.write(Unicode.Scalar(0x1F600)!)
+    w.write(-42)
+    w.write(Int64.min)
+    w.write(UInt64.max)
+    w.write(0)
+    let copy = w
+    w.write("!")
+    printLine(w.toString())
+    printLine(copy.toString())
+    var long = CnWriter()
+    for _ in 0..<1_000 { long.write("0123456789") }
+    printLine(String(long.toString().utf8.count) + " " + String(CnWriter().finish().isEmpty))
+    printLine(w.finish())
+case "float":
+    for (a, b) in [(2.0, 0.5), (1.0, Double.infinity), (-1.0, -Double.infinity), (1.0, Double.nan), (Double.nan, 0.0),
+                   (0.0, -1.0), (-8.0, 1.0 / 3.0), (10.0, 21.0)] {
+        printLine(cnFloatText(cnFloatPow(a, b)))
+    }
+    for x in [2.5, -2.5, 0.49999999999999994, -0.5, 1.5, -1.5] { printLine(cnFloatText(cnRoundHalfUp(x))) }
+default:
+    fatalError("unknown mode")
+}

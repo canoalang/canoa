@@ -1,0 +1,58 @@
+## Swift: counter/swift/probes.swift (one process for each case; status 134 = stopped by the runtime)
+swift  a  status 0  a 2
+swift  b  status 134  Simultaneous accesses to 0x…, but modification requires exclusive access.
+swift  c  status 134  Simultaneous accesses to 0x…, but modification requires exclusive access.
+swift  d  status 134  Simultaneous accesses to 0x…, but modification requires exclusive access.
+swift  d2  status 0  d2 1
+swift  e  status 134  Simultaneous accesses to 0x…, but modification requires exclusive access.
+swift  f  status 0  f 3 then 4
+swift  g  status 0  g [1, 2, 5, 11, 12]
+swift  h  status 0  h [1, 2, 5, 11, 12]
+swift  i  status 134  Simultaneous accesses to 0x…, but modification requires exclusive access.
+swift  j  status 134  Simultaneous accesses to 0x…, but modification requires exclusive access.
+swift  k  status 0  k [2, 4, 10] 6
+swift  q  status 0  q 2
+swift  q2  status 134  Simultaneous accesses to 0x…, but modification requires exclusive access.
+swift  o  status 134  Simultaneous accesses to 0x…, but modification requires exclusive access.
+swift  p  status 134  Simultaneous accesses to 0x…, but modification requires exclusive access.
+swift  n  status 0  i v | set(&xs[i()], v()) v i | set2(v(), &xs[i()]) n [0, 7, 0] 
+swift  r  status 0  r by index [2, 4, 10, 0]
+swift  r2  status 0  r2 copy in, copy out [2, 4, 10]
+
+## Swift: counter/swift/p2c1-two-amp-through-index.swift (expected: rejected)
+counter/swift/p2c1-two-amp-through-index.swift:9:11: error: overlapping accesses to 'grid', but modification requires exclusive access; consider copying to a local variable [#ExclusivityViolation]
+
+## Rust: expected rejections
+rustc p2c1_index_then_field: error[E0502] error[E0502] error[E0499] error[E0502] 
+rustc p2c6_view_of_temporary: error[E0716] error[E0507] 
+## Rust: fixed forms and readings
+rust  p2c1_ok_cut_at_index: 2 9 3 8 0 
+rust  p2c6_ok: a c 1 
+rust  p2c4_cell_in_loop: 1 
+
+## TypeScript (Bun)
+bun   p2c1-index-then-field: 2;9 3 8 0;
+bun   p2c2-extern-runs-kept-lambda: 4 4;
+bun   p2c4-cell-in-loop: 3;
+bun   p2c5-copy-in-out-record: 12;2;
+bun   p2-order: i v | set(&xs[i()], v());v i | set2(v(), &xs[i()]);
+
+## Kotlin: counter/kotlin/Probes.kt
+kotlin loop over a list that the body changes, View:      ConcurrentModificationException
+kotlin loop over a list that the body changes, Snapshot:  1,2,3,10,20
+kotlin loop, the body changes an element, View:           10   (reference 0)
+kotlin loop, the body changes an element, Snapshot:       0
+kotlin P2-C2 extern runs a kept lambda, view:             4 4   (reference 3 4)
+kotlin P2-C5 `&` record, the object itself:               12   (Rust and Swift: 2)
+kotlin P2-C5 `&` record, copy in and copy out:            2
+kotlin `&n: int` with a result, holder class:             0.35 ns/call  check 1099471627776
+kotlin `&n: int` with a result, Pair (boxed):             0.69 ns/call  check 1099471627776
+kotlin `&n: int` with a result, cell from the caller:     0.38 ns/call  check 1099471627776
+kotlin the same by hand (a field of the owner):           1.05 ns/call  check 1099471627776
+kotlin order: i v | set(&xs[i()], v())
+kotlin order: v i | set2(v(), &xs[i()])
+kotlin rd(p, bump()) with the object itself:              11   (reference 2)
+
+## Kotlin: C08 of part 1. refined/kotlin/07-state-machine.kt with the enum shared ("val before = doc", no R8 copy)
+kotlin prints:   editing a: 1|2
+expected:        editing a: 1

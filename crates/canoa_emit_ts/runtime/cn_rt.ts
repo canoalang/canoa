@@ -1,0 +1,230 @@
+// The TypeScript runtime of Canoa (TGT6), the part that M1 needs. `canoa_emit_ts::project_files` embeds this
+// file with `include_str!` and writes it after the header line of PRJ6 as `cn_rt.ts`, the one runtime module of
+// the build unit. Erasable syntax only; it compiles under the settings of TEST3 and needs no `@types/node`: it
+// reaches Node 24 and Bun 1.4 through the small types below. In a browser, where `process` does not exist,
+// `print` and the trap line use the console (`language/execution.md`, section 3.7).
+
+// ----- The host -----
+
+type CnFs = { writeSync(fd: number, buffer: Uint8Array, offset: number): number };
+type CnProcess = {
+  argv: string[];
+  exitCode?: number;
+  stdout: { isTTY?: boolean };
+  exit(code: number): never;
+  on(event: string, listener: (error: unknown) => void): unknown;
+  getBuiltinModule(id: "node:fs"): CnFs;
+};
+declare const console: { log(text: string): void; error(text: string): void };
+declare const TextEncoder: new () => { encode(text: string): Uint8Array };
+declare function queueMicrotask(callback: () => void): void;
+
+const cn_process: CnProcess | undefined = (globalThis as unknown as { process?: CnProcess }).process;
+let cn_fsModule: CnFs | undefined;
+/** One `Int32Array` for the wait of 1 ms after `EAGAIN` (`execution.md`, section 3.7). */
+const cn_sleep = new Int32Array(new SharedArrayBuffer(4));
+
+/** Writes every byte to the file descriptor; waits 1 ms after `EAGAIN`; ignores any other error (STR7). */
+function cn_write(fd: number, bytes: Uint8Array): void {
+  const fs = (cn_fsModule ??= (cn_process as CnProcess).getBuiltinModule("node:fs"));
+  for (let at = 0; at < bytes.length; ) {
+    try {
+      at += fs.writeSync(fd, bytes, at);
+    } catch (e) {
+      if ((e as { code?: unknown } | null)?.code !== "EAGAIN") return;
+      Atomics.wait(cn_sleep, 0, 0, 1);
+    }
+  }
+}
+
+// ----- Text (`language/numbers-and-text.md`, sections 8.5, 11.6 and 13.2) -----
+
+const cn_encoder = new TextEncoder();
+let cn_flat = 0;
+
+/** UTF-8 bytes of `s`. The read of one character flattens a string built with `+=` (STR4); `cn_flat` keeps it. */
+export function cn_utf8Encode(s: string): Uint8Array {
+  cn_flat ^= s.charCodeAt(0);
+  return cn_encoder.encode(s);
+}
+
+/** The order of strings by scalars (STR5): -1, 0 or 1. */
+export function cn_strCompare(a: string, b: string): number {
+  if (a === b) return 0;
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  if (i === n) return a.length < b.length ? -1 : a.length > b.length ? 1 : 0;
+  let x = a.charCodeAt(i);
+  let y = b.charCodeAt(i);
+  if (x >= 0xd800 && y >= 0xd800) {
+    x = x < 0xe000 ? x + 0x2000 : x - 0x800;
+    y = y < 0xe000 ? y + 0x2000 : y - 0x800;
+  }
+  return x < y ? -1 : 1;
+}
+
+// ----- `print` and the flush (`language/execution.md`, section 3.7) -----
+
+const CN_BUFFER = 65536;
+const cn_buffer = new Uint8Array(CN_BUFFER);
+let cn_used = 0;
+/** Set by the start function (section 3.6, step 1): only then does `print` keep bytes in the buffer. */
+let cn_underMain = false;
+/** Standard output is a terminal: each `print` is written at once (flush point 5). */
+let cn_tty = false;
+
+/** `print(x)` with the text of `x`: the text and one line feed, as UTF-8. */
+export function cn_print(text: string): void {
+  if (cn_process === undefined) {
+    console.log(text);
+    return;
+  }
+  const bytes = cn_utf8Encode(text + "\n");
+  if (!cn_underMain || cn_tty) {
+    cn_write(1, bytes);
+    return;
+  }
+  if (cn_used + bytes.length > CN_BUFFER) cn_flush();
+  if (bytes.length > CN_BUFFER) {
+    cn_write(1, bytes);
+    return;
+  }
+  if (cn_used === 0) queueMicrotask(cn_flush);
+  cn_buffer.set(bytes, cn_used);
+  cn_used += bytes.length;
+}
+
+/** Writes the bytes that `print` holds. */
+export function cn_flush(): void {
+  if (cn_used === 0) return;
+  const n = cn_used;
+  cn_used = 0;
+  cn_write(1, cn_buffer.subarray(0, n));
+}
+
+// ----- Traps (ERR2, ERR3; `language/execution.md`, section 5) -----
+
+const CN_MARK: symbol = Symbol.for("canoa.trap");
+
+/** Raises the trap with the line `canoa: trap: <text>`: an `Error` marked with `Symbol.for("canoa.trap")`. */
+export function cn_trap(text: string): never {
+  throw Object.assign(new Error("canoa: trap: " + text), { [CN_MARK]: true });
+}
+
+/** Whether `e` is a trap (section 5.8). */
+export function cn_isTrap(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as Record<symbol, unknown>)[CN_MARK] === true;
+}
+
+const CN_LIMITS: readonly string[] = [
+  "Invalid string length",
+  "Invalid array length",
+  "Map maximum size exceeded",
+  "Set maximum size exceeded",
+  "Array buffer allocation failed",
+  "Out of memory",
+];
+
+/** Whether `e` is a limit of the engine (G10, point 8): never a trap (section 5.6). */
+export function cn_isLimit(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  if (e.name === "InternalError") return e.message === "too much recursion";
+  return e.name === "RangeError" && (e.message.startsWith("Maximum call stack size exceeded") || CN_LIMITS.includes(e.message));
+}
+
+export function cn_overflowTrap(): never {
+  return cn_trap("integer overflow");
+}
+export function cn_divTrap(): never {
+  return cn_trap("division by zero");
+}
+export function cn_convTrap(): never {
+  return cn_trap("conversion out of range");
+}
+export function cn_charTrap(): never {
+  return cn_trap("invalid char");
+}
+export function cn_argTrap(): never {
+  return cn_trap("invalid argument");
+}
+export function cn_indexTrap(): never {
+  return cn_trap("index out of range");
+}
+
+// spec gap: no chapter spells `assert` in TypeScript; the runtime function keeps the order of evaluation of a call.
+/** `assert(condition, message)` outside a `test` block: the trap `assertion failed`; the message is not written (MOD4). */
+export function cn_assert(condition: boolean, _message?: string): void {
+  if (!condition) cn_trap("assertion failed");
+}
+
+// ----- Numbers (`language/numbers-and-text.md`, section 6.1) -----
+
+const CN_MAX = 9007199254740991;
+
+/** The `Checked` product of section 6.1. */
+function cn_mul(a: number, b: number): number {
+  const t = Math.imul(a, b);
+  const p = a * b;
+  if (t === p) return t;
+  if (p > CN_MAX || p < -CN_MAX) cn_overflowTrap();
+  return p;
+}
+
+/** `a ** b` on two `int`: exact; traps for a negative exponent and when the result leaves the range. */
+export function cn_intPow(a: number, b: number): number {
+  if (b < 0) cn_trap("negative exponent");
+  let r = 1;
+  let base = a;
+  let e = b;
+  while (e > 0) {
+    if (e % 2 === 1) r = cn_mul(r, base);
+    e = Math.trunc(e / 2);
+    if (e > 0) base = cn_mul(base, base);
+  }
+  return r;
+}
+
+// ----- The start function (MOD3; `language/execution.md`, section 3.6) -----
+
+/** The line for an error that reaches the start function: the trap line, or the native text of a limit (section 5.6). */
+function cn_line(e: unknown): string {
+  if (cn_isLimit(e)) return String(e);
+  return cn_isTrap(e) ? (e as Error).message : "canoa: trap: foreign exception";
+}
+
+/** Step 7 of section 3.6 on a server platform: flush, the line to standard error, status 70. */
+function cn_fail(e: unknown): never {
+  cn_flush();
+  cn_write(2, cn_utf8Encode(cn_line(e) + "\n"));
+  return (cn_process as CnProcess).exit(70);
+}
+
+// spec gap: the start function `cn_main` of each program calls this function; its name and its form wait for the
+// target chapter. `main` is the function `main` of the entry module, which takes `args: string[]` or nothing.
+/** Runs `main` under the start function: steps 1, 2, 4, 6, 7, 8 and 12 of section 3.6 for a synchronous `main`. */
+export function cn_start(main: (args: string[]) => number | void): void {
+  const p = cn_process;
+  cn_underMain = true;
+  if (p === undefined) {
+    try {
+      main([]);
+    } catch (e) {
+      if (cn_isLimit(e)) throw e;
+      console.error(cn_line(e));
+    }
+    return;
+  }
+  cn_tty = p.stdout.isTTY === true;
+  p.on("exit", cn_flush);
+  p.on("uncaughtException", cn_fail);
+  p.on("unhandledRejection", cn_fail);
+  let status = 0;
+  try {
+    const result = main(p.argv.slice(2));
+    if (typeof result === "number") status = result >= 0 && result <= 255 ? result : cn_convTrap();
+  } catch (e) {
+    cn_fail(e);
+  }
+  p.exitCode = status;
+}

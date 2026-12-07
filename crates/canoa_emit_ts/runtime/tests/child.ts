@@ -1,0 +1,43 @@
+// The programs of the trap tests of cn_rt.test.ts: `child.ts <scene> [args]` runs one scene under the start function.
+import { cn_assert, cn_convTrap, cn_divTrap, cn_intPow, cn_overflowTrap, cn_print, cn_start, cn_trap } from "../cn_rt.ts";
+
+let cn_t1 = 0;
+const add = (a: number, b: number): number =>
+  (cn_t1 = a + b, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_overflowTrap(), cn_t1);
+const deeper = (n: number): number => deeper(n + 1) + 1;
+
+function main(args: string[]): number | void {
+  const scene = args[0];
+  if (scene === "args") {
+    cn_print(args.slice(1).join("|"));
+    return;
+  }
+  if (scene === "status") {
+    cn_print("seven");
+    return 7;
+  }
+  if (scene === "status-range") return 256;
+  if (scene === "void") {
+    cn_print("a");
+    cn_print("b");
+    return;
+  }
+  if (scene === "big") {
+    for (let i = 0; i < 3000; i++) cn_print(`${i} ` + "x".repeat(95 - String(i).length));
+    cn_print("y".repeat(70000));
+    cn_print(String(add(9007199254740991, 1)));
+    return;
+  }
+  cn_print("before");
+  const zero = args.length - 1;
+  if (scene === "overflow") cn_print(String(add(9007199254740991, 1)));
+  if (scene === "division") cn_print(String((zero === 0 && cn_divTrap(), Math.trunc(7 / zero) + 0)));
+  if (scene === "assert") cn_assert(zero === 1, "never written");
+  if (scene === "trap") cn_trap("two words\nand a second line");
+  if (scene === "conversion") cn_print(String((cn_t1 = Math.floor(NaN), cn_t1 >= -9007199254740991 && cn_t1 <= 9007199254740991 || cn_convTrap(), cn_t1 + 0)));
+  if (scene === "exponent") cn_print(String(cn_intPow(2, zero - 1)));
+  if (scene === "foreign") throw new Error("not a trap");
+  if (scene === "limit") cn_print(String(deeper(0)));
+}
+
+cn_start(main);

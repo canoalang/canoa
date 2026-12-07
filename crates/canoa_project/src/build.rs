@@ -1,0 +1,822 @@
+//! `Snapshot::build`, the one entry to the steps (architecture, section 12.4; TOOL2).
+
+use std::sync::Arc;
+
+use canoa_base::{Code, Diagnostic, FileId, FxHashSet, Platform, Severity, Target, par_map};
+use canoa_check::{
+    Facts, FactsMode, FileHir, FileTypes, LocalFacts, SigError, SigPlace, Signatures, check,
+    fact_warnings, sig_diagnostic, solve_facts,
+};
+use canoa_ir::{
+    EmitOptions, FileIr, LowerOptions, ModuleMeta, Output, OutputFile, SourceInfo, SpanMap,
+};
+use canoa_lower::{LowerConfig, branches, caps, legalize, lower};
+use canoa_syntax::Parse;
+
+use crate::internal::{catch, declaration_error, error_types};
+use crate::json::map_file;
+use crate::workspace::{CheckKey, FactsKey, IrKey, OutKey, ROOT, Slot, Solved, module_path};
+use crate::{Snapshot, TargetConfig, target_name};
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Request {
+    pub files: Files,
+    pub goal: Goal,
+    pub options: BuildOptions,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Files {
+    All,
+    One(FileId),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Goal {
+    /// Steps 1 to 3.
+    Check,
+    /// Steps 1 to 4 and the warnings that read facts; with recorded texts, also the API comparison (stage A).
+    Facts {
+        recorded: Vec<(Target, Option<Arc<str>>)>,
+    },
+    /// Steps 1 to 5: also the warnings and hints of step 5 and the copies (VAL9).
+    Copies,
+    /// Steps 1 to 7 for one target and platform; the recorded API text goes to `tool_files`.
+    Emit {
+        target: Target,
+        platform: Option<Platform>,
+        emit: EmitOptions,
+    },
+}
+
+/// `probe` sets `LowerOptions::probe`. It is off unless the runner of TEST7, point 3, sets it; no command has a flag for it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct BuildOptions {
+    pub debug: bool,
+    pub ownership: bool,
+    pub facts: FactsMode,
+    pub probe: bool,
+}
+
+pub struct Built {
+    /// Sorted by path, start, end, code and message (TOOL12).
+    pub diagnostics: Vec<(FileId, Diagnostic)>,
+    /// The requested files with the outputs of steps 1 and 3: what the editor features read.
+    pub files: Vec<FileResult>,
+    pub signatures: Arc<Signatures>,
+    /// For `Copies`: each different IR of each lowered file, with the lowering configurations that share it;
+    /// `canoa check --copies` reads `FileIr::copies` (VAL9).
+    pub irs: Vec<(FileId, Vec<LowerConfig>, Arc<FileIr>)>,
+    /// For `Emit`: the module files and the project files, sorted by path, relative to the output folder.
+    pub outputs: Vec<OutputFile>,
+    /// For `Emit`: files of the tool folder `.canoa/`, relative to it (the recorded API, the span maps of Rust and Kotlin,
+    /// the declaration mirror of TypeScript).
+    pub tool_files: Vec<OutputFile>,
+}
+
+pub struct FileResult {
+    pub file: FileId,
+    pub parse: Arc<Parse>,
+    pub hir: Arc<FileHir>,
+    pub types: Arc<FileTypes>,
+}
+
+/// One IR of one file, with the lowering configurations that share its key.
+struct Lowered<'a> {
+    file: FileId,
+    slot: &'a Slot,
+    configs: Vec<LowerConfig>,
+    key: IrKey,
+    ir: Arc<FileIr>,
+}
+
+impl Snapshot {
+    /// The one entry to the steps (TOOL2). It never writes a file: a client gives `Built::outputs` to
+    /// `plan_writes` and the plan to the host layer.
+    pub fn build(&self, request: &Request) -> Built {
+        let all = request.files == Files::All;
+        let threads = self.project.threads;
+        let mut built = Built {
+            diagnostics: Vec::new(),
+            files: Vec::new(),
+            signatures: self.signatures.clone(),
+            irs: Vec::new(),
+            outputs: Vec::new(),
+            tool_files: Vec::new(),
+        };
+        // Point 1: the files.
+        let list: Vec<(FileId, &Slot)> = match request.files {
+            Files::All => self.unit_slots(),
+            Files::One(file) => match self.slot(file) {
+                Some(slot) if !file.is_declaration() => vec![(file, &**slot)],
+                _ => Vec::new(),
+            },
+        };
+        let diagnostics = &mut built.diagnostics;
+        if all {
+            diagnostics.extend(
+                self.unit
+                    .diagnostics
+                    .iter()
+                    .filter(|(file, _)| *file == ROOT)
+                    .cloned(),
+            );
+        }
+        if let Some(panic) = &self.unit.resolve_panic {
+            for &(file, slot) in &list {
+                let step1 = slot.parse.errors.iter().chain(&slot.hir.diagnostics);
+                diagnostics.extend(step1.map(|error| (file, error.clone())));
+            }
+            diagnostics.push((ROOT, panic.clone()));
+            return self.finish(built);
+        }
+
+        // Points 2 and 3: step 3 and the diagnostics of steps 1 to 3.
+        let types = par_map(threads, &list, |&(file, slot)| self.types(file, slot));
+        let mut broken = FxHashSet::default();
+        for (&(file, slot), types) in list.iter().zip(&types) {
+            let start = diagnostics.len();
+            self.file_diagnostics(file, slot, types, diagnostics);
+            if diagnostics[start..]
+                .iter()
+                .any(|(_, error)| error.severity == Severity::Error)
+            {
+                broken.insert(file);
+            }
+        }
+        if all {
+            self.declaration_diagnostics(diagnostics);
+        }
+        built.files = list
+            .iter()
+            .zip(&types)
+            .map(|(&(file, slot), types)| FileResult {
+                file,
+                parse: slot.parse.clone(),
+                hir: slot.hir.clone(),
+                types: types.clone(),
+            })
+            .collect();
+        // Point 4.
+        let debug = request.options.debug;
+        let (configs, target) = match &request.goal {
+            Goal::Check => return self.finish(built),
+            Goal::Facts { .. } | Goal::Copies => (self.copy_configs(debug), None),
+            Goal::Emit {
+                target,
+                platform,
+                emit,
+            } => (
+                vec![self.lower_config(*target, *platform, debug)],
+                Some((*target, self.emit_options(*target, emit, debug))),
+            ),
+        };
+
+        // Point 5: step 4 over every file of the unit, sorted by path.
+        let unit_types = if all {
+            types.clone()
+        } else {
+            par_map(threads, &self.unit_slots(), |&(file, slot)| {
+                self.types(file, slot)
+            })
+        };
+        let solved = self.solve(&unit_types, request.options.facts);
+        let diagnostics = &mut built.diagnostics;
+        if let Some(panic) = &solved.panic {
+            diagnostics.push((ROOT, panic.clone()));
+        }
+        // Point 6: the warnings that read facts.
+        let checked: Vec<(FileId, &Slot, &FileTypes)> = list
+            .iter()
+            .zip(&types)
+            .map(|(&(file, slot), types)| (file, slot, &**types))
+            .collect();
+        let warnings = par_map(threads, &checked, |&(file, slot, types)| {
+            catch("fact_warnings", || {
+                fact_warnings(file, &slot.hir, types, &solved.facts)
+            })
+            .unwrap_or_else(|panic| vec![panic])
+        });
+        for (&(file, ..), warnings) in checked.iter().zip(warnings) {
+            diagnostics.extend(warnings.into_iter().map(|warning| (file, warning)));
+        }
+        // Points 7 and 8. M4: the API comparison of stage A (section 11.5) is not made in M1.
+        if let Goal::Facts { .. } = request.goal {
+            return self.finish(built);
+        }
+
+        // Points 9 and 10: step 5 for each file without an error of steps 1 to 3.
+        let tests = match &request.goal {
+            Goal::Emit { emit, .. } => emit.tests,
+            _ => false,
+        };
+        let options = LowerOptions {
+            ownership: request.options.ownership,
+            conservative_facts: request.options.facts == FactsMode::Conservative,
+            interval_proof: true,
+            chain_nodes: true,
+            builders: true,
+            append_forms: true,
+            primitive_lists: true,
+            kotlin_inline: true,
+            tests,
+            probe: request.options.probe,
+        };
+        let lowerable: Vec<_> = checked
+            .into_iter()
+            .filter(|(file, ..)| !broken.contains(file))
+            .collect();
+        let lowered = par_map(threads, &lowerable, |&(file, slot, types)| {
+            self.lower_file(file, slot, types, &configs, &options, &solved.facts)
+        });
+        let mut irs = Vec::new();
+        for (file_irs, errors) in lowered {
+            irs.extend(file_irs);
+            for error in errors {
+                if !built.diagnostics.contains(&error) {
+                    built.diagnostics.push(error);
+                }
+            }
+        }
+        // Point 11.
+        let Some((target, emit)) = target else {
+            built.irs = irs
+                .into_iter()
+                .map(|lowered| (lowered.file, lowered.configs, lowered.ir))
+                .collect();
+            return self.finish(built);
+        };
+
+        // Point 12: step 6.
+        let printed = par_map(threads, &irs, |lowered| {
+            let key = OutKey {
+                ir: lowered.key.clone(),
+                target,
+                emit: emit.clone(),
+            };
+            lowered.slot.out.get(&key, || {
+                catch("legalize", || legalize(&lowered.ir, caps(target)))
+                    .and_then(|legal| catch("emit", || emit_module(target, &legal, &emit)))
+            })
+        });
+        let mut modules = Vec::new();
+        for (lowered, output) in irs.iter().zip(&printed) {
+            match &**output {
+                Ok(output) => modules.push(output),
+                Err(panic) => built.diagnostics.push((lowered.file, panic.clone())),
+            }
+        }
+        built.outputs = modules
+            .iter()
+            .flat_map(|output| output.files.iter().cloned())
+            .collect();
+
+        // Point 13: step 7, with every file and no error.
+        let failed = built
+            .diagnostics
+            .iter()
+            .any(|(_, error)| error.severity == Severity::Error);
+        if all && !failed {
+            let mut metas: Vec<ModuleMeta> =
+                modules.iter().map(|output| output.meta.clone()).collect();
+            metas.sort_by(|a, b| a.module.cmp(&b.module));
+            let project = match catch("project_files", || project_files(target, &metas, &emit)) {
+                Ok(files) => files,
+                Err(panic) => {
+                    built.diagnostics.push((ROOT, panic));
+                    Vec::new()
+                }
+            };
+            if matches!(target, Target::Rust | Target::Kotlin) {
+                let module_files = modules.iter().flat_map(|output| {
+                    output.files.iter().map(|file| (file, &*output.meta.source))
+                });
+                // A project file names `canoa.json` as its source (CD-architecture-23).
+                let project_files = project.iter().map(|file| (file, "canoa.json"));
+                built.tool_files = module_files
+                    .chain(project_files)
+                    .map(|(file, source)| OutputFile {
+                        path: format!("maps/{}/{}.json", target_name(target), file.path).into(),
+                        text: map_file(source, &file.map),
+                        map: SpanMap::default(),
+                        type_text: Vec::new(),
+                    })
+                    .collect();
+            }
+            // M4: the recorded API of section 11.5 and the declaration mirror of FFI8 are made by
+            // `canoa sync`, `canoa watch` and the service, which come with step M4 and M5.
+            built.outputs.extend(project);
+        }
+        self.finish(built)
+    }
+
+    /// Sorts in the order of section 5.5 (TOOL12) and keeps one of each equal pair: the union of the
+    /// lists of several builds shows each diagnostic one time (CD-architecture-33).
+    pub fn sort_diagnostics(&self, list: &mut Vec<(FileId, Diagnostic)>) {
+        fn key<'a>(
+            snapshot: &'a Snapshot,
+            (file, error): &'a (FileId, Diagnostic),
+        ) -> impl Ord + 'a {
+            (
+                snapshot.path(*file),
+                error.span.start,
+                error.span.end,
+                error.code,
+                error.message.as_str(),
+            )
+        }
+        list.sort_by(|a, b| key(self, a).cmp(&key(self, b)));
+        let mut out: Vec<(FileId, Diagnostic)> = Vec::with_capacity(list.len());
+        let mut run = 0;
+        for item in list.drain(..) {
+            if out
+                .last()
+                .is_some_and(|last| key(self, last) != key(self, &item))
+            {
+                run = out.len();
+            }
+            if !out[run..].contains(&item) {
+                out.push(item);
+            }
+        }
+        *list = out;
+    }
+
+    fn finish(&self, mut built: Built) -> Built {
+        self.sort_diagnostics(&mut built.diagnostics);
+        built.outputs.sort_by(|a, b| a.path.cmp(&b.path));
+        built.tool_files.sort_by(|a, b| a.path.cmp(&b.path));
+        built
+    }
+
+    fn unit_slots(&self) -> Vec<(FileId, &Slot)> {
+        self.unit
+            .files
+            .iter()
+            .filter_map(|&file| Some((file, &**self.slot(file)?)))
+            .collect()
+    }
+
+    fn check_key(&self, file: FileId) -> CheckKey {
+        self.keys
+            .get(file.0 as usize)
+            .cloned()
+            .flatten()
+            .unwrap_or_else(|| CheckKey {
+                project: self.project_gen,
+                imports: Arc::from([]),
+                reach: Arc::from([]),
+            })
+    }
+
+    /// Step 3 of one file through its cell.
+    fn types(&self, file: FileId, slot: &Slot) -> Arc<FileTypes> {
+        slot.types.get(&self.check_key(file), || {
+            catch("check", || {
+                check(file, &slot.hir, &self.signatures, &self.project.configs)
+            })
+            .unwrap_or_else(|panic| error_types(&slot.hir, panic))
+        })
+    }
+
+    /// The diagnostics of steps 1 to 3 of one file (section 3.4).
+    fn file_diagnostics(
+        &self,
+        file: FileId,
+        slot: &Slot,
+        types: &FileTypes,
+        out: &mut Vec<(FileId, Diagnostic)>,
+    ) {
+        let step1 = slot.parse.errors.iter().chain(&slot.hir.diagnostics);
+        out.extend(step1.map(|error| (file, error.clone())));
+        out.extend(
+            self.unit
+                .diagnostics
+                .iter()
+                .filter(|(at, _)| *at == file)
+                .cloned(),
+        );
+        out.extend(
+            self.step2_errors(file)
+                .map(|error| (file, self.sig_diagnostic(error))),
+        );
+        out.extend(types.diagnostics.iter().map(|error| (file, error.clone())));
+    }
+
+    /// The errors of steps 1 and 2 of the ten declaration files, as CN0003 (section 16, point 7).
+    fn declaration_diagnostics(&self, out: &mut Vec<(FileId, Diagnostic)>) {
+        for file in (0..FileId::DECLARATION_FILES).map(FileId) {
+            let Some(slot) = self.slot(file) else {
+                continue;
+            };
+            let step1 = slot
+                .parse
+                .errors
+                .iter()
+                .chain(&slot.hir.diagnostics)
+                .cloned();
+            let step2 = self
+                .step2_errors(file)
+                .map(|error| self.sig_diagnostic(error));
+            out.extend(
+                step1
+                    .chain(step2)
+                    .map(|error| (file, declaration_error(&error))),
+            );
+        }
+    }
+
+    /// The errors of step 2 whose place is in `file`, after the errors that the module graph found at its
+    /// imports. Step 2 gets the target `Missing` only from the module graph, which reports it, so a
+    /// `module-not-found` of step 2 at such an import is the same mistake and is left out.
+    fn step2_errors(&self, file: FileId) -> impl Iterator<Item = &SigError> {
+        let graph = self
+            .unit
+            .import_errors
+            .iter()
+            .filter(move |error| place_file(error.at) == file);
+        let resolve = self.signatures.errors.iter().filter(move |error| {
+            place_file(error.at) == file
+                && !(error.diagnostic.code == Code(2007)
+                    && self
+                        .unit
+                        .import_errors
+                        .iter()
+                        .any(|found| found.at == error.at))
+        });
+        graph.chain(resolve)
+    }
+
+    fn sig_diagnostic(&self, error: &SigError) -> Diagnostic {
+        let hir_of = |file: FileId| {
+            self.slot(file)
+                .map(|slot| &*slot.hir)
+                .expect("a place of step 2 names a file with a slot")
+        };
+        catch("sig_diagnostic", || sig_diagnostic(error, hir_of)).unwrap_or_else(|panic| panic)
+    }
+
+    /// Step 4 through the facts cell of the workspace.
+    fn solve(&self, unit_types: &[Arc<FileTypes>], mode: FactsMode) -> Arc<Solved> {
+        let locals = self.unit.files.iter().zip(unit_types);
+        let key = FactsKey {
+            mode,
+            locals: locals
+                .map(|(&file, types)| (file, types.local_facts.clone()))
+                .collect(),
+        };
+        self.facts.get(&key, || {
+            let files: Vec<(FileId, &LocalFacts)> = key
+                .locals
+                .iter()
+                .map(|(file, local)| (*file, &**local))
+                .collect();
+            match catch("solve_facts", || solve_facts(&files, mode)) {
+                Ok(facts) => Solved { facts, panic: None },
+                Err(panic) => Solved {
+                    facts: Facts::default(),
+                    panic: Some(panic),
+                },
+            }
+        })
+    }
+
+    /// Step 5 of one file for each lowering configuration: one IR for each different lowering key.
+    fn lower_file<'a>(
+        &self,
+        file: FileId,
+        slot: &'a Slot,
+        types: &FileTypes,
+        configs: &[LowerConfig],
+        options: &LowerOptions,
+        facts: &Facts,
+    ) -> (Vec<Lowered<'a>>, Vec<(FileId, Diagnostic)>) {
+        let mut errors = Vec::new();
+        let view = match catch("Facts::view", || facts.view(&types.local_facts)) {
+            Ok(view) => view,
+            Err(panic) => return (Vec::new(), vec![(file, panic)]),
+        };
+        let check = self.check_key(file);
+        let mut groups: Vec<(Vec<LowerConfig>, IrKey)> = Vec::new();
+        for config in configs {
+            let branches = match catch("branches", || branches(&slot.hir, config)) {
+                Ok(branches) => branches,
+                Err(panic) => {
+                    errors.push((file, panic));
+                    continue;
+                }
+            };
+            let key = IrKey {
+                check: check.clone(),
+                branches,
+                options: *options,
+                facts: view.clone(),
+            };
+            match groups.iter_mut().find(|(_, other)| *other == key) {
+                Some((configs, _)) => configs.push(*config),
+                None => groups.push((vec![*config], key)),
+            }
+        }
+        let module = self.module(file, slot);
+        let mut irs = Vec::new();
+        for (configs, key) in groups {
+            let ir = slot.ir.get(&key, || {
+                let lowered = || {
+                    lower(
+                        file,
+                        &module,
+                        &slot.hir,
+                        types,
+                        &self.signatures,
+                        &key.facts,
+                        &key.branches,
+                        &key.options,
+                    )
+                };
+                catch("lower", lowered).map(|mut ir| {
+                    // spec gap: `lower` gets no workspace path, and the header line of PRJ6 and the
+                    // position comments of TOOL11 read `FileIr::source`. `build` fills it.
+                    ir.source = SourceInfo {
+                        file: slot.path.clone(),
+                        line_starts: line_starts(&slot.text),
+                    };
+                    Arc::new(ir)
+                })
+            });
+            match &*ir {
+                Ok(ir) => {
+                    errors.extend(ir.warnings.iter().map(|warning| (file, warning.clone())));
+                    irs.push(Lowered {
+                        file,
+                        slot,
+                        configs,
+                        key,
+                        ir: ir.clone(),
+                    });
+                }
+                Err(panic) => errors.push((file, panic.clone())),
+            }
+        }
+        (irs, errors)
+    }
+
+    fn module(&self, file: FileId, slot: &Slot) -> Box<str> {
+        let source = self
+            .project
+            .packages
+            .first()
+            .map_or("", |package| &package.source);
+        self.unit
+            .modules
+            .get(&file)
+            .cloned()
+            .unwrap_or_else(|| module_path(&slot.path, source))
+    }
+
+    fn target(&self, target: Target) -> Option<&TargetConfig> {
+        self.project
+            .targets
+            .iter()
+            .find(|config| config.target == target)
+    }
+
+    /// Section 11.1, point 1: on TypeScript the target, the platform and `debug`; on Kotlin the target, the
+    /// platform of `canoa.json` and `debug`; on Swift and Rust the target only.
+    fn lower_config(&self, target: Target, platform: Option<Platform>, debug: bool) -> LowerConfig {
+        match target {
+            Target::Rust | Target::Swift => LowerConfig {
+                target,
+                platform: None,
+                debug: None,
+            },
+            Target::Ts | Target::Kotlin => LowerConfig {
+                target,
+                platform: platform.or_else(|| self.target(target)?.platforms.first().copied()),
+                debug: Some(debug),
+            },
+        }
+    }
+
+    /// Point 9: one configuration for each configured target and, on TypeScript and Kotlin, for each of
+    /// its platforms, in the order of `Configs`.
+    fn copy_configs(&self, debug: bool) -> Vec<LowerConfig> {
+        let mut list = Vec::new();
+        for target in Target::ALL {
+            let Some(config) = self.target(target) else {
+                continue;
+            };
+            match target {
+                Target::Rust | Target::Swift => list.push(self.lower_config(target, None, debug)),
+                Target::Ts | Target::Kotlin => {
+                    let mut platforms = config.platforms.clone();
+                    platforms.sort();
+                    list.extend(
+                        platforms
+                            .into_iter()
+                            .map(|platform| self.lower_config(target, Some(platform), debug)),
+                    );
+                }
+            }
+        }
+        list
+    }
+
+    /// Point 12: `debug` only on Kotlin (section 11.3), and the base package of MOD5 only on Kotlin.
+    fn emit_options(&self, target: Target, emit: &EmitOptions, debug: bool) -> EmitOptions {
+        let kotlin = target == Target::Kotlin;
+        let package = || self.target(Target::Kotlin)?.package.clone();
+        EmitOptions {
+            debug: kotlin && debug,
+            kotlin_package: if kotlin {
+                package().unwrap_or_else(|| "canoa".into())
+            } else {
+                "".into()
+            },
+            ..emit.clone()
+        }
+    }
+}
+
+fn place_file(place: SigPlace) -> FileId {
+    match place {
+        SigPlace::Import(file, _) | SigPlace::Test(file, _) => file,
+        SigPlace::Decl(def, _) => def.file,
+    }
+}
+
+fn line_starts(text: &str) -> Vec<u32> {
+    std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(i, _)| i as u32 + 1))
+        .collect()
+}
+
+fn emit_module(target: Target, ir: &FileIr, options: &EmitOptions) -> Output {
+    match target {
+        Target::Ts => canoa_emit_ts::emit(ir, options),
+        Target::Rust => canoa_emit_rust::emit(ir, options),
+        Target::Swift => canoa_emit_swift::emit(ir, options),
+        Target::Kotlin => canoa_emit_kotlin::emit(ir, options),
+    }
+}
+
+fn project_files(target: Target, modules: &[ModuleMeta], options: &EmitOptions) -> Vec<OutputFile> {
+    match target {
+        Target::Ts => canoa_emit_ts::project_files(modules, options),
+        Target::Rust => canoa_emit_rust::project_files(modules, options),
+        Target::Swift => canoa_emit_swift::project_files(modules, options),
+        Target::Kotlin => canoa_emit_kotlin::project_files(modules, options),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use canoa_base::Span;
+    use expect_test::expect;
+
+    use super::*;
+    use crate::Workspace;
+
+    fn request(goal: Goal) -> Request {
+        Request {
+            files: Files::All,
+            goal,
+            options: BuildOptions {
+                debug: true,
+                ownership: true,
+                facts: FactsMode::Inferred,
+                probe: false,
+            },
+        }
+    }
+
+    #[test]
+    fn project_errors_reach_the_build_and_the_order_is_the_order_of_paths() {
+        let mut workspace = Workspace::new(2);
+        workspace.set_text("canoa.json", Arc::from(r#"{"targets": {}, "extra": 1}"#));
+        workspace.set_text("src/main.cn", Arc::from("export fn main() {}\n"));
+        let snapshot = workspace.snapshot();
+        let built = snapshot.build(&request(Goal::Check));
+        let unknown = (ROOT, Code(5002), Span::new(16, 23));
+        assert!(
+            built
+                .diagnostics
+                .iter()
+                .any(|(file, error)| (*file, error.code, error.span) == unknown)
+        );
+        let mut list = vec![
+            (
+                FileId(11),
+                Diagnostic::new(Code(2001), Span::new(4, 5), "b"),
+            ),
+            (ROOT, Diagnostic::new(Code(5002), Span::new(9, 9), "a")),
+            (
+                FileId(11),
+                Diagnostic::new(Code(2001), Span::new(4, 5), "b"),
+            ),
+            (
+                FileId(11),
+                Diagnostic::new(Code(2001), Span::new(1, 9), "c"),
+            ),
+        ];
+        snapshot.sort_diagnostics(&mut list);
+        let shown: Vec<String> = list
+            .iter()
+            .map(|(file, error)| format!("{} {}", file.0, error.message))
+            .collect();
+        expect![[r#"["10 a", "11 c", "11 b"]"#]].assert_eq(&format!("{shown:?}"));
+    }
+
+    #[test]
+    fn lowering_configurations_follow_the_goal() {
+        let mut workspace = Workspace::new(1);
+        workspace.set_text(
+            "canoa.json",
+            Arc::from(r#"{"targets": {"kotlin": {"platform": "jvm", "package": "dev.app"}, "rust": {}, "ts": {"platform": "browser"}}}"#),
+        );
+        let snapshot = workspace.snapshot();
+        expect![[r#"
+            [
+                LowerConfig {
+                    target: Ts,
+                    platform: Some(
+                        Browser,
+                    ),
+                    debug: Some(
+                        false,
+                    ),
+                },
+                LowerConfig {
+                    target: Ts,
+                    platform: Some(
+                        Node,
+                    ),
+                    debug: Some(
+                        false,
+                    ),
+                },
+                LowerConfig {
+                    target: Rust,
+                    platform: None,
+                    debug: None,
+                },
+                LowerConfig {
+                    target: Kotlin,
+                    platform: Some(
+                        Jvm,
+                    ),
+                    debug: Some(
+                        false,
+                    ),
+                },
+            ]
+        "#]]
+        .assert_debug_eq(&snapshot.copy_configs(false));
+        let config = snapshot.lower_config(Target::Kotlin, None, true);
+        assert_eq!(config.platform, Some(Platform::Jvm));
+        let emit = snapshot.emit_options(Target::Kotlin, &EmitOptions::default(), true);
+        assert!(emit.debug && &*emit.kotlin_package == "dev.app");
+        let emit = snapshot.emit_options(Target::Ts, &EmitOptions::default(), true);
+        assert!(!emit.debug && emit.kotlin_package.is_empty());
+        assert_eq!(line_starts("a\nb\n"), [0, 2, 4]);
+    }
+
+    #[test]
+    #[ignore = "needs the pipeline"]
+    fn a_program_of_m1_builds_on_four_targets() {
+        let mut workspace = Workspace::new(2);
+        workspace.set_text(
+            "canoa.json",
+            Arc::from(
+                r#"{"main": "main.cn", "targets": {"ts": {"platform": "node"}, "rust": {}, "swift": {}, "kotlin": {"platform": "jvm"}}}"#,
+            ),
+        );
+        workspace.set_text(
+            "src/main.cn",
+            Arc::from("export fn main() {\n  let total = 0\n  for (const i of 0..<5) {\n    total += i\n  }\n  print(`total: ${total}`)\n}\n"),
+        );
+        let snapshot = workspace.snapshot();
+        let check = snapshot.build(&request(Goal::Check));
+        assert_eq!(check.diagnostics, Vec::new());
+        for target in Target::ALL {
+            let built = snapshot.build(&request(Goal::Emit {
+                target,
+                platform: None,
+                emit: EmitOptions::default(),
+            }));
+            assert_eq!(built.diagnostics, Vec::new(), "{target:?}");
+            assert!(!built.outputs.is_empty(), "{target:?}");
+            assert!(
+                built
+                    .outputs
+                    .iter()
+                    .all(|file| file.text.starts_with("// Generated by canoa from "))
+            );
+        }
+        let copies = snapshot.build(&request(Goal::Copies));
+        assert_eq!(
+            copies.irs.len(),
+            1,
+            "a file without `#if` is lowered one time"
+        );
+    }
+}

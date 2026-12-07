@@ -1,0 +1,121 @@
+pub fn sum_@V@(xs: &[INT]) -> INT {
+    let mut s: INT = 0;
+    for &x in xs {
+        s = ADD(s, x);
+    }
+    s
+}
+
+pub fn sum_bytes_@V@(xs: &[u8]) -> INT {
+    let mut s: INT = 0;
+    for &x in xs {
+        s = ADDPA(s, x as INT);
+    }
+    s
+}
+
+pub fn dot_@V@(a: &[INT], b: &[INT]) -> INT {
+    let n = MIN(LEN(a), LEN(b));
+    let mut s: INT = 0;
+    for i in 0..n {
+        s = ADD(s, MUL(ATP(a, i), ATP(b, i)));
+    }
+    s
+}
+
+pub fn fib_@V@(n: INT) -> INT {
+    if n < 2 {
+        return n;
+    }
+    ADD(fib_@V@(SUBP(n, 1)), fib_@V@(SUBP(n, 2)))
+}
+
+pub fn sieve_@V@(n: INT) -> INT {
+    let mut composite: Vec<bool> = vec![false; IDX(ADD(n, 1))];
+    let mut i: INT = 2;
+    while MUL(i, i) <= n {
+        if !AT(composite, i) {
+            let mut j: INT = MUL(i, i);
+            while j <= n {
+                SET(composite, j, true);
+                j = ADDPA(j, i);
+            }
+        }
+        i = ADDP(i, 1);
+    }
+    let mut count: INT = 0;
+    for k in 2..=n {
+        if !AT(composite, k) {
+            count = ADD(count, 1);
+        }
+    }
+    count
+}
+
+pub fn format_@V@(n: INT, base: INT) -> INT {
+    let mut out = String::new();
+    let mut buf = std::fmt::NumBuffer::<INT>::new();
+    for i in 0..n {
+        let v: INT = ADD(base, REMCP(MUL(i, 7919), 1000003));
+        out.push_str(v.format_into(&mut buf));
+        out.push(',');
+    }
+    STRLEN(out)
+}
+
+pub fn bsearch_@V@(xs: &[INT], key: INT) -> INT {
+    let mut lo: INT = 0;
+    let mut hi: INT = LEN(xs);
+    while lo < hi {
+        let mid: INT = ADDPA(lo, DIV2P(SUBP(hi, lo)));
+        if AT(xs, mid) < key {
+            lo = ADDP(mid, 1);
+        } else {
+            hi = mid;
+        }
+    }
+    if lo < LEN(xs) && ATP(xs, lo) == key { lo } else { -1 }
+}
+
+pub fn bsearch_all_@V@(xs: &[INT], keys: &[INT]) -> INT {
+    let mut hits: INT = 0;
+    for &k in keys {
+        if bsearch_@V@(xs, k) >= 0 {
+            hits = ADD(hits, 1);
+        }
+    }
+    hits
+}
+
+pub fn matmul_@V@(a: &[f64], b: &[f64], c: &mut [f64], n: INT) {
+    for i in 0..n {
+        for k in 0..n {
+            let aik = AT(a, ADD(MUL(i, n), k));
+            for j in 0..n {
+                let ij: INT = ADD(MUL(i, n), j);
+                SETP(c, ij, AT(c, ij) + aik * AT(b, ADD(MUL(k, n), j)));
+            }
+        }
+    }
+}
+
+pub fn run_@V@(h: &mut H, d: &Data) {
+    h.bench("sum", "@VN@", || sum_@V@(black_box(&d.XS)) as i64);
+    h.bench("sumBytes", "@VN@", || sum_bytes_@V@(black_box(&d.bytes)) as i64);
+    h.bench("dot", "@VN@", || dot_@V@(black_box(&d.DA), black_box(&d.DB)) as i64);
+    h.bench("fib", "@VN@", || fib_@V@(black_box(d.fib_n as INT)) as i64);
+    h.bench("sieve", "@VN@", || sieve_@V@(black_box(d.sieve_n as INT)) as i64);
+    h.bench("format", "@VN@", || format_@V@(black_box(d.format_n as INT), 0) as i64);
+    h.bench("bsearch", "@VN@", || bsearch_all_@V@(black_box(&d.SORTED), black_box(&d.KEYS)) as i64);
+    h.bench("matmul", "@VN@", || {
+        let mut c = vec![0.0f64; d.ma.len()];
+        matmul_@V@(black_box(&d.ma), black_box(&d.mb), &mut c, black_box(d.mat_n as INT));
+        mat_checksum(&c)
+    });
+}
+//#if big
+pub fn run_big_@V@(h: &mut H, d: &Data) {
+    h.bench("sumBig", "@VN@", || sum_@V@(black_box(&d.big64)) as i64);
+    h.bench("formatBig", "@VN@", || format_@V@(black_box(d.format_n as INT), black_box(1_700_000_000_000)) as i64);
+}
+//#endif

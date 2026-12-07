@@ -1,0 +1,189 @@
+//! The prelude and `std` functions as intrinsics (`toolchain/ir.md`, section 7).
+
+use crate::TargetSet;
+
+/// One variant for each key of `language/prelude-and-std.md`, in the order of its appendices. M1 has
+/// the keys of the M1 declaration files (`crates/canoa_check/prelude/`); the variant name follows
+/// section 7.2 (CD-ir-6).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(u16)]
+pub enum Intrinsic {
+    CorePrint,
+    CoreAssert,
+    CoreTrap,
+    IntConstruct,
+    IntMIN,
+    IntMAX,
+    IntDiv,
+    FloatConstruct,
+    FloatNaN,
+    FloatInfinity,
+    MathFloor,
+    MathCeil,
+    MathTrunc,
+    MathRound,
+    MathSqrt,
+    StringConstruct,
+}
+
+/// What lowering, the ownership pass and `legalize` know about one key.
+pub struct IntrinsicInfo {
+    pub key: &'static str,
+    /// A method: argument 0 of the call is the receiver.
+    pub receiver: bool,
+    /// The receiver is `&self`: the call changes it.
+    pub changes_receiver: bool,
+    // spec gap: the chapter does not say whether `params` holds `self`. It holds the parameters after
+    // `self`, because the receiver has its own fields.
+    /// The parameters that the prelude text declares after `self`.
+    pub params: &'static [ParamInfo],
+    pub effect: Effect,
+    /// The result is a view of the receiver (`@view`, VAL4).
+    pub view_result: bool,
+    /// The method has a consuming form (`@consuming`, VAL4, C-9).
+    pub consuming: bool,
+    /// The key has a native append form (CD-prelude-6).
+    pub append_native: bool,
+    pub chain: ChainRole,
+    /// The targets where the key exists (STD4).
+    pub targets: TargetSet,
+}
+
+/// The marks of a parameter in the prelude text.
+pub struct ParamInfo {
+    /// `@called`: a parameter of function type that is only called (VAL7).
+    pub called: bool,
+    /// `@stored`: the whole argument is stored (VAL5).
+    pub stored: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Effect {
+    /// No change of a place, no trap, no input from outside.
+    Pure,
+    /// As `Pure`, but the call may trap.
+    MayTrap,
+    /// Any other key.
+    Effect,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ChainRole {
+    None,
+    Combinator,
+    Reducer,
+}
+
+const PLAIN: ParamInfo = ParamInfo {
+    called: false,
+    stored: false,
+};
+
+/// A function or constant of the prelude with no mark and no receiver.
+const fn global(key: &'static str, params: &'static [ParamInfo], effect: Effect) -> IntrinsicInfo {
+    IntrinsicInfo {
+        key,
+        receiver: false,
+        changes_receiver: false,
+        params,
+        effect,
+        view_result: false,
+        consuming: false,
+        append_native: false,
+        chain: ChainRole::None,
+        targets: TargetSet::ALL,
+    }
+}
+
+static CORE_PRINT: IntrinsicInfo = global("core.print", &[PLAIN], Effect::Effect);
+static CORE_ASSERT: IntrinsicInfo = global("core.assert", &[PLAIN, PLAIN], Effect::MayTrap);
+static CORE_TRAP: IntrinsicInfo = global("core.trap", &[PLAIN], Effect::MayTrap);
+static INT_CONSTRUCT: IntrinsicInfo = global("int.construct", &[PLAIN], Effect::MayTrap);
+static INT_MIN: IntrinsicInfo = global("int.MIN", &[], Effect::Pure);
+static INT_MAX: IntrinsicInfo = global("int.MAX", &[], Effect::Pure);
+static INT_DIV: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("int.div", &[PLAIN], Effect::MayTrap)
+};
+static FLOAT_CONSTRUCT: IntrinsicInfo = global("float.construct", &[PLAIN], Effect::Pure);
+static FLOAT_NAN: IntrinsicInfo = global("float.NaN", &[], Effect::Pure);
+static FLOAT_INFINITY: IntrinsicInfo = global("float.Infinity", &[], Effect::Pure);
+static MATH_FLOOR: IntrinsicInfo = global("math.floor", &[PLAIN], Effect::MayTrap);
+static MATH_CEIL: IntrinsicInfo = global("math.ceil", &[PLAIN], Effect::MayTrap);
+static MATH_TRUNC: IntrinsicInfo = global("math.trunc", &[PLAIN], Effect::MayTrap);
+static MATH_ROUND: IntrinsicInfo = global("math.round", &[PLAIN], Effect::MayTrap);
+static MATH_SQRT: IntrinsicInfo = global("math.sqrt", &[PLAIN], Effect::Pure);
+static STRING_CONSTRUCT: IntrinsicInfo = global("string.construct", &[PLAIN], Effect::Pure);
+
+/// One `match` with no `_` arm.
+pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
+    match key {
+        Intrinsic::CorePrint => &CORE_PRINT,
+        Intrinsic::CoreAssert => &CORE_ASSERT,
+        Intrinsic::CoreTrap => &CORE_TRAP,
+        Intrinsic::IntConstruct => &INT_CONSTRUCT,
+        Intrinsic::IntMIN => &INT_MIN,
+        Intrinsic::IntMAX => &INT_MAX,
+        Intrinsic::IntDiv => &INT_DIV,
+        Intrinsic::FloatConstruct => &FLOAT_CONSTRUCT,
+        Intrinsic::FloatNaN => &FLOAT_NAN,
+        Intrinsic::FloatInfinity => &FLOAT_INFINITY,
+        Intrinsic::MathFloor => &MATH_FLOOR,
+        Intrinsic::MathCeil => &MATH_CEIL,
+        Intrinsic::MathTrunc => &MATH_TRUNC,
+        Intrinsic::MathRound => &MATH_ROUND,
+        Intrinsic::MathSqrt => &MATH_SQRT,
+        Intrinsic::StringConstruct => &STRING_CONSTRUCT,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Intrinsic as I;
+
+    const ALL: [Intrinsic; 16] = [
+        I::CorePrint,
+        I::CoreAssert,
+        I::CoreTrap,
+        I::IntConstruct,
+        I::IntMIN,
+        I::IntMAX,
+        I::IntDiv,
+        I::FloatConstruct,
+        I::FloatNaN,
+        I::FloatInfinity,
+        I::MathFloor,
+        I::MathCeil,
+        I::MathTrunc,
+        I::MathRound,
+        I::MathSqrt,
+        I::StringConstruct,
+    ];
+
+    /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.
+    fn variant_name(key: &str) -> String {
+        key.split('.')
+            .map(|part| part[..1].to_uppercase() + &part[1..])
+            .collect()
+    }
+
+    #[test]
+    fn each_variant_is_named_after_its_key() {
+        for (i, key) in ALL.into_iter().enumerate() {
+            assert_eq!(key as usize, i, "ALL follows the order of the enum");
+            assert_eq!(format!("{key:?}"), variant_name(info(key).key));
+        }
+        let mut names: Vec<_> = ALL.iter().map(|&key| variant_name(info(key).key)).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), ALL.len(), "two keys give one variant name");
+    }
+
+    #[test]
+    fn only_a_method_has_a_receiver() {
+        let methods: Vec<_> = ALL.into_iter().filter(|&key| info(key).receiver).collect();
+        assert_eq!(methods, [I::IntDiv]);
+        assert!(ALL.into_iter().all(|key| !info(key).changes_receiver));
+    }
+}

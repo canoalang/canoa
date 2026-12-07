@@ -1,0 +1,18 @@
+// The text of `string` values at the top level (STR7): the text itself, with no quotes and no
+// escapes, written as UTF-8; templates, `+` on strings and `string(x)`.
+export fn main() {
+  print("hello")
+  print("")
+  print("a\"b")
+  print("back\\slash")
+  print("tab\there")
+  print("two\nlines")
+  print("é ü 漢字 😀")
+  print("\u{48}\u{49}")
+  const who = "world"
+  print(`hello, ${who}!`)
+  print(`${who}${who}`)
+  print("con" + "cat")
+  print(`${1} ${-2.5} ${true} ${"s"}`)
+  print(string(42) + string(0.5) + string(false))
+}

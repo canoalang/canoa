@@ -1,0 +1,6 @@
+// A name that no scope declares is the error unknown-name; the right name on the next line is fine.
+export fn hello() {
+  const greeting = "hello"
+  print(greting) //~ CN2003
+  print(greeting)
+}

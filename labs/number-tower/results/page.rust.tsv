@@ -1,0 +1,6 @@
+RESULT	rust	page	push_str, NumBuffer, capacity 64 kB (STR4)	12207.00	12299.00	53693
+RESULT	rust	page	push_str, NumBuffer, no capacity	12446.00	12610.00	53693
+RESULT	rust	page	`out += piece`, numbers through to_string()	29940.00	30197.00	53693
+RESULT	rust	page	write! into the String	40077.00	40203.00	53693
+RESULT	rust	page	format! for each row	61998.00	63402.00	53693
+RESULT	rust	page	a String for each row, then concat	95479.00	100086.00	53693

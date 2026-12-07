@@ -1,0 +1,10 @@
+RESULT	ts-bun	page	`out += template` for each row (STR4), a flat string	52470	55231	53693
+RESULT	ts-bun	page	`out += template` for each row (STR4), then UTF-8 bytes	75876	79369	53693
+RESULT	ts-bun	page	`out += piece` for each piece, a flat string	58003	61089	53693
+RESULT	ts-bun	page	`out += piece` for each piece, then UTF-8 bytes	88240	92039	53693
+RESULT	ts-bun	page	parts.push(row), then join, a flat string	53265	56624	53693
+RESULT	ts-bun	page	parts.push(row), then join, then UTF-8 bytes	54879	58253	53693
+RESULT	ts-bun	page	rows.map(..).join(""), a flat string	53342	56163	53693
+RESULT	ts-bun	page	rows.map(..).join(""), then UTF-8 bytes	53236	56007	53693
+RESULT	ts-bun	page	`out += template` for each row (STR4), made flat, then UTF-8 bytes	55410	57509	53693
+RESULT	ts-bun	page	`out += template` for each row (STR4), not read: a tree of pieces, not a page	13894	14644	53693

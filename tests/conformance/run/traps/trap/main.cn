@@ -1,0 +1,15 @@
+// `trap(message)` writes `canoa: trap: <message>` and ends the program with 70 (ERR2). The message
+// holds a line feed, so the first line of standard error ends there, and only that part is
+// compared (CD-execution-26).
+fn ratio(a: int, b: int): float {
+  if (b == 0) {
+    trap("ratio with b = 0\nthe caller gave no parts")
+  }
+  return a / b
+}
+
+export fn main() {
+  print(ratio(1, 4))
+  print(ratio(1, 0))
+  print("not reached")
+}

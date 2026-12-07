@@ -1,0 +1,15 @@
+FACT	ts-node	01 type of a char	no char type: a `number` (the code point) or a `string` of one scalar (1 or 2 UTF-16 code units)
+FACT	ts-node	02 a value that is not a scalar (U+D800)	can exist in a `string` (a lone surrogate) and in a `number`
+FACT	ts-node	03 native length	1 1 2 1 2 4 4 8 (UTF-16 code units)
+FACT	ts-node	04 length in scalars (helper)	1 1 2 1 1 2 2 5
+FACT	ts-node	05 native: U+00E9 == U+0065 U+0301	false
+FACT	ts-node	06 native: U+0065 U+0301 starts with U+0065	true
+FACT	ts-node	07 native: U+0065 U+0301 includes U+0065	true
+FACT	ts-node	08 native: U+FF5E < U+1F600	false
+FACT	ts-node	09 native map: keys U+00E9 and U+0065 U+0301	2 keys
+FACT	ts-node	10 native upper case of U+00DF, U+0149	U+0053 U+0053 | U+02BC U+004E
+FACT	ts-node	11 native lower case of U+0391 U+03A3, U+0130	U+03B1 U+03C2 | U+0069 U+0307
+FACT	ts-node	12 native trim removes	U+0009 U+000B U+00A0 U+1680 U+2028 U+202F U+3000 U+FEFF
+FACT	ts-node	13 native split of "a,b,,c" by ","	4 parts
+FACT	ts-node	14 native split of "ab" by ""	2 parts
+FACT	ts-node	15 at(1), slice(1, 3), indexOf of U+1F600 in "a" U+1F600 "b" U+1F600 (helpers)	U+1F600 | U+1F600 U+0062 | 1

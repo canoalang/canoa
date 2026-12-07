@@ -1,0 +1,3 @@
+// std/html.canoa: the module std:html
+// M1 declares nothing here (architecture, section 20.1, point 5). The full text is appendix B.5 of
+// `language/prelude-and-std.md`.

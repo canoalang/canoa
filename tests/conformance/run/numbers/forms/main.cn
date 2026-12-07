@@ -1,0 +1,22 @@
+// The number forms of the POC corpus (`examples/legacy/e01`), ported to Canoa. Where the rules of
+// Canoa differ from the POC, the expected output follows Canoa:
+// - `/` of two `int` values gives a `float` (NUM2), so the whole division is `.div` (toward zero,
+//   as the POC `/` was).
+// - There is no `long`: an `int` holds 3000000000 * 2 (NUM1).
+// - `toFloat(7)` is `float(7)`, and `toInt(x)` is `Math.trunc(x)` (NUM6).
+// - An `int` is not 32 bits (NUM1): `average(2147483647, 1)` is 1073741824, where the POC trapped.
+//   The last line adds 1 to the largest `int`, so the program still ends with the overflow trap.
+fn average(a: int, b: int): int {
+  return (a + b).div(2)
+}
+
+export fn main() {
+  print(`${average(7, 2)}`)
+  print(`${(-7).div(2)} ${-7 % 2}`)
+  const big = 3000000000
+  print(`${big * 2}`)
+  print(`${float(7) / 2.0} ${1.0} ${0.1 + 0.2} ${1e21}`)
+  print(`${Math.trunc(2.9)} ${Math.trunc(-2.9)}`)
+  print(`${average(2147483647, 1)}`)
+  print(`${average(9007199254740991, 1)}`)
+}

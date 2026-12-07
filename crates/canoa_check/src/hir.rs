@@ -1,0 +1,440 @@
+//! Step 1: the HIR of one file (architecture, section 7.2).
+
+use canoa_base::{CfgExpr, Diagnostic, FileId, IdVec, Interner, LineIndex, Span, Symbol, Target};
+use canoa_syntax::Parse;
+
+use crate::{BodyId, DeclIndex, ExprId, ItemId, LocalId, PatId, StmtId, Summary, TypeExprId};
+
+#[derive(Debug)]
+pub struct FileHir {
+    pub file: FileId,
+    pub names: Interner,
+    pub items: IdVec<ItemId, Item>,
+    pub bodies: IdVec<BodyId, Body>,
+    pub types: IdVec<TypeExprId, TypeExpr>,
+    pub summary: Summary,
+    pub index: SourceIndex,
+    /// The line starts of the text: for the position comments of TOOL11 and for the clients.
+    pub lines: LineIndex,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(Debug)]
+pub struct Item {
+    pub name: Symbol,
+    pub vis: Vis,
+    /// The conjunction of the `#if` conditions around the item, as written.
+    pub cfg: CfgExpr,
+    /// The index of the item in the summary. `None` for a `test` block and a raw block.
+    pub decl: Option<DeclIndex>,
+    /// The `impl` that holds the item.
+    pub parent: Option<ItemId>,
+    /// `@ts(...)`, `@rust(...)`, `@swift(...)`, `@kotlin(...)` (SYN13).
+    pub attrs: Vec<RawText>,
+    pub kind: ItemKind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub enum Vis {
+    Private,
+    Export,
+    Public,
+}
+
+#[derive(Debug)]
+pub enum ItemKind {
+    Fn {
+        sig: FnSig,
+        body: BodyId,
+    },
+    Record {
+        type_params: Vec<TypeParam>,
+        fields: Vec<Field>,
+    },
+    Enum {
+        type_params: Vec<TypeParam>,
+        raw: Option<TypeExprId>,
+        variants: Vec<Variant>,
+    },
+    Alias {
+        type_params: Vec<TypeParam>,
+        ty: TypeExprId,
+    },
+    /// `impl Name<T> { ... }`: `Item::name` is the name that it writes. `members` are its functions and constants.
+    Impl {
+        type_params: Vec<TypeParam>,
+        members: Vec<ItemId>,
+    },
+    Const {
+        ty: Option<TypeExprId>,
+        init: BodyId,
+    },
+    Let {
+        ty: Option<TypeExprId>,
+        init: BodyId,
+    },
+    Test {
+        name: Box<str>,
+        body: BodyId,
+    },
+    /// `inline` is empty for the host form (FFI2).
+    ExternFn {
+        sig: FnSig,
+        inline: Vec<RawText>,
+    },
+    ExternType {
+        entries: Vec<RawText>,
+    },
+    Raw(RawText),
+}
+
+/// Target text, byte for byte (FFI3).
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct RawText {
+    pub target: Target,
+    pub text: Box<str>,
+    pub span: Span,
+}
+
+#[derive(Debug)]
+pub struct FnSig {
+    pub type_params: Vec<TypeParam>,
+    /// `self` or `&self` (SYN12).
+    pub receiver: Option<Written>,
+    pub params: Vec<ParamDecl>,
+    /// `None`: no result type is written.
+    pub result: Option<TypeExprId>,
+    pub is_async: bool,
+}
+
+#[derive(Debug)]
+pub struct TypeParam {
+    pub name: Symbol,
+    pub bounds: Vec<TypeExprId>,
+}
+
+#[derive(Debug)]
+pub struct ParamDecl {
+    /// `None` when the parameter is a pattern; the pattern is in `Body::params`.
+    pub name: Option<Symbol>,
+    pub ty: TypeExprId,
+    pub written: Written,
+    pub default: Option<BodyId>,
+    pub rest: bool,
+}
+
+/// What the source says about a parameter: nothing, or `&` (VAL6).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Written {
+    Plain,
+    Mut,
+}
+
+#[derive(Debug)]
+pub struct Field {
+    pub name: Symbol,
+    pub ty: TypeExprId,
+    pub optional: bool,
+    pub default: Option<BodyId>,
+}
+
+#[derive(Debug)]
+pub struct Variant {
+    pub name: Symbol,
+    pub fields: Vec<Field>,
+    pub raw: Option<Lit>,
+}
+
+/// A type as written. Names are not resolved yet.
+#[derive(Debug)]
+pub enum TypeExpr {
+    Missing,
+    Named {
+        path: Vec<Symbol>,
+        args: Vec<TypeExprId>,
+    },
+    Optional(TypeExprId),
+    Array(TypeExprId),
+    Tuple(Vec<TypeExprId>),
+    Shape(Vec<Field>),
+    Fn {
+        params: Vec<TypeExprId>,
+        result: TypeExprId,
+        is_async: bool,
+    },
+}
+
+/// One body: a function, an initializer, a default value or a test. Ids are local to the body.
+#[derive(Debug)]
+pub struct Body {
+    pub params: Vec<PatId>,
+    pub exprs: IdVec<ExprId, Expr>,
+    pub stmts: IdVec<StmtId, Stmt>,
+    pub pats: IdVec<PatId, Pat>,
+    pub locals: IdVec<LocalId, Local>,
+    pub root: ExprId,
+}
+
+#[derive(Debug)]
+pub struct Local {
+    pub name: Symbol,
+    pub kind: LocalKind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LocalKind {
+    Const,
+    Let,
+    Param(Written),
+    LoopVar { in_place: bool },
+    Bind,
+}
+
+/// The source forms, sugar included. `language/grammar.md` gives the forms.
+#[derive(Debug)]
+pub enum Expr {
+    Missing,
+    Lit(Lit),
+    Name(Symbol),
+    /// `.Circle`: the enum comes from the expected type (SYN5).
+    Variant(Symbol),
+    Template(Vec<TemplatePart>),
+    Member {
+        receiver: ExprId,
+        name: Symbol,
+        optional: bool,
+    },
+    Index {
+        receiver: ExprId,
+        index: ExprId,
+        optional: bool,
+    },
+    Call {
+        callee: ExprId,
+        type_args: Vec<TypeExprId>,
+        args: Vec<Arg>,
+        optional: bool,
+    },
+    Record(Vec<RecordPart>),
+    /// An array or a tuple: the expected type decides (step 3).
+    Array(Vec<ArrayPart>),
+    Lambda {
+        params: Vec<PatId>,
+        result: Option<TypeExprId>,
+        body: ExprId,
+        is_async: bool,
+    },
+    Unary(UnOp, ExprId),
+    Binary(BinOp, ExprId, ExprId),
+    Cond {
+        cond: ExprId,
+        then: ExprId,
+        otherwise: ExprId,
+    },
+    Is {
+        value: ExprId,
+        variant: Symbol,
+    },
+    Match {
+        on: ExprId,
+        arms: Vec<Arm>,
+    },
+    Range {
+        from: ExprId,
+        to: ExprId,
+        closed: bool,
+    },
+    Force(ExprId),
+    Await(ExprId),
+    Spawn(ExprId),
+    Try(ExprId),
+    /// `new C(args)` and `x as T`: legal only on a foreign value (SYN14).
+    New {
+        class: ExprId,
+        args: Vec<Arg>,
+    },
+    As {
+        value: ExprId,
+        ty: TypeExprId,
+    },
+    Return(Option<ExprId>),
+    Break(Option<Symbol>),
+    Continue(Option<Symbol>),
+    Block(Vec<StmtId>),
+}
+
+#[derive(Debug)]
+pub enum Arg {
+    Value(ExprId),
+    Mut(ExprId),
+    Spread(ExprId),
+}
+
+#[derive(Debug)]
+pub enum RecordPart {
+    Field { name: Symbol, value: ExprId },
+    Shorthand(Symbol),
+    Spread(ExprId),
+}
+
+#[derive(Debug)]
+pub enum ArrayPart {
+    Item(ExprId),
+    Spread(ExprId),
+}
+
+#[derive(Debug)]
+pub struct Arm {
+    pub pat: PatId,
+    pub guard: Option<ExprId>,
+    pub body: ExprId,
+}
+
+#[derive(Debug)]
+pub enum TemplatePart {
+    Text(Box<str>),
+    Value(ExprId),
+}
+
+/// A number keeps its text: its type comes from the expected type (NUM4).
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum Lit {
+    Null,
+    Bool(bool),
+    Int(Box<str>),
+    Float(Box<str>),
+    Char(char),
+    Str(Box<str>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum UnOp {
+    Neg,
+    Not,
+    BitNot,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Pow,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+    Coalesce,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Shl,
+    Shr,
+}
+
+#[derive(Debug)]
+pub enum Stmt {
+    Bind {
+        pat: PatId,
+        mutable: bool,
+        ty: Option<TypeExprId>,
+        init: ExprId,
+    },
+    Assign {
+        place: ExprId,
+        op: Option<BinOp>,
+        value: ExprId,
+    },
+    /// `x++` and `x--`.
+    Step {
+        place: ExprId,
+        up: bool,
+    },
+    Expr(ExprId),
+    /// `_ = expr` (SYN16).
+    Drop(ExprId),
+    If {
+        cond: ExprId,
+        then: Vec<StmtId>,
+        otherwise: Option<Vec<StmtId>>,
+    },
+    While {
+        label: Option<Symbol>,
+        cond: ExprId,
+        body: Vec<StmtId>,
+    },
+    For {
+        label: Option<Symbol>,
+        pat: PatId,
+        in_place: bool,
+        over: ExprId,
+        body: Vec<StmtId>,
+    },
+    CfgIf {
+        cond: CfgExpr,
+        then: Vec<StmtId>,
+        otherwise: Vec<StmtId>,
+    },
+}
+
+#[derive(Debug)]
+pub enum Pat {
+    Missing,
+    Wild,
+    Bind(LocalId),
+    /// A literal pattern, `null` included.
+    Lit(Lit),
+    /// `.V` has `fields: None`; `.V(p, q)` has every payload field by position.
+    Variant {
+        name: Symbol,
+        fields: Option<Vec<PatId>>,
+    },
+    Tuple(Vec<PatId>),
+    Record(Vec<(Symbol, PatId)>),
+    Or(Vec<PatId>),
+}
+
+/// Spans live here, beside the HIR, so that HIR values hold no position.
+#[derive(Debug)]
+pub struct SourceIndex {
+    pub items: IdVec<ItemId, Span>,
+    pub types: IdVec<TypeExprId, Span>,
+    pub bodies: IdVec<BodyId, BodySpans>,
+    /// Every occurrence of a name, sorted by span, with its role: rename and references are lookups.
+    pub occurrences: Vec<Occurrence>,
+}
+
+#[derive(Debug)]
+pub struct BodySpans {
+    pub exprs: IdVec<ExprId, Span>,
+    pub stmts: IdVec<StmtId, Span>,
+    pub pats: IdVec<PatId, Span>,
+    pub locals: IdVec<LocalId, Span>,
+}
+
+#[derive(Debug)]
+pub struct Occurrence {
+    pub span: Span,
+    pub role: Role,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Role {
+    Decl,
+    Ref,
+    ImportName,
+    ImportAlias,
+    ShorthandField,
+    Member,
+}
+
+/// Step 1, the last part: the HIR and the summary of one file, from its tree and nothing else.
+pub fn lower_hir(file: FileId, text: &str, parse: &Parse) -> FileHir {
+    crate::build::build(file, text, parse)
+}

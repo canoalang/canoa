@@ -1,0 +1,64 @@
+// 04: server-side rendering. An HTML table of 1,000 rows from records, with templates and a
+// writer passed down to helper functions.
+
+export type Row = { id: int, name: string, email: string, score: float, active: bool }
+export type Page = { title: string, rows: Row[] }
+
+export fn makePage(n: int): Page {
+  let rows: Row[] = []
+  for (const i of 0..<n) {
+    const name = i % 10 == 3 ? `Tom & "Jerry" <${i}>` : `User ${i}`
+    rows.push({ id: i, name: name, email: `user${i}@example.com`, score: i * 0.5, active: i % 3 == 0 })
+  }
+  return { title: "Users <all>", rows: rows }
+}
+
+fn writeEscaped(&w: TextWriter, text: string) {
+  if (!(text.includes("&") || text.includes("<") || text.includes(">") || text.includes("\""))) {
+    w.write(text)
+    return
+  }
+  w.write(text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;"))
+}
+
+fn renderCell(&w: TextWriter, text: string) {
+  w.write("<td>")
+  writeEscaped(&w, text)
+  w.write("</td>")
+}
+
+fn renderRow(&w: TextWriter, row: Row) {
+  w.write(`<tr class="${row.active ? "on" : "off"}"><td>${row.id}</td>`)
+  renderCell(&w, row.name)
+  renderCell(&w, row.email)
+  w.write(`<td>${row.score}</td></tr>\n`)
+}
+
+fn renderPage(&w: TextWriter, page: Page) {
+  w.write("<h1>")
+  writeEscaped(&w, page.title)
+  w.write(`</h1>\n<table data-rows="${page.rows.length}">\n`)
+  for (const row of page.rows) {
+    renderRow(&w, row)
+  }
+  w.write("</table>\n")
+}
+
+export fn render(page: Page): string {
+  let w = TextWriter()
+  renderPage(&w, page)
+  return w.toString()
+}
+
+export fn main() {
+  const page = makePage(1000)
+  const html = render(page)
+  const lines = html.split("\n")
+  print(lines.length)
+  print(lines[0])
+  print(lines[1])
+  print(lines[2])
+  print(lines[5])
+  print(lines[1001])
+  print(html.length)
+}

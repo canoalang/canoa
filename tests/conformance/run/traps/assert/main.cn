@@ -1,0 +1,13 @@
+// A failed `assert` outside a `test` block is the trap `assertion failed`; its message is not part
+// of the trap line (ERR2; execution, section 8.2).
+fn check(n: int) {
+  assert(n > 0, "n must be positive")
+  print(`${n} is positive`)
+}
+
+export fn main() {
+  check(2)
+  check(1)
+  check(0)
+  print("not reached")
+}

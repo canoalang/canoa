@@ -1,0 +1,6 @@
+sum to 0 = 0
+sum to 1 = 1
+sum to 2 = 3
+sum to 3 = 6
+even numbers below 7: 4
+sum to 100 = 5050

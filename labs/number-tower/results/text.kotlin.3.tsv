@@ -1,0 +1,64 @@
+RESULT	kotlin	length ascii 64	scalars	1.39	1.93	8192
+RESULT	kotlin	length ascii 64	native	1.42	1.86	8192
+RESULT	kotlin	at ascii 64	scalars	2.09	2.22	10717
+RESULT	kotlin	at ascii 64	native	1.10	1.13	10717
+RESULT	kotlin	slice ascii 64	scalars	8.34	8.45	10717
+RESULT	kotlin	slice ascii 64	native	7.36	7.46	10717
+RESULT	kotlin	indexOf ascii 64	scalars	8.95	9.06	6144
+RESULT	kotlin	indexOf ascii 64	native	8.16	8.27	6144
+RESULT	kotlin	iterate ascii 64	scalars: codePointAt loop (an Int for each char)	22.56	22.88	86610
+RESULT	kotlin	iterate ascii 64	native: for (c in s) (UTF-16 units)	58.56	62.19	86610
+RESULT	kotlin	chars() ascii 64	scalars: IntArray	22.44	24.31	2576
+RESULT	kotlin	chars() ascii 64	scalars: s.codePoints().toArray()	29.75	31.25	2576
+RESULT	kotlin	chars() ascii 64	native: CharArray	7.38	15.69	2576
+RESULT	kotlin	length ascii 65536	scalars	0.50	1.70	4194304
+RESULT	kotlin	length ascii 65536	native	0.44	0.47	4194304
+RESULT	kotlin	at ascii 65536	scalars	1.47	1.55	5308
+RESULT	kotlin	at ascii 65536	native	1.22	1.31	5308
+RESULT	kotlin	slice ascii 65536	scalars	8.30	8.36	5308
+RESULT	kotlin	slice ascii 65536	native	7.23	7.45	5308
+RESULT	kotlin	indexOf ascii 65536	scalars	1336.81	1364.80	1047552
+RESULT	kotlin	indexOf ascii 65536	native	1346.64	1375.80	1047552
+RESULT	kotlin	iterate ascii 65536	scalars: codePointAt loop (an Int for each char)	27337.00	27345.00	5581824
+RESULT	kotlin	iterate ascii 65536	native: for (c in s) (UTF-16 units)	60703.00	62893.00	5581824
+RESULT	kotlin	chars() ascii 65536	scalars: IntArray	23100.00	24596.00	65614
+RESULT	kotlin	chars() ascii 65536	scalars: s.codePoints().toArray()	28336.00	29450.00	65614
+RESULT	kotlin	chars() ascii 65536	native: CharArray	8778.00	10601.00	65614
+RESULT	kotlin	index loop ascii 4096	scalars: at(i) for each i	3873.00	3875.00	349093
+RESULT	kotlin	index loop ascii 4096	scalars: for c of s	1484.00	1497.00	349093
+RESULT	kotlin	index loop ascii 4096	native: UTF-16 unit at i	3647.00	3968.00	349093
+RESULT	kotlin	index loop ascii 16384	scalars: at(i) for each i	15122.00	15140.00	1395456
+RESULT	kotlin	index loop ascii 16384	scalars: for c of s	5887.00	5938.00	1395456
+RESULT	kotlin	index loop ascii 16384	native: UTF-16 unit at i	14939.00	15540.00	1395456
+RESULT	kotlin	length non-BMP 64	scalars	25.11	25.13	8192
+RESULT	kotlin	length non-BMP 64	native	1.13	1.20	8648
+RESULT	kotlin	at non-BMP 64	scalars	19.76	19.89	945688
+RESULT	kotlin	at non-BMP 64	native	3.14	3.21	1008488
+RESULT	kotlin	slice non-BMP 64	scalars	38.39	39.62	945688
+RESULT	kotlin	slice non-BMP 64	native	12.29	12.48	1008488
+RESULT	kotlin	indexOf non-BMP 64	scalars	35.67	35.83	6144
+RESULT	kotlin	indexOf non-BMP 64	native	14.26	14.48	6512
+RESULT	kotlin	iterate non-BMP 64	scalars: codePointAt loop (an Int for each char)	58.63	58.75	8622542
+RESULT	kotlin	iterate non-BMP 64	native: for (c in s) (UTF-16 units)	292.06	294.88	7692131
+RESULT	kotlin	chars() non-BMP 64	scalars: IntArray	95.75	98.63	2718
+RESULT	kotlin	chars() non-BMP 64	scalars: s.codePoints().toArray()	210.31	217.00	2718
+RESULT	kotlin	chars() non-BMP 64	native: CharArray	8.13	10.50	2775
+RESULT	kotlin	length non-BMP 65536	scalars	23271.14	24628.03	4194304
+RESULT	kotlin	length non-BMP 65536	native	0.45	0.50	4456448
+RESULT	kotlin	at non-BMP 65536	scalars	16707.88	17065.09	452732
+RESULT	kotlin	at non-BMP 65536	native	3.23	3.34	369329
+RESULT	kotlin	slice non-BMP 65536	scalars	12695.64	12834.81	452732
+RESULT	kotlin	slice non-BMP 65536	native	12.14	12.38	369329
+RESULT	kotlin	indexOf non-BMP 65536	scalars	36512.95	36872.86	4193280
+RESULT	kotlin	indexOf non-BMP 65536	native	11137.45	11398.25	4455360
+RESULT	kotlin	iterate non-BMP 65536	scalars: codePointAt loop (an Int for each char)	60267.00	61041.00	615932696
+RESULT	kotlin	iterate non-BMP 65536	native: for (c in s) (UTF-16 units)	291345.00	297858.00	549073688
+RESULT	kotlin	chars() non-BMP 65536	scalars: IntArray	106852.00	111514.00	65622
+RESULT	kotlin	chars() non-BMP 65536	scalars: s.codePoints().toArray()	193792.00	216228.00	65622
+RESULT	kotlin	chars() non-BMP 65536	native: CharArray	9606.00	11329.00	69718
+RESULT	kotlin	index loop non-BMP 4096	scalars: at(i) for each i	3430748.00	3523946.00	38506853
+RESULT	kotlin	index loop non-BMP 4096	scalars: for c of s	4124.00	4256.00	38506853
+RESULT	kotlin	index loop non-BMP 4096	native: UTF-16 unit at i	18340.00	18790.00	34328165
+RESULT	kotlin	index loop non-BMP 16384	scalars: at(i) for each i	53794750.00	54258322.00	153981930
+RESULT	kotlin	index loop non-BMP 16384	scalars: for c of s	16907.00	17636.00	153981930
+RESULT	kotlin	index loop non-BMP 16384	native: UTF-16 unit at i	73612.00	74087.00	137267178

@@ -1,0 +1,3 @@
+// std/time.canoa: the module std:time
+// M1 declares nothing here (architecture, section 20.1, point 5). The full text is appendix B.2 of
+// `language/prelude-and-std.md`.

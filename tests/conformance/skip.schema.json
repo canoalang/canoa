@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "skip.schema.json",
+  "title": "skip.json of the conformance suite (TEST1)",
+  "description": "The only way to turn a run case off on one target. An `unsupported` entry names the decision that allows it, and the case does not run on that target. An `xfail` entry names an issue; the case runs, a failure is reported as expected, and a pass fails the run.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["case", "target", "kind", "reason"],
+    "additionalProperties": false,
+    "properties": {
+      "case": {
+        "description": "The folder of the case below `run/`, with `/`: `numbers/forms`.",
+        "type": "string",
+        "pattern": "^[^/]+(/[^/]+)+$"
+      },
+      "target": { "enum": ["ts", "rust", "swift", "kotlin"] },
+      "kind": { "enum": ["unsupported", "xfail"] },
+      "decision": {
+        "description": "For `unsupported`: the decision that allows it, such as `ERR3`.",
+        "type": "string",
+        "pattern": "^[A-Z]+[0-9]+[a-z]?$"
+      },
+      "issue": {
+        "description": "For `xfail`: the issue that tracks the failure.",
+        "type": "string",
+        "minLength": 1
+      },
+      "reason": { "type": "string", "minLength": 1 }
+    },
+    "allOf": [
+      {
+        "if": { "properties": { "kind": { "const": "unsupported" } } },
+        "then": { "required": ["decision"], "not": { "required": ["issue"] } }
+      },
+      {
+        "if": { "properties": { "kind": { "const": "xfail" } } },
+        "then": { "required": ["issue"], "not": { "required": ["decision"] } }
+      }
+    ]
+  }
+}

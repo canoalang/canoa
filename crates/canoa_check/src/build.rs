@@ -1,0 +1,2026 @@
+//! Step 1: the HIR, the summary and the diagnostics of one file, from its tree and its text
+//! (architecture, sections 7.1 to 7.3).
+//!
+//! The diagnostics of step 1 here are the forms that the tree shows and later steps cannot see: a form
+//! that M1 does not have (`not-supported-yet`), and the errors that need the syntax.
+
+use canoa_base::{CfgExpr, Diagnostic, FileId, IdVec, Interner, LineIndex, Span, Symbol};
+use canoa_syntax::{NodeId, Parse, SyntaxKind as K};
+
+use crate::diag::{diag, fix, unsupported};
+use crate::syntax::{El, Syntax};
+use crate::{
+    Arg, BinOp, BindingText, Body, BodyId, BodySpans, DeclIndex, DeclKind, DeclSig, Expr, ExprId,
+    FileHir, FnSig, FnSigText, ImportNames, ImportSig, Item, ItemId, ItemKind, Lit, Local, LocalId,
+    LocalKind, Marks, Occurrence, ParamDecl, ParamText, Pat, PatId, Role, SourceIndex, Stmt, StmtId,
+    Summary, TemplatePart, TypeExpr, TypeExprId, TypeParam, TypeParamText, TypeText, UnOp, Vis,
+    Written,
+};
+
+/// The type names of the prelude that are not in the language of M1.
+const LATER_TYPES: [&str; 19] = [
+    "char",
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "f32",
+    "Array",
+    "Map",
+    "Set",
+    "Task",
+    "Result",
+    "Error",
+    "Bytes",
+    "Range",
+    "TextWriter",
+];
+
+/// The marks of the prelude dialect (`language/prelude-and-std.md`, section 2.2).
+const PRELUDE_MARKS: [&str; 6] = ["intrinsic", "called", "stored", "view", "consuming", "property"];
+
+/// The names that an `impl` of a user file cannot extend: the types and name spaces of the prelude.
+const PRELUDE_TYPES: [&str; 7] = ["int", "float", "bool", "string", "void", "never", "Math"];
+
+pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
+    let mut b = Builder {
+        syn: Syntax::new(text, parse),
+        file,
+        prelude: file.is_declaration(),
+        names: Interner::default(),
+        items: IdVec::new(),
+        item_spans: IdVec::new(),
+        bodies: IdVec::new(),
+        body_spans: IdVec::new(),
+        types: IdVec::new(),
+        type_spans: IdVec::new(),
+        summary: Summary {
+            imports: Vec::new(),
+            decls: Vec::new(),
+            tests: Vec::new(),
+        },
+        occurrences: Vec::new(),
+        diagnostics: Vec::new(),
+        top_stmts: Vec::new(),
+    };
+    for node in b.syn.children(parse.tree.root()) {
+        b.top(node);
+    }
+    b.top_level_statements();
+    b.occurrences.sort_by_key(|o| (o.span.start, o.span.end));
+    FileHir {
+        file,
+        names: b.names,
+        items: b.items,
+        bodies: b.bodies,
+        types: b.types,
+        summary: b.summary,
+        index: SourceIndex {
+            items: b.item_spans,
+            types: b.type_spans,
+            bodies: b.body_spans,
+            occurrences: b.occurrences,
+        },
+        lines: LineIndex::new(text),
+        diagnostics: b.diagnostics,
+    }
+}
+
+/// One body while it is built: the vectors of `Body` and `BodySpans`.
+#[derive(Default)]
+struct BodyB {
+    params: Vec<PatId>,
+    exprs: IdVec<ExprId, Expr>,
+    expr_spans: IdVec<ExprId, Span>,
+    stmts: IdVec<StmtId, Stmt>,
+    stmt_spans: IdVec<StmtId, Span>,
+    pats: IdVec<PatId, Pat>,
+    pat_spans: IdVec<PatId, Span>,
+    locals: IdVec<LocalId, Local>,
+    local_spans: IdVec<LocalId, Span>,
+}
+
+impl BodyB {
+    fn expr(&mut self, expr: Expr, span: Span) -> ExprId {
+        self.expr_spans.push(span);
+        self.exprs.push(expr)
+    }
+    fn stmt(&mut self, stmt: Stmt, span: Span) -> StmtId {
+        self.stmt_spans.push(span);
+        self.stmts.push(stmt)
+    }
+    /// A local and the pattern that binds it, both at the span of the name.
+    fn bind(&mut self, name: Symbol, kind: LocalKind, span: Span) -> PatId {
+        self.local_spans.push(span);
+        let local = self.locals.push(Local { name, kind });
+        self.pat_spans.push(span);
+        self.pats.push(Pat::Bind(local))
+    }
+}
+
+/// A parameter of a function: its name, the span of the name, and its form.
+type ParamName = (Symbol, Span, Written);
+
+struct Builder<'a> {
+    syn: Syntax<'a>,
+    file: FileId,
+    prelude: bool,
+    names: Interner,
+    items: IdVec<ItemId, Item>,
+    item_spans: IdVec<ItemId, Span>,
+    bodies: IdVec<BodyId, Body>,
+    body_spans: IdVec<BodyId, BodySpans>,
+    types: IdVec<TypeExprId, TypeExpr>,
+    type_spans: IdVec<TypeExprId, Span>,
+    summary: Summary,
+    occurrences: Vec<Occurrence>,
+    diagnostics: Vec<Diagnostic>,
+    top_stmts: Vec<NodeId>,
+}
+
+fn is_type_kind(kind: K) -> bool {
+    matches!(
+        kind,
+        K::PathType
+            | K::OptionalType
+            | K::ArrayType
+            | K::TupleType
+            | K::RecordType
+            | K::FnType
+            | K::ParenType
+            | K::UnionType
+            | K::IntersectionType
+            | K::LiteralType
+    )
+}
+
+fn is_pattern_kind(kind: K) -> bool {
+    matches!(
+        kind,
+        K::WildcardPattern
+            | K::BindPattern
+            | K::LiteralPattern
+            | K::VariantPattern
+            | K::TuplePattern
+            | K::RecordPattern
+            | K::OrPattern
+    )
+}
+
+fn comparison(op: BinOp) -> bool {
+    matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
+}
+
+/// The text between the quotes of a string literal, with its escapes read (`language/grammar.md`, section 2.6).
+pub(crate) fn string_value(literal: &str) -> String {
+    let inner = literal.strip_prefix('"').unwrap_or(literal);
+    unescape(inner.strip_suffix('"').unwrap_or(inner))
+}
+
+/// The value of the text of a string literal or a template part. The lexer has reported every bad escape;
+/// a bad one gives U+FFFD here.
+pub(crate) fn unescape(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    // A high surrogate of `\uHHHH` that waits for its low half.
+    let mut high: Option<u32> = None;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        if c != '\\' {
+            flush(&mut out, &mut high);
+            out.push(c);
+            continue;
+        }
+        let Some(e) = rest.chars().next() else {
+            break;
+        };
+        rest = &rest[e.len_utf8()..];
+        let unit = match e {
+            'n' => '\n' as u32,
+            'r' => '\r' as u32,
+            't' => '\t' as u32,
+            'b' => 0x8,
+            'f' => 0xC,
+            'v' => 0xB,
+            '0' => 0,
+            'x' => hex(&mut rest, 2),
+            'u' if rest.starts_with('{') => {
+                let end = rest.find('}').unwrap_or(rest.len());
+                let value = u32::from_str_radix(&rest[1..end], 16).unwrap_or(0xFFFD);
+                rest = rest.get(end + 1..).unwrap_or("");
+                value
+            }
+            'u' => hex(&mut rest, 4),
+            '\r' => {
+                rest = rest.strip_prefix('\n').unwrap_or(rest);
+                continue;
+            }
+            '\n' => continue,
+            other => other as u32,
+        };
+        match unit {
+            0xD800..=0xDBFF => {
+                flush(&mut out, &mut high);
+                high = Some(unit);
+            }
+            0xDC00..=0xDFFF => match high.take() {
+                Some(h) => {
+                    let scalar = 0x10000 + ((h - 0xD800) << 10) + (unit - 0xDC00);
+                    out.push(char::from_u32(scalar).unwrap_or('\u{FFFD}'));
+                }
+                None => out.push('\u{FFFD}'),
+            },
+            _ => {
+                flush(&mut out, &mut high);
+                out.push(char::from_u32(unit).unwrap_or('\u{FFFD}'));
+            }
+        }
+    }
+    flush(&mut out, &mut high);
+    out
+}
+
+fn flush(out: &mut String, high: &mut Option<u32>) {
+    if high.take().is_some() {
+        out.push('\u{FFFD}');
+    }
+}
+
+fn hex(rest: &mut &str, digits: usize) -> u32 {
+    let text = rest.get(..digits).unwrap_or("");
+    *rest = rest.get(digits..).unwrap_or("");
+    u32::from_str_radix(text, 16).unwrap_or(0xFFFD)
+}
+
+impl<'a> Builder<'a> {
+    // ----- Small readers of the tree -----
+
+    fn span(&self, node: NodeId) -> Span {
+        self.syn.span(node)
+    }
+
+    fn kind(&self, node: NodeId) -> K {
+        self.syn.kind(node)
+    }
+
+    /// The first token of `kind` that belongs to the node and to no child.
+    fn token(&self, node: NodeId, kind: K) -> Option<u32> {
+        self.syn.elems(node).into_iter().find_map(|el| match el {
+            El::Token(t) if self.syn.tok(t) == kind => Some(t),
+            _ => None,
+        })
+    }
+
+    fn child(&self, node: NodeId, pred: impl Fn(K) -> bool) -> Option<NodeId> {
+        self.syn
+            .children(node)
+            .into_iter()
+            .find(|&child| pred(self.kind(child)))
+    }
+
+    /// The child node that follows the first token of `kind`.
+    fn node_after(&self, node: NodeId, kind: K) -> Option<NodeId> {
+        let elems = self.syn.elems(node);
+        let at = elems
+            .iter()
+            .position(|el| matches!(el, El::Token(t) if self.syn.tok(*t) == kind))?;
+        elems[at + 1..].iter().find_map(|el| match el {
+            El::Node(child) => Some(*child),
+            El::Token(_) => None,
+        })
+    }
+
+    fn sym(&mut self, token: u32) -> Symbol {
+        self.names.intern(self.syn.tok_text(token))
+    }
+
+    fn occ(&mut self, span: Span, role: Role) {
+        self.occurrences.push(Occurrence { span, role });
+    }
+
+    /// A diagnostic about `node`, unless the lexer or the parser reported a piece of it.
+    fn report(&mut self, node: NodeId, diagnostic: Diagnostic) {
+        if !self.syn.broken(node) {
+            self.diagnostics.push(diagnostic);
+        }
+    }
+
+    fn later(&mut self, node: NodeId, what: &str) {
+        let span = self.span(node);
+        self.report(node, unsupported(span, what));
+    }
+
+    // ----- Declarations -----
+
+    fn top(&mut self, node: NodeId) {
+        match self.kind(node) {
+            K::ImportDecl => self.import(node),
+            K::ExportFromDecl => self.export_from(node),
+            K::FnDecl => {
+                self.fn_decl(node, None);
+            }
+            K::ImplDecl => self.impl_decl(node),
+            K::ConstDecl | K::LetDecl => {
+                self.binding_decl(node, None);
+            }
+            K::TypeDecl => self.other_decl(node, "A `type` declaration"),
+            K::EnumDecl => self.other_decl(node, "An `enum` declaration"),
+            K::ExternTypeDecl => self.other_decl(node, "An `extern type` declaration"),
+            K::TestDecl => self.test_decl(node),
+            K::RawBlock => self.later(node, "Raw target text"),
+            K::IfDirective => self.later(node, "`#if`"),
+            K::Mark => {
+                self.marks(node);
+            }
+            K::ErrorNode | K::TsForm | K::EmptyStmt => {}
+            _ => self.top_stmts.push(node),
+        }
+    }
+
+    fn vis(&mut self, node: NodeId) -> Vis {
+        if let Some(t) = self.token(node, K::PublicKw) {
+            if !self.prelude {
+                let span = self.syn.tok_span(t);
+                self.diagnostics.push(unsupported(span, "A `public` declaration"));
+            }
+            Vis::Public
+        } else if self.token(node, K::ExportKw).is_some() {
+            Vis::Export
+        } else {
+            Vis::Private
+        }
+    }
+
+    /// The marks and attributes of a declaration: the key of `@intrinsic` in a declaration file.
+    fn marks(&mut self, node: NodeId) -> Option<Box<str>> {
+        let mut key = None;
+        let marks: Vec<NodeId> = if self.kind(node) == K::Mark {
+            vec![node]
+        } else {
+            self.syn
+                .children(node)
+                .into_iter()
+                .filter(|&child| self.kind(child) == K::Mark)
+                .collect()
+        };
+        for mark in marks {
+            let word = self.token(mark, K::Ident).map(|t| self.syn.tok_text(t));
+            if self.prelude && word == Some("intrinsic") {
+                key = self
+                    .token(mark, K::StringLit)
+                    .map(|t| string_value(self.syn.tok_text(t)).into());
+            } else if !(self.prelude && word.is_some_and(|w| PRELUDE_MARKS.contains(&w))) {
+                let span = self.span(mark);
+                let error = diag(
+                    "prelude-only-form",
+                    span,
+                    "Only the prelude text can use this form.",
+                );
+                self.report(mark, error);
+            }
+        }
+        if !self.prelude && let Some(t) = self.token(node, K::AttributeText) {
+            let span = self.syn.tok_span(t);
+            self.diagnostics.push(unsupported(span, "A target attribute"));
+        }
+        key
+    }
+
+    fn push_decl(&mut self, decl: DeclSig) -> DeclIndex {
+        let index = DeclIndex(self.summary.decls.len() as u32);
+        self.summary.decls.push(decl);
+        index
+    }
+
+    fn push_item(&mut self, item: Item, span: Span) -> ItemId {
+        self.item_spans.push(span);
+        self.items.push(item)
+    }
+
+    /// The name token of a declaration, with its occurrence.
+    fn decl_name(&mut self, node: NodeId) -> (Symbol, Box<str>) {
+        match self.token(node, K::Ident) {
+            Some(t) => {
+                let span = self.syn.tok_span(t);
+                self.occ(span, Role::Decl);
+                (self.sym(t), self.syn.tok_text(t).into())
+            }
+            None => (self.names.intern(""), "".into()),
+        }
+    }
+
+    /// `owner`: the `impl` that holds the function, by its entry and its item.
+    fn fn_decl(&mut self, node: NodeId, owner: Option<(DeclIndex, ItemId)>) -> ItemId {
+        let span = self.span(node);
+        let intrinsic = self.marks(node);
+        let vis = self.vis(node);
+        let (name, name_text) = self.decl_name(node);
+        let user = !self.prelude;
+        let is_extern = self.token(node, K::ExternKw).is_some();
+        if user && is_extern {
+            self.later(node, "An `extern fn`");
+        }
+        let is_async = self.token(node, K::AsyncKw).is_some();
+        if user && is_async {
+            self.later(node, "An `async fn`");
+        }
+        let type_params = match self.child(node, |k| k == K::TypeParamList) {
+            Some(list) if user => {
+                self.later(list, "A type parameter");
+                Vec::new()
+            }
+            Some(list) => self.type_params(list),
+            None => Vec::new(),
+        };
+        let list = self.child(node, |k| k == K::ParamList);
+        let (receiver, params, texts, names) = match list {
+            Some(list) => self.params(list, owner.is_some()),
+            None => (None, Vec::new(), Vec::new(), Vec::new()),
+        };
+        let after_params = self.syn.children(node).into_iter().skip_while(|&c| Some(c) != list);
+        let result_node = after_params.skip(1).find(|&c| is_type_kind(self.kind(c)));
+        let result = result_node.map(|ty| self.ty(ty));
+        let block = self.child(node, |k| k == K::Block);
+        if user && block.is_none() && intrinsic.is_none() && !is_extern && !self.error_after(span) {
+            let error = diag(
+                "missing-body",
+                span,
+                "A function needs a body: `{ ... }`.",
+            );
+            self.diagnostics.push(error);
+        }
+        let body = self.body(&names, block, span);
+        let sig_text = FnSigText {
+            type_params: type_params.iter().map(|p| self.param_text(p)).collect(),
+            receiver,
+            params: texts,
+            result: result.map(|ty| self.text(ty)),
+            is_async,
+            marks: Marks::default(),
+        };
+        let decl = self.push_decl(DeclSig {
+            name: name_text,
+            vis,
+            cfg: CfgExpr::True,
+            owner: owner.map(|(decl, _)| decl),
+            intrinsic,
+            kind: DeclKind::Fn(sig_text),
+        });
+        let sig = FnSig {
+            type_params,
+            receiver,
+            params,
+            result,
+            is_async,
+        };
+        self.push_item(
+            Item {
+                name,
+                vis,
+                cfg: CfgExpr::True,
+                decl: Some(decl),
+                parent: owner.map(|(_, item)| item),
+                attrs: Vec::new(),
+                kind: ItemKind::Fn { sig, body },
+            },
+            span,
+        )
+    }
+
+    /// A parse error starts in `span` or after it on its last line: `fn f(): R => e` is reported by the
+    /// parser, and `missing-body` would be a second diagnostic for it.
+    fn error_after(&self, span: Span) -> bool {
+        let text = self.syn.text;
+        let line_end = text[span.end as usize..]
+            .find('\n')
+            .map_or(text.len(), |i| span.end as usize + i) as u32;
+        self.syn
+            .parse
+            .errors
+            .iter()
+            .any(|error| error.span.start >= span.start && error.span.start <= line_end)
+    }
+
+    fn type_params(&mut self, list: NodeId) -> Vec<TypeParam> {
+        let mut out = Vec::new();
+        for param in self.syn.children(list) {
+            let (name, _) = self.decl_name(param);
+            let bounds = self
+                .syn
+                .children(param)
+                .into_iter()
+                .filter(|&c| is_type_kind(self.kind(c)))
+                .collect::<Vec<_>>();
+            let bounds = bounds.into_iter().map(|b| self.ty(b)).collect();
+            out.push(TypeParam { name, bounds });
+        }
+        out
+    }
+
+    fn param_text(&self, param: &TypeParam) -> TypeParamText {
+        TypeParamText {
+            name: self.names.name(param.name).into(),
+            bounds: param.bounds.iter().map(|&b| self.text(b)).collect(),
+        }
+    }
+
+    /// The parameters of a function: the receiver, the HIR and summary forms, and the names for the body.
+    fn params(
+        &mut self,
+        list: NodeId,
+        in_impl: bool,
+    ) -> (Option<Written>, Vec<ParamDecl>, Vec<ParamText>, Vec<ParamName>) {
+        let user = !self.prelude;
+        let mut receiver = None;
+        let mut decls = Vec::new();
+        let mut texts = Vec::new();
+        let mut names = Vec::new();
+        for (i, param) in self.syn.children(list).into_iter().enumerate() {
+            if self.kind(param) != K::Param {
+                continue;
+            }
+            let written = if self.token(param, K::Amp).is_some() {
+                Written::Mut
+            } else {
+                Written::Plain
+            };
+            if let Some(t) = self.token(param, K::SelfKw) {
+                if in_impl && i == 0 {
+                    receiver = Some(written);
+                } else {
+                    let span = self.syn.tok_span(t);
+                    let error = diag(
+                        "self-position",
+                        span,
+                        "`self` stands only as the first parameter of a function of an `impl`.",
+                    );
+                    self.report(param, error);
+                }
+                continue;
+            }
+            let rest = self.token(param, K::Dot3).is_some();
+            let optional = self.token(param, K::Question).is_some();
+            let default = self.node_after(param, K::Eq);
+            if user {
+                if written == Written::Mut {
+                    self.later(param, "An `&` parameter");
+                } else if rest {
+                    self.later(param, "A rest parameter");
+                } else if optional {
+                    self.later(param, "An optional parameter");
+                } else if default.is_some() {
+                    self.later(param, "A default value");
+                }
+            }
+            let pattern = self.child(param, is_pattern_kind);
+            let name_token = pattern
+                .filter(|&p| self.kind(p) == K::BindPattern)
+                .and_then(|p| self.token(p, K::Ident));
+            if let (Some(pattern), None) = (pattern, name_token) {
+                self.later(pattern, "A pattern parameter");
+            }
+            let name = name_token.map(|t| {
+                let span = self.syn.tok_span(t);
+                self.occ(span, Role::Decl);
+                (self.sym(t), span)
+            });
+            let ty = match self.child(param, is_type_kind) {
+                Some(ty) => {
+                    let ty = self.ty(ty);
+                    if optional && self.prelude {
+                        let span = self.type_spans[ty];
+                        self.type_spans.push(span);
+                        self.types.push(TypeExpr::Optional(ty))
+                    } else {
+                        ty
+                    }
+                }
+                None => {
+                    if let Some((symbol, span)) = name {
+                        let message = format!("Write the type of `{}`.", self.names.name(symbol));
+                        self.report(param, diag("missing-parameter-type", span, message));
+                    }
+                    let span = self.span(param);
+                    self.type_spans.push(span);
+                    self.types.push(TypeExpr::Missing)
+                }
+            };
+            texts.push(ParamText {
+                name: name.map(|(symbol, _)| self.names.name(symbol).into()),
+                ty: self.text(ty),
+                written,
+                has_default: optional || default.is_some(),
+                rest,
+                marks: Marks::default(),
+            });
+            decls.push(ParamDecl {
+                name: name.map(|(symbol, _)| symbol),
+                ty,
+                written,
+                default: None,
+                rest,
+            });
+            if let Some((symbol, span)) = name {
+                names.push((symbol, span, written));
+            }
+        }
+        (receiver, decls, texts, names)
+    }
+
+    fn impl_decl(&mut self, node: NodeId) {
+        let span = self.span(node);
+        self.marks(node);
+        let (name, name_text) = self.decl_name(node);
+        let user = !self.prelude;
+        if user {
+            match self.token(node, K::Ident) {
+                Some(t) if PRELUDE_TYPES.contains(&&*name_text) || LATER_TYPES.contains(&&*name_text) => {
+                    let message = format!(
+                        "`impl` stands in the module that declares `{name_text}`. Write a plain function."
+                    );
+                    let at = self.syn.tok_span(t);
+                    self.diagnostics.push(diag("impl-foreign-type", at, message));
+                }
+                _ => self.later(node, "An `impl` block"),
+            }
+        }
+        let type_params = match self.child(node, |k| k == K::TypeParamList) {
+            Some(list) if !user => self.type_params(list),
+            _ => Vec::new(),
+        };
+        let decl = self.push_decl(DeclSig {
+            name: name_text,
+            vis: Vis::Private,
+            cfg: CfgExpr::True,
+            owner: None,
+            intrinsic: None,
+            kind: DeclKind::Impl {
+                type_params: type_params.iter().map(|p| self.param_text(p)).collect(),
+            },
+        });
+        let item = self.push_item(
+            Item {
+                name,
+                vis: Vis::Private,
+                cfg: CfgExpr::True,
+                decl: Some(decl),
+                parent: None,
+                attrs: Vec::new(),
+                kind: ItemKind::Impl {
+                    type_params,
+                    members: Vec::new(),
+                },
+            },
+            span,
+        );
+        if user {
+            return;
+        }
+        let mut members = Vec::new();
+        for member in self.syn.children(node) {
+            match self.kind(member) {
+                K::FnDecl => members.push(self.fn_decl(member, Some((decl, item)))),
+                K::ConstDecl | K::LetDecl => {
+                    members.extend(self.binding_decl(member, Some((decl, item))))
+                }
+                _ => {}
+            }
+        }
+        if let ItemKind::Impl { members: slot, .. } = &mut self.items[item].kind {
+            *slot = members;
+        }
+    }
+
+    /// A top-level `const` or `let`, or a constant of an `impl` of a declaration file.
+    fn binding_decl(&mut self, node: NodeId, owner: Option<(DeclIndex, ItemId)>) -> Option<ItemId> {
+        let span = self.span(node);
+        let intrinsic = self.marks(node);
+        let vis = self.vis(node);
+        let is_let = self.kind(node) == K::LetDecl;
+        let pattern = self.child(node, is_pattern_kind)?;
+        if self.kind(pattern) != K::BindPattern {
+            self.later(pattern, "A pattern in a top-level binding");
+            return None;
+        }
+        let (name, name_text) = self.decl_name(pattern);
+        let ty = self.child(node, is_type_kind).map(|ty| self.ty(ty));
+        let init = self.node_after(node, K::Eq);
+        if !self.prelude {
+            match init {
+                Some(lambda) if vis != Vis::Private && self.kind(lambda) == K::LambdaExpr => {
+                    self.exported_lambda(node, lambda, &name_text)
+                }
+                _ if is_let => self.later(node, "A top-level `let`"),
+                _ => self.later(node, "A top-level `const`"),
+            }
+        }
+        let mut body = BodyB::default();
+        let root = body.expr(Expr::Missing, span);
+        let init = self.finish(body, root);
+        let binding = BindingText {
+            ty: ty.map(|ty| self.text(ty)),
+            literal: false,
+            path: Vec::new(),
+        };
+        let decl = self.push_decl(DeclSig {
+            name: name_text,
+            vis,
+            cfg: CfgExpr::True,
+            owner: owner.map(|(decl, _)| decl),
+            intrinsic,
+            kind: if is_let {
+                DeclKind::Let(binding)
+            } else {
+                DeclKind::Const(binding)
+            },
+        });
+        let kind = if is_let {
+            ItemKind::Let { ty, init }
+        } else {
+            ItemKind::Const { ty, init }
+        };
+        Some(self.push_item(
+            Item {
+                name,
+                vis,
+                cfg: CfgExpr::True,
+                decl: Some(decl),
+                parent: owner.map(|(_, item)| item),
+                attrs: Vec::new(),
+                kind,
+            },
+            span,
+        ))
+    }
+
+    /// `export const f = (x: int) => ...`: the error `exported-lambda`, with the `fn` form when every
+    /// parameter has its type.
+    fn exported_lambda(&mut self, node: NodeId, lambda: NodeId, name: &str) {
+        let span = self.span(node);
+        let message = format!(
+            "An exported function is written with `fn`: `export fn {name}(...) {{ ... }}`."
+        );
+        let mut error = diag("exported-lambda", span, message);
+        let params = self.child(lambda, |k| k == K::ParamList);
+        let typed = params.is_some_and(|list| {
+            self.syn
+                .children(list)
+                .into_iter()
+                .all(|p| self.child(p, is_type_kind).is_some())
+        });
+        let body = self.syn.children(lambda).last().copied();
+        if let (Some(params), Some(body), true) = (params, body, typed) {
+            let word = if self.token(node, K::PublicKw).is_some() {
+                "public"
+            } else {
+                "export"
+            };
+            let result = self
+                .syn
+                .children(lambda)
+                .into_iter()
+                .find(|&c| is_type_kind(self.kind(c)) && Some(c) != Some(body))
+                .map(|ty| format!(": {}", self.syn.slice(self.span(ty))))
+                .unwrap_or_default();
+            let body_text = self.syn.slice(self.span(body));
+            let body_text = if self.kind(body) == K::Block {
+                body_text.to_string()
+            } else {
+                format!("{{ return {body_text} }}")
+            };
+            let text = format!(
+                "{word} fn {name}{}{result} {body_text}",
+                self.syn.slice(self.span(params))
+            );
+            error
+                .fixes
+                .push(fix(self.file, "Write the `fn` form", false, vec![(span, text)]));
+        }
+        self.report(node, error);
+    }
+
+    /// A `type`, `enum` or `extern type`: not in M1. The summary keeps its name.
+    fn other_decl(&mut self, node: NodeId, what: &str) {
+        let span = self.span(node);
+        self.later(node, what);
+        let vis = self.vis(node);
+        let (name, name_text) = self.decl_name(node);
+        let (kind, decl_kind) = match self.kind(node) {
+            K::EnumDecl => (
+                ItemKind::Enum {
+                    type_params: Vec::new(),
+                    raw: None,
+                    variants: Vec::new(),
+                },
+                DeclKind::Enum {
+                    type_params: Vec::new(),
+                    raw: None,
+                    variants: Vec::new(),
+                },
+            ),
+            K::ExternTypeDecl => (
+                ItemKind::ExternType {
+                    entries: Vec::new(),
+                },
+                DeclKind::ExternType {
+                    entries: Vec::new(),
+                },
+            ),
+            _ => (
+                ItemKind::Record {
+                    type_params: Vec::new(),
+                    fields: Vec::new(),
+                },
+                DeclKind::Record {
+                    type_params: Vec::new(),
+                    fields: Vec::new(),
+                },
+            ),
+        };
+        let decl = self.push_decl(DeclSig {
+            name: name_text,
+            vis,
+            cfg: CfgExpr::True,
+            owner: None,
+            intrinsic: None,
+            kind: decl_kind,
+        });
+        self.push_item(
+            Item {
+                name,
+                vis,
+                cfg: CfgExpr::True,
+                decl: Some(decl),
+                parent: None,
+                attrs: Vec::new(),
+                kind,
+            },
+            span,
+        );
+    }
+
+    fn test_decl(&mut self, node: NodeId) {
+        let span = self.span(node);
+        self.later(node, "A `test` block");
+        let name = self
+            .token(node, K::StringLit)
+            .map(|t| string_value(self.syn.tok_text(t)))
+            .unwrap_or_default();
+        self.summary.tests.push(name.as_str().into());
+        let mut body = BodyB::default();
+        let root = body.expr(Expr::Missing, span);
+        let body = self.finish(body, root);
+        let symbol = self.names.intern(&name);
+        self.push_item(
+            Item {
+                name: symbol,
+                vis: Vis::Private,
+                cfg: CfgExpr::True,
+                decl: None,
+                parent: None,
+                attrs: Vec::new(),
+                kind: ItemKind::Test {
+                    name: name.into(),
+                    body,
+                },
+            },
+            span,
+        );
+    }
+
+    fn import(&mut self, node: NodeId) {
+        let spec = self
+            .token(node, K::StringLit)
+            .map(|t| string_value(self.syn.tok_text(t)))
+            .unwrap_or_default();
+        let foreign = spec.contains(':') && !spec.starts_with("std:");
+        let names = if self.token(node, K::LBrace).is_some() {
+            let names = self.import_specs(node);
+            if spec.starts_with("std:") {
+                self.later(node, "A named import from a `std` module");
+            } else if foreign {
+                self.later(node, "A foreign import");
+            }
+            ImportNames::Names(names)
+        } else if self.token(node, K::Star).is_some() {
+            self.later(node, "`import * as`");
+            ImportNames::All(self.alias(node))
+        } else if self.token(node, K::Ident).is_some() {
+            self.later(node, "A default import");
+            ImportNames::Default(self.alias(node))
+        } else {
+            self.later(node, "An import with no names");
+            ImportNames::Bare
+        };
+        self.summary.imports.push(ImportSig {
+            spec: spec.into(),
+            names,
+            cfg: CfgExpr::True,
+        });
+    }
+
+    fn export_from(&mut self, node: NodeId) {
+        self.later(node, "A re-export");
+        let spec = self
+            .token(node, K::StringLit)
+            .map(|t| string_value(self.syn.tok_text(t)))
+            .unwrap_or_default();
+        let names = if self.token(node, K::Star).is_some() {
+            let alias = self.token(node, K::AsKw).map(|_| self.alias(node));
+            ImportNames::ReExportAll(alias)
+        } else {
+            let names = self.import_specs(node);
+            ImportNames::ReExport(names.into_iter().map(|(name, _)| name).collect())
+        };
+        self.summary.imports.push(ImportSig {
+            spec: spec.into(),
+            names,
+            cfg: CfgExpr::True,
+        });
+    }
+
+    /// The names of `{ a, b as c }`, with their occurrences.
+    fn import_specs(&mut self, node: NodeId) -> Vec<(Box<str>, Box<str>)> {
+        let mut names = Vec::new();
+        for spec in self.syn.children(node) {
+            let idents: Vec<u32> = self
+                .syn
+                .elems(spec)
+                .into_iter()
+                .filter_map(|el| match el {
+                    El::Token(t) if self.syn.tok(t) != K::AsKw && self.syn.tok(t) != K::Comma => {
+                        Some(t)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let Some(&first) = idents.first() else {
+                continue;
+            };
+            let span = self.syn.tok_span(first);
+            self.occ(span, Role::ImportName);
+            let name: Box<str> = self.syn.tok_text(first).into();
+            let local = match idents.get(1) {
+                Some(&alias) => {
+                    let span = self.syn.tok_span(alias);
+                    self.occ(span, Role::ImportAlias);
+                    self.syn.tok_text(alias).into()
+                }
+                None => name.clone(),
+            };
+            names.push((name, local));
+        }
+        names
+    }
+
+    /// The name of `* as m` or of a default import, with its occurrence.
+    fn alias(&mut self, node: NodeId) -> Box<str> {
+        match self.token(node, K::Ident) {
+            Some(t) => {
+                let span = self.syn.tok_span(t);
+                self.occ(span, Role::ImportAlias);
+                self.syn.tok_text(t).into()
+            }
+            None => "".into(),
+        }
+    }
+
+    /// `top-level-statement` for each statement at the top level; the first gets the fix that moves them
+    /// into `export fn main()` when the module has no `main`.
+    fn top_level_statements(&mut self) {
+        let stmts = std::mem::take(&mut self.top_stmts);
+        let has_main = self
+            .summary
+            .decls
+            .iter()
+            .any(|decl| &*decl.name == "main" && decl.owner.is_none());
+        for (i, &stmt) in stmts.iter().enumerate() {
+            let span = self.span(stmt);
+            let mut error = diag(
+                "top-level-statement",
+                span,
+                "A module holds declarations. Put this code in `export fn main()`.",
+            );
+            if i == 0 && !has_main {
+                let end = self.syn.text.len() as u32;
+                let mut edits: Vec<(Span, String)> =
+                    stmts.iter().map(|&s| (self.span(s), String::new())).collect();
+                let lines: Vec<String> = stmts
+                    .iter()
+                    .map(|&s| format!("  {}\n", self.syn.slice(self.span(s))))
+                    .collect();
+                edits.push((
+                    Span::new(end, end),
+                    format!("\nexport fn main() {{\n{}}}\n", lines.concat()),
+                ));
+                error.fixes.push(fix(
+                    self.file,
+                    "Move the statements into `export fn main()`",
+                    false,
+                    edits,
+                ));
+            }
+            self.report(stmt, error);
+        }
+    }
+
+    // ----- Types -----
+
+    fn new_type(&mut self, ty: TypeExpr, span: Span) -> TypeExprId {
+        self.type_spans.push(span);
+        self.types.push(ty)
+    }
+
+    fn ty(&mut self, node: NodeId) -> TypeExprId {
+        let span = self.span(node);
+        let user = !self.prelude;
+        match self.kind(node) {
+            K::ParenType => match self.child(node, is_type_kind) {
+                Some(inner) => self.ty(inner),
+                None => self.new_type(TypeExpr::Missing, span),
+            },
+            K::PathType => {
+                let idents: Vec<u32> = self
+                    .syn
+                    .elems(node)
+                    .into_iter()
+                    .filter_map(|el| match el {
+                        El::Token(t) if self.syn.tok(t) == K::Ident => Some(t),
+                        _ => None,
+                    })
+                    .collect();
+                let args = self.child(node, |k| k == K::TypeArgList);
+                let first = idents.first().map(|&t| self.syn.tok_text(t));
+                let later = first.is_some_and(|name| LATER_TYPES.contains(&name));
+                if user && (idents.len() != 1 || args.is_some() || later) {
+                    let what = match first {
+                        Some(name) if later => format!("The type `{name}`"),
+                        _ => "This type".to_string(),
+                    };
+                    self.report(node, unsupported(span, &what));
+                    return self.new_type(TypeExpr::Missing, span);
+                }
+                let mut path = Vec::new();
+                for t in idents {
+                    let at = self.syn.tok_span(t);
+                    self.occ(at, Role::Ref);
+                    path.push(self.sym(t));
+                }
+                let args = match args {
+                    Some(list) => {
+                        let args: Vec<NodeId> = self
+                            .syn
+                            .children(list)
+                            .into_iter()
+                            .filter(|&c| is_type_kind(self.kind(c)))
+                            .collect();
+                        args.into_iter().map(|a| self.ty(a)).collect()
+                    }
+                    None => Vec::new(),
+                };
+                self.new_type(TypeExpr::Named { path, args }, span)
+            }
+            K::OptionalType | K::ArrayType if !user => {
+                let inner = match self.child(node, is_type_kind) {
+                    Some(inner) => self.ty(inner),
+                    None => self.new_type(TypeExpr::Missing, span),
+                };
+                let ty = if self.kind(node) == K::OptionalType {
+                    TypeExpr::Optional(inner)
+                } else {
+                    TypeExpr::Array(inner)
+                };
+                self.new_type(ty, span)
+            }
+            kind => {
+                if user {
+                    let what = match kind {
+                        K::OptionalType => "An optional type",
+                        K::ArrayType => "An array type",
+                        K::TupleType => "A tuple type",
+                        K::RecordType => "A record type",
+                        K::FnType => "A function type",
+                        _ => "This type",
+                    };
+                    self.later(node, what);
+                }
+                self.new_type(TypeExpr::Missing, span)
+            }
+        }
+    }
+
+    /// The summary form of a type.
+    fn text(&self, id: TypeExprId) -> TypeText {
+        match &self.types[id] {
+            TypeExpr::Named { path, args } => TypeText::Named {
+                path: path.iter().map(|&s| self.names.name(s).into()).collect(),
+                args: args.iter().map(|&a| self.text(a)).collect(),
+            },
+            TypeExpr::Optional(inner) => TypeText::Optional(Box::new(self.text(*inner))),
+            TypeExpr::Array(inner) => TypeText::Array(Box::new(self.text(*inner))),
+            _ => TypeText::Missing,
+        }
+    }
+
+    // ----- Bodies -----
+
+    fn finish(&mut self, b: BodyB, root: ExprId) -> BodyId {
+        self.body_spans.push(BodySpans {
+            exprs: b.expr_spans,
+            stmts: b.stmt_spans,
+            pats: b.pat_spans,
+            locals: b.local_spans,
+        });
+        self.bodies.push(Body {
+            params: b.params,
+            exprs: b.exprs,
+            stmts: b.stmts,
+            pats: b.pats,
+            locals: b.locals,
+            root,
+        })
+    }
+
+    /// The body of a function: its parameters, then its block. With no block, the root is `Missing`.
+    fn body(&mut self, params: &[ParamName], block: Option<NodeId>, span: Span) -> BodyId {
+        let mut b = BodyB::default();
+        for &(name, at, written) in params {
+            let pat = b.bind(name, LocalKind::Param(written), at);
+            b.params.push(pat);
+        }
+        let root = match block {
+            Some(block) => {
+                let stmts = self.block(&mut b, block);
+                b.expr(Expr::Block(stmts), self.span(block))
+            }
+            None => b.expr(Expr::Missing, span),
+        };
+        self.finish(b, root)
+    }
+
+    fn block(&mut self, b: &mut BodyB, block: NodeId) -> Vec<StmtId> {
+        let mut out = Vec::new();
+        for stmt in self.syn.children(block) {
+            self.stmt(b, stmt, &mut out);
+        }
+        out
+    }
+
+    fn missing_stmt(&mut self, b: &mut BodyB, span: Span, out: &mut Vec<StmtId>) {
+        let missing = b.expr(Expr::Missing, span);
+        out.push(b.stmt(Stmt::Expr(missing), span));
+    }
+
+    fn stmt(&mut self, b: &mut BodyB, node: NodeId, out: &mut Vec<StmtId>) {
+        let span = self.span(node);
+        let stmt = match self.kind(node) {
+            K::ConstDecl | K::LetDecl => self.local_binding(b, node),
+            K::AssignStmt => self.assign(b, node),
+            K::DiscardStmt => {
+                let value = self.expr_child(b, node);
+                Stmt::Drop(value)
+            }
+            K::IncrementStmt => {
+                let place = self.expr_child(b, node);
+                Stmt::Step {
+                    place,
+                    up: self.token(node, K::Plus2).is_some(),
+                }
+            }
+            K::ExprStmt => self.expr_stmt(b, node),
+            K::IfStmt => self.if_stmt(b, node),
+            K::WhileStmt => self.while_stmt(b, node, None),
+            K::ForStmt => self.for_stmt(b, node, None),
+            K::LabeledStmt => return self.labeled(b, node, out),
+            K::EmptyStmt => return,
+            K::FnDecl => {
+                let at = self
+                    .token(node, K::Ident)
+                    .map_or(span, |t| self.syn.tok_span(t));
+                let error = diag(
+                    "local-fn",
+                    at,
+                    "A `fn` inside a function is not part of Canoa yet. Write a lambda in a `const`, or a private function of the module.",
+                );
+                self.diagnostics.push(error);
+                return self.missing_stmt(b, span, out);
+            }
+            K::ErrorNode | K::TsForm | K::Block => return self.missing_stmt(b, span, out),
+            K::IfDirective => {
+                self.later(node, "`#if`");
+                return self.missing_stmt(b, span, out);
+            }
+            _ => {
+                self.later(node, "This statement");
+                return self.missing_stmt(b, span, out);
+            }
+        };
+        out.push(b.stmt(stmt, span));
+    }
+
+    /// The first child of `node` as an expression; `Missing` when there is none.
+    fn expr_child(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
+        match self.syn.children(node).first() {
+            Some(&child) => self.expr(b, child),
+            None => b.expr(Expr::Missing, self.span(node)),
+        }
+    }
+
+    fn local_binding(&mut self, b: &mut BodyB, node: NodeId) -> Stmt {
+        let span = self.span(node);
+        let mutable = self.kind(node) == K::LetDecl;
+        let ty = self.child(node, is_type_kind).map(|ty| self.ty(ty));
+        let init_node = self.node_after(node, K::Eq);
+        let init = match init_node {
+            Some(init) => self.expr(b, init),
+            None => b.expr(Expr::Missing, span),
+        };
+        let pattern = self.child(node, is_pattern_kind);
+        let name = pattern
+            .filter(|&p| self.kind(p) == K::BindPattern)
+            .and_then(|p| self.token(p, K::Ident));
+        let pat = match name {
+            Some(t) => {
+                let at = self.syn.tok_span(t);
+                self.occ(at, Role::Decl);
+                let symbol = self.sym(t);
+                if init_node.is_none() {
+                    let word = if mutable { "let" } else { "const" };
+                    let name = self.syn.tok_text(t);
+                    let ty_text = ty.map_or(String::new(), |ty| {
+                        format!(": {}", self.syn.slice(self.type_spans[ty]))
+                    });
+                    let message = format!("`{name}` needs a value: `{word} {name}{ty_text} = ...`.");
+                    self.report(node, diag("binding-without-value", at, message));
+                }
+                let kind = if mutable {
+                    LocalKind::Let
+                } else {
+                    LocalKind::Const
+                };
+                b.bind(symbol, kind, at)
+            }
+            None => {
+                if let Some(pattern) = pattern {
+                    self.later(pattern, "A destructuring pattern");
+                }
+                b.pat_spans.push(span);
+                b.pats.push(Pat::Missing)
+            }
+        };
+        Stmt::Bind {
+            pat,
+            mutable,
+            ty,
+            init,
+        }
+    }
+
+    fn assign(&mut self, b: &mut BodyB, node: NodeId) -> Stmt {
+        let elems = self.syn.elems(node);
+        let op_token = elems.iter().find_map(|el| match el {
+            El::Token(t) if self.syn.tok(*t) != K::Semicolon => Some(*t),
+            _ => None,
+        });
+        let children = self.syn.children(node);
+        let place = match children.first() {
+            Some(&place) => self.expr(b, place),
+            None => b.expr(Expr::Missing, self.span(node)),
+        };
+        let value = match children.get(1) {
+            Some(&value) => self.expr(b, value),
+            None => b.expr(Expr::Missing, self.span(node)),
+        };
+        let op = match op_token.map(|t| self.syn.tok(t)) {
+            Some(K::Eq) | None => None,
+            Some(K::PlusEq) => Some(BinOp::Add),
+            Some(K::MinusEq) => Some(BinOp::Sub),
+            Some(K::StarEq) => Some(BinOp::Mul),
+            Some(K::SlashEq) => Some(BinOp::Div),
+            Some(K::PercentEq) => Some(BinOp::Rem),
+            Some(_) => {
+                let t = op_token.unwrap_or_default();
+                let what = format!("The operator `{}`", self.syn.tok_text(t));
+                let span = self.syn.tok_span(t);
+                self.report(node, unsupported(span, &what));
+                let missing = b.expr(Expr::Missing, span);
+                return Stmt::Expr(missing);
+            }
+        };
+        Stmt::Assign { place, op, value }
+    }
+
+    /// An expression statement. A form that is not a call or an exit is `dropped-value`.
+    fn expr_stmt(&mut self, b: &mut BodyB, node: NodeId) -> Stmt {
+        let Some(&e) = self.syn.children(node).first() else {
+            let missing = b.expr(Expr::Missing, self.span(node));
+            return Stmt::Expr(missing);
+        };
+        let kind = self.kind(e);
+        let quiet = matches!(
+            kind,
+            K::CallExpr
+                | K::ReturnExpr
+                | K::BreakExpr
+                | K::ContinueExpr
+                | K::AwaitExpr
+                | K::SpawnExpr
+                | K::TryExpr
+                | K::NewExpr
+                | K::MatchExpr
+                | K::ErrorNode
+                | K::TsForm
+        );
+        let plus = kind == K::PrefixExpr && self.token(e, K::Plus).is_some();
+        if !quiet {
+            let mut message = "This line computes a value and drops it.".to_string();
+            if matches!(
+                self.syn.first_token(e),
+                Some(K::Plus | K::Minus | K::LParen | K::LBrack)
+            ) {
+                message.push_str(" To continue the line above, end that line with the operator.");
+            }
+            let span = self.span(e);
+            self.report(e, diag("dropped-value", span, message));
+        }
+        let value = if plus {
+            self.expr_child(b, e)
+        } else {
+            self.expr(b, e)
+        };
+        Stmt::Expr(value)
+    }
+
+    fn if_stmt(&mut self, b: &mut BodyB, node: NodeId) -> Stmt {
+        let children = self.syn.children(node);
+        let cond = match children.iter().find(|&&c| self.kind(c) != K::Block) {
+            Some(&c) => self.expr(b, c),
+            None => b.expr(Expr::Missing, self.span(node)),
+        };
+        let then = match children.iter().find(|&&c| self.kind(c) == K::Block) {
+            Some(&block) => self.block(b, block),
+            None => Vec::new(),
+        };
+        let otherwise = self.node_after(node, K::ElseKw).map(|other| {
+            if self.kind(other) == K::Block {
+                self.block(b, other)
+            } else {
+                let mut out = Vec::new();
+                self.stmt(b, other, &mut out);
+                out
+            }
+        });
+        Stmt::If {
+            cond,
+            then,
+            otherwise,
+        }
+    }
+
+    fn while_stmt(&mut self, b: &mut BodyB, node: NodeId, label: Option<Symbol>) -> Stmt {
+        let children = self.syn.children(node);
+        let cond = match children.iter().find(|&&c| self.kind(c) != K::Block) {
+            Some(&c) => self.expr(b, c),
+            None => b.expr(Expr::Missing, self.span(node)),
+        };
+        let body = match children.iter().find(|&&c| self.kind(c) == K::Block) {
+            Some(&block) => self.block(b, block),
+            None => Vec::new(),
+        };
+        Stmt::While { label, cond, body }
+    }
+
+    fn for_stmt(&mut self, b: &mut BodyB, node: NodeId, label: Option<Symbol>) -> Stmt {
+        let span = self.span(node);
+        if self.token(node, K::Amp).is_some() {
+            self.later(node, "A `for (&x of ...)` loop");
+        }
+        if let Some(t) = self.token(node, K::LetKw) {
+            let at = self.syn.tok_span(t);
+            let mut error = diag(
+                "for-let",
+                at,
+                "A loop variable is a copy of the element and cannot be `let`.",
+            );
+            let pattern_start = self
+                .child(node, is_pattern_kind)
+                .map_or(at.end, |p| self.span(p).start);
+            error.fixes.push(fix(
+                self.file,
+                "Write `const`",
+                false,
+                vec![(at, "const".into())],
+            ));
+            error.fixes.push(fix(
+                self.file,
+                "Write `&` to change the elements",
+                false,
+                vec![(Span::new(at.start, pattern_start), "&".into())],
+            ));
+            self.diagnostics.push(error);
+        }
+        let over_node = self.node_after(node, K::OfKw);
+        let over = match over_node {
+            Some(range) if self.kind(range) == K::RangeExpr => self.range(b, range),
+            Some(over) => self.expr(b, over),
+            None => b.expr(Expr::Missing, span),
+        };
+        let pattern = self.child(node, is_pattern_kind);
+        let name = pattern
+            .filter(|&p| self.kind(p) == K::BindPattern)
+            .and_then(|p| self.token(p, K::Ident));
+        let pat = match name {
+            Some(t) => {
+                let at = self.syn.tok_span(t);
+                self.occ(at, Role::Decl);
+                let symbol = self.sym(t);
+                b.bind(symbol, LocalKind::LoopVar { in_place: false }, at)
+            }
+            None => {
+                if let Some(pattern) = pattern {
+                    self.later(pattern, "A destructuring pattern");
+                }
+                b.pat_spans.push(span);
+                b.pats.push(Pat::Missing)
+            }
+        };
+        let body = match self.child(node, |k| k == K::Block) {
+            Some(block) => self.block(b, block),
+            None => Vec::new(),
+        };
+        Stmt::For {
+            label,
+            pat,
+            in_place: false,
+            over,
+            body,
+        }
+    }
+
+    fn range(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
+        let children = self.syn.children(node);
+        let from = match children.first() {
+            Some(&c) => self.expr(b, c),
+            None => b.expr(Expr::Missing, self.span(node)),
+        };
+        let to = match children.get(1) {
+            Some(&c) => self.expr(b, c),
+            None => b.expr(Expr::Missing, self.span(node)),
+        };
+        let closed = self.token(node, K::Dot2Eq).is_some();
+        b.expr(Expr::Range { from, to, closed }, self.span(node))
+    }
+
+    fn labeled(&mut self, b: &mut BodyB, node: NodeId, out: &mut Vec<StmtId>) {
+        let span = self.span(node);
+        let label_token = self.token(node, K::Ident);
+        let label = label_token.map(|t| {
+            let at = self.syn.tok_span(t);
+            self.occ(at, Role::Decl);
+            self.sym(t)
+        });
+        let Some(&inner) = self.syn.children(node).first() else {
+            return;
+        };
+        let stmt = match self.kind(inner) {
+            K::WhileStmt => self.while_stmt(b, inner, label),
+            K::ForStmt => self.for_stmt(b, inner, label),
+            _ => {
+                let at = label_token.map_or(span, |t| self.syn.tok_span(t));
+                let mut error = diag(
+                    "label-not-on-loop",
+                    at,
+                    "A label stands only on `for` or `while`.",
+                );
+                let remove = Span::new(at.start, self.span(inner).start);
+                error.fixes.push(fix(
+                    self.file,
+                    "Remove the label",
+                    false,
+                    vec![(remove, String::new())],
+                ));
+                self.diagnostics.push(error);
+                return self.stmt(b, inner, out);
+            }
+        };
+        out.push(b.stmt(stmt, span));
+    }
+
+    // ----- Expressions -----
+
+    fn missing(&mut self, b: &mut BodyB, node: NodeId, what: &str) -> ExprId {
+        self.later(node, what);
+        b.expr(Expr::Missing, self.span(node))
+    }
+
+    fn expr(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
+        let span = self.span(node);
+        let expr = match self.kind(node) {
+            K::LiteralExpr => match self.literal(node) {
+                Some(lit) => Expr::Lit(lit),
+                None => return b.expr(Expr::Missing, span),
+            },
+            K::TemplateExpr => self.template(b, node),
+            K::NameExpr => match self.token(node, K::Ident) {
+                Some(t) => {
+                    self.occ(self.syn.tok_span(t), Role::Ref);
+                    Expr::Name(self.sym(t))
+                }
+                None => Expr::Missing,
+            },
+            K::ParenExpr => return self.expr_child(b, node),
+            K::PrefixExpr => return self.prefix(b, node),
+            K::BinaryExpr => return self.binary(b, node),
+            K::MemberExpr => {
+                if self.token(node, K::QuestionDot).is_some() {
+                    return self.missing(b, node, "`?.`");
+                }
+                let receiver = self.expr_child(b, node);
+                let name = self.node_member(node);
+                match name {
+                    Some(t) => {
+                        self.occ(self.syn.tok_span(t), Role::Member);
+                        Expr::Member {
+                            receiver,
+                            name: self.sym(t),
+                            optional: false,
+                        }
+                    }
+                    None => Expr::Missing,
+                }
+            }
+            K::CallExpr => return self.call(b, node),
+            K::ReturnExpr => {
+                let value = self.syn.children(node).first().map(|&c| self.expr(b, c));
+                Expr::Return(value)
+            }
+            K::BreakExpr => Expr::Break(self.label_ref(node)),
+            K::ContinueExpr => Expr::Continue(self.label_ref(node)),
+            K::ErrorNode | K::TsForm => Expr::Missing,
+            kind => {
+                let what = match kind {
+                    K::RangeExpr => "A range outside the head of a `for`",
+                    K::LambdaExpr => "A lambda",
+                    K::MatchExpr => "`match`",
+                    K::RecordExpr => "A record literal",
+                    K::ArrayExpr => "An array literal",
+                    K::CondExpr => "`? :`",
+                    K::NonNullExpr => "`!` after a value",
+                    K::IsExpr => "`is`",
+                    K::AsExpr => "`as`",
+                    K::NewExpr => "`new`",
+                    K::AwaitExpr => "`await`",
+                    K::SpawnExpr => "`spawn`",
+                    K::TryExpr => "`try`",
+                    K::IndexExpr => "An index `[]`",
+                    K::VariantExpr => "A variant `.V`",
+                    K::SelfExpr => "`self`",
+                    _ => "This expression",
+                };
+                return self.missing(b, node, what);
+            }
+        };
+        b.expr(expr, span)
+    }
+
+    /// The member name of `q.name`: the word after the dot.
+    fn node_member(&self, node: NodeId) -> Option<u32> {
+        let elems = self.syn.elems(node);
+        let dot = elems
+            .iter()
+            .position(|el| matches!(el, El::Token(t) if self.syn.tok(*t) == K::Dot))?;
+        elems[dot + 1..].iter().find_map(|el| match el {
+            El::Token(t) => Some(*t),
+            El::Node(_) => None,
+        })
+    }
+
+    fn label_ref(&mut self, node: NodeId) -> Option<Symbol> {
+        let t = self.token(node, K::Ident)?;
+        self.occ(self.syn.tok_span(t), Role::Ref);
+        Some(self.sym(t))
+    }
+
+    fn literal(&mut self, node: NodeId) -> Option<Lit> {
+        let t = self
+            .syn
+            .elems(node)
+            .into_iter()
+            .find_map(|el| match el {
+                El::Token(t) => Some(t),
+                El::Node(_) => None,
+            })?;
+        let text = self.syn.tok_text(t);
+        Some(match self.syn.tok(t) {
+            K::IntLit => Lit::Int(text.into()),
+            K::FloatLit => Lit::Float(text.into()),
+            K::StringLit => Lit::Str(string_value(text).into()),
+            K::TrueKw => Lit::Bool(true),
+            K::FalseKw => Lit::Bool(false),
+            K::NullKw => {
+                self.later(node, "`null`");
+                return None;
+            }
+            K::CharLit => {
+                self.later(node, "A `char` literal");
+                return None;
+            }
+            _ => {
+                self.later(node, "This literal");
+                return None;
+            }
+        })
+    }
+
+    fn template(&mut self, b: &mut BodyB, node: NodeId) -> Expr {
+        let mut parts = Vec::new();
+        for el in self.syn.elems(node) {
+            match el {
+                El::Token(t) if self.syn.tok(t) == K::TemplateText => {
+                    parts.push(TemplatePart::Text(unescape(self.syn.tok_text(t)).into()));
+                }
+                El::Node(hole) => {
+                    let value = self.expr_child(b, hole);
+                    parts.push(TemplatePart::Value(value));
+                }
+                El::Token(_) => {}
+            }
+        }
+        Expr::Template(parts)
+    }
+
+    fn prefix(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
+        let span = self.span(node);
+        let op = self.syn.elems(node).into_iter().find_map(|el| match el {
+            El::Token(t) => Some(self.syn.tok(t)),
+            El::Node(_) => None,
+        });
+        let operand = self.syn.children(node).first().copied();
+        match op {
+            Some(K::Minus) => {
+                // A `-` in front of a number literal belongs to it (NUM4).
+                if let Some(literal) = operand.filter(|&o| self.kind(o) == K::LiteralExpr)
+                    && let Some(lit) = self.literal_peek(literal)
+                {
+                    let lit = match lit {
+                        Lit::Float(text) => Lit::Float(format!("-{text}").into()),
+                        Lit::Int(text) => Lit::Int(format!("-{text}").into()),
+                        other => other,
+                    };
+                    return b.expr(Expr::Lit(lit), span);
+                }
+                let operand = self.expr_child(b, node);
+                b.expr(Expr::Unary(UnOp::Neg, operand), span)
+            }
+            Some(K::Bang) => {
+                let operand = self.expr_child(b, node);
+                b.expr(Expr::Unary(UnOp::Not, operand), span)
+            }
+            Some(K::Plus) => self.expr_child(b, node),
+            _ => self.missing(b, node, "This operator"),
+        }
+    }
+
+    /// The number literal of a `LiteralExpr`, with no diagnostic.
+    fn literal_peek(&self, node: NodeId) -> Option<Lit> {
+        let t = self.syn.elems(node).into_iter().find_map(|el| match el {
+            El::Token(t) => Some(t),
+            El::Node(_) => None,
+        })?;
+        let text = self.syn.tok_text(t).into();
+        match self.syn.tok(t) {
+            K::IntLit => Some(Lit::Int(text)),
+            K::FloatLit => Some(Lit::Float(text)),
+            _ => None,
+        }
+    }
+
+    /// The operator of a `BinaryExpr`, or `Err` with its text when M1 does not have it.
+    fn bin_op(&self, node: NodeId) -> Result<BinOp, String> {
+        let tokens: Vec<u32> = self
+            .syn
+            .elems(node)
+            .into_iter()
+            .filter_map(|el| match el {
+                El::Token(t) => Some(t),
+                El::Node(_) => None,
+            })
+            .collect();
+        let first = tokens.first().map(|&t| self.syn.tok(t));
+        let second = tokens.get(1).map(|&t| self.syn.tok(t));
+        Ok(match (first, second) {
+            (Some(K::Plus), _) => BinOp::Add,
+            (Some(K::Minus), _) => BinOp::Sub,
+            (Some(K::Star), _) => BinOp::Mul,
+            (Some(K::Slash), _) => BinOp::Div,
+            (Some(K::Percent), _) => BinOp::Rem,
+            (Some(K::Star2), _) => BinOp::Pow,
+            (Some(K::Eq2 | K::Eq3), _) => BinOp::Eq,
+            (Some(K::Neq | K::Neq2), _) => BinOp::Ne,
+            (Some(K::Lt), _) => BinOp::Lt,
+            (Some(K::LtEq), _) => BinOp::Le,
+            (Some(K::Gt), Some(K::Eq)) => BinOp::Ge,
+            (Some(K::Gt), None) => BinOp::Gt,
+            (Some(K::Amp2), _) => BinOp::And,
+            (Some(K::Pipe2), _) => BinOp::Or,
+            _ => {
+                let text: Vec<&str> = tokens.iter().map(|&t| self.syn.tok_text(t)).collect();
+                return Err(text.concat());
+            }
+        })
+    }
+
+    fn binary(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
+        let span = self.span(node);
+        let op = match self.bin_op(node) {
+            Ok(op) => op,
+            Err(text) => return self.missing(b, node, &format!("The operator `{text}`")),
+        };
+        let children = self.syn.children(node);
+        let (Some(&lhs_node), Some(&rhs_node)) = (children.first(), children.get(1)) else {
+            return b.expr(Expr::Missing, span);
+        };
+        let chained = |side: NodeId| {
+            self.kind(side) == K::BinaryExpr && self.bin_op(side).is_ok_and(comparison)
+        };
+        if comparison(op) && (chained(lhs_node) || chained(rhs_node)) {
+            let mut error = diag(
+                "chained-comparison",
+                span,
+                "`a < b < c` compares a `bool`. Write `a < b && b < c`.",
+            );
+            if chained(lhs_node)
+                && let Some(&middle) = self.syn.children(lhs_node).get(1)
+            {
+                let middle = self.span(middle);
+                let text = format!(" && {}", self.syn.slice(middle));
+                error.fixes.push(fix(
+                    self.file,
+                    "Write `a < b && b < c`",
+                    false,
+                    vec![(Span::new(middle.end, middle.end), text)],
+                ));
+            }
+            self.report(node, error);
+            return b.expr(Expr::Missing, span);
+        }
+        let lhs = self.expr(b, lhs_node);
+        let rhs = self.expr(b, rhs_node);
+        b.expr(Expr::Binary(op, lhs, rhs), span)
+    }
+
+    fn call(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
+        let span = self.span(node);
+        if self.token(node, K::QuestionDot).is_some() {
+            return self.missing(b, node, "`?.`");
+        }
+        if let Some(args) = self.child(node, |k| k == K::TypeArgList) {
+            self.later(args, "A type argument");
+        }
+        let callee = self.expr_child(b, node);
+        let mut args = Vec::new();
+        if let Some(list) = self.child(node, |k| k == K::ArgList) {
+            for arg in self.syn.children(list) {
+                let value = match self.kind(arg) {
+                    K::AmpExpr => self.missing(b, arg, "An `&` argument"),
+                    K::SpreadExpr => self.missing(b, arg, "A spread argument"),
+                    _ => self.expr(b, arg),
+                };
+                args.push(Arg::Value(value));
+            }
+        }
+        b.expr(
+            Expr::Call {
+                callee,
+                type_args: Vec::new(),
+                args,
+                optional: false,
+            },
+            span,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use expect_test::{Expect, expect};
+
+    use super::*;
+    use crate::diag::name_of;
+
+    fn check(text: &str, expect: Expect) {
+        let parse = canoa_syntax::parse(text);
+        let hir = build(FileId(10), text, &parse);
+        let mut out = String::new();
+        for error in &hir.diagnostics {
+            let span = error.span;
+            out.push_str(&format!(
+                "{} {} `{}`: {}\n",
+                error.code,
+                name_of(error.code),
+                &text[span.start as usize..span.end as usize],
+                error.message
+            ));
+            for fix in &error.fixes {
+                let edits: Vec<String> = fix
+                    .edits
+                    .iter()
+                    .map(|e| format!("{}..{} {:?}", e.span.start, e.span.end, e.text))
+                    .collect();
+                out.push_str(&format!("  fix {}: {}\n", fix.title, edits.join(", ")));
+            }
+        }
+        expect.assert_eq(&out);
+    }
+
+    #[test]
+    fn escapes_give_their_scalars() {
+        assert_eq!(unescape(r"a\nb\t\\\x41\u{1F600}é"), "a\nb\t\\A😀é");
+        assert_eq!(unescape(r"😀 \uD83D x"), "😀 \u{FFFD} x");
+        assert_eq!(unescape("line\\\nnext"), "linenext");
+        assert_eq!(string_value(r#""q\"""#), "q\"");
+    }
+
+    #[test]
+    fn a_function_gives_its_summary_and_body() {
+        let text = "export fn add(a: int, b: int): int {\n  let s = a + b\n  return s\n}\n";
+        let parse = canoa_syntax::parse(text);
+        let hir = build(FileId(10), text, &parse);
+        assert!(hir.diagnostics.is_empty());
+        expect![[r#"
+            [
+                DeclSig {
+                    name: "add",
+                    vis: Export,
+                    cfg: True,
+                    owner: None,
+                    intrinsic: None,
+                    kind: Fn(
+                        FnSigText {
+                            type_params: [],
+                            receiver: None,
+                            params: [
+                                ParamText {
+                                    name: Some(
+                                        "a",
+                                    ),
+                                    ty: Named {
+                                        path: [
+                                            "int",
+                                        ],
+                                        args: [],
+                                    },
+                                    written: Plain,
+                                    has_default: false,
+                                    rest: false,
+                                    marks: Marks(
+                                        0,
+                                    ),
+                                },
+                                ParamText {
+                                    name: Some(
+                                        "b",
+                                    ),
+                                    ty: Named {
+                                        path: [
+                                            "int",
+                                        ],
+                                        args: [],
+                                    },
+                                    written: Plain,
+                                    has_default: false,
+                                    rest: false,
+                                    marks: Marks(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            result: Some(
+                                Named {
+                                    path: [
+                                        "int",
+                                    ],
+                                    args: [],
+                                },
+                            ),
+                            is_async: false,
+                            marks: Marks(
+                                0,
+                            ),
+                        },
+                    ),
+                },
+            ]
+        "#]]
+        .assert_debug_eq(&hir.summary.decls);
+        let body = &hir.bodies[BodyId(0)];
+        assert_eq!(body.params.len(), 2);
+        assert_eq!(body.locals.len(), 3);
+        assert!(matches!(body.exprs[body.root], Expr::Block(ref stmts) if stmts.len() == 2));
+        let roles: Vec<Role> = hir.index.occurrences.iter().map(|o| o.role).collect();
+        assert_eq!(roles[..4], [Role::Decl, Role::Decl, Role::Ref, Role::Decl]);
+    }
+
+    #[test]
+    fn a_declaration_file_keeps_its_intrinsics() {
+        let (_, text) = crate::declaration_files()[1];
+        let parse = canoa_syntax::parse(text);
+        let hir = build(FileId(1), text, &parse);
+        assert!(hir.diagnostics.is_empty());
+        let decls: Vec<String> = hir
+            .summary
+            .decls
+            .iter()
+            .map(|d| format!("{} {:?} {:?}", d.name, d.owner, d.intrinsic))
+            .collect();
+        expect![[r#"
+            [
+                "int None None",
+                "construct Some(DeclIndex(0)) Some(\"int.construct\")",
+                "MIN Some(DeclIndex(0)) Some(\"int.MIN\")",
+                "MAX Some(DeclIndex(0)) Some(\"int.MAX\")",
+                "div Some(DeclIndex(0)) Some(\"int.div\")",
+                "float None None",
+                "construct Some(DeclIndex(5)) Some(\"float.construct\")",
+                "NaN Some(DeclIndex(5)) Some(\"float.NaN\")",
+                "Infinity Some(DeclIndex(5)) Some(\"float.Infinity\")",
+                "Math None None",
+                "floor Some(DeclIndex(9)) Some(\"math.floor\")",
+                "ceil Some(DeclIndex(9)) Some(\"math.ceil\")",
+                "trunc Some(DeclIndex(9)) Some(\"math.trunc\")",
+                "round Some(DeclIndex(9)) Some(\"math.round\")",
+                "sqrt Some(DeclIndex(9)) Some(\"math.sqrt\")",
+            ]
+        "#]]
+        .assert_debug_eq(&decls);
+        let core = crate::declaration_files()[0].1;
+        let parse = canoa_syntax::parse(core);
+        let hir = build(FileId(0), core, &parse);
+        let DeclKind::Fn(assert) = &hir.summary.decls[1].kind else {
+            panic!("`assert` is a function");
+        };
+        assert!(assert.params[1].has_default);
+        assert!(matches!(assert.params[1].ty, TypeText::Optional(_)));
+    }
+
+    #[test]
+    fn forms_outside_m1_get_one_diagnostic_each() {
+        check(
+            "import * as m from \"./m\"\ntype P = { x: int }\nexport fn f(xs: int[], c: char) {\n  const g = (x: int) => x\n  print(null)\n}\n",
+            expect![[r#"
+                CN0004 not-supported-yet `import * as m from "./m"`: `import * as` is not supported yet in this version.
+                CN0004 not-supported-yet `type P = { x: int }`: A `type` declaration is not supported yet in this version.
+                CN0004 not-supported-yet `int[]`: An array type is not supported yet in this version.
+                CN0004 not-supported-yet `char`: The type `char` is not supported yet in this version.
+                CN0004 not-supported-yet `(x: int) => x`: A lambda is not supported yet in this version.
+                CN0004 not-supported-yet `null`: `null` is not supported yet in this version.
+            "#]],
+        );
+    }
+
+    #[test]
+    fn errors_of_step_1() {
+        check(
+            "fn f(a, self) {\n  let z: int\n  for (let i of 0..<3) {}\n  lbl: print(1)\n  if (a < 1 < 2) {}\n  -a\n  fn g() {}\n}\nfn h()\nx = 1\n",
+            expect![[r#"
+                CN2033 missing-parameter-type `a`: Write the type of `a`.
+                CN2049 self-position `self`: `self` stands only as the first parameter of a function of an `impl`.
+                CN2027 binding-without-value `z`: `z` needs a value: `let z: int = ...`.
+                CN2028 for-let `let`: A loop variable is a copy of the element and cannot be `let`.
+                  fix Write `const`: 36..39 "const"
+                  fix Write `&` to change the elements: 36..40 "&"
+                CN2012 label-not-on-loop `lbl`: A label stands only on `for` or `while`.
+                  fix Remove the label: 57..62 ""
+                CN2025 chained-comparison `a < 1 < 2`: `a < b < c` compares a `bool`. Write `a < b && b < c`.
+                  fix Write `a < b && b < c`: 82..82 " && 1"
+                CN2039 dropped-value `-a`: This line computes a value and drops it. To continue the line above, end that line with the operator.
+                CN2030 local-fn `g`: A `fn` inside a function is not part of Canoa yet. Write a lambda in a `const`, or a private function of the module.
+                CN1201 missing-body `fn h()`: A function needs a body: `{ ... }`.
+                CN2040 top-level-statement `x = 1`: A module holds declarations. Put this code in `export fn main()`.
+                  fix Move the statements into `export fn main()`: 117..122 "", 123..123 "\nexport fn main() {\n  x = 1\n}\n"
+            "#]],
+        );
+    }
+
+    #[test]
+    fn errors_of_declarations() {
+        check(
+            "export const twice = (n: int): int => n * 2\n@intrinsic(\"x\") fn f() {}\nimpl int {}\n",
+            expect![[r#"
+                CN2048 exported-lambda `export const twice = (n: int): int => n * 2`: An exported function is written with `fn`: `export fn twice(...) { ... }`.
+                  fix Write the `fn` form: 0..43 "export fn twice(n: int): int { return n * 2 }"
+                CN1202 prelude-only-form `@intrinsic("x")`: Only the prelude text can use this form.
+                CN2047 impl-foreign-type `int`: `impl` stands in the module that declares `int`. Write a plain function.
+            "#]],
+        );
+    }
+
+    #[test]
+    fn a_parse_error_silences_step_1() {
+        check("fn f() {\n  x = y = 1\n}\nfn g(): int => 1\n", expect![""]);
+    }
+}

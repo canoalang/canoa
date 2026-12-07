@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+
+# Only the third-party crates of TOOL4 that M1 uses. `deps.txt` lists every package of `Cargo.lock`.
+[workspace.dependencies]
+rustc-hash = "2.1.4"
+unicode-ident = "1.0.27"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+lexopt = "0.3.2"
+annotate-snippets = "0.12.18"
+expect-test = "1.5.1"
+canoa_base = { path = "crates/canoa_base" }
+canoa_syntax = { path = "crates/canoa_syntax" }
+canoa_check = { path = "crates/canoa_check" }
+canoa_ir = { path = "crates/canoa_ir" }
+canoa_lower = { path = "crates/canoa_lower" }
+canoa_emit_ts = { path = "crates/canoa_emit_ts" }
+canoa_emit_rust = { path = "crates/canoa_emit_rust" }
+canoa_emit_swift = { path = "crates/canoa_emit_swift" }
+canoa_emit_kotlin = { path = "crates/canoa_emit_kotlin" }
+canoa_project = { path = "crates/canoa_project" }
+canoa_host = { path = "crates/canoa_host" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

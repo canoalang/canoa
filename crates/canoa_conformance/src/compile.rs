@@ -1,0 +1,183 @@
+//! The build of a case in the process of the runner, through `canoa_project` (TOOL2; TEST1).
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+
+use canoa_base::{Diagnostic, FileId, LineIndex, Platform, Severity, Target};
+use canoa_project::{
+    BuildOptions, EmitOptions, FactsMode, Files, Goal, Request, Snapshot, Workspace,
+};
+
+use crate::cases::{CheckCase, RunCase};
+use crate::marks::{Place, compare, marks};
+use crate::native::{Printed, entry_name};
+
+/// `--debug`, the default of `canoa build` (TEST1), with the two differential modes. In M1 the modes
+/// only pass through to the build.
+pub fn build_options(ownership_off: bool, facts_conservative: bool) -> BuildOptions {
+    BuildOptions {
+        debug: true,
+        ownership: !ownership_off,
+        facts: if facts_conservative {
+            FactsMode::Conservative
+        } else {
+            FactsMode::Inferred
+        },
+        probe: false,
+    }
+}
+
+/// One workspace for each case (architecture, section 12.8), with one thread: the cases build in parallel.
+fn snapshot(files: &[(String, Arc<str>)]) -> Arc<Snapshot> {
+    let mut workspace = Workspace::new(1);
+    for (path, text) in files {
+        workspace.set_text(path, text.clone());
+    }
+    workspace.snapshot()
+}
+
+/// A diagnostic about `file` as the place that a mark names, and its message.
+fn place(snapshot: &Snapshot, file: FileId, diagnostic: &Diagnostic) -> (Place, String) {
+    let place = Place {
+        path: snapshot.path(file).to_string(),
+        line: line_of(&snapshot.text(file), diagnostic.span.start),
+        code: diagnostic.code.to_string(),
+    };
+    (place, diagnostic.message.clone())
+}
+
+/// The line, from 1, of a byte offset. A diagnostic with no line in any file has an empty span at
+/// the start of `canoa.json`, which is its first line (TEST2).
+fn line_of(text: &str, offset: u32) -> u32 {
+    LineIndex::new(text).line(offset) + 1
+}
+
+/// Runs a step of the compiler; a panic becomes the error of the case, so the other cases go on.
+fn guarded<T>(run: impl FnOnce() -> T) -> Result<T, String> {
+    catch_unwind(AssertUnwindSafe(run)).map_err(|payload| {
+        let text = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("a panic with no message");
+        format!("the compiler panicked: {text}")
+    })
+}
+
+// spec gap: TEST1 does not say whether a warning of the checker fails a `run` case. The checker is
+// the gate (TEST2), and a case is a clean program, so an error or a warning fails it; hints do not.
+/// Prints a `run` case for each target, inside its name space and with its own start function
+/// (TEST1). One result for each target, in the order of `targets`.
+pub fn print_case(
+    case: &RunCase,
+    targets: &[Target],
+    options: BuildOptions,
+) -> Vec<Result<Printed, String>> {
+    let entry = entry_name(&case.id);
+    let printed = guarded(|| {
+        let snapshot = snapshot(&case.files);
+        let print = |target| {
+            let emit = EmitOptions {
+                namespace: Some(case.id.as_str().into()),
+                entry: Some(entry.as_str().into()),
+                ..EmitOptions::default()
+            };
+            // The native projects run TypeScript on Node and Kotlin on the JVM (TEST1).
+            let platform = match target {
+                Target::Ts => Some(Platform::Node),
+                Target::Kotlin => Some(Platform::Jvm),
+                Target::Rust | Target::Swift => None,
+            };
+            let goal = Goal::Emit {
+                target,
+                platform,
+                emit,
+            };
+            let built = snapshot.build(&Request {
+                files: Files::All,
+                goal,
+                options,
+            });
+            let blocking: Vec<String> = built
+                .diagnostics
+                .iter()
+                .filter(|(_, diagnostic)| diagnostic.severity != Severity::Hint)
+                .map(|(file, diagnostic)| {
+                    let (place, message) = place(&snapshot, *file, diagnostic);
+                    format!("{}:{}: {} {message}", place.path, place.line, place.code)
+                })
+                .collect();
+            if !blocking.is_empty() {
+                return Err(format!(
+                    "the build gives diagnostics:\n{}",
+                    blocking.join("\n")
+                ));
+            }
+            Ok(Printed {
+                id: case.id.clone(),
+                entry: entry.clone(),
+                files: built.outputs,
+            })
+        };
+        targets
+            .iter()
+            .map(|&target| guarded(|| print(target)).and_then(|printed| printed))
+            .collect()
+    });
+    printed.unwrap_or_else(|error| targets.iter().map(|_| Err(error.clone())).collect())
+}
+
+/// Builds a `check` case to step 5 (`Goal::Copies`, with the warnings and hints of every step) and
+/// compares its diagnostics with its marks (TEST2): `None` when they agree.
+pub fn check_case(case: &CheckCase, options: BuildOptions) -> Result<Option<Vec<String>>, String> {
+    let mut expected = Vec::new();
+    for (path, text) in &case.files {
+        expected.extend(marks(path, text)?);
+    }
+    let reported = guarded(|| {
+        let snapshot = snapshot(&case.files);
+        let built = snapshot.build(&Request {
+            files: Files::All,
+            goal: Goal::Copies,
+            options,
+        });
+        let places: Vec<(Place, String)> = built
+            .diagnostics
+            .iter()
+            .map(|(file, diagnostic)| place(&snapshot, *file, diagnostic))
+            .collect();
+        places
+    })?;
+    Ok(compare(expected, &reported))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_options_pass_the_modes_through() {
+        let plain = build_options(false, false);
+        assert!(plain.debug && plain.ownership && !plain.probe);
+        assert_eq!(plain.facts, FactsMode::Inferred);
+        let modes = build_options(true, true);
+        assert!(!modes.ownership);
+        assert_eq!(modes.facts, FactsMode::Conservative);
+    }
+
+    #[test]
+    fn a_panic_becomes_an_error() {
+        assert_eq!(guarded(|| 3), Ok(3));
+        let error = guarded(|| -> u8 { std::panic::panic_any("boom".to_string()) });
+        assert_eq!(error, Err("the compiler panicked: boom".to_string()));
+    }
+
+    #[test]
+    fn a_line_counts_from_one() {
+        let text = "let a = 1\nlet b = 2\n";
+        assert_eq!(line_of(text, 0), 1);
+        assert_eq!(line_of(text, 9), 1);
+        assert_eq!(line_of(text, 10), 2);
+        assert_eq!(line_of("", 0), 1);
+    }
+}

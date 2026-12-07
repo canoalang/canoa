@@ -1,0 +1,8 @@
+// prelude/text.canoa: char and string
+// M1 declares only what its language uses (architecture, section 20.1, point 5). The full text is
+// appendix A.3 of `language/prelude-and-std.md`.
+
+impl string {
+  @intrinsic("string.construct")
+  fn construct<T extends Display>(value: T): string
+}

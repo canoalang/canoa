@@ -1,0 +1,8 @@
+// One case with both extensions (ID2, TEST1): `main.cn` imports `util.canoa`, and the import names
+// the module without its extension.
+import { greet, twice } from "./util"
+
+export fn main() {
+  print(greet("canoa"))
+  print(twice(21))
+}
