@@ -26,7 +26,7 @@ jobs:
       - run: cargo test --workspace
       - run: ./ci/gate.sh m1
   macos:
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
