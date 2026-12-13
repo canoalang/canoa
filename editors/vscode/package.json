@@ -1,0 +1,51 @@
+{
+  "name": "canoa",
+  "displayName": "Canoa",
+  "description": "Canoa language syntax highlighting, brackets, comments and snippets.",
+  "version": "0.1.0",
+  "publisher": "canoalang",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "canoa",
+        "aliases": [
+          "Canoa",
+          "canoa"
+        ],
+        "extensions": [
+          ".cn",
+          ".canoa"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "canoa",
+        "scopeName": "source.canoa",
+        "path": "./syntaxes/canoa.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "canoa",
+        "path": "./snippets/canoa.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[canoa]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true
+      }
+    }
+  }
+}

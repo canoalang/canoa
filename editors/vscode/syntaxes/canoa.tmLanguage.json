@@ -1,0 +1,183 @@
+{
+  "name": "Canoa",
+  "scopeName": "source.canoa",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#raw"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#template"
+    },
+    {
+      "name": "keyword.control.directive.canoa",
+      "match": "#(?:if|else)\\b"
+    },
+    {
+      "name": "entity.name.function.canoa",
+      "match": "(?<=\\bfn\\s)[A-Za-z_][A-Za-z_0-9]*"
+    },
+    {
+      "name": "constant.language.canoa",
+      "match": "\\b(?:true|false|null|self)\\b"
+    },
+    {
+      "name": "keyword.control.canoa",
+      "match": "\\b(?:as|async|await|break|const|continue|else|enum|export|extends|extern|fn|for|if|impl|import|is|let|match|new|public|return|spawn|try|while|_|from|of|type|test)\\b"
+    },
+    {
+      "name": "invalid.deprecated.canoa",
+      "match": "\\b(?:class|defer|interface|readonly|worker|case|catch|debugger|default|delete|do|finally|function|implements|in|instanceof|package|private|protected|static|super|switch|this|throw|typeof|var|with|yield)\\b"
+    },
+    {
+      "name": "support.type.primitive.canoa",
+      "match": "\\b(?:bool|int|float|char|string|i8|i16|i32|i64|u8|u16|u32|u64|f32)\\b"
+    },
+    {
+      "name": "constant.numeric.canoa",
+      "match": "\\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\\.[0-9][0-9_]*)?(?:[eE][+-]?[0-9][0-9_]*)?)\\b"
+    },
+    {
+      "name": "entity.name.type.canoa",
+      "match": "\\b[A-Z][A-Za-z_0-9]*\\b"
+    },
+    {
+      "name": "entity.name.function.canoa",
+      "match": "\\b[A-Za-z_][A-Za-z_0-9]*(?=\\s*\\()"
+    },
+    {
+      "name": "entity.name.tag.canoa",
+      "match": "@[A-Za-z_][A-Za-z_0-9.]*"
+    },
+    {
+      "name": "keyword.operator.canoa",
+      "match": "\\#else|\\.\\.\\.|\\.\\.<|\\.\\.=|\\#if|===|!==|\\?\\?=|<<=|\\*\\*=|\\&\\&=|\\|\\|=|\\?\\.|\\.\\.|\\?\\?|=>|==|!=|<=|<<|\\*\\*|\\&\\&|\\|\\||\\+=|\\-=|\\*=|/=|%=|\\&=|\\|=|\\^=|\\+\\+|\\-\\-|\\?|=|<|>|\\+|\\-|\\*|/|%|\\&|\\||\\^|\\~|!"
+    },
+    {
+      "name": "punctuation.section.canoa",
+      "match": "[{}\\[\\]()]"
+    },
+    {
+      "name": "punctuation.separator.canoa",
+      "match": "[,;:.]"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.canoa",
+          "begin": "//",
+          "end": "$"
+        },
+        {
+          "name": "comment.block.documentation.canoa",
+          "begin": "/\\*\\*(?!/)",
+          "end": "\\*/"
+        },
+        {
+          "name": "comment.block.canoa",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "escape": {
+      "name": "constant.character.escape.canoa",
+      "match": "\\\\(?:u\\{[0-9a-fA-F]+\\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)"
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.canoa",
+          "begin": "\"",
+          "end": "\"|(?<!\\\\)$",
+          "patterns": [
+            {
+              "include": "#escape"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.canoa",
+          "begin": "'",
+          "end": "'|(?<!\\\\)$",
+          "patterns": [
+            {
+              "include": "#escape"
+            }
+          ]
+        }
+      ]
+    },
+    "raw": {
+      "name": "string.unquoted.raw.canoa",
+      "begin": "\\b(ts|rust|swift|kotlin)[ \\t]*(`+)(?!`)",
+      "beginCaptures": {
+        "1": {
+          "name": "entity.name.tag.canoa"
+        },
+        "2": {
+          "name": "punctuation.definition.string.begin.canoa"
+        }
+      },
+      "end": "(?<!`)(\\2)(?!`)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.string.end.canoa"
+        }
+      }
+    },
+    "template": {
+      "name": "string.template.canoa",
+      "begin": "`",
+      "end": "`",
+      "patterns": [
+        {
+          "include": "#escape"
+        },
+        {
+          "name": "meta.interpolation.canoa",
+          "contentName": "source.canoa",
+          "begin": "\\$\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.interpolation.begin.canoa"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.interpolation.end.canoa"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#braces"
+            },
+            {
+              "include": "$self"
+            }
+          ]
+        }
+      ]
+    },
+    "braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    }
+  }
+}

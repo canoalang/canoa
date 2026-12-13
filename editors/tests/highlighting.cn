@@ -1,0 +1,15 @@
+/** A doc comment. */
+export fn greet(name: string): string {
+  const truth = true
+  let value = 0xFF + 1_000 + 1.5e-2
+  const type = { from: 1 }
+  const message = `hello ${name}: ${`nested ${ { x: 1 }.x }`} $`
+  const c = '\u{1F600}'
+  return message
+}
+ts```
+const value = `not ${canoa}`;
+```` // a different fence length is content
+```
+rust`fn native() { /* raw */ }`
+fn afterRaw(): int { return 0 }
