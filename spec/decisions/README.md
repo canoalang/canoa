@@ -9,8 +9,8 @@ Final for the first implementation (2026-12-06). Under review by the owner.
 - **[Owner]** marks a decision of the project owner: ID1, ID2 and VAL1. The design lead took every other decision under the owner's instruction "take every decision, we review afterwards".
 - IDs are stable. A new decision gets a new ID in its area. A rule that was dropped stays as a section marked [no].
 - The final review settled 62 points with a recommendation. The design lead confirmed all of them (rulings, Part 5), and the text holds the confirmed rule.
-- "C-n", "A1" to "A6", "issue n" and "R1-n" to "R4-n" name items of the design lead rulings (see Evidence; the R keys are in Part 6). "NS n" names decision n of the proof of concept (POC).
-- The chapters of `canoa/spec/` hold the rules in full (A5). A decision cites the chapter that holds its rule. When a chapter and this folder disagree, this folder wins until the chapter is fixed.
+- "C-n", "A1" to "A6", "issue n" and "R1-n" to "R5-n" name items of the design lead rulings (see Evidence; the R1 to R4 keys are in Part 6, and the R5 keys are in Part 7). "NS n" names decision n of the proof of concept (POC).
+- The chapters of `canoa/spec/` hold the rules in full (A5). Each chapter cites the IDs of the decisions whose rules it makes exact, so a search for an ID finds the chapters that hold its rule; most decisions name no chapter (changed in the chapter review). When a chapter and this folder disagree, this folder wins until the chapter is fixed.
 - `README.draft2.md` is the earlier text in one file. It is kept as a record and holds no decision.
 
 Chapters (paths from `canoa/spec/`):
@@ -87,7 +87,7 @@ Chapters (paths from `canoa/spec/`):
 - [SYN1](SYN-syntax.md#syn1--typescript-flavoured-surface) — TypeScript-flavoured surface — [0.1]
 - [SYN2](SYN-syntax.md#syn2--the-end-of-a-statement) — The end of a statement — [0.1]
 - [SYN3](SYN-syntax.md#syn3--control-flow-assignment-and-bindings) — Control flow, assignment and bindings — [0.1]
-- [SYN4](SYN-syntax.md#syn4--declarations-and-reserved-words-01-and-later) — Declarations and reserved words — [0.1] and [later]
+- [SYN4](SYN-syntax.md#syn4--declarations-and-reserved-words-01-next-and-later) — Declarations and reserved words — [0.1], [next] and [later]
 - [SYN5](SYN-syntax.md#syn5--enums-the-leading-dot-raw-values) — Enums, the leading dot, raw values — [0.1]
 - [SYN6](SYN-syntax.md#syn6--match-patterns-and-is) — `match`, patterns and `is` — [0.1]
 - [SYN7](SYN-syntax.md#syn7--loops-and-ranges) — Loops and ranges — [0.1]
@@ -175,7 +175,7 @@ Chapters (paths from `canoa/spec/`):
 ### MOD. Modules, visibility, programs, tests
 
 - [MOD1](MOD-modules.md#mod1--modules-and-imports) — Modules and imports — [0.1]
-- [MOD2](MOD-modules.md#mod2--visibility-private-export-public) — Visibility: private, `export`, `public` — [0.1]
+- [MOD2](MOD-modules.md#mod2--visibility-private-export-public-01-and-next) — Visibility: private, `export`, `public` — [0.1] and [next]
 - [MOD3](MOD-modules.md#mod3--programs-main-and-the-start-function) — Programs, `main` and the start function — [0.1]
 - [MOD4](MOD-modules.md#mod4--tests-and-the-test-runner-01-and-next) — Tests and the test runner — [0.1] and [next]
 - [MOD5](MOD-modules.md#mod5--names-in-generated-code) — Names in generated code — [0.1]
@@ -192,8 +192,8 @@ Chapters (paths from `canoa/spec/`):
 - [FFI5](FFI-interop.md#ffi5--typescript-types-without-declarations-by-hand-01-and-next) — TypeScript types without declarations by hand — [0.1] and [next]
 - [FFI6](FFI-interop.md#ffi6--importers-of-swift-kotlin-and-rust-types-later) — Importers of Swift, Kotlin and Rust types — [later]
 - [FFI7](FFI-interop.md#ffi7--typed-target-forms-01-and-next) — Typed target forms — [0.1] and [next]
-- [FFI8](FFI-interop.md#ffi8--how-native-code-calls-canoa) — How native code calls Canoa — [0.1]
-- [FFI9](FFI-interop.md#ffi9--the-boundary) — The boundary — [0.1]
+- [FFI8](FFI-interop.md#ffi8--how-native-code-calls-canoa-01-and-next) — How native code calls Canoa — [0.1] and [next]
+- [FFI9](FFI-interop.md#ffi9--the-boundary-01-and-next) — The boundary — [0.1] and [next]
 - [FFI10](FFI-interop.md#ffi10--the-thread-rule) — The thread rule — [0.1]
 - [FFI11](FFI-interop.md#ffi11--canoa-check---compile) — `canoa check --compile` — [0.1]
 
@@ -277,7 +277,7 @@ Chapters (paths from `canoa/spec/`):
 The design lead ruled on the contested points of the critiques (C-1 to C-18) and added six items (A1 to A6). The decisions hold these rulings.
 
 - **C-1.** Is a parameter owned when the body stores it on some paths only? Owned only when every path stores it. Lab L6 can change the rule one time, at M2. ([VAL5](VAL-values.md#val5--parameter-modes-01-and-next))
-- **C-2.** May a body change the native signature of a `public` function? No. Data parameters are read-only and results are owned. Only the Swift isolation follows the facts; it is recorded, and `canoa check` warns when a body edit changes it. ([MOD2](MOD-modules.md#mod2--visibility-private-export-public), [VAL5](VAL-values.md#val5--parameter-modes-01-and-next), [FFI9](FFI-interop.md#ffi9--the-boundary), [TGT4](TGT-targets.md#tgt4--swift))
+- **C-2.** May a body change the native signature of a `public` function? No. Data parameters are read-only and results are owned. Only the Swift isolation follows the facts; it is recorded, and `canoa check` warns when a body edit changes it. ([MOD2](MOD-modules.md#mod2--visibility-private-export-public-01-and-next), [VAL5](VAL-values.md#val5--parameter-modes-01-and-next), [FFI9](FFI-interop.md#ffi9--the-boundary-01-and-next), [TGT4](TGT-targets.md#tgt4--swift))
 - **C-3.** Does a string keep whole-number positions? Yes, counted in scalars, with the cut functions and a lint. A scanner type is [next]. ([STR2](STR-text.md#str2--scalars-positions-and-cut-functions-01-and-next))
 - **C-4.** In which order do strings compare? By Unicode scalar. ([STR5](STR-text.md#str5--equality-order-and-keys))
 - **C-5.** Is typed access to TypeScript libraries in 0.1? Yes, in two parts (A2). ([FFI5](FFI-interop.md#ffi5--typescript-types-without-declarations-by-hand-01-and-next), [O5](O-open-questions.md#o5--typescript-libraries-with-types-in-01))
@@ -285,7 +285,7 @@ The design lead ruled on the contested points of the critiques (C-1 to C-18) and
 - **C-7.** Which test runner does 0.1 have? Canoa's own runner. Tests inside the native test tools are [next]. ([MOD4](MOD-modules.md#mod4--tests-and-the-test-runner-01-and-next))
 - **C-8.** How is module state stored in Rust? In `thread_local!` with a leaked cell. `struct CnState` is [next]. ([TGT3](TGT-targets.md#tgt3--rust-01-and-next))
 - **C-9.** Which results are views? Element projections, consuming forms and chain nodes in 0.1. Results of user functions and selection views are [next]. ([VAL4](VAL-values.md#val4--views), [VAL11](VAL-values.md#val11--options-that-change-no-result-next-and-later))
-- **C-10.** When do immutable record types arrive? Specified and reserved now, built first after 0.1. ([VAL11](VAL-values.md#val11--options-that-change-no-result-next-and-later), [SYN4](SYN-syntax.md#syn4--declarations-and-reserved-words-01-and-later), [O6](O-open-questions.md#o6--immutable-record-types))
+- **C-10.** When do immutable record types arrive? Specified and reserved now, built first after 0.1. ([VAL11](VAL-values.md#val11--options-that-change-no-result-next-and-later), [SYN4](SYN-syntax.md#syn4--declarations-and-reserved-words-01-next-and-later), [O6](O-open-questions.md#o6--immutable-record-types))
 - **C-11.** Which generated Swift functions are `@MainActor`? The narrow set, found by the least fixpoint over calls. ([ASY3](ASY-async.md#asy3--isolates-the-rust-runtime-and-swift-isolation))
 - **C-12.** How is `Result` represented? As an ordinary enum on every target. The bare form is measured at M2. ([ERR1](ERR-errors.md#err1--no-exceptions-result-and-try))
 - **C-13.** Where are derived functions emitted? With the type, used or not; on TypeScript, `legalize` removes a private one that its module does not use (TOOL2). Measured at M2. ([TGT3](TGT-targets.md#tgt3--rust-01-and-next), [TOOL2](TOOL-toolchain.md#tool2--pipeline-seven-steps))
@@ -298,7 +298,7 @@ The design lead ruled on the contested points of the critiques (C-1 to C-18) and
 - **A1.** The plain form first. A speed form lands after its plain form, behind its benchmark, and gives the same output. ([ROAD](ROAD-scope-and-order.md#road--order-of-work), [G11](G-goals.md#g11--inferred-facts-no-error-no-changed-result))
 - **A2.** Foreign TypeScript values are in 0.1. The language part of FFI5a is step M5, the editor part is step M7, and FFI5b is [next]. ([FFI5](FFI-interop.md#ffi5--typescript-types-without-declarations-by-hand-01-and-next), [SCOPE](ROAD-scope-and-order.md#scope--what-the-first-implementation-contains), [ROAD](ROAD-scope-and-order.md#road--order-of-work), [O5](O-open-questions.md#o5--typescript-libraries-with-types-in-01))
 - **A3.** Labs run inside the steps. A lab that is not done runs as the first task of the step that needs it. ([ROAD](ROAD-scope-and-order.md#road--order-of-work))
-- **A4.** `readonly` is reserved. The word is kept for the immutable record types. ([SYN4](SYN-syntax.md#syn4--declarations-and-reserved-words-01-and-later), [O6](O-open-questions.md#o6--immutable-record-types))
+- **A4.** `readonly` is reserved. The word is kept for the immutable record types. ([SYN4](SYN-syntax.md#syn4--declarations-and-reserved-words-01-next-and-later), [O6](O-open-questions.md#o6--immutable-record-types))
 - **A5.** One file for each area. This folder holds one file for each area and this index; the chapters of `canoa/spec/` hold the rules in full. (this index, the table of chapters)
 - **A6.** A new last step, M7. The TypeScript engine in the editor. It is not a gate of the release. ([ROAD](ROAD-scope-and-order.md#road--order-of-work))
 

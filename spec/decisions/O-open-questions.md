@@ -26,9 +26,9 @@ Cost to accept: an arithmetic kernel on `int` runs 1.31 to 2.05 times slower tha
 
 ## O4 — The leading dot and `impl` with `self`
 
-**Question.** `enum` with the leading dot (SYN5) and `impl` with `self` (SYN12) are new spellings against the POC.
+**Question.** Two spellings differ from the POC. First, a variant of an enum can be written with a leading dot (`.Circle(1)`) wherever the expected type is that enum or its optional (SYN5). The POC wrote the bare name there (NS 10). In Canoa a bare name is an error with a fix. Second, inside an `impl`, a function whose first parameter is `self` is a method, and a plain function is called only as `name(value)` (SYN12). The POC also called a plain function with a dot (NS 45), and it rewrote an `impl` into plain functions of the file (NS 102).
 
-**Proposal.** Keep both. Review them with the one-page surface of `../language/tour.md`. Until that chapter is written, the first text of the surface is in `canoa-specs/survey/critique-ts-developer-experience.md`, section 4.4.
+**Proposal.** Keep both. Review them with the surface on one page in `../language/tour.md`, section 18.
 
 ## O5 — TypeScript libraries with types in 0.1
 

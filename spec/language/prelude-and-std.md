@@ -93,6 +93,8 @@ The build of `canoa_check` embeds each file as a string (`include_str!`). The ch
 
 **One identity.** Each `std` module has one module identity for the whole build: `std:json` names the same module in every file and in every package of a build. A type of a `std` module (`json.JsonError`, `http.Request`) is one type everywhere. No copy of a declaration file is written next to a user file. (This is the POC defect "`std` as virtual files" that TOOL13 rejects.)
 
+**Derived functions.** A type that a declaration file declares has no module in the generated code (TGT6). The runtime of each target declares it, or the target uses a native type for it. The runtime holds every derived function that TYP7 and VAL3 give the type, the JSON writer and reader included. This holds for `Result`, the opaque types, and the records and enums of `std:json` and `std:http`. No generated module holds a derived item of such a type (`../toolchain/ir.md`, section 8.1, rule 4). The one exception is a `Result` whose type arguments hold `i64` or `Bytes` on Rust, or `Bytes` on Swift, at a generic place: there each module that encodes or decodes it has its own JSON items (TYP7). Arrays, `Map` and `Set` are structural: each file that needs one of their derived functions has its own item.
+
 **Diagnostics.** A diagnostic inside a declaration file is the internal error CN0003 `internal-declaration-file` of the compiler (`../toolchain/architecture.md`). The test suite of `canoa_check` checks every declaration file with no diagnostic.
 
 ### 2.2 The prelude dialect
@@ -101,7 +103,7 @@ The declaration files use the syntax of SYN-syntax.md with eight additions. Each
 
 In a user file each addition is an error with one diagnostic (SYN12, TOOL5). Where a user rule covers the form, the error of that rule is the diagnostic:
 
-- a `fn` without a body and without `@intrinsic` is `missing-body`, and a binding without `=` and without `@intrinsic` is `binding-without-value` (`grammar.md`, section 5.4, rules 4 and 11; CD-grammar-22);
+- a `fn` without a body is `missing-body`, and a binding without `=` is `binding-without-value`, except in the cases of SYN12 (`@intrinsic`, `ts-function`, `declare`, `ts-overload`; `grammar.md`, section 5.4, rules 4 and 11; CD-grammar-22);
 - a `type` with no `=` part, followed on its line by `{`, is `type-without-eq` (`grammar.md`, section 5.4, rule 8; CD-grammar-50), not the error "only the prelude text can use this form";
 - `impl` on a built-in type or on a prelude name space is `impl-foreign-type` (`types-and-checking.md`, section 12.3);
 - `impl` on a name that nothing declares is `unknown-type` (`types-and-checking.md`, section 3.2);
@@ -111,7 +113,7 @@ In a user file each addition is an error with one diagnostic (SYN12, TOOL5). Whe
 
 A form with `@intrinsic`, and every other addition, gives the error "only the prelude text can use this form" (CD-prelude-2). The code table of `diagnostics.md` gives that message one code (for example `prelude-only-form`).
 
-(1) **`@intrinsic("key")`** before a `fn`, a `const`, a `type` or an `enum`. The declaration has no body (a `fn`) or no `=` part (a `type`). A `const` has a number literal that gives its exact value (`int.MAX`), or no initializer when the target gives the value (`float.NaN`). The key names the intrinsic. A `type` with `@intrinsic` and no `=` part is an opaque type: its capabilities come from the table of TYP7, which has a row for each opaque type of 0.1 (`Bytes`, `Error`, `Headers`, `TextWriter`, a range, `Task`, `Map`, `Set`), and its representation from the target chapters. At the boundary, `Bytes`, `Error`, `Map` and `Set` have rows in the table of `interop.md`, section 9.2. `Task`, `TextWriter`, `Range` and `Headers` have no row: such a type cannot stand in the signature of an `extern fn` or of a `public` function (the error `boundary-type`, note 8 of that table), and a foreign value never converts to such a type or to a type that holds one (`interop.md`, section 6.4). An `enum` with `@intrinsic` keeps its variants and every derived function except its JSON codec: its codec is the intrinsic of the key, which the runtime of each target holds. Only `json.Value` has this form (section 17.7, CD-prelude-31).
+(1) **`@intrinsic("key")`** before a `fn`, a `const`, a `type` or an `enum`. The declaration has no body (a `fn`) or no `=` part (a `type`). A `const` has a number literal that gives its exact value (`int.MAX`), or no initializer when the target gives the value (`float.NaN`). The key names the intrinsic. A `type` with `@intrinsic` and no `=` part is an opaque type: its capabilities come from the table of TYP7, which has a row for each opaque type of 0.1 (`Bytes`, `Error`, `Headers`, `TextWriter`, a range, `Task`, `Map`, `Set`), and its representation from the target chapters. At the boundary, `Bytes`, `Error`, `Map` and `Set` have rows in the table of `interop.md`, section 9.2. `Task`, `TextWriter`, `Range` and `Headers` have no row: such a type cannot stand in the signature of an `extern fn` or of a `public` function (the error `boundary-type`, note 8 of that table), and a foreign value never converts to such a type or to a type that holds one (`interop.md`, section 6.4). An `enum` with `@intrinsic` keeps its variants and the capabilities of an enum, but its JSON codec is not the codec of an enum: it is the intrinsic of the key. Its derived functions are in the runtime, as for every type of a declaration file (section 2.1). Only `json.Value` has this form (section 17.7, CD-prelude-31).
 
 ```canoa
 @intrinsic("type.Map")
@@ -143,7 +145,7 @@ impl Error {
 }
 ```
 
-(5) **`impl` on a built-in type and on a name space.** SYN12 allows `impl` only for a type of the same module. The declaration files write `impl` for the built-in types: `impl int`, `impl float`, `impl i8` to `impl u64`, `impl f32`, `impl char`, `impl string`, `impl Array<T>`, `impl Map<K, V>`, `impl Set<T>`. In the prelude dialect `Array<T>` is the spelling of the type `T[]`. In user code the type is spelled only `T[]` (the row `Array<T>` of SYN14), and `Array` names only the name space of its static functions (`Array.filled`). An `impl` with a name that no `type` declares (`impl Math`) declares a name space: the name has static members and is no type.
+(5) **`impl` on a built-in type and on a name space.** SYN12 allows `impl` only for a type of the same module. The declaration files write `impl` for the built-in types: `impl int`, `impl float`, `impl i8` to `impl u64`, `impl f32`, `impl char`, `impl string`, `impl Array<T>`, `impl Map<K, V>`, `impl Set<T>`. In the prelude dialect `Array<T>` is the spelling of the type `T[]`. In user code the type is spelled only `T[]` (the row `ts-array-type` of SYN14), and `Array` names only the name space of its static functions (`Array.filled`). An `impl` with a name that no `type` declares (`impl Math`) declares a name space: the name has static members and is no type.
 
 (6) **A constrained `impl`.** `impl Array<T extends Comparable> { ... }` declares methods that exist only when the type argument meets the constraint. A call on a receiver whose type argument does not meet it is an error that names the constraint and the element type (TYP7).
 
@@ -157,11 +159,21 @@ impl Error {
 | `AnyWhole` | `int`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64` |
 | `Joinable` | `string`, `char`, `bool` and the types of `AnyNumber` |
 
-A constraint may join several names with `&`: `T extends Equatable & Display`. A type meets a joined constraint when it meets each joined name (TYP7). User code has this form too, with the five capabilities only (TYP7). A joined constraint is not a type, so the capability table of TYP7 has no row for it. A type argument that does not meet a prelude constraint is the error `constraint-not-met`; the declaration of the function may give its own message, as for `int(x)` of a `float` (NUM6).
+A constraint may join several names with `&`: `T extends Equatable & Display`. A type meets a joined constraint when it meets each joined name (TYP7). User code has this form too, with the five capabilities only (TYP7). A joined constraint is not a type, so the capability table of TYP7 has no row for it.
+
+A type argument that does not meet a constraint of a declaration file (a prelude constraint or a capability) is the error `constraint-not-met`, with the message of `types-and-checking.md`, section 17.1. The declaration files have no form for a message. Three cases have their own message, given here by key (CD-prelude-48):
+
+| Key | Type argument | Message |
+| --- | --- | --- |
+| `int.construct` | `N` is `float` or `f32` | "`int(x)` does not round a `<type>`. Write `Math.floor(<x>)`, `Math.ceil(<x>)`, `Math.trunc(<x>)` or `Math.round(<x>)`." (NUM6) |
+| `i8.construct` to `u64.construct`, `i8.wrap` to `u64.wrap` | `N` is `float` or `f32` | "`<f>(x)` does not round a `<type>`. Write `<f>(Math.trunc(<x>))`." (NUM6) |
+| `type.Map`, `type.Set` | `K` of `Map` or `T` of `Set` is `float` or `f32` | "A `<type>` is never a key." (TYP5; `types-and-checking.md`, section 4.2) |
+
+In these messages `<type>` is the type argument, `<x>` is the source text of the argument of the call, and `<f>` is the function as the call writes it: `<T>` for `T.construct` and `<T>.wrap` for `T.wrap`, for example `i32` and `i32.wrap`. For an `f32` argument the message writes `float(<x>)` in place of `<x>`, because the four rounding functions take a `float` and an `f32` never converts to `float` implicitly (NUM3; section 4.5).
 
 **Constants.** A `const` inside an `impl` of a declaration file is a static constant, read as `Type.NAME` (`Math.PI`, `int.MAX`). Each has `@intrinsic` and a key (point 1).
 
-**Other forms.** In a `std` file a name that a user module imports has `export` (MOD2); a prelude file needs no `export`, because the prelude is a scope (section 2.4). A `type` or `enum` with a body (`Result`, `json.JsonError`, `http.Request`) is an ordinary declaration with no key: its derived functions come from TOOL2, as for user types. The one exception is the codec of `json.Value` (point 1).
+**Other forms.** In a `std` file a name that a user module imports has `export` (MOD2); a prelude file needs no `export`, because the prelude is a scope (section 2.4). A `type` or `enum` with a body (`Result`, `json.JsonError`, `http.Request`) is an ordinary declaration with no key: it has the capabilities that TYP7 gives a user type of the same shape. Its derived functions are in the runtime (section 2.1), and they give the results of a user type of that shape. The one exception is the codec of `json.Value`, which reads any JSON (point 1).
 
 ### 2.3 Keys and the list of intrinsics
 
@@ -173,7 +185,7 @@ A key is a text of the form `<owner>.<name>` or `<owner>.<name>.<variant>` (CD-p
 
 The list of intrinsics is exactly the set of keys of Appendix A and Appendix B. The `enum Intrinsic` of `canoa_ir` has one variant for each key, and `../toolchain/ir.md`, section 7.2, gives the rule that makes the variant name from the key (`array.sort.cmp` is `ArraySortCmp`; CD-ir-6). Each emitter matches the enum with no `_` arm (STD2). A key never changes after a release; a new intrinsic gets a new key.
 
-A derived function (equality, order, text, copy, JSON codec) is not an intrinsic. It is an IR item with a body (TOOL2). `compare`, `json.encode` and `json.decode` are intrinsics that call the derived functions of their type argument.
+A derived function (equality, order, text, copy, JSON codec) is not an intrinsic. It is an IR item with a body (TOOL2). The derived functions of a type that a declaration file declares are runtime text, not IR items, with the one exception of section 2.1 (TOOL2). `compare`, `json.encode` and `json.decode` are intrinsics that call the derived functions of their type argument.
 
 ### 2.4 Names, scope and availability
 
@@ -232,9 +244,9 @@ The prelude has five global functions. Their declarations are in `prelude/core.c
 
 ### 3.1 `print`
 
-`print(value)` writes the text of `value` (STR7), then one line feed (U+000A), to standard output, as UTF-8. The text is the text of a template hole and of `string(x)`. A type that is not `Display` is a compile error that names the part with no text (TYP7). On the TypeScript platform `browser`, which has no standard output, `print` writes the text with `console.log`, with no line feed (STR7; `execution.md`, section 2.1).
+`print(value)` writes the text of `value` (STR7), then one line feed (U+000A), to standard output, as UTF-8. The text is the text of a template hole and of `string(x)`. A type that is not `Display` is a compile error that names the part with no text (TYP7). On the TypeScript platform `browser`, which has no standard output, `print` writes the text with `console.log`, with no line feed (STR7; `execution.md`, section 2.1). `print` evaluates its argument before it writes, as every call does, and writes nothing before the whole text is built. A trap or a `process.exit` in the argument writes no part of the line, and a `print` inside the argument writes its own line first (STR7).
 
-`print` takes one argument. `print(a, b)` is an error; the fix of the SYN14 row `console.log` builds a template.
+`print` takes one argument. `print(a, b)` is an error; the fix of the SYN14 row `ts-console` builds a template.
 
 An error of the native write (a closed pipe, a full disk), also at a flush, is ignored: `print` never traps (STR7). Under the start function `print` also never stops the program: there the Swift runtime ignores `SIGPIPE`, as the runtimes of Rust, TypeScript and Kotlin already do, so a write to a closed pipe is only an error that `print` ignores (ERR3, point 5). In a library the host owns `SIGPIPE` (STR7). A full pipe is not an error: the write waits until the reader takes the bytes, also where standard output is a pipe in non-blocking mode, which answers `EAGAIN` on TypeScript (STR7). `execution.md`, section 3.7, gives the native write of each target and the wait after `EAGAIN` (CD-execution-61). Under the start function the runtime may keep the bytes in a buffer and flushes it at the points of STR7; the time of a write between two flush points is not observable (`execution.md`, section 3.7). Without the start function (a library) `print` writes through, with no buffer of the runtime (STR7; `execution.md`, CD-execution-11).
 
@@ -311,10 +323,10 @@ A conversion is a call of a type name (NUM6). Each is a `construct` of section 2
 
 | Key | Signature | Meaning and traps | Cost |
 | --- | --- | --- | --- |
-| `int.construct` | `int<N extends AnyWhole>(value: N): int` | The same number. Traps with `conversion out of range` when the value is outside the range of `int` (an `i64` or `u64`). `int(x)` of a `float` or an `f32` is a compile error that names `Math.floor`, `Math.ceil`, `Math.round` and `Math.trunc` (NUM6). | `O(1)` |
+| `int.construct` | `int<N extends AnyWhole>(value: N): int` | The same number. Traps with `conversion out of range` when the value is outside the range of `int` (an `i64` or `u64`). `int(x)` of a `float` or an `f32` is the error `constraint-not-met`, whose message names `Math.floor`, `Math.ceil`, `Math.trunc` and `Math.round` (NUM6; section 2.2, point 8). | `O(1)` |
 | `float.construct` | `float<N extends AnyNumber>(value: N): float` | The nearest `float`, ties to even. Exact for `int` and for every type up to 32 bits. | `O(1)` |
-| `i8.construct` to `u64.construct` | `i32<N extends AnyWhole>(value: N): i32` (the same form for each of `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`) | The same number. Traps with `conversion out of range` when it does not fit. `i32(x)` of a `float` or `f32` is a compile error that shows `i32(Math.trunc(x))` (NUM6). | `O(1)` |
-| `i8.wrap` to `u64.wrap` | `i32.wrap<N extends AnyWhole>(value: N): i32` (the same form for each whole-number type) | The low bits of the two's complement value, read as the target type. Never traps. | `O(1)` |
+| `i8.construct` to `u64.construct` | `i32<N extends AnyWhole>(value: N): i32` (the same form for each of `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`) | The same number. Traps with `conversion out of range` when it does not fit. `i32(x)` of a `float` or `f32` is the error `constraint-not-met`, whose message shows `i32(Math.trunc(x))` (NUM6; section 2.2, point 8). | `O(1)` |
+| `i8.wrap` to `u64.wrap` | `i32.wrap<N extends AnyWhole>(value: N): i32` (the same form for each whole-number type) | The low bits of the two's complement value, read as the target type. Never traps. `i32.wrap(x)` of a `float` or `f32` is the error `constraint-not-met`, whose message shows `i32.wrap(Math.trunc(x))` (NUM6; section 2.2, point 8). | `O(1)` |
 | `f32.construct` | `f32<N extends AnyNumber>(value: N): f32` | From a `float`: nearest, ties to even. From a whole number `x`: `f32(float(x))` (NUM6). From an `f32`: the same value. | `O(1)` |
 | `string.construct` | `string<T extends Display>(value: T): string` | The text of `value` (STR7), as in a template hole. | `O(t)` |
 | `char.construct` | `char(code: int): char` | The scalar with that code. Traps with `invalid char` when `code` is not a scalar value (below 0, above `0x10FFFF`, or `0xD800` to `0xDFFF`). | `O(1)` |
@@ -452,7 +464,7 @@ Classification functions (`isDigit`, `isWhitespace`, case mapping of one `char`)
 
 `string` is immutable text, a sequence of Unicode scalar values, stored as the native string of each target (STR1). This section gives the signature, the summary and the cost of each member. The exact result of each text function for each input is in `numbers-and-text.md`, sections 9 and 10 (STR2, STR3); the conformance suite holds a table of cases for each key. `numbers-and-text.md`, sections 8.6, 9.2, 10.13, 11.1 and 12, gives the native form of each member on each target. The declarations are in `prelude/text.canoa` (Appendix A.3).
 
-A `string` is a shared type (VAL3): a result of type `string` never needs a copy, and an emitter may return a part of the input where the target has one (STD2). So the column "Ownership" below says only whether the result is a view in the sense of VAL4. Only `trim` gives a view, because VAL4 names it. `trimStart` and `trimEnd` give a new value, which may still be a part of the input (STD2).
+A `string` is a shared type (VAL3): a result of type `string` never needs a copy, and an emitter may return a part of the input where the target has one (STD2). So the column "Ownership" below says only whether the result is a view in the sense of VAL4. Only `trim` gives a view, because VAL4 names it. `trimStart`, `trimEnd`, `slice` and the cut functions give a new value, which may still be a part of the input (STD2). Rust builds an owned `String` from such a part where the result is stored, returned, captured or passed as an owned argument. It uses the part as it is in an append position, as a read-only argument and as a receiver. Swift builds a `String` everywhere except in an append position. This conversion builds the new value: it is not a copy of VAL9. More views of string results are [next] (VAL11).
 
 `n` is the size of the receiver in native code units. A position counts scalars (STR2).
 
@@ -471,7 +483,7 @@ A `string` is a shared type (VAL3): a result of type `string` never needs a copy
 | `string.includes` | `s.includes(search: string): bool` | `true` when `search` occurs in `s`. | `O(n·m)` | - |
 | `string.startsWith` | `s.startsWith(search: string): bool` | `true` when `s` starts with `search`. | `O(m)` | - |
 | `string.endsWith` | `s.endsWith(search: string): bool` | `true` when `s` ends with `search`. | `O(m)` | - |
-| `string.split` | `s.split(separator: string): string[]` | The parts between the matches of `separator`, empty parts kept (STR3). A literal `""` as separator is a compile error that names `s.chars()`; an empty separator at run time traps with `invalid argument`. | `O(n)` | new |
+| `string.split` | `s.split(separator: string): string[]` | The parts between the matches of `separator`, empty parts kept (STR3). A literal `""` as separator is the compile error `ts-string-split-empty` (CN2707), which names `s.chars()`; an empty separator at run time traps with `invalid argument`. | `O(n)` | new |
 | `string.lines` | `s.lines(): string[]` | The lines of the text, without their line terminators (`numbers-and-text.md`, section 10.5). | `O(n)` | new |
 | `string.trim` | `s.trim(): string` | The text without the white space and line terminators of ECMAScript at both ends (STR3). | `O(n)` | view (VAL4) |
 | `string.trimStart` | `s.trimStart(): string` | The same at the start only. | `O(n)` | new |
@@ -645,7 +657,7 @@ export fn ranking(scores: int[]): string {
 | `map.entries` | `m.entries(): [K, V][]` | The pairs `[key, value]`, in iteration order. | `O(n)` | new; consuming |
 | `map.forEach` | `m.forEach(f: (value: V, key: K) => void)` | Calls `f` for each entry, in iteration order. | `O(n) + f` | `f` called |
 
-**Change of a value inside a map.** On a `let` map or an `&` map, `m.get(k)!` is a place that can change: `m.get(k)!.push(x)`, `m.get(k)!.count += 1` (TYP5, VAL4). An absent key traps with `null value` (ERR2). Without `!`, `m.get(k)` is a read-only view: an assignment through it is error X6 (VAL13).
+**Change of a value inside a map.** On a `let` map or an `&` map, `m.get(k)!` is a place that can change: `m.get(k)!.push(x)`, `m.get(k)!.count += 1` (TYP5, VAL4). An absent key traps with `null value` (ERR2). Without `!`, `m.get(k)` is a read-only view (VAL4): `&` on it is error X6 (VAL13). An assignment to it or through it is not X6: `m.get(k) = v` is `assign-to-read-only`, `m.get(k).f = v` is `optional-member`, and `m.get(k)?.f = v` is `assign-through-optional-chain` (`types-and-checking.md`, sections 7.2 and 7.5).
 
 **Loops and literals.** `for (const [k, v] of m)` visits the entries in iteration order and sees the content from before the loop (SYN7, VAL4). `map[k]` and `map[k] = v` are errors that name `get` and `set` (TYP5). `Map` has no literal; `Map([["a", 1], ["b", 2]])` builds one from entries.
 
@@ -928,10 +940,10 @@ The checker finds a renamed or absent name where a member lookup fails: the rece
 | `s.charCodeAt(i)` | absent | `s.at(i)?.code` | Canoa has scalars, not UTF-16 units. |
 | `s.codePointAt(i)` | absent | `s.at(i)?.code` | The position counts scalars. |
 | `s.concat(t)` | absent | `s + t`, a template | G4. |
-| `s.endsWith(t)` | same | `s.endsWith(t)` | No position argument. |
-| `s.includes(t)` | same | `s.includes(t)` | No position argument. |
-| `s.indexOf(t)` | listed difference | `s.indexOf(t)` | Gives `int?`. Positions count scalars: on text with a scalar above U+FFFF the result differs. |
-| `s.lastIndexOf(t)` | listed difference | `s.lastIndexOf(t)` | The same. |
+| `s.endsWith(t)` | same | `s.endsWith(t)` | No position argument: the row `ts-string-position-argument`. |
+| `s.includes(t)` | same | `s.includes(t)` | No position argument: the row `ts-string-position-argument`. |
+| `s.indexOf(t)` | listed difference | `s.indexOf(t)` | Gives `int?`. Positions count scalars: on text with a scalar above U+FFFF the result differs. No position argument (the row `ts-string-position-argument`). |
+| `s.lastIndexOf(t)` | listed difference | `s.lastIndexOf(t)` | The same. No position argument (the row `ts-string-position-argument`). |
 | `s.localeCompare(t)` | absent | `compare(s, t)` | No locale; Canoa orders by scalar (STR5). |
 | `s.match(r)`, `s.matchAll(r)`, `s.search(r)` | absent | none | `std:regex` [next]. |
 | `s.normalize()` | absent | none | Canoa never normalizes a string (STR5). |
@@ -939,10 +951,10 @@ The checker finds a renamed or absent name where a member lookup fails: the rece
 | `s.padStart(n, f)` | listed difference | `s.padStart(n, f)` | The same. |
 | `s.repeat(n)` | same | `s.repeat(n)` | A negative `n` traps with `invalid argument`; TypeScript throws (STD1: a trap keeps the state "same"). |
 | `s.replace(a, b)` | absent | `s.replaceAll(a, b)`; `s.splitOnce(a)` for the first match | `replace` with a string replaces the first match only; with a regular expression it needs `std:regex` [next]. |
-| `s.replaceAll(a, b)` | listed difference | `s.replaceAll(a, b)` | With an empty `a`, Canoa inserts `b` at the scalar boundaries and TypeScript between UTF-16 units, so the result differs on text with a scalar above U+FFFF. `b` is read from left to right, with `$$`, `$&`, `` $` `` and `$'` as in TypeScript (STR3). |
+| `s.replaceAll(a, b)` | listed difference | `s.replaceAll(a, b)` | With an empty `a`, Canoa inserts `b` at the scalar boundaries and TypeScript between UTF-16 units, so the result differs on text with a scalar above U+FFFF. `b` is read from left to right, with `$$`, `$&`, `` $` `` and `$'` as in TypeScript (STR3). A function as `b` is the row `ts-string-replace-function`. |
 | `s.slice(a, b)` | listed difference | `s.slice(a, b)` | Positions count scalars: on text with a scalar above U+FFFF the result differs. |
-| `s.split(sep)` | same | `s.split(sep)` | No limit argument; `split("")` is an error that names `s.chars()` (STR3). A separator that is empty at run time traps with `invalid argument`; TypeScript gives the UTF-16 units (STD1: a trap keeps the state "same"). |
-| `s.startsWith(t)` | same | `s.startsWith(t)` | No position argument. |
+| `s.split(sep)` | same | `s.split(sep)` | No limit argument: the row `ts-string-split-limit`; `split("")` is the error `ts-string-split-empty`, which names `s.chars()` (STR3). A separator that is empty at run time traps with `invalid argument`; TypeScript gives the UTF-16 units (STD1: a trap keeps the state "same"). |
+| `s.startsWith(t)` | same | `s.startsWith(t)` | No position argument: the row `ts-string-position-argument`. |
 | `s.substring(a, b)`, `s.substr(a, n)` | absent | `s.slice(a, b)` | `substring` swaps its arguments and `substr` takes a length; G4. |
 | `s.toLowerCase()`, `s.toUpperCase()` | same | the same | Full Unicode mappings with no locale (G10, point 4). |
 | `s.toLocaleLowerCase()`, `s.toLocaleUpperCase()` | absent | `s.toLowerCase()`, `s.toUpperCase()` | No locale in 0.1. |
@@ -1087,7 +1099,7 @@ The type argument of `decode` is written (`json.decode<User[]>(text)`) or comes 
 
 ### 17.2 The `Json` capability
 
-A type has a codec exactly when it is `Json` by the table of TYP7. A function type, a `Task`, an `extern type`, a foreign value, a `TextWriter` and a range have no codec. A call of `encode` or `decode` with a type that is not `Json` is a compile error that names the part with no codec and its place in the type (for example "the field `onClick` of `Button` has a function type, and a function has no JSON form").
+A type has a codec exactly when it is `Json` by the table of TYP7. A function type, a `Task`, an `extern type`, a foreign value, a `TextWriter` and a range have no codec. A call of `encode` or `decode` with a type that is not `Json` is the error `constraint-not-met`. Its message names the first part with no codec and its place in the type (`types-and-checking.md`, sections 10.2 and 17.1), for example "`Button` is not `Json`: its field `onClick` is a function."
 
 In 0.1 a `void` part has every capability except `Json` (STD3). So a call of `encode` or `decode` with a type that has a `void` part, such as `Result<void, E>`, is the error that names the part. A wire form of `void` (`Ok()` as `{"kind":"Ok"}`) is **[next]**.
 
@@ -1095,7 +1107,7 @@ A record or an enum that has no finite value is not `Json` (STD3, TYP7). Such a 
 
 In generic code a type parameter needs the constraint `T extends Json`. The TypeScript and Kotlin emitters pass the codec of the type argument as a hidden parameter, the Rust emitter writes a trait bound, and the Swift emitter a protocol of the runtime, on the type parameter (TYP13; `../toolchain/ir.md`, section 8.5, rule 5). A generic type has the wire form of the type with its type arguments put in (STD3; section 17.3).
 
-A codec is a derived function (TOOL2). On TypeScript and Kotlin it is emitted in each module that uses it, as a private function, and not with the type: the wire format makes two copies of one codec equal. On Rust and Swift the codec of a named `Json` type is emitted in its declaring module, next to the type, used or not (STD3). On these two targets a codec is an impl of the runtime trait (Rust) or a conformance to the runtime protocol (Swift), which the `Json` bound of TYP13 reaches, and such an impl cannot be private to a module. The runtime of these two targets holds the generic codecs of optionals, arrays, maps, sets and tuples, and the project file of PRJ7 holds those of the inline record types (TOOL2).
+A codec is a derived function (TOOL2). On TypeScript and Kotlin it is emitted in each module that uses it, as a private function, and not with the type: the wire format makes two copies of one codec equal. On Rust and Swift the codec of a named `Json` type is emitted in its declaring module, next to the type, used or not (STD3). On these two targets a codec is an impl of the runtime trait (Rust) or a conformance to the runtime protocol (Swift), which the `Json` bound of TYP13 reaches, and such an impl cannot be private to a module. The runtime of these two targets holds the generic codecs of optionals, arrays, maps, sets and tuples, and the project file of PRJ7 holds those of the inline record types (TOOL2). A type that a declaration file declares (`Result`, `Bytes`, `Error`, `json.JsonError`, `json.Value` and the types of `std:http`) has its codec in the runtime of each target, with its other derived functions (section 2.1; TGT6). The one exception is a `Result` with `i64` or `Bytes` in its type arguments on Rust and Swift (section 2.1).
 
 ### 17.3 The wire format: encoding
 
@@ -1184,7 +1196,7 @@ On one value the check of its kind comes first, then rules 5 and 6, then the oth
 2. **Whole numbers.** A field of `int`, `i8` to `i32` or `u8` to `u32` accepts a JSON number whose value, read as a `float` (the nearest `float`, ties to even), is whole and in the range of the type. `1`, `1.0` and `1e3` are accepted for `int`; `1.5` is `not a whole number`; `9007199254740993` reads as 2^53 and is `out of range for int`; `-0` is 0. An `i64` or `u64` field accepts the same JSON numbers with its own range, and also a string that matches `-?(0|[1-9][0-9]*)` and whose exact value is in the range; `"-0"` is 0. A string that does not match is `invalid digits`.
 3. **Floats.** A `float` field accepts every JSON number, read as the nearest `float`: `1e400` is `Infinity`, `-1e400` is `-Infinity`, `-0` is `-0.0`. An `f32` field reads the number as a `float`, then converts it with `f32(x)` (NUM6) (CD-prelude-27). JSON `null` for a type that is not optional is an error, also for a `float`: a NaN that `encode` wrote as `null` does not decode into a `float`.
 4. **Key order of a map.** The entries of a decoded `Map<string, V>` are in the ECMAScript order: first the keys that are the decimal text of a whole number from 0 to 2^32 - 2 without leading zeros, in rising numeric order; then the other keys in the order of their first occurrence in the text. Each key has the value of its last occurrence. `http.Headers` and the `Object` of `json.Value` use the same order. A map that is decoded and encoded again keeps the order of the decode.
-5. **Surrogates.** A string that the walk reads and that holds half of a surrogate pair is the error `half of a surrogate pair`. A pair is a `\u` escape of a high surrogate (`D800` to `DBFF`) followed at once by a `\u` escape of a low surrogate (`DC00` to `DFFF`), and it is one scalar; every other `\u` escape of a surrogate (`D800` to `DFFF`) is half of a pair. The walk reads a string value where the type accepts a string (also the value of `kind` and the digits of an `i64` or a `u64`), and every key of a `Map<string, V>`, of `http.Headers` and of the `Object` of `json.Value`. The path is the path of the string, and for a key the path of its object. A key of a record that holds half of a pair names no field, so its member is unknown (rule 1). So every string that enters the program is well formed (STR1).
+5. **Surrogates.** A string that the walk reads and that holds half of a surrogate pair is the error `half of a surrogate pair`. A pair is a `\u` escape of a high surrogate (`D800` to `DBFF`) followed at once by a `\u` escape of a low surrogate (`DC00` to `DFFF`), and it is one scalar; every other `\u` escape of a surrogate (`D800` to `DFFF`) is half of a pair. The walk reads a string value where the type accepts a string (also the value of `kind` and the digits of an `i64` or a `u64`), and every key of a `Map<string, V>`, of `http.Headers` and of the `Object` of `json.Value`. The path is the path of the string, and for a key the path of its object. A key of a `Map<string, V>`, of `http.Headers` or of the `Object` of `json.Value` that holds half of a pair is an error of its object. It comes before the errors of the members of that object, because on one value rule 5 comes before the other checks (STD3, rule 8), and no later member replaces it. A key of a record that holds half of a pair names no field, so its member is unknown (rule 1). So every string that enters the program is well formed (STR1).
 6. **Depth.** An array or an object that the walk reads at depth 513 or more is the error `nesting deeper than 512`, at its path. The value of the text has depth 1, and a value inside an array or an object of depth `d` has depth `d + 1`. The other cases of STD3 rule 6 are grammar errors (section 17.4).
 7. **Order of members.** The members of an object are accepted in any order, also `kind`. The native readers find `kind` with one skip pass over the object, then read the payload fields (STD3). The skip pass gives the value of the last member `kind` (rule 1).
 
@@ -1202,7 +1214,7 @@ On one value the check of its kind comes first, then rules 5 and 6, then the oth
 | `T?` | `null`, or the JSON of `T` | `null`, or the value |
 | record | an object (rules 1 and 7) | the record |
 | enum without payload | the variant name as a string; for a raw-value enum, only a raw value: a string for `enum E: string`, a number by rule 2 for `enum E: int` | the variant; another value is `unknown variant` (CD-prelude-29) |
-| enum with payload | an object with a member `kind` whose value is a string that names a variant, and the payload fields of that variant (rule 1) | the variant; a missing `kind` is `missing field` at the path of `kind`; a `kind` that names no variant is `unknown variant` |
+| enum with payload | an object with a member `kind` whose value is a string that names a variant, and the payload fields of that variant (rule 1) | the variant. Every error of the member `kind` has the path of `kind`: a missing `kind` is `missing field`, a `kind` that is not a string is `expected a string, found <F>`, and a `kind` that names no variant is `unknown variant` (STD3, rule 7) |
 | `T[]` | an array | the elements in order |
 | `Set<T>` | an array | the elements, added in index order; a repeated value keeps its first position |
 | tuple of `N` parts | an array of exactly `N` elements | the tuple; another length is `expected N elements, found M` |
@@ -1222,7 +1234,7 @@ On one value the check of its kind comes first, then rules 5 and 6, then the oth
 - `[i]` for an element of an array, a set or a tuple, and for a pair of a `Map<K, V>`; then `[0]` for the key of the pair and `[1]` for its value;
 - `["key"]` for a member of a `Map<string, V>`, of `http.Headers` or of the `Object` of `json.Value`, with the key written as `encode` writes a string.
 
-A missing field has the path of the field: `$.user.name`. `invalid JSON` has the path `$`.
+A missing field has the path of the field: `$.user.name`. Every error of the member `kind` of an enum with payload has the path of `kind`: `$.shape.kind` (STD3, rule 7). `invalid JSON` has the path `$`.
 
 **Messages.**
 
@@ -1236,7 +1248,7 @@ A missing field has the path of the field: `$.user.name`. `invalid JSON` has the
 | `invalid digits` | rule 2, a string for `i64` or `u64` |
 | `expected one character` | a `char` |
 | `expected <N> elements, found <M>` | a tuple, or a pair of a `Map<K, V>` (`N` is 2) |
-| `unknown variant <V>` | an enum; `<V>` is the JSON value as `encode` writes it: `unknown variant "Squre"`, `unknown variant 7` |
+| `unknown variant <V>` | an enum; `<V>` is the JSON value as `encode` writes it: `unknown variant "Squre"`, `unknown variant 7`; for an enum with payload, the path is the path of `kind` |
 | `invalid Base64` | a `Bytes` |
 | `half of a surrogate pair` | rule 5 of section 17.5; the path of the string, or for a key the path of its object |
 | `nesting deeper than 512` | rule 6 of section 17.5; the path of the array or the object |
@@ -1290,7 +1302,7 @@ export fn main() {
 
 ### 17.7 `json.Value`
 
-`json.Value` is the enum of `std:json` for JSON of unknown shape (STD3). The row `any` of SYN14 names it. Its declaration (Appendix B.1) has the key `json.Value`, the key of its codec (section 2.2, point 1):
+`json.Value` is the enum of `std:json` for JSON of unknown shape (STD3). The row `ts-any` of SYN14 names it. Its declaration (Appendix B.1) has the key `json.Value`, the key of its codec (section 2.2, point 1):
 
 ```canoa
 @intrinsic("json.Value")
@@ -1327,15 +1339,15 @@ fn countKeys(value: json.Value): int {
 
 The target chapters hold the generated code. In short (STD3):
 
-- **TypeScript, `encode`.** When the memory shape of the type is its wire shape (no type parameter of the enclosing declaration, `Map`, `Set`, `i64`, `u64`, `char`, `Bytes`, `Error`, `http.Headers`, `json.Value` or field of an optional type with a default other than `null` inside; STD3), `encode` is `JSON.stringify(value)`: the fast path. `JSON.stringify` already writes a NaN and the infinities as `null`, `-0` as `0`, and leaves out a field that is `undefined`. A `null` at the top level is written as `null` (TGT2, `null` rule 7). A type that holds a `Map`, `http.Headers` or `json.Value` is written by the derived writer, with a small text writer of the runtime, never through an object, so the keys of a `Map<string, V>`, the names of `http.Headers` and the keys of the `Object` of `json.Value` stay in insertion order. This is the `Text` path. A type that holds a type parameter of the enclosing declaration takes the `Text` path too, because it is the one path that is right for every type argument: on the `Value` path a `Map` argument would lose the order of its keys. A type that holds an `Error`, and no type parameter, `Map`, `http.Headers` or `json.Value`, is converted by the generated function, whose part for `Error` writes `name`, then `message`. Every other type is converted by a generated function, then given to `JSON.stringify`. These two cases are the `Value` path. Lowering chooses the path at each call of `encode` and of `Response.json` (section 19.3), from the type of the value with its type arguments put in (STD3; `../toolchain/ir.md`, section 8.3.4).
+- **TypeScript, `encode`.** When the memory shape of the type is its wire shape (no type parameter of the enclosing declaration, `Map`, `Set`, `i64`, `u64`, `char`, `Bytes`, `Error`, `http.Headers`, `json.Value`, field of an optional type with a default other than `null`, or `public` record type with an optional field inside; STD3), `encode` is `JSON.stringify(value)`: the fast path. A `public` record type with an optional field leaves the fast path: a TypeScript host may leave out the key of that field, and a key that Canoa code sets later comes last (`interop.md`, section 9.5, May 9). `JSON.stringify` already writes a NaN and the infinities as `null`, `-0` as `0`, and leaves out a field that is `undefined`. A `null` at the top level is written as `null` (TGT2, `null` rule 7). A type that holds a `Map`, `http.Headers` or `json.Value` is written by the derived writer, with a small text writer of the runtime, never through an object, so the keys of a `Map<string, V>`, the names of `http.Headers` and the keys of the `Object` of `json.Value` stay in insertion order. This is the `Text` path. A type that holds a type parameter of the enclosing declaration takes the `Text` path too, because it is the one path that is right for every type argument: on the `Value` path a `Map` argument would lose the order of its keys. A type that holds an `Error`, and no type parameter, `Map`, `http.Headers` or `json.Value`, is converted by the generated function, whose part for `Error` writes `name`, then `message`. Every other type is converted by a generated function, then given to `JSON.stringify`. These two cases are the `Value` path. Lowering chooses the path at each call of `encode` and of `Response.json` (section 19.3), from the type of the value with its type arguments put in (STD3; `../toolchain/ir.md`, section 8.3.4).
 - **TypeScript, `decode`.** Two parts, in this order. `JSON.parse` checks the grammar of section 17.4: its `SyntaxError` is the error `invalid JSON`. Then one generated function for the type walks the parsed value in the order of section 17.5, checks every value that it reads, and builds every record again with its literal (one object shape; `null` becomes `undefined`; unknown keys are dropped). The walk tests each string that it reads with `isWellFormed()` (section 17.5, rule 5), unless the text holds no escape `\u` whose first hex digit is `d` or `D`. It tests the depth (section 17.5, rule 6) only where the type can reach a depth above 512 (a recursive type, `json.Value`). Nesting that passes a limit of the engine inside `JSON.parse` is the limit of G10, point 8.
 - **Rust, Swift, Kotlin.** A typed writer and reader with no reflection and no proc macro. The derived code is IR (TOOL2); it calls a native writer and reader of the runtime (`writeQuoted`, `writeInt`, `expectKey`, `readString`, `readInt`), and no loop over characters comes from the IR. The reader makes one pass and gives the error of STD3, rule 8:
   - It checks the grammar of the whole text while it reads, and it makes the checks of rules 5 and 6 of section 17.5 on the values that it reads.
   - After an error it returns plain values and reads on to the end of the text. So a text that is not JSON gives `invalid JSON` also after another error.
-  - It keeps, for each object, the result of each field and member until the object ends. A later member with the same key replaces the earlier result, also an error (section 17.5, rule 1).
+  - It keeps, for each object, the result of each field and member until the object ends. A later member with the same key replaces the earlier result, also an error (section 17.5, rule 1). The error of a key that holds half of a pair is an error of the object, so no later member replaces it (section 17.5, rule 5).
   - After an error it still reads each member of an enclosing object with its type, because a later member can replace the member with the error or hold an error that comes first.
   - Inside an array it may read the elements after the first element with an error with the grammar check only, because index order is text order. It still counts them for a tuple and for a pair of a `Map<K, V>`.
-  - The skip pass for `kind` (section 17.5, rule 7) gives the value of the last member `kind`.
+  - The skip pass for `kind` (section 17.5, rule 7) gives the value of the last member `kind`. It reads only that last member. The reader skips the object after an error of the object or of `kind`, and after a `kind` that names no variant (`../toolchain/ir.md`, sections 7.4 and 8.3.4).
   - It skips an unknown member with the grammar check only, without recursion and with no limit of depth, as `JSON.parse` does. An array or an object that it reads at a depth above 512 gives the error of rule 6; the reader keeps that error and skips the rest of the value in the same way.
 
   So `invalid JSON` wins over every other error, and of the other errors the first in the order of STD3, rule 8 is the result.
@@ -1379,9 +1391,10 @@ Rust, Swift, Kotlin, and TypeScript on a server platform (`node`, `bun`, `deno`)
 | --- | --- | --- | --- |
 | `env.get` | `fn get(name: string): string?` | The value of the environment variable `name` at the time of the call, or `null` when it is not set. | `O(n)` |
 
-- `get` gives `null` for a name that is empty or holds `=` or U+0000, and for a value that is not valid Unicode (CD-prelude-33).
+- `get` gives `null` when the variable is not set, and for a name that is empty or holds `=` or U+0000. The test of the name comes first on every target (CD-prelude-33).
+- `get` gives every other value as a `string`, also a value that is not valid text. Each invalid sequence becomes U+FFFD, so the string is well formed (STR1; STD4). Bytes that are not UTF-8 are invalid, and so is an unpaired surrogate in a value on Windows. On Linux, Rust, Swift, Node and Bun give the same text: each maximal invalid part of the bytes becomes one U+FFFD. So `61 FF 62` gives `a`, U+FFFD, `b`, and `61 ED A0 80 62` gives `a`, three U+FFFD, `b`. The JVM decodes the environment when it starts, with the charset of the locale. Under a UTF-8 locale an encoded surrogate (`ED A0 80`) gives one U+FFFD. Under the locale `C` or `POSIX` each byte above 0x7F becomes U+FFFD, also in valid text. Under a locale with another charset the JVM decodes the bytes with that charset. Deno refuses such a value (`Deno.errors.InvalidData`), and `get` gives `null` there (CD-prelude-33).
 - When the platform refuses the access (Deno without the permission `--allow-env`), the native exception is the trap `foreign exception` (ERR2, ERR5) (CD-prelude-33).
-- The value enters from outside (G10, point 11).
+- The value enters from outside (G10, point 11), so the results above may differ between targets. No conformance case reads such a value.
 
 ### 18.3 `std:process`
 
@@ -1392,7 +1405,7 @@ The targets of `std:env` (STD4). The declarations are in `std/process.canoa` (Ap
 | `process.exit` | `fn exit(code: int): never` | Flushes standard output (STR7), ends the program at once with the exit status `code`, and abandons the tasks that are alive (ASY6). Traps with `conversion out of range` when `code` is outside 0 to 255 (STD4). | `O(1)` |
 | `process.args` | `fn args(): string[]` | The arguments of the program, in order: the list that `main` receives as its parameter (MOD3; `execution.md`, section 3.3, CD-execution-7). Each call gives a new array. | `O(n)` |
 
-- The list is the list of `execution.md`, section 3.3: it does not hold the path of the program, the runtime (`node`, `bun`, `deno`) or the script, and on Rust an argument that is not valid UTF-8 has each invalid sequence replaced by U+FFFD.
+- The list is the list of `execution.md`, section 3.3: it does not hold the path of the program, the runtime (`node`, `bun`, `deno`) or the script, and each invalid sequence of an argument becomes U+FFFD, by the rule of `env.get` (section 18.2; `execution.md`, section 3.3).
 - The start function `cn_main` keeps the list in the runtime, and `args()` reads it. In a build unit that runs without `cn_main` (a library) `args()` is `[]` on every target, and in a test program it is `[]` too (`execution.md`, CD-execution-51) (CD-prelude-34).
 - `exit` in a library ends the whole host process; `canoa check` gives no warning for it.
 
@@ -1635,7 +1648,7 @@ public async fn serveOne(request: HostRequest): HostResponse {
 
 **[later]** for `std` (STD4): `std:collections` (a deque, a heap, a sorted map), `std:bigint` and `std:decimal`, each with the native type where the target has one (STD2).
 
-**[next]** in the prelude: selection views that build no array (VAL11); `Task.race`, cancellation and timeouts (ASY4); a scanner type for strings, `s.scanner()` (STR2); the `Math` functions `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `expm1` and `log1p` (NUM2); in a generic body, the members of section 8.2, point 10 on a collection whose element or value type is a type parameter that can be bound to an optional type, with a flatten in Rust and Swift (TYP4).
+**[next]** in the prelude: selection views that build no array, and views of the `string` results that are a part of the receiver (VAL11); `Task.race`, cancellation and timeouts (ASY4); a scanner type for strings, `s.scanner()` (STR2); the `Math` functions `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `expm1` and `log1p` (NUM2); in a generic body, the members of section 8.2, point 10 on a collection whose element or value type is a type parameter that can be bound to an optional type, with a flatten in Rust and Swift (TYP4).
 
 **Not in 0.1**, with no stage in the decisions (section 1, "Stage marks"): the set operations of ECMAScript 2025, `Map.groupBy` and `Object.groupBy`, classification of a `char`, bit counting on the fixed-width types, ranges of other types, `x.toString(radix)`, `toPrecision` and `toExponential`, JSON with indentation, more members of `TextWriter`, `has` and `delete` of `Headers`, and a text of a date. The prelude and `std` of 0.1 have exactly the names of sections 3 to 19 (STD1).
 
@@ -1697,7 +1710,7 @@ Each row is a gap in the decisions that this chapter fills. A later decision rep
 | CD-prelude-30 | The path syntax and the messages of `JsonError`. | 17.6 |
 | CD-prelude-31 | `json.Value` has the key `json.Value` and its own codec in the runtime: decode accepts any JSON, encode writes the JSON that it holds. | 2.2, 17.7 |
 | CD-prelude-32 | `time.sleep` waits on the clock of `monotonic`; with `ms <= 0` it does not wait but is still an `await`; a long wait is made in several steps. | 18.1 |
-| CD-prelude-33 | `env.get` gives `null` for an invalid name or a value that is not Unicode; a refused access is a foreign exception. | 18.2 |
+| CD-prelude-33 | `env.get` gives `null` for a variable that is not set and for an invalid name; a value that is not valid text has U+FFFD in place of each invalid sequence (on Deno `null`); a refused access is a foreign exception. | 18.2 |
 | CD-prelude-34 | `process.args()` reads the list that `cn_main` keeps; without `cn_main` (a library) it is `[]` on every target. | 18.3 |
 | CD-prelude-35 | The five entities of `html.escape`. | 18.4 |
 | CD-prelude-36 | The option records are the named types `FetchOptions` and `ServeOptions`. | 19.1 |
@@ -1712,6 +1725,7 @@ Each row is a gap in the decisions that this chapter fills. A later decision rep
 | CD-prelude-45 | `sortBy(key)` calls `key` one time for each element, in index order, before it compares. | 8.1, 8.2 |
 | CD-prelude-46 | Ratified: now ERR5. `Error` is an opaque type with the properties `name` and `message`, with no field and no literal. | 12.2 |
 | CD-prelude-47 | Ratified: now STD3. A payload field whose value is `null` is left out of the JSON, as a record field is. | 17.3 |
+| CD-prelude-48 | The declaration files have no form for a message. `constraint-not-met` has its own message only for `int(x)`, `T(x)` and `T.wrap(x)` of a `float` or an `f32`, and for a `float` or `f32` key of `Map` or `Set`. | 2.2 |
 
 ## Appendix A. The prelude declaration files
 

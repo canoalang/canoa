@@ -61,6 +61,7 @@ These terms have one meaning in this chapter. The terms of `types-and-checking.m
 - **Path.** The list of steps of a place, from the root. A narrowing path of TYP9 (`types-and-checking.md`, section 8.1) is a place whose path holds only field steps.
 - **Cut.** The cut of a path is the path up to and with its first index step or entry step; a path with neither is its own cut.
 - **Overlap.** Section 4.3.
+- **Place set.** The place of a `const` view that names one of several places, or one place or a string literal, as the program chooses when it runs (section 9.8).
 - **Temporary.** A value that no binding names: a literal, a call result, the result of an operator, a template, a lambda, the name of a declared function used as a value, and a projection of a temporary (a field, an element, an entry, `!`, or a `@view` result of a temporary, VAL4).
 - **View.** A name for a place of another binding that owns no value: a `const` view, a read-only parameter, a read-only argument, the callee of a call of a function value, the variable of `for (const x of ...)`, a pattern binding, and an operand that is a place (section 4.4). A view has a **range**: the nodes where the view is used.
 - **Store.** An operation that keeps a value in a new place: the list of section 4.5.
@@ -273,7 +274,7 @@ The pass analyses a generic function one time, not once for each use.
 
 | Expression `e` | `place(e)` |
 | --- | --- |
-| a name `x` of a binding that is a view of the place `q` (sections 4.1, 9.8, 9.9) | `q` |
+| a name `x` of a binding that is a view of the place `q`, or of a place set (sections 4.1, 9.8, 9.9) | `q`, or that place set |
 | a name `x` of every other binding, and `self` | `(x, [])` |
 | `a.f`, a field or a payload field of a narrowed value | `place(a)` with `.f`, or temporary when `a` is a temporary |
 | `a[i]` | `place(a)` with `[*]`; with `.k` when `a` is a tuple and `i` is the `int` literal `k` (TYP5) |
@@ -327,7 +328,7 @@ A view names a place and owns no value. A view is **valid** when no node in its 
 
 | View | Place | Range |
 | --- | --- | --- |
-| a `const b = e` whose every use is a read | `place(e)` | the nodes where `b` is live, from its declaration |
+| a `const b = e` whose every use is a read | `place(e)`; for a conditional `e`, the places of its result operands that are place expressions (section 9.8) | the nodes where `b` is live, from its declaration |
 | a read-only argument `a` of a call `c`, the receiver `a` of a method whose `self` is read-only, and the callee `a` of a call `c` of a function value | `place(a)` | the nodes after `a`, up to and with `c` |
 | an operand view: an operand of an operator, or a hole of a template, that is a place of a type that is not plain | the place | the nodes after the operand, up to and with the operator or the template |
 | the variable `x` of `for (const x of P)` | `place(P)` with `[*]` (for a map, `[k]`); a name `b` of a pattern in the head adds `s(b)` (section 4.1) | the body of the loop |
@@ -343,7 +344,7 @@ These operations store a value (VAL4). The **source** is the stored expression; 
 1. A binding: the initializer of a `const` or a `let`.
 2. An assignment: the right side of `p = e` and of `p ??= e`.
 3. A field of a record literal, an element of an array, tuple, map or set literal, a payload of an enum constructor. The arguments of a rest parameter are the elements of an array literal that the call builds, in their order; that array is a temporary argument.
-4. An owned argument: the argument of an owned parameter (VAL5), the receiver of a method whose `self` is owned included; the argument of a `@stored` prelude parameter (each element of a `@stored` rest parameter); a function value at a parameter of function type that is kept (VAL7; section 9.11, point 5); and at a `spawn`, the callee when it is a function value, the receiver and every argument (VAL4, ASY1; `execution.md`, section 7.3, point 2).
+4. An owned argument: the argument of an owned parameter (VAL5), the receiver of a method whose `self` is owned included; the argument of a `@stored` prelude parameter (each element of a `@stored` rest parameter); a function value at a parameter of function type that is kept (VAL7; section 9.11, point 5); and at a `spawn`, the callee when it is a function value, the receiver, every argument and the default value of each parameter that the call leaves out (VAL4, ASY1; `execution.md`, section 7.3, point 2).
 5. `return e`, and the result expression of a lambda body.
 6. A spread `...e` in a record literal: each field of `e` that the literal does not name. In an array literal: each element of `e`.
 7. A capture by a keeping lambda value (VAL7, section 9.13).
@@ -381,7 +382,7 @@ movable(p) = p.root is an owner local
              and no step of p.path is an index step or an entry step
 ```
 
-A move never goes through an index, a map entry, an `&` parameter or a shared variable (VAL4). The root kinds of section 1.1 already keep `&` roots and shared roots out of "owner local". A place that can change is defined in `types-and-checking.md`, section 7.1.
+A move never goes through an index, a map entry, an `&` parameter or a shared variable (VAL4). The root kinds of section 1.1 already keep `&` roots and shared roots out of "owner local". A place set (section 9.8) is never movable: the program chooses its place when it runs, so a store from it cannot take the value out of one known place. (CD-ownership-41) A place that can change is defined in `types-and-checking.md`, section 7.1.
 
 ## 5. The order of evaluation
 
@@ -392,7 +393,7 @@ These rules are VAL12. They hold on four targets.
 1. **Left to right, one time.** The callee of a call of a function value, then the receiver, then the arguments. The operands of an operator. The fields of a record literal in the order written, not the order of the type; a spread at its written position. The elements of an array, tuple, map or set literal. The holes of a template. `&&`, `||`, `??`, `?.` and `? :` evaluate their right side only when it is needed. The subject of a `match`, the collection of a `for`, and the bounds and the step of a range are evaluated one time, before the first iteration.
 2. **Assignment.** `place = value`: first the index and key expressions inside `place`, left to right; then `value`; then the checks of the store (an index in range, a present key for `m.get(k)!`, a present value for `p!`) and the store. `place op= value`, `place++`, `place--`: first the index and key expressions inside `place`, one time; then the old value is read, with its check; then `value`; then the operation with its checks (NUM1); then the store. `place ??= value`: the index and key expressions; the old value with its check; when it is not `null`, nothing more; else `value` and the store.
 3. **A value is fixed when it is evaluated.** A later operand of the same expression, and the callee, cannot change the value that an earlier operand gave. The pass makes this true: it copies a view that a later operand or the callee may change (sections 9.7 and 9.11).
-4. **`&` arguments.** For an `&` argument and a `&self` receiver, the index and key values of its place are evaluated at its position in the argument order. The access starts when every argument is evaluated and ends when the call returns. The index is checked when the access starts. The access of `for (&x of P)` starts before the first iteration and ends after the last.
+4. **`&` arguments.** For an `&` argument and a `&self` receiver, the index and key values of its place are evaluated at its position in the argument order. The access starts when every argument, a default value included, is evaluated and ends when the call returns. The checks of its place (an index in range, a present key for `m.get(k)!`, a present value for `p!`) run when the access starts. The access of `for (&x of P)` starts before the first iteration and ends after the last.
 5. **Defaults.** A default value of a parameter is evaluated at each call that leaves the argument out, after the written arguments, in the order of the parameters. A field default of a record is evaluated at each literal that leaves the field out, after the written fields, in the order of the type.
 6. **One place decides.** `legalize` (TGT7) rewrites every expression whose native order differs on a target into temporaries, from the table of section 5.2. An emitter never reorders. The rewrite rules are in `../toolchain/ir.md`.
 
@@ -408,13 +409,13 @@ The table lists every form whose native order differs from the rules on some tar
 | `xs[i] = v()`, with `i` out of range and a `v` that prints | `v`, then the trap | **the trap before `v`** | same | **the trap before `v`** | **the trap before `v`** | `legalize`, the row "the checks of the place run after the value in `a[i] = v`" of TGT7, for TypeScript, Swift and Kotlin |
 | a record literal whose fields are written in another order than the type declares them | written order | **the key order of the type**: one object shape for each type (TGT2) | same | **declaration order**: the labels of an initializer follow the declaration | same: named arguments run in the written order (probe) | `legalize`, row "literal fields evaluated in the order written" of TGT7 |
 | a spread `{ ...e, f: v }` | `e`, then `v` | same | **`v`, then `e`**: the base of `..e` runs after the written fields (probe) | no spread form | same | lowering, on every target: the spread becomes reads of the fields of `e`, and `e` goes into a temporary first when it is not stable (`../toolchain/ir.md`, sections 9.5 and 10.2.7) |
-| an `&` argument or a `&self` receiver with an index or a key, followed by other arguments: `f(&xs[i()], v())` | `i`, `v`, then the index check | **the element is read, and checked, at the argument** | **borrowed and checked at the argument** (probe: the trap comes before `v`) | same (probe: `v` runs before the trap) | **checked at the argument** (probe) | `legalize`, the row "the index or key of an `&` argument or of a `&self` receiver is checked when the access starts, after the later arguments" of TGT7, for TypeScript, Rust and Kotlin: the index and key values and the later arguments into temporaries, then the access |
+| an `&` argument or a `&self` receiver whose place has an index, a key or `!`, followed by other arguments: `f(&xs[i()], v())` | `i`, `v`, then the checks of the place | **the element is read, and checked, at the argument** | **borrowed and checked at the argument** (probe: the trap comes before `v`) | same with the runtime accessors of `../targets/swift.md`, section 7.6 (Swift 6.4.2: `i`, `v`, then the trap of ERR2); the native subscript also checks there but stops with the message of Swift, and `cnIndex(i, xs.count)` in the index would check at the argument | **checked at the argument** (probe) | `legalize`, the row "the checks of the place of an `&` argument or of a `&self` receiver run when the access starts, after the later arguments" of TGT7, for TypeScript, Rust and Kotlin: the index and key values and the later arguments into temporaries, then the access; on Swift, the accessors of `../targets/swift.md`, section 7.6 |
 | a read-only argument that a later argument or the callee changes: `rd(p, bump())`, `p` a top-level record, `bump` sets `p.n` to 10 | the value of `p` before `bump`: 2 | **11**: the object is passed | **panic: already borrowed** | same: 2 | **11** | the pass: a copy before the call (section 9.11) |
 | a loop over a collection that the body changes | the collection from before the loop (TYP5) | **the loop sees the change** | **borrow error** | same: `for` iterates a copy | **`ConcurrentModificationException`** | the pass: a snapshot (section 9.8) |
 | a pattern binding whose subject the arm assigns | the old payload | same | **borrow error** | same | same | the pass: a moved or copied binding (section 9.9) |
 | a default parameter value or a field default, with written arguments | after the written arguments and fields | same: the callee evaluates defaults | no default parameters: `legalize` passes the default at the call, after the written arguments (TGT7) | same (probe) | same (probe) | `legalize`, the row "a default parameter" of TGT7, for Rust |
 
-A cell marked "probe" was checked with swiftc 6, rustc, Bun and Kotlin 2 on the JVM when this chapter was written. E1 of `canoa-specs/survey/critique-semantics-soundness.md` holds the evidence of the other cells. The Why of TGT7 holds the later probes of the rows of `op=` and of `a[i] = v`, with Swift 6.4.2 and rustc 1.100.1. The conformance case of each row keeps the check (VAL12, point 6).
+A cell marked "probe" was checked with swiftc 6, rustc, Bun and Kotlin 2 on the JVM when this chapter was written. E1 of `canoa-specs/survey/critique-semantics-soundness.md` holds the evidence of the other cells. The Why of TGT7 holds the later probes of the rows of `op=` and of `a[i] = v`, with Swift 6.4.2 and rustc 1.100.1. The Swift cell of the row of an `&` argument was measured with Swift 6.4.2: `f(&xs[cnIndex(i(), xs.count)], v())` prints `i` and traps before `v` runs; `f(&xs[i()], v())` prints `i` and `v` before the message of Swift; the accessors `f(&xs[cnPlace: i()], v())`, `f(&m[cnPlace: k()], v())` and `f(&o.cnPlace, v())` print the parts, `v`, then the trap of ERR2, in the four builds of `../targets/swift.md`, section 16 (R5-070). The conformance case of each row keeps the check (VAL12, point 6).
 
 ### 5.3 Samples
 
@@ -484,7 +485,7 @@ The first use of a top-level binding runs its initializer (VAL8). So a use of a 
 ### 6.4 `await`, `spawn` and tasks
 
 - An `await` is a wild point (ASY2). A view of a shared variable never lives across it: the pass copies (VAL8).
-- `spawn f(args)` stores the callee when it is a function value, the receiver and every argument now (VAL4, ASY1; `execution.md`, section 7.3, point 2): each is an owned argument (section 4.5, point 4). The task runs at a later `await` of the isolate, so the `spawn` node changes nothing now. An `&` argument or a `&self` receiver in a `spawn` is the error X4 (VAL13).
+- `spawn f(args)` stores the callee when it is a function value, the receiver, every argument and the default value of each parameter that the call leaves out now (VAL4, ASY1; `execution.md`, section 7.3, point 2): each is an owned argument (section 4.5, point 4). The task runs at a later `await` of the isolate, so the `spawn` node changes nothing now. An `&` argument or a `&self` receiver in a `spawn` is the error X4 (VAL13). After lowering, each stored part is a temporary, a literal or a declared function (`../toolchain/ir.md`, section 9.5); the store into the temporary is the store of this bullet.
 - A call of an `async` function stands under `await`: the node is both a call and a wild point.
 - `await t` of a task value stores the result of the task (VAL4; section 4.5, point 11; section 9.14).
 - 0.1 has one isolate. A `Task` is a handle (section 3.1).
@@ -510,9 +511,10 @@ The facts are the closed list of MOD7. The compiler infers them from bodies, onl
 | Swift `const` reads | the top-level `const`s that are not native constants that the function reads | ASY3 | every such `const` |
 | `unknown` | yes or no | the pass (wild points), ASY3 | yes |
 | `spawns` | yes or no | ASY3 | yes |
+| `recursive` | yes or no | the Rust form of an only-called parameter (`impl FnMut` or `&mut dyn FnMut`) and the box of an `await` of a call (`Box::pin`), both TGT3; the Kotlin `inline fun` (TGT5) | yes |
 | "needs the copy function", for each type parameter | yes or no | the hidden copy parameters of TypeScript and Kotlin (TYP13) | yes |
 
-`--facts=conservative` gives every fact the value of the last column (TEST1). (CD-ownership-8 for the conservative value of each row.)
+`--facts=conservative` gives every fact the value of the last column (TEST1). (CD-ownership-8 for the conservative value of each row; MOD7 fixes the value of `recursive`.)
 
 ### 7.2 Local facts of one body
 
@@ -629,7 +631,7 @@ A named function used as a value keeps its inferred facts for its direct calls. 
 Step 4 solves the local facts of the build unit in one sequential pass (TOOL2). The answer is the least fixpoint (MOD7, VAL5).
 
 1. **The graph.** One node for each body with local facts. One edge `f → g` for each call of a declared function `g` in `f`, the hidden calls of VAL8 (section 7.2, point 1) included.
-2. **Components.** Find the strongly connected components with an iterative Tarjan algorithm. It gives the components callees first. Within a component, order the members by their position in the source: module path, then offset. (CD-ownership-13)
+2. **Components.** Find the strongly connected components with an iterative Tarjan algorithm. It gives the components callees first. Within a component, order the members by their position in the source: module path, then offset. (CD-ownership-13) A function is `recursive` (MOD7) when its component holds two nodes or more, or when it has an edge to itself. A call inside a lambda of `f` is an edge from `f`, because the facts of a lambda belong to the body that holds it (section 7.2).
 3. **For each component `C`, in that order:**
    1. **Booleans.** The atoms `Owned(f, i)`, `Kept(f, k)` and `NeedsCopy(f, T)` of the members of `C` are unknown; every other atom already has its value. A declared fact (section 7.3) is a constant. Solve by propagation:
       ```text
@@ -660,7 +662,7 @@ Step 4 solves the local facts of the build unit in one sequential pass (TOOL2). 
       Every member gets a witness: some member is at level 0, and each member of `C` reaches every other member. At each call a chain of witnesses goes to a lower level or out of `C`. So it holds no body twice, and it ends at a node that names `x`. W1 prints the chain (section 10.1). (CD-ownership-14)
 4. **Output.** The facts of each function, in a table that step 5 reads.
 
-The solver reads no type, gives no error and decides no meaning. A body with an error gets conservative facts (MOD7).
+The solver reads no type, gives no error and decides no meaning. A body with an error gets conservative facts (MOD7). A body has an error when an error of steps 1 to 3 has its primary span inside its declaration, or when an expression, a pattern or a local of it has the type `{error}`, as at a use of a name whose import has an error (MOD7). A body reaches an error when it has an error or calls a body that reaches an error, a hidden call included. Step 4 marks this for each component, in the order of step 3: a component reaches an error when a member has an error or a callee outside it reaches one. The mark is no fact: it only removes the warnings that read facts (section 10).
 
 ### 7.5 Conservative facts
 
@@ -669,9 +671,10 @@ The conservative value of each fact is the last column of section 7.1. It gives 
 - a read-only parameter copies at its stores in the body;
 - a kept function parameter makes the lambdas of the callers keeping, so their captures are stores and their changed captures are cells;
 - `unknown` and the full sets make every call a wild point, so every view of a shared variable across a call copies, and every `&` of a shared variable is copy in, copy out;
-- every type parameter takes the copy function.
+- every type parameter takes the copy function;
+- every function is `recursive`: on Rust every only-called parameter is `&mut dyn FnMut` and every `await` of a call is boxed, and on Kotlin no function is an `inline fun`.
 
-Every conformance case gives the same output under `--facts=conservative` (TEST1).
+Every conformance case gives the same output under `--facts=conservative` (TEST1). The conservative facts of a body with an error give no warning: a warning that reads facts is not given in a body that reaches an error, and none reads the facts of a function whose body reaches an error (MOD7).
 
 ### 7.6 Cost and incremental builds
 
@@ -696,7 +699,7 @@ The prelude text declares a summary for each prelude function with the marks `@c
 | `@consuming` on a method | array: `slice`, `concat`, `filter`, `map`, `flatMap`, `entries`, `toReversed`, `toSorted`, `toSorted(comparator)`; map: `keys`, `values`, `entries`; set: `values`; `Result`: `map`, `mapErr`, `ok`, `err`; `TextWriter`: `toString` | the consuming form below |
 | `&self` | array: `push`, `pop`, `shift`, `unshift`, `splice`, `clear`, `swap`, `reverse`, `sort`, `sort(comparator)`, `sortBy`; map: `set`, `delete`, `clear`; set: `add`, `delete`, `clear`; `TextWriter.write`; the `std` method `http.Headers.set` (`prelude-and-std.md`, section 19.2) | a change of the receiver (section 4.7) |
 
-A parameter with no mark is read-only. A result with no `@view` is a new value: a temporary. A prelude function changes no shared variable, so a call of it is not a wild point, unless it passes a function value that is not a lambda written at the call.
+A parameter with no mark is read-only. A result with no `@view` is a new value: a temporary. This holds also when a runtime returns a part of its input (`trimStart`, `trimEnd`, `slice`, the cut functions; STD2). A prelude function changes no shared variable, so a call of it is not a wild point, unless it passes a function value that is not a lambda written at the call.
 
 **The consuming form** (VAL4, C-9). A call of a `@consuming` method is **consuming** when its receiver is a temporary, or a movable place that is dead after the node of the receiver. The node of the receiver comes before the arguments, and the call node uses every place that a lambda argument uses, so `xs.map((x) => x + xs.length)` is not consuming (P2.6). A receiver with the mark `copy-before` (section 9.11, point 3) is a temporary of the call, so that call is consuming. In a consuming call:
 
@@ -731,7 +734,7 @@ The plain form is one call for each combinator (STD1, ROAD rule 4).
 - Everything else that looks like a conflict is not an error: the pass answers it with a copy. `addLen(&todos[0], todos.length)` is legal, because the read-only argument is evaluated before the access starts (VAL12, point 4).
 - A body with an error gets conservative facts, and its file is not lowered (MOD7, G6).
 
-The numeric code of each error is in `diagnostics.md`. The names below are the names of TEST2 marks: `//~ X1`. X1 to X6 are the names of VAL13; the names `dead-change` (section 8.8) and `shared-variable-type` (section 8.9) are chapter decisions. (CD-ownership-40)
+Each error has one name and one code. The names below are the names of the rows of the code table, and `diagnostics.md`, section 8.5 gives the code of each. A TEST2 mark writes the name, as in `//~ X1`, or the code (`diagnostics.md`, section 6.6). X1 to X6 are the names of VAL13; the names `dead-change` (section 8.8) and `shared-variable-type` (section 8.9) are chapter decisions. (CD-ownership-40)
 
 ### 8.2 X1: two `&` accesses overlap
 
@@ -886,7 +889,7 @@ export fn main() {
 1. an `&` argument, a `&self` receiver or the collection of `for (&x of ...)` whose place cannot change (`types-and-checking.md`, section 7.1) or is a temporary;
 2. an assignment of any form (`=`, `op=`, `++`, `--`, `??=`) through `find`, `first`, `last` or `at`.
 
-The places that cannot change are: a `const`, a read-only parameter, a view (a loop variable without `&`, a pattern binding, a result of `find`, `first`, `last`, `at`, or of `m.get(k)` without `!`), a temporary, and a place inside a tuple. A field, an element or `p!` of a `let` or `&` place is not such a view: it can change (VAL4). `user!.name = "Ann"` on a `let user: User?` is not X6: it changes the value inside `user`, and it traps with `null value` when `user` is `null` (VAL4, ERR2). `m.get(k)!` on a `let` or `&` map can change (TYP5), so it is not X6. An assignment to every other place that cannot change is the error `assign-to-read-only` of `types-and-checking.md`, section 7.2.
+The places that cannot change are: a `const`, a read-only parameter, a view (a loop variable without `&`, a pattern binding, a result of `find`, `first`, `last`, `at`, or of `m.get(k)` without `!`), a temporary, and a place inside a tuple. A field, an element or `p!` of a `let` or `&` place is not such a view: it can change (VAL4). `user!.name = "Ann"` on a `let user: User?` is not X6: it changes the value inside `user`, and it traps with `null value` when `user` is `null` (VAL4, ERR2). `m.get(k)!` on a `let` or `&` map can change (TYP5), so it is not X6. An assignment to every other place that cannot change is an error of `types-and-checking.md`, section 7.2: `not-a-place` for a temporary, `tuple-part-assignment` for a place inside a tuple, and `assign-to-read-only` for the others.
 
 **Message**, by the kind of the place:
 
@@ -922,7 +925,7 @@ export fn main() {
 
 ### 8.8 The dead-change error
 
-**Rule.** A change of a local `let` that no later code reads and that no lambda captures (VAL9). A change is an assignment to the `let` or to a place under it, `op=`, `++`, `--`, `??=`, and a call of a method with `&self` on it. "Reads" counts every use of a part of the `let`: a read, a store from it, an `&` argument, a `&self` receiver, the collection of a loop. A later change is not a read. Step 3 decides it with the liveness of the binding on the graph (`types-and-checking.md`, section 14.3).
+**Rule.** A change of a local `let` that no later code reads and that no lambda captures (VAL9). A change is an assignment to the `let` or to a place under it, `op=`, `++`, `--`, `??=`, and a call of a method with `&self` on it. "Reads" counts every use of a part of the `let`: a read, a store from it, an `&` argument, a `&self` receiver, the collection of a loop. A later change is not a read. Step 3 decides it with the liveness of the binding on the graph (`types-and-checking.md`, section 14.3). A body whose control-flow graph holds a broken `match` gets no `dead-change`, because the read can stand after that `match` (`types-and-checking.md`, section 11.4, point 5). A change inside a statement that no path reaches gets no `dead-change` (`types-and-checking.md`, section 11.4, point 4).
 
 **Message.**
 
@@ -969,8 +972,8 @@ export fn main() {
 - **Input.** The IR of one module after lowering in step 5, with a copy at every copy site (section 4.6); the types; the control-flow graphs of step 3; the facts of step 4 (TOOL2).
 - **Output.** The same IR with the marks of section 9.2. The pass writes its result into the IR; the four emitters only print it (VAL3, TGT7).
 - **Safety.** `copy` is always correct. Every other mark has a condition in this section. When the pass cannot prove the condition, the mark is `copy`. A `copy-in-out` is always correct for an `&` argument.
-- **No error.** The pass reports no error (VAL3). It reports the warnings and hints of section 10, which are the second tier of diagnostics (TOOL7).
-- **One run.** The pass runs one time for all targets, and one time for each configuration that differs (TOOL2). Its output depends only on its input: it visits nodes in the order of evaluation and components in a fixed order.
+- **No error.** The pass reports no error (VAL3). It reports the warnings and hints of section 10, which come with tier 2 (TOOL7).
+- **One run.** The pass runs one time for all targets, and for a file with `#if` one time for each different list of chosen branches (TOOL2). Its output depends only on its input: it visits nodes in the order of evaluation and components in a fixed order.
 
 ### 9.2 The marks in the IR
 
@@ -984,8 +987,8 @@ export fn main() {
 | a pattern binding | `view(place)`, `moved` or `copied(reason)` |
 | a `match` | `consumed` |
 | a lambda | `direct` or `value`; `borrowing` or `keeping` |
-| a capture of a keeping lambda | none (a plain type), `share` (a handle type), `shared`, `moved`, `copied(capture)`, or `copied(frozen-capture)` with the bit `frozen` |
-| a binding | `owner`, `view(place)`, `cell`, `stack-cell(call)`; `changed` when the binding is assigned or changed in place (Rust `mut`) |
+| a capture of a keeping lambda | none (a plain type), `share` (a handle type), `shared`, `moved`, `copied(param-stored)`, `copied(capture)`, or `copied(frozen-capture)` with the bit `frozen` |
+| a binding | `owner`, `view(P)` (a set of places, section 9.8), `cell`, `stack-cell(call)`; `changed` when the binding is assigned or changed in place (Rust `mut`) |
 | a call of a prelude method, a chain node | `consuming` |
 | a function value that is not a lambda | its adapter (VAL5, TYP13) or its wrap (TYP6), where one is due |
 | a call of a generic function | the hidden copy arguments (TYP13) |
@@ -1035,7 +1038,7 @@ Each step reads the results of the steps before it and nothing after it.
 1. **Graph.** The pass takes the graph of each body from step 3; it builds none (`types-and-checking.md`, section 14). The graph of a lambda hangs from its lambda node.
 2. **Classes.** A lambda is direct or a lambda value by syntax (VAL7). Shared variables come from step 3.
 3. **Borrowing or keeping.** A direct lambda is borrowing. A lambda value written as the argument of parameter `j` of a call of a declared function `g` is borrowing when the fact `Kept(g, j)` is false and the call is not the operand of a `spawn`. A lambda value written as an argument of the call of a `spawn` is keeping: the task stores it (VAL7). Every other lambda value is keeping (VAL7). The fact chooses the representation and nothing else: no error and no result depends on it (G11).
-4. **Cells.** A local shared variable is a cell when a keeping lambda captures it. A shared variable that only borrowing lambdas capture is no cell: the lambdas use it in place, and Rust prints `impl FnMut` for the parameter (VAL7).
+4. **Cells.** A local shared variable is a cell when a keeping lambda captures it. A shared variable that only borrowing lambdas capture is no cell: the lambdas use it in place, and Rust prints `impl FnMut` for the parameter, or `&mut dyn FnMut` in a function whose fact `recursive` holds (VAL7, TGT3).
 5. **Stack cells.** When a borrowing lambda of a call changes a captured `let`, and another lambda argument of the same call uses that `let`, the `let` is a `stack-cell` for that call: Rust prints a `Cell` or `RefCell` without `Rc` (VAL7, C05a). When the other argument is data, the argument is copied before the call instead (section 9.11).
 
 ### 9.5 Kinds of bindings
@@ -1046,7 +1049,7 @@ Each step reads the results of the steps before it and nothing after it.
 | a data parameter whose fact is "owned", `self` included | owner local |
 | a data parameter that is read-only (`self` included), a data parameter of a lambda value | read-only parameter |
 | a local `let` that is a cell | cell |
-| `const b = e`, where `e` is a place expression | candidate: `view` or owner, decided in section 9.8 |
+| `const b = e`, where `e` is a place expression, or a conditional (section 4.5, point 10) whose result operands are place expressions, string literals and expressions of type `never`, at least one of them a place expression | candidate: `view` or owner, decided in section 9.8 |
 | a local `let` that is a shared variable and not a cell | shared local |
 | every other local `let` or `const`, also when a lambda captures it | owner local |
 | the variable of `for (const x of P)` | decided in section 9.8 |
@@ -1124,20 +1127,24 @@ mayChange(n, p):
 
 A read-only parameter is stable inside its function, because each caller makes it stable for the whole call (section 9.11, P2.7). A move is not a change here: a view keeps its place live, so a store from that place cannot move while the view lives (section 9.6). A cell changes only at the nodes of rules 2 to 4: a function that does not get the lambda that holds the cell cannot reach the cell, except through a function value, and a call of a function value is a wild point.
 
-**The reason of an unstable view.** When the view is not stable, its copy gets `shared-across-call` when `p.root` is a shared root and every node of `R` with `mayChange` holds it by rule 4 or 5; else `changes-while-viewed`.
+**The reason of an unstable view.** When the view is not stable, its copy gets `shared-across-call` when `p.root` is a shared root and every node of `R` with `mayChange` holds it by rule 4 or 5; else `changes-while-viewed`. For a place set (section 9.8), `p` is its first place, in the written order, that is not stable. (CD-ownership-41)
 
 ### 9.8 `const` views and loops
 
 **`const` views.** For each candidate `const b = e`, in program order (so the views of earlier candidates are already replaced):
 
 ```text
-p = place(e)
-if p is a temporary:          kind(b) = owner       -- the store moves (9.10)
-elif stable(p, range(b)):     kind(b) = view(p)     -- the store gets `alias(p)` (9.10)
-else:                         kind(b) = owner       -- the store copies (9.10)
+P = the places of the result operands of e that are place expressions, in the written order
+                                             -- { place(e) } when e is a place expression
+if some p in P is a temporary:               kind(b) = owner       -- the temporary moves (9.10)
+elif stable(p, range(b)) for every p in P:   kind(b) = view(P)     -- each p gets `alias(p)`, a string
+                                                                   -- literal the alias of VAL2 (9.10)
+else:                                        kind(b) = owner       -- the store copies (9.10)
 ```
 
-An owner `b` is an owner local (VAL4, section 1.1).
+An owner `b` is an owner local (VAL4, section 1.1). A use of a view of `P` is a use of each place of `P`. So `const note = item.note ?? "no note"` and `const first = items.at(0) ?? return .Err(Error("empty"))` alias (VAL4: a conditional is transparent).
+
+**The place of a `const` view.** When `P` holds one place `q`, `q` does not come from a place set, and every other result operand of `e` has the type `never`, `b` names `q` at each of its uses, and `place(b)` is `q` (section 4.1). `first` is such a view. Otherwise `b` names one place of `P` or a string literal, and the program chooses which one when it runs. Then `place(b)` is the **place set** `P`. `note` is such a view, because it may name the literal. Steps added to a place set (by a field, an element, an entry, `!`, a loop or a pattern) are added to each of its places. A rule of this chapter that reads one place reads each place of a place set: the set is stable when each place is stable, and an alias into a `const` view needs each place of the set in the `P` of that view. A place set is never movable (section 4.8). The reason of a copy from it follows sections 9.7 and 9.10, and a capture of it follows section 9.13.
 
 **`for (const x of P)`.** The collection is evaluated one time, before the first iteration (VAL12). The loop sees the content from before the loop (TYP5).
 
@@ -1195,7 +1202,8 @@ decideStore(n, e, target):
   7. if movable(p) and deadAfter(n, p)
         and not (n is in a lambda body and p.root is captured by that lambda):
                                                              move;  stop
-  8. if target is a const b with kind(b) = view(p):          alias(p);  stop
+  8. if target is a const b with kind(b) = view(P) and p in P:
+                                                             alias(p);  stop
   9. copy(reason(n, p))
 ```
 
@@ -1211,7 +1219,7 @@ decideStore(n, e, target):
 | `p` has an index step or an entry step, or `p.root` is an `&` root, a shared root or a top-level `const` | `cannot-move` |
 | every other case | `used-later` |
 
-`used-later` covers a movable source that is live after the store, and a captured variable inside its lambda body (VAL9).
+`used-later` covers a movable source that is live after the store, and a captured variable inside its lambda body (VAL9). For a place set `p` (section 9.8), the first row holds when some place of the set has a read-only parameter as its root, and the copy then carries no take-over fix. The fourth row holds for every place set, because a place set never moves (section 4.8). (CD-ownership-41)
 
 ### 9.11 Calls and parameter modes
 
@@ -1225,7 +1233,7 @@ For each call `c`, in the order of evaluation, the modes come from the facts of 
    The node `c` is in `R`. So the argument is copied when the callee may change it: an `&` argument of `c` that overlaps it (VAL6), a lambda written at `c` that changes it (C04), or a wild point or a write of the callee when its root is shared (`sizeThen(queue, grow())`). A call of a function value is a wild point, so a callee whose root is a shared root is always shared before the call: Rust never calls a closure while it holds a borrow of the cell of the closure (section 6.5).
 4. **Operand views.** An operand of an operator and a hole of a template follow point 3 with `R` = the nodes after the operand up to and with the operator or the template (VAL12, point 3).
 5. **Function arguments.** A lambda written at the call is borrowing or keeping (section 9.4). A named function `h` used as a value, with an owned parameter, becomes an adapter (section 7.3): it copies each owned argument and then calls `h` (VAL5, C07). A generic function used as a value gets an adapter where its type parameters become real types (TYP13). A function value that is not a lambda becomes the wrap of TYP6 as the argument of a `@called` prelude parameter, whatever its count, and where the parameter type has more parameters than the value (`../toolchain/ir.md`, section 10.2.8). A named function that needs an adapter and the wrap gets one lambda: its adapter. A wrap or an adapter is a lambda at the call for its class, its representation and its captures (sections 9.4 and 9.13). It captures nothing for a named function or a function of the prelude or of `std`. Otherwise it captures the local, the parameter or the `const` temporary that holds the value. For section 6.2 and for "may reach" of section 9.12, the call passes the function value that the wrap or the adapter calls, as in the source (VAL6, MOD7; `Lambda::wrap`). Every other function value `a` depends on its parameter (VAL4, VAL7):
-   - at a parameter that is only called (parameter `j` of a declared function `g` whose fact `Kept(g, j)` is false), `a` is a read-only argument (point 3): Rust passes `&*a` for an `Rc<dyn Fn>` value, also for a temporary, and `&mut a` for an own `impl FnMut` parameter (VAL7, TGT3); a call in which one part holds an own only-called parameter and another part names it keeps that parameter (section 7.2); the Swift isolation of the caller follows ASY3; in a `spawn`, `a` is stored (point 2);
+   - at a parameter that is only called (parameter `j` of a declared function `g` whose fact `Kept(g, j)` is false), `a` is a read-only argument (point 3): Rust passes `&*a` for an `Rc<dyn Fn>` value, also for a temporary, and `&mut a` for an own `impl FnMut` parameter (VAL7, TGT3); at a `&mut dyn FnMut` parameter, and for an own `&mut dyn FnMut` parameter, it passes the forms of TGT3; a call in which one part holds an own only-called parameter and another part names it keeps that parameter (section 7.2); the Swift isolation of the caller follows ASY3; in a `spawn`, `a` is stored (point 2);
    - at every other parameter, `a` is stored: `decideStore` gives `move` or `share`.
 6. **Prelude calls.** The consuming form and the chain nodes of section 7.7.
 7. **The result** of a call is a temporary that the caller owns (VAL5). So is the value of a left-out argument or field with a default: it is the result of a hidden call (VAL8; section 7.2, point 1).
@@ -1255,7 +1263,7 @@ For each `&` argument or `&self` receiver with the place `p`, of a call `c`. X1 
 For each lambda `L`:
 
 - **Borrowing lambda.** Its captures are used in place; nothing is stored. Its body counts at its call node.
-- **Keeping lambda.** For each variable `v` that `L` captures, the captured place `p` is `(v, [])`, or `q` when `v` is a view of the place `q` (a candidate with `kind(v) = view(q)`, a loop variable, a pattern binding). The capture is decided by this table, the first row that holds, not by `decideStore`:
+- **Keeping lambda.** For each variable `v` that `L` captures, the captured place `p` is `(v, [])`, or `place(v)` when `v` is a view (a candidate with `kind(v) = view(P)`, a loop variable, a pattern binding; section 4.1). When `p` is a place set (section 9.8), the row of a read-only parameter holds when it holds for some place of the set, with no take-over fix, and the test of `frozen` below must hold for each place of the set. (CD-ownership-41) The capture is decided by this table, the first row that holds, not by `decideStore`:
 
 | Capture | Mark |
 | --- | --- |
@@ -1279,15 +1287,15 @@ and no node m that n reaches has mayChange(m, p) (section 9.7),
 and the body of L only reads the captured value
 ```
 
-The root must be an owner local (VAL7): only the function can change it, so the test sees every change, and after the function returns nothing can reach it. A view of a top-level `let`, of a shared variable, of an `&` root or of a read-only parameter can change through another name, in the function or after it returns. A view of a top-level `const` cannot change, but it is not an owner local either. A capture whose root is not an owner local is never frozen. Rust prints `.clone()`. TypeScript, Kotlin and Swift print the plain capture: the lambda and the function share the value, and nobody changes it. The copy keeps its place in the count of VAL9 with its own reason.
+The root must be an owner local (VAL7): only the function can change it, so the test sees every change, and after the function returns nothing can reach it. A view of a top-level `let`, of a shared variable, of an `&` root or of a read-only parameter can change through another name, in the function or after it returns. A view of a top-level `const` cannot change, but it is not an owner local either. A capture whose root is not an owner local is never frozen. Rust prints `.clone()`. TypeScript and Kotlin print the plain capture, and Swift the capture list `[x]`, which binds the value without a copy of its storage (copy on write; CD-swift-35 of `../targets/swift.md`): the lambda and the function share the value, and nobody changes it. The copy keeps its place in the count of VAL9 with its own reason.
 
-**Function values in Rust.** A borrowing parameter is `impl FnMut`; it accepts a lambda that changes a capture and one that does not. A function value is `Rc<dyn Fn>` (VAL7, TGT3). At an `impl FnMut` parameter a function value is passed as `&*f`, and an own `impl FnMut` parameter as `&mut f` (VAL7, TGT3). A call that would lend `&mut f` to one part while another part names `f` keeps `f` (section 7.2).
+**Function values in Rust.** A borrowing parameter is `impl FnMut`, or `&mut dyn FnMut` in a function whose fact `recursive` holds (MOD7, TGT3); both accept a lambda that changes a capture and one that does not. A function value is `Rc<dyn Fn>` (VAL7, TGT3). At an `impl FnMut` parameter a function value is passed as `&*f`, and an own `impl FnMut` parameter as `&mut f` (VAL7, TGT3). At a `&mut dyn FnMut` parameter, and for an own `&mut dyn FnMut` parameter, Rust passes the forms of TGT3 (section 9.11, point 5). A call that would lend `&mut f` to one part while another part names `f` keeps `f` (section 7.2).
 
 ### 9.14 Effects, `await` and foreign values
 
 - The wild points of section 6.2 and the calls of section 9.7 decide every view of a shared root.
 - `spawn` stores its callee value, its receiver and its arguments (VAL4; section 6.4).
-- **The result of a task** (VAL4; section 4.5, point 11). The source is the result that the task holds. Another holder of the task can await it again (`execution.md`, section 7.4), so the source is never a temporary and never moves: the store is `share` for a handle type, no mark for a plain type, and `copy(cannot-move)` for every other type, a `string` and `Bytes` included, with the explanation "a task can be awaited again" (VAL9). Rust clones the `String` that the task keeps; TypeScript and Kotlin print a plain use for a shared heap type (section 3.2). For `Task.all` it is one copy mark for the call, `<what>` `each element: T`. The value of `await` is then a temporary of the awaiting task. `await f(x)` with a call of an `async` function gives the result of the call: a temporary, with no store of point 11.
+- **The result of a task** (VAL4; section 4.5, point 11). The source is the result that the task holds. Another holder of the task can await it again (`execution.md`, section 7.4), so the source is never a temporary and never moves: the store is `share` for a handle type, no mark for a plain type, and `copy(cannot-move)` for every other type, a `string` and `Bytes` included, with the explanation "a task can be awaited again" (VAL9). Each target prints the copy by section 3.2 (VAL3, VAL4). Rust clones the value that the task keeps, a `String` included. TypeScript and Kotlin print a plain use for a shared heap type, and the generated copy function for an owned type (the hidden `cn_p<i>_copy` for a type parameter, section 3.3). Swift prints a plain expression. A plain result needs no mark, and a shared heap result needs no copy text, because no target changes a value of a shared type in place: TypeScript and Kotlin write a payload change of a shared enum as a replacement of the whole value (TYP3). For `Task.all` it is one copy mark for the call, `<what>` `each element: T`. The value of `await` is then a temporary of the awaiting task. `await f(x)` with a call of an `async` function gives the result of the call: a temporary, with no store of point 11.
 - **A value given to foreign code** is a store: `decideStore` (section 9.10). A value of a shared heap type gets no mark: it is passed as it is (VAL4, FFI5a; `interop.md`, section 6.5, rule 1). A foreign function that a conversion made into a Canoa function value is a function value for the pass: a call of it is a wild point, and its arguments are read-only arguments of a function value (section 9.11, point 3). The wrapper of the conversion copies each argument whose type is not shared, because it cannot know whether the argument is dead. These copies belong to the conversion: `canoa check --copies` lists the conversion as one entry with the reason `boundary`, target TypeScript (`interop.md`, section 6.4, CD-interop-44). The entry sits on the `ToCanoa` node of the conversion, because its conversion function, a `FromForeign` item, has no IR body (`../toolchain/ir.md`, section 4.3). Section 11.1 gives its `<what>` and its source.
 - **A foreign value that becomes a Canoa record, array, map or set, or an enum or a tuple with a part that can change,** is copied by the conversion of lowering: reason `boundary`, target TypeScript (FFI5a, point 3; `interop.md`, section 6.4, point 4).
 - **Kotlin primitive lists.** A list from generic or native code stored into a primitive list class (`CnLongList.of`) is a copy with reason `boundary`, target Kotlin (TGT5).
@@ -1326,7 +1334,7 @@ In each input a node changes a bounded number of roots, and each range holds a b
 
 ## 10. Warnings and lints of step 5
 
-Step 5 reports the diagnostics of this section (TOOL2). They are the second tier of diagnostics (TOOL7): never an error, and a build with them succeeds. Plain `canoa check` does not report them. `canoa build`, `canoa check --copies` and the language server at tier 2 report them. W1 and W2 are warnings, W3 is a hint, and `filter-length` is a lint (VAL9, VAL13). A TEST2 mark names them: `//~ W1`, `//~ W2`, `//~ W3`, and the code of the lint. The names W1, W2 and W3 come from VAL13. The name `filter-length` is a chapter decision; `diagnostics.md` gives the numeric codes. (CD-ownership-23)
+Step 5 reports the diagnostics of this section (TOOL2). They come with tier 2 (TOOL7). They are never errors, and a build with them succeeds. Plain `canoa check` does not report them. `canoa build`, `canoa check --copies` and the language server at tier 2 report them. W1 and W2 are warnings, W3 is a hint, and `filter-length` is a lint (VAL9, VAL13). A TEST2 mark names each of them by its name or by its code: `//~ W1`, `//~ W2`, `//~ W3`, `//~ filter-length` (`diagnostics.md`, section 6.6). The names W1, W2 and W3 come from VAL13. The name `filter-length` is a chapter decision; `diagnostics.md` gives the numeric codes. (CD-ownership-23) W1 and W2 read facts. They are not given in a body that reaches an error, and W1, point 2, is not given when the body of `k` reaches an error (MOD7). W3 and `filter-length` read no fact.
 
 ### 10.1 W1: a write by name is lost
 
@@ -1480,7 +1488,7 @@ With `files`, the list and the warnings hold only the copies of those files; the
 
 Entries come in the order of path, then line, then column. A blank line follows each entry. The summary line counts the entries for each reason, in the order of the table of section 11.2, and leaves out a reason with no entry: `5 copies: used-later 2, param-stored 3`. With one entry it starts with `1 copy`, and with no entry it is `0 copies`.
 
-`--message-format json` prints one JSON object for each entry, one object for each line, with the fields `path`, `line`, `column`, `reason`, `what`, `source`, `targets` (an array of target names), `explanation` and `fix` (`null` or an object with `title` and `edits`, in the form of a fix of TOOL5). The summary is a last object with the field `summary`, which maps each reason to its count. (CD-ownership-27)
+`--message-format json` prints the messages of TOOL5 (`../toolchain/cli-and-projects.md`, sections 3.7 and 3.8): the diagnostics as `diagnostic` messages, then one `copy` message for each entry in the order of the list, then the `summary` message. With `--timings`, `timing` messages stand where their phases end. The fields of a `copy` message, in this order: `type` (`"copy"`), `file` (the workspace path), `line` and `column` (from 1, the column in UTF-16 code units), `reason`, `what`, `source`, `targets` (an array of target names), `explanation`, `fix` (`null`, or an object with `title`, `safe` and `edits` in the form of a fix of TOOL5; the fix of section 11.3 has `safe` false) and `configs` (the configurations that have the entry, empty when every configuration has it). The field `summary` of the `summary` message maps each reason to its count, in the order of section 11.2, without a reason that has no entry; with no entry it is `{}`. When steps 1 to 3 give an error, there is no list, and the `summary` message has no field `summary`. (CD-ownership-27)
 
 ### 11.2 The closed list of reasons
 
@@ -1489,7 +1497,7 @@ The list is VAL9. The codes are the names that the output, the golden files and 
 | Code | The reason of VAL9 | Section | Explanation |
 | --- | --- | --- | --- |
 | `used-later` | the source is used later | 7.7, 9.10 | "`a` is used later at line 26"; "`items` is captured by a lambda, which can run again" |
-| `cannot-move` | the source cannot move | 7.7, 9.10, 9.14 | "an element does not move", "a map entry does not move", "`n` is an `&` parameter", "`self` is changed in place (`&self`)", "`t` is the variable of `for (&t of ...)`", "`queue` is module state", "`count` is shared with a lambda", "`LIMITS` is a top-level `const`", "a task can be awaited again" |
+| `cannot-move` | the source cannot move | 7.7, 9.10, 9.14 | "an element does not move", "a map entry does not move", "`n` is an `&` parameter", "`self` is changed in place (`&self`)", "`t` is the variable of `for (&t of ...)`", "`queue` is module state", "`count` is shared with a lambda", "`LIMITS` is a top-level `const`", "a task can be awaited again", "`note` names a place that the program chooses when it runs" |
 | `changes-while-viewed` | the source can change while the view lives | 9.7 to 9.9, 9.11 | "line 22 changes `a` while `b` lives" |
 | `param-stored` | a read-only parameter, or a part of it, is stored | 7.7, 9.10, 9.13 | "`action` is a read-only parameter"; for the whole parameter: "`doc` is a read-only parameter, and only some paths of `step` store it"; for a capture: "`doc` is a read-only parameter, and a lambda keeps it" |
 | `shared-across-call` | a shared variable across a call or an `await` | 9.7 | "`drain()` at line 88 may change `queue`"; "the `await` at line 9 may change `count`" |
@@ -1565,7 +1573,7 @@ main.cn:25:19  copy  used-later  one User  a
 2 copies: used-later 1, changes-while-viewed 1
 ```
 
-The pass runs one time for all targets, so one file serves four targets. The numbers are the same for Rust, TypeScript and Kotlin; Swift prints a copy as a plain expression. An entry with `[swift]`, `[ts]` or `[kotlin]` counts on that target only (VAL9). A unit test of each printer checks that each copy mark prints as a copy of that target (section 13.4).
+The pass runs one time for all targets, and for a file with `#if` one time for each different list of chosen branches (section 9.1), so one file serves four targets. The numbers are the same on four targets, with two exceptions: an entry with `[swift]`, `[ts]` or `[kotlin]` counts on that target only, and an entry that only some configurations have (section 11.1) counts in those configurations only (VAL9). A copy counts also where a target prints no copy text: Swift prints a copy as a plain expression, and TypeScript and Kotlin print a plain use for a shared heap type (section 3.2) and the variable itself for a `frozen-capture` (section 9.13). A unit test of each printer checks that each copy mark prints as a copy of that target (section 13.4).
 
 ## 12. The eight lab programs
 
@@ -2724,7 +2732,7 @@ The pass makes the four targets agree. When one mark of this table is left out, 
 | Canoa | TypeScript | Rust | Swift | Kotlin |
 | --- | --- | --- | --- | --- |
 | `for (const job of queue)` | a copy of `queue` into a temporary, then the loop | a copy inside `QUEUE.with_borrow`, then the loop over the copy | `for job in queue` | a copy into a temporary, then the loop |
-| `match (phase)` | `const job = phase.job` at the start of the arm | `match phase` by value | `switch consume phase` with `var job` | `val job = phase.job` at the start of the arm |
+| `match (phase)` | `const job = phase.job` at the start of the arm | `match &phase`, then at the start of the arm, where `job` moves, the second destructuring `let Phase::Running(job, step) = phase else { unreachable!() };` (section 9.9, CD-ownership-20) | `switch consume phase` with `var job` | `val job = phase.job` at the start of the arm |
 | `sizeThen(queue, grow())` | a copy of `queue` into a temporary before `grow()` | the same, inside `QUEUE.with_borrow` | `sizeThen(queue, grow())`: Swift reads the array value first | a copy into a temporary before `grow()` |
 
 ## 13. What must be tested
@@ -2746,7 +2754,7 @@ The pass makes the four targets agree. When one mark of this table is left out, 
 Every conformance case is built three times: normally, with `--ownership=off`, and with `--facts=conservative` (TEST1). The three builds must give the same output on every target (G11, ROAD rule 4). No other mode exists for the pass.
 
 - `--ownership=off` checks the marks: every mark that the pass sets (`move`, `alias`, `view`, `in-place`, `consume`, `consuming`, `moved`, `consumed`, `borrowing`, `stack-cell`, `frozen` and the others of section 9.2) against its plain value.
-- `--facts=conservative` checks that no fact changes a meaning: the parameter modes, "only called", the effects, `unknown` and the copy functions take the values of section 7.5.
+- `--facts=conservative` checks that no fact changes a meaning: the parameter modes, "only called", the effects, `unknown`, the copy functions and `recursive` take the values of section 7.5.
 
 ### 13.3 The alias probe and random programs
 
@@ -2761,7 +2769,7 @@ Every conformance case is built three times: normally, with `--ownership=off`, a
 - **The printers.** Each copy mark prints as a copy of its target: `cn_copy_<T>` in TypeScript and Kotlin (the hidden parameter `cn_p<i>_copy` for a type parameter), `.clone()` in Rust, a plain expression in Swift. Each mapping of an `&` argument of section 9.12 has a test.
 - **The speed forms** (ROAD, rule 4). The chain node and the consuming form each have a unit test against their plain form (STD1). A `frozen` capture has one against a copied capture, and a `toString` that moves has one against a copy.
 - **The order of evaluation.** Each row of the table of section 5.2 is a conformance case (VAL12, point 6).
-- **Budgets** (TEST4). The facts step runs inside 10 ms on the generated project of 100,000 lines. The pass keeps the linear-time contract on the four hard inputs: twice the size takes at most twice the time. The benchmarks of the reducer forms, `recount` and the state machine (section 12) are gates of M2.
+- **Budgets** (TEST4). The facts step runs inside 10 ms on the generated project of 100,000 lines. The pass keeps the linear-time contract on the four hard inputs: the time grows at most as the size (TEST4). The benchmarks of the reducer forms, `recount`, the state machine (section 12), the derived list and the tree walk (`../toolchain/testing.md`, section 12.1) are gates of M2.
 
 ### 13.5 Conformance and check cases
 
@@ -2799,7 +2807,7 @@ Every conformance case is built three times: normally, with `--ownership=off`, a
 | C21 | `let s = try load(); s.items.push(2)`, where `load` returns a top-level value | `load` copies at its `return`; the payload of the result moves (9.10) |
 | P2-C1 | views and `&` arguments through `grid[0]` and `grid[1]` | the cut (VAL4): the two elements overlap, so the views copy, and the two `&` arguments of `swap2(&grid[0].count, &grid[1].total)` are X1, a check case (4.3) |
 | P2-C2 | `onTick(() => { scores.push(4) })`, `const before = scores`, `runTicks()` with `extern fn`s | an `extern fn` is `unknown`: copy (7.3) |
-| P2-C3 | `describe(&counter)`, where `describe` reads a top-level `const` whose initializer reads `counter` | the initializer adds its effects (6.3) |
+| P2-C3 | `describe(&counter)`, where `describe` reads a top-level `const` whose initializer reads `counter` | the initializer adds its effects (6.3), so `counter` is in `reads(describe)`: copy in, copy out, and W1 (9.12, 10.1, point 1); no entry in `copies.txt`, because `counter` is an `int` (11.1; lead decisions L15 and L16) |
 | P2-C4 | `for (...) { n = n + 1; fs.push(() => n) }` | a change at a node that the lambda node reaches makes a cell: four targets print `3` (VAL1) |
 | P2-C5 | `bumpBox(&box)`, where `bumpBox` writes the top-level record `box` by name | a real copy in, copy out on four targets: all print `2` (9.12) |
 | P2-C6 | `const first = makeList().first()!` and `makeList()[1]` | a projection of a temporary is a temporary (4.1, 7.7) |
@@ -2830,8 +2838,9 @@ Every conformance case is built three times: normally, with `--ownership=off`, a
 | `fn-value-calls` | `fn h(f: (x: int) => int): int { return add(f(1), f(2)) }` | each call of `f` ends before the next part, so the call keeps nothing: `f` stays only called, and Rust keeps it an own `impl FnMut` parameter (7.2; VAL7); four targets print the same |
 | `pattern-paths` | `let state: State = { items: [1, 2, 3], meta: { n: 1 } }`, then `const { items, meta } = state`, `state.items.push(4)`, `print(items.length)` and `print(meta.n)` | the names are candidates with the places `state.items` and `state.meta` (4.1, pattern paths; 9.8); the push changes `state.items` while `items` lives, so `items` copies, `changes-while-viewed`; `meta` stays a view; four targets print `3` and `1`, and `copies.txt` holds one copy |
 | `optional-chain` | `let cur: Doc? = { meta: { n: 1 } }`, then `let m = cur?.meta`, `m!.n = 5` and `print(cur!.meta.n)` | `cur?.meta` is a conditional with the result operands `null` and `cur!.meta`, each a store of its own (4.1; 4.5, point 10); `cur!.meta` is used later: copy, `used-later`; four targets print `1` |
+| `conditional-view` | `type User = { nick: string? }`; `const user: User = { nick: null }`, then `const label = user.nick ?? "anon"`, `print(label)`, `let names: string[] = []`, `names.push(label)` and `print(names[0])` | `label` is a view whose place is the place set of `user.nick!`, because it may name the literal (9.8): `print(label)` reads it with no copy, and the push copies it, `cannot-move`, and does not move `user.nick!` (4.8, 9.10); four targets print `anon` two times, and `copies.txt` holds one copy |
 
-A `run` case compares the output, the end and `copies.txt`, and `copies.txt` holds no warning (section 11.4). So each W1 that this section names for a run case (C09c, the `apply` case and the `sortBy` case) is also a `check` case. That case holds the same program, with a `//~ W1` mark on the line of the call (TEST2). In the `sortBy` case the line in `sortWith` has no mark, so that case also shows that no W1 fires there.
+A `run` case compares the output, the end and `copies.txt`, and `copies.txt` holds no warning (section 11.4). So each W1 that this section names for a run case (C09c, P2-C3, the `apply` case and the `sortBy` case) is also a `check` case. That case holds the same program, with a `//~ W1` mark on the line of the call (TEST2). In the `sortBy` case the line in `sortWith` has no mark, so that case also shows that no W1 fires there.
 
 **Check cases.** One `check` case for each error of section 8 and for each form of X4 and X6 (ROAD, gate of M3), with a TEST2 mark on the line. One X2 case has the name only in a lambda inside the lambda argument: `apply(&total, (x) => { [x].forEach((y) => { print(total.n) }) })    //~ X2`. The case also holds `type Acc = { n: int }`, the top-level `let total: Acc = { n: 0 }` and `fn apply(&acc: Acc, f: (x: int) => void) { acc.n += 1; f(10); acc.n += 1 }` (section 8.3). One case marks each warning and hint of section 10 (`//~ W1`, `//~ W2`, `//~ W3`). One case holds the rule of TEST2 for G11: a callee that starts to store its callback creates no error in a caller (VAL13).
 
@@ -2856,7 +2865,7 @@ Lab L6 runs first, as the first task of M2. It can change the rule "every path" 
 | S3 | Views: stability, `const` aliases, read-only arguments and operand views, loops (view, consume, snapshot), pattern bindings and `consumed`. From this stage on, the pass decides every copy site and gives each copy its reason, so `canoa check --copies` and the take-over fix land here. | 9.7 to 9.9, 9.11, 11 | The cases of shared variables, lambdas and tasks run on four targets (TEST7, point 4). |
 | S4 | `&` arguments of shared roots: `in-place` when the callee cannot reach the variable, and W1. | 9.12, 10.1 | C09c and P2-C5. |
 | S5 | Closures: borrowing lambda values from the fact "only called", stack cells, `moved` and `frozen` captures. | 9.4, 9.13 | C05a, C05b, C06, C12, P2-C4. |
-| S6 | The prelude speed forms: consuming forms, chain nodes, the move of `toString`. Each has a unit test against its plain form. | 7.7 | The benchmarks of the reducer forms, `recount` and the state machine inside their budgets (TEST4). |
+| S6 | The prelude speed forms: consuming forms, chain nodes, the move of `toString`. Each has a unit test against its plain form. | 7.7 | The benchmarks of the reducer forms, `recount`, the state machine and the derived list inside their budgets (TEST4). |
 | S7 | W2, W3 and the lint `filter-length`; a reviewed `copies.txt` for every case. | 10, 11.4 | The gate of M2 (ROAD). |
 
 The marks of four stores of program 3 show the order. The output stays the same at every stage.
@@ -2896,7 +2905,7 @@ The marks of four stores of program 3 show the order. The output stays the same 
 | CD-ownership-2 | A store of a plain value gets no mark. | 3.1 |
 | CD-ownership-3 | A store of a handle that is not a move is a `share`: not a copy, no reason, not listed; Rust prints `Rc::clone` for a function value. | 3.1 |
 | CD-ownership-4 | The start of the range of a view is a copy site, besides the stores of VAL3. | 4.6 |
-| CD-ownership-5 | Now TGT7: the rows of `op=`, of the checks of the place of `a[i] = v` and of the index check of an `&` argument are rows of TGT7; a spread has no row, because lowering writes it as reads of its fields. | 5.2 |
+| CD-ownership-5 | Now TGT7: the rows of `op=`, of the checks of the place of `a[i] = v` and of the checks of the place of an `&` argument are rows of TGT7; a spread has no row, because lowering writes it as reads of its fields. | 5.2 |
 | CD-ownership-6 | Now VAL8: a use of a top-level `let` whose initializer is not constant is a hidden call, and it adds the effects of the initializer. | 6.3 |
 | CD-ownership-7 | Lowering marks a statement that reads and writes one shared variable with `split`; `legalize` reads into temporaries before the write on Rust. | 6.5 |
 | CD-ownership-8 | The conservative value of each fact. | 7.1 |
@@ -2918,7 +2927,7 @@ The marks of four stores of program 3 show the order. The output stays the same 
 | CD-ownership-24 | Now VAL6 and VAL13: W1 fires only when the compiler sees a use by name: in the effects of the callee or of a named function passed to it, in the body of a lambda bound in the same function, or in the effects of a declared function that a lambda passed to the call calls. | 10.1 |
 | CD-ownership-25 | Now VAL9: W2 covers a copy in the body of a loop, in the condition of a `while` and in the body of a direct lambda of an array, map or set method; not in a direct lambda of `Result.map` or `Result.mapErr`. | 10.2 |
 | CD-ownership-26 | W3 fires at the first change of a `let` made from a place, when the `let` is read later and the root of the place is used later or is a top-level `let`. | 10.3 |
-| CD-ownership-27 | The output of `canoa check --copies`: one entry for each copy mark, its fields, its order, the summary line and the JSON form. | 11.1 |
+| CD-ownership-27 | The output of `canoa check --copies`: one entry for each copy mark, its fields, its order, the summary line, and the JSON form as `copy` and `summary` messages of TOOL5. | 11.1 |
 | CD-ownership-28 | The codes of the ten reasons of VAL9. | 11.2 |
 | CD-ownership-29 | The take-over fix inserts `const d = p`, names the binding with the first letter of the parameter, renames the uses in the body and its lambdas, and does not apply to a `public` function. | 11.3 |
 | CD-ownership-30 | The golden file `copies.txt` holds the first line of each entry and the summary line. | 11.4 |
@@ -2931,4 +2940,5 @@ The marks of four stores of program 3 show the order. The output stays the same 
 | CD-ownership-37 | Now VAL4 and VAL7: a read-only argument, a read-only receiver or the callee of a function value of a handle type is a `view` or a `share` before the call; a function value at a parameter that is only called is a read-only argument, and at a kept parameter it is a store. | 9.11 |
 | CD-ownership-38 | A prelude call or chain node that is not consuming stores the receiver parts that it puts into its result: one copy mark, `param-stored`, `cannot-move` or `used-later`; its callbacks get views; a receiver copied before the call makes the call consuming. | 7.7 |
 | CD-ownership-39 | Now VAL9: a copied capture whose root is a read-only parameter has the reason `param-stored`, and the take-over fix when it is the whole parameter stored on some paths. | 9.13 |
-| CD-ownership-40 | The TEST2 names of the dead-change error and of the no-cycle error are `dead-change` and `shared-variable-type`. | 8.1 |
+| CD-ownership-40 | The dead-change error and the no-cycle error have the names `dead-change` and `shared-variable-type` in the code table. | 8.1 |
+| CD-ownership-41 | A place set never moves. A copy of it, a copied capture included, has `param-stored`, with no take-over fix, when some place of the set has a read-only parameter as its root; the copy of a view of it that is not stable has the reason of section 9.7 for its first place that is not stable; every other copy of it, except a capture, has `cannot-move`. A capture of it is frozen only when the test holds for each place. | 4.8, 9.7, 9.10, 9.13 |

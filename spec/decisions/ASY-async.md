@@ -8,15 +8,15 @@ Native async on every target: `async function`, `async` Swift functions, `suspen
 
 `async fn load(id: int): User` writes the awaited type. A call of an async function needs `await` or `spawn`.
 
-- `spawn f(x)` evaluates and stores the callee when it is a function value, the receiver and the arguments now (VAL4) and returns a `Task<T>`; as a statement it runs the task with no wait.
+- `spawn f(x)` evaluates and stores now the callee when it is a function value, the receiver and the arguments (VAL4). A parameter that the call leaves out gets its default value now too (VAL12, point 5). `spawn f(x)` returns a `Task<T>`; as a statement it runs the task with no wait.
 - `await f(x)` runs `f` in the current task and is not a point where another task must run.
 - `await task` gives the result; a second `await` of the same task gives the same result or the same trap. So each `await` stores its own value of the result, and the result that the task holds never moves (VAL4).
 - `Task.all(tasks: Task<T>[])` is async and gives `T[]` in the order of the argument; it waits for all tasks and, if some trapped, raises the trap of the first of them in argument order. For tasks of different types: `spawn` each, then `await` each.
 - `Task.race` is **[next]** (ASY4): nothing can cancel a task in 0.1.
 
-Rows of SYN14: `Promise<T>`, `.then(...)`, `Promise.all`, a call with no `await`, `await` outside an `async fn`, an `async` lambda or a `test` block (MOD4).
+Rows of SYN14: `Promise<T>`, `Promise.all`, a call of an async function with neither `await` nor `spawn`, `.then(...)`, `.catch(...)` or `.finally(...)` on such a call, and `await` outside an `async fn`, an `async` lambda or a `test` block (MOD4).
 
-**Why.** The POC compiled TypeScript async to generators to keep an ordering rule (NS 23) and had three ways to start a task (NS 14, 98, 111).
+**Why.** The POC compiled TypeScript async to generators to keep an ordering rule (NS 23) and had three ways to start a task (NS 14, 98, 111). The list said "a call with no `await`", but `spawn f()` is a legal call with no `await` (R5-024). A native default and a default call inside the task ran when the task started, after the code that follows the `spawn` (Node 26.14.0), so the default is evaluated at the `spawn` too (R5-027).
 
 ## ASY2 — A task runs alone between two `await`s
 
@@ -32,7 +32,7 @@ An **isolate** runs one thread of Canoa code and owns its module state. There ar
 
 **In 0.1 a program has one isolate**, also a server; more isolates are [next] (ASY4). Native code calls Canoa by the thread rule (FFI10).
 
-**Rust:** a current-thread tokio runtime (`tokio::runtime::LocalRuntime`), and tokio only when the program uses async. A generated future is not `Send`. Data that holds no function value is `Send`.
+**Rust:** a current-thread tokio runtime (`tokio::runtime::LocalRuntime`). The start function starts it only when the program uses async (ASY6). tokio is needed only when a written part of the runtime uses it (TGT6). A generated future is not `Send`. Data that holds no handle (VAL3) is `Send` (TGT3).
 
 **Swift** (decided, C-11):
 
@@ -95,12 +95,14 @@ The exit status is the result of `main`, or 70 after an unobserved trap (ERR3, p
 
 `process.exit(code)` ends the program at once.
 
+**Uses async.** A program uses async when its `main` is `async`, or when the code that the build compiles for the target holds a `spawn`. A test program uses async when the body of one of its tests holds an `await` (MOD4), or when the code that the build compiles for the target holds a `spawn`. That code is every module that the build prints: a `test` block only in a test build, and of an `#if` only the branches that the target keeps. On Rust and Swift a branch that stays a native condition is kept. The start function reads this fact (MOD3, MOD6), and so does the test program. A library has no start function and no such fact: its runtime parts and their native dependencies follow TGT6.
+
 Mapping:
 
 - Kotlin: native.
-- TypeScript on a server platform: native for timers and I/O. Under `cn_main` and in the test program (MOD4), the runtime also keeps one timer of its own while `main` or a test runs or a spawned task is live. So the event loop does not end before the program does. A library keeps no timer: the host owns its event loop.
+- TypeScript on a server platform: native for timers and I/O. Under `cn_main` and in the test program (MOD4), the runtime also keeps one timer of its own while an `async` `main` runs, while the test program runs, and while a spawned task is live. So the event loop does not end before the program does. The start function arms the timer before an `async` `main`. `cn_spawn` arms it whenever a task becomes live and the timer is not armed: at the first `spawn` under any other `main`, and for a task that starts after the timer was cleared. Before the first `spawn` under a `main` that is not `async`, only synchronous code runs, so the result is the same, and TypeScript does not read whether the program uses async. A library keeps no timer: the host owns its event loop.
 - TypeScript in a browser: nothing waits, because a page has no end (ERR3, point 1).
 - Rust: after `main`, the start function awaits the end of every task that the supervisor counts as live (ERR3, point 2), inside `block_on` of its `LocalRuntime` (ASY3, MOD3).
 - Swift: the runtime keeps the live tasks and awaits them, inside the `async` start function (MOD3).
 
-**Why.** Not specified in draft 1, and the four runtimes differ: Kotlin waits, Swift and tokio drop the tasks that are left. A trap that stops the process, a limit, `process.exit` and a signal from outside end the program while tasks are live, so the rule names these cases. On Swift a synchronous function on the main thread cannot wait for main-actor tasks (it deadlocks), so the start function is `async` there (evidence: `canoa-specs/survey/design-lead-rulings.md`, issues 11 and 27). The Rust row named a local task set and the entry. A tokio `LocalRuntime` (ASY3) runs `spawn_local` tasks with no local task set, and MOD3 puts the end of the program in the start function, not in the hand-written entry (R1-002). Node, Bun and Deno end a process when its event loop is empty, also while tasks wait for an event that never comes (two tasks that await each other). The other three targets then wait forever. The timer of the runtime makes TypeScript wait too (R1-003).
+**Why.** Not specified in draft 1, and the four runtimes differ: Kotlin waits, Swift and tokio drop the tasks that are left. A trap that stops the process, a limit, `process.exit` and a signal from outside end the program while tasks are live, so the rule names these cases. On Swift a synchronous function on the main thread cannot wait for main-actor tasks (it deadlocks), so the start function is `async` there (evidence: `canoa-specs/survey/design-lead-rulings.md`, issues 11 and 27). The Rust row named a local task set and the entry. A tokio `LocalRuntime` (ASY3) runs `spawn_local` tasks with no local task set, and MOD3 puts the end of the program in the start function, not in the hand-written entry (R1-002). Node, Bun and Deno end a process when its event loop is empty, also while tasks wait for an event that never comes (two tasks that await each other). The other three targets then wait forever. The timer of the runtime makes TypeScript wait too (R1-003). Whether a program uses async is syntax of the compiled code (R1-099), not the fact `spawns` of MOD7: that fact does not follow a function value. A `spawn` only in a test, or only in an `#if` branch that the target drops, starts no runtime. A module that a build does not print runs no code, so `canoa build`, which prints every module, and `canoa run`, which prints the entry module and its imports, give one result. Only the start function needs the fact, and it is printed with the entry module, so MOD6 names it as an input of that module (R5-028).

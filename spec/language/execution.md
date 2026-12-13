@@ -287,7 +287,7 @@ A package with an entry module is a **program**; every build unit that builds it
 - A dependency package (PRJ4) is always compiled as a library into the build unit that uses it, also when it has an entry module of its own: its `main` is an ordinary function, and no start function is made for it. (CD-execution-4)
 - A module holds declarations only. A statement at the top level of a module is an error: "A module holds declarations. Put this code in `export fn main()`." The fix moves the statements into `main` when the module has none (MOD3).
 
-A **library** has no start function. Native code calls its `public` declarations (MOD2, FFI8). Status 70, the flush of section 3.7, the panic hook, the process handlers and the signal handlers belong to the start function only (ERR3, point 7). So does the Swift setting of `SIGPIPE` (ERR3, point 5). Section 5.8 says what native code sees when a `public` function traps.
+A **library** has no start function. Native code calls its `public` declarations (MOD2, FFI8). Status 70, the flush of section 3.7, the panic hook, the process handlers and the signal handlers belong to the start functions only: `cn_main`, and the test start function of section 8.3 (MOD3; ERR3, point 7). So does the Swift setting of `SIGPIPE` (ERR3, point 5). Section 5.8 says what native code sees when a `public` function traps.
 
 A SwiftUI `App` and an Android Activity never call the start function; they call `public` functions (MOD3). For the rules of this chapter, a build unit whose start function is never called behaves as a library (ERR3, point 5).
 
@@ -327,15 +327,15 @@ The arguments of a program are the command-line arguments without the path of th
 
 | Target | Native list | Arguments of the program |
 | --- | --- | --- |
-| TypeScript, server platform | `process.argv` | `process.argv.slice(2)` |
+| TypeScript, server platform | `process.argv` | `process.argv.slice(2)`, each element with `toWellFormed()` |
 | TypeScript, `browser` | none | `[]` |
 | Rust | `std::env::args_os()` | every element after the first, each converted with `to_string_lossy` (a byte sequence that is not UTF-8 becomes U+FFFD) |
 | Swift | `CommandLine.arguments` | every element after the first |
-| Kotlin | the `args` of `fun main` | all elements |
+| Kotlin | the `args` of `fun main` | all elements, each through `cnWellFormed` (`targets/kotlin.md`, section 12.4) |
 
 `process.args()` of `std:process` (STD4) returns the same list as the parameter of `main`. (CD-execution-7) In a library it follows `language/prelude-and-std.md`, section 18.3 (CD-prelude-34); in a test program it returns `[]` (section 8.3).
 
-The arguments are values that enter from outside (G10, point 11). The conformance runner chooses a case with an argument of its own entry file, and that argument is not part of the list (TEST1).
+Each invalid sequence of an argument becomes U+FFFD, so each argument is well formed (STR1), as for `env.get` (STD4). On Linux, Rust, Swift, Node, Bun and Deno replace each maximal invalid part of the bytes with one U+FFFD (measured with rustc 1.100.1, Swift 6.4.2, Node 26.14.0, Bun 1.4.5 and Deno 2.9.9). The JVM decodes the arguments when it starts, with the charset of the locale. Under a UTF-8 locale an encoded surrogate (`ED A0 80`) gives one U+FFFD, where the other targets give three. Under the locale `C` or `POSIX` each byte above 0x7F becomes U+FFFD, also in valid text. `toWellFormed()` and `cnWellFormed` change nothing on Linux and macOS; they repair an unpaired surrogate that a host on Windows may pass. The arguments are values that enter from outside (G10, point 11). The conformance runner chooses a case with an argument of its own entry file, and that argument is not part of the list (TEST1).
 
 ### 3.4 The exit status
 
@@ -360,7 +360,18 @@ The start function is declared in the generated module of the entry module, unde
 | Swift | `@MainActor public func cnMain(_ args: [String]) async -> Int32` | `main.swift`: `import Foundation`, then `exit(await cnMain(CommandLine.arguments))` (MOD3). Or an `@main` type with `static func main() async { exit(await cnMain(CommandLine.arguments)) }`. When the generated code is in another Swift module, the entry file also imports that module, so `cnMain` is `public` (MOD3). |
 | Kotlin | `fun cnMain(args: Array<String>): Int` in the package `<base>.<entry path>` | `fun main(args: Array<String>) { exitProcess(cnMain(args)) }`, with `import kotlin.system.exitProcess` and the import of `cnMain`. |
 
-The Swift and TypeScript signatures are the ones of MOD3. The Rust and Kotlin signatures, with the module and the package that hold them, are chapter decisions (CD-execution-8): Rust takes the native list itself, so the conversion of section 3.3 happens inside the start function; Kotlin uses the camel-case form of the reserved prefix, as Swift does (MOD5).
+The Swift, Kotlin and TypeScript signatures are the ones of MOD3. The Rust signature and its module are a chapter decision (CD-execution-8): Rust takes the native list itself, so the conversion of section 3.3 happens inside the start function. Kotlin uses the camel-case form of the reserved prefix, as Swift does (MOD3).
+
+The start function of a test program (section 8.3) stands in the project file `cn_test` of the build unit, not in a module (PRJ7). It has the signature of the start function above. The entry file of the scratch host calls it (`toolchain/cli-and-projects.md`, section 11):
+
+| Target | Test start function | Entry file of the scratch host |
+| --- | --- | --- |
+| TypeScript | `export function cn_test_main(): void` in `cn_test.ts` | `import { cn_test_main } from "./out/cn_test.ts"; cn_test_main();` |
+| Rust | `pub fn cn_test_main(args: impl IntoIterator<Item = std::ffi::OsString>) -> i32` in the module `canoa::cn_test` (`cn_test.rs`) | `fn main() { std::process::exit(canoa::cn_test::cn_test_main(std::env::args_os())) }`, after the line `include!("canoa/cn_root.rs");` |
+| Swift | `@MainActor public func cnTestMain(_ args: [String]) async -> Int32` in `cn_test.swift` | `exit(await cnTestMain(CommandLine.arguments))` |
+| Kotlin | `fun cnTestMain(args: Array<String>): Int` in the package `<base>` (`cn_test.kt`) | `exitProcess(<base>.cnTestMain(args))` |
+
+A conformance build puts these names in the name space of its case (TEST1; `toolchain/testing.md`, section 6.3).
 
 Notes for implementers:
 
@@ -381,7 +392,7 @@ The start function runs these steps. The steps hold on every target unless a ste
    - Kotlin: none.
 3. **Isolate.** Rust: it calls `crate::canoa::cn_isolate()` on the current thread (FFI10; `language/interop.md`, section 11). Kotlin: it sets the thread of the isolate to the current thread (section 4.8). Swift: it runs on the main actor (ASY3). TypeScript: the realm is the isolate.
 4. **Arguments.** It computes the arguments of section 3.3.
-5. **Async runtime.** When the program **uses async**: Rust creates a `tokio::runtime::LocalRuntime` with the park hook of section 3.7 and runs steps 6 to 10 inside its `block_on` (ASY3); Kotlin runs steps 6 to 10 inside `runBlocking` and creates the supervisor scope of section 7.8 there; TypeScript on a server platform arms the timer of section 3.8 (ASY6). Swift and TypeScript in a browser start nothing. A program uses async when its `main` is `async` or a module of the build unit holds a `spawn`; a test program uses async when a test holds an `await` or a module of the build unit holds a `spawn`. (CD-execution-59)
+5. **Async runtime.** When the program uses async (ASY6): Rust creates a `tokio::runtime::LocalRuntime` with the park hook of section 3.7 and runs steps 6 to 10 inside its `block_on` (ASY3); Kotlin runs steps 6 to 10 inside `runBlocking` and creates the supervisor scope of section 7.8 there. TypeScript on a server platform arms the timer of section 3.8 here when `main` is `async`, and in a test program (section 8.4); for any other `main`, `cn_spawn` arms it when a task becomes live (section 7.8, `cn_spawn`, step 2). Before that spawn only synchronous code of `main` runs, so the program behaves the same, and TypeScript does not read whether the program uses async. Swift and TypeScript in a browser start nothing. ASY6 says when a program and a test program use async: `main` is `async`, a test holds an `await`, or the code that the build compiles for the target holds a `spawn` (every module that the build prints; a `test` block only in a test build; of an `#if` only the branches that the target keeps). The printer of the entry module gets the fact as `EmitOptions::uses_async` (`toolchain/architecture.md`, sections 11.3 and 12.4).
 6. **Main task.** It calls `main` inside the boundary of the main task; with `async`, it awaits it.
 7. **Trap in the main task.** When `main`, or code that runs for the main task, traps: the runtime flushes standard output, writes the trap line to standard error (to the console in a browser), and calls the native exit with 70. The start function never returns in this case, and the live tasks are abandoned (ERR3, point 1; ASY6). In a browser there is no native exit: the runtime writes the line and nothing else happens (G9; ERR3, point 1).
 8. **Result.** When `main` returns, its status is its result, or 0. A result outside 0 to 255 is a trap of the main task (`conversion out of range`), and step 7 runs.
@@ -403,7 +414,7 @@ Under the start function the runtime may hold the bytes of `print` in a buffer o
 5. when standard output is a terminal, at the end of each `print`;
 6. before each call of an `extern fn`, when the buffer holds bytes.
 
-Between two flush points the time of a write is not observable (G9; G10, point 1). The runtime writes the bytes in the order of the calls of `print`.
+Between two flush points the time of a write is not observable (G9; G10, point 1). The runtime writes the lines in the order in which the calls of `print` pass them on. A call passes its line on only when the whole text of its argument is built (STR7). So the line of a `print` that runs while the argument of another `print` is evaluated comes first, and a flush point never writes part of a line.
 
 **A terminal and a host function** (STR7).
 
@@ -455,7 +466,7 @@ How each target waits (ASY6):
 
 | Target | Wait after `main` returns |
 | --- | --- |
-| TypeScript, server platform | Native for timers and I/O: the process ends when the event loop is empty. Under the start function, in a program that uses async, the runtime keeps one timer of its own: `setInterval` with an empty callback and the delay 2147483647 ms (the largest delay that Node accepts; a larger one becomes 1 ms). It arms the timer at step 5 of section 3.6. It clears the timer when `main` has returned and the supervisor counts no live task; the process then ends when the event loop is empty. When `cn_spawn` makes `live` go from 0 to 1 after the timer was cleared (a task that a foreign callback spawns after the end of `main`), it arms the timer again. A library keeps no timer: the host owns its event loop. (CD-execution-12) |
+| TypeScript, server platform | Native for timers and I/O: the process ends when the event loop is empty. Under the start function the runtime keeps one timer of its own: `setInterval` with an empty callback and the delay 2147483647 ms (the largest delay that Node accepts; a larger one becomes 1 ms). It arms the timer at step 5 of section 3.6 when `main` is `async` (CD-ts-31). It clears the timer when `main` has returned and the supervisor counts no live task; the process then ends when the event loop is empty. When `cn_spawn` makes `live` go from 0 to 1 while the timer is not armed (the first `spawn`, when step 5 did not arm the timer, or a task that a foreign callback spawns after the timer was cleared at the end of `main`), it arms the timer. A library keeps no timer: the host owns its event loop. (CD-execution-12) |
 | Rust | The start function awaits the end of every task that the supervisor counts as live (section 7.8), inside `block_on` (ASY6). |
 | Swift | `cnMain` awaits every task that the supervisor keeps as live, then returns. |
 | Kotlin | The supervisor job is a child of the job of `runBlocking`; the start function completes the supervisor job and joins it. |
@@ -611,7 +622,7 @@ const h = () => { xs.forEach((x) => { spawn save(x) }) }
 2. its text reads or writes a top-level `let`;
 3. its text calls a function whose facts (MOD7) say that it may read or write a top-level `let`, that it `spawns`, or that it is `unknown`; a hidden call (VAL8) counts as a call.
 
-Point 3 reads facts, so the warning comes after step 4 (TOOL2) and is never an error (G6, G11). Two effects are not reported, because no fact shows them: I/O inside a called function (MOD7 has no fact for I/O), and an effect in the body of a lambda value that a callee only calls (the fact "only called" chooses the representation and nothing else, VAL7). VAL8 accepts both limits.
+Point 3 reads facts, so the warning comes after step 4 (TOOL2) and is never an error (G6, G11). The warning is not given for an initializer that reaches an error: one with an error of its own, or one that calls a body that reaches an error, a hidden call included (MOD7). Two effects are not reported, because no fact shows them: I/O inside a called function (MOD7 has no fact for I/O), and an effect in the body of a lambda value that a callee only calls (the fact "only called" chooses the representation and nothing else, VAL7). VAL8 accepts both limits.
 
 ```canoa
 import * as time from "std:time"
@@ -647,9 +658,9 @@ Output on every target: `5\n`, status 0.
 | Target | Plain `const` | Plain `let` | Lazy cell |
 | --- | --- | --- | --- |
 | TypeScript | A module-level `const` with the literal. | A module-level `let` with the literal. | A module-level `let` for the state (a number 0 to 3) and a module-level `let` for the value; every use goes through a generated function of the module that runs the table of section 4.2. The state is its own field: `x ??= init()` is wrong for an optional type (VAL8). No top-level expression names an import (MOD8). |
-| Rust | A `const` item when the Rust type has a constant form (numbers, `bool`, `char`, `&'static str`); else a `thread_local!` with the native lazy initializer, which nobody can observe because the initializer names no binding and cannot trap. | A `thread_local!` that holds a leaked `&'static RefCell<T>`, or `Cell<T>` for a `Copy` type (TGT3; C-8). | A `thread_local!` that holds a leaked `&'static` cell of the runtime with a `Cell<u8>` state and a `OnceCell` of the `RefCell<T>` or `Cell<T>`. Every read of a cell ends before a write of the same cell starts, and no borrow is held across a call that may reach the cell or across an `await` (TGT3). |
-| Swift | `nonisolated let`. A constant initializer holds no function value, and a function type in a record is `@MainActor` (ASY3), which Swift counts as `Sendable`. When the type is still not `Sendable` (an optional `extern type` whose native type is not `Sendable`; a constant initializer can only give it `nil`), `nonisolated(unsafe) let`: the value cannot change. | `@MainActor var` with the literal (ASY3, TGT4). | `@MainActor var` for the state and `@MainActor var` for the value; every use goes through a generated `@MainActor` function. The run-time exclusivity check stays on (C-18). |
-| Kotlin | `const val` for `Long`, `Double`, `Boolean` and `String`; a top-level `val` for other types. | A top-level `var`. | A private top-level `val` that holds a cell object of the runtime with a state field and a value field; every use goes through it. |
+| Rust | A `const` item when the Rust type has a constant form (numbers, `bool`, `char`, `&'static str`); else a `thread_local!` with the native lazy initializer, which nobody can observe because the initializer names no binding and cannot trap. | A `thread_local!` that holds a leaked `&'static RefCell<T>`, or `Cell<T>` for a plain type (TGT3; C-8). | A `thread_local!` that holds a leaked `&'static` cell of the runtime with a `Cell<u8>` state and a `OnceCell`: of `T` for a `const`, of the `RefCell<T>` or `Cell<T>` for a `let`, and, for a binding with a pattern, of a tuple with one element for each name (the value for a `const`, its `RefCell` or `Cell` for a `let`). Every read of a `RefCell` or a `Cell` ends before a write of the same cell starts, and no borrow is held across a call that may reach the cell or across an `await` (TGT3). |
+| Swift | `nonisolated let`. A constant initializer holds no function value, and a function type in a record is `@MainActor` (ASY3), which Swift counts as `Sendable`. When the type is still not `Sendable` (an optional `extern type` whose native type is not `Sendable`; a constant initializer can only give it `nil`), `nonisolated(unsafe) let`: the value cannot change. | `@MainActor var` with the literal (ASY3, TGT4). | One `@MainActor var` that holds a runtime `CnCell<T>` with the state and the value; it is the one storage `cn_cell_<x>` of `toolchain/ir.md`, section 12.5 (CD-swift-23). Every use calls the generated `@MainActor` function `cn_get_<x>`, which runs the table of section 4.2, at the time that section 4.3 gives; a read takes its result, and a write or a change in place then works on `cn_cell_<x>.value!`. The run-time exclusivity check stays on (C-18). |
+| Kotlin | `const val` for a plain `const` of `int`, `float`, `bool` or `string` whose initializer is one literal (a `Lit` of `toolchain/ir.md`, section 4.8, or `-` before a number `Lit`), with at most 21845 UTF-16 code units for a `string`; a top-level `val` for every other plain `const`. The Kotlin form of an operator of SYN8 can call the runtime (`2 ** 10` is `cnIntPow(2L, 10L)`), and kotlinc rejects such a call in a `const val`. A JVM class file holds a constant string in at most 65535 bytes, and one UTF-16 code unit takes at most 3 of them (CD-kotlin-34). | A top-level `var`. | A private top-level `val` that holds a cell object of the runtime with a state field and a value field; every use goes through it. |
 
 The target chapters give the exact text. The table fixes what each form must hold. (CD-execution-21)
 
@@ -780,7 +791,7 @@ A trap that foreign code does not stop goes on to the next boundary (ERR5). On T
 
 A boundary that stops a trap lets other code go on: other tasks, the awaiting task, the next request. That code sees this state (ERR3, point 4):
 
-1. Every statement that finished before the trap keeps its effect: stores, output, the values of cells.
+1. Every statement that finished before the trap keeps its effect: stores, output, the values of cells. A `print` whose argument the trap left wrote no byte (STR7).
 2. A place whose change was in progress holds its old value or a partly changed value. Both are valid values of its type (G10, point 5). Such places are: an `&` argument of a call that trapped, the target of a compound assignment, a collection inside `sort` (it holds its old content or a permutation of it: `language/prelude-and-std.md`, section 8.2, rule 7), a shared variable passed with `&` (VAL6).
 3. A lazy cell whose initializer the trap left is "failed" (section 4.2).
 4. Module state is not reset. Only a new start of a test program gives fresh module state (section 8.5).
@@ -799,7 +810,7 @@ A library has no start function. When native code calls a `public` function and 
 | Swift | `fatalError` with the trap line; the process stops. |
 
 - Where native code calls a `public` function, the native entry (`language/interop.md`, section 10.1; CD-interop-37) turns a native failure into `CnTrap` (`catch_unwind` in Rust, a `catch` in TypeScript and Kotlin; ERR3, point 7), and also a foreign exception (section 5.6).
-- Status 70, the flush, the panic hook, the process handlers and the signal handlers belong to the start function only. The host decides what to do (ERR3, point 7).
+- Status 70, the flush, the panic hook, the process handlers and the signal handlers belong to the start functions only: `cn_main`, and the test start function of section 8.3 (MOD3). The host decides what to do (ERR3, point 7).
 - An unobserved trap of a spawned task writes its line to standard error when the task ends, and nothing else happens; there is no exit status to set (ERR3, point 7).
 
 Sample. The library has:
@@ -855,7 +866,12 @@ Swift cannot unwind a trap (ERR3, point 5). In 0.1 (O8):
 
 1. Generated Rust needs `panic = "unwind"`, the default of Cargo (ERR3, point 6). Canoa never sets the panic strategy of the user's crate (G7).
 2. With `panic = "abort"`, the panic hook of the start function stops the process with status 70 at every trap (section 5.5, step 2); a Rust program then behaves as a Swift program (G10, point 6). In a library with `panic = "abort"`, the host's panic hook runs and the process aborts.
-3. `canoa check` reads the profiles that Cargo uses for the crate (it never edits a manifest, G7): the `[profile.*]` tables of the root manifest of the workspace when the crate is a member of a workspace, else those of the `Cargo.toml` of the crate (Cargo ignores the profiles of a member). When a profile sets `panic = "abort"`, it gives the warning: "Profile `<profile>` sets `panic = \"abort\"`: a trap in a task, a request handler or a test will stop the process (ERR3)." A profile set in `.cargo/config.toml` or in an environment variable is not read; the panic hook still stops such a process with 70 (section 5.5, step 2). (CD-execution-29)
+3. `canoa check` reads the profiles that Cargo uses for the crate (it never edits a manifest, G7). The crate manifest is the nearest `Cargo.toml` at or above the package folder. The root manifest is the first `Cargo.toml` at or above the folder of the crate manifest, the crate manifest included, that has a table named `workspace` or `workspace.<x>` (by the table names of point 2 below). With none, it is the crate manifest. Cargo reads profiles only from the root manifest. An override table `[profile.<p>.package.<name>]` cannot set `panic`, and Cargo ignores `panic` in the profiles `test` and `bench`. The check tests lines and parses no TOML (TOOL4).
+   1. Each line is taken without its leading and trailing white space. A line that starts with `#` is skipped.
+   2. A line that starts with `[` ends the current profile. When it starts with `[` and not with `[[`, it starts a table. The name of the table is the text between the `[` and the first `]`, with every space, tab, double quote and single quote removed. A name `profile.<p>` in which `<p>` has no `.` and is neither `test` nor `bench` starts the profile `<p>`.
+   3. Inside a profile, a line whose text without white space starts with `panic="abort"` or `panic='abort'` gives one warning for that profile, in the order of the file: "Profile `<profile>` sets `panic = \"abort\"`: a trap in a task or a request handler will stop the process (ERR3)."
+
+   The check does not read `members`, `exclude`, `package.workspace`, a dotted key (`profile.release.panic`), an inline table, `.cargo/config.toml` or an environment variable. Such a form gives a wrong warning or none, and the panic hook still stops such a process with 70 (section 5.5, step 2). A `Cargo.toml` that does not exist, or that `canoa_host::read_text` cannot read, gives no warning and no failure. `canoa test` builds its scratch host with a manifest of its own (`toolchain/cli-and-projects.md`, section 11.3), so a profile of the user's manifest never applies to a test. (CD-execution-29)
 4. Generated Rust never holds a `RefCell` borrow across a call (ERR3, point 6; TGT3), so no trap leaves a cell borrowed for the code that goes on.
 5. A program must not depend on containment: on Swift and with `panic = "abort"` no boundary stops a trap (ERR3, point 6).
 
@@ -883,10 +899,10 @@ export fn main() {
 **Checks.** The compiler checks `try expr` in these steps:
 
 1. `try` is a prefix operator with the precedence of `await`. With both, the form is `try await f()` (ERR1).
-2. Let `F` be the nearest enclosing `fn` or lambda. The result type of `F` must be `Result<U, E>`; for an `async fn` this is its written (awaited) result type. Else it is an error: "`try` returns the error from this function, so the function must return `Result`." A `test` block and a top-level initializer are not functions that return `Result`. (CD-execution-30)
+2. Let `F` be the nearest enclosing `fn` or lambda. The result type of `F` must be `Result<U, E>`; for an `async fn` this is its written (awaited) result type. Else it is an error: "`try` returns the error from this function, so the function must return `Result`." This is the error `try-outside-result` (CN2619). A `test` block and a top-level initializer are not functions that return `Result`. (CD-execution-30)
 3. `expr` gets the expected type `Result<_, E>` (ERR1; TYP8), so `.Ok(...)` and `.Err(...)` written there are inferred.
-4. When the type of `expr` is an optional `T?`, it is an error that names the form `?? return` (ERR1; section 6.3).
-5. The type of `expr` must be `Result<T, E2>`. When `E2` is `E`, the step ends. When `E` is the prelude `Error` and `E2` is `Display` (TYP7), `try` converts (below). Every other pair is an error, and its fix inserts `.mapErr((e) => ...)` (ERR1).
+4. When the type of `expr` is an optional `T?`, it is an error that names the form `?? return` (ERR1; section 6.3). This is the error `try-on-optional` (CN2620); `language/diagnostics.md`, section 7.8, gives its message.
+5. The type of `expr` must be `Result<T, E2>`. When `E2` is `E`, the step ends. When `E` is the prelude `Error` and `E2` is `Display` (TYP7), `try` converts (below). Every other pair is the error `try-error-type` (CN2621). Its fix inserts `.mapErr((e) => e)` after the operand, with parentheses by rule 1 of `language/typescript-forms.md`, section 2.6: `try (await f()).mapErr((e) => e)`, but `try f().mapErr((e) => e)`. The fix is not safe. When `E2` converts to `E` by an implicit conversion (`language/types-and-checking.md`, section 5.1), for example `int` to `float`, the fixed text has no error. Otherwise, by check 3 the lambda must return `E`, so the checker reports `type-mismatch` at the body `e`, and the author writes the conversion there (ERR1).
 6. The type of `try expr` is `T`.
 
 **Run.** At run time:
@@ -967,10 +983,10 @@ A foreign function that can fail is an `extern fn` whose declared result type is
 
 | Target | Generated catch (ERR5) |
 | --- | --- |
-| TypeScript | `try { ... } catch (e) { if (cn_isTrap(e) \|\| cn_isLimit(e)) throw e; return Err(cn_error(e)) }`; for `extern async fn` the call is awaited inside the `try`. |
+| TypeScript | `try { ... } catch (cn_e) { if (cn_isTrap(cn_e) \|\| cn_isLimit(cn_e)) throw cn_e; return Err(cn_error(cn_e)) }`; for `extern async fn` the call is awaited inside the `try`. |
 | Rust | The host function returns `Result<T, E>` with `E: Display`; the generated function maps it with `map_err(cn_rt::error_in)`. A panic is a trap, not an `Err`. |
 | Swift | `do { ... try ... } catch { ... CnError(error) }`, with `try await` for an `async` host function; the host function is declared `throws`. |
-| Kotlin | `catch (e: Exception) { if (e is CancellationException \|\| e is CnTrap) throw e; ... cnError(e) }`. |
+| Kotlin | `catch (cn_e: Exception) { if (cn_e is CancellationException \|\| cn_e is CnTrap) throw cn_e; ... cnError(cn_e) }`. |
 
 The runtime functions `cn_error`, `cn_rt::error_in`, `CnError` and `cnError` make the `Error` by the rule of `language/interop.md`, section 3.7, rule 5 (CD-interop-7): the `name` is the native type name of the failure (ERR5), and the `message` is the text of the failure. The exact rule of each target belongs to the runtime of its target chapter. Both values come from outside the program and differ between targets (G10, point 11).
 
@@ -996,13 +1012,13 @@ The TypeScript host function `export function readSetting(key: string): string` 
 Canoa uses the native async of each target (ASY1): `async function` in TypeScript, `async fn` in Rust, `async` functions in Swift, `suspend fun` in Kotlin.
 
 - `async fn load(id: int): User` writes the awaited type (ASY1).
-- A call of an `async` function needs `await` or `spawn` (ASY1). A call with neither is a row of SYN14.
-- `await` stands only in an `async fn`, in an `async` lambda, or in a `test` block (section 8.1; ASY1, MOD4). Elsewhere it is a row of SYN14.
-- The operand of `await` is a call of an `async` function, method or function value, a value of type `Task<T>`, or a foreign value (FFI5a; `language/interop.md`, section 6.2), whose awaited result is a foreign value. Any other operand is an error: "`await` waits for an async call or a `Task`." (CD-execution-34)
+- A call of an `async` function needs `await` or `spawn` (ASY1). A call with neither is the row `ts-floating-call` (CN2701). `.then`, `.catch` or `.finally` on such a call is the row `ts-then` (CN2703) (`language/typescript-forms.md`, section 10; `language/types-and-checking.md`, section 11.5).
+- `await` stands only in an `async fn`, in an `async` lambda, or in a `test` block (section 8.1; ASY1, MOD4). Elsewhere it is the row `ts-await-sync` (CN2702). The nearest enclosing function, lambda or `test` block counts.
+- The operand of `await` is a call of an `async` function, method or function value, a value of type `Task<T>`, or a foreign value (FFI5a; `language/interop.md`, section 6.2), whose awaited result is a foreign value. Parentheses around the operand change nothing: `await (f())` is `await f()`. Any other operand is an error: "`await` waits for an async call or a `Task`." (CD-execution-34)
 - `await f(x)` runs `f` in the current task. It is not a point where another task must run (ASY1).
-- `Promise<T>`, `.then(...)` and `Promise.all` are rows of SYN14 (ASY1).
+- `Promise<T>`, `.then(...)` and `Promise.all` are the rows `ts-promise`, `ts-then` and `ts-promise-all` of SYN14 (ASY1).
 
-The runtime parts for async (tokio in Rust, kotlinx.coroutines in Kotlin) are written only when the program uses async, by the rule of section 3.6, step 5 (TGT6, ASY3, TGT5).
+The runtime parts for async (tokio in Rust, kotlinx.coroutines in Kotlin) are written only when generated code names one of their items (TGT6, ASY3, TGT5). The start function of a program that uses async names one (ASY6), and so can the code of a library.
 
 ### 7.2 A task runs alone between two `await`s
 
@@ -1024,8 +1040,8 @@ No other task runs between the test and the change, because there is no `await` 
 
 `spawn call` starts a new task (ASY1, ASY5).
 
-1. The operand is a call of an `async` function, method or function value. A `spawn` of any other expression, also of a call of a function that is not `async` and of a call on a foreign value, is an error: "`spawn` starts an async call; `<name>` is not async." (CD-execution-35) A spawn of a lambda is the call of a function value: `const job = async () => { ... }`, then `spawn job()`.
-2. At the `spawn` the current task evaluates the callee, the receiver and the arguments, in the order of VAL12 (ASY5). It stores in the task the callee when the callee is a function value, the receiver and every argument (ASY1; VAL4; `language/values-and-ownership.md`, section 6.4). Each is a store of VAL4: the ownership pass moves, copies or shares it (a handle, VAL3) by the rules there, never aliases it. So the body sees no later change of a local variable of the caller, except a shared variable (VAL1) that a stored function value captures: a lambda captures variables, not values (VAL7). An `&` argument in a `spawn`, and `spawn x.m()` where `m` takes `&self`, are the error X4 (VAL13).
+1. The operand is a call of an `async` function, method or function value. Parentheses around the operand change nothing: `spawn (f())` is `spawn f()`. A `spawn` of any other expression, also of a call of a function that is not `async` and of a call on a foreign value, is an error: "`spawn` starts an async call; `<name>` is not async." (CD-execution-35) A spawn of a lambda is the call of a function value: `const job = async () => { ... }`, then `spawn job()`.
+2. At the `spawn` the current task evaluates the callee, the receiver, the arguments and the default value of each parameter that the call leaves out, in the order of VAL12 (ASY1, ASY5). It stores in the task the callee when the callee is a function value, the receiver and every argument, a default value included (ASY1; VAL4; `language/values-and-ownership.md`, section 6.4). Each is a store of VAL4: the ownership pass moves, copies or shares it (a handle, VAL3) by the rules there, never aliases it. So the body sees no later change of a local variable of the caller, except a shared variable (VAL1) that a stored function value captures: a lambda captures variables, not values (VAL7). An `&` argument in a `spawn`, and `spawn x.m()` where `m` takes `&self`, are the error X4 (VAL13).
 3. The body of the call does not start before the current task reaches its next `await` or ends (ASY5).
 4. The value of `spawn f(x)` is a `Task<T>`, where `T` is the awaited result type of `f`. As a statement, `spawn f(x)` runs the task and nobody waits for it (ASY1; SYN16). When `T` is a `Result`, the statement is the error `dropped-result` (SYN16); `_ = spawn f(x)` runs the task and drops its result on purpose.
 5. The task runs on the isolate (section 7.7). The supervisor counts it as live until it ends (section 7.8).
@@ -1141,7 +1157,7 @@ Every target needs a supervisor in its runtime (ERR3, point 2). This section giv
 **`cn_spawn(start) -> Task<T>`**
 
 1. Make a task with the outcome "running" and 0 waiters.
-2. Add 1 to `live`. Under the start function on TypeScript, when `live` goes from 0 to 1 after the timer of section 3.8 was cleared, arm the timer again.
+2. Add 1 to `live`. Under the start function on TypeScript, when `live` goes from 0 to 1 while the timer of section 3.8 is not armed (step 5 of section 3.6 did not arm it, or it was cleared), arm the timer.
 3. Schedule `start` on the isolate so that it starts after the current task reaches its next `await` or ends (ASY5).
 4. When `start` runs, run it inside the boundary of a spawned task. When it ends, call `finish` with its value or its trap.
 5. Return the task.
@@ -1175,7 +1191,7 @@ What each target needs to meet the contract (CD-execution-39):
 
 | Target | Form |
 | --- | --- |
-| TypeScript | A task is a record of the promise and `waiters`. `cn_spawn` makes the promise with `Promise.resolve().then(start)`, so the body starts in a microtask (ASY5), and attaches its rejection handler at once, which runs `finish`, so the platform never reports the rejection as unhandled (ASY5). `cn_await` adds the waiter before it awaits the promise; the handler that `cn_spawn` attached runs before the continuation of any waiter, so step 3 of `finish` sees every waiter. A limit that rejects the promise is never stopped: under the start function on a server platform it ends the process; without the start function, and in a browser, the handler throws it again outside the task with `queueMicrotask` (section 5.6). The timer of section 3.8 keeps the process alive while `main` runs or a task is live (ASY6). |
+| TypeScript | A task is a record of the promise and `waiters`. `cn_spawn` makes the promise with `Promise.resolve().then(start)`, so the body starts in a microtask (ASY5), and attaches its rejection handler at once, which runs `finish`, so the platform never reports the rejection as unhandled (ASY5). `cn_await` adds the waiter before it awaits the promise; the handler that `cn_spawn` attached runs before the continuation of any waiter, so step 3 of `finish` sees every waiter. A limit that rejects the promise is never stopped: under the start function on a server platform it ends the process; without the start function, and in a browser, the handler throws it again outside the task with `queueMicrotask` (section 5.6). The timer of section 3.8 keeps the process alive while an `async` `main` runs or a task is live (ASY6). |
 | Rust | `cn_spawn` calls `tokio::task::spawn_local` with a future of the runtime that polls the body inside `catch_unwind` and then runs `finish`. A task is an `Rc` of the outcome (a `RefCell`), `waiters` (a `Cell`) and a `tokio::sync::Notify`. Under the start function the tasks run on its `LocalRuntime`. In a library the host must run Canoa async functions that spawn inside a `LocalRuntime` or a `LocalSet` on the thread of the isolate; outside one, `spawn_local` panics, and that panic is a foreign exception. |
 | Swift | `cnSpawn` makes `Task { @MainActor in ... }` (ASY5) and keeps it in the set of live tasks of the runtime, which `cnMain` awaits (ASY6). The value of a task is kept in a `@MainActor` field of the runtime task object, so `T` need not be `Sendable`. A trap never reaches `finish`: it stops the process. |
 | Kotlin | `cnSpawn` calls `async` with `CoroutineStart.DEFAULT` in the supervisor scope (ASY5). Under the start function the scope is `CoroutineScope(coroutineContext + SupervisorJob(parent))` inside `runBlocking`, whose event loop always queues the body. In a library the scope has a `SupervisorJob` with no parent and the dispatcher of the caller; when that dispatcher is a `MainCoroutineDispatcher`, the runtime uses `Dispatchers.Main`, which queues, and never `Dispatchers.Main.immediate`, which would run the body in place. The body is wrapped in a `try`/`catch` of `Throwable` that passes a `CancellationException` on, handles a `VirtualMachineError` as a limit (section 5.6), and else runs `finish` with the trap. |
@@ -1184,7 +1200,7 @@ A prototype of this contract was built and run on the four targets (TypeScript o
 
 ### 7.9 What each target prints
 
-The forms below are the shape of the generated code; the target chapters give the exact text. `a0` stands for a temporary with a numbered name (TGT7).
+The forms below are the shape of the generated code; the target chapters give the exact text. `a0` stands for a temporary that lowering makes (`toolchain/ir.md`, section 9.5), with a numbered name (TGT7). A literal argument and the name of a declared function stay in the call: `cn_spawn(() => load(7))`.
 
 | Canoa | TypeScript | Rust | Swift | Kotlin |
 | --- | --- | --- | --- | --- |
@@ -1252,9 +1268,9 @@ The message of a failure directly in a `test` block is the one of MOD4:
 
 `canoa test` builds one test program for each configured target in a scratch host under `.canoa/test/<target>/`: a Cargo package, a Swift package, a Gradle project, and a Node entry file (MOD4). The tool writes and owns these folders (MOD3).
 
-1. **Content.** The test program holds every module of the package that does not need the host project on that target (section 8.7), with its `test` blocks, and the modules of the dependency packages that these modules import. The tests of dependency packages are not part of it. (CD-execution-48)
+1. **Content.** The test program holds every module of the package that does not need the host project on that target (section 8.7), with its `test` blocks, and the modules of the dependency packages that these modules import, directly or through other imports. The tests of dependency packages are not part of it. (CD-execution-48)
 2. **Order.** The modules are ordered by their module path: the path relative to the source folder without the extension, with `/` between the parts (`api/user` for `src/api/user.cn`), compared as UTF-8 bytes. The tests of one module are in source order (MOD4). (CD-execution-49)
-3. **Start.** The test program has its own start function, `cn_test_main`, with the signature of section 3.5 on each target, and its own entry file in the scratch host. It runs steps 1 to 5 of section 3.6 with the flag `testing` set, then the steps of section 8.4. It never calls `main`. (CD-execution-50)
+3. **Start.** The test program has its own start function and its own entry file in the scratch host. The start function is `cn_test_main` on TypeScript and Rust and `cnTestMain` on Swift and Kotlin, with the signature of the table of the test start function in section 3.5, in the project file `cn_test` of the build unit (`toolchain/cli-and-projects.md`, section 8.2). It runs steps 1 to 5 of section 3.6 with the flag `testing` set, then the steps of section 8.4. It never calls `main`. (CD-execution-50)
 4. **Arguments.** The test program takes no argument or one: the name of the test to start at. A name that is not a test of the program makes it write `canoa: unknown test <name>` to standard error and end with status 2. Inside a test program `process.args()` returns `[]`. (CD-execution-51)
 5. **Build mode.** The test program is built with the build mode of `canoa test`, `--debug` by default (TOOL5).
 
@@ -1358,7 +1374,7 @@ Then it compares across the targets (MOD4):
 
 A test that prints a line equal to its own protocol line confuses step 3; the documentation says so. A test that never ends makes the run never end; there is no timeout in 0.1.
 
-`canoa test` writes one line for each test: `ok <name>`; `FAILED <name>` followed by the targets and the result of each; or `needs the host project: <name> (<targets>)`. When results differ between targets, the points of G10 follow the last test (step 7). It ends with exit code 0 when every test that ran passes, 1 when a test fails, and 2 for a configuration error such as a missing toolchain (TOOL5). The exact layout of these lines is in `toolchain/testing.md`.
+`canoa test` writes one line or block for each test, in the order of section 8.3, point 2, over every module of the root package, also a module that needs the host project on some targets: `ok <name>` when the test passes (step 6); its `FAILED` line `FAILED <name>: <rest>`, which is the protocol line of section 8.4 or `FAILED <name>: the test program stopped with status <status>` of step 4, when it fails with the same protocol line and the same output on every target that ran it; `FAILED <name>` followed by one line for each target that ran it, with the result of that target, when the protocol lines or the outputs differ; and `needs the host project: <name> (<targets>)` when it needs the host project on some targets. When results differ between targets, the points of G10 follow the last test (step 7). It ends with the first code that applies in the order of TOOL5: 3 for a bug of the compiler (CN0001, CN0003 or the failure `internal`), 2 for a configuration error such as a missing toolchain, 1 when a test fails or the program has an error, 3 when the only errors are CN0002 (a target compiler rejected code that the compiler made, TOOL11), else 0 (`toolchain/cli-and-projects.md`, section 4.8). The exact layout, with the outputs of a difference and a sample, is in `toolchain/testing.md`, section 9. The summary on standard error is in `toolchain/cli-and-projects.md`, section 4.8, step 11, and the JSON form in its section 3.8 (R5-029).
 
 ### 8.7 Tests that need the host project, and `canoa run`
 
@@ -1467,7 +1483,7 @@ export fn main() {
 | --- | --- | --- | --- | --- | --- |
 | 1 | Start; no code of the module has run. | `hits` is a module-level `let` with 0; `limit` a module-level `const`. | `hits` is a `thread_local!` cell with 0; `limit` a `const` item. | `hits` is a `@MainActor var` with 0; `limit` a `nonisolated let`. | `hits` a top-level `var`; `limit` a `const val`. |
 | 2 | `print(hits)` reads the plain binding: `0\n`. | Same. | Same. | Same. | Same. |
-| 3 | `table[1]` is the first use of `table`: "not initialized" becomes "running". | The function of the cell sets its state field. | The cell of the runtime sets its `Cell<u8>` state. | The `@MainActor` function of the cell sets its state variable. | The cell object sets its state field. |
+| 3 | `table[1]` is the first use of `table`: "not initialized" becomes "running". | The function of the cell sets its state field. | The cell of the runtime sets its `Cell<u8>` state. | The `@MainActor` function of the cell sets the state in its `CnCell`. | The cell object sets its state field. |
 | 4 | The initializer runs `buildTable()`: `hits` becomes 1; it reads `limit`; it returns `[10, 20]`. The cell is "done". | Same. | Same. | Same. | Same. |
 | 5 | `table[1]` is 20: `20\n`. | Same. | Same. | Same. | Same. |
 | 6 | `print(hits)`: `1\n`. `table[0]` finds "done" and runs nothing: `10\n`. `print(hits)`: `1\n`. | Same. | Same. | Same. | Same. |
@@ -1485,11 +1501,11 @@ The codes of these diagnostics are in `language/diagnostics.md`. The messages ar
 | `main` in the entry module has a form outside the eight of section 3.2. | error | 3.2 | CD-execution-5 |
 | `spawn` in the text of a top-level initializer. | error | 4.5 | VAL8 |
 | A top-level initializer with an effect or a read of a top-level `let`: "this runs at the first use of `<name>`, not at import; do it in `main`". | warning | 4.5 | VAL8 |
-| `try` in a function or lambda that does not return `Result`. | error | 6.1 | ERR1, CD-execution-30 |
-| `try` on an optional; the message names `?? return`. | error | 6.1, 6.3 | ERR1 |
-| `try` with two error types and no conversion; the fix inserts `.mapErr((e) => ...)`. | error | 6.1 | ERR1 |
+| `try` in a function or lambda that does not return `Result` (`try-outside-result`). | error | 6.1 | ERR1, CD-execution-30 |
+| `try` on an optional (`try-on-optional`); the message names `?? return`. | error | 6.1, 6.3 | ERR1 |
+| `try` with two error types and no conversion (`try-error-type`); the fix inserts `.mapErr((e) => e)`. | error | 6.1 | ERR1 |
 | A call, `await` or `try` statement whose value is a `Result`, and a `spawn` statement whose task gives a `Result` (`dropped-result`). | error | 6.4, 7.3 | ERR1, SYN16 |
-| A call of an `async` function with neither `await` nor `spawn`; `await` outside an `async fn`, an `async` lambda and a `test` block. | error (rows of SYN14) | 7.1 | ASY1 |
+| A call of an `async` function with neither `await` nor `spawn` (`ts-floating-call`); `.then`, `.catch` or `.finally` on such a call (`ts-then`); `await` outside an `async fn`, an `async` lambda and a `test` block (`ts-await-sync`). | error (own rows of SYN14, `language/typescript-forms.md`, section 10) | 7.1 | ASY1 |
 | An `await` whose operand is not an async call, a `Task` or a foreign value. | error | 7.1 | CD-execution-34 |
 | A `spawn` whose operand is not a call of an async function. | error | 7.3 | CD-execution-35 |
 | An `&` argument in a `spawn`, and `spawn x.m()` where `m` takes `&self` (X4). | error | 7.3 | VAL13 |
@@ -1507,13 +1523,13 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-execution-3 | Ratified (MOD3, PRJ1): without the key `"main"`, `main.cn` or `main.canoa` is the entry module only when it declares a function `main`; a module that the key names and that has no function `main` is an error. | 3.1 |
 | CD-execution-4 | A dependency package is always compiled as a library; its `main` is an ordinary function. | 3.1 |
 | CD-execution-5 | `main` has exactly eight forms; every other form is an error. | 3.2 |
-| CD-execution-6 | The arguments are the native list without the program path; Rust converts with `to_string_lossy`. | 3.3 |
+| CD-execution-6 | The arguments are the native list without the program path; each invalid sequence becomes U+FFFD (Rust `to_string_lossy`, TypeScript `toWellFormed()`, Kotlin `cnWellFormed`). | 3.3 |
 | CD-execution-7 | `process.args()` returns the same list as the parameter of `main`. | 3.3 |
-| CD-execution-8 | The Rust and Kotlin signatures of the start function, each in the generated module of the entry module: Rust `pub fn cn_main(args: impl IntoIterator<Item = std::ffi::OsString>) -> i32`; Kotlin `fun cnMain(args: Array<String>): Int`. The Swift part is now MOD3. | 3.5 |
+| CD-execution-8 | The Rust signature of the start function, in the generated module of the entry module: `pub fn cn_main(args: impl IntoIterator<Item = std::ffi::OsString>) -> i32`. The Swift and Kotlin parts are now in MOD3. | 3.5 |
 | CD-execution-9 | Ratified (ERR3, point 5): the Swift signal handlers flush and end with 70; they write no trap line. The Swift start function ignores `SIGPIPE`. | 3.6 |
 | CD-execution-10 | Ratified (G9; ERR3, point 1): after a trap in the main task the start function calls the native exit with 70 itself and never returns; in a browser it only writes the line. | 3.6 |
 | CD-execution-11 | Without the start function, in a browser, and on a thread that is not the thread of the isolate, `print` keeps no buffer and writes through to the native standard output; the trap function flushes only on the thread of the isolate. | 3.7 |
-| CD-execution-12 | A program whose tasks wait forever never ends, on every target (ASY6). On a TypeScript server platform, under the start function and in a program that uses async, the runtime keeps one timer (`setInterval` with an empty callback and the delay 2147483647 ms) while `main` runs or a task is live; `cn_spawn` arms it again when a task starts after it was cleared; the test program keeps it until the wait of the last test; a library keeps no timer. | 3.8, 8.4 |
+| CD-execution-12 | A program whose tasks wait forever never ends, on every target (ASY6). On a TypeScript server platform, under the start function the runtime keeps one timer (`setInterval` with an empty callback and the delay 2147483647 ms) while an `async` `main` runs or a task is live; the start function arms it before an `async` `main` (CD-ts-31); `cn_spawn` arms it when a task starts while it is not armed; the test program keeps it until the wait of the last test; a library keeps no timer. | 3.8, 8.4 |
 | CD-execution-13 | `process.exit` in a spawned task ends the program, in a test ends the test program, in a library ends the host process. | 3.9 |
 | CD-execution-14 | A template with no hole counts as a string literal in a constant initializer. | 4.1 |
 | CD-execution-15 | A constant initializer whose compile-time evaluation traps is not constant; the binding is a lazy cell. | 4.1 |
@@ -1522,7 +1538,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-execution-18 | An assignment uses the binding first, before the index expressions of the place and the value. | 4.3 |
 | CD-execution-19 | Ratified (VAL8): the error for `spawn` in an initializer covers the text of the initializer only, with the bodies of the direct lambdas outside the bodies of lambda values; a `spawn` reached through a call starts a task at run time. | 4.5 |
 | CD-execution-20 | Ratified (VAL8): the three conditions of the warning for an initializer with an effect or a read of a top-level `let`; reported after step 4, never as an error. | 4.5 |
-| CD-execution-21 | What each target uses to store a plain binding and a lazy cell; on Swift a plain `const` whose type is not `Sendable` is `nonisolated(unsafe) let`. Another module uses a binding in the form of its declaring module and takes that form from the facts, not from the summary; on TypeScript a write to a `let` of another module goes through the declaring module. | 4.7 |
+| CD-execution-21 | What each target uses to store a plain binding and a lazy cell; on Swift a plain `const` whose type is not `Sendable` is `nonisolated(unsafe) let`, and a lazy cell is one `@MainActor var` that holds a `CnCell<T>` (CD-swift-23); on Kotlin a plain `const` is a `const val` only when its initializer is one literal (CD-kotlin-34). Another module uses a binding in the form of its declaring module and takes that form from the facts, not from the summary; on TypeScript a write to a `let` of another module goes through the declaring module. | 4.7 |
 | CD-execution-22 | The thread check covers top-level `let`s and lazy cells, not plain `const`s. | 4.8 |
 | CD-execution-23 | Ratified (FFI10): Kotlin: the start function sets the thread of the isolate to its own thread; when no start function runs, the first use of module state sets it (with CD-interop-39). | 4.8 |
 | CD-execution-24 | Ratified (ERR2): the rounding functions trap with `conversion out of range` (the same rule as CD-numtext-16). | 5.2 |
@@ -1530,7 +1546,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-execution-26 | The message of `trap(message)` is written as it is; the first line ends at its first line feed (the same rule as CD-prelude-10). | 5.3 |
 | CD-execution-27 | The three steps of the Rust panic hook. | 5.5 |
 | CD-execution-28 | Ratified (ERR3, point 7; ERR5): the native entry of a `public` function turns a foreign exception into the trap `foreign exception`; a function value that foreign code calls and an `export` function have no catch. | 5.6 |
-| CD-execution-29 | `canoa check` reads the profiles that Cargo uses (the root manifest of the workspace, else the crate's `Cargo.toml`) and warns on `panic = "abort"`. | 5.10 |
+| CD-execution-29 | `canoa check` scans the lines of the manifest from which Cargo takes profiles (the root manifest of the workspace, else the crate's `Cargo.toml`) and warns on `panic = "abort"`, except in the profiles `test` and `bench`. | 5.10 |
 | CD-execution-30 | `try` cannot stand in a `test` block or a top-level initializer. | 6.1 |
 | CD-execution-31 | The `name` of a converted `Error` is the declared type name, with no module path and no type arguments; an alias gives the name of its target, a primitive its keyword, a type with no declared name its written form. | 6.1 |
 | CD-execution-32 | Removed: the rule for the `name` and the `message` of a foreign failure is CD-interop-7 of `language/interop.md`, section 3.7, rule 5; the exact rule of each target belongs to its target chapter. | 6.5 |
@@ -1551,7 +1567,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-execution-47 | Removed: the messages of a failed `assert` and `assertEqual` are in MOD4 and in CD-prelude-9 of `language/prelude-and-std.md`. | 8.2 |
 | CD-execution-48 | The tests of dependency packages are not part of the test program. | 8.3 |
 | CD-execution-49 | Modules are ordered by the UTF-8 bytes of their module path, without the extension. | 8.3 |
-| CD-execution-50 | The test program has its own start function `cn_test_main` and never calls `main`. | 8.3 |
+| CD-execution-50 | The test program has its own start function, `cn_test_main` (`cnTestMain` on Swift and Kotlin) in the project file `cn_test`, and never calls `main`. Now in PRJ7 and MOD4 (R5-103). | 8.3 |
 | CD-execution-51 | The argument of the test program; an unknown name ends with 2; `process.args()` is `[]`. | 8.3 |
 | CD-execution-52 | After the body of a test the runner waits for every spawned task before the protocol line. | 8.4 |
 | CD-execution-53 | The message of a trap in a protocol line, and the escape of a line feed. | 8.4 |
@@ -1560,7 +1576,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-execution-56 | The steps of `canoa test`, its output and its exit codes; a test that fails the same way on every target fails; no timeout in 0.1. | 8.6 |
 | CD-execution-57 | Ratified (MOD4) with one change: cause 3 is any `ts:` import when the `ts` platform is not `node`. The four causes that make a module need the host project on a target; the scratch host of `canoa run` holds the entry module and its imports. | 8.7 |
 | CD-execution-58 | Ratified (PRJ1, MOD3): the path of `"main"` is relative to the source folder. | 3.1 |
-| CD-execution-59 | When a program and a test program use async. | 3.6 |
+| CD-execution-59 | Ratified (ASY6; R5-028): when a program and a test program use async. | 3.6 |
 | CD-execution-60 | The hook of each target that empties the buffer of `print` before the isolate waits. The two bounds of the buffer are now STR7. | 3.7 |
 | CD-execution-61 | The native writes of standard output and of a trap line on each target; `EAGAIN` on TypeScript. | 3.7 |
 | CD-execution-62 | A top-level binding with a pattern is one cell, `cn_state_<first>`. Over a plain cell each name is a plain binding with its part; over a lazy cell a name holds no value of its own, and each use runs the table of the cell. | 4.1, 4.7 |

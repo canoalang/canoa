@@ -1,6 +1,6 @@
 # SCOPE and ROAD. What the first implementation contains, and the order of work
 
-C-n, A1 to A6, "issue n" and R1-n to R4-n name items of the design lead rulings (`canoa-specs/survey/design-lead-rulings.md`; the R keys are in Part 6).
+C-n, A1 to A6, "issue n" and R1-n to R5-n name items of the design lead rulings (`canoa-specs/survey/design-lead-rulings.md`; the R keys are in Part 6 and the parts after it).
 
 ## SCOPE — What the first implementation contains
 
@@ -54,6 +54,9 @@ In this order:
 19. The `Math` functions `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `expm1` and `log1p` (NUM2), each with a form that is measured on the four targets.
 20. An optional of a type parameter that can be bound to an optional type, and a test of `null` on a value of such a type parameter, in a generic body, with a flatten and a test in Swift and Rust (TYP4).
 21. A JSON wire form of `void` (`Ok()` as `{"kind":"Ok"}`, STD3).
+22. Native access to module state (MOD2): a `public let`, and a `public const` with a pattern, another type or another initializer. The native form runs the entry conversion on a native write, tests the thread (FFI10) and has a name without the reserved prefix.
+23. The entry check of a part whose type is a type parameter (FFI9, rule 5). Each type parameter gets a hidden check function: `cn_p<i>_in` in TypeScript and Kotlin, and a runtime bound in Rust and Swift. The function also passes through the generic functions that receive such a value. It changes the native signature of every generic `public` function and generic `extern fn`, and the recorded API reports the change.
+24. A store that copies a Canoa value given to TypeScript code and wraps each Canoa function value inside it, also an argument that the conversion of a TypeScript function passes on (FFI5a, point 6). The error `foreign-unwrapped-function` then holds only for a function value whose parameter type holds a type parameter.
 
 ### [later]
 
@@ -85,7 +88,7 @@ In this order:
 Four rules.
 
 1. A feature lands on the four targets with its conformance cases in the same change, or it does not land. No emitter runs ahead. The only exceptions are the `unsupported` entries of `skip.json` (TEST1).
-2. The gate of a step is a CI job on the hosts of TEST6. It stays green from then on.
+2. The gate of a step is a CI job on the hosts of TEST6. The item of the gate of M6 for every published platform runs in the release job, on the machines of the smoke jobs of TEST6 (R5-124). A gate stays green from then on.
 3. A lab is code outside the compiler, in `canoa/labs/`. It ends with a written result that confirms or changes the decisions it names. A lab that is not done runs inside the step that needs it, as the first task of that step (A3).
 4. **The plain form first.** A rule of this specification that exists only for speed has a plain form that is always correct:
    - a copy in place of a move or an alias;
@@ -129,9 +132,9 @@ In the gates, a `run` case is a case of the conformance suite (TEST1). A `check`
 
 **Content.**
 
-- Every step of TOOL2 as a pure function, for a small language: `fn`, `const`, `let`, `int`, `float`, `bool`, `string`, templates, `if`, `while`, `for` over a range, calls, `print`, `assert`, `trap`.
+- Every step of TOOL2 as a pure function, for a small language: `fn`, `const`, `let`, `int`, `float`, `bool`, `string` and their operators, templates, `if`, `while`, `for` over a range, calls, `export` and named imports between the modules of one package, `print`, `assert`, `trap`, and five members of the prelude: `a.div(b)` (NUM2), `s.count()` (STR2), `int.MAX` (NUM1), `float.NaN` and `float.Infinity` (NUM6).
 - Four emitters.
-- Four runtimes: `print`, the number text of NUM5, string comparison (STR5), the trap protocol (ERR2, ERR3), the program entry (MOD3).
+- Four runtimes: `print`, the number text of NUM5, the checked arithmetic of `int` with `a.div(b)` (NUM1, NUM2), the scalar count and the comparison of strings (STR2, STR5), the trap protocol (ERR2, ERR3), the program entry (MOD3).
 - `canoa check`, `canoa build`.
 - Diagnostics with codes and spans.
 - The runner of TEST1, the settings of TEST3, the hosts of TEST6.
@@ -155,6 +158,7 @@ In the gates, a `run` case is a case of the conformance suite (TEST1). A `check`
 - Records, enums, `match`, optionals and narrowing, arrays, maps, sets, tuples, generics with the built-in capabilities, `impl`, `&` parameters, closures, module state, the derived functions, the text of `Display`.
 - The size limit of a collection (TYP5; G10, point 8).
 - The facts step and the ownership pass, with TEST7.
+- `int.parse` (NUM5). Every benchmark of TEST4 reads its size with it.
 
 **Gate.**
 
@@ -162,8 +166,9 @@ In the gates, a `run` case is a case of the conformance suite (TEST1). A `check`
 - Two more trap cases: an index out of range and `x!` on `null`.
 - Every case gives the same output with `--ownership=off` and with `--facts=conservative`.
 - Every case has a reviewed golden file of `canoa check --copies`.
-- The generated Rust has no `Rc` in a value.
-- The reducer forms, `recount`, the state machine, the numeric loop and the map cache are inside their budgets (TEST4).
+- The generated Rust, its runtime included, holds an `Rc` only in the forms that TGT3 lists under "Reference counts", and it holds no `Arc`.
+- The reducer forms, `recount`, the state machine, the numeric loop with `int` and with `float`, the matrix product, the map cache, the derived list and the tree walk are inside their budgets (TEST4).
+- The four hard inputs keep the linear-time contract (TEST4).
 - C-12 and C-13 are measured. Both are decided: `Result` is an ordinary enum on every target, and the step measures the bare form (C-12); derived functions are emitted with the type, used or not, and the step measures that form (C-13).
 
 #### M3 — The whole core language
@@ -172,10 +177,11 @@ In the gates, a `run` case is a case of the conformance suite (TEST1). A `check`
 
 **Gate.**
 
-- The 25 rewritten corpus programs that use no async.
+- The 25 rewritten corpus programs whose step is M3 in the table of `../toolchain/testing.md`, section 10.3.
 - The 13 `check` cases.
-- One `check` case for each row of SYN14 and SYN15 and for each error of VAL13. One row of SYN14 is new: `-2 ** 2` and `-x ** 2` are errors, and the fix adds parentheses (NUM4; issue 31).
+- The `check` cases of every row of SYN14 (TEST2; R5-121), and one `check` case for each row of SYN15 and for each error of VAL13. One row of SYN14 is new: `-2 ** 2` and `-x ** 2` are errors, and the fix adds parentheses (NUM4; issue 31).
 - A table test for numbers: each fixed-width type, each operator, 200 random pairs, the same result on four targets.
+- The numeric loop with `i32` and with `i64` is inside its budget (TEST4).
 - Six new `test` cases: pass, fail with a message, a trap in a test, compare across targets, module state, a `.canoa` file.
 - The formatter gives the same text when it runs two times and keeps every golden file.
 - **After this gate the syntax is frozen.**
@@ -193,7 +199,7 @@ M4 can run beside M3, after M2.
 
 **Gate.**
 
-- Four small host projects under `examples/hosts/` (Vite, Cargo, SwiftPM, Gradle), each with a `canoa.json` that lists `shared` as a dependency, build from a fresh clone with `npm install` and then `vite build`, `cargo build`, `swift build`, `./gradlew build`.
+- Four small host projects under `examples/hosts/` (Vite, Cargo, SwiftPM, Gradle), each with a `canoa.json` that lists `shared` as a dependency, build from a fresh clone. The steps are `npm install`, then `npm run build` in the Vite host (`canoa build`, then `vite build`, with files on disk, FFI8; the Vite plugin comes in M5), `cargo build`, `swift build` and `./gradlew build` (changed in the chapter review).
 - `canoa test` in the example `shared/` gives one list of results for four targets.
 - A scripted session over stdio gets diagnostics, completion, hover, definition and formatting in a `.cn` file and in a `.canoa` file.
 - From an edit to the diagnostics, the time is inside the budget of TEST4 (50 ms).
@@ -225,7 +231,7 @@ M4 can run beside M3, after M2.
 - The contract test passes from the TypeScript client.
 - A wrong host function is an error at the `extern` line (FFI11).
 - Rendering, JSON, the text scan and module state are inside their budgets.
-- The load test of `api/` is within 1.2 of the hand-written host of lab L3.
+- The load test of lab L3 runs against `api/` and against the hand-written handler of lab L3, by the measure of the gate of L3: for each kind of request, the throughput of the handler divided by the throughput of `api/` is at most 1.2. `api/` answers the requests of the lab with the status and the body of the handler (TEST5). When lab L3 has moved the server into the template ("If not"), `api/` runs on that template, and the test is the same.
 - The Swift render loop has no actor hop (C-11).
 
 #### M6 — Swift, Kotlin, release
@@ -236,6 +242,7 @@ M4 can run beside M3, after M2.
 
 - The examples `swift/` and `kotlin/`.
 - The other templates with their build hooks.
+- The order of the Xcode Run Script phase of PRJ2, the first Xcode build of a fresh clone, and a build after a change that the package does not compile with the old generated files, measured once on macOS.
 - The tree-sitter grammar and the Zed extension.
 - The other four npm platforms.
 - The documentation: the language guide, the false-friend table (SYN14), the costs that stay (O13).
@@ -280,8 +287,14 @@ M0 holds only L1 and L2, and both are done. Every other lab is the first task of
 
 - **Runs.** First task of M5.
 - **Decisions.** STD4, TGT3, ERR3, C-6.
-- **Work.** One rendered page and one JSON endpoint behind hyper on one current-thread runtime, with a load test.
-- **Gate.** Within 1.2 of a hand-written hyper handler on the same runtime. A trap answers 500 and the next request works. The contract of `http.serve` is frozen.
+- **Work.** One rendered page and one JSON endpoint behind hyper on one current-thread runtime, with a load test. The Canoa side is the handler in the form that the Rust emitter prints, behind `serve` of the runtime part `http`. The reference is a hand-written hyper handler that does the same work, idiomatic and reviewed like the hand-written programs of TEST4. The written result names the load tool and its version, the kinds of request, the number of connections and the length of a run. The handler stays in the folder of the lab, and the load test of M5 uses it.
+- **Gate.** Within 1.2 of a hand-written hyper handler on the same runtime, by this measure:
+  - Each kind of request runs alone. The throughput of a server is the number of requests that get the expected status, divided by the seconds of a timed run.
+  - For each kind, the median throughput of the hand-written handler divided by the median throughput of the Canoa server is at most 1.2. The medians come from runs of the two servers in turn. This is the time ratio of TEST4 for a server: a slower Canoa server gives a ratio above 1, and a faster one passes.
+  - Before the timed runs, one request of each kind gets the same status and the same body from both servers. A request with no answer or with another status fails the test.
+  - Both servers are release builds with the flags of TGT6, with the same versions of tokio and hyper, each on a current-thread runtime (ASY3), on the fixed machine of the benchmarks (TEST4).
+  - The measure bounds throughput only. Peak memory has no bound here: TEST4 bounds it for its own workloads, and no lab measured a start value for a server.
+  - A trap answers 500 and the next request works. The contract of `http.serve` is frozen.
 - **If not.** The server moves to the template, as hand-written host code behind the contract `async (request: Request) => Response` (option b of C-6). The host code reaches the handler through a `public` function with `public` types (STD4; FFI9, rule 6).
 
 #### L4 — TypeScript check and engine
@@ -347,3 +360,5 @@ M4 comes before async and `std` because a library with tests in four ecosystems,
 The tree-sitter grammar and the Zed extension come after the syntax is frozen, so they are written one time.
 
 M7 is the last step and is not a gate of the release, because only the editor part of FFI5a needs `tsc --api`, and it cannot block the release (C-5).
+
+The language of M1 is what the cases of its gate use. The number forms call `a.div(b)`, because `/` of two `int` values gives a `float` (NUM2). The string program calls `s.count()`, because a string has no `length` (STR2). The trap of a result out of range reads `int.MAX`. The table of 1,000 `float` values prints NaN and both infinities, which only `float.NaN` and `float.Infinity` spell. The case with both extensions imports one module from the other (R5-128).

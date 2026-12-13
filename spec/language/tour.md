@@ -409,7 +409,9 @@ A `match` used as a value has a block arm only when the block leaves with `retur
 // fragment
 const width = match (shape) {
   .Rect(w, _) => w,
-  _ => { return 0 }
+  _ => {
+    return 0
+  }
 }
 ```
 
@@ -937,10 +939,7 @@ export fn greeting(): string {
 With a body of raw entries, the compiler writes the function itself. A target with no entry uses the host form:
 
 ```canoa
-extern fn nowMs(): int {
-  ts`Date.now()`
-  kotlin`System.currentTimeMillis()`
-}
+extern fn nowMs(): int { ts`Date.now()` kotlin`System.currentTimeMillis()` }
 ```
 
 - An `extern async fn` is a native async function.
@@ -1048,7 +1047,7 @@ How each ecosystem builds the Canoa sources (PRJ2):
 | --- | --- | --- | --- |
 | Vite | `src/` | in memory | the plugin `canoa/vite` in `vite.config.ts` |
 | Node, Bun, Deno | `src/` | `x.cn.ts` next to `x.cn` | `canoa build` or `canoa watch`; Bun also has the loader `canoa/bun` |
-| Cargo | `src/` | `$OUT_DIR/canoa/`, or `src/canoa/` with `"out": "src/canoa"` for a crate that must build without Canoa | `build.rs` of the template runs `canoa build --target rust --out-dir $OUT_DIR/canoa --message-format json` and prints the `cargo::rerun-if-changed` lines; the crate root includes the tree: `src/lib.rs`, or `src/main.rs` in a program crate such as the template `api` (CD-tour-4) |
+| Cargo | `src/` | `$OUT_DIR/canoa/`, or `src/canoa/` with `"out": "src/canoa"` for a crate that must build without Canoa | `build.rs` of the template runs `canoa build --target rust --out-dir $OUT_DIR/canoa --message-format json` and prints the `cargo::rerun-if-changed` lines; `src/lib.rs` includes the tree (TGT3, PRJ2); a program such as the template `api` adds `src/main.rs`, which calls `api::canoa::main::cn_main` (`execution.md`, section 3.5) |
 | SwiftPM, Xcode | `Sources/<Target>/canoa/`, with `exclude: ["canoa"]` in the target | `Sources/<Target>/Generated/` | `canoa build` or `canoa watch`; a Run Script phase in Xcode |
 | Gradle | `src/main/canoa/` | a folder that Gradle gives to the task | one task in the build file runs `canoa build --target kotlin` |
 
@@ -1073,7 +1072,7 @@ The commands (TOOL5):
 | `canoa watch` | builds again after each change |
 | `canoa run [--target t]` | builds the program in a scratch host (a project that the tool writes and owns under `.canoa/test/<target>/`) and runs it; the default target is the first in `canoa.json` |
 | `canoa test [--target t]` | runs the tests on every target, or on one (MOD4) |
-| `canoa fmt` | formats the sources: 2 spaces for each level, 100 columns, a `;` only where two statements share a line |
+| `canoa fmt` | formats the sources: 2 spaces for each level, 100 columns, each statement on its own line, and a `;` only before a statement that would otherwise continue the line above (`grammar.md`, section 10) |
 | `canoa fix [files]` | applies the fixes that are marked safe |
 | `canoa lsp` | the language server for editors |
 | `canoa sync` | writes the tool folder `.canoa/` |
@@ -1441,11 +1440,15 @@ fn badRequest(message: string): http.Response {
 fn create(request: http.Request): http.Response {
   const input = match (request.json<NewTodo>()) {
     .Ok(value) => value,
-    .Err(error) => { return badRequest(`${error.path}: ${error.message}`) }
+    .Err(error) => {
+      return badRequest(`${error.path}: ${error.message}`)
+    }
   }
   const valid = match (validate(input)) {
     .Ok(value) => value,
-    .Err(message) => { return badRequest(message) }
+    .Err(message) => {
+      return badRequest(message)
+    }
   }
   const todo: Todo = { id: nextId, title: valid.title, day: valid.day }
   nextId += 1
@@ -1468,7 +1471,9 @@ export async fn main(): int {
   const port = int.parse(env.get("PORT") ?? "8080") ?? 8080
   print(`listening on port ${port}`)
   match (await http.serve({ port }, handle)) {
-    .Ok(_) => { return 0 }
+    .Ok(_) => {
+      return 0
+    }
     .Err(error) => {
       print(`cannot listen: ${error.message}`)
       return 1
@@ -1507,7 +1512,7 @@ curl -s -X DELETE localhost:8080/todos
 What the program shows:
 
 - Validation is two steps that return a `Result`: the JSON shape (`request.json<NewTodo>()`) and the rules (`validate`). Each step answers 400 with a JSON body.
-- A `match` used as a value leaves the function from a block arm: `.Err(message) => { return badRequest(message) }` (SYN6).
+- A `match` used as a value leaves the function from a block arm: the block of the arm `.Err(message)` holds `return badRequest(message)` (SYN6).
 - `match (request.method)` matches string literals. The arm `_` makes it exhaustive.
 - `todos` and `nextId` are module state. Two handlers never run at the same time, so the program needs no lock (ASY2).
 - A trap in a handler writes the trap line to standard error and answers 500 with the body `internal error`; the server goes on, and the exit status does not change (ERR3, point 3; `prelude-and-std.md`, section 19.5). On Swift every trap stops the process (ERR3, point 5), but this program has only the target `rust`.
@@ -1557,14 +1562,14 @@ Some costs stay in 0.1. O13 lists twelve, and asks the documentation to name eac
 
 ### 21.1 Decisions of this chapter
 
-This chapter is informative. Its decisions fix how the chapter presents samples (CD-tour-1 to CD-tour-3) and how it reads one gap of a decision (CD-tour-4).
+This chapter is informative. Its decisions fix how the chapter presents samples (CD-tour-1 to CD-tour-3). CD-tour-4 is withdrawn.
 
 | ID | Rule | Section |
 | --- | --- | --- |
 | CD-tour-1 | A comment after a `print` call shows the line that the call writes, by the text rules of STR7, and `// a, then b` stands for several lines in that order. A comment after any other statement is a remark, not output. When the output comes from several statements, a `text` block after the sample shows all of it. | How to read the samples |
 | CD-tour-2 | A comment `// error: ...` gives the diagnostic code or a short form of the message, not the full message. The normative chapter holds the message and the fix. | How to read the samples |
 | CD-tour-3 | A sample is a complete module unless its first line is `// fragment`; a fragment uses the names of the samples around it. A first comment line that names a file is a caption, not a line of the file; text after a `:` says what the file needs. A caption that ends in `(continued)` appends the sample to the file of the earlier sample with that name, after one empty line, and line numbers count from the first line of that file. A complete sample with no caption is `src/main.cn` of a package whose source folder is `src`. `...` stands for code that is left out, except in a spread and a rest parameter. | How to read the samples |
-| CD-tour-4 | A gap of PRJ2: PRJ2 says that `src/lib.rs` includes the generated tree, and the template `api` is a program. This chapter reads "the crate root": `src/lib.rs` in a library crate, `src/main.rs` in a program crate, as `interop.md`, section 3.2, allows for `mod host;`. | 17 |
+| CD-tour-4 | Withdrawn: TGT3 and PRJ2 put the include in `src/lib.rs`, and a program adds `src/main.rs` (`execution.md`, section 3.5; `../toolchain/cli-and-projects.md`, section 10.3). | 17 |
 
 ### 21.2 How the samples were checked
 

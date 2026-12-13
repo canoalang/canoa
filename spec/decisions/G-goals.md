@@ -53,7 +53,7 @@ Every error of a program comes from steps 1 to 3 of the pipeline (TOOL2). The on
 Plain `canoa check` runs steps 1 to 3. After them it runs two named stages that give warnings and errors of target text only (TOOL2):
 
 - step 4, with the comparison of the recorded API (MOD2);
-- for a TypeScript target with a `typescript` package, steps 5 to 7 into `.canoa/check/ts/` (ID3), and then `tsc`; of step 7 only the runtime file is written.
+- for a TypeScript target, steps 5 to 7 into `.canoa/check/ts/` (ID3), and then the project's `tsc`; of step 7 only the runtime file is written. When that `tsc` cannot run, this stage gives one warning and nothing else.
 
 No step that only a build runs can report an error of the program.
 

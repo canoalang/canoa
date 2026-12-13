@@ -15,7 +15,7 @@ Other chapters hold the details of some parts:
 - `ir.md`: the IR, the intrinsics, the capability table, `legalize` and the printers.
 - `cli-and-projects.md`, `editors-and-lsp.md`, `npm-and-vite.md`, `testing.md`: the commands, the editors, the npm packages and the test suites.
 
-The Rust code in this chapter compiles. The interface blocks of sections 4 to 14 were built together as one crate, for the host and for `wasm32-unknown-unknown`, with rustc 1.100.1, with small stand-ins for `FileIr` and `LowerOptions`, which `ir.md` defines. The `main` of section 4.4 and the root file of section 11.4 were built alone. The listing in section 3.1 repeats the signatures of the step functions without their bodies, so it is a list, not a module. A body written `todo!()` is not fixed by this chapter.
+The Rust code in this chapter compiles. The interface blocks of sections 4 to 14 were built together as one crate, for the host and for `wasm32-unknown-unknown`, with rustc 1.100.1, with small stand-ins for `FileIr` and `LowerOptions`, which `ir.md` defines, and for `Connection` of the crate `lsp-server`. The `main` of section 4.4 and the root file of section 11.4 were built alone. The listing in section 3.1 repeats the signatures of the step functions without their bodies, so it is a list, not a module. A body written `todo!()` is not fixed by this chapter.
 
 ## Contents
 
@@ -104,14 +104,14 @@ The Rust code in this chapter compiles. The interface blocks of sections 4 to 14
 | Step | Runs on | Input | Output | Function | Crate |
 | --- | --- | --- | --- | --- | --- |
 | 1 | one file, in parallel | the text of the file | `Parse` (tokens, lossless tree, syntax errors), then `FileHir` (HIR, summary, source index, errors) | `canoa_syntax::parse`, `canoa_check::lower_hir` | `canoa_syntax`, `canoa_check` |
-| 2 | the build unit, alone | every summary, the import targets of each file, the configurations | `Signatures` | `canoa_check::resolve` | `canoa_check` |
+| 2 | the build unit, alone | every summary with the path of its file, the import targets of each file, the entry module, the twins of ID2, the configurations | `Signatures` | `canoa_check::resolve` | `canoa_check` |
 | 3 | one file, in parallel | the HIR of the file, the signatures, the configurations | `FileTypes` (types, resolution, control-flow graphs, diagnostics, local facts) | `canoa_check::check` | `canoa_check` |
 | 4 | the build unit, alone | the local facts of every file | `Facts` | `canoa_check::solve_facts` | `canoa_check` |
 | 5 | one file, in parallel, one time for each lowering key | the HIR, the types, the control-flow graphs, the facts that the file reads, the branch list | `FileIr` with ownership | `canoa_lower::lower` | `canoa_lower` |
 | 6 | one file and one target, in parallel | `FileIr` | `Output`: text, span map, module record | `canoa_lower::legalize`, then `emit` of the target | `canoa_lower`, `canoa_emit_*` |
 | 7 | one target, alone | the module records of all modules | the project files | `project_files` of the target | `canoa_emit_*` |
 
-Step 2 also takes the import target of each import of each file, which `canoa_project` finds from module paths and packages, and the list of configurations of the build unit. Both are small values of the project model, not outputs of a step. (CD-architecture-2)
+Step 2 also takes the import target of each import of each file, which `canoa_project` finds from module paths and packages, the entry module and the twins of ID2 (section 8), and the list of configurations of the build unit. These are small values of the project model, not outputs of a step. (CD-architecture-2)
 
 The only caller of every step function is `Snapshot::build` and the private functions of `canoa_project` that it calls (section 12.4). A client never calls a step function directly. The one exception is the formatter: `canoa fmt` and the format request of the editor call `canoa_syntax::parse` and `canoa_fmt::format`, which are no step of TOOL2.
 
@@ -147,17 +147,19 @@ Plain `canoa check` runs steps 1 to 3. After them it runs two named stages (TOOL
 
 1. Run step 4 over the local facts of all files.
 2. Run `canoa_check::fact_warnings` on each file, in parallel. It gives the warning of VAL8 for a top-level initializer with an effect or a read of a top-level `let` (`../language/execution.md`, section 4.5). For each call in the text of an initializer, hidden calls included, it reads facts of the callee (section 10).
-3. For each configured target, build the API text (section 11.5) and compare it with `.canoa/api/<target>.txt` (MOD2). A difference is one warning for each changed declaration. The warning names the function whose body caused the difference. A missing file gives one warning that says how to write it (`canoa sync`).
+3. For each configured target, build the API text (section 11.5) and compare it with `.canoa/api/<target>.txt` (MOD2). Each file is compared on its own by `../language/interop.md`, section 10.2: one warning for each entry that changed, is new or is gone. A change that comes from a body names the function whose body caused it when the function is not free now. A missing file gives one warning that says how to write it (`canoa sync`). Point 3 runs only when steps 1 to 3 gave no error (MOD2). Points 1 and 2 always run, and point 2 gives no warning for an initializer that reaches an error (MOD7).
 
-**Stage B, the TypeScript check.** It runs when the build unit has the target `ts`, the project has a `typescript` package (FFI11), and steps 1 to 3 gave no error (section 12.4).
+**Stage B, the TypeScript check.** It runs when the build unit has the target `ts` and steps 1 to 3 gave no error (section 12.4). It first finds the `tsc` of the project (`../language/interop.md`, section 12.1, rule 1). When that `tsc` can run:
 
 1. Run steps 5 and 6 for the TypeScript target, with `--debug` (TOOL5), the platform of `canoa.json`, the import form of files on disk (TGT2) and `EmitOptions::check_layout` (TOOL2, FFI11).
 2. Take the runtime file of TypeScript from step 7. The generated files import it, so `tsc` cannot check them without it. Of step 7 the stage takes only this file, and step 7 gives no diagnostic (TOOL2, FFI11).
-3. Write the files of the check folder `.canoa/check/ts/` (`../language/interop.md`, section 12.2).
+3. Write the files of the check folder `.canoa/check/ts/` (`../language/interop.md`, section 12.2). Then write `.canoa/tsconfig.json` (section 11.4) when its bytes differ, because under Vite and Bun the project's `tsconfig.json` extends it (TOOL2, FFI8; `cli-and-projects.md`, section 10.1, CD-cli-40). The stage writes no file of `.canoa/types/`. The language server writes these files too, and no other file (TOOL7).
 4. Run the `tsc` of the project on the check folder.
-5. Map each error to a Canoa position (section 14.3).
+5. Map each error with `map_tool_errors` (sections 12.7 and 14.3).
 
-When the project has no `typescript` package, no platform package for it or no runtime for it, stage B gives one note (FFI11): "TypeScript target code was not checked: <reason>." A `typescript` of version 7.0 or later needs its platform package `@typescript/typescript-<platform>-<arch>`, and an older one needs `node` or `bun` on `PATH` (`../language/interop.md`, section 12.1, rules 1 and 2). The reason names what is missing (`../language/interop.md`, section 12.2, rule 3).
+When the project has no `typescript` package, no platform package for it or no runtime for it, that `tsc` cannot run. Then stage B runs no step and writes no file. It gives only the warning `typescript-not-checked` (CN5202; `../language/diagnostics.md`, section 7.12) on the key `ts` of `targets` in the root `canoa.json` (FFI11): "TypeScript target code was not checked: <reason>." A `typescript` of version 7.0 or later needs its platform package `@typescript/typescript-<platform>-<arch>`, and an older one needs `node` or `bun` on `PATH` (`../language/interop.md`, section 12.1, rules 1 and 2). The reason names what is missing (`../language/interop.md`, section 12.2, rule 3).
+
+Two results of a run of `tsc` give the same warning (FFI11). An error of `tsc` that names no file (a broken configuration, such as TS18003) gives the reason "`tsc` gave <code>: <message>". Each further such error is a note, and the errors that name a file are still mapped. A run that ends with a status other than 0 and prints no error line gives the reason "`tsc` failed before it checked", with the last 20 lines of its output as notes.
 
 The cold-check budget of 0.5 s counts steps 1 to 3 only (TEST4). The stages are outside it.
 
@@ -165,17 +167,17 @@ The cold-check budget of 0.5 s counts steps 1 to 3 only (TEST4). The stages are 
 
 | Command | Steps and stages | Writes |
 | --- | --- | --- |
-| `canoa check` | 1 to 3; stage A; stage B when it runs (section 3.2) | `.canoa/check/ts/` when stage B runs |
-| `canoa check --compile` | as `canoa check`; then 5 to 7 for Swift and for Rust with `out`, as `canoa build --debug` does; then the build tool of each configured target in check mode (FFI11, `../language/interop.md`, section 12.1) | `.canoa/check/ts/`; the output folders of Swift and of Rust with `out`, and their span map files; nothing for a target whose hook of PRJ2 writes its sources |
+| `canoa check` | 1 to 3; stage A; stage B when it runs (section 3.2) | `.canoa/check/ts/` and `.canoa/tsconfig.json` when stage B runs |
+| `canoa check --compile` | as `canoa check`; then 5 to 7 for Swift and for Rust with `out`, as `canoa build --debug` does; then the build tool of each configured target in check mode (FFI11, `../language/interop.md`, section 12.1) | `.canoa/check/ts/` and `.canoa/tsconfig.json`; the output folders of Swift and of Rust with `out`, and their span map files; nothing for a target whose hook of PRJ2 writes its sources |
 | `canoa check --copies` | 1 to 5 (VAL9) | nothing |
 | `canoa build` | 1 to 7 for each target, or for `--target t` | the output folders, `.canoa/maps/`, `.canoa/api/` |
-| `canoa watch` | as `canoa build`, then again after each change; stage B when the project has a `typescript` package (FFI11) | as `canoa build`; `.canoa/types/` and `.canoa/tsconfig.json` (FFI8); `.canoa/check/ts/` when stage B runs |
+| `canoa watch` | as `canoa build`, then again after each change; stage B under the condition of section 3.2 (FFI11) | as `canoa build`; `.canoa/types/` and `.canoa/tsconfig.json` (FFI8); `.canoa/check/ts/` when stage B runs |
 | `canoa run` | 1 to 7 without the tests, for the scratch host of one target: `--target t`, or else the first target of `canoa.json` (TOOL5, MOD4) | `.canoa/test/<target>/` |
 | `canoa test` | 1 to 7 with the tests, for the scratch host of each configured target, or of `--target t` (MOD4) | `.canoa/test/<target>/` |
 | `canoa sync` | 1 to 7 for each target | `.canoa/types/`, `.canoa/tsconfig.json`, `.canoa/api/` |
 | `canoa fmt` | the parser and the formatter only | the formatted files |
 | `canoa fix` | 1 to 3, then the safe fixes (TOOL5) | the fixed files |
-| `canoa lsp` | tier 1: 1 to 3 for an open file; tier 2: 4 and 5 for an open file, with the warnings that read facts; stage B on save (TOOL7) | `.canoa/check/ts/` |
+| `canoa lsp` | tier 1: 1 to 3 for an open file; tier 2: 4 and 5 for an open file, with the warnings that read facts; stage B on save (TOOL7) | `.canoa/check/ts/` and `.canoa/tsconfig.json` (TOOL7) |
 | `canoa service --stdio` | 1 to 4 for all files at the start; 1 to 6 for the file of each `transform`, and 1 to 7 for all files at the first `transform` of a platform and mode (the runtime of `virtual:canoa/runtime`); after an `update`, 1 to 7 for all files for each platform and mode in use (section 13.5, TOOL10) | `.canoa/types/` and `.canoa/tsconfig.json` (FFI8) |
 | `canoa new`, `canoa init` | no step | the files of the template (PRJ3) |
 
@@ -187,7 +189,7 @@ The cold-check budget of 0.5 s counts steps 1 to 3 only (TEST4). The stages are 
 4. 3, for an error of a target compiler inside code that the compiler made (TOOL11): the only errors have the code CN0002. Such an error often follows from an error of the program, so 1 wins (TOOL5);
 5. 0.
 
-Plain `canoa check` without a `typescript` package, or without a platform package or a runtime for it, gives the note of section 3.2 and does not exit with 2 for it (`../language/interop.md`, section 12.2, rule 3). `canoa run` uses this order for its build, and it returns the exit status of the program only when the build has no error (TOOL5).
+Plain `canoa check` without a `typescript` package, or without a platform package or a runtime for it, gives the warning CN5202 of section 3.2 and does not exit with 2 for it (`../language/interop.md`, section 12.2, rule 3). `canoa run` uses this order for its build, and it returns the exit status of the program only when the build has no error (TOOL5).
 
 ### 3.4 Which step gives which diagnostic
 
@@ -197,9 +199,9 @@ Plain `canoa check` without a `typescript` package, or without a platform packag
 | step 2 | errors in signatures, stored in `Signatures::errors` without spans (section 8) | | 1 |
 | step 3 | name, type, ownership and value errors (VAL13, VAL7, VAL9) | warnings that need no fact | 1 |
 | `fact_warnings`, after step 4 | none | the initializer warning | 2 |
-| the API comparison of stage A | none | one warning for each changed declaration (MOD2) | not in the editor |
+| the API comparison of stage A | none | one warning for each entry of the recorded API that changed, is new or is gone (MOD2) | not in the editor |
 | step 5 | none | W1, W2 of VAL13; the lints and hints of VAL9 | 2 |
-| stage B and `--compile` | errors of target text (FFI11) | warnings of the target tools | 2 |
+| stage B and `--compile` | errors of target text (FFI11) | warnings of the target tools; `typescript-not-checked` (CN5202) of stage B (section 3.2) | 2 |
 | steps 6 and 7 | none | none | |
 
 A test asserts that no diagnostic of `fact_warnings`, step 5, stage A, step 6 or step 7 has the severity "error" (G6, G11). Step 4 gives no diagnostic.
@@ -223,7 +225,7 @@ All crates live under `crates/` (TOOL3). Cargo enforces the borders: a crate can
 | `canoa_emit_ts`, `canoa_emit_rust`, `canoa_emit_swift`, `canoa_emit_kotlin` | the printer of step 6, step 7 and the API text of one target; the runtime source of that target | `canoa_ir` | see another emitter, `canoa_check` or `canoa_lower` (TOOL3); rewrite the IR; fail (TGT7) |
 | `canoa_project` | the project model, the module graph and the import targets, the workspace and its slots, `Snapshot::build`, write plans, the mapping of target errors, the templates | `canoa_syntax`, `canoa_check`, `canoa_ir`, `canoa_lower`, the four emitters, `serde`, `serde_json` | touch a file, a process, a clock or the environment |
 | `canoa_ide` | the editor features of TOOL7 as pure functions of a snapshot | `canoa_syntax`, `canoa_fmt`, `canoa_check`, `canoa_ir`, `canoa_project` | touch a file; know the protocol types |
-| `canoa_host` | files, folders, processes, file events, the thread count | `canoa_project`, `notify` | decide anything about a program |
+| `canoa_host` | files, folders, processes, file events, environment variables, the thread count | `canoa_project`, `notify` | decide anything about a program |
 | `canoa_lsp` | the loop of the language server, the loop of the Vite service, the protocol conversion, the client of the TypeScript engine | `canoa_project`, `canoa_ide`, `canoa_host`, `lsp-server`, `gen-lsp-types`, `serde`, `serde_json` | write a file outside `.canoa/check/ts/`, `.canoa/types/` and `.canoa/tsconfig.json` (TOOL7, TOOL10); wait for a child process on the loop thread (TOOL13) |
 | `canoa_cli` | the binary `canoa`: arguments, commands, messages | every crate above, `lexopt`, `annotate-snippets` | hold work that another client also needs; that work goes into `canoa_project` |
 | `canoa_conformance` | the runner of `tests/conformance/` (TEST1) and of `tests/check/` (TEST2) | `canoa_project`, `canoa_host`, `serde_json` | ship: it is outside the shipped graph (TOOL3) |
@@ -313,11 +315,17 @@ use canoa_base::{Diagnostic, FileId, Fix, Span, TextEdit};
 use canoa_project::Snapshot;
 
 pub struct Hover { pub span: Span, pub markdown: String }
-pub struct Completion { pub label: String, pub kind: CompletionKind, pub detail: String, pub edit: TextEdit }
+/// `filter`: the text that the editor matches against the typed word, when it differs from `label`
+/// (`toolchain/editors-and-lsp.md`, section 3.3, row 6).
+pub struct Completion { pub label: String, pub kind: CompletionKind, pub detail: String, pub edit: TextEdit, pub filter: Option<String> }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CompletionKind { Local, Function, Type, Field, Variant, Module, Keyword }
 pub struct SignatureHelp { pub label: String, pub params: Vec<Span>, pub active: u32 }
-pub struct DocSymbol { pub name: String, pub span: Span, pub children: Vec<DocSymbol> }
+/// `span`: the item with its doc comment and attributes; `name_span`: its name (`toolchain/editors-and-lsp.md`, section 3.7).
+pub struct DocSymbol { pub name: String, pub kind: SymbolKind, pub span: Span, pub name_span: Span, pub children: Vec<DocSymbol> }
+/// The kinds of the table of `toolchain/editors-and-lsp.md`, section 3.7.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SymbolKind { Function, Method, Struct, Field, TypeParameter, Class, Enum, EnumMember, Constant, Variable }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tier { One, Two }
@@ -339,13 +347,24 @@ pub fn code_actions(s: &Snapshot, file: FileId, span: Span) -> Vec<Fix> { todo!(
 
 References, rename, semantic tokens and inlay hints are the second set of features, **[next]** (TOOL7). Rename and references read the roles of `SourceIndex::occurrences` (section 7.2), never the text.
 
-**`canoa_lsp`.** Two loops behind two functions; section 13 gives the loops. The module `service` holds the loop of the Vite service and shares the transport code (TOOL10). (CD-architecture-8)
+**`canoa_lsp`.** Two loops behind two functions; section 13 gives the loops. The loop of the language server runs in `serve`, on any connection, so the scenes of TEST2 run it in memory. The module `service` holds the loop of the Vite service and shares the transport code (TOOL10). (CD-architecture-8)
 
 ```rust
 // crates/canoa_lsp/src/lib.rs (the public API)
 
 /// `canoa lsp`: the language server on standard input and output. Returns the exit code.
 pub fn run_lsp() -> i32 { todo!() }
+
+pub struct ServeOptions { pub idle: Idle }
+
+/// `Timer`: the idle wait and the time limit of the TypeScript engine run on the clock. `Manual`: a scene of TEST2
+/// drives them (`toolchain/editors-and-lsp.md`, section 5.1).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Idle { Timer, Manual }
+
+/// Runs the loop of section 13.4 on the connection until `exit`; returns the exit code. `run_lsp` calls it
+/// with the connection of standard input and output and `Idle::Timer` (`toolchain/editors-and-lsp.md`, CD-editors-30).
+pub fn serve(connection: lsp_server::Connection, options: ServeOptions) -> i32 { todo!() }
 
 /// `canoa service --stdio`: the service of the Vite plugin (TOOL10). Returns the exit code.
 pub fn run_service() -> i32 { todo!() }
@@ -399,8 +418,8 @@ impl Span {
 
 Rules:
 
-1. A span is a pair of UTF-8 byte offsets in the text of one file (TOOL5). Lines and UTF-16 columns are computed only at the border: the CLI, the language server, the service (section 5.7).
-2. A span never says which file it is in. The file comes from the value that holds it: the slot, the `Diagnostic` of a file, a `Label`.
+1. A span is a pair of UTF-8 byte offsets in the text of one file (TOOL5). Lines and columns are computed only at the border: the CLI, the language server, the service (section 5.7).
+2. A span never says which file it is in. The file comes from the value that holds it: the slot, the `Diagnostic` of a file, a `Label`, or the `ToolPlace` of a diagnostic of a target tool (section 12.7).
 3. A text is at most `u32::MAX` bytes. The host layer refuses a larger file with `HostError::TooLarge` (section 13).
 4. The ten declaration files of `../language/prelude-and-std.md`, section 2.1, have the ids 0 to 9, in the order of that table. Their paths are the names of that table after `canoa:`, for example `canoa:prelude/core.canoa`; these paths are only shown, and no path of a project finds them. Every other path gets the next free id when the workspace first sees it, and keeps it for the life of the workspace. A removed path keeps its id, and its slot becomes empty. A `canoa.json` gets an id like a source file, so a diagnostic of the project file has a file (TEST2). (CD-architecture-9)
 
@@ -613,6 +632,17 @@ pub struct Fix { pub title: String, pub edits: Vec<TextEdit>, pub safe: bool }
 #[derive(Clone, PartialEq, Debug)]
 pub struct TextEdit { pub file: FileId, pub span: Span, pub text: String }
 
+impl TextEdit {
+    /// TOOL5: one file, and one start, or a start inside the bytes that the other replaces.
+    /// `Span::contains` is false for an empty span, so an empty edit at the end of a range does not conflict.
+    pub fn conflicts(&self, other: &TextEdit) -> bool {
+        self.file == other.file
+            && (self.span.start == other.span.start
+                || self.span.contains(other.span.start)
+                || other.span.contains(self.span.start))
+    }
+}
+
 impl Diagnostic {
     pub fn new(code: Code, span: Span, message: impl Into<String>) -> Diagnostic {
         Diagnostic {
@@ -626,16 +656,20 @@ impl Diagnostic {
             unnecessary: false,
         }
     }
+    /// `canoa`, or for CN4601, CN4602 and CN0002 the tool that the first note names: `tsc`, `rustc`, `swiftc`
+    /// or `kotlinc` (`language/diagnostics.md`, section 7.10, rule 3).
+    pub fn source(&self) -> &'static str { todo!() }
 }
 ```
 
 Rules (TOOL5):
 
 1. A diagnostic is a value. A step returns its diagnostics in its output. No step returns `Err` for a mistake in the program, and no step prints.
-2. A diagnostic has one primary span, in the file of the step output that holds it. Labels can name other files.
-3. A fix with the mark `safe` is applied by the editor and by `canoa fix` without a question (SYN14). The edits of one fix never overlap.
+2. A diagnostic has one primary span, in the file of the step output that holds it. Labels can name other files. A diagnostic of a target tool has its primary span in the file of its `ToolPlace` (section 12.7).
+3. A fix with the mark `safe` is applied by the editor and by `canoa fix` without a question (SYN14). No two edits of one fix conflict (TOOL5; `../language/typescript-forms.md`, section 2.7, step 4). `TextEdit::conflicts` gives the relation: two edits of one file conflict when they start at one offset, or when one starts at a byte that the other replaces. Edits of two files never conflict. So the edits of a fix in one file apply from the largest start to the smallest, with one result. `canoa fix` (step 4 of `../language/typescript-forms.md`, section 2.7) and the fix-all action of the language server (`editors-and-lsp.md`, section 3.9) call `TextEdit::conflicts`, and no other code compares two edits.
 4. One mistake gives one diagnostic. The checker gives the type `{error}` to the expression of a mistake, and a use of `{error}` reports nothing (`../language/types-and-checking.md`, section 2.2).
 5. `unnecessary` marks code that the editor shows faded, for example a value that is never read.
+6. `Diagnostic::source` is the only code that reads a note. The CLI (the JSON field `source`) and the language server (the LSP field `source`) call it.
 
 The total order of diagnostics, for every list that a client shows or prints, is: the workspace path of the file, by bytes; then the start of the primary span; then its end; then the code; then the message, by bytes (TOOL12). (CD-architecture-11)
 
@@ -1028,6 +1062,9 @@ pub struct FileHir {
     /// The line starts of the text: for the position comments of TOOL11 and for the clients.
     pub lines: LineIndex,
     pub diagnostics: Vec<Diagnostic>,
+    /// The primary span of each error of `Parse::errors`, in order; `lower_hir` fills the list. Step 3 reads them
+    /// for `FnLocalFacts::conservative` (MOD7); the diagnostics stay in `Parse`.
+    pub syntax_errors: Vec<Span>,
 }
 
 pub struct Item {
@@ -1396,15 +1433,24 @@ Step 2 reads all summaries at one time, so import cycles are legal (MOD8). It is
 ```rust
 // ----- Step 2: the signatures of the build unit -----
 
-/// Where each import of a file leads. `canoa_project` finds it from the module paths and packages.
+/// Where each import of a file leads. `canoa_project` finds it from the module paths and packages
+/// (`toolchain/cli-and-projects.md`, section 6.1). `LeavesSource`: a relative path that leaves the source folder of the package.
+/// `Ambiguous`: a specifier without the extension that matches both files of one module (ID2).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum ImportTarget { Module(FileId), Foreign { target: Target, spec: Box<str> }, Missing }
+pub enum ImportTarget { Module(FileId), Foreign { target: Target, spec: Box<str> }, Missing, LeavesSource, Ambiguous { cn: FileId, canoa: FileId } }
 
 pub struct ResolveInput<'a> {
     pub file: FileId,
+    /// The workspace path of the file. The messages of `same-module-name` and `bad-module-name` name it
+    /// (`language/types-and-checking.md`, section 17.1).
+    pub path: &'a str,
     pub summary: &'a Summary,
     /// One entry for each import of `summary`, in order.
     pub imports: &'a [ImportTarget],
+    /// The entry module of the root package (`Package::main`, MOD3).
+    pub entry: bool,
+    /// On a `.cn` file: the `.canoa` file of the same module, when both exist (ID2).
+    pub twin: Option<FileId>,
 }
 
 /// A type with every name resolved. A tree, so that no step-3 output holds an id into `Signatures`.
@@ -1434,6 +1480,8 @@ pub struct Signatures {
     pub scopes: FxHashMap<FileId, FxHashMap<Box<str>, Vec<Binding>>>,
     /// The errors of step 2, in input order (CD-types-1 of `language/types-and-checking.md`).
     pub errors: Vec<SigError>,
+    /// The entry module of the build unit, when step 2 accepted it (MOD3).
+    pub entry: Option<FileId>,
 }
 
 /// An error of step 2. The summary holds no span, so the spans of `diagnostic` are empty and its files unset:
@@ -1443,8 +1491,9 @@ pub struct Signatures {
 pub struct SigError { pub diagnostic: Diagnostic, pub at: SigPlace, pub label_at: Vec<SigPlace>, pub edit_at: Vec<Vec<SigPlace>> }
 
 /// A place that a summary can name: an import or a test of a file by its index, or a part of a declaration.
+/// `File`: the empty span at offset 0 of a file, for a mistake of a whole file (`language/diagnostics.md`, section 2.3, rule 6).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SigPlace { Import(FileId, u32), Test(FileId, u32), Decl(DefId, DeclPart) }
+pub enum SigPlace { Import(FileId, u32), Test(FileId, u32), Decl(DefId, DeclPart), File(FileId) }
 
 /// A part of a declaration by its position (`language/types-and-checking.md`, section 13.1).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1498,6 +1547,10 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures { to
 ```
 
 **Types as trees.** `Signatures` holds each type as a `Ty` tree that names declarations by `DefId`. Step 3 interns the types that it uses into the table of its own `FileTypes`. So no output of step 3 holds an index into `Signatures`, and a new run of step 2 leaves every check whose key is equal valid (section 12.3). (CD-architecture-20)
+
+**The entry module** (MOD3). `canoa_project` sets `entry` on the file that `Package::main` of the root package names (`cli-and-projects.md`, section 5.10). Step 2 accepts that file, and sets `Signatures::entry` to it, when it declares a top-level function `main`. `lower` makes the item `Main` (`cn_main`) when `signatures.entry == Some(file)` (`ir.md`, section 10.2.11). A file that the key `"main"` names and that declares no `main` is the error `entry-without-main` (CN5104) of the project model, not of step 2: its primary span is the value of `"main"` in `canoa.json`, which no `SigPlace` can name (`../language/diagnostics.md`, section 7.12, rule 2).
+
+**Import targets** (`../language/types-and-checking.md`, section 3.5). Step 2 reports `module-not-found` (CN2201) for `Missing` and `import-leaves-source` (CN2202) for `LeavesSource`, at the import. An `Ambiguous` import gives no error at the import: two files that name one module are the error `same-module-name` (CN2200) whether an import names them or not (rule 9). Step 2 reports it one time for each file whose `twin` is set, at `SigPlace::File` of that `.cn` file, with a label at `SigPlace::File` of its twin. The path of the `.cn` file comes second in the byte order of the workspace paths (`.ca` before `.cn`), so the error stands where `../language/diagnostics.md`, section 2.3, rule 6 puts it. (CD-architecture-67)
 
 **The algorithm.** `../language/types-and-checking.md` gives the rules; this is the order of work. `Workspace::snapshot` gives `files`: the ten declaration files in the order of their ids, then the source files sorted by workspace path (section 12.2). The declarations of each file stay in the order of `DeclIndex`. This order is the **input order**. (CD-architecture-64) No rule below uses the numbers of `FileId` as an order (section 15, rule 3).
 
@@ -1606,7 +1659,9 @@ pub struct FnLocalFacts {
     /// The body is a `public fn`: its modes and function parameters are declared (C-2), so the solver keeps
     /// its `Owned` atoms false and its `Kept` atoms true, and its `NeedsCopy` atoms are true (TYP13).
     pub public: bool,
-    /// The body has an error: the solver gives it the conservative facts (MOD7).
+    /// The body has an error (MOD7): an error of steps 1 to 3 has its primary span inside its declaration, or an
+    /// expression, a pattern or a local of it has the type `Error`. The solver gives it the conservative facts, and
+    /// it reaches an error.
     pub conservative: bool,
 }
 
@@ -1635,7 +1690,7 @@ The outputs of step 3:
 2. **Name resolution.** For each name, member, variant and call, a `Res`. The editor finds definitions through it (TOOL7).
 3. **Control-flow graphs.** One `Cfg` for each body: blocks of events, with their successors. Step 3 decides X1 to X6 (VAL13), the no-cycle rule (VAL7) and the dead-change error (VAL9) on the graph; step 5 reuses it (TOOL2). The events and the rules are in `../language/values-and-ownership.md`.
 4. **Diagnostics.** Every error of the names, the types, the values and the ownership of the file, in the order of their primary spans (`../language/types-and-checking.md`, section 2.3).
-5. **Local facts.** One `FnLocalFacts` for each `fn`, each function of an `impl`, each `test` block, each top-level initializer and each default value of a parameter or a field of the file, with the conditions that step 4 solves, as one graph of gates for each body (`../language/values-and-ownership.md`, section 7.2; `../language/types-and-checking.md`, section 16). A `test` block has no `DefId`, so its key is `FnKey::Test`. A default value has no `DefId` either: its key is `FnKey::Default`, with the `DefId` of its function or record and the position of its parameter or field. The three hidden calls of VAL8 are edges in `calls` too (MOD7): a use of a top-level binding calls its initializer, whose key is `FnKey::Def(first)` with `first` from the `DefSig` of the name (section 8; CD-architecture-58), and a call or a record literal that leaves out a default calls the body of that default. A constant initializer runs no code (VAL8): its entry has `constant: true` and is empty otherwise. So the edge of a use leads to empty facts, not to the conservative facts of a key with no entry (CD-architecture-21). A lambda has no entry of its own: the effects of a lambda written at a call are added to the body that holds it (MOD7). A body with an error has `conservative: true` (MOD7). A call of an `extern fn` or of a prelude or `std` function gets the facts that its declaration fixes as constants in the conditions: step 3 reads the marks and the declarations in the signatures (`../language/values-and-ownership.md`, sections 7.3 and 7.7). So the declaration files have no local facts, and step 4 reads no signature. (CD-architecture-63)
+5. **Local facts.** One `FnLocalFacts` for each `fn`, each function of an `impl`, each `test` block, each top-level initializer and each default value of a parameter or a field of the file, with the conditions that step 4 solves, as one graph of gates for each body (`../language/values-and-ownership.md`, section 7.2; `../language/types-and-checking.md`, section 16). A `test` block has no `DefId`, so its key is `FnKey::Test`. A default value has no `DefId` either: its key is `FnKey::Default`, with the `DefId` of its function or record and the position of its parameter or field. The three hidden calls of VAL8 are edges in `calls` too (MOD7): a use of a top-level binding calls its initializer, whose key is `FnKey::Def(first)` with `first` from the `DefSig` of the name (section 8; CD-architecture-58), and a call or a record literal that leaves out a default calls the body of that default. A constant initializer runs no code (VAL8): its entry has `constant: true` and is empty otherwise. So the edge of a use leads to empty facts, not to the conservative facts of a key with no entry (CD-architecture-21). A lambda has no entry of its own: the effects of a lambda written at a call are added to the body that holds it (MOD7). A body with an error has `conservative: true` (MOD7). Step 3 sets `conservative` by MOD7 from `FileHir::syntax_errors`, `FileHir::diagnostics`, the errors of `Signatures::errors` whose place `at` is a part of the declaration, its own errors, and the types of the body (point 1). The fallback of a panic of step 3 gives every body `conservative: true` (section 16). A call of an `extern fn` or of a prelude or `std` function gets the facts that its declaration fixes as constants in the conditions: step 3 reads the marks and the declarations in the signatures (`../language/values-and-ownership.md`, sections 7.3 and 7.7). So the declaration files have no local facts, and step 4 reads no signature. (CD-architecture-63)
 
 Step 3 reads `hir`, `signatures` and `configs` only. It reads no other HIR, no `FileTypes` of another file and no fact (G11). The errors of step 2 for the file are not copied into `FileTypes`; the snapshot adds them when it reports the file (section 3.4, CD-architecture-59).
 
@@ -1671,9 +1726,15 @@ pub enum StateSet { Some(Box<[DefId]>), All }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum FactsMode { Inferred, Conservative }
 
-/// `witnesses` and `constants` are no facts of MOD7, so they stay outside `FnFacts`. W1 prints the witnesses
-/// (CD-ownership-14). `constants` holds each top-level binding whose initializer has `constant: true` (CD-architecture-65).
-pub struct Facts { pub fns: FxHashMap<FnKey, FnFacts>, pub witnesses: FxHashMap<(FnKey, DefId), Witness>, pub constants: FxHashSet<DefId> }
+/// `witnesses`, `constants` and `reach_error` are no facts of MOD7, so they stay outside `FnFacts`. W1 prints the
+/// witnesses (CD-ownership-14). `constants` holds each top-level binding whose initializer has `constant: true`
+/// (CD-architecture-65). `reach_error` holds each body that reaches an error (MOD7).
+pub struct Facts {
+    pub fns: FxHashMap<FnKey, FnFacts>,
+    pub witnesses: FxHashMap<(FnKey, DefId), Witness>,
+    pub constants: FxHashSet<DefId>,
+    pub reach_error: FxHashSet<FnKey>,
+}
 
 /// Why a top-level `let` is in the reads or writes of a body: the body names it at `span`, or the body calls
 /// `callee`, which has it, at `span` (a hidden call too). `span` is in `file`, the file of the body.
@@ -1682,10 +1743,15 @@ pub struct Witness { pub file: FileId, pub span: Span, pub callee: Option<FnKey>
 
 /// The facts that one file reads: its own bodies and the bodies that they call, hidden calls included,
 /// sorted by `FnKey`; the chain of witnesses of each pair (function as a `FnKey`, top-level `let`)
-/// of its `w1_pairs`, sorted by the pair; and the bindings of `Facts::constants` whose initializers
-/// its bodies call, sorted (CD-architecture-65).
+/// of its `w1_pairs`, sorted by the pair; the bindings of `Facts::constants` whose initializers
+/// its bodies call, sorted (CD-architecture-65); and the keys of its own bodies that reach an error, sorted (MOD7).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct FactsView { pub fns: Vec<(FnKey, FnFacts)>, pub chains: Vec<((FnKey, DefId), Vec<Witness>)>, pub constants: Vec<DefId> }
+pub struct FactsView {
+    pub fns: Vec<(FnKey, FnFacts)>,
+    pub chains: Vec<((FnKey, DefId), Vec<Witness>)>,
+    pub constants: Vec<DefId>,
+    pub reach_error: Vec<FnKey>,
+}
 
 impl Facts {
     /// The facts of `key`; the conservative facts when `key` has no entry.
@@ -1710,20 +1776,20 @@ pub fn declaration_files() -> &'static [(&'static str, &'static str); 10] { todo
 1. **The graph.** One node for each `FnLocalFacts` of the build unit, in input order: `files` as `Snapshot::build` gives them, sorted by workspace path (section 12.4), and the bodies of a file in source order. An edge from each body to each key in its `calls`: the declared functions that it calls, and the initializers and defaults of its hidden calls (VAL8; `../language/values-and-ownership.md`, section 7.4, step 1).
 2. **Components.** Find the strongly connected components with an iterative Tarjan walk in input order. The walk gives the components callees first. Inside a component the members are ordered by their position in the source: module path, then offset (CD-ownership-13).
 3. **Each component, in that order.** Solve the atoms of its members by propagation over the gates, then `unknown`, then the sets of effects (`../language/values-and-ownership.md`, section 7.4, step 3). An atom of an earlier component already has its value. The facts that a declaration fixes come in the local facts: `public` for a `public fn`, and constants in the conditions for a call of an `extern fn` or of a prelude or `std` function (section 9; `../language/values-and-ownership.md`, section 7.3).
-4. **Conservative bodies.** A body with `conservative: true` takes the conservative facts (MOD7).
+4. **Conservative bodies.** A body with `conservative: true` takes the conservative facts (MOD7). Step 4 also fills `Facts::reach_error`, component by component in the order of point 2: a component reaches an error when a member has `conservative: true` or a callee outside it is in the set, and then every member is in it (MOD7). This does not depend on the facts mode.
 5. **The test mode.** In the mode `FactsMode::Conservative` every body takes the conservative facts. This is the test mode `--facts=conservative` (TEST1, G11).
 
 The least fixpoint does not depend on the input order; the order only makes the work the same in every run. The step is linear in the size of the local facts: Tarjan's walk is linear, and the propagation visits each gate and each input of a gate one time (`../language/values-and-ownership.md`, section 7.6). E7 measured 3.3 ms for 20,000 functions with 100,000 calls with the component order (MOD7). The budget is 10 ms (TEST4).
 
 `Facts::get` gives the conservative facts for a key with no entry. (CD-architecture-21)
 
-**The view of one file.** `Facts::view` takes the local facts of one file and returns the facts of its own bodies and of every body that they call, through a hidden call too, sorted by `FnKey`. This order is only for lookup; it reaches no output. Step 5 of the file reads facts only through this view. So the view is the input (c) of MOD6, and it is part of the key of the IR (section 12.3).
+**The view of one file.** `Facts::view` takes the local facts of one file and returns the facts of its own bodies and of every body that they call, through a hidden call too, sorted by `FnKey`. This order is only for lookup; it reaches no output. Step 5 of the file reads facts only through this view. So the view is the input (c) of MOD6, and it is part of the key of the IR (section 12.3). The view also holds the keys of the file's own bodies that are in `Facts::reach_error`, sorted, and it holds no chain for a pair whose function is in that set: W1 and W2 are not given in a body that reaches an error, and W1 reads no facts of a function whose body reaches an error (MOD7).
 
-**Witnesses.** Step 4 records one witness for each top-level `let` in the reads or writes of each body, by the rule of `../language/values-and-ownership.md`, section 7.4, step 3.4 (CD-ownership-14): the first node of the body that names it; else the first call, in source order, whose callee is outside the component of the body and has it in its sets; else the first call, in source order, to a member of the component at a lower level of the breadth-first walk of that rule. The view of a file also holds a chain for each pair `(h, x)` of its `w1_pairs` where `x` is in the reads or writes of `h`. The chain starts at the witness of `x` in `h` and follows `callee` to the witness of `x` in that callee, up to a witness that names `x`. Each call that the chain follows goes out of the component or to a lower level inside it, so a chain holds no body twice and ends at a witness that names `x`. W1 of step 5 gives the chain as labels, one for each witness with its file and span, because step 5 knows the lines of its own file only; the client prints the line of each label (`../language/values-and-ownership.md`, section 10.1, shows the text). Only a chain that W1 can print enters the view, so an edit that moves a witness lowers again only the files that can print it. (CD-architecture-60)
+**Witnesses.** Step 4 records one witness for each top-level `let` in the reads or writes of each body, by the rule of `../language/values-and-ownership.md`, section 7.4, step 3.4 (CD-ownership-14): the first node of the body that names it; else the first call, in source order, whose callee is outside the component of the body and has it in its sets; else the first call, in source order, to a member of the component at a lower level of the breadth-first walk of that rule. The view of a file also holds a chain for each pair `(h, x)` of its `w1_pairs` where `x` is in the reads or writes of `h` and `h` is not in `Facts::reach_error`. The chain starts at the witness of `x` in `h` and follows `callee` to the witness of `x` in that callee, up to a witness that names `x`. Each call that the chain follows goes out of the component or to a lower level inside it, so a chain holds no body twice and ends at a witness that names `x`. W1 of step 5 gives the chain as labels, one for each witness with its file and span, because step 5 knows the lines of its own file only; the client prints the line of each label (`../language/values-and-ownership.md`, section 10.1, shows the text). Only a chain that W1 can print enters the view, so an edit that moves a witness lowers again only the files that can print it. (CD-architecture-60)
 
 **Constant initializers.** `Facts::constants` holds each top-level binding whose initializer is a constant initializer (`../language/execution.md`, section 4.1): the local facts of that initializer have `constant: true`. The set is no fact of MOD7, so it stays outside `FnFacts`, as `witnesses` does. When the solver makes the sets of a component, the Swift `const` reads keep only the `const`s that are not in the set (`../language/values-and-ownership.md`, section 7.4, step 3.3; ASY3). The view of a file holds the bindings of the set whose initializers its bodies call: each use of a top-level binding is a hidden call of its initializer (VAL8). Lowering reads them for the mark `constant` of a binding of another module (`ir.md`, section 4.2, rule 6). For a binding of its own file, lowering reads the mark in the local facts of `FileTypes`. A binding with a pattern has one initializer, with the key of its first name (CD-architecture-58). So the set, `const_reads` and the hidden call of a use name such a binding by its first name. Step 3 and lowering find that name in `first` of the `DefSig` of the used name, also for a binding of another file. So a use of `high` of `const [low, high] = bounds()` calls the initializer with the key of `low`, and lowering finds the mark `constant` of the binding under `low`. (CD-architecture-65)
 
-**The warnings that read facts.** `fact_warnings` gives the warning of VAL8 for a top-level initializer with an effect or a read of a top-level `let` (`../language/execution.md`, section 4.5). It reads the text of the initializer, the same text as the `spawn` error of VAL8. For each call in that text, hidden calls included (VAL8), it reads these facts of the callee: the top-level `let`s that it may read and write, `spawns` and `unknown` (MOD7). It reads no fact "only called", and no body of a lambda value. It runs in stage A, in the language server at tier 2, and in `canoa build`. It gives no error (G11).
+**The warnings that read facts.** `fact_warnings` gives the warning of VAL8 for a top-level initializer with an effect or a read of a top-level `let` (`../language/execution.md`, section 4.5). It reads the text of the initializer, the same text as the `spawn` error of VAL8. For each call in that text, hidden calls included (VAL8), it reads these facts of the callee: the top-level `let`s that it may read and write, `spawns` and `unknown` (MOD7). It gives no warning for an initializer in `Facts::reach_error` (MOD7). It reads no fact "only called", and no body of a lambda value. It runs in stage A, in the language server at tier 2, and in `canoa build`. It gives no error (G11).
 
 ## 11. Steps 5 to 7: lowering, printing and project files
 
@@ -1814,6 +1880,7 @@ pub fn legalize(ir: &FileIr, caps: &Caps) -> FileIr { todo!() }
 
 ```rust
 // crates/canoa_ir/src/lib.rs (the contract; `toolchain/ir.md` gives `FileIr`, `LowerOptions` and the node types)
+use canoa_base::Platform;
 
 /// One bit for each part of the runtime that a module uses (TGT6). The printer sets the bits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -1835,15 +1902,29 @@ pub struct ModuleMeta {
     /// (`toolchain/ir.md`, section 12.3); empty for the other targets.
     pub json_shapes: Vec<Box<[Box<str>]>>,
     pub has_main: bool,
-    /// The names of the `test` blocks in source order (MOD4).
-    pub tests: Vec<Box<str>>,
+    /// The tests in source order (MOD4).
+    pub tests: Vec<TestMeta>,
+    /// A copy of `FileIr::spawns`: the module holds a `spawn` in its code for the target (ASY6).
+    pub spawns: bool,
     /// The module holds a `native_if`; Rust puts `#[allow(unused_mut, unused_imports)]` of TGT3 on its `mod`.
     pub native_if: bool,
     /// TypeScript only: the declaration form of the module for the mirror of FFI8; empty for the other targets.
     pub mirror: Box<str>,
+    /// Kotlin only: `LowerOptions::primitive_lists` of the module (`targets/kotlin.md`, section 12.1, rule 6).
+    pub primitive_lists: bool,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+/// One test of a module, for the entry of the tests (MOD4).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TestMeta {
+    pub name: Box<str>,
+    /// The line of the keyword `test`, from 1.
+    pub line: u32,
+    /// The body holds an `await` (MOD4).
+    pub is_async: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct EmitOptions {
     /// The name space of a conformance case (TEST1): a module, a package, a folder or a prefix.
     pub namespace: Option<Box<str>>,
@@ -1856,12 +1937,20 @@ pub struct EmitOptions {
     pub check_layout: bool,
     /// The build mode. Only the Kotlin printer reads it, for the debug check of FFI10 (TOOL2).
     pub debug: bool,
+    /// The platform of `Goal::Emit` on TypeScript and Kotlin; `None` on Swift and Rust. Step 7 reads it for
+    /// `CN_ANDROID` of Kotlin (`targets/kotlin.md`, section 12.1, rule 4) and `cn_server` of TypeScript (CD-ts-39).
+    pub platform: Option<Platform>,
+    /// `TargetConfig::native`: the Swift module or the Kotlin base package; `None` for `ts` and `rust`.
+    pub native: Option<Box<str>>,
+    /// The emit of the entry module of a program on Rust, Swift and Kotlin: the program uses async (ASY6).
+    /// False in every other emit.
+    pub uses_async: bool,
 }
 ```
 
-`EmitOptions::debug` is the build mode. `build` sets it from `BuildOptions::debug` for the Kotlin target and to false for the other targets, so only Kotlin outputs split by build mode (TOOL2, TOOL5). The Kotlin printer reads it for the debug check of FFI10. The output key of section 12.3 holds it through `EmitOptions`. The lowering key does not hold the build mode: lowering reads the build mode only to choose branches, and the branch list is in the key (TOOL2).
+`EmitOptions::debug` is the build mode. `build` sets it from `BuildOptions::debug` for the Kotlin target and to false for the other targets, so only Kotlin outputs split by build mode (TOOL2, TOOL5). The Kotlin printer reads it for the debug check of FFI10. The output key of section 12.3 holds it through `EmitOptions`. The lowering key does not hold the build mode: lowering reads the build mode only to choose branches, and the branch list is in the key (TOOL2). In the same way, `build` sets `platform` from `Goal::Emit` and `native` from the `TargetConfig` of the target. `platform` stays `None` on Swift and Rust, whose emitters do not read it, so their outputs do not split by platform (section 11.1, point 1). In the same way `build` sets `uses_async` (section 12.4, point 12). `build` sets the four fields itself, so a client leaves them at their default values.
 
-`FileIr` and the node types are in `toolchain/ir.md`, section 4. The other crates read five fields of `FileIr`: `module`, the module path; `source`, the workspace path of the source file and the start of each of its lines, which the header line of PRJ6 and the position comments of TOOL11 use (section 14.2); `copies` (VAL9); `warnings` (step 5); and `legal_for`, the target that `legalize` prepared the IR for. `emit` of a target takes only an IR whose `legal_for` is that target.
+`FileIr` and the node types are in `toolchain/ir.md`, section 4. The other crates read five fields of `FileIr`: `module`, the module path; `source`, the workspace path of the source file and the start of each of its lines, which the header line of PRJ6 and the position comments of TOOL11 use (section 14.2); `copies` (VAL9); `warnings` (step 5); and `legal_for`, the target that `legalize` prepared the IR for. `build` also reads `spawns`, and the `Main` item of the entry module (`MainFn::is_async`), for `EmitOptions::uses_async` (section 12.4, point 12). `emit` of a target takes only an IR whose `legal_for` is that target.
 
 ```rust
 // crates/canoa_emit_rust/src/lib.rs; canoa_emit_ts, canoa_emit_swift and canoa_emit_kotlin have the same three functions
@@ -1894,31 +1983,34 @@ The contract of step 6:
 **The Rust root file.** TGT3 asks for one root file that declares `pub mod canoa { ... }` with every module as an inline `mod`. Each inline `mod` holds one `include!` of the file of that module, which step 6 printed:
 
 ```rust
-#[allow(dead_code, unused_variables, unused_assignments, non_snake_case, non_camel_case_types, non_upper_case_globals)]
+#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]
 #[forbid(unsafe_code)]
 pub mod canoa {
     pub mod cn_rt { include!("cn_rt.rs"); }
     pub mod cn_rec { include!("cn_rec.rs"); }
-    pub mod todo { include!("todo.rs"); }
-    pub mod app { include!("app.rs"); }
+    pub mod todo { include!("todo.cn.rs"); }
+    pub mod app { include!("app.cn.rs"); }
 }
 ```
 
-The root file carries the attributes of TGT3. An `include!` inside an included file finds its file relative to the file that holds the `include!`, so the tree works from `$OUT_DIR/canoa/` and from an output folder on disk (PRJ2). No `mod x;` line has to find a file (TGT3). rustc reports an error inside `todo.rs` at its own line and column, so each module keeps its own span map. Step 7 needs only the module paths and the `native_if` marks: the inline `mod` of a module that holds a `native_if` carries `#[allow(unused_mut, unused_imports)]` (TGT3). The project files `cn_rt` and `cn_rec` stand beside the modules (TGT6, PRJ7), and the root file always holds both, so `cn_rec.rs` is written also when no module uses an inline record type. The form was built with rustc 1.100.1 for this chapter. (CD-architecture-24)
+The root file carries the attributes of TGT3. An `include!` inside an included file finds its file relative to the file that holds the `include!`, so the tree works from `$OUT_DIR/canoa/` and from an output folder on disk (PRJ2). No `mod x;` line has to find a file (TGT3). rustc reports an error inside `todo.cn.rs` at its own line and column, so each module keeps its own span map. Step 7 needs only the module paths and the `native_if` marks: the inline `mod` of a module that holds a `native_if` carries `#[allow(unused_mut, unused_imports)]` (TGT3). The project files `cn_rt` and `cn_rec` stand beside the modules (TGT6, PRJ7), and the root file always holds both, so `cn_rec.rs` is written also when no module uses an inline record type. The form was built with rustc 1.100.1 for this chapter. (CD-architecture-24)
+
+**The entry of the tests** (MOD4). It reads `ModuleMeta::tests` of each record: `TestMeta` gives the name, the line and `is_async` of each test. The test program uses async (ASY6) when a record of the list has `spawns` or a test with `is_async`.
 
 **The declaration mirror of TypeScript** (FFI8). The TypeScript printer fills `ModuleMeta::mirror` with the declaration form of the module: every name that the module exports, with its explicit type, and no body (`../language/interop.md`, section 10.4). One more function of the TypeScript emitter makes the files:
 
 ```rust
 // crates/canoa_emit_ts/src/lib.rs (the mirror of FFI8)
 
-/// The mirror of the given modules, with paths relative to the tool folder `.canoa/`:
-/// `types/src/todos.d.cn.ts` for the module `src/todos.cn`, one file for each module, then `tsconfig.json`.
+/// The mirror of the given modules, with paths relative to the tool folder `.canoa/`: one file for each module of the
+/// build unit (`types/src/todos.d.cn.ts` for the module `src/todos.cn`, `types/cn_deps/shared/src/todo.d.cn.ts` for the
+/// module `src/todo.cn` of the dependency `shared`), then `types/cn_rt.d.ts` and `tsconfig.json`.
 pub fn mirror(modules: &[&canoa_ir::ModuleMeta]) -> Vec<canoa_ir::OutputFile> { todo!() }
 ```
 
-1. `build` calls `mirror` with the records of the modules of the root package, sorted by module path; the mirror covers no module of a dependency (`../language/interop.md`, section 10.4).
-2. For a module whose workspace path is `<p>.<e>`, with the extension `e` (`cn` or `canoa`), the file is `types/<p>.d.<e>.ts`. Its text is the header line of PRJ6 with that workspace path, then `mirror`. Its span map is empty.
-3. `tsconfig.json` holds the fixed text of `../language/interop.md`, section 10.4, point 3.
+1. `build` calls `mirror` with the records of all modules of the build unit, sorted by module path (`npm-and-vite.md`, section 8.3, CD-npm-33). A signature of a root module can name a type of a dependency module or of the runtime, and a root module can re-export a name of a dependency module (FFI8), so `tsc` needs their declarations too. A TypeScript file still imports only modules of its own package (`../language/interop.md`, section 10.4).
+2. For a module of the root package whose workspace path is `<p>.<e>`, with the extension `e` (`cn` or `canoa`), the file is `types/<p>.d.<e>.ts`. For a module of the dependency package `<name>` whose path in that package is `<q>.<e>`, the file is `types/cn_deps/<name>/<q>.d.<e>.ts` (FFI8). The text of a module file is the header line of PRJ6 with the workspace path of the module, then `mirror`. `mirror` also returns `types/cn_rt.d.ts`, the declarations of the runtime (`npm-and-vite.md`, section 8.1). Each file has an empty span map.
+3. `tsconfig.json` is the header line of PRJ6 with the source path `canoa.json`, then the fixed JSON text of `../language/interop.md`, section 10.4, point 3, which also sets `paths` for `virtual:canoa/runtime` (FFI8; `npm-and-vite.md`, section 8.4).
 4. The files go to `Built::tool_files`. A client that keeps the mirror (section 3.3) writes the files under `types/` with a write plan for the folder `.canoa/types/` (section 12.7), so the mirror of a removed module goes away, and writes `tsconfig.json` only when its bytes differ. (CD-architecture-61)
 
 ### 11.5 The recorded API
@@ -1933,14 +2025,15 @@ Stage A compares the text that `lower_api`, `legalize` and `print_api` make with
 
 ### 11.6 The JavaScript flavour
 
-Vite takes JavaScript, and TGT2 makes the JavaScript the TypeScript text with the types replaced by spaces, under the same source map. The TypeScript printer writes only erasable syntax (TGT2) and wraps every type-only range in `CodeWriter::type_text` (section 14.2). The TypeScript emitter has one more function:
+Vite and the Bun loader take JavaScript. TGT2 makes the JavaScript the TypeScript text with each byte of TypeScript-only syntax replaced by a space, except a line end, under the same source map. The TypeScript printer writes only erasable syntax (TGT2) and wraps every TypeScript-only range in `CodeWriter::type_text` (section 14.2). The TypeScript emitter has one more function:
 
 ```rust
 // crates/canoa_emit_ts/src/lib.rs (the function that only the TypeScript emitter has)
 use canoa_ir::OutputFile;
 
-/// The JavaScript flavour (TGT2): the TypeScript text with each byte of type-only text replaced by a space.
-/// Line ends stay, so every byte keeps its offset and its line, and the span map of `ts` holds for the result.
+/// The JavaScript flavour (TGT2): the TypeScript text with each byte of TypeScript-only text replaced by a space,
+/// except a line end. Line ends stay, so every byte keeps its offset and its line, and the span map of `ts` holds
+/// for the result.
 pub fn javascript(ts: &OutputFile) -> String {
     let mut bytes = ts.text.clone().into_bytes();
     for range in &ts.type_text {
@@ -1969,7 +2062,7 @@ use canoa_check::{Facts, FactsMode, FactsView, FileHir, FileTypes, ImportTarget,
 use canoa_ir::{EmitOptions, FileIr, LowerOptions, Output, OutputFile};
 use canoa_lower::{Branch, LowerConfig};
 use canoa_syntax::Parse;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, atomic::AtomicU64};
 
 /// One cached output of a step, with the value of the inputs that it was made from (TOOL1).
 pub struct Memo<K, V> { cell: Mutex<Option<(K, Arc<V>)>> }
@@ -2033,9 +2126,23 @@ pub struct Project {
     pub threads: usize,
 }
 
-pub struct Package { pub name: Box<str>, pub dir: Box<str>, pub source: Box<str> }
+pub struct Package {
+    pub name: Box<str>,
+    pub dir: Box<str>,
+    pub source: Box<str>,
+    /// The workspace path of the entry module file; `None` for a library and for every dependency.
+    pub main: Option<Box<str>>,
+    /// The packages that this package may import, by name; indexes into `Project::packages`.
+    pub deps: Vec<(Box<str>, usize)>,
+}
 
-pub struct TargetConfig { pub target: Target, pub out: Option<Box<str>>, pub platforms: Vec<Platform> }
+pub struct TargetConfig {
+    pub target: Target,
+    pub out: Option<Box<str>>,
+    pub platforms: Vec<Platform>,
+    /// `swift`: the module; `kotlin`: the base package; `None` for `ts` and `rust`.
+    pub native: Option<Box<str>>,
+}
 
 /// One slot for each source file (TOOL1). `set_text` makes `parse` and `hir`; the rest is made on demand.
 pub struct Slot {
@@ -2055,9 +2162,11 @@ pub struct Workspace {
     slots: Vec<Option<Arc<Slot>>>,
     ids: FxHashMap<Box<str>, FileId>,
     projects: FxHashMap<FileId, Arc<str>>,
+    missing_folders: Vec<Box<str>>,
     project: Arc<Project>,
     project_gen: u64,
-    next_gen: u64,
+    /// The counter of `summary_gen`; a fork shares it (CD-architecture-66).
+    next_gen: Arc<AtomicU64>,
     signatures: Arc<Signatures>,
     keys: Arc<[Option<CheckKey>]>,
     facts: Arc<Memo<FactsKey, Facts>>,
@@ -2073,6 +2182,13 @@ impl Workspace {
     pub fn set_not_utf8(&mut self, path: &str, prefix: Arc<str>) -> FileId { todo!() }
     /// The id stays reserved for the path; the slot becomes empty.
     pub fn remove(&mut self, path: &str) { todo!() }
+    /// The `Package::source` of each source folder that `canoa_host::find_sources` reported missing. The workspace
+    /// keeps them sorted by bytes, and the list starts empty. A list that differs from the last one marks the project
+    /// model as changed (`toolchain/cli-and-projects.md`, section 5.10, CD-cli-55).
+    pub fn set_missing_folders(&mut self, folders: Vec<Box<str>>) { todo!() }
+    /// A shallow copy that shares the slots and the facts cell. Edits of the copy do not reach `self`
+    /// (`toolchain/editors-and-lsp.md`, sections 3.9 and 4.4).
+    pub fn fork(&self) -> Workspace { todo!() }
     /// Runs step 2 again when a summary, an import target or the project model changed. Cheap when nothing changed.
     pub fn snapshot(&mut self) -> Arc<Snapshot> { todo!() }
 }
@@ -2098,7 +2214,7 @@ impl Snapshot {
 }
 ```
 
-**`Workspace::new(threads)`** runs step 1 on the ten declaration files and gives them the ids 0 to 9 (section 5.1). The files are parsed one time for each workspace; a process has one workspace, except the test runners.
+**`Workspace::new(threads)`** runs step 1 on the ten declaration files and gives them the ids 0 to 9 (section 5.1). The files are parsed one time for each workspace. A process has one workspace for each root package that it serves: the CLI and the service one, the language server one for each root package of `editors-and-lsp.md`, section 2.2, the conformance runner one for each case.
 
 **`set_text(path, text)`**, the only way a text enters:
 
@@ -2112,12 +2228,16 @@ impl Snapshot {
 
 **`remove(path)`** empties the slot and marks the set of files as changed. The id stays reserved for the path.
 
+**`set_missing_folders(folders)`** keeps the list, sorted by bytes. A list that differs from the last one marks the project model as changed. The project model reports `source-folder-missing` for a package whose source folder is in the list and holds no source file of the workspace. It reads the slots, as the check of `main-file-missing` does, so a snapshot checks it again when the project model, the list or the set of files changed. For that package it gives no `main-file-missing` and no `entry-without-main`. So a new source file under a folder of the list ends the error without a new list, and no client takes a folder out of the list. A folder removed after the last load of the build unit gives its error at the next load. The list starts empty, so a client that reads no folder (a benchmark, a unit test) gets no `source-folder-missing` (`cli-and-projects.md`, section 5.10, CD-cli-55).
+
+**`fork()`** makes a copy that shares the slots, the facts cell and the counter `next_gen` with `self`. A client changes only the texts of source files in a copy, with `set_text`, `set_not_utf8` and `remove`, and then drops the copy (`editors-and-lsp.md`, sections 3.9 and 4.4). The copy takes each new `summary_gen` from the shared counter, so one value never stands for two different summaries in the memo cells that the copy and `self` share. With a counter of its own, a copy and `self` could give one value to two different summaries of one file, and the check cell of a shared slot would then return an output made from the other summary. The shared facts cell holds the last solve, of the copy or of `self`: an equal key reuses it, and another key solves again, so a copy changes the time of a build of `self`, never its output. (CD-architecture-66)
+
 **`snapshot()`**:
 
 1. When nothing changed since the last snapshot, return the last snapshot.
 2. When the project model changed: parse every `canoa.json` (`canoa_project::json`), make `Project` with its `Configs`, and add 1 to `project_gen`. The diagnostics of the project files go to the file ids of the project files (section 5.1).
 3. When the project model, a summary or the set of files changed:
-   1. Find the import target of every import of every file: a module of a package of the build unit, a `std` module (ids 4 to 9), a foreign module (`ts:` and the other prefixes of FFI4), or `Missing`.
+   1. Find the import target of every import of every file: a module of a package of the build unit, a `std` module (ids 4 to 9), a foreign module (`ts:` and the other prefixes of FFI4), `Missing`, `LeavesSource` or `Ambiguous` (`cli-and-projects.md`, section 6.1). Set `entry` on the entry module of the root package, and `twin` on each `.cn` file whose module also has a `.canoa` file (section 8).
    2. Compute the reach of every file and its check key (section 12.3).
    3. Run step 2, `resolve`, on the ten declaration files in the order of their ids and then the source files sorted by workspace path, inside the catch of section 16.
 4. Make a new `Snapshot` that shares the slots, the signatures, the keys and the facts cell. The facts cell belongs to the workspace and is shared by all its snapshots, so a snapshot whose local facts are all equal to those of the last solve reuses its facts.
@@ -2126,7 +2246,7 @@ Step 2 runs in `snapshot()`, before any request, because every check needs it an
 
 The project files and the source files share one name space of ids and paths, so a client gives `set_text` every file it reads: the sources and the `canoa.json` of each package. Every workspace has a root `canoa.json`: a client with none on disk, such as the conformance runner, gives `set_text` a text that it makes. So a diagnostic of a project step always has a file (section 16). (CD-architecture-29)
 
-A snapshot is immutable for its readers: each memo cell gives the value that its key fixes, whoever asks first. A request never changes the workspace, so requests on one snapshot can run on several threads (TOOL1).
+A snapshot is immutable for its readers: each memo cell gives the value that its key fixes, whoever asks first. A request never changes the workspace: a request that checks a text that the editor does not hold changes a fork of it (`fork`). So requests on one snapshot can run on several threads (TOOL1).
 
 ### 12.3 The keys
 
@@ -2155,7 +2275,7 @@ struct FactsKey { mode: FactsMode, locals: Vec<(FileId, Arc<LocalFacts>)> }
 | step 3 of `F` (`Slot::types`) | `project_gen`, the import targets of `F`, and the pair (file, `summary_gen`) for each file in the reach of `F`, sorted by file | (b): the summaries that `F` can reach; and the configurations |
 | step 4 (the facts cell of the workspace) | the facts mode and the local facts of every file, compared with `==` | (c): the facts of all functions |
 | step 5 of `F` (`Slot::ir`) | the check key, the branch list, `LowerOptions`, and the view of the facts that `F` reads | (b), (c) and (d) |
-| step 6 of `F` (`Slot::out`) | the lowering key, the target and `EmitOptions` | (d): the build options |
+| step 6 of `F` (`Slot::out`) | the lowering key, the target and `EmitOptions` | (d): the build options; for the entry module of a program on Rust, Swift and Kotlin also (e), through `EmitOptions::uses_async` |
 
 The text of `F`, input (a) of MOD6, is in no key: a new text makes a new slot, whose cells are empty.
 
@@ -2167,8 +2287,8 @@ The reach is wider than "the modules that the imports of `F` can reach through s
 #[derive(Clone, PartialEq, Debug)]
 pub struct Request { pub files: Files, pub goal: Goal, pub options: BuildOptions }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Files { All, One(FileId) }
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Files { All, One(FileId), Some(Arc<[FileId]>) }
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Goal {
@@ -2207,7 +2327,7 @@ pub struct FileResult { pub file: FileId, pub parse: Arc<Parse>, pub hir: Arc<Fi
 
 The goals are cumulative: each goal runs the work of the goals above it in the enum, and more. `build` is the one entry to the steps (TOOL2). Its algorithm:
 
-1. **The files.** `Files::All` is every source file of the build unit, sorted by workspace path; the declaration files are not in the list. `Files::One(f)` is `f`.
+1. **The files.** `Files::All` is every source file of the build unit, sorted by workspace path; the declaration files are not in the list. `Files::One(f)` is `f`. `Files::Some(list)`, sorted by workspace path, counts as `Files::All` for points 2 to 8 and as the list for points 10 to 13. The scratch hosts of MOD4 use it (`cli-and-projects.md`, section 11.1, rule 6).
 2. **Step 3.** For each file of the list, in parallel with `par_map`: read the cell `Slot::types` with the check key of the file; on a miss, run `check` inside the catch of section 16.
 3. **Diagnostics of steps 1 to 3.** For each file of the list: the errors of `Parse`, the diagnostics of `FileHir`, each error of `Signatures::errors` whose place `at` is in the file, made into a diagnostic with `sig_diagnostic` (section 8), and the diagnostics of `FileTypes`. With `Files::All`, also the diagnostics of the project files, and the diagnostics of steps 1 and 2 for the declaration files, each as CN0003 (section 16).
 4. **`Goal::Check` ends here.** `Built::files` holds a `FileResult` for each file of the list.
@@ -2218,13 +2338,13 @@ The goals are cumulative: each goal runs the work of the goals above it in the e
 9. **The lowering configurations.** For `Goal::Emit` there is one: it comes from the goal and `BuildOptions::debug` (section 11.1). For `Goal::Copies` there is one for each configured target of the root `canoa.json` and, on TypeScript and Kotlin, for each of its platforms, all with `BuildOptions::debug`, in the order of `Configs` (section 5.4). A file without `#if` has one branch list for all of them, so it is lowered one time (section 11.1). `canoa check --copies` needs them all: it lists the copies of each configuration that differs (`../language/values-and-ownership.md`, section 11.1). (CD-architecture-31)
 10. **Step 5.** For each file of the list that has no error of steps 1 to 3, in parallel, and for each lowering configuration: compute the branch list, take the view of the facts, read the cell `Slot::ir` with the lowering key; on a miss, run `lower` inside the catch. Add `FileIr::warnings` to the diagnostics; a diagnostic equal to one that is already there for the file is added one time. For `Goal::Copies`, add each different IR of the file to `Built::irs`, with the configurations that share its lowering key. The options of `lower` are `LowerOptions` with `ownership` from `BuildOptions::ownership`, `conservative_facts` on when `BuildOptions::facts` is `Conservative`, `tests` from `EmitOptions::tests` (off for `Goal::Copies`), `probe` from `BuildOptions::probe`, and every other switch on; a switch whose speed form is not built yet has no effect (`toolchain/ir.md`, section 3.3).
 11. **`Goal::Copies` ends here.**
-12. **Step 6.** For each file that step 5 lowered, in parallel: read the cell `Slot::out` with the output key; on a miss, run `legalize` with the row of the target and then `emit` of the target, inside the catch. `EmitOptions::debug` is `BuildOptions::debug` on Kotlin and false on the other targets (section 11.3).
-13. **Step 7.** With `Files::All`, and only when no diagnostic of the build is an error: run `project_files` of the target on the module records, sorted by module path. Make the API text of the target (section 11.5). For Rust and Kotlin, make the span map file of each output file (section 14.4). For TypeScript, run `canoa_emit_ts::mirror` on the module records of the root package (section 11.4). The project files go to `outputs`; the API text, the span map files and the mirror go to `tool_files`.
+12. **Step 6.** For each file that step 5 lowered, in parallel: read the cell `Slot::out` with the output key; on a miss, run `legalize` with the row of the target and then `emit` of the target, inside the catch. `EmitOptions::debug` is `BuildOptions::debug` on Kotlin and false on the other targets; `EmitOptions::platform` is the platform of `Goal::Emit` on TypeScript and Kotlin and `None` on the other targets; `EmitOptions::native` is `TargetConfig::native` of the target (section 11.3). `EmitOptions::uses_async` is true in the emit of the entry module of a program on Rust, Swift and Kotlin when `MainFn::is_async` of its `Main` item holds or the IR for that target of a file that step 5 lowered has `FileIr::spawns`; it is false in every other emit. With `Files::All` and `Files::Some` these files are the modules that the build prints, as ASY6 counts them. `Files::One` is used with `Goal::Emit` only for TypeScript, where the field is false.
+13. **Step 7.** With `Files::All` or `Files::Some`, and only when no diagnostic of the build is an error: run `project_files` of the target on the module records of the files of the list, sorted by module path. Make the API text of the target (section 11.5). For Rust and Kotlin, make the span map file of each output file (section 14.4). For TypeScript, run `canoa_emit_ts::mirror` on the same records: with `Files::All` they are the records of every module of the build unit (section 11.4). The project files go to `outputs`; the API text, the span map files and the mirror go to `tool_files`.
 14. **Sort** the diagnostics in the order of section 5.5 and the outputs by path. Return `Built`.
 
 `build` never writes a file. The client gives `Built::outputs` to `plan_writes` and the plan to the host layer (section 12.7). It writes only the tool files that section 3.3 names for its command.
 
-**Errors stop the output.** Step 5 needs a file without errors: it lowers types, and a type of a broken file can be `Error`. So a file with an error of steps 1 to 3 gets no IR and no output. A client writes the outputs of a build only when no diagnostic of the build is an error, and stage B runs only then. The facts still cover every file: a body with an error has conservative local facts (MOD7), so the editor gets tier 2 for the other files. (CD-architecture-32)
+**Errors stop the output.** Step 5 needs a file without errors: it lowers types, and a type of a broken file can be `Error`. So a file with an error of steps 1 to 3 gets no IR and no output. A client writes the outputs of a build only when no diagnostic of the build is an error, and stage B runs only then. The facts still cover every file: a body with an error has conservative local facts (MOD7), so the editor gets tier 2 for the other files. A warning that reads facts is not given in a body that reaches an error, and none reads the facts of a function whose body reaches an error (MOD7), so the conservative facts give no warning. (CD-architecture-32)
 
 **Several builds in one command.** `canoa build` with two targets calls `build` two times. Each result holds the diagnostics of steps 1 to 3 again. The client shows the union of the diagnostic lists, sorted in the order of section 5.5, and shows two equal diagnostics of one file one time. (CD-architecture-33)
 
@@ -2241,6 +2361,8 @@ The keys give the rule of MOD6. For one edit:
 | a build option (target, platform, `debug`, tests, the two test modes) | none | none | none | only for the facts mode | the files whose key changed | the modules whose output key changed, so on Kotlin every module when `debug` changes (section 11.3); step 7 of each target that is built |
 
 The first row is the common edit. It costs step 1 and step 3 of one file, one solve, and the lowering and printing of the files whose inputs changed (TOOL10). The path from such an edit to the diagnostics of the file is steps 1 and 3 of that file, inside the budget of 50 ms (TEST4). An edit that changes the summary, the second row, also checks again the files that can reach the file (TOOL10, MOD6).
+
+A change of `EmitOptions::uses_async` prints the entry module again, and no other module (MOD6).
 
 ### 12.6 The lock order
 
@@ -2261,10 +2383,17 @@ A step inside a cell takes only cells later in the list. A check cell takes no c
 pub struct Manifest { pub owner: Box<str>, pub version: Box<str>, pub files: Vec<(Box<str>, u64)> }
 
 /// What the host does with an output folder. The host writes a file only when its bytes differ,
-/// and removes a file only when it also starts with the header line of PRJ6.
-pub struct WritePlan<'a> { pub write: Vec<&'a OutputFile>, pub remove: Vec<Box<str>>, pub manifest: Manifest }
+/// and removes a file only when it also starts with the header line of PRJ6, except in a folder under `.canoa/`.
+pub struct WritePlan<'a> {
+    pub write: Vec<&'a OutputFile>,
+    pub remove: Vec<Box<str>>,
+    /// The output paths that `before` does not list.
+    pub fresh: Vec<Box<str>>,
+    pub manifest: Manifest,
+}
 
-pub fn plan_writes<'a>(outputs: &'a [OutputFile], before: &Manifest, owner: &str) -> WritePlan<'a> { todo!() }
+/// `Err` with the owner of `before` when another project owns the folder (point 3).
+pub fn plan_writes<'a>(outputs: &'a [OutputFile], before: &Manifest, owner: &str) -> Result<WritePlan<'a>, Box<str>> { todo!() }
 
 /// FNV-1a, 64 bits: the hash of a file in the manifest.
 pub fn fnv1a64(bytes: &[u8]) -> u64 {
@@ -2279,18 +2408,37 @@ pub fn fnv1a64(bytes: &[u8]) -> u64 {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool { Tsc, Cargo, Swift, Gradle }
 
-/// Maps the machine output of a target tool to Canoa positions (`language/interop.md`, section 12.3).
-/// `source_of(path)` gives the source path that the header line of PRJ6 names in the file at `path`,
-/// or `None` when that file is not generated. The client reads the line with `canoa_host`.
+/// A file that an error of a target tool names, as the client found it with `canoa_host`.
+pub enum ToolFile {
+    /// A generated file: the source path that its header line names (PRJ6).
+    Generated(Box<str>),
+    /// Any other file: its workspace path and its text. For a copy in `.canoa/check/ts/`, the path of the original
+    /// and the text of the copy. The text is empty when `read_text` cannot give it: the file is missing,
+    /// or `read_text` returns a `HostError`.
+    Native(Box<str>, Arc<str>),
+}
+
+/// Where a diagnostic of a target tool stands.
+pub enum ToolPlace {
+    /// A source file or a `canoa.json` of the workspace.
+    File(FileId),
+    /// A file that Canoa did not write (FFI11): its workspace path and its text. The spans are in this text.
+    Native(Box<str>, Arc<str>),
+}
+
+/// Maps the machine output of a target tool (`language/interop.md`, section 12.3). `file_of` takes a path as the
+/// tool printed it; the client resolves it from the folder where the tool ran and reads the file with `canoa_host`.
 pub fn map_tool_errors(tool: Tool, output: &str, snapshot: &Snapshot, built: &Built,
-    source_of: impl Fn(&str) -> Option<Box<str>>) -> Vec<(FileId, Diagnostic)> { todo!() }
+    file_of: impl Fn(&str) -> ToolFile) -> Vec<(ToolPlace, Diagnostic)> { todo!() }
 ```
+
+The path of `ToolFile::Native` is a workspace path (section 1). On Windows a file on another drive has no relative path, and its place keeps the absolute path. A failed read of a native file is not a `HostError` of the command: the error of the tool stays the result.
 
 `plan_writes` (PRJ6):
 
 1. The new manifest has the owner, the version of the compiler, and for each output its path and the FNV-1a hash of its bytes, sorted by path. The owner names the project: the path of the root `canoa.json` relative to the folder of the manifest, with `/` (CD-architecture-1). (CD-architecture-35)
-2. `write` is every output, in path order.
-3. `remove` is every path of `before` that is not an output. When `before` has an owner that is not empty and differs from `owner`, `remove` is empty: a build never removes a file that another project wrote.
+2. `write` is every output, in path order. `fresh` is the path of every output that `before` does not list, in path order; the host checks these paths before it writes (section 13.1, point 4).
+3. `remove` is every path of `before` that is not an output. When `before` has an owner that is not empty and differs from `owner`, the result is `Err` with that owner: the client reports `two-output-roots` (CN5111) on the key of the target and touches nothing in the folder (TGT6; `cli-and-projects.md`, section 8.5, rule 2).
 
 The host layer executes the plan (section 13.1). The plan is pure, so the same outputs and the same manifest give the same plan.
 
@@ -2299,15 +2447,17 @@ The host layer executes the plan (section 13.1). The plan is pure, so the same o
 | Client | Owns | Calls |
 | --- | --- | --- |
 | `canoa_cli` | one workspace on the main thread | `set_text` for every file of the project; `snapshot`; `build` with the goals of section 3.3; `plan_writes` and `canoa_host::apply`; for `watch`, the loop of section 13.3 |
-| `canoa_lsp`, the language server | one workspace on the loop thread | `set_text` from the text sync of the editor and from watched-file events; `snapshot` before each request; the functions of `canoa_ide`, which call `build`; `Goal::Copies` on a helper thread for tier 2 (section 13.4) |
+| `canoa_lsp`, the language server | one workspace for each root package (`editors-and-lsp.md`, section 2.2), all on the loop thread | `set_text` from the text sync of the editor and from watched-file events; `snapshot` before each request; the functions of `canoa_ide`, which call `build`; `Goal::Copies` on a helper thread for tier 2 (section 13.4); `fork` for the texts that the editor does not hold (section 12.2) |
 | `canoa_lsp`, the Vite service | one workspace on the loop thread | `set_text` from `update`; `build` with `Goal::Emit` and `EmitOptions::vite`: `Files::All` after an `update`, `Files::One` for a `transform` (section 13.5) |
 | `canoa_conformance` | one workspace for each case | `build` with `Goal::Emit` and `EmitOptions::namespace` for each target of a `run` case; `Goal::Copies` for a `check` case, whose marks can name the warnings and hints of step 5 (TEST2) |
 
-A client never calls a step function itself. It converts positions at its border: UTF-16 columns for the editor, lines and columns for the terminal (section 5.7).
+A client calls `map_tool_errors` (section 12.7) after a target tool ran. The CLI prints a diagnostic of `ToolPlace::Native` with its path and the text of the place. The language server drops it (`editors-and-lsp.md`, section 2.6, rule 6).
+
+A client never calls a step function itself. It converts positions at its border: UTF-8 or UTF-16 columns for the editor (section 13.4), lines and columns for the terminal (section 5.7).
 
 ## 13. The host layer
 
-`canoa_host` is the only crate that touches files, folders, processes, file events and the clock (TOOL3). It decides nothing about a program: it moves bytes between the disk, the processes and `canoa_project`.
+`canoa_host` is the only crate that touches files, folders, processes, file events, environment variables and the clock (TOOL3; section 19, rule 2). It decides nothing about a program: it moves bytes between the disk, the processes and `canoa_project`.
 
 ```rust
 // crates/canoa_host/src/lib.rs (the public API)
@@ -2325,21 +2475,48 @@ pub enum HostError {
     /// Larger than `u32::MAX` bytes (section 5.1).
     TooLarge { path: PathBuf },
     Spawn { program: PathBuf, error: std::io::Error },
+    /// A file at an output path that the old manifest does not list and that has no header line (PRJ6; section 13.1).
+    NotOurs(PathBuf),
 }
 
 /// `None` when the file does not exist.
 pub fn read_text(path: &Path) -> Result<Option<Arc<str>>, HostError> { todo!() }
 
-/// Every `.cn` and `.canoa` file under the folders, sorted by path. It skips `node_modules` and `.canoa`.
-pub fn find_sources(dirs: &[PathBuf]) -> Result<Vec<PathBuf>, HostError> { todo!() }
+/// What `find_sources` found.
+pub struct Sources {
+    /// Every `.cn` and `.canoa` file under the folders, sorted by path.
+    pub files: Vec<PathBuf>,
+    /// Each folder of `dirs` that does not exist or is not a folder, in the order of `dirs`.
+    pub missing: Vec<PathBuf>,
+}
+
+/// Lists the sources of the folders. It skips `node_modules` and `.canoa`. A missing folder is no error.
+pub fn find_sources(dirs: &[PathBuf]) -> Result<Sources, HostError> { todo!() }
 
 /// Executes a plan in the folder `dir`; returns the paths that it wrote or removed.
 pub fn apply(dir: &Path, plan: &WritePlan<'_>) -> Result<Vec<PathBuf>, HostError> { todo!() }
+
+/// Writes one file that has no manifest, only when its bytes differ, through a temporary file and a rename.
+/// `executable` sets the mode 755 on Unix. Returns whether it wrote.
+pub fn write_file(path: &Path, bytes: &[u8], executable: bool) -> Result<bool, HostError> { todo!() }
+
+/// Removes one file; `false` when it did not exist.
+pub fn remove_file(path: &Path) -> Result<bool, HostError> { todo!() }
 
 pub struct ToolRun { pub status: Option<i32>, pub stdout: String, pub stderr: String, pub timed_out: bool }
 
 /// Runs a program to its end, with no input. `None` waits with no limit.
 pub fn run(program: &Path, args: &[&str], dir: &Path, limit: Option<Duration>) -> Result<ToolRun, HostError> { todo!() }
+
+/// Runs a program with the standard streams of `canoa` (`canoa run`). Returns its exit status, or `128 + n`
+/// for the signal `n` (`toolchain/cli-and-projects.md`, section 4.7).
+pub fn run_inherited(program: &Path, args: &[&str], dir: &Path) -> Result<i32, HostError> { todo!() }
+
+/// An environment variable. `toolchain/cli-and-projects.md`, section 3.10 lists the variables and who reads them (CD-cli-9).
+pub fn env_var(name: &str) -> Option<String> { todo!() }
+
+/// The supported minor versions of `tsc` (TOOL9), oldest first. Lab L4 fixes the content (`toolchain/npm-and-vite.md`, section 3.7).
+pub const SUPPORTED_TSC: &[(u16, u16)] = &[(6, 0), (7, 0), (7, 1)];
 
 /// Watches the folders `deep` with the folders below them and the folders `flat` alone. After each quiet period of 30 ms
 /// it calls `on_change` with the changed paths, sorted. Ends when `on_change` returns `false`.
@@ -2353,6 +2530,8 @@ impl Child {
     pub fn start(program: &Path, args: &[&str], dir: &Path, on_event: impl FnMut(Option<Vec<u8>>) + Send + 'static) -> Result<Child, HostError> { todo!() }
     /// Gives the frame to the writer thread, so the caller never waits on a pipe.
     pub fn send(&mut self, frame: Vec<u8>) { todo!() }
+    /// Closes the standard input of the child, waits at most `wait` for it to end, then kills it.
+    pub fn stop(self, wait: Duration) { todo!() }
 }
 
 /// The thread count: `std::thread::available_parallelism`, or 1.
@@ -2367,18 +2546,19 @@ impl Stopwatch {
 }
 ```
 
-A `HostError` is a failure of the machine, not a mistake in the program, so it is no diagnostic. The CLI prints it with its path and ends the command with exit code 2 (section 3.3). The language server and the service log it and go on. The one exception is `NotUtf8` for a source file, which becomes the diagnostic `invalid-utf8` (section 12.2). (CD-architecture-36)
+A `HostError` is a failure of the machine, or the refusal to overwrite a file of the user (`NotOurs`), not a mistake in the program, so it is no diagnostic. The CLI prints it with its path and ends the command with exit code 2 (section 3.3); for `NotOurs` the message is "`<path>` exists and canoa did not write it. Move it, or choose another output folder." (`cli-and-projects.md`, section 8.5, rule 3). The language server and the service log it and go on. The one exception is `NotUtf8` for a source file, which becomes the diagnostic `invalid-utf8` (section 12.2). (CD-architecture-36)
 
 ### 13.1 Files
 
 1. **Paths.** The host takes and gives absolute paths. A client turns a path into a workspace path (section 1) before `set_text`, and back before it reads or writes.
 2. **Reading.** `read_text` reads the bytes of one file. A file that does not exist gives `None`. A file that is not UTF-8 gives `NotUtf8` with the offset of the first bad byte, and a file larger than `u32::MAX` bytes gives `TooLarge` (section 5.1). For a source file that is not UTF-8 the client calls `Workspace::set_not_utf8` and goes on (section 12.2); for a `canoa.json` the error ends the command. A step never reads a file: it gets its text through `set_text`.
-3. **Finding sources.** `find_sources` returns every file with the extension `.cn` or `.canoa` under the folders, sorted by path. It does not enter a folder named `node_modules` or `.canoa`, and it does not follow a symbolic link to a folder, so a walk always ends. (CD-architecture-37)
+3. **Finding sources.** `find_sources` returns every file with the extension `.cn` or `.canoa` under the folders, sorted by path. A folder of `dirs` that does not exist, or that is not a folder, gives no file and goes into `Sources::missing`; it is not a `HostError`. A folder of `dirs` that is a symbolic link to a folder is a folder; the walk follows no link below it. A folder that exists and cannot be read is `HostError::Io`. It does not enter a folder named `node_modules` or `.canoa`, and below a folder of `dirs` it does not follow a symbolic link to a folder, so a walk always ends. (CD-architecture-37)
 4. **Writing** (PRJ6). `apply(dir, plan)`:
-   1. For each output of `plan.write`, in path order: when the file exists and its bytes are equal to the text, skip it. Else create the missing folders, write the text to a temporary file in the same folder, and rename the temporary file to the path. So a reader never sees half a file, and an unchanged file keeps its time, so a native build tool does not build it again.
-   2. For each path of `plan.remove`: remove the file only when it exists and its first line is the header line of PRJ6. A folder that becomes empty stays.
-   3. Write `.canoa-manifest.json` last, in the same way as an output.
-   4. Return the paths that it wrote or removed, sorted.
+   1. When no part of `dir` is `.canoa`, before it writes anything: for each path of `plan.fresh` whose file exists and whose first line is not the header line of PRJ6, write nothing and return `NotOurs(path)`. The compiler never overwrites a file of the user (PRJ6; `cli-and-projects.md`, section 8.5, rule 3, CD-cli-37).
+   2. For each output of `plan.write`, in path order: when the file exists and its bytes are equal to the text, skip it. Else create the missing folders, write the text to a temporary file in the same folder, and rename the temporary file to the path. So a reader never sees half a file, and an unchanged file keeps its time, so a native build tool does not build it again.
+   3. For each path of `plan.remove`: remove the file when it exists and its first line is the header line of PRJ6, or when a part of `dir` is `.canoa`: only tools write there (ID3), and the span map files and the copies of the check folder have no header line (`cli-and-projects.md`, section 8.5, CD-cli-38). A folder that becomes empty stays.
+   4. Write `.canoa-manifest.json` last, in the same way as an output.
+   5. Return the paths that it wrote or removed, sorted.
 
    The manifest is written last, so a build that stops in the middle leaves the old manifest, and the next build removes only files that the old manifest lists. (CD-architecture-38)
 5. **No `stat` for a request** (TOOL13). The host never compares file times to find a change. The language server learns of a change from the editor, and `canoa watch` from file events (section 13.3). A command of the CLI reads each file one time.
@@ -2397,23 +2577,23 @@ A `HostError` is a failure of the machine, not a mistake in the program, so it i
 
 The contract of `watch` (CD-architecture-40):
 
-1. **Folders, not files.** It watches each folder alone, without recursion: each folder of `flat`, and each folder of `deep` with every folder below it, except a folder named `node_modules` or `.canoa` and every folder below such a folder, and except a symbolic link to a folder. When an event names a new folder below a folder of `deep`, it adds a watch for that folder and for the folders below it by the same rule. An editor often saves a file by writing a new file and renaming it. That ends a watch on the old file, but not a watch on its folder. `canoa watch` gives the source folder of each package as `deep` and the folder of each `canoa.json` as `flat`.
+1. **Folders, not files.** It watches each folder alone, without recursion: each folder of `flat`, and each folder of `deep` with every folder below it, except a folder named `node_modules` or `.canoa` and every folder below such a folder, and except a symbolic link to a folder. When an event names a new folder below a folder of `deep`, it adds a watch for that folder and for the folders below it by the same rule. An editor often saves a file by writing a new file and renaming it. That ends a watch on the old file, but not a watch on its folder. `canoa watch` gives the source folder of each package as `deep` and the folder of each `canoa.json` as `flat`. For a source folder of `Sources::missing` it gives the nearest folder above it that exists as `flat` (`cli-and-projects.md`, section 4.5).
 2. **The quiet period.** After the first event, it collects events until 30 ms pass with no event. Then it calls `on_change` with the paths of the events, sorted, each one time.
-3. **Events are hints.** An event says only that a path may have changed. The client reads each path again: a text that is equal to the text of its slot changes nothing (section 12.2), and a path that is gone is removed. The client drops every path that is not a source file or a `canoa.json`, so the files that `canoa watch` writes itself start no build.
-4. **Lost events.** When the system reports an error, or says that events were lost, `on_change` gets the watched folders themselves. The client then lists the sources again with `find_sources` and reads every file.
+3. **Events are hints.** An event says only that a path may have changed. The client reads each path again: a text that is equal to the text of its slot changes nothing (section 12.2), and a path that is gone is removed. The client drops every path that is not a source file or a `canoa.json`, so the files that `canoa watch` writes itself start no build. One more path is kept: a folder of the missing list, or a folder on the way to one. It loads the build unit again (`cli-and-projects.md`, section 4.5, point 3).
+4. **Lost events.** When the system reports an error, or says that events were lost, `on_change` gets the watched folders themselves. The client then lists the sources again with `find_sources` and reads every file, and calls `set_missing_folders` again.
 
 The loop of `canoa watch`:
 
-1. Do the work of `canoa build`, and stage B when the project has a `typescript` package (FFI11). Apply the write plans and print the diagnostics.
+1. Do the work of `canoa build`, and stage B under the condition of section 3.2 (FFI11). Apply the write plans and print the diagnostics.
 2. Call `watch`. For each change: read the paths and call `set_text` or `remove`. When no text changed, wait for the next change. Else do the work of point 1 again.
 
 ### 13.4 The language server loop
 
-`canoa_lsp::run_lsp` serves the editor (TOOL7). One thread, the loop thread, owns the workspace and answers every message. The other threads only move bytes or run long jobs:
+`canoa_lsp::run_lsp` serves the editor (TOOL7) through `serve`. One thread, the loop thread, owns the workspaces and answers every message. The other threads only move bytes or run long jobs:
 
 | Thread | Job |
 | --- | --- |
-| the loop thread | owns the workspace; takes snapshots; answers requests |
+| the loop thread | owns the workspaces; takes snapshots; answers requests |
 | the reader and the writer of `lsp-server` | the frames of standard input and output |
 | the forward thread | moves each message of the editor into the event channel |
 | a tier-2 thread, one at a time | `build` with `Goal::Copies` for the open files |
@@ -2424,32 +2604,32 @@ All events reach the loop through one `std::sync::mpsc` channel: a message of th
 
 The algorithm:
 
-1. **Start.** Do the initialize handshake of `lsp-server`. The server offers full text sync, the pull model of diagnostics (`textDocument/diagnostic`, as TOOL7 says "pulled"), and UTF-8 positions when the editor offers them, else UTF-16 (TOOL7). It registers `workspace/didChangeWatchedFiles` for `**/*.cn`, `**/*.canoa` and `**/canoa.json`. It finds the root `canoa.json` from the folder of the workspace, reads the project files and the sources with `canoa_host`, and calls `set_text` for each.
+1. **Start.** Do the initialize handshake of `lsp-server`. The server offers full text sync, the pull model of diagnostics (`textDocument/diagnostic`, as TOOL7 says "pulled"), and UTF-8 positions when the editor offers them, else UTF-16 (TOOL7). It registers `workspace/didChangeWatchedFiles` for `**/*.cn`, `**/*.canoa` and `**/canoa.json`. It makes the workspaces of `editors-and-lsp.md`, section 2.2, rule 3: for each workspace folder that holds a `canoa.json` directly, it reads the project files and the sources with `canoa_host`, calls `set_text` for each, and calls `set_missing_folders` with the `Package::source` of each folder of `Sources::missing` (section 12.2).
 2. **Wait** for the next event. When no event comes for 100 ms and an open file has no tier-2 result for its current text, start a tier-2 job (point 6) and wait again. The 100 ms are the idle time of TOOL7. (CD-architecture-42)
 3. **Take all.** Move every event that is already in the channel into a queue, without waiting.
-4. **Handle each event of the queue, in order:**
+4. **Handle each event of the queue, in order.** A text event goes to each workspace whose build unit holds the file, and a request is answered from the workspace of the owner of the file (`editors-and-lsp.md`, section 2.2, rules 6 and 7):
    - `didOpen`, `didChange`: `set_text` with the text of the editor. `didClose`: `set_text` with the text on disk, or `remove` when the file does not exist.
    - `didChangeWatchedFiles`: for each path that is not open in the editor, read it and call `set_text` or `remove`.
-   - `didSave`: start a stage-B job when the project has a `typescript` package and no stage-B job runs. When one runs, mark that it must run again when it ends.
-   - A request: when a later event in the queue cancels it, answer the error `RequestCancelled` (-32800). When a later event in the queue changes its document, answer the error `ContentModified` (-32801). Else take `Workspace::snapshot` and answer with the function of `canoa_ide`, inside the catch of section 16. So stale and cancelled requests are dropped (TOOL7).
+   - `didSave`: put into the stage-B queue each root package whose build unit holds the file or whose project model reads it (`editors-and-lsp.md`, section 2.6, rule 6). A stage-B job runs under the condition of section 3.2.
+   - A request: when a later event in the queue cancels it, answer the error `RequestCancelled` (-32800). When a later event in the queue changes its document, answer the error `ContentModified` (-32801). Else take the snapshot of the workspace and answer with the function of `canoa_ide`, inside the catch of section 16. So stale and cancelled requests are dropped (TOOL7).
    - A pull of diagnostics: tier 1 of the current text, together with the tier-2 result and the stage-B result of the file when they were made for the current text.
    - A frame of the engine: answer the editor request that waits for it. Positions go through the span map of the check folder in both directions (section 14.3).
    - The end of a tier-2 job or a stage-B job: keep its diagnostics with the texts that they were made for, and send `workspace/diagnostic/refresh`, so the editor pulls again.
 5. **Shutdown.** `shutdown` is answered; then the loop waits for `exit`. `exit` ends the loop with exit code 0 after `shutdown`, else with 1.
-6. **Tier 2.** A tier-2 job takes the current snapshot and the open files, and calls `build` with `Goal::Copies` and `Files::One` for each open file. It runs on its own thread, so the loop answers requests while it runs. The memo cells of the snapshot are shared with the workspace, so the work of the job also serves the later requests.
+6. **Tier 2.** A tier-2 job takes the current snapshot of one workspace and the open files whose owner is its root package (`editors-and-lsp.md`, section 2.6, rule 4), and calls `build` with `Goal::Copies` and `Files::One` for each open file. It runs on its own thread, so the loop answers requests while it runs. The memo cells of the snapshot are shared with the workspace, so the work of the job also serves the later requests.
 
-The loop converts every position at the border with the `LineIndex` of the text of the snapshot (section 5.7). Tier 1 is steps 1 and 3 of one file, inside the 50 ms of TEST4 (TOOL7). The scenes of the language server run through `Connection::memory()` of `lsp-server` (TEST2).
+The loop converts every position at the border with the `LineIndex` of the text of the snapshot (section 5.7). Tier 1 is steps 1 and 3 of one file, inside the 50 ms of TEST4 (TOOL7). The scenes of the language server call `serve` with `Idle::Manual` on one end of `Connection::memory()` of `lsp-server` (TEST2; `editors-and-lsp.md`, section 5.1).
 
 ### 13.5 The service loop
 
 `canoa_lsp::run_service` serves the Vite plugin (TOOL10). It uses the transport of the language server: JSON-RPC with `Content-Length` frames on standard input and output, without the initialize handshake. One thread owns the workspace. `npm-and-vite.md` gives the fields of the messages.
 
-1. **Start.** Read the project files and the sources with `canoa_host` and call `set_text` for each. Run `build` with `Files::All` and `Goal::Facts` with no recorded text: steps 1 to 4 for the whole project, because the facts need every body (TOOL10).
+1. **Start.** Read the project files and the sources with `canoa_host`, call `set_text` for each, and call `set_missing_folders` with the `Package::source` of each folder of `Sources::missing` (section 12.2). Run `build` with `Files::All` and `Goal::Facts` with no recorded text: steps 1 to 4 for the whole project, because the facts need every body (TOOL10). When the root `canoa.json` has a `ts` target and that build has no error, run `build` with `Files::All` and `Goal::Emit` for TypeScript, the `platform` of the `ts` target and `--debug`, and write the declaration mirror of its `tool_files` with a write plan (`npm-and-vite.md`, section 5.5, CD-npm-23). A `Goal::Facts` build has no step 7, so it cannot give the mirror.
 2. **`transform`** of a file, with the platform and the mode that the plugin takes from Vite (TOOL10): run `build` with `Files::One(file)` and `Goal::Emit` for TypeScript, that platform, that mode and `EmitOptions::vite`. The answer holds the JavaScript (`canoa_emit_ts::javascript`), its Source Map v3 (section 11.6) and the diagnostics of the file. The first `transform` of a pair of platform and mode also runs `build` with `Files::All` for that pair. Its step 7 gives the runtime of `virtual:canoa/runtime` (TGT6), and its module texts are the base of the comparison of point 3.
 3. **`update`** of a file: `set_text`. Then, for each pair of platform and mode that a `transform` used: run `build` with `Files::All` and `Goal::Emit`, and compare the JavaScript text of each module (`canoa_emit_ts::javascript`) with its text in the last build for that pair. `changed` lists the paths of the modules whose JavaScript differs, and of the modules that the new build adds or no longer has, sorted (TOOL10). Last, write the declaration mirror (FFI8) with a write plan. (CD-architecture-43)
 4. **`shutdown`** ends the loop with exit code 0. The end of the input before `shutdown` ends it with exit code 1.
 
-Each request is answered inside the catch of section 16. A panic gives an error answer with CN0001, and the service goes on (TOOL12).
+Each request is answered inside the catch of section 16. A panic inside a step is the diagnostic CN0001 in the answer, and a panic outside the steps gives the error answer `InternalError` (-32603). The service goes on (TOOL12).
 
 ## 14. Span maps
 
@@ -2543,7 +2723,7 @@ pub struct OutputFile {
     pub path: Box<str>,
     pub text: String,
     pub map: SpanMap,
-    /// Sorted ranges of type-only text; empty for every target except TypeScript.
+    /// Sorted ranges of TypeScript-only text; empty for every target except TypeScript.
     pub type_text: Vec<Span>,
 }
 
@@ -2583,7 +2763,7 @@ Rules (TOOL11):
    - `Raw` for raw target text (FFI3) and for the entries of an `extern type`.
    - `Host` for the host references of TOOL11, with the span of the name of the `extern fn`: a check line or check function, the name of a host function in a generated import, and the whole wrapper `cn_x_<name>` with the catch of ERR5. The specifier of a generated import of `host.ts` is `Host` with the span of the name of the first host-form `extern fn` of the module.
 2. A printer writes the text of each IR node that has an origin inside one `mapped` call. It writes every other byte with `text` and `newline`. It never computes an offset itself.
-3. The TypeScript printer wraps in `type_text` (section 11.6) every range of text that only TypeScript has: each type annotation; each type parameter list and type argument list; each type declaration; each `import type` declaration, from `import` to its `;`; the `as` and the type of an assertion (`as HTMLInputElement`); and the `satisfies` and the type of a check line (FFI2). No import has the inline mark `type` (TGT2, FFI4), so the JavaScript flavour blanks no comma inside braces.
+3. The TypeScript printer wraps in `type_text` (section 11.6) every range of text that only TypeScript has: each type annotation, from its `:` to the end of the type; each type parameter list and type argument list, with `<` and `>`; each type declaration, from its `export` (or from `type` when it is not exported) to the `;` that ends it; each `import type` and `export type` declaration, from `import` or `export` to its `;`; the `as` and the type of an assertion (`as HTMLInputElement`); the `satisfies` and the type of a check line (FFI2); the `!` of a non-null assertion; and the `?` of an optional parameter with its annotation. No name has the inline mark `type` inside braces (TGT2, FFI4), so the JavaScript flavour blanks no comma inside braces. Raw text (FFI3) is printed byte for byte and never read, so no range of it is marked. `../targets/typescript.md`, section 15.1 shows each range (CD-ts-44).
 4. **Position comments** (TOOL11). A printer writes one comment line before each item that it writes at the top level of a file (a function, a type, a constant, a variable), made items included, and before each function or method that it writes inside a type. The line is `//`, a space, the workspace path of `FileIr::source`, `:`, and the line of the start of the origin of the item, from 1: `// src/todo.cn:12`. It stands before the attributes and the doc comment of the item. A field, a variant, an enum case, an import and a statement get no comment line. `lower` copies the line starts of `FileHir::lines` into `FileIr::source`, and the printer finds the line of the origin there. Native editors show this line next to "go to definition" (`../language/interop.md`, section 10.3). All four printers write it. (CD-architecture-45)
 
 A sample. For this source:
@@ -2608,19 +2788,19 @@ The map holds, among others, a `Source` entry from the output range of the whole
 
 ### 14.3 From an output position to a Canoa position
 
-`SpanMap::find` does a binary search for the last entry that starts at or before the offset, then walks back to the first entry that contains the offset. In preorder that entry is the innermost one: the smallest range that contains the offset (`../language/interop.md`, section 12.3, point 4). The kind of the entry gives the result:
+`SpanMap::find` does a binary search for the last entry that starts at or before the offset, then walks back to the first entry that contains the offset. In preorder that entry is the innermost one: the smallest range that contains the offset (`../language/interop.md`, section 12.3, step 4). The kind of the entry gives the result:
 
 | The entry | The Canoa position | The diagnostic |
 | --- | --- | --- |
-| `Source` | the source range of the entry | the error of the target tool, with its native code and its source (`tsc`, `rustc`, `swiftc`, `kotlinc`) |
+| `Source` | the source range of the entry | the error or the warning of the target tool (CN4601 or CN4602), with its native code and the first note that names the tool (`tsc`, `rustc`, `swiftc`, `kotlinc`; section 5.5) |
 | `Raw` | the offset `source.start + (offset - out.start)`: raw text is printed byte for byte | the same, with a label that names the `extern` declaration, or the raw block, that holds the text (FFI11) |
 | `Host` | the name of the `extern fn` | "The host function ... does not match `extern fn` ..." of `../language/interop.md`, section 12.3 |
 | `Made` | the source range of the entry | CN0002, with a request to file a bug (TOOL11) |
 | no entry | the start of the source file of the output file; for a project file, the start of the root `canoa.json` | CN0002 |
 
-`map_tool_errors` (section 12.7) applies this table to each error of a target tool. It first asks `source_of` whether the file of the error is generated. An error in a file that is not generated keeps its own file and position (`../language/interop.md`, section 12.3, point 2). The output text that turns a line and a column into an offset is the text of `Built::outputs`: the same sources and options give the same bytes (TOOL12), so the text equals the file that a build hook wrote.
+`map_tool_errors` (section 12.7) applies this table to each error of a target tool. It first asks `file_of` about the file of the error. For `ToolFile::Native` the error keeps its file. The line and the column become an offset of that text, with the units of the tool and the clamps of `../language/interop.md`, section 12.3, step 2, and the place is `ToolPlace::Native`. A native file has no map entry, so it never gives CN0002. For `ToolFile::Generated`, the output text that turns a line and a column into an offset is the text of `Built::outputs`: the same sources and options give the same bytes (TOOL12), so the text equals the file that a build hook wrote.
 
-**The other direction** (TOOL7, step M7). The TypeScript engine needs the position in the check folder of a Canoa offset. The lookup scans the map for the innermost `Source` or `Raw` entry whose source range contains the offset. For a `Raw` entry, and for an entry whose two ranges have the same length (a name printed as written), the output offset moves by the same distance; else it is the start of the output range. A scan is enough: the engine asks one position for each request.
+**The other direction** (TOOL7, step M7). The TypeScript engine needs the position in the check folder of a Canoa offset `o`. The lookup scans the map for the shortest `Source` or `Raw` entry whose source range holds `o` or ends at it (`source.start <= o <= source.end`); on a tie, the one that holds `o` (`editors-and-lsp.md`, section 4.5, CD-editors-53). So the end of a word, where a completion asks, still finds the entry of the word. For a `Raw` entry, and for an entry whose two ranges have the same length (a name printed as written), the output offset moves by the same distance; else it is the start of the output range. A scan is enough: the engine asks one position for each request.
 
 ### 14.4 The map files of Rust and Kotlin
 
@@ -2676,7 +2856,7 @@ A panic inside a step is caught for each file and for each request, and becomes 
    | 1 (`parse`, `lower_hir`) | a `Parse` with one `ErrorToken` for the whole text inside one `ErrorNode`; a `FileHir` with no item and an empty summary | the other files are checked |
    | 2 (`resolve`) | none: `build` ends after the diagnostics of step 1 and the CN0001 | step 3 with no signatures would report every name |
    | 3 (`check`) | a `FileTypes` with the type `Error` everywhere, no diagnostic of its own, and conservative local facts | the facts of the other files stay right |
-   | 4 (`solve_facts`) | `Facts` with no entry: every function gets the conservative facts (section 10) | the facts are still correct (G11) |
+   | 4 (`solve_facts`) | `Facts` with no entry in `fns` and every key of the local facts in `reach_error`: every function gets the conservative facts (section 10), and no warning reads them (MOD7) | the facts are still correct (G11) |
    | 5 and 6 (`lower`, `legalize`, `emit`) | no IR and no output for the file | the build has an error, so it writes nothing |
    | 7 (`project_files`) | no project file | the same |
 
@@ -2754,6 +2934,9 @@ canoa/
   tests/
     conformance/          the `run` cases and `skip.json` (TEST1)
     check/                the `check` cases (TEST2)
+    format/               the formatter cases (TEST2; `testing.md`, section 3.5)
+    random/               the seeds of the random programs (TEST7; `testing.md`, section 8.3)
+    gates/                the gate lists (`testing.md`, section 15)
   benchmarks/
     budgets.toml          the budgets of the workloads (TEST4)
     <workload>/           one Canoa program and one hand-written program for each target (TEST4)
@@ -2854,7 +3037,7 @@ Rules:
 
 ### 18.3 Embedded files
 
-1. **A crate embeds only files inside its own folder.** It uses `include_str!` with a path relative to the source file that embeds them. So each crate builds alone, and `cargo package` sees every file. (CD-architecture-52)
+1. **A crate embeds only files inside its own folder.** It uses `include_str!`, or `include_bytes!` for a binary file (the `gradle-wrapper.jar` of the templates, `cli-and-projects.md`, section 4.13), with a path relative to the source file that embeds them. So each crate builds alone, and `cargo package` sees every file. (CD-architecture-52)
 2. **The declaration files** live in `crates/canoa_check/prelude/`, with the names of the table of `../language/prelude-and-std.md`, section 2.1 (CD-prelude-1). `declaration_files()` (section 10) returns them in the order of their file ids.
 3. **The runtimes** live in `crates/canoa_emit_<target>/runtime/` (TOOL3, TGT6). The target chapters list their content. `project_files` writes the parts that the module records need.
 4. **The templates** of `canoa new` and `canoa init` live in `crates/canoa_project/templates/<template>/` (PRJ3). A list in `canoa_project` embeds each file. A test reads the folder and fails when the list misses a file or names a file that does not exist.
@@ -2942,7 +3125,7 @@ The place of stage A in M4 is a choice of this chapter: M4 brings the first nati
 | Id | Rule | Section |
 | --- | --- | --- |
 | CD-architecture-1 | A workspace path is relative to the folder of the root `canoa.json`, with `/`, and `..` for a dependency outside that folder. It is never absolute. | 1 |
-| CD-architecture-2 | Step 2 also takes the import targets of each file and the list of configurations, which `canoa_project` makes from the project model. | 3.1 |
+| CD-architecture-2 | Step 2 also takes the import targets of each file, the entry module, the twins of ID2 and the list of configurations, which `canoa_project` makes from the project model. | 3.1 |
 | CD-architecture-3 | Now in TOOL2 and FFI11 (R1-021): stage B takes the TypeScript runtime file from step 7. | 3.2 |
 | CD-architecture-4 | The order of the exit codes is that of TOOL5 (R1-031). The codes map to its kinds: CN0001 and CN0003 give the first 3; CN5xxx, a target that `canoa check --compile` could not check, and a host failure give 2; any other error except CN0002 gives 1; CN0002 alone gives the last 3. Plain `canoa check` without a `typescript` package, or without a platform package or a runtime for it, does not exit with 2. | 3.3 |
 | CD-architecture-5 | `canoa_conformance` runs both the `run` cases and the `check` cases. | 4.1 |
@@ -2975,9 +3158,9 @@ The place of stage A in M4 is a choice of this chapter: M4 brings the first nati
 | CD-architecture-32 | A file with an error of steps 1 to 3 gets no IR; a client writes outputs, and stage B runs, only when the build has no error. | 12.4 |
 | CD-architecture-33 | A command that runs several builds shows the union of their diagnostics, sorted, each one time. | 12.4 |
 | CD-architecture-34 | Cells are locked in the order output, IR, facts, check. | 12.6 |
-| CD-architecture-35 | The manifest holds the owner (the path of the root `canoa.json` relative to the folder), the compiler version, and each output path with the FNV-1a hash of its bytes, sorted by path; a plan removes nothing when the old manifest has another owner. | 12.7 |
+| CD-architecture-35 | The manifest holds the owner (the path of the root `canoa.json` relative to the folder), the compiler version, and each output path with the FNV-1a hash of its bytes, sorted by path; when the old manifest has another owner, `plan_writes` gives `Err` with that owner, and the client touches nothing in the folder (`two-output-roots`). | 12.7 |
 | CD-architecture-36 | A `HostError` is no diagnostic: the CLI prints it and exits with 2; the language server and the service log it; `NotUtf8` of a source file becomes `invalid-utf8`. | 13 |
-| CD-architecture-37 | `find_sources` skips `node_modules` and `.canoa` and follows no symbolic link to a folder. | 13.1 |
+| CD-architecture-37 | `find_sources` skips `node_modules` and `.canoa`, follows no symbolic link below a folder of `dirs`, and reports a missing folder in `Sources::missing`. | 13.1 |
 | CD-architecture-38 | `apply` writes the manifest last, and a folder that becomes empty stays. | 13.1 |
 | CD-architecture-39 | `Child` of `canoa_host` knows only frames; the protocol of the TypeScript engine is in `canoa_lsp`. | 13.2 |
 | CD-architecture-40 | `watch` watches each folder alone, skips `node_modules` and `.canoa`, adds a watch for a new folder, waits for 30 ms with no event, treats events as hints, and rescans when events are lost. | 13.3 |
@@ -3001,11 +3184,13 @@ The place of stage A in M4 is a choice of this chapter: M4 brings the first nati
 | CD-architecture-58 | A top-level `const` or `let` with a pattern gives one item and one summary entry for each name, which share one initializer body with the key of the first name. `BindingText::first` and the `DefSig` of each name give the first name, so step 3 and lowering of another file give the hidden call of a use of any name the key of the first name, and lowering finds the mark `constant` of the binding under it. | 7.2, 7.3, 8 |
 | CD-architecture-59 | Step 2 records its errors as `SigError`s with places, not spans; `Snapshot::build` makes their diagnostics with `sig_diagnostic` and the current HIRs when it reports a file. | 8 |
 | CD-architecture-60 | The witnesses of W1 live in `Facts::witnesses`, outside `FnFacts`; the view of a file holds only the chains of its `w1_pairs`; a chain holds no body twice, and each chain ends at a witness that names the `let` (CD-ownership-14). | 10 |
-| CD-architecture-61 | The TypeScript printer fills `ModuleMeta::mirror`; `canoa_emit_ts::mirror` makes `types/<p>.d.<e>.ts` for each module of the root package and `tsconfig.json` as tool files; a client writes `.canoa/types/` with a write plan. | 11.4 |
+| CD-architecture-61 | The TypeScript printer fills `ModuleMeta::mirror`; `canoa_emit_ts::mirror` makes, as tool files, the files of the mirror of FFI8 (R5-034): one mirror file for each module of the build unit (`types/<p>.d.<e>.ts` for the root package, `types/cn_deps/<name>/<q>.d.<e>.ts` for a dependency), `types/cn_rt.d.ts`, and `tsconfig.json` with the header line of PRJ6; a client writes `.canoa/types/` with a write plan. | 11.4 |
 | CD-architecture-62 | `Workspace::set_not_utf8` keeps the valid prefix as the text, an empty module, and one `invalid-utf8` at the end of the prefix. | 12.2 |
 | CD-architecture-63 | Step 3 writes the facts that a declaration fixes into the local facts (`public`, and constants for calls of `extern fn`s and of prelude and `std` functions); the declaration files have no local facts. | 9 |
 | CD-architecture-64 | The input order of step 2 is the ten declaration files by id, then the source files by workspace path. | 8 |
 | CD-architecture-65 | The local facts of a top-level initializer that is a constant initializer have `constant: true` and are empty otherwise. `Facts::constants` holds the bindings of these initializers, outside `FnFacts`; the solver keeps only the other `const`s in the Swift `const` reads, the view of a file holds the ones whose initializers its bodies call, and lowering reads the view for the mark `constant` of a binding of another module. A binding with a pattern is named by its first name. | 9, 10 |
+| CD-architecture-66 | `Workspace::fork` makes a copy that shares the slots, the facts cell and the counter of `summary_gen` with its workspace; a client changes only the texts of source files in a copy. | 12.2 |
+| CD-architecture-67 | `canoa_project` sets `twin` on a `.cn` file whose module also has a `.canoa` file; step 2 reports `same-module-name` one time for each such file, at offset 0 of the `.cn` file (`SigPlace::File`) with a label at offset 0 of the `.canoa` file; an `Ambiguous` import gives no error at the import. | 8 |
 
 ### 21.2 Problems in the decisions
 

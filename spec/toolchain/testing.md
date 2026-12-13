@@ -28,7 +28,7 @@ C-n, A1 to A6, "issue n" and R1-n to R4-n name items of the design lead rulings 
 ## 1. Terms
 
 - **Target.** One of `ts`, `rust`, `swift`, `kotlin` (TGT1).
-- **Case.** One program of the suite with its expected result. A **run case** is a program that must compile and run; it lives in `tests/conformance/run/` (TEST1). A **check case** is a program that must not compile, or that must compile with exactly the diagnostics that its marks name; it lives in `tests/check/` (TEST2).
+- **Case.** One program of the suite with its expected result. A **run case** is a program that must compile and run; it lives in `tests/conformance/run/` (TEST1). A **check case** is a program that must not compile, or that must compile with exactly the diagnostics that its marks name; it lives in `tests/check/` (TEST2). A **row case** is a check case of a row of SYN14 (section 4.5).
 - **Case path.** The path of a case relative to `tests/`, with `/`, without a trailing `/`: `conformance/run/numbers/index-rule-sum`, `check/ownership-c09b.cn`.
 - **Area.** The second part of the path of a run case: `numbers` in `run/numbers/index-rule-sum/`. Section 5.4 lists the areas.
 - **Golden file.** A file of a case that holds the expected result: `expected.txt`, `expected.end`, `copies.txt`.
@@ -51,7 +51,7 @@ C-n, A1 to A6, "issue n" and R1-n to R4-n name items of the design lead rulings 
 | Kind | Where | What it proves | Runs on | From step |
 | --- | --- | --- | --- | --- |
 | unit tests with snapshots | next to the code of each crate (`expect-test`) | one step of the compiler gives the expected tokens, tree, diagnostic, IR or generated code for one construct; a speed form prints its fast form, and its plain form prints the plain form (TEST2) | `cargo test` on the three hosts | M1 |
-| fixed tests of the tools | `crates/*/tests/` | the properties of TEST2: lossless tree, idempotent formatter, no panic on broken text, determinism across threads, scenes of the language server, the rows of `legalize`, the code table | `cargo test` on the three hosts | M1, M3, M4 |
+| fixed tests of the tools | `crates/*/tests/`; the tests of the code table and of the rows of SYN14 are in `canoa_conformance` | the properties of TEST2: lossless tree, idempotent formatter, no panic on broken text, determinism across threads, scenes of the language server, the rows of `legalize`, the code table, the row cases of SYN14 | `cargo test` on the three hosts; the tests of the code table and of the rows of SYN14 run with the check cases of `canoa_conformance` (section 3.4) | M1, M3, M4 |
 | formatter cases | `tests/format/` | the formatter prints each row of `../language/grammar.md`, section 10 as specified | `cargo test -p canoa_fmt` | M3 |
 | `check` cases | `tests/check/` | the checker reports exactly the marked diagnostics, and nothing on other lines (TEST2) | `canoa_conformance` | M1 |
 | run cases | `tests/conformance/run/` | every configured target gives the same standard output and the same end, equal to the golden files, in every mode (TEST1, G9, G11) | `canoa_conformance` | M1 |
@@ -83,7 +83,7 @@ ROAD, rule 4 asks this chapter to list every speed form with its unit test and i
 | builders (`builders`) | a plain string (STR4) | `canoa_lower::builder`: a `let s = ""` with `+=` in a loop | none | rendering |
 | append forms (`append_forms`) | a call, and its result is appended (STR4) | `canoa_lower::append_form`: `string(x)`, `x.toFixed(d)`, `xs.join(sep)`, `html.escape(t)` in a template hole | none | rendering |
 | Kotlin primitive lists (`primitive_lists`) | `MutableList<T>` (TGT5) | `canoa_emit_kotlin::primitive_list`: an `int[]` and a `float[]` local | none | numeric loop and map cache on Kotlin |
-| Kotlin `inline fun` (`kotlin_inline`) | a plain function (TGT5) | `canoa_emit_kotlin::inline_fun`: a function whose function-typed parameter is only called | none | derived list on Kotlin |
+| Kotlin `inline fun` (`kotlin_inline`) | a plain function (TGT5) | `canoa_emit_kotlin::inline_fun`: a private function with an inline parameter (TGT5), and the functions that stay plain: an `export` function, a method with `self` of an enum with a payload, two functions that call each other, a function whose only-called parameter has a default, and a function that writes `_ = k` for its only-called parameter `k` | none | derived list on Kotlin |
 | a `frozen` capture (part of `ownership`) | a copied capture (`../language/values-and-ownership.md`, section 13.4) | `canoa_lower::frozen_capture` | `ownership-off` | none |
 | a `toString` that moves (part of `ownership`) | a copy (STR4) | `canoa_lower::to_string_move` | `ownership-off` | rendering |
 | the consuming form of a prelude call (part of `ownership`) | the plain call (STD1) | `canoa_lower::consuming_form` | `ownership-off` | derived list |
@@ -103,7 +103,7 @@ The three run cases of section 5.10 show that both forms give the same output.
 
 ### 3.4 The fixed tests of the tools
 
-Each test below is a `#[test]` in the named crate. Each one runs on the three hosts.
+Each test below is a `#[test]` in the named crate, except tests 8 and 9, which the runner `canoa_conformance` runs. Each one runs on the three hosts.
 
 1. **The tokens tile the text** (`canoa_syntax`, M1). For every `.cn` and `.canoa` file under `tests/` and `examples/`, the tokens of the lexer cover the text with no gap and no overlap, in order.
 2. **The tree prints the text back** (`canoa_syntax`, M1). For the same files, the text of the tree is the input, byte for byte.
@@ -112,7 +112,8 @@ Each test below is a `#[test]` in the named crate. Each one runs on the three ho
 5. **Determinism** (`canoa_project`, M1). The build of every case of `tests/conformance/` with 1 thread and with all threads gives the same bytes in every output and the same diagnostics in the same order (TOOL12). A second run gives `set_text` the files in the reverse order and must give the same bytes (`architecture.md`, section 15).
 6. **Scenes of the language server** (`canoa_lsp`, M4). Each scene is a list of messages through `Connection::memory()` and the expected answers: diagnostics, completion, hover, definition and formatting, in a `.cn` file and in a `.canoa` file.
 7. **The rows of `legalize`** (`canoa_lower`, M1). For every case of the suite and every target, the IR after `legalize` holds no form outside the row of the target (TGT7).
-8. **The code table** (`canoa_base`, M1). The rows of `CODES` are sorted and unique; each code except a CN0xxx code has a page `website/errors/<code>.md` and at least one `check` case that marks it (`../language/diagnostics.md`, section 6.4). `canoa_conformance` runs this test with the check cases (`architecture.md`, section 5.6).
+8. **The code table** (run by `canoa_conformance` with the check cases, M1; `architecture.md`, section 5.6). The rows of `CODES` are sorted and unique; each code except a CN0xxx code has a page `website/errors/<code>.md` and at least one `check` case that marks it (`../language/diagnostics.md`, section 6.4).
+9. **The cases of the rows of SYN14** (run by `canoa_conformance` with the check cases, M3; `../language/typescript-forms.md`, section 2.9). Each row case names a key of `TS_LINES`, and each key has its row cases (section 4.5, items 1 and 4).
 
 [next] A rename test applies the edit of a rename and checks again (TEST2, TOOL7).
 
@@ -166,7 +167,7 @@ export fn main() {
 
 ### 4.1 Layout
 
-`tests/check/` holds the check cases (TEST2). A case is one file `<name>.cn` or `<name>.canoa`, or one folder `<name>/` with several files and an optional `canoa.json`. The name starts with the area of section 5.4 and a `-`: `ownership-c09b.cn`, `modules-same-name/`. A corpus case is `corpus-<name>` (section 10). (CD-testing-5)
+`tests/check/` holds the check cases (TEST2). A case is one file `<name>.cn` or `<name>.canoa`, or one folder `<name>/` with several files and an optional `canoa.json`. A case folder holds `.cn` and `.canoa` files and folders of modules. It may also hold `canoa.json`, folders `host/<target>/` and a `package.json` as section 5.3 describes them, and, in a row case of SYN14, the files of section 4.5. Any other file is an error of the case (CD-testing-9). The name starts with the area of section 5.4 and a `-`: `ownership-c09b.cn`, `modules-same-name/`. A corpus case is `corpus-<name>` (section 10). (CD-testing-5)
 
 The runner gives every case a root `canoa.json` when the case has none (CD-architecture-29). That text is a package with the four targets, no dependency, and the case folder as its source folder (PRJ1; `cli-and-projects.md`, section 5.2):
 
@@ -182,7 +183,7 @@ The runner gives every case a root `canoa.json` when the case has none (CD-archi
 }
 ```
 
-The package is a program when its folder holds a `main.cn` or `main.canoa` that declares `main`, and a library otherwise (MOD3). A one-file case is the only source file of its package. A case folder with its own `canoa.json` uses that file, and that file sets `"src": "."`. (CD-testing-6)
+The package is a program when its folder holds a `main.cn` or `main.canoa` that declares `main`, and a library otherwise (MOD3). A one-file case is the only source file of its package. A case folder with its own `canoa.json` uses that file, and that file sets `"src": "."`. The one exception is the case of `source-folder-missing`: its `src` names a folder that the case does not hold, and the case folder holds only its `canoa.json`, with the mark on the line of `src` (TEST2). For a case folder with its own `canoa.json`, the runner calls `canoa_host::find_sources` on the source folder of each package and passes the `Package::source` of each folder of `Sources::missing` to `set_missing_folders`. A one-file case and a folder without a `canoa.json` pass nothing. (CD-testing-6)
 
 ### 4.2 The marks
 
@@ -192,11 +193,11 @@ A **mark** is a comment at the end of a line: `//~` and one or more names of dia
 mark      = "//~" ( " " diag )+
 diag      = code | name
 code      = "CN" digit digit digit digit
-name      = the name of a row of the code table, or X1 to X6, W1 to W3
+name      = the name of a row of the code table
 ```
 
 - A mark names the code and the line of a diagnostic. The line is the line of the start of the primary span. The column is not compared (TEST2).
-- A name is turned into its code through the code table (`../language/diagnostics.md`, section 6.6). An unknown name or code is an error of the case: the runner reports it, and the run ends with exit code 2.
+- A name is turned into its code through the code table (`../language/diagnostics.md`, section 6.6). An unknown name or code is an error of the case: the runner reports it, and the run ends with exit code 2. X1 to X6 and W1 to W3 are names of rows of the code table, not aliases: each code has one name (`../language/diagnostics.md`, section 6.3). The runner compares a name byte for byte, so `//~ x1` names no row and is an error of the case.
 - Two diagnostics with one code on one line are written as two names: `//~ X1 X1`.
 - A mark can stand in every file of a case folder. A CN5xxx diagnostic is marked in the `canoa.json` of the case, which takes comments (PRJ1). A diagnostic with no place in any file has the empty span at offset 0 of the root `canoa.json` (`../language/diagnostics.md`, section 2.3, rule 4), so it is marked on the first line of `canoa.json` (TEST2); a case that expects one has its own `canoa.json`.
 - A mark can name a warning or a hint (`//~ W3`, a CN9xxx code). A case whose marks are all warnings or hints must compile.
@@ -208,7 +209,7 @@ name      = the name of a row of the code table, or X1 to X6, W1 to W3
 The runner builds the case with `Goal::Copies` for the targets of its root `canoa.json` (`architecture.md`, section 12.4), so the diagnostics of steps 1 to 5 are there, also the warnings and hints of the ownership pass (TEST2). Then (CD-testing-7):
 
 1. Let `E` be the multiset of the pairs (file, line, code) that the marks give.
-2. Let `A` be the multiset of the pairs (file, line, code) of the diagnostics of the build. The file is the path of the file of the primary span relative to the case folder, with `/` (the file name alone for a one-file case), and the line is the line of the start of the primary span. Every diagnostic has a primary span in a file (`../language/diagnostics.md`, section 2.3).
+2. Let `A` be the multiset of the pairs (file, line, code) of the diagnostics of the build. The file is the path of the file of the primary span relative to the case folder, with `/` (the file name alone for a one-file case), and the line is the line of the start of the primary span. Every diagnostic has a primary span in a file (`../language/diagnostics.md`, section 2.3). For a diagnostic of `ToolPlace::Native` (stage B of a case of CD-testing-35), the file is the path of the place relative to the case folder, and the line comes from the text of the place. A mark in that file of the case names it (TEST2: a mark can stand in every file of a case folder).
 3. The case passes when `A == E`. No other line may get a diagnostic (TEST2).
 4. Else the report lists each pair of `E` that is missing from `A` as `missing`, and each pair of `A` that is not in `E` as `unexpected`, with the message of the diagnostic.
 
@@ -228,11 +229,31 @@ export fn main() {
 
 - one case for each code of the code table except CN0xxx (section 3.4, test 8);
 - the case `tests/check/modules-same-name/` with `util.cn` and `util.canoa` and the mark `//~ CN2200` on line 1 of `util.cn` (TEST1; section 11);
-- one case for each row of SYN14 and SYN15 and for each error of VAL13, by the gate of M3 (ROAD);
+- the case `tests/check/modules-entry-statement/`: its `canoa.json` has `"main": "main.cn"`, and `main.cn` holds only the statement `print("hi")`. The one mark is `top-level-statement` (CN2211) on that line: the project model gives no `entry-without-main` (CN5104) for a file with an error of step 1 (`architecture.md`, section 12.2, the checks of the key `"main"`);
+- the case `tests/check/modules-missing-import.cn`: `import { Todo, load } from "./nowhere"`, a function with a parameter of type `Todo`, and a call `load()` in its body. The one mark is `module-not-found` (CN2201) on the line of the import; the uses give nothing (`../language/types-and-checking.md`, section 3.5, rule 10);
+- the row cases of every key of SYN14 (section 4.5), and one case for each row of SYN15 and for each error of VAL13, by the gate of M3 (ROAD);
 - the cases of TEST2 that show that a rule gives no error: a case with no mark for each such rule that `../language/values-and-ownership.md` and `../language/types-and-checking.md` name (VAL13; TYP9, point 6);
 - the 13 corpus check cases and the check twin of `destructure-rest` (section 10);
 - the three check cases of the ownership lab (section 10.5);
 - the check cases of M5 (section 15).
+
+### 4.5 The cases of the rows of SYN14
+
+A **row case** is a check case of a row of SYN14 (TEST2). `../language/typescript-forms.md`, section 2.8 (CD-tsforms-10), gives its files, its plain text, the cases of each row and the six steps of its test. This section says how the runner fits them in (CD-testing-56).
+
+1. **The name.** A check case is a row case when its name is `syntax-<key>` or `syntax-<key>-<n>`, where `<key>` starts with `ts-` or is `lambda-parameter` or `lambda-result-type`, and `<n>` is a number from 1 with no leading zero. A key never ends with a digit, so the name gives its key. A row case whose key is not a key of `TS_LINES` is an error of the suite.
+2. **The files.** A row case is a folder. It holds `case.cn` and `expected.message`. It holds `expected.fixed` when the diagnostic of the row has a fix, and `expected.fixed2` when it has two. It holds `expected.safe`, one line and a line feed (`1` or `2`), when one of these fixes is safe. It also holds the other modules of rule 4 of that section. Of the check cases, only a row case holds files whose names start with `expected.`.
+3. **The steps.** Step 4 of section 6.2 builds a row case with the plain text of its `case.cn` in place of that file, and compares the diagnostics with the marks of the case by section 4.3. A mark ends its line, so the lines are those of `case.cn`. That comparison is step 1 of the test. Then the runner runs steps 2 to 6 of the test on the same build. Step 4 of the test builds the folder once more for the safe fix, with `Goal::Copies` and with the fixed text in place of `case.cn`. The case passes when every step passes.
+4. **The set of row cases.** For each key of `TS_LINES`, let `n` be the largest of the number of its lines, the number of its samples in `TS_SAMPLES`, and 2 for `ts-record-type`. When `n` is 1, the key has the one folder `syntax-<key>`, or the folders `syntax-<key>-1` to `syntax-<key>-<m>` with `m` at least 2. When `n` is 2 or more, it has the folders `syntax-<key>-1` to `syntax-<key>-<m>` with `m` at least `n`. The numbers have no gap, and a key never has both forms. Step 1 of section 6.2 checks this (section 3.4, test 9), and a key that breaks it is an error of the suite. The runner cannot count the further cases of rule 2 of that section, which make `m` larger than `n`; the review of the row checks them. Until `tests/gates/met.txt` names `m3` (section 14.2), a key with no row case is skipped.
+5. **The report.** After the pairs of section 4.3, a failed row case lists each failed step of the test on its own line, indented by two spaces:
+   - `code: no diagnostic in case.cn` or `code: <name> is not a code of the row` (step 2);
+   - `message: expected "<text>", got "<text>"`, with each line feed of a text written as the two characters `\` and `n` (step 2);
+   - `fix <k>: line <n>: expected "<line>", got "<line>"` for the first line that differs from `expected.fixed` (`k` is 1) or `expected.fixed2` (`k` is 2), with `none` without quotes for a missing line; `fix <k>: missing` when the diagnostic has no fix `k`; `fix <k>: unexpected` when it has a fix `k` and the case has no file for it (step 3);
+   - `safe fix: expected <k>, got <j>`, where `<k>` is the number in `expected.safe` and `<j>` the numbers of the fixes with the mark "safe", separated by one space; each is `none` when there is no such fix (step 3);
+   - `safe <k>: the row is reported again at case.cn:<line>` (step 4);
+   - `node: no <kind> node holds the primary span` (step 5);
+   - `sample: <file> does not hold the code of the sample` (step 6).
+6. **`--bless`** never writes a file of a row case (section 5.8).
 
 ## 5. The conformance suite
 
@@ -320,7 +341,7 @@ trap: index out of range
 | `main.ts` | a hand-written TypeScript file that imports Canoa modules of the case by their output names (`./todos.cn.ts`; FFI8). It is the entry of the case: the entry file of section 6.3 imports it, and its top-level code runs. A case with `main.ts` has no `main.cn` or `main.canoa`, and its `canoa.json` configures the target `ts` only. (CD-testing-50) | no |
 | `package.json` | the npm packages of a foreign-value case (TEST1): `{ "private": true, "type": "module", "dependencies": { ... } }` with exact versions. Each of its dependencies stands with the same version in the `devDependencies` of `tests/conformance/package.json`, which the runner installs one time for the suite (section 6.4); step 1 of section 6.2 checks this, and a difference is an error of the case. (CD-testing-51) | no |
 
-A file of another name in a case folder is an error of the case. (CD-testing-9)
+A file of another name in a run case folder is an error of the case; section 4.1 gives the files of a check case. (CD-testing-9)
 
 The name of a case, the last part of its case path without the extension of a one-file check case, matches `[A-Za-z0-9_-]+`, so the key of an equivalence table keeps its capital letters (section 5.11). Two names of one area never differ only in the case of their letters, because the file systems of macOS and Windows do not tell them apart. Step 1 of section 6.2 checks both rules. (CD-testing-52)
 
@@ -540,10 +561,10 @@ The runner reads the repository from the working folder, which must be the root 
 
 The runner runs these steps (CD-testing-19):
 
-1. **Read the suite.** Read `tests/conformance/skip.json`, `tests/conformance/package.json`, every run case folder and every check case. Check each case by section 5.3 (its files, its name and its `package.json`) and its `canoa.json` by section 6.3, `skip.json` by section 5.6, and each mark by section 4.2. Any error ends the run with exit code 2.
+1. **Read the suite.** Read `tests/conformance/skip.json`, `tests/conformance/package.json`, every run case folder and every check case. Check each run case by section 5.3 (its files, its name and its `package.json`), each check case by section 4.1 (its files) and by section 5.3 (its name and its `package.json`), the row cases of SYN14 by section 4.5, the `canoa.json` of each case by section 6.3, `skip.json` by section 5.6, and each mark by section 4.2. Any error ends the run with exit code 2.
 2. **Select.** Take the cases that the filters and `--list` select. Sort the run cases by case path, as UTF-8 bytes, and give each its case id (section 1).
 3. **Find the tools.** For each selected target, find the tools of section 6.4 with `canoa_host` (`architecture.md`, section 13.2). A missing tool ends the run with exit code 2 and names the tool (TEST1, TEST6).
-4. **Check cases.** For each selected check case, in parallel: make one workspace, give it the files of the case and its root `canoa.json` (section 4.1), build with `Goal::Copies`, and compare by section 4.3.
+4. **Check cases.** For each selected check case, in parallel: make one workspace, give it the files of the case and its root `canoa.json` (section 4.1), call `set_missing_folders` as section 4.1 says, build with `Goal::Copies`, and compare by section 4.3. A row case of SYN14 gets the plain text of its `case.cn` in place of that file, and then runs the steps of section 4.5, item 3.
 5. **Compile the run cases.** For each selected run case and each selected mode, in parallel: make one workspace for the case (`architecture.md`, section 12.8), give it the files of the case and its root `canoa.json`, and build with `Goal::Emit` for each configured target where the case is not `unsupported`. `EmitOptions::namespace` is the case id (`Some("c0042")`), and each printer turns it into the name space of section 6.3. `EmitOptions::tests` is on for a case of the area `tests` (section 5.9). `BuildOptions` come from the mode (sections 5.7 and 8.2). When the Kotlin variant `android` runs (section 6.4), Kotlin is built one more time with the platform `android` in place of the platform of the root `canoa.json`. From M2, in the mode `normal`, the runner also builds with `Goal::Copies`. A case whose build has an error fails with its diagnostics and is left out of the native projects of that mode. A warning or a hint does not fail a run case: the marks of check cases test them (section 4).
 6. **Write the native projects.** For each pair of mode and target, write one native project under `target/conformance/<mode>/<target>/`, and for the Kotlin variant `android` under `target/conformance/<mode>/kotlin-android/`, by section 6.3: the files of every case of step 5 that has that target, each in its name space, one copy of the runtime, the entry file, and the files of section 7. The files are written with `canoa_host::apply`, so an unchanged file keeps its time and the native tool does not build it again (`architecture.md`, section 13.1).
 7. **Build.** Build every variant of every native project (section 6.4), up to `--jobs` at one time. When a build fails:
@@ -583,7 +604,7 @@ For the case `c0042`:
 | `ts` | the folder `cases/c0042/`: `main.cn.ts` and the other module files, `cn_test.ts`, and the `main.ts` of the case | `cn_rt.ts` and `entry.ts` at the root of the project | `cn_main` of `cases/c0042/main.cn.ts` | `cn_test_main` of `cases/c0042/cn_test.ts` |
 | `rust` | the folder `src/canoa/c0042/`: the module files, `cn_rec.rs`, `cn_test.rs`, and `cn_root.rs` with the inline modules of the case; the module `canoa::c0042` | `src/canoa/cn_root.rs`, `src/canoa/cn_rt.rs` and `src/main.rs` | `canoa::c0042::main::cn_main` | `canoa::c0042::cn_test::cn_test_main` |
 | `swift` | the prefix `c0042_` on every top-level name, also on `public` names, and on every file name (TEST1, issue 23): `Sources/Conformance/c0042_main.cn.swift`, `c0042_cn_rec.swift`, `c0042_cn_test.swift` | `Sources/Conformance/cn_rt.swift` and `Sources/Conformance/main.swift` | `c0042_cnMain` | `c0042_cnTestMain` |
-| `kotlin` | the package `conformance.c0042` before the package of each module, in the folder `src/conformance/c0042/`: `main.cn.kt` in the package `conformance.c0042.main`; `cn_rec.kt` and `cn_test.kt` in the package `conformance.c0042` | `src/conformance/cn_rt.kt` in the package `conformance`, and `src/conformance/Entry.kt` | `conformance.c0042.main.cnMain` | `conformance.c0042.cnTestMain` |
+| `kotlin` | the package `conformance.c0042` before the package of each module, in the folder `src/conformance/c0042/`: `main.kt` in the package `conformance.c0042.main`; `cn_rec.kt` and `cn_test.kt` in the package `conformance.c0042` | `src/conformance/cn_rt.kt` in the package `conformance`, and `src/conformance/Entry.kt` | `conformance.c0042.main.cnMain` | `conformance.c0042.cnTestMain` |
 
 The start functions have the signatures of `../language/execution.md`, section 3.5, and the test start functions have the same signatures (`cli-and-projects.md`, section 8.2). A case of the area `tests` has a test start function and no start function. A case with `main.ts` has neither: the entry file imports its `main.ts`. The folder or the prefix of the case id maps an error of a native tool to its case (section 6.2, step 7).
 
@@ -627,7 +648,7 @@ fn main() -> std::process::ExitCode {
 The runner writes `src/canoa/cn_root.rs` in the form of `architecture.md`, section 11.4: the attributes of TGT3; `pub mod canoa {`; the items that the Rust root file of step 7 holds besides the modules of the build unit, one time (the module `cn_rt`, and the root function `cn_isolate` in the form of `../targets/rust.md`); one line for each case, in the order of the case ids; and `}`. Without the attributes, `-D warnings` rejects the generated code; with a second `pub mod canoa` around the file, the paths `crate::canoa::...` of the generated code fail. A sample:
 
 ```rust
-#[allow(dead_code, unused_variables, unused_assignments, non_snake_case, non_camel_case_types, non_upper_case_globals)]
+#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]
 #[forbid(unsafe_code)]
 pub mod canoa {
     pub mod cn_rt { include!("cn_rt.rs"); }
@@ -642,7 +663,7 @@ The `cn_root.rs` of a case holds its inline modules, with paths relative to the 
 ```rust
 pub mod cn_rec { include!("cn_rec.rs"); }
 pub mod cn_test { include!("cn_test.rs"); }
-pub mod todo { include!("todo.rs"); }
+pub mod todo { include!("todo.cn.rs"); }
 ```
 
 Swift, `Sources/Conformance/main.swift`:
@@ -693,8 +714,8 @@ The runner runs these commands in the folder of each native project. CI installs
 | `ts` | newest | `node <suite>/node_modules/tsc-newest/bin/tsc -p tsconfig.json` | `node entry.ts <id> <args>`; with `bun` in `engines.txt` also `bun entry.ts <id> <args>` |
 | `rust` | 1.98 | `cargo +1.98 build --target-dir target-1.98` with `RUSTFLAGS="-D warnings"` | `target-1.98/debug/canoa-conformance <id> <args>` |
 | `rust` | stable | `cargo +stable build --target-dir target-stable` with `RUSTFLAGS="-D warnings"` | `target-stable/debug/canoa-conformance <id> <args>` |
-| `swift` | default | `swift build -c debug -Xswiftc -warnings-as-errors` | `.build/debug/Conformance <id> <args>` |
-| `swift` | mainactor | `swift build -c debug -Xswiftc -warnings-as-errors -Xswiftc -default-isolation -Xswiftc MainActor --build-path .build-mainactor` | `.build-mainactor/debug/Conformance <id> <args>` |
+| `swift` | default | `swift build --no-color-diagnostics -c debug -Xswiftc -warnings-as-errors` | `.build/debug/Conformance <id> <args>` |
+| `swift` | mainactor | `swift build --no-color-diagnostics -c debug -Xswiftc -warnings-as-errors -Xswiftc -default-isolation -Xswiftc MainActor --build-path .build-mainactor` | `.build-mainactor/debug/Conformance <id> <args>` |
 | `kotlin` | jvm | `kotlinc -language-version 2.2 -api-version 2.2 -Werror -jvm-target 21 -cp <coroutines> -d build/classes <files>` | `java -cp build/classes:<stdlib>:<coroutines> conformance.EntryKt <id> <args>` |
 | `kotlin` | android | the same, for a project lowered with the platform `android`, in `target/conformance/<mode>/kotlin-android/` | the same; only when the Kotlin runtime has a routine that only the platform `android` uses (TEST6, NUM5; `../targets/kotlin.md` lists these routines) |
 
@@ -742,7 +763,7 @@ conformance: 2 passed, 2 failed, 1 skipped, 1 xfail; 4 targets, 5 modes; 38.2 s
 ```
 
 - The first word of a case line is its result. `FAILED`: the case fails (section 4.3 or 6.6). Else `xfail` when `skip.json` has an `xfail` entry of the case for a selected target, then `skip` when it has an `unsupported` entry; the line names each such entry as `<target>: unsupported (<decision>)` or `<target>: <issue>`, joined by `; `. Else `ok`.
-- A failed check case lists each pair of section 4.3, item 4 on its own line: `missing <file>:<line> <name>` or `unexpected <file>:<line> <name>: <message>`, where `<name>` is the name of the row of the code in the code table.
+- A failed check case lists each pair of section 4.3, item 4 on its own line: `missing <file>:<line> <name>` or `unexpected <file>:<line> <name>: <message>`, where `<name>` is the name of the row of the code in the code table. A failed row case of SYN14 also lists the lines of section 4.5, item 5.
 - The last line counts the selected cases, check and run, by the first word of their lines (`ok` is `passed`), then gives the number of selected targets, the number of modes that ran and the wall-clock time in seconds with one decimal.
 - A run is named `<target>/<variant> <mode>`, and `node` or `bun` follows on TypeScript. The variants are `oldest` and `newest` (`ts`), `1.98` and `stable` (`rust`), `default` and `mainactor` (`swift`), `jvm` and `android` (`kotlin`).
 - A failed run case lists each failure on its own line, indented by two spaces: a run that is not right as `<run>: line <n>: expected "<line>", got "<line>"` (section 6.6; `none` stands without quotes) or `<run>: end "<end>", expected "<end>"`; a run that passed the time limit as `<run>: timeout`; the failures of items 4 and 5 of section 6.6; the diagnostics or the first five lines of the native errors of a build that failed (section 6.2, steps 5 and 7); the runs of a `tests` case that differ (section 5.9).
@@ -755,7 +776,7 @@ Exit codes:
 | --- | --- |
 | 0 | no selected case failed: each line is `ok`, `skip` or `xfail` |
 | 1 | a case failed, or an `xfail` passed |
-| 2 | an error of the suite: a bad case, a bad mark, a bad `skip.json`, a filter that selects nothing, an `xfail` entry of a case of a `--list` file (section 15), a missing toolchain, two texts of one runtime file (section 6.3) |
+| 2 | an error of the suite: a bad case, a bad mark, a row case whose key is not in `TS_LINES`, a key of SYN14 whose row cases break section 4.5, item 4, a bad `skip.json`, a filter that selects nothing, an `xfail` entry of a case of a `--list` file (section 15), a missing toolchain, two texts of one runtime file (section 6.3) |
 
 ### 6.8 Running one case
 
@@ -850,11 +871,11 @@ let package = Package(
 `swiftLanguageModes: [.v6]` is `-swift-version 6`. The two builds are:
 
 ```sh
-swift build -c debug -Xswiftc -warnings-as-errors
-swift build -c debug -Xswiftc -warnings-as-errors -Xswiftc -default-isolation -Xswiftc MainActor --build-path .build-mainactor
+swift build --no-color-diagnostics -c debug -Xswiftc -warnings-as-errors
+swift build --no-color-diagnostics -c debug -Xswiftc -warnings-as-errors -Xswiftc -default-isolation -Xswiftc MainActor --build-path .build-mainactor
 ```
 
-on Linux and on macOS (TEST3, TEST6).
+on Linux and on macOS (TEST3, TEST6). Measured with Swift 6.4.2: without `--no-color-diagnostics`, `swift build` writes color codes into the captured output, and step 7.1 of section 6.2 and the report read that output.
 
 **Kotlin**:
 
@@ -957,7 +978,7 @@ In portable code, a difference that no point explains is a bug of Canoa (G1).
 
 A test that fails the same way on every target gets no list. With `--target <name>` only one target runs, so no test differs and no list is printed.
 
-A sample: the module `src/todo.cn` holds four tests. The second one fails the same way on every target. The third one fails on Swift only. The fourth one calls a host-form `extern fn` on Swift and Kotlin.
+A sample: the module `src/todo.cn` holds three tests. The second one fails the same way on every target. The third one fails on Swift only. The module `src/ui/device.cn` holds the test `the device has a name`. It calls an `extern fn` of its module that has inline text for `ts` and `rust` only, so the module needs the host project on Swift and Kotlin (`../language/execution.md`, section 8.7, point 1); `todo.cn` does not import it. The host need is decided for each module, so these tests stand in two modules, and `todo` comes before `ui/device` in the byte order of module paths.
 
 ```text
 ok a new todo is open
@@ -974,7 +995,7 @@ Results differ between targets. These are the differences that G10 allows:
   1. time and memory use
 ```
 
-The list goes on with points 2 to 11 and the two sentences, as above. The outputs are not printed, because they are equal on the four targets. The exit code is 0 when every test that ran passes, 1 when a test fails, and 2 for a configuration error (`../language/execution.md`, section 8.6).
+The list goes on with points 2 to 11 and the two sentences, as above. The outputs are not printed, because they are equal on the four targets. The exit code is the first that applies in the order of TOOL5: 3 for CN0001 or CN0003; 2 for a configuration error or a target that could not run; 1 for an error of the program or a failed test; 3 when the only errors are CN0002; else 0 (`../language/execution.md`, section 8.6; `cli-and-projects.md`, section 4.8, step 12). The sample ends with 1, and its summary on standard error is `2 passed, 2 failed, 1 need the host project` (`cli-and-projects.md`, section 4.8, step 11).
 
 ## 10. The port of the POC corpus
 
@@ -1242,6 +1263,7 @@ The corpus has no case for a trap ending, a `test` block, an `extern`, raw text,
 - `conformance/run/traps/index-out-of-range/`: the read `xs[3]` of a three-element array traps after two printed lines (M2).
 - `conformance/run/traps/null-value/`: `x!` on a `null` optional traps with `null value` (M2).
 - `conformance/run/traps/index-in-loop/`: the sample of section 5.2 (M2).
+- `conformance/run/traps/print-trap-in-part/`: one printed line, then ``print(`total: ${int.MAX + n}`)`` with `n` read from a computation traps with `integer overflow`; standard output holds only the first line, with no `total: ` (STR7) (M2).
 - one case for each other first line of `../language/execution.md`, section 5.2, named by the line (the line `foreign exception` is the case `conformance/run/ffi/foreign-exception/`): `conversion-out-of-range`, `negative-exponent`, `invalid-char`, `invalid-argument`, `wrong-thread` (M5), `used-while-initialized`, `initializer-failed` (M2).
 
 **Tests** (`run/tests/`; M3 and M5; section 5.9):
@@ -1295,6 +1317,15 @@ The runner checks every check case whose name starts with `ffi-` or `foreign-` a
 **`std:json`** (`run/std/`; M5): one case `conformance/run/std/json-wire-<n>/` for each row `n` of the wire table, and one case `conformance/run/std/json-decode-<n>/` for each decode rule `n` of `../language/prelude-and-std.md`, section 17.
 
 **Tables of numbers and text**: the cases of section 5.12, the equivalence tables of section 5.11, and the index-rule cases of section 5.10.
+
+**`print`** (`run/text/`; M2 and M5):
+
+- `conformance/run/text/print-nested/`: a hole of `print` calls a function that prints, and `print(f())` calls a function `f` that prints and returns a string; each inner line comes first, and each outer line is whole (STR7) (M2).
+- `conformance/run/text/print-exit-in-part/`: after one printed line, a hole of `print` calls a function that calls `process.exit(3)`; standard output holds only the first line, and the status is 3 (STR7) (M5, because `std:process` lands at M5).
+
+**Native conversions** (`run/numbers/`; M3):
+
+- `conformance/run/numbers/conversions-same-native-type/`: `i64(n)`, `i64.wrap(n)` and `i64(i)` with `n: int` and `i` the counter of a loop over `0..<3` (a `Counter32` counter on Kotlin), `x << c` with `x: u32` and `c: u32`, a `float` hole and an `f32` hole print the same text on four targets and compile under the flags of TEST3 (`../language/numbers-and-text.md`, section 6, rule 8).
 
 **The ownership lab** (TEST7, point 7; `../language/values-and-ownership.md`, section 13.5):
 
@@ -1457,7 +1488,7 @@ TEST4 gives no step for `derived-list` and `tree-leaves`; they are measured from
 2. **Check** the output: run both programs with `n = size / 100`. The two lines must be equal; otherwise the workload fails with "the outputs differ".
 3. **Time.** Run eleven pairs with `n = size`: the hand-written program, then the generated program. Drop the first pair. Then run eleven pairs with `n = 0` and drop the first pair. Each run is timed by the wall clock of the harness (`canoa_host::Stopwatch`), and its peak memory is the maximum resident set size that GNU time reports with `-f %M` (`/usr/bin/time` on Linux, `gtime` on macOS; section 14.3).
 4. **Compute.** The time of a program is the median of its ten runs with `size` minus the median of its ten runs with 0. The time ratio is the time of the generated program divided by the time of the hand-written program. The memory ratio is the median peak memory of the generated program with `size` divided by that of the hand-written program. A time of 0 or less fails the workload with "the size is too small".
-5. **Judge.** The workload passes on the target when both ratios are at most the budget of `budgets.toml` (TEST4), and neither ratio grew by more than 10% against the last stored result of `main` on the same CPU model (section 12.4). A workload with no budget is measured and stored only.
+5. **Judge.** The workload passes on the target when both ratios are at most the budget of `budgets.toml` (G8, TEST4), and neither ratio grew by more than 10% against the last stored result of `main` on the same CPU model (section 12.4). A workload with no budget is measured and stored only.
 
 TypeScript runs on Node and on Bun: the hand-written program runs on the same engine as the generated one, each engine has its own ratios, and each must pass the one `ts` budget. Kotlin runs on the JVM. Swift runs on Linux and on macOS (TEST4). Rust uses the flags of the template.
 
@@ -1582,7 +1613,7 @@ facts-s = 0.01
 peak-memory-mb = 500
 ```
 
-`matmul` takes the values of the numeric loop with `int`, because it is a numeric loop with `int` indices (CD-testing-42). The section `[compiler]` holds absolute budgets, not ratios (section 12.6); its key `transform-s` is added with the first measurement of a `transform` (TEST4, step M4). A lab can change a start value one time, in writing (TEST4).
+`matmul` takes the values of the numeric loop with `int`, because it is a numeric loop with `int` indices (CD-testing-42). The section `[compiler]` holds absolute budgets, not ratios (section 12.6); its key `transform-s` is added with the first measurement of a `transform` (TEST4, step M5). A lab can change a start value one time, in writing (TEST4).
 
 ### 12.4 The machine rule
 
@@ -1615,9 +1646,11 @@ The benchmarks run on one fixed class of machine (TEST4). (CD-testing-43)
 | an edit to the diagnostics | 50 ms | after a cold check, `set_text` of the module of 2,000 lines with one function body changed, then `build` with `Files::One` and `Goal::Check` |
 | the facts step | 10 ms | `solve_facts` alone, after a cold check |
 | peak memory | 500 MB | `VmHWM` of `/proc/self/status` after all of the above (CD-architecture-50) |
-| one `transform` of the service | the first measurement | `build` with `Files::One` and `Goal::Emit` for TypeScript and `EmitOptions::vite` (from M4) |
+| one `transform` of the service | the first measurement | `build` with `Files::One` and `Goal::Emit` for TypeScript and `EmitOptions::vite` (from M5, when the service comes; TOOL10) |
 
-CI fails when a value is above its budget, and when a value grew by more than 10% against the last stored result of `main` (TEST4). The same benchmark runs the static musl build of `canoa` against a glibc build with all cores; when musl loses more than 10%, the `linux-*` packages become glibc builds and two `linux-*-musl` packages are added (TEST4).
+The benchmarks call no `set_missing_folders`, so the list of missing source folders stays empty (section 4.1).
+
+CI fails when a value is above its budget, and when a value grew by more than 10% against the last stored result of `main` (G8, TEST4). The same benchmark runs the static musl build of `canoa` against a glibc build with all cores; when musl loses more than 10%, the `linux-*` packages become glibc builds and two `linux-*-musl` packages are added (TEST4).
 
 **The generated project** (CD-testing-44). `compiler.rs` makes it in memory with SplitMix64 and the seed 1:
 
@@ -1723,7 +1756,7 @@ In the depth series one more level adds a fixed number of tokens to each functio
 | Example | Commands | From step |
 | --- | --- | --- |
 | `shared/` | `canoa test` (four targets, one list of results) | M4 |
-| `hosts/vite/` | `npm install`, `npx vite build` | M4 |
+| `hosts/vite/` | `npm install`, `npm run build` (`canoa build`, then `vite build`) | M4 |
 | `hosts/cargo/` | `cargo build` | M4 |
 | `hosts/swiftpm/` | `swift build` | M4 |
 | `hosts/gradle/` | `./gradlew build` | M4 |
@@ -1752,7 +1785,7 @@ Each host of TEST6 runs on the GitHub runner image of this table; the fixed mach
 | Linux x64, fixed | self-hosted `canoa-bench` | the benchmarks and the compiler budgets (section 12.4) |
 | macOS arm64, fixed | self-hosted `canoa-bench-mac` | the Swift workloads |
 
-A missing toolchain fails the job (TEST6). A platform package of TOOL9 is published only when the jobs of its host are green (TEST6); a platform with no host here (`linux-arm64`, `darwin-x64`, `win32-arm64`) needs the green smoke job of `npm-and-vite.md`, section 4.4, step 4 (CD-npm-13).
+A missing toolchain fails the job (TEST6). A release publishes nothing unless these jobs are green (TEST6, CD-npm-13): the jobs of the three hosts (`npm-and-vite.md`, section 4.4, step 3), the smoke job of each platform package of its stage (step 4 there) and the install test (step 6 there). A smoke job runs on its host for `linux-x64`, `darwin-arm64` and `win32-x64`. It runs on a Linux arm64 runner for `linux-arm64`, on a Windows arm64 runner for `win32-arm64`, and on the macOS arm64 runner through Rosetta 2 for `darwin-x64`. The install test also runs on these machines.
 
 ### 14.2 The workflows
 
@@ -1814,9 +1847,9 @@ jobs:
 
 `.github/workflows/nightly.yml`, every night on `main`: `--random-search` (section 8.3) and the measured workloads with no budget.
 
-`.github/workflows/release.yml`, on a push of a tag `v*`: the release job of `npm-and-vite.md`, section 4.4. Its step 3 runs the jobs of this section on the three hosts with the executable of the release, and a platform package is published only when it belongs to the stage and its smoke job is green (TOOL9, TEST6).
+`.github/workflows/release.yml`, on a push of a tag `v*`: the release job of `npm-and-vite.md`, section 4.4. Its step 3 runs the jobs of this section on the three hosts with the executable of the release, and the release publishes nothing unless every job before the publish is green, the smoke job of each platform package of its stage included (TOOL9, TEST6).
 
-`ci/gate.sh <step>` runs the checks of that step in section 15 that run on Linux, and the job `macos` covers the macOS part of each gate. The file `tests/gates/met.txt` names the steps whose gate is met, one step for each line, written `m1` to `m6`. When the step is not in that file, `ci/gate.sh` prints its result and ends with status 0, so the job does not block. The change that first meets a gate adds its step to `met.txt`; from then on a failure of the gate fails the job and blocks the pull request. So a gate that was met stays met. (CD-testing-48)
+`ci/gate.sh <step>` runs the checks of that step in section 15 that run on Linux, and the job `macos` covers the macOS part of each gate. The release job covers the item of M6 for every published platform (`npm-and-vite.md`, section 4.4, step 6; ROAD, rule 2). The file `tests/gates/met.txt` names the steps whose gate is met, one step for each line, written `m1` to `m6`. When the step is not in that file, `ci/gate.sh` prints its result and ends with status 0, so the job does not block. The change that first meets a gate adds its step to `met.txt`; from then on a failure of the gate fails the job and blocks the pull request. So a gate that was met stays met. (CD-testing-48)
 
 ### 14.3 The installs
 
@@ -1829,7 +1862,7 @@ jobs:
 | Swift | 6.4.2 | `swiftly install 6.4.2` | the Xcode with Swift 6.4.2, `xcode-select -s` | none | 6.4.2 |
 | JDK | 25 (the floor of TGT5 is 21) | `actions/setup-java` with Temurin | the same | none | 25 |
 | Kotlin | 2.4.10, and `kotlinx-coroutines-core-jvm` 1.10.2, the version of the coroutines line of `../targets/kotlin.md`, section 3.8 | the `kotlinc` zip of the release, and that jar from Maven Central | the same | none | 2.4.10 and 1.10.2, through the jars of Gradle 9.8.1 |
-| Android SDK | API 34 | `android-actions/setup-android` | none | none | not verified here |
+| Android SDK | the platform 36 and the build tools 36.0.0: the `compileSdk` of the Android template (`cli-and-projects.md`, section 10.7) and the lowest and default build tools of AGP 9.5.1. `minSdk` 34 is the floor of TGT5 and needs no package | `android-actions/setup-android`, then `sdkmanager "platforms;android-36" "build-tools;36.0.0"` | none | none | AGP 9.5.1 sets 36.0.0 as its lowest and default build tools; the SDK here has no `platforms;android-34`, and the Android build of `cli-and-projects.md`, section 10.7 passed |
 | GNU time | any | on the benchmark machine | `gtime` on `canoa-bench-mac` | none | |
 
 The versions of this table are the ones that CI installs; a change of a version is a change of this chapter. `ci/install.sh` checks each version and fails when a tool is missing or has another version (TEST6). (CD-testing-55)
@@ -1868,7 +1901,8 @@ M0 holds labs L1 and L2, and both are done (ROAD).
 
 - [ ] The 25 rewritten corpus cases of step M3 pass.
 - [ ] The 13 corpus check cases pass.
-- [ ] One check case for each row of SYN14 and SYN15 and for each error of VAL13, also `-2 ** 2` and `-x ** 2` (NUM4; issue 31).
+- [ ] The row cases of every key of SYN14 pass (section 4.5; section 3.4, test 9). The case of `ts-unary-power` marks its sample `-x ** 2` on its first marked line, and `-2 ** 2` on a later line (NUM4; issue 31).
+- [ ] One check case for each row of SYN15 and for each error of VAL13 passes.
 - [ ] `conformance/run/numbers/fixed-width-table/` passes on four targets.
 - [ ] The six cases of `canoa test` (section 10.5: `pass`, `fail-message`, `trap-in-test`, `compare-targets`, `module-state`, `canoa-extension`) pass.
 - [ ] The formatter cases pass, the formatter is idempotent, and it keeps every golden file (section 3.4, test 3).
@@ -1899,7 +1933,7 @@ M0 holds labs L1 and L2, and both are done (ROAD).
 - [ ] `./gradlew build test` of `examples/kotlin/` passes, and the Android module builds.
 - [ ] The contract test passes from Swift and from Kotlin.
 - [ ] Zed opens both extensions with diagnostics and completion.
-- [ ] `npm install canoa`, `canoa new` and `canoa check` pass on every published platform.
+- [ ] `npm install canoa`, `canoa new` and `canoa check` pass on every published platform: the install test of the release job of 0.1 (`npm-and-vite.md`, section 4.4, step 6).
 
 This gate is the gate of the release 0.1 (ROAD).
 
@@ -1918,10 +1952,10 @@ M7 is not a gate of 0.1. If lab L4 fails, the step moves to [next] (ROAD).
 | CD-testing-3 | The mutation test uses seed 1, SplitMix64, 20 mutants for each file, four kinds of edit, and fails on a panic, a CN0xxx diagnostic or a build over 2 s. | 3.4 |
 | CD-testing-4 | A formatter case is `tests/format/<name>/` with `input.cn` and `output.cn`: one case for each row of the two tables of grammar 10.3 (`row-s<n>`, `row-e<n>`), four list cases, nine space cases, eight hugging cases and ten comment cases. | 3.5 |
 | CD-testing-5 | A check case name starts with its area and `-`; a corpus check case is `corpus-<name>`. | 4.1 |
-| CD-testing-6 | A check case with no `canoa.json` gets the text of section 4.1: `"src": "."` and the four targets, with the platforms `node` and `jvm`, the Swift module `CheckCase` and the Kotlin package `checkcase`; an own `canoa.json` sets `"src": "."`. | 4.1 |
+| CD-testing-6 | A check case with no `canoa.json` gets the text of section 4.1: `"src": "."` and the four targets, with the platforms `node` and `jvm`, the Swift module `CheckCase` and the Kotlin package `checkcase`; an own `canoa.json` sets `"src": "."`, except in the case of `source-folder-missing`; for a case folder with its own `canoa.json`, the runner passes the missing source folders of `find_sources` to `set_missing_folders`. | 4.1 |
 | CD-testing-7 | A check case passes when the multiset of (file, line, code) of the marks equals that of the diagnostics; the file is relative to the case folder, and the line is the line of the start of the primary span. | 4.3 |
 | CD-testing-8 | `engines.txt` names the TypeScript engines of a case; with no file the case runs on Node only. | 5.3 |
-| CD-testing-9 | A file of a case folder that section 5.3 does not name is an error of the case. | 5.3 |
+| CD-testing-9 | A file of a run case folder that section 5.3 does not name, or of a check case folder that section 4.1 does not name, is an error of the case. | 4.1, 5.3 |
 | CD-testing-10 | The areas are a closed list of 18 names. | 5.4 |
 | CD-testing-11 | A test of the runner counts the cases in `.canoa` (one in ten) and the case with both extensions. | 5.5 |
 | CD-testing-12 | The JSON schema of `skip.json`: `case` (`^conformance/run/[a-z]+/[A-Za-z0-9_-]+$`), `target`, `kind`, `decision` or `issue`, `reason`; sorted by case as UTF-8 bytes, then by target in the order `ts`, `rust`, `swift`, `kotlin`; an error ends the run with 2. | 5.6 |
@@ -1968,3 +2002,4 @@ M7 is not a gate of 0.1. If lab L4 fails, the step moves to [next] (ROAD).
 | CD-testing-53 | The `canoa.json` of a run case uses the Swift module `Conformance` and the Kotlin package `conformance`; with no file the runner gives the text of section 6.3. | 6.3 |
 | CD-testing-54 | The mark of `same-module-name` in `check/modules-same-name/` stands on line 1 of `util.cn`, the second file in path order. | 11 |
 | CD-testing-55 | The versions of section 14.3 are the versions that CI installs. | 14.3 |
+| CD-testing-56 | A row case of SYN14 is a check case `syntax-<key>` or `syntax-<key>-<n>` of a key of `TS_LINES`, and it is the only check case with files `expected.*`. The runner builds it from the plain text of `case.cn`, runs the steps of `../language/typescript-forms.md`, section 2.8 after section 4.3, checks from the gate of M3 that each key has its row cases, and reports each failed step on its own line; `--bless` never writes these files. | 4.5 |

@@ -151,7 +151,7 @@ When the project model has an error (any CN5xxx error of section 5.6 that the st
 | `--target <t>` | `build`, `watch`, `run`, `test` | every configured target; for `run` the first one | the target; it must be a configured target, else a usage error |
 | `--out-dir <dir>` | `build`, `watch` | the output folder of section 8.1 | the output folder of the one target of `--target` |
 | `--ownership on\|off` | `check --copies`, `build`, `watch`, `run`, `test` | `on` | `BuildOptions::ownership`; `off` gives the plain copy-on-share form of TEST7, point 1 |
-| `--facts normal\|conservative` | `check --copies`, `build`, `watch`, `run`, `test` | `normal` | `BuildOptions::facts`; `conservative` uses the conservative facts of MOD7 for every function (TEST7, point 2) |
+| `--facts normal\|conservative` | `check --copies`, `build`, `watch`, `run`, `test` | `normal` | `BuildOptions::facts`: `normal` is `FactsMode::Inferred`; `conservative` is `FactsMode::Conservative`, the conservative facts of MOD7 for every function (TEST7, point 2) |
 
 `--ownership` and `--facts` exist for the tests of TEST7 and for bug reports. A user build never needs them. `check` without `--copies` takes neither, because steps 1 to 4 do not read them. `BuildOptions::probe` has no flag (`architecture.md`, section 12.4). (CD-cli-3)
 
@@ -229,7 +229,7 @@ Samples:
 
 The code, the name and the message of the sample diagnostic are those of `../language/diagnostics.md`; its label and its note only show the form.
 
-**The fields of a diagnostic.** `name` is the name of the code in the code table. `source` is `canoa` for a diagnostic of a step, and `tsc`, `rustc`, `swiftc` or `kotlinc` for a diagnostic that a target compiler gave and that section 12.3 of `../language/interop.md` mapped (CN4601, CN4602, CN0002). `fixes` holds `{"title", "safe", "edits"}`, and each edit `{"file", "span", "text"}`.
+**The fields of a diagnostic.** `name` is the name of the code in the code table. `source` is `Diagnostic::source` (`architecture.md`, section 5.5): `canoa`, or `tsc`, `rustc`, `swiftc` or `kotlinc` for CN4601, CN4602 and CN0002. A diagnostic of `ToolPlace::Native` (`architecture.md`, section 12.7) has the workspace path of its file in `file`. Its `span`, `start` and `end`, and the snippet of the human form, come from the text of the place. `fixes` holds `{"title", "safe", "edits"}`, and each edit `{"file", "span", "text"}`.
 
 **The phases of `timing`** (`--timings`): `project` (finding and reading the `canoa.json` files), `read` (reading the source files), `snapshot` (step 1 of every file and step 2), `check` (step 3), `facts` (step 4 and the warnings that read facts), `api` (stage A), `typescript` (stage B), `lower` (step 5), `emit <target>` (steps 6 and 7 of one target), `write` (the write plans), `tool <name>` (a native tool: `tsc`, `cargo`, `swift`, `gradle`, `node`), `run` (the program or the test program). A phase that did not run has no line. The human form prints the same lines on standard error. (CD-cli-7)
 
@@ -238,7 +238,7 @@ The code, the name and the message of the sample diagnostic are those of `../lan
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://canoa.dev/schema/0.1/message.json",
+  "$id": "https://canoalang.org/schema/0.1/message.json",
   "title": "One line of canoa --message-format json",
   "oneOf": [
     { "$ref": "#/$defs/diagnostic" },
@@ -427,7 +427,7 @@ Notes on the schema:
 
 1. The objects are open (`additionalProperties` is not false on a message), so a reader of version 0.1 accepts the keys that a later version adds (rule 2 of section 3.7). The small values inside (`span`, `position`, `label`, `edit`, `fix`) are closed.
 2. `copy` carries `type`, then the fields of the JSON form of `../language/values-and-ownership.md`, section 11.1 (CD-ownership-27), in that order, then one more field: `configs`, the names of the configurations that have the entry, empty when every configuration has it. A configuration name is `<target>`, then `-<platform>` on `ts` and `kotlin`, then `-debug` or `-release` (`ts-browser-debug`). The last object of CD-ownership-27, the one with the field `summary`, is the `summary` message of the command: its field `summary` maps each reason to its count. So every line of `check --copies` is a message like every other, and the fields of CD-ownership-27 keep their names (problem P3 of section 18). (CD-cli-8)
-3. In a `test` message, `message`, `file` and `line` are present when `result` is `failed` and the protocol line was the same on every target that ran the test. `targets` holds one entry for each configured target that the run covered, in the order `ts`, `rust`, `swift`, `kotlin`; `line` is the protocol line of that target and `output` its output, both present when the target ran the test.
+3. In a `test` message, `message`, `file` and `line` are present when `result` is `failed` and the protocol line was the same on every target that ran the test. `result` follows the line or block of `testing.md`, section 9: `ok` for an `ok` line, `failed` for a `FAILED` line or block, and `needs-host` only when no target ran the test. A test that ran on some targets and needs the host project on others has `ok` or `failed`, and the entries of the other targets have the result `needs-host`. So `<p>`, `<f>` and `<h>` of section 4.8, step 11, are the numbers of `test` messages with `ok`, with `failed`, and with at least one target entry `needs-host` (R5-029). `targets` holds one entry for each configured target that the run covered, in the order `ts`, `rust`, `swift`, `kotlin`; `line` is the protocol line of that target and `output` its output, both present when the target ran the test.
 4. The field `summary` of the `summary` message is present for `check --copies` only: it maps each reason of `../language/values-and-ownership.md`, section 11.2, to its count, in the order of that table, without a reason that has no entry. With no entry it is `{}`.
 5. In the summary, `command` is the command word of section 3.1 without its flags, so `check --copies` and `check --compile` give `check` (CD-cli-6). `written` and `removed` count the files of output folders and scratch hosts that the command wrote and removed, and the files that `canoa new`, `canoa init`, `canoa fmt` and `canoa fix` wrote; a command that writes none gives 0. `exit` is the exit code of the command, and for `canoa run` it is the exit code of the build (the exit code of the program is the exit code of the process).
 
@@ -465,7 +465,7 @@ No other variable changes the output of a command. In particular the build mode 
 
 | Command | Requests to `Snapshot::build` (`files` is `Files::All` unless the row says otherwise) | Then |
 | --- | --- | --- |
-| `check` | `Goal::Check`; then `Goal::Facts { recorded }`, with the recorded API of each configured target (`None` when `.canoa/api/<t>.txt` is missing), and with no recorded text when `Goal::Check` gave an error; both with `BuildOptions { debug: true, ownership: true, facts: Normal, probe: false }`. Then, when stage B runs, `Goal::Emit { target: Ts, platform: <platform of ts>, emit: { check_layout: true, .. } }` with `debug: true` | the check folder and `tsc` (`../language/interop.md`, section 12.2) |
+| `check` | `Goal::Check`; then `Goal::Facts { recorded }`, with the recorded API of each configured target (`None` when `.canoa/api/<t>.txt` is missing), and with no recorded text when `Goal::Check` gave an error; both with `BuildOptions { debug: true, ownership: true, facts: FactsMode::Inferred, probe: false }`. Then, when stage B runs, `Goal::Emit { target: Ts, platform: <platform of ts>, emit: { check_layout: true, .. } }` with `debug: true` | the check folder and `tsc` (`../language/interop.md`, section 12.2) |
 | `check --copies` | `Goal::Copies` with `--ownership` and `--facts` | the copies of `Built::irs` (section 4.2) |
 | `check --compile` | as `check`; then for Swift, and for Rust with an output folder, `Goal::Emit` as `build --debug` | the build tools (section 4.3) |
 | `build` | for each target of the run, in the order `ts`, `rust`, `swift`, `kotlin`: `Goal::Emit { target, platform, emit: EmitOptions::default() }` with the mode and the two test flags | `plan_writes` and `canoa_host::apply` for each output folder and for `.canoa/maps/<t>/` and `.canoa/api/` |
@@ -485,7 +485,7 @@ Every command of this section starts with the same three steps, unless the comma
 
 1. **Arguments.** Read the arguments (section 3.2).
 2. **Project.** Find the project (section 3.3) and load the build unit (section 6.2). Each `canoa.json` goes into the workspace with `set_text` (`architecture.md`, section 12.2).
-3. **Sources.** List the source files of each package with `canoa_host::find_sources` on its source folder, read each one, and give it to the workspace with `set_text`, or with `set_not_utf8` when it is not UTF-8. Give the source folders that exist with `set_source_folders` (section 5.10). Then take a snapshot. An error of the project model stops the command here with exit code 2, after its diagnostics are printed (section 3.3).
+3. **Sources.** List the source files of each package with `canoa_host::find_sources` on its source folder, read each one, and give it to the workspace with `set_text`, or with `set_not_utf8` when it is not UTF-8. Give the `Package::source` of each folder of `Sources::missing` to `set_missing_folders` (section 5.10). Then take a snapshot. An error of the project model stops the command here with exit code 2, after its diagnostics are printed (section 3.3).
 
 These are the **common start**. A `HostError` in any step is a failure (`kind: "host"`) with the path and the error of the system, and exit code 2.
 
@@ -495,14 +495,14 @@ These are the **common start**. A `HostError` in any step is a failure (`kind: "
 canoa check [--message-format human|json] [--timings]
 ```
 
-Checks the build unit for every configured target. It writes no file outside `.canoa/check/ts/`.
+Checks the build unit for every configured target. It writes no file outside `.canoa/check/ts/`, except `.canoa/tsconfig.json` (section 10.1).
 
 The flow:
 
 1. The common start.
 2. Call `build` with `Goal::Check`. Keep its diagnostics.
-3. When step 2 gave no error: read `.canoa/api/<t>.txt` for each configured target (a missing file is `None`) and call `build` with `Goal::Facts { recorded }`. When step 2 gave an error: call `build` with `Goal::Facts { recorded: [] }`, so the warnings that read facts still come, and stage A does not run on a broken build unit (`architecture.md`, section 3.2). (CD-cli-11)
-4. **Stage B.** When `ts` is a configured target and step 2 gave no error: find the project's `typescript` package (`../language/interop.md`, section 12.1, rule 1). When it can run, call `build` with `Goal::Emit` for the TypeScript target, the `platform` of `canoa.json`, `debug: true` and `EmitOptions::check_layout`, write the check folder (`../language/interop.md`, section 12.2) and `.canoa/tsconfig.json` (section 10.1), run `tsc`, and map its errors (`../language/interop.md`, section 12.3). When it cannot run, add the warning `typescript-not-checked` (CN5202) with its reason.
+3. When the build of point 2 gave no error: read `.canoa/api/<t>.txt` for each configured target (a missing file is `None`) and call `build` with `Goal::Facts { recorded }`. When the build of point 2 gave an error: call `build` with `Goal::Facts { recorded: [] }`. Then step 4 and `fact_warnings` run (points 1 and 2 of stage A), so the warnings that read facts still come for the bodies that do not reach an error (MOD7), and the API comparison (point 3) does not run on a broken build unit (MOD2; `architecture.md`, section 3.2). (CD-cli-11)
+4. **Stage B.** When `ts` is a configured target and the build of point 2 gave no error (no error of steps 1 to 3 and none of the project model; `architecture.md`, section 12.4, CD-architecture-32): find the project's `typescript` package (`../language/interop.md`, section 12.1, rule 1). When it can run, call `build` with `Goal::Emit` for the TypeScript target, the `platform` of `canoa.json`, `debug: true` and `EmitOptions::check_layout`, write the check folder (`../language/interop.md`, section 12.2) and `.canoa/tsconfig.json` (section 10.1), run `tsc`, and map its errors (`../language/interop.md`, section 12.3): call `map_tool_errors` with `file_of` (`architecture.md`, section 12.7). `file_of` reads the header line of a generated file, and the whole text of any other file with `canoa_host::read_text`. When the project's `tsc` cannot run, add the warning `typescript-not-checked` (CN5202) with its reason. An error of `tsc` that names no file adds the same warning, and so does a run of `tsc` that ends with a status other than 0 and prints no error line (`../language/interop.md`, section 12.2, rule 3).
 5. Print the union of the diagnostics in the total order, the summary, and exit with the code of section 3.9.
 
 Human output, on standard error:
@@ -555,14 +555,14 @@ Runs `canoa check`, then the real build tool of each configured target in check 
 
 The flow:
 
-1. Steps 1 to 4 of `canoa check`. When a `typescript` package is missing or cannot run, the diagnostic is the error `target-not-checked` (CN5201) for `ts`, not the warning CN5202.
+1. Steps 1 to 4 of `canoa check`. When the project's `tsc` cannot run, gives an error that names no file, or ends with an error status and prints no error line, the diagnostic is the error `target-not-checked` (CN5201) for `ts`, with the reason of `../language/interop.md`, section 12.2, rule 3. It is not the warning CN5202.
 2. When steps 1 to 3 gave an error, stop: print the diagnostics and exit. No build tool runs on a broken build unit, because the generated sources would be old.
 3. For each configured target other than `ts`, in the order `rust`, `swift`, `kotlin`:
    1. **Files on disk.** For `swift`, and for `rust` with an output folder (section 8.1): run the flow of `canoa build --debug` for that target (section 4.4, steps 4 to 7), so the files on disk are fresh, but write no recorded API: `canoa check --compile` writes no file of `.canoa/api/` (`architecture.md`, section 3.3). For `rust` without an output folder and for `kotlin`, write nothing: the hook of the host project writes the sources during the native build.
    2. **The tool.** Find the folder and the tool of the table of `../language/interop.md`, section 12.1: the nearest `Cargo.toml`, `Package.swift` or `gradlew` at or above the package folder. Missing → the error `target-not-checked` with the reason, for that target, and go to the next target.
-   3. **Run** the command of the table in that folder, with the output captured: `cargo check --message-format=json`; `swift build`; `./gradlew <project path>:compileKotlin --console=plain` for the platform `jvm` and `./gradlew <project path>:compileDebugKotlin --console=plain` for `android`. The project path is `:` and the package folder relative to the folder of `gradlew`, with `:` for `/`: `:android:compileDebugKotlin` for the folder `android/`, and `:compileKotlin` when the package folder is the folder of `gradlew`. On Windows the wrapper is `gradlew.bat`.
-   4. **Map** the errors and warnings of the tool to Canoa positions (`../language/interop.md`, section 12.3). The diagnostics get the `source` `rustc`, `swiftc` or `kotlinc`.
-   5. A tool that ends with a non-zero status and gives no error that the mapping understands (a dependency error, a network error, a broken manifest) is the error `target-not-checked` with the reason "`<tool>` failed before it compiled", and its last 20 lines of output are printed as the notes of that diagnostic.
+   3. **Run** the command of the table in that folder, with the output captured: `cargo check --message-format=json`; `swift build --no-color-diagnostics -Xswiftc -diagnostic-style=llvm`; `./gradlew <project path>:compileKotlin --console=plain` for the platform `jvm` and `./gradlew <project path>:compileDebugKotlin --console=plain` for `android`. The project path is `:` and the package folder relative to the folder of `gradlew`, with `:` for `/`: `:android:compileDebugKotlin` for the folder `android/`, and `:compileKotlin` when the package folder is the folder of `gradlew`. On Windows the wrapper is `gradlew.bat`.
+   4. **Map** the errors and warnings of the tool to Canoa positions (`../language/interop.md`, section 12.3): call `map_tool_errors` with the `file_of` of section 4.1, step 4. Each diagnostic has the first note "Reported by `<tool>`.", which `Diagnostic::source` reads (`architecture.md`, section 5.5).
+   5. A tool that ends with a non-zero status and gives no error that the mapping understands (a dependency error, a network error, a broken manifest) is the error `target-not-checked` with the reason "`<tool>` failed before it compiled", and its last 20 lines of output are printed as the notes of that diagnostic. A message that names no file is not such an error (`../language/interop.md`, section 12.3, step 1).
 4. Print the union of the diagnostics, the summary, and exit.
 
 Human output, sample with one mapped error:
@@ -598,7 +598,7 @@ The flow:
 3. **Inputs.** Print one `input` message for the `canoa.json` of each package of the build unit, then one for the source folder of each package, in the order of the packages (section 6.2). Only paths that exist are printed (PRJ5). The messages come first, so a hook that stops at an error still knows its inputs. A source folder stands for every file under it: Cargo watches a folder with all its files (section 10.3). (CD-cli-13)
 4. **The output folder** of each target: `--out-dir`, else the rule of section 8.1. A target with no output folder gives one `note` ("Target `<t>` has no output folder. Set \"out\" in canoa.json, or pass --out-dir."), writes no module file and no span map, and still writes its recorded API (step 7).
 5. **Build** each target: `Goal::Emit` (section 3.11) with the build mode, `--ownership` and `--facts`.
-6. **Write.** When the build of the target has no error and it has an output folder: `plan_writes(out folder, outputs, old manifest, owner)` and `canoa_host::apply` (section 8.5).
+6. **Write.** When the build of the target has no error and it has an output folder: `plan_writes(outputs, &old manifest, owner)`, then `canoa_host::apply(out folder, &plan)` (section 8.5).
 7. **Tool files.** When the build of the target has no error: when it has an output folder, the span map files of Rust and Kotlin into `.canoa/maps/<t>/` with a plan of their own; and the recorded API into `.canoa/api/<t>.txt` when its bytes differ from the file (MOD2: `canoa build` and `canoa sync` write it; `architecture.md`, section 11.5). The user commits the file, so a change of the native API shows in the diff.
 8. Print the diagnostics, the notes and the summary, and exit.
 
@@ -627,8 +627,8 @@ Runs `canoa build` and then again after each change, until it is stopped. It als
 The flow:
 
 1. Steps 1 to 8 of `canoa build`, without the exit. When `ts` is configured, also stage B of `canoa check` and the mirror (`npm-and-vite.md`, section 8.3).
-2. Watch with `canoa_host::watch`, by its contract (`architecture.md`, section 13.3, CD-architecture-40): the source folder of each package as `deep`, and the folder of each `canoa.json` as `flat`. The watcher skips every folder named `node_modules` or `.canoa` and every symbolic link to a folder.
-3. On a change: the watcher waits until 30 ms pass with no event, then gives the paths. Drop every path that is not a source file or a `canoa.json`, so the files that `canoa watch` writes itself (in an output folder inside a source folder too) start no round. Read each remaining path again: `set_text` when it exists, `remove` when it is gone. When no text changed, wait for the next change. Else take a snapshot; a changed `canoa.json` loads the build unit again (section 6.2), and the watch then covers the folders of the new build unit. When the watcher reports lost events, list the sources again with `find_sources` and read every file (`architecture.md`, section 13.3, point 4).
+2. Watch with `canoa_host::watch`, by its contract (`architecture.md`, section 13.3, CD-architecture-40): the source folder of each package as `deep`, and the folder of each `canoa.json` as `flat`. A source folder of the missing list (section 5.10) cannot be watched. For it, watch the nearest folder above it that exists as `flat`. The watcher skips every folder named `node_modules` or `.canoa` and every symbolic link to a folder.
+3. On a change: the watcher waits until 30 ms pass with no event, then gives the paths. Drop every path that is not a source file or a `canoa.json`, so the files that `canoa watch` writes itself (in an output folder inside a source folder too) start no round. A path that is a folder of the missing list, or a folder on the way to one, is kept: it loads the build unit again (section 6.2), as a changed `canoa.json` does. Read each remaining path again: `set_text` when it exists, `remove` when it is gone. When no text changed, wait for the next change. Else take a snapshot; a changed `canoa.json` loads the build unit again (section 6.2), and the watch then covers the folders of the new build unit. When the watcher reports lost events, list the sources again with `find_sources`, read every file, and call `set_missing_folders` again (`architecture.md`, section 13.3, point 4).
 4. Run steps 4 to 7 of `canoa build` and step 1's stage B and mirror. Print the new diagnostics. In the human form a line `[watch] <hh:mm:ss> <n> errors, <m> warnings, <w> written, <r> removed` ends each round, with the local time; in the JSON form a `summary` with `"command":"watch"` ends each round.
 5. Go to step 3. An error of the program or of the project model in a round does not stop the watch. Ctrl-C (SIGINT) stops the watch after the write in progress, with exit code 130 (128 + 2). A failure of steps 1 to 3 of the common start exits with 2 before the watch starts.
 
@@ -694,8 +694,8 @@ The flow:
 7. **Native build** of each scratch host (section 11.6). The scratch hosts of the targets are built one after the other, in the order of step 2.
 8. **Run** the test program of each target by the steps of `../language/execution.md`, section 8.6: the first run with no argument; after status 70 with the `FAILED` line of the test `Tj`, again with the name of `Tj+1` as the one argument. The current folder of the test program is the package folder. Standard input is empty; standard output and standard error are read. (CD-cli-18)
 9. **Compare** the results across the targets (`../language/execution.md`, section 8.6, steps 6 to 8).
-10. **Print** one line or block for each test, in the order of the list of the test program, by the layout of `testing.md`, section 9, on standard output. A test that needs the host project on some targets gets the line `needs the host project: <name> (<targets>)`.
-11. **Summary** on standard error: `<p> passed, <f> failed, <h> need the host project` and, when a target was skipped, `targets not run: <t> (<reason>)`.
+10. **Print** one line or block for each test, in the order of `testing.md`, section 9: module path, then source order, over every module of the root package, also a module that needs the host project on some targets (`../language/execution.md`, section 8.3, point 2), by the layout of `testing.md`, section 9, on standard output. A test that needs the host project on some targets gets the line `needs the host project: <name> (<targets>)`.
+11. **Summary** on standard error: `<p> passed, <f> failed, <h> need the host project` and, when a target was skipped, `targets not run: <t> (<reason>)`. `<p>` is the number of `ok` lines, `<f>` the number of `FAILED` lines, and `<h>` the number of `needs the host project` lines. So a test that ran on some targets and needs the host project on others counts in `<p>` or `<f>` and in `<h>`, and a test that no target ran counts only in `<h>` (R5-029).
 12. **Exit** with the first code of the order of section 3.9 that applies: 3 for a diagnostic CN0001 or CN0003; 2 for a CN5xxx error or a failure, such as a target that could not run (a missing tool, a build tool that failed before it compiled); 1 for an error of the program or a test that failed; 3 when the only errors are CN0002; else 0 (`../language/execution.md`, section 8.6).
 
 The standard error of each run of a test program is not printed when the run ended as the protocol expects (status 0, or status 70 after a `FAILED` line): the trap line is already in the `FAILED` line. In every other case its last 20 lines are printed after the result of the test that got the result `FAILED <name>: the test program stopped with status <status>`. (CD-cli-19)
@@ -885,7 +885,7 @@ The schema below is the normative form of sections 5.2 to 5.4, except the rules 
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://canoa.dev/schema/0.1/canoa.json",
+  "$id": "https://canoalang.org/schema/0.1/canoa.json",
   "title": "canoa.json",
   "type": "object",
   "additionalProperties": false,
@@ -987,9 +987,9 @@ The diagnostics of the project model are those of `../language/diagnostics.md`, 
 | the dependency folder holds no `canoa.json` | `dependency-not-found` (CN5105) | the value |
 | a cycle | `dependency-cycle` (CN5106) | section 6.4 |
 | a dependency without `name` | `dependency-without-name` (CN5107) | the value of the entry |
-| a key that differs from the `name` of the package | `dependency-name-mismatch` (CN5108) | the key, with a safe fix |
-| two packages whose names are equal, or equal after `-` becomes `_` (MOD5) | `package-name-collision` (CN5109) | the second entry |
-| a dependency that does not promise a target of the root | `dependency-target-missing` (CN5110) | the entry |
+| a key that differs from the `name` of the package | `dependency-name-mismatch` (CN5108) | the key, with a fix that is not safe (`../language/diagnostics.md`, section 7.12, rule 3) |
+| two packages whose names are equal, or equal after `-` becomes `_` (MOD5); a top-level module or folder whose name is the name of a package that its package depends on, directly or not, with `-` written `_` (section 6.3, rule 4) | `package-name-collision` (CN5109) | the second entry; for a module or a folder, the entry of section 6.3, rule 4 |
+| a package of the build unit that does not promise a target of the root | `dependency-target-missing` (CN5110) | the first entry that names the package in the order of section 6.2; one diagnostic for each missing target |
 | an output folder that another project owns, or a second output root of one native module (TGT6) | `two-output-roots` (CN5111, new) | the key of the target in the root `canoa.json` |
 | a runtime part needs a native dependency that the manifest does not list (TGT6) | `native-dependency-missing` (CN5112, new; a warning) | the key of the target |
 
@@ -1105,7 +1105,7 @@ The build unit of `api` holds the modules `main` of `api` and `shared/todo` of `
 | `Project::configs` | the configurations of `architecture.md`, section 5.4, from the targets and platforms |
 | `Project::threads` | `canoa_host::threads()`: `std::thread::available_parallelism`, or 1 (`architecture.md`, section 5.8, rule 2) |
 
-The model needs four values that `architecture.md`, section 12.2 has no field for: the entry module of the root package (step 2 checks it, and the emitters write `cn_main` for it), the Swift module, the Kotlin base package (MOD5), and the dependency keys of each package (the import resolution of step 2 maps a first part to a package by them). This chapter adds them (problem P7 of section 18): (CD-cli-30)
+The model needs four values that `architecture.md`, section 12.2 has no field for: the entry module of the root package (step 2 checks it, and the emitters write `cn_main` for it), the Swift module, the Kotlin base package (MOD5), and the dependency keys of each package (the import resolution of section 6.1 maps a first part to a package by them). This chapter adds them (problem P7 of section 18): (CD-cli-30)
 
 ```rust
 pub struct Package {
@@ -1131,23 +1131,24 @@ pub struct TargetConfig {
 
 1. A dependency folder holds a `canoa.json` when the workspace has a slot for that path (section 6.2); else `dependency-not-found`.
 2. The file of `main` exists when the workspace has a source slot for that path. The client gives every source file of each source folder (section 4, step 3), so no slot means no file: `main-file-missing`.
-3. An empty source folder and a missing one give the same slots, and a package with no Canoa file needs its source folder (section 6.5, rule 5). So the client gives the workspace the source folders that exist, after it listed the sources, with one more function of the workspace. The model reports `source-folder-missing` for a package whose source folder is not in the last list. (CD-cli-55; problem P15 of section 18)
+3. An empty source folder and a missing one give the same slots, and a package with no Canoa file needs its source folder (PRJ1; section 6.5, rule 5). So the client gives the workspace the source folders that `find_sources` did not find, with one more function of the workspace. The list starts empty. The model reports `source-folder-missing` for a package whose source folder is in the last list and holds no source file of the workspace. Then it gives no `main-file-missing` and no `entry-without-main` for that package. (CD-cli-55)
 
 ```rust
 impl Workspace {
-    /// The workspace paths of the source folders that exist on disk, sorted by bytes.
+    /// The `Package::source` of each source folder that `canoa_host::find_sources` reported missing.
+    /// The workspace keeps them sorted by bytes, and the list starts empty.
     /// A list that differs from the last one marks the project model as changed.
-    pub fn set_source_folders(&mut self, folders: Vec<Box<str>>) { todo!() }
+    pub fn set_missing_folders(&mut self, folders: Vec<Box<str>>) { todo!() }
 }
 ```
 
-The CLI, the language server and the service call it after each load of the build unit (section 6.2), and `canoa watch` before the snapshot of each round.
+The CLI, the language server and the service call it after each load of the build unit (section 6.2), and `canoa watch` also after it lists the sources again (section 4.5, step 3). The conformance runner calls it for a case folder with its own `canoa.json` (`testing.md`, section 4.1). A client that reads no folder does not call it.
 
 ## 6. Packages and dependencies
 
 ### 6.1 Specifiers
 
-An import specifier names a module (MOD1; `../language/types-and-checking.md`, section 3.5). Step 2 resolves it by the first row that holds:
+An import specifier names a module (MOD1; `../language/types-and-checking.md`, section 3.5). `canoa_project` resolves it, when it makes a snapshot, into the `ImportTarget` that step 2 reads (`architecture.md`, section 8; CD-architecture-2), by the first row that holds:
 
 | Specifier | Resolves to |
 | --- | --- |
@@ -1170,7 +1171,7 @@ The client reads the files and the project model orders the packages, because `c
 
 1. Reads the root `canoa.json`, gives it to the workspace with `set_text`, and takes a snapshot.
 2. For each package of the project model whose `canoa.json` has no slot, reads that file and gives it with `set_text`; a file that does not exist is skipped. Then it takes a snapshot, and repeats this step until no new package appears. This is the loop of `editors-and-lsp.md`, section 2.2, rule 5.
-3. Lists the sources of each package (section 4, step 3) and calls `set_source_folders` (section 5.10).
+3. Lists the sources of each package (section 4, step 3) and calls `set_missing_folders` with the `Package::source` of each folder of `Sources::missing` (section 5.10).
 
 The project model, at each snapshot (`architecture.md`, section 12.2):
 
@@ -1191,7 +1192,7 @@ A dependency is compiled as source into the build unit of each package that uses
 1. The build unit has one module tree, one runtime copy and one name space (TGT6). The runtime and the project files of step 7 are written once, into the output folder of the root package.
 2. A module of a dependency is written into the output folder of the root package, under the name of its package: `canoa::shared::todo` in Rust, the Kotlin package `<base>.shared.todo`, the Swift file `shared.todo.cn.swift`, the TypeScript file `cn_deps/shared/src/todo.cn.ts` (MOD5; `npm-and-vite.md`, section 6.10). The exact file paths are in the target chapters (PRJ7).
 3. A dependency never writes an output folder of its own while it is a dependency. Two host projects that use one library each compile their own copy, and each has its own runtime copy. Two copies in one crate, one Swift module or one Gradle module are the error `two-output-roots` (TGT6; section 8.5).
-4. A package has no top-level folder or module in its source folder with the name of one of its dependencies (MOD5), because the two would give one module path. This is the error `package-name-collision`, with the folder as a label. (CD-cli-33)
+4. A package has no top-level module and no top-level folder in its source folder whose name equals the name of a package that it depends on, directly or through other packages, when `-` becomes `_` in both names (MOD5). Every package of the build unit is `canoa::<name>` beside the top-level modules of the root (rule 2), so when the package is the root, the two give one module path (E0428 in Rust). The rule holds for every package, so a package gives one result in every build unit. This is the error `package-name-collision`, one for each such name. It stands at the entry of the package's own `canoa.json` through which it reaches that package (the first in the order of its keys), with a label at offset 0 of the first module, in path order, whose first path part is that name. (CD-cli-33)
 
 ### 6.4 Cycles
 
@@ -1208,7 +1209,7 @@ A cycle of imports between the modules of one package is legal (MOD8). A cycle b
 A library package promises the targets of its `targets` (PRJ4):
 
 1. `canoa check` in its folder checks it for every promised target and every platform (section 5.10), so a module with `#if` is checked for each branch that a user can meet.
-2. A root package that builds a target that a dependency does not promise gets `dependency-target-missing` (CN5110). A root package with fewer targets than the dependency is fine.
+2. A package of the build unit that does not promise a target of the root package gets `dependency-target-missing` (CN5110), once for each missing target, at the first entry that names it in the order of section 6.2. A root package with fewer targets than the dependency is fine.
 3. The platforms come from the root. A library that promises `ts` is compiled for the `platform` of the root `ts` target; a library with `"platform": "node"` used by a web app with `"platform": "browser"` is compiled for `browser`. Code that works on one platform only stands behind `#if` (FFI4).
 4. A library has no output folder of its own when it is a dependency (section 6.3, rule 3). In its own folder, `canoa build` writes the files of a target only when the target has an output folder (section 8.1); the template `library` builds nothing (section 12.6).
 5. The `public` declarations of a library are the native API of every host project that uses it (PRJ4, MOD2). A native project with no Canoa code of its own has a `canoa.json` with the dependency and no source files; its source folder may be empty, but it must exist.
@@ -1385,9 +1386,9 @@ The path of the output file of a module is an injective function of its module p
 | `ts` | `<workspace path>.ts` for the root package (`src/todos.cn.ts`); `cn_deps/<name>/<path in the package>.ts` for a dependency | `cn_rt.ts` | `cn_test.ts`, which exports `cn_test_main` |
 | `rust` | `<module path>.cn.rs` (`../targets/rust.md`, section 3.1); `<name>/<module path>.cn.rs` for a dependency | `cn_root.rs` (the root file of TGT3), `cn_rt.rs`, `cn_rec.rs` (always, `architecture.md`, section 11.4) | the module `canoa::cn_test` in `cn_test.rs`, with `pub fn cn_test_main` |
 | `swift` | `<module path with dots>.cn.swift`; `<name>.<module path with dots>.cn.swift` for a dependency (MOD5) | `cn_rt.swift`, `cn_rec.swift` | `cn_test.swift`, with `@MainActor public func cnTestMain(_ args: [String]) async -> Int32` |
-| `kotlin` | `<module path>.kt`, with each `-` written `_` (`../targets/kotlin.md`, section 3.1); `<name>/<module path>.kt` for a dependency | `cn_rt.kt`; `cn_rt_async.kt` when the program uses async; `cn_rec.kt` when a module uses an inline record type; all in the package `<base>` | `cn_test.kt`, with `fun cnTestMain(args: Array<String>): Int` in the package `<base>` |
+| `kotlin` | `<module path>.kt`, with each `-` written `_` (`../targets/kotlin.md`, section 3.1); `<name>/<module path>.kt` for a dependency | `cn_rt.kt`; `cn_rt_async.kt` when a printed file names one of its items (`../targets/kotlin.md`, section 12.1, rule 2); `cn_rec.kt` when a module uses an inline record type; all in the package `<base>` | `cn_test.kt`, with `fun cnTestMain(args: Array<String>): Int` in the package `<base>` |
 
-Every output folder also holds `.canoa-manifest.json` (section 8.4). A runtime part that needs a native dependency is written only when the program uses it (TGT6), in the file that the target chapter names. The file of the Rust root is `cn_root.rs`: the prefix `cn_` is reserved (ID3, MOD5), so the name never meets a module file, and the four project files of every target share the prefix. `../targets/rust.md` calls it `canoa.rs` (problem P17 of section 18).
+Every output folder also holds `.canoa-manifest.json` (section 8.4). A runtime part that needs a native dependency is written only when generated code names one of its items (TGT6), in the file that the target chapter names. The file of the Rust root is `cn_root.rs`: the prefix `cn_` is reserved (ID3, MOD5), so the name never meets a module file, and the four project files of every target share the prefix. `../targets/rust.md` calls it `canoa.rs` (problem P17 of section 18).
 
 The test start function `cn_test_main` has the signature of the start function of its target (`../language/execution.md`, sections 3.5 and 8.3). It is a project file, not a function of the entry module, because a library has tests and no entry module.
 
@@ -1433,7 +1434,7 @@ The JSON Schema of the manifest:
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://canoa.dev/schema/0.1/manifest.json",
+  "$id": "https://canoalang.org/schema/0.1/manifest.json",
   "title": ".canoa-manifest.json",
   "type": "object",
   "additionalProperties": false,
@@ -1479,13 +1480,13 @@ The JSON Schema of the manifest:
 | --- | --- | --- | --- |
 | `.canoa/api/<target>.txt` | `canoa build`, `canoa watch` and `canoa sync`, when its bytes differ; `canoa sync` also removes the file of a target that is not configured (section 4.6) | stage A of `canoa check` | yes (MOD2) |
 | `.canoa/types/` with its manifest, and `.canoa/tsconfig.json` | the service, `canoa watch`, `canoa sync`; `.canoa/tsconfig.json` also stage B (section 10.1) | `tsc` and the editor (FFI8) | no |
-| `.canoa/maps/<target>/<path>.json` with a manifest for each target | `canoa build`, `canoa watch`, `canoa check --compile`, `canoa test`, `canoa run` | the mapping of target errors (`architecture.md`, section 14.4) | no |
+| `.canoa/maps/<target>/<path>.json` with a manifest for each target | `canoa build`, `canoa watch`, `canoa check --compile` | the mapping of target errors (`architecture.md`, section 14.4) | no |
 | `.canoa/check/ts/` | stage B of `canoa check`, `canoa watch`, the language server | `tsc` | no |
 | `.canoa/test/<target>/` | `canoa test`, `canoa run` | the native tool of the scratch host | no |
 
 `.canoa/` stands in the project folder: the folder of the root `canoa.json`. A dependency gets no `.canoa/` while it is a dependency. No file outside this table is written in `.canoa/`. The tools create `.canoa/` when they first write in it; nothing needs it to exist. Removing `.canoa/` is always safe except for `api/`, which `canoa build` and `canoa sync` write again from the current code, so the record of the committed API is lost. (ID3)
 
-The span maps of a scratch host are under `.canoa/maps/<target>/`, as for `canoa build`: the paths in a map are relative to the output folder, so one folder serves both, and the next build of the other kind rewrites the maps it needs. (CD-cli-39)
+A scratch host writes no span map file: `canoa run` and `canoa test` map the errors of its native build with the span maps of `Built::outputs` in memory (`architecture.md`, sections 3.3 and 14.3).
 
 ### 8.7 `.gitignore`
 
@@ -1501,7 +1502,7 @@ Every template writes a `.gitignore` that starts with these lines (PRJ6):
 
 ## 9. How a hook and an editor find the compiler
 
-A build hook, the Vite plugin, the Bun loader and an editor start the executable itself, never the launcher (PRJ5, TOOL8; `npm-and-vite.md`, section 3.5). The rule, in this order:
+A build hook and an editor start the executable itself, never the launcher, by the rule below (PRJ5, TOOL8). The Vite plugin, the Bun loader and the launcher find it through `canoa/binary`: `CANOA_BINARY`, then the platform package resolved from the main package, never `PATH` (`npm-and-vite.md`, section 3.5). The rule, in this order:
 
 1. **`CANOA_BINARY`.** When the variable is set and not empty, its value is the path. Nothing checks the file before the start.
 2. **`node_modules`.** From the folder of the manifest of the hook (the folder of `Cargo.toml`, of the Gradle module, or of the Swift package for the Xcode script), go up one folder at a time. In each folder, when `node_modules/canoa` exists: take its real path `R` (symbolic links resolved); the executable is `<parent of R>/@canoa/cli-<system>-<processor>/canoa`, with `canoa.exe` on Windows. When that file does not exist, stop with the error "`R` has no package @canoa/cli-<system>-<processor>. Run `npm install`." Do not go further up.
@@ -1521,7 +1522,7 @@ Why the real path and the sibling folder: under npm, Yarn and the hoisted linker
 
 **Inputs.** A hook lists only files and folders that exist as its inputs (PRJ5). The executable tells the hook its inputs with the `input` messages of `canoa build` (section 4.4, step 3), so no hook knows the layout of a project.
 
-**Editors** use the same rule from the folder of the `canoa.json` that owns the document, then run `canoa --exe-path` on the file that they found on `PATH`, to get the real executable when `PATH` holds the launcher (TOOL8; `editors-and-lsp.md`, section 6.3). That chapter goes on with `PATH` when `node_modules/canoa` exists and its platform package does not, where a hook stops (problem P16 of section 18).
+**Editors** use the same rule from the folder of the `canoa.json` that owns the document, then run `canoa --exe-path` on the file that they found on `PATH`, to get the real executable when `PATH` holds the launcher (TOOL8; `editors-and-lsp.md`, section 6.3). When `node_modules/canoa` exists and its platform package does not, an editor stops with the message of rule 2, as a hook does (`editors-and-lsp.md`, sections 6.3 and 7.3; CD-editors-34, CD-editors-42).
 
 ## 10. Build hooks
 
@@ -1576,7 +1577,7 @@ publish = false
 
 [dependencies]
 # Native dependencies of the runtime parts that the program uses (TGT6). `canoa check` names a missing line.
-tokio = { version = "1.54", features = ["rt", "net", "time"] }
+tokio = { version = "1.54", features = ["rt", "sync", "time", "net"] }
 hyper = { version = "1.13", features = ["server", "http1"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
 http-body-util = "0.1.5"
@@ -1681,6 +1682,8 @@ include!(concat!(env!("OUT_DIR"), "/canoa/cn_root.rs"));
 
 With `"out": "src/canoa"` in `canoa.json`, the line is `include!("canoa/cn_root.rs");` and `build.rs` passes `--out-dir src/canoa`. The generated root file declares `pub mod canoa { ... }` itself (TGT3; `architecture.md`, section 11.4), so `crate::canoa::main` is the path of the module `main`.
 
+When an `extern fn` of the build unit uses the host form on Rust (FFI2; `../language/interop.md`, section 3.2), add `mod host;` to this file, not to `src/main.rs`. A package with both files holds two crates, and generated code names `crate::host` of the library crate. With `mod host;` in `src/main.rs`, rustc 1.100.1 gives E0433 in the library crate.
+
 `src/main.rs` of a program, in full (MOD3; `../language/execution.md`, section 3.5):
 
 ```rust
@@ -1689,7 +1692,7 @@ fn main() {
 }
 ```
 
-`api` is the name of the library crate of the package. A binary crate may hold `mod main` and `fn main` side by side, so `canoa::main` and the function `main` of `main.rs` do not collide (section 15).
+`api` is the name of the library crate: the package name of `Cargo.toml`, with `-` written `_` (section 12.1, rule 4). A binary crate may hold `mod main` and `fn main` side by side, so `canoa::main` and the function `main` of `main.rs` do not collide (section 15).
 
 ### 10.4 SwiftPM
 
@@ -2204,7 +2207,7 @@ exit(await cnMain(CommandLine.arguments))
 For `canoa test` the last line is `exit(await cnTestMain(CommandLine.arguments))`.
 
 1. The generated files and `main.swift` are in one module, `CnScratch`, so `main.swift` imports no module of the project. The `module` of `canoa.json` is not used in the scratch host.
-2. The build: `swift build --package-path <project>/.canoa/test/swift -c debug` (or `-c release`). The run: `.build/debug/CnScratch` or `.build/release/CnScratch`.
+2. The build: `swift build --no-color-diagnostics -Xswiftc -diagnostic-style=llvm --package-path <project>/.canoa/test/swift -c debug` (or `-c release`), because section 11.6 maps its errors by `../language/interop.md`, section 12.3. The run: `.build/debug/CnScratch` or `.build/release/CnScratch`.
 
 ### 11.5 Kotlin
 
@@ -2242,7 +2245,7 @@ repositories { mavenCentral() }
 application { mainClass = "cn_scratch.Cn_entryKt" }
 ```
 
-A runtime part with a native dependency adds a `dependencies { implementation("…") }` block with the line of the target chapter (TGT6), for example `implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")` for async.
+A runtime part with a native dependency adds a `dependencies { implementation("…") }` block with the line of the target chapter (TGT6), for example `implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")` for async.
 
 `src/main/kotlin/cn_entry.kt` for `canoa run`, where the base package is `dev.example.hello` and the entry module is `main`:
 
@@ -2266,7 +2269,7 @@ For `canoa test` the call is `dev.example.hello.cnTestMain(args)`.
 ### 11.6 The native build and its errors
 
 1. The scratch host is built with its tool, with the output captured. `canoa run` and `canoa test` print nothing of a build that succeeds.
-2. A build error is mapped to a Canoa position by the rules of `../language/interop.md`, section 12.3, with the span maps of `.canoa/maps/<t>/`, so a bug of the compiler gives CN0002 and an error in raw text gives CN4601. The exit code follows section 3.9.
+2. A build error is mapped to a Canoa position by the rules of `../language/interop.md`, section 12.3, with the span maps of `Built::outputs` in memory (section 8.6; `architecture.md`, section 14.3), so a bug of the compiler gives CN0002 and an error in raw text gives CN4601. The exit code follows section 3.9.
 3. A build that fails before it compiles (a dependency that cannot be downloaded, a broken toolchain) is the failure "`<tool>` failed before it compiled", with its last 20 lines, and exit code 2 (`../language/interop.md`, section 12.1, rule 2).
 4. The TypeScript scratch host has no build; a load error of Node (`ERR_MODULE_NOT_FOUND`) ends the run with its status, and section 4.8, step 8 reports it on the first test.
 
@@ -2708,8 +2711,10 @@ Each member keeps its own `package.json`, with the name of its folder, and its o
 | SwiftPM | `canoa.json` with `"src": "Sources/<Target>/canoa"` and `"swift": { "module": "<Target>" }`, where `<Target>` is the first folder under `Sources/` that has no `main.swift` | to `Package.swift`: `exclude: ["canoa"]` in the target `<Target>` |
 | Gradle, JVM | `canoa.json` with `"kotlin": { "package": "<group of the build, else dev.example.<n>>", "platform": "jvm" }` | to `build.gradle.kts`: the block of section 10.6 from the comment line `// Canoa (PRJ2)` to the end, and the `@file:OptIn` line |
 | Gradle, Android | as JVM with `"platform": "android"` | the block of section 10.7 from `// Canoa (PRJ2)` to the end |
-| Vite | `canoa.json` with `"ts": { "platform": "browser" }` | to `vite.config.ts`: `import canoa from "canoa/vite";` and `canoa()` in `plugins` and in `worker.plugins`; to `tsconfig.json`: `"extends": "./.canoa/tsconfig.json"` |
-| Node | `canoa.json` with `"ts": { "platform": "node" }` | to `tsconfig.json`: `"allowImportingTsExtensions": true`; the scripts of section 10.2 |
+| Vite | `canoa.json` with `"ts": { "platform": "browser" }` | to `vite.config.ts`: `import canoa from "canoa/vite";` and `canoa()` first in `plugins` and in `worker.plugins` (`npm-and-vite.md`, section 6.3, rule 1); to `tsconfig.json`: `"extends": "./.canoa/tsconfig.json"` |
+| Node | `canoa.json` with `"ts": { "platform": "node" }` | to `tsconfig.json`: `"allowImportingTsExtensions": true` and `"noEmit": true` when Node runs the `.ts` files, or `"rewriteRelativeImportExtensions": true` when `tsc` writes JavaScript (FFI8); the scripts of section 10.2 |
+
+When the project's `tsconfig.json` is a solution file (`"files": []` with `references`), `canoa init` prints the `tsconfig.json` lines of its row for the referenced file that FFI11 names, and names that file. That file is the first one whose `include` or `files` selects a file of the source folder (`../language/interop.md`, section 12.2, folder rule 3). With no such file, `canoa init` says so, and stage B gives `typescript-not-checked` until one exists.
 
 For every row `canoa init` also prints the three lines of `.gitignore` of section 8.7 and, when `package.json` exists and has no `canoa`, the command `npm install --save-dev --save-exact canoa@<version>`. It never runs it. (G7)
 
@@ -2741,7 +2746,7 @@ examples/
 │       ├── view.cn
 │       ├── storage.cn          one small extern module
 │       ├── entry.ts            imports ./main.cn (FFI8)
-│       └── storage.ts          the host file of the extern module
+│       └── host.ts             the host file of the extern module storage.cn (FFI2)
 ├── api/                        Cargo (template api)
 │   ├── canoa.json              "dependencies": { "shared": "../shared" }, "rust": {}
 │   ├── package.json
@@ -2780,13 +2785,12 @@ examples/
 │       └── src/main/…
 └── hosts/                      four small hosts that only build (PRJ4, TEST5)
     ├── vite/
-    │   ├── canoa.json          "dependencies": { "shared": "../../shared" }, "ts": { "platform": "browser" }
-    │   ├── package.json
-    │   ├── vite.config.ts
+    │   ├── canoa.json          "dependencies": { "shared": "../../shared" }, "ts": { "platform": "browser", "out": "." }
+    │   ├── package.json        "scripts": { "build": "canoa build && vite build" }: files on disk until the plugin of M5
     │   ├── index.html
     │   └── src/
     │       ├── todo.cn         export { Todo, open } from "shared/todo"
-    │       └── entry.ts        imports ./todo.cn: a module of shared through the re-export
+    │       └── entry.ts        imports ./todo.cn.ts, which canoa build writes next to todo.cn (FFI8)
     ├── cargo/
     │   ├── canoa.json          "dependencies": { "shared": "../../shared" }, "rust": {}
     │   ├── Cargo.toml
@@ -2812,7 +2816,7 @@ Rules:
 2. **The compiler of the repository.** The dependency `"canoa": "file:../npm/canoa"` installs the main package of the repository. CI sets `CANOA_BINARY` to the executable that the same job built, so every hook, the plugin and the launcher run that executable, and no platform package is needed (section 9, rule 1; `npm-and-vite.md`, section 3.5). (CD-cli-52)
 3. **Hosts without Canoa code.** The hosts `cargo`, `swiftpm` and `gradle` have no Canoa code of their own: the source folder exists and holds no `.cn` file, and the `public` declarations of `shared` are the native API (PRJ4; section 6.5, rule 5). Git keeps no empty folder, so an otherwise empty source folder holds an empty file `.gitkeep`; without it a fresh clone gives `source-folder-missing`. The host `vite` holds one module, `src/todo.cn`, with one re-export: a TypeScript file imports a module of a dependency only through a Canoa module of its own package (`../language/interop.md`, section 10.4). The module is not named `shared`, because a top-level module with the name of a dependency is `package-name-collision` (section 6.3, rule 4).
 4. **The committed folder.** `hosts/swiftpm/Sources/Shared/Generated/` is committed, so `swift build` works without Canoa. CI runs `canoa build` in `hosts/swiftpm/` and fails when it changes a file of that folder. The members `swift/` and `kotlin/` follow their templates and do not commit generated files. (CD-cli-54)
-5. **The gate of M4** builds each host from a fresh clone: `npm install` in `examples/`, then `vite build` in `hosts/vite/`, `cargo build` in `hosts/cargo/`, `swift build` in `hosts/swiftpm/`, `./gradlew build` in `hosts/gradle/` (TEST5, ROAD).
+5. **The gate of M4** builds each host from a fresh clone: `npm install` in `examples/`, then `npm run build` in `hosts/vite/` (`canoa build`, then `vite build`; `npm-and-vite.md`, section 4.5), `cargo build` in `hosts/cargo/`, `swift build` in `hosts/swiftpm/`, `./gradlew build` in `hosts/gradle/` (TEST5, ROAD).
 6. **CI of the members**: `npm run check`, `npm run test` and `npm run build` in each member; `canoa test` in `shared/` runs on the four targets and compares (TEST5). The contract test starts `api/` and calls it from each client target (TEST5; `testing.md`).
 7. The names of the Kotlin packages of the members are `dev.example.<member>`; `kotlin/` uses `dev.example.kotlin`, and its Android module `dev.example.kotlin.android`. The shape of the Swift and Kotlin examples is an owner question (O9).
 
@@ -2862,7 +2866,7 @@ The machine: Linux x86-64, cargo and rustc 1.100.1, Swift 6.4.2, Gradle 9.8.1 wi
 | a warning; an error of the stand-in | `cargo::warning` with the first line; the error in the human form, and Cargo stops |
 | a missing platform package; no executable at all; `CANOA_BINARY` | the message "… has no package @canoa/cli-linux-x64. Run `npm install`."; "canoa was not found (No such file or directory (os error 2)). Run `npm install`, or put canoa on PATH, or set CANOA_BINARY."; the variable wins |
 | `build.rs` under `RUSTFLAGS="-D warnings"`, `cargo clippy`, `cargo build --release` | clean; `PROFILE` gives `--debug` and `--release` |
-| the template `api` with tokio 1.54.1, hyper 1.13.0, hyper-util 0.1.21, http-body-util 0.1.5, offline | builds; Cargo 1.100 warns on a dependency that the stand-in code does not use |
+| the template `api` with tokio 1.54.1, hyper 1.13.0, hyper-util 0.1.21, http-body-util 0.1.5, offline | builds; Cargo 1.100 warns on a dependency that the stand-in code does not use; with the features `rt`, `sync`, `time` and `net` of tokio, a stand-in that uses `Notify`, `spawn_local`, `sleep` and `TcpListener` builds in release mode and runs |
 | `mod main` and `fn main` in one binary crate | compile together |
 | the Rust scratch host of section 11.3 inside a folder of a Cargo workspace | fails without `[workspace]` ("current package believes it's in a workspace when it's not"); builds and runs with it |
 | the template `swift` of section 10.4 with Swift 6.4.2, with `Sources/AppCore/Generated/.canoa-manifest.json` | builds and runs; no warning for unhandled files with `exclude: ["canoa"]`; `swift test` passes with the `@MainActor` test |
@@ -2911,7 +2915,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-cli-8 | A line of `check --copies` is the object of CD-ownership-27 with `type: "copy"` first and the field `configs` last; the counts of the reasons are the field `summary` of the `summary` message. | 3.8 |
 | CD-cli-9 | Only `CANOA_BINARY` and `NO_COLOR` are read from the environment; the build mode and the thread count never are. | 3.10 |
 | CD-cli-10 | In a build with several targets, a target whose build has an error writes nothing, and the other targets still write. | 3.11 |
-| CD-cli-11 | Stage A runs only when steps 1 to 3 gave no error; else `Goal::Facts` runs with no recorded text. | 4.1 |
+| CD-cli-11 | The API comparison of stage A runs only when steps 1 to 3 gave no error; else `Goal::Facts` runs with no recorded text, so step 4 and `fact_warnings` still run, and the warnings that read facts skip the bodies that reach an error (MOD7). | 4.1 |
 | CD-cli-12 | An entry of `check --copies` that only some configurations have ends with the line `only in: …`, after the explanation and the `fix:` line. | 4.2 |
 | CD-cli-13 | `canoa build` prints `input` messages first: each `canoa.json` and each source folder of the build unit that exists. | 4.4 |
 | CD-cli-15 | `canoa watch` never runs a native build tool; an error in a round does not stop it; SIGINT stops it after the write in progress, with exit code 130. | 4.5 |
@@ -2920,6 +2924,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-cli-18 | The test program runs in the package folder with an empty standard input. | 4.8 |
 | CD-cli-19 | The standard error of a test run is printed (last 20 lines) only when the run did not end as the protocol expects. | 4.8 |
 | CD-cli-20 | `canoa fmt --check` writes nothing and exits with 1 when a file would change. | 4.9 |
+| CD-cli-21 | Withdrawn: `canoa fix` follows `../language/typescript-forms.md`, section 2.7 (CD-tsforms-8), with one limit of 16 rounds. | 4.10 |
 | CD-cli-22 | `canoa new` takes one folder and `--template`, asks nothing, needs an empty or new folder, converts the name to a package name, embeds the Gradle wrapper, runs no tool and uses no network. | 4.13 |
 | CD-cli-23 | `canoa init` finds the ecosystem by the first file of a fixed list. | 4.14 |
 | CD-cli-24 | Two equal keys in one object are `project-value`; the order of the keys of `targets` is kept. | 5.1 |
@@ -2931,13 +2936,12 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-cli-30 | The project model has `Package::main`, `Package::deps` and `TargetConfig::native`. | 5.10 |
 | CD-cli-31 | A package imports only the packages that its own `canoa.json` lists. | 6.1 |
 | CD-cli-32 | The identity of a package is the workspace path of its folder, with `.` and `..` resolved by text; no symbolic link is followed; the build unit is loaded breadth-first in the order of the keys. | 6.2 |
-| CD-cli-33 | A top-level folder or module with the name of a dependency is `package-name-collision`. | 6.3 |
+| CD-cli-33 | A top-level module or folder whose name, with `-` written `_`, is the name of a package that its package depends on, directly or not, is `package-name-collision`. | 6.3 |
 | CD-cli-34 | The default output folder of each target. | 8.1 |
 | CD-cli-35 | The names of the project files: `cn_root.rs`, `cn_rt.*`, `cn_rec.*`, `cn_test.*` with `cn_test_main` (`cnTestMain`) in the package `<base>` on Kotlin. | 8.2 |
 | CD-cli-36 | An old manifest with another owner, or a second root in one Swift module, is `two-output-roots`, and the folder is not touched. | 8.5 |
 | CD-cli-37 | The compiler never overwrites a file that is not in the old manifest and has no header. | 8.5 |
 | CD-cli-38 | In the tool folder a path of the old manifest is removed without the header test. | 8.5 |
-| CD-cli-39 | The span maps of the scratch hosts go to `.canoa/maps/<t>/`, as for `canoa build`. | 8.6 |
 | CD-cli-40 | Stage B writes `.canoa/tsconfig.json` when its bytes differ, before it runs `tsc`. | 10.1 |
 | CD-cli-41 | `build.rs` passes `--release` when `PROFILE` is `release`, else `--debug`. | 10.3 |
 | CD-cli-42 | The Xcode Run Script compares the manifest before and after `canoa build` and fails with "Build again" when it changed. | 10.5 |
@@ -2953,7 +2957,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-cli-52 | The examples install `canoa` from `file:../npm/canoa`, and CI sets `CANOA_BINARY` to the executable of the job. | 13 |
 | CD-cli-53 | `native-dependency-missing` is a warning found by a text test of the manifest. | 14.1 |
 | CD-cli-54 | `hosts/swiftpm` commits its generated folder, and CI checks that `canoa build` changes nothing in it. | 13 |
-| CD-cli-55 | The client gives the workspace the source folders that exist (`Workspace::set_source_folders`), so the pure project model finds `source-folder-missing`. | 5.10 |
+| CD-cli-55 | The client gives the workspace the source folders that `find_sources` did not find (`Workspace::set_missing_folders`). The list starts empty, so a client that reads no folder gets no `source-folder-missing`. | 5.10 |
 
 ## 18. Problems in the decisions and the foundation chapters
 
@@ -2970,9 +2974,8 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | P10 | PRJ3 (`swift --ios`) | A template cannot write a `project.pbxproj` that this chapter could build and check, and its format changes with each Xcode. | In 0.1 `--ios` writes the SwiftUI files and the Run Script and prints the Xcode steps (CD-cli-50); a project file waits for a run on macOS, or the SwiftPM plugin of [next]. |
 | P11 | `architecture.md`, section 12.7, point 3 (CD-architecture-35) | A plan "removes nothing when the old manifest has another owner", and writes. TGT6 calls two output roots in one module a configuration error. | A manifest with another owner stops the target with `two-output-roots` and touches nothing (CD-cli-36). |
 | P14 | TGT6; MOD4 | TGT6 says `canoa check` reports a missing native dependency line, and no chapter said which manifest it reads or how. | Section 14.1 (CD-cli-53). |
-| P15 | `architecture.md`, section 12.2; `../language/diagnostics.md`, section 7.12 (CD-diagnostics-28) | The project model is pure and finds `source-folder-missing` with the step `P`, but nothing tells it whether a folder exists: an empty source folder and a missing one give the same slots. | Add `Workspace::set_source_folders(folders)`, which the clients call after they list the sources (CD-cli-55). |
-| P16 | `editors-and-lsp.md`, section 6.3, point 2 (CD-editors-34) | When `node_modules/canoa` exists and its platform package does not, the editor goes on with `PATH`, and every hook stops with "`R` has no package @canoa/cli-…" (section 9, rule 2). PRJ5 and TOOL8 make it one rule, and a `canoa` on `PATH` can be another version than the one that the project pins. | The editor stops too and shows the message of section 9 with its button "Retry". |
+| P15 | `architecture.md`, section 12.2; `../language/diagnostics.md`, section 7.12 (CD-diagnostics-28) | The project model is pure and finds `source-folder-missing` with the step `P`, but nothing tells it whether a folder exists: an empty source folder and a missing one give the same slots. | Resolved (R5-084): `Workspace::set_missing_folders` with `Sources::missing` of `find_sources` (CD-cli-55). |
 | P17 | `../targets/rust.md`, sections 3.1, 3.2 and 3.9; `architecture.md`, section 11.4 | `rust.md` names the root file `canoa.rs` and the module files `<path>.cn.rs`. This chapter (CD-cli-35) and `testing.md`, section 6.3 name the root file `cn_root.rs`, and the sample of `architecture.md`, section 11.4 includes the module files as `todo.rs`. | `rust.md` names the root file `cn_root.rs`, so the four project files share the reserved prefix; `architecture.md`, section 11.4 writes `todo.cn.rs`. This chapter follows `rust.md` for the module files (PRJ7). |
 | P18 | `testing.md`, section 6.3 (the table of name spaces) | It names the Kotlin module file `main.cn.kt`; `../targets/kotlin.md`, section 3.1 (CD-kotlin-2) makes it `<p>.kt` with each `-` written `_`. | Write `main.kt`. |
-| P19 | `../language/interop.md`, section 12.2, rule 3; `architecture.md`, sections 3.2 and 3.3 | They call `typescript-not-checked` a note; `../language/diagnostics.md`, CD-diagnostics-29 makes it the warning CN5202, and this chapter uses the warning (section 4.1). | Write "warning" in those places. |
+| P19 | `../language/interop.md`, section 12.2, rule 3; `architecture.md`, sections 3.2 and 3.3 | They call `typescript-not-checked` a note; `../language/diagnostics.md`, CD-diagnostics-29 makes it the warning CN5202, and this chapter uses the warning (section 4.1). | Resolved (R5-081): interop 12.2, rule 3 and architecture 3.2 say "warning", and diagnostics 7.12, rule 1 no longer calls it a note. |
 | P20 | `testing.md`, section 14.3 | CI installs the Android SDK with API 34. The template `kotlin --android` (section 10.7) and `examples/kotlin/android` compile with `compileSdk = 36`, which needs the platform 36. | Install the platform 36 too; API 34 stays the floor of `minSdk` (TGT5). |

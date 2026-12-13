@@ -129,17 +129,18 @@ The lexer turns the text into a vector of tokens that tile the text (TOOL6). Eac
 | literals | `INT_LIT`, `FLOAT_LIT`, `STRING_LIT`, `CHAR_LIT` | 3.5, 3.6 |
 | templates | `BACKTICK`, `TEMPLATE_TEXT`, `HOLE_START`, `HOLE_END` | 3.7 |
 | target text | `RAW_TEXT`, `ATTRIBUTE_TEXT` | 3.8, 3.9 |
-| operators and punctuation | one kind for each token of section 3.10 | 3.10 |
+| TypeScript text | `TS_REGEX` | 3.10 |
+| operators and punctuation | one kind for each token of the table of section 3.10 | 3.10 |
 
 Section 8.2 lists every kind. The parser reads only significant tokens; trivia stay in the vector and in the tree, so the tree gives back the text byte for byte (TOOL6).
 
 ### 3.2 The lexer
 
-1. The lexer reads the text from the start. At each position it takes the longest token that a rule of this section accepts. Section 3.10 names the one exception, `>`.
+1. The lexer reads the text from the start. At each position it takes the longest token that a rule of this section accepts. Section 3.10 names the two exceptions: `>`, and a `/` after a token that does not end an operand, which starts a regular expression.
 2. The lexer never fails. A scalar that no rule accepts becomes part of an `ERROR_TOKEN` (section 2.3), and the lexer goes on after it.
 3. Every error of the lexer goes into the error list of the parse with its span. A token with an error keeps its kind, so the parser reads it as the form the text meant, and the same mistake gives no second error later (TOOL5: one mistake, one diagnostic).
 4. The lexer keeps a stack of modes for templates (section 3.7). The stack is a vector, not a recursion, so no text can overflow it. Each template and each hole is a node of the tree, so templates nested too deep meet the nesting limit of section 9.5 in the parser.
-5. The lexer runs in time linear in the length of the text: each rule reads ahead only to the end of the token that it makes.
+5. The lexer runs in time linear in the length of the text: each rule reads ahead only to the end of the token that it makes. The one exception is the scan of a regular expression (section 3.10): a scan that fails reads to the end of its line, and no other scan runs on that line, so each scalar is read at most two times.
 6. The lexer does not depend on the parser, with one exception: the contextual words of section 3.4 are lexed as `IDENT`, and the parser stores them with their keyword kind where they act as keywords.
 
 ### 3.3 Identifiers
@@ -177,15 +178,15 @@ A keyword belongs to one of four classes (SYN4; CD-grammar-6):
    - `test`: at the start of an item when the next token is a `STRING_LIT` on the same line;
    - `ts`, `rust`, `swift`, `kotlin`: immediately before a backtick (section 3.8) and between `@` and `(` (section 3.9).
    Everywhere else they are identifiers: `const type = event.type` and `for (const of of ofs)` are legal.
-3. **Words reserved for later.** Where such a word declares a name outside the places of rule 5 (a binding, a parameter, an imported name, a type, a type parameter, a variant, a label, a function outside `impl`), the parser reports `reserved-later` ("`worker` is reserved for a later form of Canoa") and reads the word as the Name. The fix appends `_` to the word at the declaration and at each use in the file; it is not safe, because another file can use an exported name. Where such a word uses a name, the parser reads it as an identifier with no second error. At the start of an item or a statement, `class`, `interface`, `readonly` and `defer` start the forms of section 9.4.
-4. **TypeScript words** are the reserved words of TypeScript in strict mode that Canoa does not use. No TypeScript program can use them as names, so reserving them costs nothing (G3). Where one declares a name outside the places of rule 5, the parser reports `typescript-word` and reads it as the Name. Most of them start a parser row of SYN14 (section 9.4): `function`, `var`, `switch`, `throw`, `typeof`, `in`, `instanceof`, `delete`, `do`, `catch`, `finally`, `static`, `private`, `protected`; so does the reserved word `try` before a `{`. `this` is read as `self`, and the checker reports it (section 5.8, rule 4). Any other use of a TypeScript word, as in `super.f()`, `yield x` or `debugger`, is the error `typescript-word`: the parser puts the word and the tokens after it, up to the next sync token (section 9.3), into one opaque `TsForm` (section 9.4), so the rest of the form gives no second error.
+3. **Words reserved for later.** Where such a word declares a name outside the places of rule 5 (a binding, a parameter, an imported name, a type, a type parameter, a variant, a label, a function outside `impl`), the parser reports `reserved-later` ("`worker` is reserved for a later form of Canoa") and reads the word as the Name. The fix appends `_` to the word at the declaration and at each use in the file; it is not safe, because another file can use an exported name. Where such a word uses a name, the parser reads it as an identifier with no second error. At the start of an item or a statement, `class`, `interface`, `readonly` and `defer` start the forms of section 9.4. The form of each word is **[next]** (SYN4): `interface` (TYP7), `class` (FFI7), `defer` (SYN18), `worker` (ASY4) and `readonly` (VAL11).
+4. **TypeScript words** are the reserved words of TypeScript in strict mode that Canoa does not use. No TypeScript program can use them as names, so reserving them costs nothing (G3). Where one declares a name outside the places of rule 5, the parser reports `typescript-word` and reads it as the Name. Most of them start a parser row of SYN14 (section 9.4): `function`, `var`, `switch`, `throw`, `typeof`, `in`, `instanceof`, `delete`, `do`, `catch`, `finally`, `static`, `private`, `protected`; so does the reserved word `try` before a `{`. In the head of a `for`, `var` starts no row and is not the error `typescript-word`. It is the wider form of section 5.7, rule 2, which the checker reports as `for-let` (R5-007). `this` is read as `self`, and the checker reports it (section 5.8, rule 4). Any other use of a TypeScript word, as in `super.f()`, `yield x` or `debugger`, is the error `typescript-word`: the parser puts the word and the tokens after it, up to the next sync token (section 9.3), into one opaque `TsForm` (section 9.4), so the rest of the form gives no second error.
 5. **Words as names.** In these places the grammar takes any Word except `_`, keywords of every class included (SYN4; CD-grammar-7):
    - the member name after `.` and `?.`, and the name after a leading dot (`.Circle`);
    - a field name written with `:` in a record type, a record literal and a record pattern;
    - a payload field name of a variant;
    - the name of a function or a constant inside `impl`;
    - the name before `as` in an import specifier;
-   - the name of a mark after `@`.
+   - the name of a mark after `@`, and each further part of a mark after its `.` (section 5.3).
    So `map.delete(key)`, `options.default` and `{ type: "click" }` are legal, and the prelude declares `fn delete(&self, key: K): bool` in `impl Map<K, V>`. A shorthand field (`{ title }`) and every other declared name take a Name. `_` in one of these places is the error `underscore-place` (section 5.7, rule 6). In a record type, also in the braces of `ts-interface`, a word of the row `ts-modifier` (`readonly`, `private`, `protected`, `static`, `abstract`, `declare`) followed by `:` or `?` is a field name, and followed by a Word it starts the row `ts-modifier` (section 9.4). So `{ private: bool }` declares the field `private`, and `{ readonly default: bool }` is `ts-modifier` with the field `default`.
 6. These words are identifiers, not keywords: `void`, `never`, `undefined`, `any`, `unknown`, `number`, `boolean`, `object`, `loop`, `keyof`, `declare`, `abstract`, `namespace`, `module`, `satisfies`, `get`, `set`, the names of the primitive types (`bool`, `int`, `float`, `char`, `string`, `i8` to `u64`, `f32`), `debug` and the platform names of SYN13. The checker gives the rows of SYN14 for the TypeScript ones (`undefined`, `any`, `number`, ...), and section 9.4 gives the forms that the parser reads when `loop`, `declare`, `abstract`, `namespace` or `module` starts them.
 
@@ -332,7 +333,7 @@ Consequences of rules 2 and 3: the content cannot start or end with a backtick, 
 Where raw text stands: as an entry of the body of an inline `extern fn` or of an `extern type` (FFI2), and as a top-level raw block, also inside a top-level `#if` branch (FFI3). Anywhere else the parser reports `raw-text-place`: "Raw text stands in an `extern` body or at the top level of a module. Raw expressions and raw statements are [later]." (FFI3) It puts the token into an `ErrorNode` where it stands.
 
 6. A tag followed by spaces or tabs and then a backtick, all on one line, is still one `RAW_TEXT` token, from the tag to the closing fence. The lexer reports `raw-tag-space`: "No space stands between the tag and the fence." The fix removes the white space (safe). (`interop.md`, CD-interop-1) The parser reads the token as any `RAW_TEXT`; where raw text cannot stand, it puts the token into an `ErrorNode` with no second error (section 3.2, rule 3). Canoa has no tagged template, so a name followed by a template on its line is never valid Canoa, and no legal program changes its meaning by this rule. (CD-grammar-46)
-7. Any other identifier followed at once by a backtick is an identifier and a template: the tagged template of TypeScript, the parser row `ts-tagged-template` (section 9.4).
+7. Any other identifier followed at once by a backtick is an identifier and a template. When the identifier is the Name of a `NameExpr` or the Word of a `MemberExpr` (``html`<p>${x}</p>` ``, ``String.raw`C:\dir` ``, ``styled.div`color: red` ``), the parser reads the tagged template of TypeScript: the parser row `ts-tagged-template` (section 9.4).
 
 **The canonical shape** (TOOL8). A raw text that holds a line end has the canonical shape when its opening fence is the last thing on its line and its closing fence is the first thing on its line after white space. The grammars of the editors color the content as the target language only in this shape (TOOL8; evidence `canoa-specs/survey/research-editors.md`, section 3.6). `canoa fmt` never changes raw text (FFI3), so it cannot make the shape. The style warning `raw-text-shape` reports a raw text with a line end in another shape (TOOL8). It reads only where the fences stand, never the content, and it has no fix.
 
@@ -356,10 +357,10 @@ extern fn opacity(level: float): float { ts`clamp01(level)` }
 
 The **text of the attribute** is the content between the `(` and its matching `)`. The compiler prints it for its target and does not read it.
 
-**Marks** (`prelude-and-std.md`, section 2.2). A mark is `@` followed at once by a Word, with an optional argument: `@property`, `@called`, `@intrinsic("map.has")`. It is several tokens: `AT`, the Word, and `(`, `STRING_LIT`, `)` for the argument.
+**Marks** (`prelude-and-std.md`, section 2.2). A mark is `@` followed at once by a Word, with optional further parts and an optional argument list: `@property`, `@called`, `@intrinsic("map.has")`. It is several tokens: `AT`, the Word, a `.` and a Word for each further part, and the tokens of its argument list (section 5.3).
 
 4. Trivia between `@` and the Word is the error `attribute-space`; the fix removes it (safe). (CD-grammar-12)
-5. The parser accepts a mark with any Word. The checker reports a name that is not a mark of the prelude dialect, and a mark in a user file: "only the prelude text can use this form" (`prelude-and-std.md`, CD-prelude-2).
+5. The parser accepts a mark with any Word, any further parts and any argument list (section 5.3). The checker reports a mark with the form of a TypeScript decorator (section 5.3, rule 5) in any file, and every mark in a user file: "Only the prelude text can use this form." (`prelude-and-std.md`, CD-prelude-2). In a user file, the row `ts-decorator` of SYN14 gives the message for a mark with the form of a decorator (`typescript-forms.md`, section 8; SYN14, rule 6).
 
 Where attributes and marks stand is a rule of the grammar (section 5.3).
 
@@ -373,7 +374,7 @@ public fn area(width: float, height: float): float {
 
 ### 3.10 Operators and punctuation
 
-This is the complete list. The lexer takes the longest token of the list, with one exception: `>` is always a token of one character, and the parser joins it with what follows (section 3.11, case 3). A token marked "TS" is not Canoa: the lexer makes it a token, so the parser can report the row of SYN14 and read the form as the text meant.
+This is the complete list. The lexer takes the longest token of the list, with two exceptions. `>` is always a token of one character, and the parser joins it with what follows (section 3.11, case 3). A `/` after a token that does not end an operand starts a TypeScript regular expression, one `TS_REGEX` token (the end of this section). A token marked "TS" is not Canoa: the lexer makes it a token, so the parser can report the row of SYN14 and read the form as the text meant.
 
 | Token | Kind | Use |
 | --- | --- | --- |
@@ -409,7 +410,13 @@ The parser reads a `>` and the `>` and `=` tokens that follow it at once as one 
 
 `#if` and `#else` are tokens only when the character after them is not an identifier character. Any other `#` starts an `ERROR_TOKEN` with the error `unknown-directive`: "The directives are `#if` and `#else`." The token is the `#` and the run of identifier characters right after it (`#endif`, `#elif`, `#ifdef`), so the word gives no second error. For `#elseif` and `#elif` the message shows the nested form `#else { #if (...) { ... } }` (section 5.3), and for `#endif` it says that a branch ends with `}`.
 
-Canoa has no regular expression literal, so `/` is always division, and a `/` never starts a token other than `/`, `/=`, `//` and `/*`.
+**A TypeScript regular expression** (SYN14, the row `ts-regex`). Canoa has no regular expression literal. The lexer reads the TypeScript form as one token, so that it gives one diagnostic (TOOL5).
+
+1. The lexer keeps one flag: whether the last significant token ends an operand. These tokens end an operand: an `IDENT`; a word reserved for later (section 3.4, rule 3); a keyword right after `.` or `?.` (a member name, section 3.4, rule 5); `INT_LIT`, `FLOAT_LIT`, `STRING_LIT` and `CHAR_LIT`; the `BACKTICK` that closes a template; `self`, `this`, `true`, `false` and `null`; `)`, `]` and `}`; and a `!`, `++` or `--` right after a token that ends an operand. No other token ends an operand. At the start of the file the flag is false.
+2. At a `/` whose next scalar is not `/` or `*`, when the flag is false, the lexer reads a regular expression. It reads the `/`, then the scalars up to the next `/` that is not after a `\` and not between `[` and `]`, then that `/`, then the ASCII letters, digits, `_` and `$` that follow at once. A `\` takes the scalar after it. This text is one `TS_REGEX` token, and the lexer reports the row `ts-regex` at it.
+3. When a line end or the end of the file comes first, the `/` is the operator `/` or `/=` by section 3.2, rule 1. The lexer then reads no regular expression before the next line end. Each scalar is read at most two times, so the lexer stays linear.
+4. In Canoa a `/` follows only a token that ends an operand, also when it starts a line (section 4). `as` takes no type arguments (`interop.md`, section 6.2, rule 2), so in a program with no error no `/` follows a `>`. So this rule changes no Canoa program: `a / b`, `xs[0] / 2`, `f(x) / 2`, `x! / 2` and `options.default / 2` keep their division. After `)`, `]` and `}` a `/` is always division. A TypeScript statement that starts with a regular expression after them gets the errors of section 9.2.
+5. Where an operand starts, the parser reads a `TS_REGEX` token into an opaque `TsForm` (section 9.4) and reports nothing, because the lexer has reported the row (section 3.2, rule 3). Anywhere else the parser handles the token by section 9.2, rule 3, and reports no error, as section 9.2, rule 4 does for an `ERROR_TOKEN`.
 
 ### 3.11 How the lexer and the parser decide the hard cases
 
@@ -431,7 +438,7 @@ Canoa has no regular expression literal, so `/` is always division, and a `/` ne
 
 Spaces do not count (SYN2). As in TypeScript, `f(a < b, c > (d))` calls `a` with the type arguments `b, c`. The table costs one pass, and each lookup costs one step, so the parse stays linear. A type argument list is never written without a call (SYN1; `types-and-checking.md`, CD-types-63). The tokens `|`, `&`, `null` and `STRING_LIT` are type tokens only so that the TS forms `useState<string | null>(null)` and `f<"a" | "b">()` are read as calls, and the checker reports their union types (`union-type`).
 
-**5. `&`.** At the start of a parameter, `&` marks a parameter that the call changes: `&name: T` or `&self` (VAL6, SYN12). At the start of an argument, `&` marks the place that the call changes: `add(&xs)`. In the head of a `for`, `&x` is the binding that changes the elements: `for (&x of xs)` (SYN7). Anywhere else, `&` at the start of an operand is the error `amp-place`: "`&` stands before a parameter or an argument." Between two operands `&` is the bit operator "and". `&&` is one token, so `f(&&x)` is an error.
+**5. `&`.** At the start of a parameter, `&` marks a parameter that the call changes: `&name: T` or `&self` (VAL6, SYN12). At the start of an argument, `&` marks the place that the call changes: `add(&xs)`. In the head of a `for`, `&x` is the binding that changes the elements: `for (&x of xs)` (SYN7). In that head, `&` after `const`, `let` or `var`, or before a pattern that is not a name, is the error `for-binding` (section 5.7, rule 2), not `amp-place`. Anywhere else, `&` at the start of an operand is the error `amp-place`: "`&` stands before a parameter or an argument." Between two operands `&` is the bit operator "and". `&&` is one token, so `f(&&x)` is an error.
 
 **6. The leading dot.** Where an operand is expected, `.` followed by a Word is a variant written with a leading dot (SYN5): `.Circle`, `.Circle(2.0)`. After an operand, `.` is member access. At the start of a line, `.` continues the line above (SYN2), so `.Variant` at the start of a line is member access when the line above ends with a complete expression. Section 7.5 gives every case, among them the start of a `match` arm and the value of a `return`.
 
@@ -608,7 +615,7 @@ Item     = { Attribute } ( FnDecl | TypeDecl | EnumDecl | ImplDecl | ConstDecl |
 
 ```ebnf
 Attribute     = ATTRIBUTE_TEXT | Mark ;
-Mark          = "@" Word [ "(" STRING_LIT ")" ] ;
+Mark          = "@" Word { "." Word } [ Args ] ;   (* Args: section 5.8 *)
 
 IfDirective   = "#if" "(" Condition ")" DirectiveBody [ "#else" DirectiveBody ] ;
 DirectiveBody = "{" { Item | Stmt } "}"     (* at the top level of a module, as section 5.2 *)
@@ -620,10 +627,11 @@ CondNot       = "!" CondNot | CondAtom ;
 CondAtom      = Name | "(" Condition ")" ;
 ```
 
-1. **Where attributes stand** (SYN13; `interop.md`, section 8). A target attribute stands before `fn`, `type`, `enum`, a top-level `const` or `let`, an `extern fn` with a body, an `extern type`, and a `fn` inside `impl`. One declaration takes any number of them, each on its own line or on the line of the declaration. A mark stands before an item of the same kinds and before a parameter (`prelude-and-std.md`, section 2.2). The parser reports `misplaced-attribute` for an attribute or a mark before any other item (an `import`, a re-export, an `impl`, a `test`, a raw block, a `#if`, an `extern fn` without a body) and before a statement.
+1. **Where attributes stand** (SYN13; `interop.md`, section 8). A target attribute stands before `fn`, `type`, `enum`, a top-level `const` or `let`, an `extern fn` with a body, an `extern type`, and a `fn` inside `impl`. One declaration takes any number of them, each on its own line or on the line of the declaration. A mark stands before an item of the same kinds and before a parameter (`prelude-and-std.md`, section 2.2). The parser reports `misplaced-attribute` for an attribute or a mark before any other item (an `import`, a re-export, an `impl`, a `test`, a raw block, a `#if`, an `extern fn` without a body) and before a statement. The attributes and the marks before the first word of an item that a row of section 9.4 reads as an opaque `TsForm` (`ts-class`, and the `namespace` and `module` lines of `ts-modifier`) belong to that `TsForm`. They can stand in any order with `export`, `abstract` and `declare`. They give no `misplaced-attribute`, no `modifier-order` and no other diagnostic. TypeScript 5 accepts both `@Component({ selector: "app" }) export class AppComponent { }` and `export @Component({ selector: "app" }) class AppComponent { }`, and both give only `ts-class`. A mark that the parser reports as `misplaced-attribute` gets no diagnostic from the checker.
 2. **`#if`** (SYN13; `interop.md`, section 7.1). `#if` stands at the top level, where a branch holds what a module holds (section 5.2); in the body of an `impl`, where a branch holds what an `impl` holds; and in a block, where a branch holds statements (SYN13). Which items a top-level branch holds is a rule of SYN13 (`interop.md`, section 7.1, rule 2), and the checker reports the others. `#if` is not an expression, and it does not stand inside a record type, a parameter list, a literal or a `match`; there the parser reports `misplaced-directive`.
 3. **No `#else #if`.** A chain nests: `#else { #if (c) { ... } }` (SYN13). `#else` followed by `#if` is the error `else-if-directive`: "A chain of `#if` nests: `#else { #if (c) { ... } }`." The fix puts the second `#if`, with its own `#else` part, in braces (safe). The parser builds the second `IfDirective` right after the `#else`, with no `DirectiveBody` around it, and the checker reads it as the one entry of the `#else` branch. (CD-grammar-43)
 4. **The condition** takes names, `!`, `&&`, `||` and parentheses, with the precedence of TypeScript: `!` binds tighter than `&&`, and `&&` tighter than `||` (SYN13). The parser builds it from the expression nodes of section 8.3 (`NameExpr`, `PrefixExpr`, `BinaryExpr`, `ParenExpr`). Any other token in a condition is the error `condition-token`. The names are a closed list, and the checker reports any other name (`interop.md`, section 7.1, rule 4).
+5. **Marks and TypeScript decorators.** A mark of the prelude dialect is `@` and a Word that names a mark of the dialect (`prelude-and-std.md`, section 2.2), with no argument list or with one `STRING_LIT` argument: `@property`, `@intrinsic("map.has")`. Every other mark has the form of a TypeScript decorator: `@memoize`, `@Injectable()`, `@Component({ selector: "app" })`, `@a.b(x)`, and also `@property()`. The parser reports nothing for the shape of a mark. The checker reads the key of a mark of the dialect. It checks no node inside the arguments of any other mark, so the arguments of a decorator give no second error (section 3.9, rule 5).
 
 ```canoa
 #if (browser) {
@@ -693,22 +701,28 @@ TestDecl       = "test" STRING_LIT Block ;
 1. The words before `fn` stand in this order: attributes and marks, the visibility, `extern`, `async`. Another order is the error `modifier-order`, and the fix writes this order (safe). (CD-grammar-21)
 2. The name of a top-level function is a Name; the name of a function inside `impl` is a Word (section 3.4, rule 5).
 3. The body of a `fn` is a block. The body of an `extern fn` is a `RawBody` (the inline form) or nothing (the host form) (FFI2). A `RawBody` after a `fn` that is not `extern` is the error `raw-text-place`. A `RawBody` holds only `RAW_TEXT` entries and comments; any other token in it is the error `extern-body`, "An `extern` body holds raw entries: ``ts`...` ``".
-4. A `fn` that is not `extern` and has no body is legal syntax, because the declaration files declare intrinsics in that form (`prelude-and-std.md`, section 2.2). In a user file step 1 reports it as the error `missing-body`: "A function needs a body: `{ ... }`." When the `fn` has the mark `@intrinsic`, or was read from the row `ts-function`, that other error is the one diagnostic of the form, and `missing-body` is not reported. (CD-grammar-22)
+4. A `fn` that is not `extern` and has no body is legal syntax, because the declaration files declare intrinsics in that form (`prelude-and-std.md`, section 2.2). In a user file step 1 reports it as the error `missing-body`: "A function needs a body: `{ ... }`." Step 1 does not report `missing-body` when another error of the form is its one diagnostic (SYN12). There are four cases:
+   - the `fn` has the mark `@intrinsic` (the error of `prelude-and-std.md`, CD-prelude-2);
+   - it was read from the row `ts-function`;
+   - the word `declare` stands before it (the row `ts-modifier`);
+   - the same list of items holds another `fn` with the same name (the row `ts-overload`, which refines `duplicate-name`, or `duplicate-member` in an `impl`).
+
+   A list of items is the top level of the file outside `#if`, the items directly in one branch of an `#if`, or the body of one `impl` outside `#if`. Step 1 sees each case in the tree of its file. Two declarations in one list of items always overlap (`types-and-checking.md`, section 2.4), so the checker always reports the duplicate. A `fn` without a body after `abstract` gets `missing-body` beside `ts-modifier`, because the deletion of `abstract` leaves the body missing (`typescript-forms.md`, section 8). (CD-grammar-22)
 5. `=>` after the signature is the form `fn f(): R => expr`, which SYN15 rejects. It is not a form of TypeScript, so it is an error of this chapter, not a row of SYN14: the parser reports `fn-expression-body`: "A `fn` body is a block: `{ return expr }`." The fix writes that block (safe). The parser keeps the expression as the body, so the checker checks it. (CD-grammar-23)
 
    The Name `where` after the signature, on its line, starts a `where` clause, which Canoa does not have: a constraint stands on its type parameter (TYP7). The parser reports `where-clause`: "Canoa has no `where` clause. Write the constraint on the type parameter: `<T extends C>`." It puts `where` and the tokens after it, up to the first `{` at bracket depth 0 or the next sync token (section 9.3), into one `ErrorNode` inside the `FnDecl`. So a `:` in the clause (`where T: Ord`) never starts a result type. Then the parser reads the body as after the signature (section 4.2, rule 3). (CD-grammar-52)
-6. A parameter is written as `types-and-checking.md`, section 11.1 lists: `name: T`, `&name: T`, `name?: T`, `name: T = value`, `...name: T[]`, a record or tuple pattern with its type, `self`, `&self`. The grammar also accepts a parameter without a type, because a lambda takes one (section 5.8); in a `fn` it is the error `missing-parameter-type` of the checker. `self` and `&self` stand as written, with no type: a type after `self` is the error `self-type` of the parser. The grammar takes them in any parameter; the checker reports one that is not the first parameter of a function of an `impl` as `self-position` (`types-and-checking.md`, CD-types-79).
+6. A parameter is written as `types-and-checking.md`, section 11.1 lists: `name: T`, `&name: T`, `name?: T`, `name: T = value`, `...name: T[]`, a record or tuple pattern or `_` with its type, `self`, `&self`. The grammar also accepts a parameter without a type, because a lambda takes one (section 5.8); in a `fn` it is the error `missing-parameter-type` of the checker. `self` and `&self` stand as written, with no type: a type after `self` is the error `self-type` of the parser. The grammar takes them in any parameter; the checker reports one that is not the first parameter of a function of an `impl` as `self-position` (`types-and-checking.md`, CD-types-79). In a `public` function and in an `extern fn`, a pattern or `_` is an error of the checker (`types-and-checking.md`, section 11.1, rule 6) (R5-012).
 7. `impl Name for Type` is **[next]** (TYP7). The parser reports `impl-for`, puts the `for` and the type after it into an `ErrorNode` inside the `ImplDecl`, and reads the rest of the `impl`.
 
 **Types, enums and `impl`** (SYN5, SYN12, TYP2, TYP3, TYP11).
 
-8. `type Name = Type` declares a named record when the right side is a record type, and an alias otherwise (`types-and-checking.md`, CD-types-20). A `type` with no `=` part is legal syntax for the opaque types of the declaration files. In a user file it gives one diagnostic (SYN12). When `{` follows `type Name` on its line, with type parameters or not, the parser reports `type-without-eq`: "A type is declared with `=`: `type Name = { ... }`." It reads the form like a row of section 9.4 and builds a `TypeDecl` with the `RecordType`. The fix inserts `= ` before the `{` (safe). (CD-grammar-50) A bare `type Name` gets the error of step 1 that says "only the prelude text can use this form" (`prelude-and-std.md`, CD-prelude-2).
+8. `type Name = Type` declares a named record when the right side is a record type, and an alias otherwise (`types-and-checking.md`, CD-types-20). A `type` with no `=` part is legal syntax for the opaque types of the declaration files. In a user file it gives one diagnostic (SYN12). When `{` follows `type Name` on its line, with type parameters or not, the parser reports `type-without-eq`: "A type is declared with `=`: `type Name = { ... }`." It reads the form like a row of section 9.4 and builds a `TypeDecl` with the `RecordType`. The fix inserts `= ` before the `{` (safe). (CD-grammar-50) A bare `type Name` gets the error of step 1 that says "Only the prelude text can use this form." (`prelude-and-std.md`, CD-prelude-2).
 9. A raw value of a variant is any expression in the grammar; the checker allows a string literal with no hole and an `int` literal with an optional `-` (`types-and-checking.md`, CD-types-23).
 10. `impl` takes type parameters as its type declares them (`impl Box<T>`). A constraint in them is legal only in a declaration file (`prelude-and-std.md`, section 2.2, point 6). A visibility word before a function of an `impl` is the error `visibility-in-impl` of the checker. A `const` inside `impl` is legal only in a declaration file. A type parameter of a `fn`, a `type`, an `enum` or an `impl` has no default (SYN15): `<T = int>` is the row `ts-type-param-default` (section 9.4).
 
 **Bindings** (SYN3, VAL8).
 
-11. A `const` or `let` takes a pattern, an optional type and a first value. One `const` or `let` declares one name or one pattern (SYN3): `let a = 1, b = 2` is the row `ts-multi-binding` (section 9.4). A binding without `=` is legal syntax, for the constants of the declaration files; in a user file it is the error `binding-without-value` of the checker (SYN3). When the binding has the mark `@intrinsic`, the error of `prelude-and-std.md`, CD-prelude-2, is the one diagnostic of the form, and `binding-without-value` is not reported. (CD-grammar-22)
+11. A `const` or `let` takes a pattern, an optional type and a first value. One `const` or `let` declares one name or one pattern (SYN3): `let a = 1, b = 2` is the row `ts-multi-binding` (section 9.4). A binding without `=` is legal syntax, for the constants of the declaration files; in a user file it is the error `binding-without-value` of the checker (SYN3). When the binding has the mark `@intrinsic`, or the word `declare` stands before it, that other error (the error of `prelude-and-std.md`, CD-prelude-2, or the row `ts-modifier`) is the one diagnostic of the form, and `binding-without-value` is not reported. (CD-grammar-22)
 
 **`extern type`** (FFI2).
 
@@ -842,7 +856,7 @@ Stmt        = ConstDecl | LetDecl | IfStmt | WhileStmt | ForStmt | LabeledStmt |
 IfStmt      = "if" "(" Expr ")" Block [ "else" ( IfStmt | Block ) ] ;
 WhileStmt   = "while" "(" Expr ")" Block ;
 ForStmt     = "for" "(" ForBinding "of" Expr ")" Block ;
-ForBinding  = ( "const" | "let" ) Pattern | "&" Name ;
+ForBinding  = ( "const" | "let" | "var" ) Pattern | "&" Name ;   (* wider forms: rule 2 *)
 LabeledStmt = Name ":" Stmt ;
 DiscardStmt = "_" "=" Expr ;
 SimpleStmt  = Expr [ AssignOp Expr | "++" | "--" ] ;
@@ -851,7 +865,7 @@ AssignOp    = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "??=" | "&=" | "|=" | "^=
 ```
 
 1. `if`, `while`, `for` and `match` take parentheses, and their bodies take braces (SYN3). `else if` is legal. Without them the parser reads the rows `ts-no-parens` and `ts-no-braces` (section 9.4).
-2. The head of a `for` is `const` and a pattern, or `&` and a name (SYN7, VAL6). The grammar also takes `let`, which the checker reports as `for-let`. A `for` with `;` in its head, with `in` in place of `of`, or with `await` after `for`, is a TS form (SYN7; section 9.4). The Name `where` after the expression that follows `of`, as in `for (const x of xs where x > 0)`, is not part of a loop of SYN7. The parser reports `for-where`: "A `for` has no `where`. Write an `if` in the body, or loop over `xs.filter(...)`." It puts `where` and the tokens after it, up to the `)` of the head or another sync token (section 9.3), into one `ErrorNode` inside the `ForStmt`. Then it reads the rest of the `for`. (CD-grammar-52)
+2. The head of a `for` is `const` and a pattern, or `&` and a name (SYN7, VAL6). Every other head gives exactly one diagnostic. The parser reads every head as an optional word (`const`, `let` or `var`), an optional `&` and a pattern, and builds a `ForStmt` (section 8.3). `let`, and `var` in its place, is a wider form that the checker reports as `for-let`. The parser reports nothing for it, neither `ts-var` nor `typescript-word` (section 3.4, rule 4). A pattern with no word and no `&`, as in `for (x of xs)`, is the row `ts-for-assign` (section 9.4). A word with `&` (`for (const &x of xs)`), and `&` before a pattern that is not a name (`for (&[a, b] of pairs)`, `for (&_ of xs)`), are the error `for-binding`: "A `for` head is `const` and a pattern, or `&` and a name: `for (const x of xs)`, `for (&x of xs)`." Its span covers the word, when the head has one, and the `&`. It has no fix. The parser keeps the pattern in the node. The checker reads the head by `types-and-checking.md`, section 6.8, so the body gives no second error. In a head without parentheses, `for x of xs { }`, the row `ts-no-parens` starts at the same offset as `ts-for-assign` or `for-binding`. So the parser reports only `ts-no-parens` (section 9.1, rule 4), and the other diagnostic comes after its fix (R5-007). A `for` with `;` in its head, with `in` in place of `of`, or with `await` after `for`, is a TS form (SYN7; section 9.4). Its row takes the whole head, so the head gives no other error. The Name `where` after the expression that follows `of`, as in `for (const x of xs where x > 0)`, is not part of a loop of SYN7. The parser reports `for-where`: "A `for` has no `where`. Write an `if` in the body, or loop over `xs.filter(...)`." It puts `where` and the tokens after it, up to the `)` of the head or another sync token (section 9.3), into one `ErrorNode` inside the `ForStmt`. Then it reads the rest of the `for`. (CD-grammar-52)
 3. **Labels.** A Name followed by `:` at the start of a statement is a label (SYN7). The grammar takes a label before any statement; the checker reports a label on a statement that is not `for` or `while` (`label-not-on-loop`, `types-and-checking.md`, CD-types-17). `break outer` and `continue outer` name the label.
 4. **Simple statements.** The grammar takes any expression as a statement, and any expression on the left of an assignment operator. The checker decides which expression statements are legal (SYN16, `dropped-value`) and which left sides are places (`not-a-place`).
 5. **Assignment** is a statement, never an expression (SYN3). `x++` and `x--` are statements. The compound assignments are those of SYN3. The grammar also takes `>>>=`, which the checker reports as `unsigned-shift` (`types-and-checking.md`, section 6.6), and `**=`, `&&=` and `||=`, which are the row `ts-compound-assign` (section 9.4).
@@ -997,7 +1011,7 @@ This is the one table of precedence. The rules of section 5.8 encode it, and the
 | Level | Operators | Associativity | Notes |
 | --- | --- | --- | --- |
 | 1 | postfix: `.name`, `?.name`, `(args)`, `<T>(args)`, `?.(args)`, `[i]`, `?.[i]`, `!` | left: `a.b(c)[0]!` is `((a.b)(c))[0]!` | |
-| 2 | prefix: `!`, `-`, `~`, `await`, `try`, `spawn`, and `+` | right: `try await f()` is `try (await f())` | `+` is the row `ts-unary-plus`. The TS rows `typeof`, `delete`, `++x` and `<T>x` are read at this level. |
+| 2 | prefix: `!`, `-`, `~`, `await`, `try`, `spawn`, and `+` | right: `try await f()` is `try (await f())` | `+` is the row `ts-unary-plus`. The TS rows `typeof`, `delete`, `++x` and `<T>x` are read at this level. A `<` of the row `ts-generic-lambda` (section 9.4) starts a `TsForm` that ends where the operand after its type parameters ends. |
 | 3 | `**` | right: `a ** b ** c` is `a ** (b ** c)` | A prefix expression is not its left operand: `ts-unary-power`. |
 | 4 | `*`, `/`, `%` | left | |
 | 5 | `+`, `-` | left | |
@@ -1058,6 +1072,8 @@ Each row is a text with two readings in the grammar, and the one reading that Ca
 | `type`, `test`, `from`, `of` | a keyword, a name | a keyword only in its place | section 3.4, rule 2 |
 | `` ts`a` `` | raw text, a tagged template | raw text when the tag is a target tag and the backtick follows at once | section 3.8 |
 | `<T>x` | a TS assertion, a comparison | the row `ts-as` | section 9.4 |
+| `<T>(x: T) => x` | a TS generic lambda, a TS assertion | the row `ts-generic-lambda` when the test of section 9.4 holds, else `ts-as` | section 9.4 |
+| `/` | division, a TS regular expression | a regular expression only after a token that does not end an operand | section 3.10 |
 | `\|` | bit "or", alternatives of a pattern, a union type | by place: expression, pattern, type | sections 5.5 and 5.6 |
 | `?` | a conditional, an optional type, an optional field or parameter | by place: after an operand, after a type, after a name before `:`; after the type of `as`, the conditional | sections 5.4, 5.5 and 5.8, rule 17 |
 | `if` after the pattern of an arm | a guard, a statement | a guard | section 5.8 |
@@ -1156,15 +1172,16 @@ This is the complete list of token kinds, in the order of the enum.
 | literals | `INT_LIT`, `FLOAT_LIT`, `STRING_LIT`, `CHAR_LIT` |
 | templates | `BACKTICK`, `TEMPLATE_TEXT`, `HOLE_START`, `HOLE_END` |
 | target text | `RAW_TEXT`, `ATTRIBUTE_TEXT` |
+| TypeScript text | `TS_REGEX` |
 | reserved words | one kind for each reserved word of section 3.4, in the order of its table: `AS_KW`, `ASYNC_KW`, ..., `WHILE_KW` |
 | contextual words | `FROM_KW`, `OF_KW`, `TYPE_KW`, `TEST_KW` |
 | words for later | `CLASS_KW`, `DEFER_KW`, `INTERFACE_KW`, `READONLY_KW`, `WORKER_KW` |
 | TypeScript words | one kind for each TypeScript word of section 3.4, in the order of its table: `CASE_KW`, `CATCH_KW`, ..., `YIELD_KW` |
-| operators and punctuation | the kinds of section 3.10, in the order of its table |
+| operators and punctuation | the kinds of the table of section 3.10, in its order |
 
 1. The kind of a keyword is the word in capitals followed by `_KW`: `fn` is `FN_KW`, `instanceof` is `INSTANCEOF_KW`.
 2. The target tags have no kind of their own. A tag is the start of a `RAW_TEXT` or an `ATTRIBUTE_TEXT` token, and an `IDENT` anywhere else.
-3. The table `KEYWORDS` of `canoa_syntax` holds every word of section 3.4 with its class; the lexer uses the classes reserved, for later and TypeScript words, and the parser the contextual class. The table `OPERATORS` holds the tokens of section 3.10. The editor grammars take their lists from these two tables (TOOL8; `../toolchain/architecture.md`, CD-architecture-15).
+3. The table `KEYWORDS` of `canoa_syntax` holds every word of section 3.4 with its class; the lexer uses the classes reserved, for later and TypeScript words, and the parser the contextual class. The table `OPERATORS` holds the tokens of the table of section 3.10. The editor grammars take their lists from these two tables (TOOL8; `../toolchain/architecture.md`, CD-architecture-15).
 
 ### 8.3 Node kinds
 
@@ -1175,7 +1192,7 @@ The table gives every node kind with its children in order. In the column "Child
 | Node | Children | Section |
 | --- | --- | --- |
 | `Root` | `(Item \| Stmt \| ErrorNode)*` | 5.2 |
-| `Mark` | `@` Word (`(` `STRING_LIT` `)`)? | 3.9 |
+| `Mark` | `@` Word (`.` Word)* `ArgList`? | 3.9, 5.3 |
 | `IfDirective` | `#if` `(` Expr `)` `DirectiveBody` (`#else` (`DirectiveBody` \| `IfDirective`))?; an `IfDirective` right after `#else` only with the error `else-if-directive` | 5.3 |
 | `DirectiveBody` | `{` (Item \| Stmt)* `}` | 5.3 |
 | `FnDecl` | Attr* Vis? `extern`? `async`? `fn` Word `TypeParamList`? `ParamList` (`:` Type)? (`Block` \| `RawBody` \| `=>` Expr)? | 5.4 |
@@ -1237,7 +1254,7 @@ An `OptionalType` whose token is `??` stands for two levels of optional (section
 | `Block` | `{` Stmt* `}` | 5.7 |
 | `IfStmt` | `if` `(` Expr `)` Body (`else` (`IfStmt` \| Body))? | 5.7 |
 | `WhileStmt` | `while` `(` Expr `)` Body | 5.7 |
-| `ForStmt` | `for` `(` (`const` \| `let`)? `&`? Pattern `of` Expr `)` Body | 5.7 |
+| `ForStmt` | `for` `(` (`const` \| `let` \| `var`)? `&`? Pattern `of` Expr `)` Body | 5.7 |
 | `LabeledStmt` | `IDENT` `:` Stmt | 5.7 |
 | `ExprStmt` | Expr | 5.7 |
 | `AssignStmt` | Expr AssignOp Expr | 5.7 |
@@ -1306,9 +1323,9 @@ The kinds of sections 8.2 and 8.3 are the one vocabulary of the parser, the type
 1. The rule for a node kind has the kind in snake_case: `FnDecl` is `fn_decl`, `TemplateHole` is `template_hole`, `ErrorNode` is the `ERROR` node of tree-sitter. Its children are those of section 8.3.
 2. The named tokens are `ident`, `int_lit`, `float_lit`, `string_lit`, `char_lit`, `template_text`, `line_comment`, `block_comment` and `doc_comment`. Keywords and punctuation are anonymous nodes with their text.
 3. `RAW_TEXT` is a node `raw_text` with the children `raw_tag`, `raw_fence`, `raw_content` and `raw_fence`, and `ATTRIBUTE_TEXT` is a node `attribute_text` with the children `attribute_tag` and `attribute_content`. This split exists only in tree-sitter, so that a query can select the content.
-4. The fields are `name` (the declared name), `type`, `value`, `body`, `condition`, `left`, `operator` and `right`, with the meaning of the typed views of the same names.
-5. For text with no syntax error, the grammar builds each node that the parser builds, of the kinds of section 8.3, expressions included, with the children given there (TOOL8). `ErrorNode` and `TsForm` have no rule: text with a syntax error, such as a TypeScript form of section 9.4, can parse with the `ERROR` node of tree-sitter (rule 1). The editors need the declarations, the blocks, the literals and the raw text as nodes, for outline, folding, indentation and injections (evidence `canoa-specs/survey/research-editors.md`, section 5); the expression nodes give the queries the calls and the member names, and rules 4 and 7 assume them. (CD-grammar-34)
-6. An external scanner (`src/scanner.c`, plain C, because Zed compiles it with wasi-sdk) reads what a regular token cannot: a `RAW_TEXT` (a fence of n backticks, section 3.8), an `ATTRIBUTE_TEXT` (nested parentheses, section 3.9), a `TEMPLATE_TEXT` and the end of a hole (the stack of section 3.7), and the end of a statement (a token of no width where section 4.2 ends a statement at a line end).
+4. The fields are `name`, `type`, `value`, `body`, `condition`, `left`, `operator` and `right`, with the meaning of the typed views of the same names. `name` stands on the declared name of a declaration, a `Variant`, a `FieldDecl` and a `PayloadField`; on the Word of a `MemberExpr` and of a `VariantExpr`; on the last Word of a `VariantPattern`; and on the Word before `:` of a `RecordField` and a `FieldPattern`, or on their `IDENT` in the short form.
+5. For text with no syntax error, the grammar builds each node that the parser builds, of the kinds of section 8.3, expressions included, with the children given there (TOOL8). `ErrorNode` and `TsForm` have no rule: text with a syntax error, such as a TypeScript form of section 9.4, can parse with the `ERROR` node of tree-sitter (rule 1), or with a `MISSING` node, the empty node that tree-sitter puts where a token is missing, as the parser reports a missing token with an empty span (section 9.2, rule 1). The editors need the declarations, the blocks, the literals and the raw text as nodes, for outline, folding, indentation and injections (evidence `canoa-specs/survey/research-editors.md`, section 5); the expression nodes give the queries the calls and the member names, and rules 4 and 7 assume them. (CD-grammar-34)
+6. An external scanner (`src/scanner.c`, plain C, because Zed compiles it with wasi-sdk) reads what a regular token cannot: a `RAW_TEXT` (a fence of n backticks, section 3.8), an `ATTRIBUTE_TEXT` (nested parentheses, section 3.9), a `TEMPLATE_TEXT` (the `}` that ends a hole is a plain token, which the parse state tells from every other `}`), and the end of a statement (a token of no width where section 4.2 ends a statement at a line end).
 7. The type arguments of a call (section 3.11, case 4) are a declared conflict of the grammar.
 
 **The TextMate grammar** (`source.canoa`). It is lexical (evidence `canoa-specs/survey/research-editors.md`, section 3.6). It reuses the scope names of the TypeScript grammar, each with the suffix `.canoa`:
@@ -1332,41 +1349,44 @@ The kinds of sections 8.2 and 8.3 are the one vocabulary of the parser, the type
 | `type`, `enum`, `impl`, `const`, `let`, `test` | `storage.type.canoa` |
 | `public`, `extern`, `async`, `extends` | `storage.modifier.canoa` |
 | `is`, `as`, `new`, `of` | `keyword.operator.expression.canoa` |
-| the operators of section 3.10 | `keyword.operator.canoa` |
+| the **Canoa operators**: the tokens of the table of section 3.10 without `===`, `!==`, `**=`, `&&=`, `\|\|=`, `..`, `#if`, `#else` and the punctuation `(` `)` `[` `]` `{` `}` `,` `;` `:` `.` `?.` `@` | `keyword.operator.canoa` |
+| `,`, `;`, `:` | `punctuation.separator.comma.canoa`, `punctuation.terminator.statement.canoa`, `punctuation.separator.key-value.canoa` |
+| `(` `)`, `[` `]`, `{` `}` | `meta.brace.round.canoa`, `meta.brace.square.canoa`, `punctuation.definition.block.canoa` |
 | a Word after `.` or `?.` | `variable.other.property.canoa` |
 | the name after `fn` | `entity.name.function.canoa` |
 | the name after `type`, `enum`, `impl` and `extern type` | `entity.name.type.canoa` |
 | a mark and an `ATTRIBUTE_TEXT` | `meta.decorator.canoa` |
 | the tag and the fences of a `RAW_TEXT` | `entity.name.function.tagged-template.canoa`, `punctuation.definition.raw.begin.canoa`, `punctuation.definition.raw.end.canoa` |
 
-The content of a raw text is `meta.embedded.block.<language>` with the grammar of its target (`source.ts`, `source.rust`, `source.swift`, `source.kotlin`) when the raw text has the canonical shape of section 3.8, `meta.embedded.line.<language>` when it stands on one line, and `string.template.canoa` in any other shape. The rule finds the end by the fence of FFI3: a run of exactly as many backticks as the opening fence (TOOL8). The words for later and the TypeScript words have no keyword scope; the diagnostics mark them.
+The content of a raw text is `meta.embedded.block.<language>` with the grammar of its target (`source.ts`, `source.rust`, `source.swift`, `source.kotlin`) when the raw text has the canonical shape of section 3.8, `meta.embedded.line.<language>` when it stands on one line, and `string.template.canoa` in any other shape. The rule finds the end by the fence of FFI3: a run of exactly as many backticks as the opening fence (TOOL8). The words for later and the TypeScript words have no keyword scope; the diagnostics mark them. The tokens `.` and `?.` take no scope, and `@` takes the scope of its mark.
 
 **The highlight queries** (`highlights.scm` of Zed, with the capture names of Zed; evidence `canoa-specs/survey/research-editors.md`, section 4.5):
 
 | Node or token | Capture |
 | --- | --- |
-| reserved words, `#if`, `#else`, contextual keywords | `@keyword` |
+| the reserved words except `_`, `true`, `false`, `null` and `self`; `#if` and `#else`; the contextual words `from`, `of`, `type` and `test` where they are keywords | `@keyword` |
 | the name of a `FnDecl`; the callee of a `CallExpr` (a `NameExpr`, or the Word of a `MemberExpr`) | `@function` |
 | the name of a `TypeDecl`, an `EnumDecl`, an `ImplDecl`, an `ExternTypeDecl`; a `PathType` | `@type` |
 | a `PathType` that names a primitive type (`int`, `float`, `bool`, `char`, `string`, `i8` to `u64`, `f32`) | `@type.builtin` |
-| the name of a `Variant`; the Word of a `VariantExpr` or a `VariantPattern` | `@variant` |
+| the name of a `Variant`; the Word of a `VariantExpr`; the last Word of a `VariantPattern` | `@variant` |
 | the `BindPattern` of a `Param` | `@variable.parameter` |
 | `SelfExpr`, `self` in a `Param` | `@variable.special` |
 | the Word of a `MemberExpr`, `FieldDecl`, `RecordField`, `PayloadField`, `FieldPattern` | `@property` |
 | the `IDENT` of a `LabeledStmt`, a `BreakExpr`, a `ContinueExpr` | `@label` |
 | `Mark`, `ATTRIBUTE_TEXT` | `@attribute` |
 | `STRING_LIT`, `CHAR_LIT`, `BACKTICK`, `TEMPLATE_TEXT` | `@string` |
-| an escape | `@string.escape` |
 | `INT_LIT`, `FLOAT_LIT` | `@number` |
 | `true`, `false` | `@boolean` |
 | `null` | `@constant.builtin` |
 | `LINE_COMMENT`, `BLOCK_COMMENT` | `@comment` |
 | `DOC_COMMENT` | `@comment.doc` |
-| operators | `@operator` |
+| the Canoa operators of the TextMate table | `@operator` |
 | `(` `)` `[` `]` `{` `}` | `@punctuation.bracket` |
 | `,` `;` `:` `.` `?.` | `@punctuation.delimiter` |
 | `HOLE_START`, `HOLE_END` | `@punctuation.special` |
 | the content of a `RAW_TEXT` | `@embedded` |
+
+An escape has no capture: `string_lit`, `char_lit` and `template_text` are tokens with no children (rule 2 above). In the TextMate grammar an escape has the scope `constant.character.escape.canoa`.
 
 **Injections** (`injections.scm`). The `raw_content` of a `raw_text` and the `attribute_content` of an `attribute_text` are injected with the language of the tag: `ts` is `typescript`, `rust` is `rust`, `swift` is `swift`, `kotlin` is `kotlin`. The injection is not combined: raw text has no holes (FFI3), and a broken block must not change the colors of the next one (evidence `canoa-specs/survey/research-editors.md`, section 4.5).
 
@@ -1419,7 +1439,7 @@ The parser reads each parser row of SYN14 into a node, reports the row and goes 
 | --- | --- | --- |
 | `ts-function` | `function name(...)` at the start of an item or a statement, also after `export` and `async` | mapped: a `FnDecl` that starts with `function` |
 | `ts-function-value` | `function (...) { }` or `function name(...) { }` where an operand starts | mapped: a `LambdaExpr` that starts with `function` |
-| `ts-var` | `var` in place of `let` | mapped: a `LetDecl` that starts with `var` |
+| `ts-var` | `var` in place of `let`, except in the head of a `for` (section 5.7, rule 2) | mapped: a `LetDecl` that starts with `var` |
 | `ts-multi-binding` | `const` or `let` with a `,` after its binding: `let a = 1, b = 2` (SYN3) | mapped: one `ConstDecl` or `LetDecl` for each binding; the ones after the first start at their pattern and take the attributes, the visibility and the word of the first |
 | `ts-class` | `class Name ... { ... }`, with `export`, `abstract`, `extends` and `implements` | opaque |
 | `ts-interface` | `interface Name<T> extends ... { ... }` | mapped: a `TypeDecl` with a `RecordType`; the `extends` list is an `ErrorNode`; in its braces a `;` or a line end separates fields with no error |
@@ -1440,6 +1460,7 @@ The parser reads each parser row of SYN14 into a node, reports the row and goes 
 | `ts-for-c` | `for` with `;` in its head: `for (let i = 0; i < n; i++)` | opaque, with the `Block` |
 | `ts-for-in` | `for (const k in o)` | opaque, with the expression and the `Block` |
 | `ts-for-await` | `for await (...)` at the start of a statement (SYN7) | opaque, with the `Block` |
+| `ts-for-assign` | a pattern right after the `(` of a `for` head, with no `const`, `let`, `var` or `&` before it: `for (x of xs)` (section 5.7, rule 2) | mapped: a `ForStmt` with no word, whose head the checker reads by `types-and-checking.md`, section 6.8 |
 | `ts-do-while` | `do { ... } while (c)` | opaque, with the `Block` and the condition |
 | `ts-switch` | `switch (x) { ... }` | opaque |
 | `ts-throw` | `throw expr` | opaque, with the expression |
@@ -1457,6 +1478,7 @@ The parser reads each parser row of SYN14 into a node, reports the row and goes 
 | `ts-in` | `k in o` | opaque, with both operands |
 | `ts-delete` | `delete o.k` | opaque, with the operand |
 | `ts-as` | `<T>x` where an operand starts | mapped: an `AsExpr` |
+| `ts-generic-lambda` | where an operand starts, also after `async`: a `<` followed by an `IDENT` and then `extends`, `,` or `=`; by `const` and an `IDENT`; or by an `IDENT`, `>` and a `(` that starts a lambda by section 5.8, rule 10 or 13 (`<T>(x: T) => x`, `<T,>(x: T) => x`, `<K, V>(k: K, v: V) => v`, `<T extends Comparable>(a: T) => a`, `<T = int>(x: T) => x`, `<const T>(x: T) => x`) | opaque, with the operand after the type parameters; an `async` before the `<` belongs to the `TsForm` |
 | `ts-as` | `x as const` | opaque, with the operand |
 | `ts-unary-power` | a prefix expression as the left operand of `**` | grammar node: `BinaryExpr` (section 5.8, rule 24) |
 | `ts-unary-plus` | a prefix `+` that does not start an expression statement | opaque, with the operand |
@@ -1464,15 +1486,17 @@ The parser reads each parser row of SYN14 into a node, reports the row and goes 
 | `ts-lambda-record` | `=> {` with the shape of a record (section 7.3) | mapped: a `LambdaExpr` or `MatchArm` with a `RecordExpr` |
 | `lambda-parameter` | `&`, `...`, `?` or a default on a lambda parameter: `(x = 0) => x` (SYN1; section 5.8, rule 12) | grammar node: a `LambdaExpr` whose `Param` holds that part |
 | `lambda-result-type` | `(x): T => e` where an expression starts (SYN1; section 5.8, rule 13) | grammar node: a `LambdaExpr` with `:` and the type |
-| `ts-tagged-template` | a Name that is not a target tag, followed at once by a backtick | opaque, with the `NameExpr` and the `TemplateExpr` |
+| `ts-tagged-template` | a Name that is not a target tag, or a member access, followed at once by a backtick (``html`<p>${x}</p>` ``, ``String.raw`C:\dir` ``) | opaque, with the `NameExpr` or the `MemberExpr` and the `TemplateExpr` |
 | `ts-ternary-dot` | `c ?.A : .B` (section 3.11, case 1) | mapped: a `CondExpr` |
 | `ts-arm-comma` | an expression arm with no comma (section 4.4) | grammar node: `MatchArm` |
 | `fn-expression-body` | `fn f(): R => expr` (section 5.4, rule 5) | mapped: a `FnDecl` with the expression |
 | `type-without-eq` | `type Name`, with type parameters or not, followed on its line by `{` (section 5.4, rule 8) | mapped: a `TypeDecl` with the `RecordType` |
 
-The lexer finds one more row, `ts-single-quote` (section 3.6). The words `export`, `abstract` and `declare` before an opaque item form belong to its `TsForm` and give no row of their own. The error `typescript-word` for a TypeScript word that starts no row also builds an opaque `TsForm` (section 3.4, rule 4).
+The test of `ts-generic-lambda` looks at most three tokens past the `<` and asks the table of matching brackets once (section 9.6, rule 2). The `>` that closes the `<` is the first `>` at the depth of the `<`, counting parentheses, brackets, braces and the `<` and `>` of type arguments. The parser keeps the tokens up to that `>` in the `TsForm`, then reads the operand after it as a child node, so it consumes each token once (section 9.6, rule 4). In TypeScript that operand is the lambda. Every other `<` where an operand starts is the shape `<T>x` of `ts-as`. Nothing inside the form gives a diagnostic (section 9.1, rule 4): the parser reports no `lambda-place`, `lambda-result-type`, `lambda-parameter` or `ts-type-param-default` in it, and the checker reports no `unknown-type` for `T`.
 
-**Wider forms that the checker reports.** These forms are in the grammar as wider forms, and the checker reports them, some as rows of SYN14; the parser reports nothing for them: `this` (`this-keyword`), a union type (`union-type`), a label before a statement that is not a loop, `let` in the head of a `for`, a local `fn`, a statement at the top level, a visibility word in an `impl`, a parameter of a `fn` without a type, `self` that is not the first parameter of a function of an `impl` (`self-position`), a binding without a value, a payload pattern after `is`, a chained comparison, `>>>` and `>>>=` (`unsigned-shift`), `export *`, a default import of a Canoa module, `as` and `new` on a Canoa value, and a dropped value that starts with `+`, `-`, `(` or `[` (`types-and-checking.md`, section 17).
+The lexer finds two more rows, `ts-single-quote` (section 3.6) and `ts-regex` (section 3.10). The parser reads a `TS_REGEX` token where an operand starts into an opaque `TsForm` that holds the token. The attributes, the marks and the words `export`, `abstract` and `declare` before the first word of an opaque item form belong to its `TsForm`, in any order. They give no diagnostic of their own (section 5.3, rule 1). The error `typescript-word` for a TypeScript word that starts no row also builds an opaque `TsForm` (section 3.4, rule 4).
+
+**Wider forms that the checker reports.** These forms are in the grammar as wider forms, and the checker reports them, some as rows of SYN14; the parser reports nothing for them: `this` (`this-keyword`), a union type (`union-type`), a label before a statement that is not a loop, `let`, or `var` in its place, in the head of a `for` (`for-let`), a local `fn`, a statement at the top level, a visibility word in an `impl`, a parameter of a `fn` without a type, `self` that is not the first parameter of a function of an `impl` (`self-position`), a binding without a value, a payload pattern after `is`, a chained comparison, `>>>` and `>>>=` (`unsigned-shift`), `export *`, a default import of a Canoa module, `as` and `new` on a Canoa value, and a dropped value that starts with `+`, `-`, `(` or `[` (`types-and-checking.md`, section 17).
 
 ```canoa
 function total(xs: int[]): int { // error: ts-function
@@ -1604,7 +1628,7 @@ So `todos.forEach((t) => {` keeps the lambda on the line of the call, and the `}
 4. Before `,` and `;`, and before a `:` that is not the `:` of a conditional (a type annotation, a result type, a field, a payload field, a label): no space. After `,` and after such a `:`: one space.
 5. Around a binary operator of levels 3 to 15 of section 6 (also `is` and `as`), `=`, a compound assignment, `=>`, the `?` and `:` of a conditional, the `|` of a pattern or a union type, and the `&` of a constraint or an intersection type: one space.
 6. Around a `.` that is not a leading dot, `?.`, `..<` and `..=`; after a leading dot, `...`, `@`, a prefix `!`, `-` or `~`, the `-` of a literal pattern, and an `&` that marks a parameter, an argument or a `for` binding: no space.
-7. Before the `(` of a call, of the parameter list of a `fn` and of the argument of a mark; before the `[` of an index and the `<` of type parameters or type arguments; before a postfix `!`, `++` and `--`; before the `?` and the `[]` of a type, an optional field or an optional parameter: no space.
+7. Before the `(` of a call, of the parameter list of a `fn` and of the argument list of a mark; before the `[` of an index and the `<` of type parameters or type arguments; before a postfix `!`, `++` and `--`; before the `?` and the `[]` of a type, an optional field or an optional parameter: no space.
 8. Around a keyword (a reserved word, a contextual word that acts as one, `#if`, `#else`), after a mark, and before `{`: one space.
 9. Between two Words, between a Word and a literal, and between two entries of a raw body: one space. Between any other two tokens: no space.
 
@@ -1740,6 +1764,7 @@ The codes of these diagnostics are in `diagnostics.md`: CN1xxx for the errors, C
 | `underscore-place` | "`_` stands in a pattern, and before `=` to drop a value." | — | 3.4, 5.7 |
 | `misplaced-declaration` | "`<word>` declares an item of the module; it stands at the top level." | — | 5.7 |
 | `for-where` | "A `for` has no `where`. Write an `if` in the body, or loop over `xs.filter(...)`." | — | 5.7 |
+| `for-binding` | "A `for` head is `const` and a pattern, or `&` and a name: `for (const x of xs)`, `for (&x of xs)`." | — | 5.7 |
 | `paren-list` | "Parentheses hold one expression. A tuple is written `[a, b]`." | — | 5.8 |
 | `quoted-field` | "A field name is a name, not a string." | remove the quotes, when the text is a Word other than `_` (safe) | 5.8 |
 | `computed-field` | "A record has fixed fields. For keys known at run time use a `Map`." | — | 5.8 |
@@ -1765,7 +1790,7 @@ These keys belong to the table of `typescript-forms.md`. This chapter adds them,
 | --- | --- | --- | --- |
 | `ts-unary-plus` | "Canoa has no prefix `+`. Remove it. To read a number from text write `int.parse(s)` or `float.parse(s)`." | remove the `+` | 3.11, 9.4 |
 | `ts-compound-assign` | "Canoa has no `<op>`. Write `x = x <binary op> y`." | that assignment; safe when the left side is a name or a path of names | 5.7, 9.4 |
-| `ts-tagged-template` | "Canoa has no tagged template. Call a function with the values." | — | 3.8, 9.4 |
+| `ts-tagged-template` | "Canoa has no tagged template. Call a function with the values." When the `MemberExpr` before the template is `String.raw` (the Name `String`, `.` and the Word `raw`): "Canoa 0.1 has no raw strings. Write the escapes." | — | 3.8, 9.4 |
 | `ts-bare-block` | "A block stands after `if`, `else`, `while`, `for`, `=>` or a declaration. Remove the braces." | — | 5.7, 9.4 |
 | `lambda-parameter` | "A lambda parameter is a name or a pattern, with an optional type." | — | 5.8, 9.4 |
 | `lambda-result-type` | "A lambda takes its result type from its use. Remove `: T`." | remove `: T` | 5.8, 9.4 |
@@ -1791,12 +1816,12 @@ Everything in this chapter is [0.1], except:
 - `impl Name for Type` (TYP7). Until then the parser reads it and reports `impl-for` (section 5.4, rule 7).
 - A local `fn` (SYN19). The parser reads it now; the checker reports `local-fn` until then.
 - `defer { ... }` (SYN18). The word is reserved; the parser reads the form as an opaque TS form with `reserved-later` (section 9.4).
+- The forms that `interface` (TYP7), `class` (FFI7), `worker` (ASY4) and `readonly` (VAL11, O6) are reserved for (SYN4). Until then each word is reserved (section 3.4, rule 3).
 
 **[later]**
 
 - Unicode identifiers (SYN4). The lexer reads them now, with the error `non-ascii-identifier`.
 - Raw expressions and raw statements (FFI3). Until then raw text in another place is `raw-text-place`.
-- The forms that `readonly` (VAL11, O6) and `worker` are reserved for.
 
 In 0.1, the TextMate grammar and the VS Code extension come at M4, and the tree-sitter grammar and the Zed extension come at M6 (TOOL8, ROAD). Section 8.4 applies to each when it is built.
 
@@ -1812,7 +1837,7 @@ A row whose rule starts with "Follows from" names the decision that now fixes th
 | CD-grammar-4 | A doc comment starts with `/**` that is not followed by `/`. It documents the declaration that starts at the next significant token, its attributes included; of several, the last one counts. Its text is the content with the leading white space, one `*` and one space, and the trailing white space removed from each line, and an empty first and last line dropped. | 2.4 |
 | CD-grammar-5 | Follows from SYN4. Identifiers are ASCII. A run with other XID scalars is one `IDENT` with the error `non-ascii-identifier`; `$` is no identifier character. | 3.3 |
 | CD-grammar-6 | The keywords have four classes: reserved (with `is` and `as`), contextual (`from`, `of`, `type`, `test` and the tags), for later, and the TypeScript words of strict mode that Canoa does not use (`typescript-word`). | 3.4 |
-| CD-grammar-7 | Follows from SYN4, and leaves out `_`. Any Word except `_` stands after `.` and `?.`, after a leading dot, as a field name with `:`, as a payload field, as a name inside `impl`, before `as` in an import, and as the name of a mark. In a record type, a word of the row `ts-modifier` followed by `:` or `?` is a field name. | 3.4 |
+| CD-grammar-7 | Follows from SYN4, and leaves out `_`. Any Word except `_` stands after `.` and `?.`, after a leading dot, as a field name with `:`, as a payload field, as a name inside `impl`, before `as` in an import, and as the name or a further part of a mark. In a record type, a word of the row `ts-modifier` followed by `:` or `?` is a field name. | 3.4 |
 | CD-grammar-8 | Numbers are read in six steps (prefix, whole part, fraction, exponent, suffix, checks). A prefix takes either case and then the run of hex digits and `_`. A number token has at most one error, the first of `number-suffix`, `number-digits`, `number-prefix`, `number-separator` and `number-leading-zero`. | 3.5 |
 | CD-grammar-9 | A single-quoted text whose value is not one scalar is a `STRING_LIT` with the row `ts-single-quote`. An unterminated single-quoted text is a `STRING_LIT` with the one error `unterminated-string`. | 3.6 |
 | CD-grammar-10 | A CR LF in the text of a template is LF in its value. A template open at the end of the file gives one `unterminated-template`, at the backtick of the outermost open template. | 3.7 |
@@ -1827,7 +1852,7 @@ A row whose rule starts with "Follows from" names the decision that now fixes th
 | CD-grammar-19 | Inside the body of an expression arm, a `.` that starts a line starts the next arm when the tokens up to the first `=>` at depth 0 have the form of an arm head. | 4.4 |
 | CD-grammar-20 | A comma after a block arm is legal, and `canoa fmt` removes it. | 4.4 |
 | CD-grammar-21 | The words before `fn` stand in the order: attributes and marks, visibility, `extern`, `async`; another order is `modifier-order`. | 5.4 |
-| CD-grammar-22 | A `fn` without a body and a binding without `=` are legal syntax for the declaration files. In a user file step 1 reports `missing-body`, and the checker `binding-without-value`; a form with `@intrinsic` gets only the error of CD-prelude-2. | 5.4 |
+| CD-grammar-22 | A `fn` without a body and a binding without `=` are legal syntax for the declaration files. In a user file step 1 reports `missing-body`, and the checker `binding-without-value`; a form with `@intrinsic` gets only the error of CD-prelude-2. A `fn` read from `ts-function`, after `declare`, or with another `fn` of its name in its list of items gets no `missing-body`; a binding after `declare` gets no `binding-without-value` (SYN12). | 5.4 |
 | CD-grammar-23 | `fn f(): R => expr` is the parser error `fn-expression-body`, not a row of SYN14, and the expression stays the body. | 5.4 |
 | CD-grammar-24 | An `extern type` without a body is `extern-type-body`. | 5.4 |
 | CD-grammar-25 | A `(` in a type starts a function type when its matching `)` is followed by `=>`. The result type of a function type takes as much as a type can. | 5.5 |

@@ -8,7 +8,7 @@ No exceptions in portable code. An expected failure is a value: `Result<T, E>`.
 
 **`try`.** `try expr` unwraps `.Ok` or returns the `.Err` from the nearest enclosing function or lambda, which must return a `Result`. `try` binds like `await`; with both, write `try await f()`.
 
-**Error types.** The error type of `expr` must be the error type of that function, with one built-in conversion: when the function fails with the prelude `Error`, any error value that is `Display` converts, and its text is the message. Any other pair is an error, and the fix inserts `.mapErr((e) => ...)`. `try` gives its operand the expected type `Result<_, E>`. `Error(text)` makes an `Error`. The `Error` that the conversion makes has the Canoa type name of the error value as its `name` (`JsonError`), the same on every target.
+**Error types.** The error type of `expr` must be the error type of that function, with one built-in conversion: when the function fails with the prelude `Error`, any error value that is `Display` converts, and its text is the message. Any other pair is an error. Its fix inserts `.mapErr((e) => e)` after the operand, so the text parses. The fix is not safe. When the error type of `expr` converts to the error type of the function by an implicit conversion (TYP8), the fixed text has no error. Otherwise the checker reports the body `e` with the type that it must have, and the author writes the conversion there. `try` gives its operand the expected type `Result<_, E>`. `Error(text)` makes an `Error`. The `Error` that the conversion makes has the Canoa type name of the error value as its `name` (`JsonError`), the same on every target.
 
 **Optionals.** `try` on a `T?` is an error that names `?? return`. `opt ?? return x`, `?? break`, `?? continue` are legal.
 
@@ -16,7 +16,7 @@ No exceptions in portable code. An expected failure is a value: `Result<T, E>`.
 
 **Representation.** `Result` is an ordinary enum on every target: in TypeScript a union on `kind` (decided, C-12). The other option, the bare form (`T | CnErr<E>` in TypeScript, one `Ok` class for each primitive payload type in Kotlin), is measured at step M2 (ROAD).
 
-**Why.** `await http.fetch(...)` is an `await` statement, not a call statement. With a rule for call statements only, its `Result` is dropped with no error, and async I/O is the most frequent case. The measurements of the two forms of `Result` are the evidence of C-12 (`canoa-specs/survey/critique-synthesis.md`, C-12; `canoa-specs/survey/critique-performance.md`, E12).
+**Why.** `await http.fetch(...)` is an `await` statement, not a call statement. With a rule for call statements only, its `Result` is dropped with no error, and async I/O is the most frequent case. The measurements of the two forms of `Result` are the evidence of C-12 (`canoa-specs/survey/critique-synthesis.md`, C-12; `canoa-specs/survey/critique-performance.md`, E12). The fix wrote `.mapErr((e) => ...)`, which does not parse, and a fix is a list of text edits (TOOL5). With the body `e` the text parses, and the checker names the type that the conversion must give (R5-025).
 
 ## ERR2 — The closed list of traps
 
@@ -82,10 +82,12 @@ An index is an `int`. `xs[i]` traps when `i < 0` or `i >= xs.length`, tested on 
 
 A foreign function that can fail is an `extern fn` whose declared result type is exactly `Result<T, Error>`. Only then the emitter writes the catch:
 
-- TypeScript: `try { ... } catch (e) { if (cn_isTrap(e) || cn_isLimit(e)) throw e; return Err(cn_error(e)) }`.
+- TypeScript: `try { ... } catch (cn_e) { if (cn_isTrap(cn_e) || cn_isLimit(cn_e)) throw cn_e; return Err(cn_error(cn_e)) }`.
 - Swift: `do { ... try body ... } catch { ... CnError(error) }` (`try await` when async; a host function for it is declared `throws`).
-- Kotlin: `catch (e: Exception) { if (e is CancellationException || e is CnTrap) throw e; ... }`.
+- Kotlin: `catch (cn_e: Exception) { if (cn_e is CancellationException || cn_e is CnTrap) throw cn_e; ... }`.
 - Rust: the body has the type `Result<T, E>` with `E: Display`, mapped with `map_err`; a panic is a trap.
+
+The caught value is a name that the form adds in its own scope, so it carries the reserved prefix: `cn_e` (TGT7, ID3). The Swift form names no value: it reads the implicit `error` in a block that holds only the text of the form.
 
 **`Error`** is the opaque prelude type of a failure. It has two read-only properties, `name` and `message`, and no field: no part of it can change, and a record literal is never an `Error`. So `Error` is a shared type (VAL3). Its capabilities are its own row of TYP7, not the row of a record. Canoa code makes the `name` in two ways: `Error(text)` gives `Error`, and the conversion of `try` gives the Canoa type name of the error value (ERR1). Every other `Error` takes its `name` from its source: a foreign failure gives the native type name; an `Error` that native code passes or returns (FFI9) and an `Error` made from a foreign value (FFI5a) give the `name` that the value holds; `json.decode<Error>` gives the `name` that the JSON text holds (STD3). Its text is in STR7, and its JSON form in STD3. A `name` that comes from native code or from a foreign value comes from outside the program and can differ between targets (G10, point 11).
 

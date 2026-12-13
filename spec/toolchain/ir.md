@@ -203,7 +203,9 @@ pub enum Origin {
     /// Raw target text, printed byte for byte from this span (FFI3).
     Raw(Span),
     /// A host reference (TOOL11): a check line or check function, the name of a host function in an import,
-    /// the specifier of the TypeScript import of `host.ts`, or the whole wrapper `cn_x_<name>`.
+    /// the specifier of the TypeScript import of `host.ts`, the whole wrapper `cn_x_<name>`, or a TypeScript
+    /// export line of a host-form `extern fn`: `export { deviceName } from "./host.ts"` or
+    /// `export { cn_x_readSetting as readSetting }`.
     Host(Span),
 }
 
@@ -244,7 +246,7 @@ pub enum MadeName {
     /// The hidden function that computes the default of a record field (VAL12, point 5).
     DefaultField { ty: Box<str>, field: Box<str> },
     /// The append form of a function that returns `string` (STR4). `func` is the name of that function:
-    /// a user name, or the name of a derived text item (section 8.3.3).
+    /// a user name, or the name of a derived text item or inner text item (section 8.3.3).
     AppendForm { owner: Option<Box<str>>, func: Box<Name> },
     /// The holder record of a function with stored-back parameters (VAL6).
     Holder { owner: Option<Box<str>>, func: Box<str> },
@@ -260,6 +262,8 @@ pub enum MadeName {
     StatePattern { first: Box<str> },
     /// The conversion function `cn_from<n>` of a foreign value to one type (`../language/interop.md`, section 6.4).
     From(u32),
+    /// The function of a `test` block (MOD4); `index` is `Test::index`.
+    Test { index: u32 },
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -272,8 +276,8 @@ Rules:
 2. A `DeclId`, `TypeId`, `ShapeId` and `OtherId` index `FileIr::decls`, `FileIr::types`, `FileIr::shapes` and `FileIr::others`. Equal types have one `TypeId`.
 3. A `LocalId` indexes the local table of its item: `Func::locals`, `StateCell::locals` or `ExternFn::locals`. The parameters and locals of every lambda inside an item are in the table of the item. A `LabelId` indexes `Func::labels` in the same way.
 4. `Name::User` is the name as the source writes it. The printer converts it by MOD5.
-5. `Name::Temp`, `Name::Label` and `Name::Made` are compiler-made names. Lowering and `legalize` decide which made names exist and their numbers. The target tables spell them (section 12.5; CD-ir-1). Some made names are not values of `Name`, because no node holds them: the hidden parameters of TYP13, the names of inline record types, the start function, the check lines, and the names that a printed form adds in its own scope (section 12.5, point 2). Section 12.5 gives their spelling from the data of the IR.
-6. A node that source text wrote has `Origin::Source` with the span of that text. Made code has `Origin::Made` with the span of the source that caused it: the expression that a temporary holds, the declaration of the type of a derived function, the call that a default argument completes. The text of an inline `extern fn`, the entries of an `extern type` and a raw block have `Origin::Raw`. A host reference has `Origin::Host` with the span of the name of an `extern fn` of the host form of FFI2: a check line or check function, the name of a host function in a generated import, and the whole wrapper `cn_x_<name>`. The specifier of the TypeScript import of `host.ts` has `Origin::Host` with the span of the name of the first host-form `extern fn` of the module (`../language/interop.md`, section 12.3). The generated function around inline text, outside the text, has `Origin::Source` with the span of the name of the `extern fn`. The entry conversion of a host-form result has `Origin::Source` with the span of the call (FFI11, TOOL11).
+5. `Name::Temp`, `Name::Label` and `Name::Made` are compiler-made names. Lowering and `legalize` decide which made names exist and their numbers. The target tables spell them (section 12.5; CD-ir-1). Some made names are not values of `Name`, because no node holds them: the hidden parameters of TYP13, the names of inline record types, the start function, the check lines, the check function of an `EntryCheck` item, and the names that a printed form adds in its own scope (section 12.5, point 2). Section 12.5 gives their spelling from the data of the IR.
+6. A node that source text wrote has `Origin::Source` with the span of that text. Made code has `Origin::Made` with the span of the source that caused it: the expression that a temporary holds, the declaration of the type of a derived function, the call that a default argument completes. The text of an inline `extern fn`, the entries of an `extern type` and a raw block have `Origin::Raw`. A host reference has `Origin::Host` with the span of the name of an `extern fn` of the host form of FFI2: a check line or check function, the name of a host function in a generated import, the whole wrapper `cn_x_<name>`, and on TypeScript the line `export { deviceName } from "./host.ts"` and the line `export { cn_x_readSetting as readSetting }` (`../language/interop.md`, section 3.2, rule 6). In a module that does not declare the `extern fn`, the name of the host function in a generated import has the span of the first use of that `extern fn` in the file, in source order. The specifier of the TypeScript import of `host.ts` has `Origin::Host` with the span of the name of the first host-form `extern fn` of the module (`../language/interop.md`, section 12.3). When the module declares no host-form `extern fn`, the specifier has the span of the first use, in source order, of a host function that the import names. The generated function around inline text, outside the text, has `Origin::Source` with the span of the name of the `extern fn`. No node holds the entry conversion of a host-form result. The printer writes it inside the `mapped` entry of the call, or of its `Await` for an `extern async fn` (section 12.3). So it has the origin of that node: `Origin::Source` with the span of the call or of the `await` expression (FFI11, TOOL11).
 
 ### 4.2 The file
 
@@ -301,6 +305,9 @@ pub struct FileIr {
     pub reexports: Vec<ReExport>,
     /// Items in source order; a made item follows the item that caused it.
     pub items: Vec<Item>,
+    /// The items hold a `Spawn` node, also in the body of a lambda (ASY6).
+    /// Lowering sets it, and `legalize` keeps it.
+    pub spawns: bool,
     /// The copy function of each type that a copy of the IR copies, sorted by `of` (section 8.2).
     pub copy_fns: Vec<CopyFn>,
     /// One entry for each copy with a reason other than `Unproved`; step 5 writes every entry, also the entry
@@ -415,13 +422,13 @@ pub struct ReExport {
 
 Rules:
 
-1. `decls` holds the declarations of the file and of every named type that it uses from another module. An imported declaration carries what a printer needs: the name, the declaring module, the visibility, the fields or variants, the mark `swift_moved_case` and the indirect fields.
-2. `items` holds the items in source order. A made item follows the item that caused it: a hidden default function and an append form follow their function, the derived functions of a named type follow the type, the append form of a derived text item follows that item, and the parts of a top-level binding with a pattern follow its cell (section 4.3, rule 2). The derived functions of structural types follow those items, in the order of their numbers; the JSON items of named types of other modules follow them (section 8.2), and the `FromForeign` items come last (section 4.3, rule 10).
-3. `imports` holds the Canoa imports: lowering writes them by the rule of section 11.3, step 12, and `legalize` computes them again. `foreign_imports` holds the foreign imports of FFI4. One IR can serve several targets (section 3.2), so it can hold foreign imports of several targets. A printer writes only the foreign imports of its own target. `legalize` removes the foreign names that the file does not use, and on TypeScript it sets each `ImportKind` (section 11.3, step 12).
+1. `decls` holds the declarations of the file and of every named type that it uses from another module. An imported declaration carries what a printer needs: the name, the declaring module, the visibility, the fields or variants, the marks `swift_moved_case` and `clone_method`, and the indirect fields.
+2. `items` holds the items in source order. A made item follows the item that caused it: a hidden default function and an append form follow their function, the derived functions of a named type follow the type, the append form of a derived text item or inner text item follows that item, and the parts of a top-level binding with a pattern follow its cell (section 4.3, rule 2). The derived functions of structural types follow those items, in the order of their numbers; the JSON items of named types of other modules follow them (section 8.2), then the `FromForeign` items, and the `EntryCheck` items come last (section 4.3, rules 10 and 11).
+3. `imports` holds the Canoa imports: lowering writes them by the rule of section 11.3, step 12, and `legalize` computes them again. An `ImportName::Item` can name an entry `OtherKind::Extern` that has the host form on the target of the printer (`inline` does not hold that target). When `head.fails` is true, it names the wrapper `cn_x_<name>` of `module`. When `head.fails` is false, it names the host function, which does not come from `module`. TypeScript writes the name in the import of the host file, with the specifier of `../targets/typescript.md`, section 3.2. Rust writes `crate::host::<name>` at each use. Swift writes the plain name. Kotlin writes `import <package>.<name>` (`../language/interop.md`, section 3.2). An `Import` that has no name left prints no line. `foreign_imports` holds the foreign imports of FFI4. One IR can serve several targets (section 3.2), so it can hold foreign imports of several targets. A printer writes only the foreign imports of its own target. `legalize` removes the foreign names that the file does not use, and on TypeScript it sets each `ImportKind` (section 11.3, step 12).
 4. `classes` has one entry for each entry of `types`. Lowering sets it with the rules of `../language/values-and-ownership.md`, section 3.1. A printer reads it to spell a copy and a share (section 12.4).
 5. `copy_fns` has one entry for each type of the class owned that a `Copy` store or a `MutPass::CopyInOut` of the IR copies (section 4.9). Sub-step 3 of lowering writes it (sections 8.2 and 10.1). `legalize` makes no copy of a type outside this table, because the only copies that it makes come from `MutPass::CopyInOut` (section 11.4, row 17).
 6. `others` holds one entry for each item of another module that a node, an entry of `copy_fns` or a field default of `decls` names through `ItemRef::Other`: a function or a method, a hidden default function of a parameter or of a field, an `extern fn`, a derived function of a named type, or a top-level binding (CD-ir-36). A re-exported name names the item of the module that declares it (CD-types-10 of `../language/types-and-checking.md`). Lowering writes each entry from `Signatures` and from the facts of step 4, with the same rules that the declaring module uses for its own item: the parameter modes, the type parameters with their `needs`, `is_async`, `isolation`, `kotlin_inline`, and `constant` (`../language/types-and-checking.md`, section 16, point 4). So the caller and the declaring module print one signature. A head has no body and no default; a call names the hidden function of a left-out argument in its `Arg::Default` (section 10.2.6). No two entries name one item. The entries are in the order of their first occurrence in a walk of `items` in vector order, each body in IR order; the entries that no node names follow, in the order of `copy_fns` and then of `decls`; the end of step 5 and step 12 of `legalize` remove the entries that nothing names and give the rest this order again.
-7. `reexports` holds one entry for each name of an `export { ... } from` declaration of the file, in source order (MOD1, FFI8). A re-export has no `as` (`../language/grammar.md`, section 5.4, rule 15: the error `reexport-rename`), so `name` is also the name of the item in the module that declares it. `name` and `module` name the declaration that the name denotes, also when the module after `from` only re-exports it (CD-types-10). Lowering writes the kind `Value`, and `legalize` gives each name its TypeScript kind in step 12 (section 11.3): `TypeOnly` when `is_type` holds, else `Value` (FFI4; the kinds of R2-043). Only the TypeScript printer prints the list, in the module file and in its declaration mirror: `export { a, b } from "./m.cn.ts";`, and `export type { T } from "./m.cn.ts";` for the names of the kind `TypeOnly` (FFI8). The specifier names `module`, the module that declares the item, in the form of TGT2: `./m.cn` under Vite and in the declaration mirror, `./m.cn.ts` for a file on disk (FFI8). So for a chain of re-exports, `from` names the declaring module and not the module that the source names. This is valid TypeScript, because the name is the same in every module of the chain. The Rust, Swift and Kotlin printers print nothing for it, so the native API does not change.
+7. `reexports` holds one entry for each name of an `export { ... } from` declaration of the file, in source order (MOD1, FFI8). A re-export has no `as` (`../language/grammar.md`, section 5.4, rule 15: the error `reexport-rename`), so `name` is also the name of the item in the module that declares it. `name` and `module` name the declaration that the name denotes, also when the module after `from` only re-exports it (CD-types-10). Lowering writes the kind `Value`, and `legalize` gives each name its TypeScript kind in step 12 (section 11.3): `TypeOnly` when `is_type` holds, else `Value` (FFI4; the kinds of R2-043). Only the TypeScript printer prints the list, in the module file and in its declaration mirror: `export { a, b } from "./m.cn.ts";`, and `export type { T } from "./m.cn.ts";` for the names of the kind `TypeOnly` (FFI8). The specifier names `module`, the module that declares the item, in the form of TGT2: `./m.cn` under Vite and in the declaration mirror, `./m.cn.ts` for a file on disk (FFI8). So for a chain of re-exports, `from` names the declaring module and not the module that the source names. This is valid TypeScript, because the name is the same in every module of the chain. The Rust, Swift and Kotlin printers print nothing for it, so the native API does not change. A re-export of a host-form `extern fn` also names its declaring module, because that module exports the host function, or the wrapper, by the Canoa name (`../language/interop.md`, section 3.2, rule 6).
 
 ### 4.3 Items
 
@@ -452,6 +459,10 @@ pub enum ItemKind {
     /// The private conversion function `cn_from<n>` of a foreign value to `ty` (FFI5a). It has no IR body:
     /// the TypeScript printer writes the form of `../language/interop.md`, section 6.4, for `ty`.
     FromForeign { n: u32, ty: TypeId },
+    /// The private check function `cn_in<n>` of the entry conversion of a record or an enum `decl` that
+    /// holds itself (`../language/interop.md`, section 9.4, rule 6). It has no IR body: the printer writes
+    /// the visit of that rule.
+    EntryCheck { n: u32, decl: DeclId },
     NativeIf { cond: NativeCond, then: Vec<Item>, els: Vec<Item> },
     /// The start function `cn_main` of a program (MOD3).
     Main(MainFn),
@@ -520,8 +531,9 @@ pub struct Derived {
     pub native: bool,
 }
 
+/// `Show` is the text of STR7 at the top level. `Inner` is the text of a value inside another value (STR7).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum DerivedKind { Copy, Eq, Compare, Show, JsonWrite, JsonRead }
+pub enum DerivedKind { Copy, Eq, Compare, Show, Inner, JsonWrite, JsonRead }
 ```
 
 Rules:
@@ -530,12 +542,13 @@ Rules:
 2. `State` is a top-level binding (VAL8; `../language/execution.md`, section 4). A binding whose initializer is a constant initializer (`../language/execution.md`, section 4.1: literals, a template with no hole, the operators of SYN8, and record, array, tuple and enum literals of them, when the evaluation at compile time does not trap) is a plain binding: `StateInit::Constant`, printed as a native constant for a `const` and as a native variable with that first value for a `let`. Every other binding is a lazy cell: `StateInit::Lazy`. 0.1 builds no binding before `main` (CD-ir-3). A binding with a pattern (`const [low, high] = bounds()`) is one cell with one state (CD-execution-62): a `State` item named `Made(StatePattern { first })` after the first name of the pattern, with `Vis::Private` and the type of the initializer, followed by one `State` item for each name of the pattern, in pattern order, with the visibility of the binding and `StateInit::Part`. A use of a part is a use of its part of the cell, so the first use of any name runs the one initializer, and a trap names the name whose use found the state. A part is plain or lazy as its cell is (CD-ir-35). When the cell is lazy, each name of the pattern that is not `Private` has its own access function `cn_get_<x>` in the declaring module, so another module reaches every exported lazy name in one way (section 12.5; lead decision L12).
 3. `Extern` holds both forms of FFI2. `texts[t]` is `Some` for the inline form on target `t` and `None` for the host form. Its parameters never use a native default (CD-interop-8 of `../language/interop.md`).
 4. `Raw` is a top-level raw block of FFI3. A printer writes only the blocks of its own target, after the imports.
-5. `Test` exists only when `options.tests` is on (MOD4). Its function has no parameter and the result `void`, and it is `async` when its body holds `await` (CD-execution-43).
+5. `Test` exists only when `options.tests` is on (MOD4). Its function has no parameter and the result `void`, and it is `async` when its body holds `await` (CD-execution-43). Its function has the name `Made(Test { index })`, with the `index` of the item.
 6. `Derived` is a derived function (section 8). `native` says that the native form of the target of a legalized IR replaces the item; the printer then writes no function for it.
 7. `AppendForm` is the append form of the function `of` (section 10.2, templates and text).
 8. `NativeIf` holds items of the branches of a native condition (section 3.2). It can hold functions of a type (`Func::owner` is `Some`), from an `#if` inside an `impl` or around one.
 9. `Main` is the start function `cn_main` of the entry module (MOD3). Its fields record the form of the user's `main`.
 10. `FromForeign` exists only in an IR that only TypeScript prints. Lowering makes one for each type `T` of the third row of the printed conversions of `../language/interop.md`, section 6.4, at the first `ToCanoa` to `T` in IR order. The items of a file are numbered from 1 in that order (TOOL12, MOD6), and they follow the derived items (section 8.2).
+11. `EntryCheck` is the check function of the entry conversion of a record or an enum that holds itself. A type holds itself when its fields or payload fields reach the type again, through optionals, arrays, maps, sets, tuples and other named types. Lowering makes one item for each such type `decl` that the visit of an entry conversion of the file reaches with type arguments under which the visit of `decl` needs work on some target. The entry conversions are those of `../language/interop.md`, section 9.4: a parameter of a `public` function, the result of an `extern fn`, and a parameter or result of a boundary wrapper. Lowering makes the item at the first such entry conversion in IR order. The items of a file are numbered from 1 in that order (TOOL12, MOD6), and they follow the `FromForeign` items. `legalize` removes every `EntryCheck` item on Kotlin, where the member `cnIn` does this work (`../targets/kotlin.md`, section 5.10). On the other targets it removes an `EntryCheck` item that no entry conversion of a kept item calls; row 22 counts such a call as a name. The printer writes the item as a private function: its value parameter is `cn_v`, it has one parameter `cn_f<i>` for each type parameter `i` of `decl`, and its body is the visit of `decl`.
 
 ### 4.4 Type declarations
 
@@ -550,6 +563,9 @@ pub struct TypeDecl {
     pub kind: DeclKind,
     /// The capabilities of TYP7 that the type has.
     pub caps: CapSet,
+    /// The type has a function of an `impl` whose name in small letters is `clone` (MOD5). The Rust printer then
+    /// writes a copy of a value of the type as `Clone::clone(r)` (`../targets/rust.md`, section 3.5).
+    pub clone_method: bool,
     /// The native derives of the target (section 8.4); set by `legalize`.
     pub native: NativeDerives,
 }
@@ -607,6 +623,7 @@ Rules:
 2. `swift_moved_case` is true when the declaring module adds the hidden case `cnMoved`: the enum is not `public`, it has a payload, and every variant has a payload (TGT4). Lowering of the declaring module sets it. A module that imports the enum copies it.
 3. `indirect` comes from step 2 (VAL10). The printers box such a field (`Box` in Rust, `indirect` in Swift).
 4. `native` is all false after step 5. `legalize` sets the bits of its target (section 8.4).
+5. `clone_method` comes from the signatures: `DefSig::owner` names the type of each function of an `impl`. Step 5 sets it for every type of `decls`, its own and the imported ones, as an importer copies `swift_moved_case` (rule 2). Only the Rust printer reads it.
 
 ### 4.5 Functions and parameters
 
@@ -933,6 +950,9 @@ pub struct Call {
     pub type_args: Vec<TypeId>,
     /// The receiver of a method is argument 0.
     pub args: Vec<Arg>,
+    /// For a call with `IntrinsicInfo::view_result`, whose result is a view of a place (VAL4): the context and the
+    /// store decision of that view, as `how` of a `Use` (section 4.9). `Read` for every other call.
+    pub how: Use,
     /// The derived functions and list factories of the type arguments, in the order of FFI9 (TYP13; section 8.5, rule 4).
     pub hidden: Vec<HiddenArg>,
     /// The call stands in an append position and uses the append form (STR4).
@@ -1013,7 +1033,8 @@ pub struct Lambda {
     pub result: TypeId,
     pub is_async: bool,
     pub class: LambdaClass,
-    /// The wrap of TYP6 or an adapter of VAL5 and TYP13 (section 10.2.8).
+    /// The wrap of TYP6, the wrap of a function value given to foreign code, or an adapter of VAL5 and TYP13
+    /// (section 10.2.8).
     /// For the call class of MOD7 it stands for the function value that its body calls.
     pub wrap: bool,
     pub repr: LambdaRepr,
@@ -1186,6 +1207,9 @@ pub struct CopySite {
     pub origin: Origin,
     pub ty: TypeId,
     pub reason: CopyReason,
+    /// The `<what>` of `language/values-and-ownership.md`, section 11.1 (`one Item`, `a list of T`,
+    /// `each element: T`), written by the writer of the entry (section 6.2, point 7).
+    pub what: Box<str>,
     pub in_loop: bool,
     /// The targets where the copy exists (all, or the one target of its reason).
     pub targets: TargetSet,
@@ -1197,6 +1221,8 @@ A **read of a place** evaluates the root, then each step in order. A `Field`, `E
 A place of an assignment, or of an `&` argument, evaluates all its index and key expressions first, and tests its steps later (section 4.7, `Assign`; section 4.8, `Call`).
 
 `Use` is the only node that reads a place. `how` is `Read` where the context reads or views the value: an operand, a read-only argument, a receiver, a subject, a condition. `how` is `Store` where the context stores the value (VAL4): a binding, an assignment, a field or element of a literal, an owned argument, `return`, a spread, a capture with a `Store` mode, a value given to foreign code.
+
+A call with `view_result` (`at`, `first`, `last`, `find`, `map.get`, `trim`) gives a view of a place of its receiver (`../language/values-and-ownership.md`, section 4.1). Its `Call::how` follows the rules of `how` of a `Use`, in this section and in section 6.2, where the call is the value of its context: alone, under `!`, or as a result operand of a conditional (VAL4).
 
 ### 4.10 Patterns
 
@@ -1303,7 +1329,7 @@ The text form shows an IR as text. One function writes it: `canoa_ir::dump(ir: &
 
 **Types** use the Canoa syntax: `int`, `string?`, `Entry[]`, `Map<string, int>`, `[int, string]` for a tuple, `(int) => int`, `Task<int>`, `Range`. A type parameter is written by its name. A foreign value is `foreign`.
 
-**Marks.** A mark is written after its node as `#` and one word, for example `a + b #In32` or `xs[i #len]`. A mark is left out when it has its default value. The defaults are: `Read` and `Store(Plain)` for a use, `Plain` for a local, `false` for every bit, `View` for a loop, `InPlace` for an `&` access, `Nonisolated`, `Private`, `NotEncode` for `Call::ts_json`, and `None` for each scratch local. A proof is written only on an operation that has a check (section 6.4), and only when it is not `Checked`.
+**Marks.** A mark is written after its node as `#` and one word, for example `a + b #In32` or `xs[i #len]`. A mark is left out when it has its default value. The defaults are: `Read` and `Store(Plain)` for a use and for `Call::how`, `Plain` for a local, `false` for every bit, `View` for a loop, `InPlace` for an `&` access, `Nonisolated`, `Private`, `NotEncode` for `Call::ts_json`, and `None` for each scratch local. A proof is written only on an operation that has a check (section 6.4), and only when it is not `Checked`.
 
 The marks of a local stand after its type where the local is declared: `#cell`, `#stack-cell`, `#builder`, `#unused`, `#counter32`, `#counter64`. Scratch locals are written as `#scratch(<role>: <name>, ...)` with the roles `t`, `p`, `x`, `y`, `s` and `i` of `Scratch`, for example `#scratch(t: cn_t1, p: cn_t2)`. An `&` access with copy in, copy out is marked `#copy-in-out`.
 
@@ -1320,9 +1346,10 @@ The marks of a local stand after its type where the local is declared: `#cell`, 
 | `ExternType` | `extern type <Name>` |
 | `Raw` | `raw <target> "<text>"` |
 | `Test` | `test #<index> "<name>" { ... }` |
-| `Derived` | `derived <kind> <function head> [#native] { ... }`, with the kinds `copy`, `eq`, `cmp`, `show`, `jsonw`, `jsonr` |
+| `Derived` | `derived <kind> <function head> [#native] { ... }`, with the kinds `copy`, `eq`, `cmp`, `show`, `inner`, `jsonw`, `jsonr` |
 | `AppendForm` | `[export] append_form of <fn> fn <name>(<params>) { ... }` |
 | `FromForeign` | `from_foreign cn_from<n> -> <type>` |
+| `EntryCheck` | `entry_check cn_in<n> <the name of decl>` |
 | `NativeIf` | `native_if <cond> { <items> } else { <items> }` |
 | `Main` | `main cn_main -> <fn> [#args] [#int] [#async]` |
 | a re-export (an entry of `FileIr::reexports`) | `export [type] { <name> } from <module> [#type-only]`: `type` when `is_type` holds, and the mark `#type-only` when the kind is `TypeOnly`; one line for each entry, before the first item |
@@ -1351,10 +1378,10 @@ The marks of a local stand after its type where the local is declared: `#cell`, 
 
 | Expression | Text |
 | --- | --- |
-| `Lit` | the Canoa literal; a `float` always holds `.` or an exponent; a `bigint` ends with `n` |
+| `Lit` | the Canoa literal; a `float` always holds `.` or an exponent; a `bigint` ends with `n`; a negative value keeps its sign (`-7`, `-0.0`) |
 | `Use` | the place; `move <place>`, `alias <place>`, `share <place>`, `copy(<reason>) <place>` for a store; the reasons are the codes of `../language/values-and-ownership.md`, section 11.2 (`used-later`, `cannot-move`, `changes-while-viewed`, `param-stored`, `shared-across-call`, `copy-in-out`, `capture`, `frozen-capture`, `swift-payload`, `boundary`) and `unproved` |
 | a place | the root, then each step: `.<field>`, `.<n>` for a tuple element, `.<V>.<field>` for a payload field, `[<expr>]` (`[<expr> #len]` when `elem_may_be_null`), `.entry(<expr>)`, `!` (`!#proved`) |
-| `Call` | `<fn>(<args>)` for an item; `@<key>(<args>)` for an intrinsic; `$<op>(<args>)` for an operation of the compiler; `<kind>[<T>](<args>)` for a hidden derived function; `call(<expr>)(<args>)` for a function value; type arguments in `<...>` after the callee; hidden arguments after `;`: `f(x; copy: cn_copy_Entry)`; an `&` argument is `&<place>`, followed by `#copy-in-out` when it has that pass; a left-out argument is `default(<func>)`; the marks `#append`, `#consuming`, `#fit`, the marks of `mark`, `#scratch(...)` and `#ts-json(<path>)` after the call |
+| `Call` | `<fn>(<args>)` for an item; `@<key>(<args>)` for an intrinsic; `$<op>(<args>)` for an operation of the compiler; `<kind>[<T>](<args>)` for a hidden derived function; `call(<expr>)(<args>)` for a function value; type arguments in `<...>` after the callee; hidden arguments after `;`: `f(x; copy: cn_copy_Entry)`; an `&` argument is `&<place>`, followed by `#copy-in-out` when it has that pass; a left-out argument is `default(<func>)`; the marks `#append`, `#consuming`, `#fit`, the marks of `mark`, `#scratch(...)` and `#ts-json(<path>)` after the call; a call whose `how` is `Store(..)` starts with its store mark, as a `Use` does: `alias @array.at(items, 0)`, `copy(param-stored) @array.at(items, 0)` |
 | `Unary`, `Binary` | the Canoa operator, with the marks after the node: `a * b #In32 #non-negative #scratch(t: cn_t1)`; `in_index` is `#in-index` when it is true |
 | `And`, `Or`, `Coalesce`, `Cond` | `a && b`, `a \|\| b`, `a ?? b`, `c ? a : b` |
 | `Is`, `Unwrap` | `<expr> is .<V>`; `(<expr>)!`, `(<expr>)!#proved` |
@@ -1381,9 +1408,9 @@ The IR carries every mark that a printer needs (TGT7). Each mark has one writer.
 
 | Mark | Fields | Set by | Decisions |
 | --- | --- | --- | --- |
-| store decisions with the reason | `Use::Store`, `CaptureMode::Store`, `BindMark::Copied`, `FileIr::copies` | lowering writes the plain form (section 6.2) and the entries of `FileIr::copies` for the `Boundary` and `SwiftPayload` copies; the ownership pass decides `Move`, `Alias`, `Share` or `Copy(reason)` and adds the other entries (section 6.2, point 3) | VAL3, VAL4, VAL9 |
+| store decisions with the reason | `Use::Store`, `Call::how`, `CaptureMode::Store`, `BindMark::Copied`, `FileIr::copies` | lowering writes the plain form (section 6.2) and the entries of `FileIr::copies` for the `Boundary` and `SwiftPayload` copies; the ownership pass decides `Move`, `Alias`, `Share` or `Copy(reason)` and adds the other entries (section 6.2, point 3) | VAL3, VAL4, VAL9 |
 | views | `Use::Read`, `StoreMark::Alias`, `BindMark::View`, `LoopKind::View`, `ParamMode::Read` | lowering; the ownership pass | VAL4, VAL5 |
-| `consumed` and consuming forms | `Match::consumed`, `BindMark::Moved`, `Call::consuming`, `Chain::consuming`, `LoopKind::Consume` | the ownership pass | VAL4, C-9, TGT4 |
+| `consumed` and consuming forms | `Match::consumed`, `BindMark::Moved`, `Call::consuming`, `Chain::consuming`, `LoopKind::Consume` | lowering writes the plain form (section 6.2, point 1); the ownership pass | VAL4, C-9, TGT4 |
 | `frozen` | `CopyReason::FrozenCapture` on a capture | the ownership pass | VAL7 |
 | cells | `LocalRepr::Cell`, `LocalRepr::StackCell`, `ItemKind::State` with `StateInit` | the ownership pass; lowering for module state | VAL7, VAL8, TGT3 |
 | copy in, copy out | `MutPass` of `Arg::Mut` and `LoopKind::Mut`; the `CopySite` of each `&` access that keeps `CopyInOut` and whose place has a type that is neither plain nor a handle; the store mark of the temporary that `legalize` makes | lowering writes `CopyInOut` on each `&` access of a shared root; the ownership pass sets `InPlace` where it may, and adds the `CopySite` of each `&` access that keeps `CopyInOut` when the type of its place is neither plain nor a handle, with the reason `CopyInOut` (section 6.2, point 7); `legalize` expands `CopyInOut` and makes the store later (section 11.4, row 17): `Plain` for a plain type and `Share` for a handle, which are not copies and have no `CopySite`; for every other type, `Copy(CopyInOut)` when the pass ran, and `Copy(Unproved)` with no `CopySite` when `options.ownership` is off | VAL3, VAL6, VAL9, TEST1; lead decisions L14 and L15 |
@@ -1414,7 +1441,7 @@ The IR carries every mark that a printer needs (TGT7). Each mark has one writer.
 ### 6.2 Store decisions and copy reasons
 
 1. Lowering writes the **plain form** of `../language/values-and-ownership.md`, sections 4.6 and 9.2:
-   - a store of a plain value is `Store(Plain)`, a store of a handle is `Store(Share)`, and every other store is `Store(Copy(Unproved))`;
+   - a store of a plain value is `Store(Plain)`, a store of a handle is `Store(Share)`, and every other store is `Store(Copy(Unproved))`; a store whose source is a call with `view_result` writes this mark into `Call::how`;
    - a read-only argument, a read-only receiver, the callee of a call of a function value and an operand view at a copy site of that chapter is a `Use` with `Store(Copy(Unproved))` in a read context (rule 4), or `Store(Share)` for a handle; a temporary and a plain value stay `Read`;
    - an `&` argument, a `&self` receiver and a `for (&x of P)` have `MutPass::CopyInOut` when the root of the place is a shared root, and `InPlace` otherwise;
    - a `for (const x of P)` is `Consume` when `P` is a temporary, and iterates a snapshot (rule 4) at the other copy sites;
@@ -1443,7 +1470,7 @@ The IR carries every mark that a printer needs (TGT7). Each mark has one writer.
 | `SwiftPayload` | on Swift only, a payload change in place of a `public` enum |
 | `Boundary` | a foreign value becomes a Canoa record, array, map or set; on Kotlin only, a list from generic or native code is stored into a primitive list class |
 
-7. `FileIr::copies` holds one `CopySite` for each copy with a reason other than `Unproved`. Lowering writes the entries with the reasons `Boundary` and `SwiftPayload`, and the ownership pass adds the entries with the other reasons (point 3). Among them, the pass adds the `CopySite` of each `&` access that keeps `CopyInOut` when the type of its place is neither plain nor a handle, with the reason `CopyInOut` and the origin of the access (the source of the copy in `../language/values-and-ownership.md`, section 11.1). `legalize` makes the copy of such an access later, as a `Copy` store (section 11.4, row 17). For an `&` access that keeps `CopyInOut` and whose place has a plain type, `legalize` stores `Plain`, and for a handle it stores `Share`. Neither store is a copy, and `../language/values-and-ownership.md`, sections 3.1 and 11.1, lists no such store, so the pass adds no `CopySite` for such an access (VAL3, VAL9; lead decision L15). W1 reads the mark `CopyInOut` and not `FileIr::copies`, so it still reports a lost write at such an access (`../language/values-and-ownership.md`, section 10.1). With `options.ownership` off, the copy that `legalize` makes for an `&` access with `CopyInOut` has the reason `Unproved`, because the pass did not decide the access, and the access has no `CopySite` (point 3; lead decision L14). `targets` is the target of the reason for `SwiftPayload` ({Swift}) and for `Boundary` on a list ({Kotlin}) or on a foreign value ({TypeScript}), and every target otherwise. `in_loop` is true inside the body of a `for` or a `while`, in the condition of a `while`, and inside the body of a direct lambda of an array, map or set method. It is false inside a direct lambda of `Result.map` or `Result.mapErr`, which runs at most one time (W2 of VAL9 and VAL13; `../language/values-and-ownership.md`, section 10.2, CD-ownership-25).
+7. `FileIr::copies` holds one `CopySite` for each copy with a reason other than `Unproved`. Each entry holds its `<what>`, by the first row of `../language/values-and-ownership.md`, section 11.1, that holds. Lowering writes the entries with the reasons `Boundary` and `SwiftPayload`, and the ownership pass adds the entries with the other reasons (point 3). Among them, the pass adds the `CopySite` of each `&` access that keeps `CopyInOut` when the type of its place is neither plain nor a handle, with the reason `CopyInOut` and the origin of the access (the source of the copy in `../language/values-and-ownership.md`, section 11.1). `legalize` makes the copy of such an access later, as a `Copy` store (section 11.4, row 17). For an `&` access that keeps `CopyInOut` and whose place has a plain type, `legalize` stores `Plain`, and for a handle it stores `Share`. Neither store is a copy, and `../language/values-and-ownership.md`, sections 3.1 and 11.1, lists no such store, so the pass adds no `CopySite` for such an access (VAL3, VAL9; lead decision L15). W1 reads the mark `CopyInOut` and not `FileIr::copies`, so it still reports a lost write at such an access (`../language/values-and-ownership.md`, section 10.1). With `options.ownership` off, the copy that `legalize` makes for an `&` access with `CopyInOut` has the reason `Unproved`, because the pass did not decide the access, and the access has no `CopySite` (point 3; lead decision L14). `targets` is the target of the reason for `SwiftPayload` ({Swift}) and for `Boundary` on a list ({Kotlin}) or on a foreign value ({TypeScript}), and every target otherwise. `in_loop` is true inside the body of a `for` or a `while`, in the condition of a `while`, and inside the body of a direct lambda of an array, map or set method. It is false inside a direct lambda of `Result.map` or `Result.mapErr`, which runs at most one time (W2 of VAL9 and VAL13; `../language/values-and-ownership.md`, section 10.2, CD-ownership-25).
 8. A `SwiftPayload` copy has no node of its own. The Swift printer prints a payload change in place (TYP3) in one of three forms, by the declaration of the enum in `FileIr::decls` (TGT4; lead decision L12):
    - `swift_moved_case` is true: "bind, empty the place with `cnMoved`, change, store back";
    - the enum is not `public` and has a variant without payload: "bind, empty the place with its first variant without payload, in declaration order, change, store back", with no copy (TGT4; lead decision L13);
@@ -1669,14 +1696,15 @@ A derived function is copy, equality, order, text, or a JSON writer or reader of
 | equality | `Eq` | every `Equatable` type (TYP7) | as copy |
 | order | `Compare` | every `Comparable` type (TYP7) | as copy |
 | text | `Show` | every `Display` type (TYP7) that is not a number, `bool`, `char` or `string` | as copy |
+| inner text | `Inner` | a raw-value enum with `string` raw values; an optional `U?` whose `U` is `string`, `char`, such an enum or a type parameter, when a hidden argument needs it (section 8.5, rule 4) | named: next to the type, used or not (rule 1); structural: the using file (rule 2) |
 | JSON writer | `JsonWrite` | every named `Json` type that the module declares; every `Json` type that the module encodes, and every type inside it | a named type of the module: next to the type, used or not; every other type: the using module (rule 3; TOOL2) |
 | JSON reader | `JsonRead` | every named `Json` type that the module declares; every `Json` type that the module decodes, and every type inside it | as the JSON writer |
 
 Rules:
 
-1. **Named types.** A record or an enum that a module declares has its copy, equality, order and text items in that module, next to the type, used or not (C-13, TOOL2). On TypeScript, `legalize` removes such an item when it is `Private` and nothing names it (section 11.3, step 12; TOOL2). A generic type has generic items (section 8.5).
+1. **Named types.** A record or an enum that a module declares has its copy, equality, order and text items, and the inner text item of a raw-value enum with `string` raw values, in that module, next to the type, used or not (C-13, TOOL2). On TypeScript, `legalize` removes such an item when it is `Private` and nothing names it (section 11.3, step 12; TOOL2). A generic type has generic items (section 8.5).
 2. **Structural types.** An array, a map, a set, a tuple, an optional or an inline record type has no declaring module. A file that needs a derived function of such a type has its own private item for it. The item is made only when a node of the file needs it (CD-ir-9).
-3. **JSON.** On TypeScript and Kotlin a JSON codec is a private item of the module that uses it: a file that encodes or decodes a type `T` has a private writer or reader for `T` and for every type inside `T`, also for named types of other modules (TOOL2). On Rust and Swift the codec of a named type is its impl of the runtime trait (Rust) or its conformance to the runtime protocol (Swift), which the `Json` bound of TYP13 reaches, and such an impl cannot be private to a module. So on these two targets a named `Json` type has its writer and reader in its declaring module, next to the type, used or not, as rule 1 gives for the copy and the equality. The runtime holds the codecs of optionals, arrays, maps, sets and tuples, and the project file of PRJ7 holds those of the shape types that need one (TOOL2). `ModuleMeta::json_shapes` gives step 7 these shapes (section 12.3; lead decision L12). One IR can serve both kinds of target (section 3.2), so lowering makes the items of both rules: the writer and the reader of each named `Json` type of the file, used or not, and the items of the other types that the file encodes or decodes. A named type of the file has one writer and one reader for both uses. `legalize` keeps what its target prints (CD-ir-44). On Rust and Swift it gives `native` to the JSON items of structural types and of named types of other modules (section 8.4). On TypeScript and Kotlin it removes a JSON item that nothing names (section 11.3, step 12). A record or an enum that has no finite value (section 8.3.4) is not `Json` (TYP7, STD3). So lowering makes no JSON item for it, on any target, also not by the rule "used or not" of Rust and Swift (lead decision L12).
+3. **JSON.** On TypeScript and Kotlin a JSON codec is a private item of the module that uses it: a file that encodes or decodes a type `T` has a private writer or reader for `T` and for every type inside `T`, also for named types of other modules (TOOL2). On Rust and Swift the codec of a named type is its impl of the runtime trait (Rust) or its conformance to the runtime protocol (Swift), which the `Json` bound of TYP13 reaches, and such an impl cannot be private to a module. So on these two targets a named `Json` type has its writer and reader in its declaring module, next to the type, used or not, as rule 1 gives for the copy and the equality. The runtime holds the codecs of optionals, arrays, maps, sets and tuples, and the project file of PRJ7 holds those of the shape types that need one (TOOL2). `ModuleMeta::json_shapes` gives step 7 these shapes (section 12.3; lead decision L12). One IR can serve both kinds of target (section 3.2), so lowering makes the items of both rules: the writer and the reader of each named `Json` type of the file, used or not, and the items of the other types that the file encodes or decodes. A named type of the file has one writer and one reader for both uses. `legalize` keeps what its target prints (CD-ir-44). On Rust and Swift it gives `native` to the JSON items of structural types and of named types of other modules, except the items of section 8.4, rule 5. On TypeScript and Kotlin it removes a JSON item that nothing names (section 11.3, step 12). A record or an enum that has no finite value (section 8.3.4) is not `Json` (TYP7, STD3). So lowering makes no JSON item for it, on any target, also not by the rule "used or not" of Rust and Swift (lead decision L12).
 4. **Opaque prelude types.** `Bytes`, `Error` and `Headers` have no derived item. Their derived functions are in the runtime, and a call names them with `Callee::Rt(RtOp::Builtin(kind))`. The codec of `json.Value` is in the runtime too (CD-prelude-31). The copy of a `TextWriter`, which copies its buffer (`../language/prelude-and-std.md`, section 7), is `RtOp::Builtin(DerivedKind::Copy)` too (CD-ir-10). A `Map` and a `Set` are structural types with items of their own.
 5. **Foreign types.** A value of an `extern type` is a handle (TYP12). It has no derived function. A store that is not a move is printed as the value itself on TypeScript, Swift and Kotlin and as `.clone()` on Rust (TYP12).
 6. **Shared types** have no copy item: TypeScript and Kotlin never copy them (VAL3).
@@ -1689,19 +1717,19 @@ Rules:
 | a derived function of a named type `T` | `Made(Derived { kind, of: Named("T") })` | `cn_<kind>_T` |
 | a derived function of a structural type | `Made(Derived { kind, of: Numbered(n) })` | `cn_<kind>_<n>` |
 
-The kind words of the text form are `copy`, `eq`, `cmp`, `show`, `jsonw` and `jsonr`. The target chapters give the native names (section 12.5).
+The kind words of the text form are `copy`, `eq`, `cmp`, `show`, `inner`, `jsonw` and `jsonr`. The target chapters give the native names (section 12.5).
 
-Lowering numbers the structural items of a file from 1, in the order in which the walk of section 4.1 (rule 1) first needs each pair of kind and type. The items follow the items of the source and the items made for them (section 4.2, rule 2), in the order of their numbers (CD-ir-9). The writer and the reader of a named type of the file follow the type, after its other derived items, used or not (section 8.1, rule 3). The JSON items of named types of other modules follow the structural items, in the order of the first need too. The `FromForeign` items follow the derived items (section 4.3, rule 10). The numbers depend only on the file, so the output of a module does not depend on its users (MOD6).
+Lowering numbers the structural items of a file from 1, in the order in which the walk of section 4.1 (rule 1) first needs each pair of kind and type. The items follow the items of the source and the items made for them (section 4.2, rule 2), in the order of their numbers (CD-ir-9). The writer and the reader of a named type of the file follow the type, after its other derived items, used or not (section 8.1, rule 3). The JSON items of named types of other modules follow the structural items, in the order of the first need too. The `FromForeign` items follow the derived items, and the `EntryCheck` items follow them (section 4.3, rules 10 and 11). The numbers depend only on the file, so the output of a module does not depend on its users (MOD6).
 
 The text items of this section are those of `../language/numbers-and-text.md`, section 11.1 (CD-numtext-28).
 
-**The table of copy functions.** After the derived items exist, lowering writes `FileIr::copy_fns`. It has one entry for each type `T` of the class owned that a `Copy` store or a `MutPass::CopyInOut` of the IR copies, derived items included, sorted by `TypeId` (CD-ir-11):
+**The table of copy functions.** After the derived items exist, lowering writes `FileIr::copy_fns`. It has one entry for each type `T` of the class owned that a `Copy` store other than a `frozen` capture, or a `MutPass::CopyInOut`, of the IR copies, derived items included, sorted by `TypeId` (CD-ir-11):
 
 1. `T` is the type parameter at position `i`: `Callee::Hidden { kind: Copy, param: i }`, with no hidden argument. The function around the copy has this hidden parameter, because the fact "needs the copy function" holds (`../language/values-and-ownership.md`, CD-ownership-11).
 2. `T` is `TextWriter`: `Callee::Rt(RtOp::Builtin(DerivedKind::Copy))`.
 3. Every other `T`: `Callee::Fn` of the copy item of `T` (an item of the file, or of the module that declares `T`), with the hidden arguments of its type arguments (section 8.5, rule 4).
 
-The TypeScript and Kotlin printers spell a copy of a value of type `T` as a call of this entry. The Rust and Swift printers do not read the table.
+The TypeScript and Kotlin printers spell a copy of a value of type `T` as a call of this entry. A `frozen` capture is not copied there: they print the variable (VAL7; section 12.4). The Rust and Swift printers do not read the table.
 
 ### 8.3 Bodies
 
@@ -1751,6 +1779,7 @@ Every parameter of a derived function has the mode `read`. A derived function ha
 
 - `$Quote(e)` for a `string` and a `char`;
 - `e == null ? "null" : <the inner text of e!#proved>` for `P?`, with `e` simple (section 9.1);
+- `part(inner, e)` for a raw-value enum with `string` raw values (a call of its `Inner` item) and for a type parameter (`Callee::Hidden { kind: Inner, param }`);
 - the text of `e` at the top level for every other type: a template hole `${e}` for a number and a `bool`, and `part(show, e)` otherwise.
 
 | Type | Body |
@@ -1765,6 +1794,8 @@ Every parameter of a derived function has the mode `read`. A derived function ha
 | `E?` | `return x == null ? "null" : <the text of x!#proved at the top level>` |
 
 The local `s` of these bodies is a builder (CD-numtext-29) when `options.builders` is on. A text item returns `string`, so sub-step 3 gives it an append form when `options.append_forms` is on (STR4; section 10.2.9, rule 6): an item `AppendForm` right after the text item, named `Made(AppendForm { owner: None, func })` where `func` is the name of the text item, and spelled `cn_show_<T>_into` or `cn_show_<n>_into` (section 12.5; CD-ir-38). A template hole on Rust, Swift and Kotlin calls the append form, and TypeScript calls the item itself. This gives the forms of `../language/numbers-and-text.md`, section 11.1; the function that appends to the buffer of its caller is the append form, not the text item (CD-numtext-28).
+
+`fn cn_inner_T(read x: T): string` writes the inner text. For a raw-value enum with `string` raw values its body is `match x { .V => { return "<the raw value of V in double quotes, with the escapes of STR7>" }, ... }`: the compiler writes the quotes and the escapes, so each arm returns a literal. For `U?` its body is `return x == null ? "null" : <the inner text of x!#proved>`. An `Inner` item returns `string`, so it has an append form, as a text item has: `cn_inner_<T>_into`, `cn_inner_<n>_into`. The append form of the item of an enum is form A, case 1, of section 10.2.9, rule 6, so it appends a literal.
 
 #### 8.3.4 JSON writer and reader
 
@@ -1802,7 +1833,7 @@ The order of the checks and the text of each error are those of `../language/pre
 
 | `TsJson` | When | The TypeScript text of `json.encode(x)` |
 | --- | --- | --- |
-| `Stringify` | the type holds no type parameter of the enclosing declaration, and its memory shape is its wire shape: it holds no `Map`, `Set`, `i64`, `u64`, `char`, `Bytes`, `Error`, `Headers`, `json.Value` or field of an optional type with a default other than `null` (STD3) | `JSON.stringify(x)` |
+| `Stringify` | the type holds no type parameter of the enclosing declaration, and its memory shape is its wire shape: it holds no `Map`, `Set`, `i64`, `u64`, `char`, `Bytes`, `Error`, `Headers`, `json.Value`, field of an optional type with a default other than `null`, or `public` record type with an optional field (STD3) | `JSON.stringify(x)` |
 | `Text` | the type holds a type parameter of the enclosing declaration, a `Map`, `Headers` or `json.Value` | the derived writer with the text writer of the runtime |
 | `Value` | every other type | the derived writer with a value writer of the runtime, which builds a plain value; then `JSON.stringify` of that value |
 
@@ -1815,8 +1846,8 @@ The order of the checks and the text of each error are those of `../language/pre
 | Row | `TypeDecl::native` | Items with `native` on this target |
 | --- | --- | --- |
 | TypeScript | none | none |
-| Rust | `rust_clone` on every declaration; `rust_partial_eq` on every `Equatable` type; `rust_eq_hash` on an enum without payload | every `Copy` item (`.clone()`) and every `Eq` item (`==` of `PartialEq`); every JSON item of a structural type or of a named type of another module (section 8.1, rule 3) |
-| Swift | `swift_equatable` on an `Equatable` type with no `string` and no `float` or `f32` inside, at any depth; `swift_hashable` on an enum without payload | every `Copy` item (Swift copies a value); every `Eq` item of a type with `swift_equatable`, and of a structural type with no `string` and no float inside; every JSON item of a structural type or of a named type of another module (section 8.1, rule 3) |
+| Rust | `rust_clone` on every declaration; `rust_partial_eq` on every `Equatable` type; `rust_eq_hash` on an enum without payload | every `Copy` item (`.clone()`) and every `Eq` item (`==` of `PartialEq`); every JSON item of a structural type or of a named type of another module, except the items of rule 5 (section 8.1, rule 3) |
+| Swift | `swift_equatable` on an `Equatable` type with no `string` and no `float` or `f32` inside, at any depth; `swift_hashable` on an enum without payload | every `Copy` item (Swift copies a value); every `Eq` item of a type with `swift_equatable`, and of a structural type with no `string` and no float inside; every JSON item of a structural type or of a named type of another module, except the items of rule 5 (section 8.1, rule 3) |
 | Kotlin | none | none |
 
 Rules:
@@ -1825,13 +1856,14 @@ Rules:
 2. On Swift, the `Eq` item of a named type without `swift_equatable` is printed as the `==` of an `Equatable` conformance (TGT4). A call of an `Eq` item of a named type is spelled `a == b` on Swift. A call of a structural `Eq` item that is not native is a call of a function.
 3. On Rust and Swift a call of a native item is spelled as the native operation: `a.clone()`, `a == b`. Order and text items are never native (TGT3). A native JSON item is not a native derive: its codec is still a generated function, in the runtime, in the project file of PRJ7 or in the declaring module, and the runtime trait or protocol of the `Json` bound reaches it (TGT3, TOOL2). A call of a native JSON item is spelled as a call of that trait or protocol (CD-ir-44).
 4. A generated `==` and `switch` on Swift have an arm for `cnMoved` when the enum has `swift_moved_case` (TGT4). The printer adds that arm; it is not in the IR.
+5. **One native type for two Canoa types.** On Rust, `int` and `i64` share the native type `i64`, and `u8[]` and `Bytes` share `Vec<u8>`. On Swift, `u8[]` and `Bytes` share `[UInt8]` (NUM6, STR6). The runtime trait or protocol of such a native type is the codec of `int` or of `u8[]`, but STD3 writes an `i64` as a string of decimal digits and `Bytes` as Base64. So on that target a JSON item is not native when its type, with its type arguments put in, holds `i64` or `Bytes` (Rust) or `Bytes` (Swift) at a generic place. The generic places of a type are the element of an array or a set, the key and the value of a map, the parts of a tuple, the type inside an optional, the type arguments of a named type, the fields of an inline record type (the codec of a shape is generic over its field types, section 12.3), and the generic places of each of them. A field of a named type is not a generic place: the item of that type writes the field with the operation of the field type (section 8.3.4). So on Rust the items of `i64[]`, `Map<string, i64>`, `(i64, int)`, `{ id: i64 }` and `Bytes?` are not native, on Swift the item of `Bytes?` is not native, and a named record `type Batch = { ids: i64[] }` keeps its native item, which calls the item of `i64[]`. The printer prints an item that is not native as a private function of the file that uses it, as on TypeScript and Kotlin, and a call of it is a call of that function (STD3). One generic item of a named type serves all its type arguments (section 8.5). So for a named type with type arguments, such as `Box<i64>`, step 11 of section 11.3 adds the writer and the reader that the file needs for the type with its type arguments put in: the bodies of section 8.3.4 for that type, named and numbered as structural items, after those of lowering (section 8.2). Each call of the JSON item of that type names them. A type parameter of the enclosing declaration is not put in, so this rule does not reach the type argument of a call of a generic function; `../language/types-and-checking.md`, section 10.3, rules on such type arguments.
 
 ### 8.5 Generic code
 
 1. A derived item of a generic named type has the type parameters of the type. Each type parameter `needs` the derived functions that the body calls on it (TYP13).
-2. A generic function lists in `TypeParam::needs` the derived functions that its constraints name, and the copy function when the facts ask for it. A `public` generic function, an `extern fn` and a generic function used as a value need the copy function of every type parameter (TYP13).
+2. A generic function lists in `TypeParam::needs` the derived functions that its constraints name, and the copy function when the facts ask for it. `Display` names `Show` and then `Inner`, and `Json` names `JsonWrite` and then `JsonRead` (TYP13, FFI9). A `public` generic function, an `extern fn` and a generic function used as a value need the copy function of every type parameter (TYP13).
 3. On Kotlin every type parameter also needs the list factory (`HiddenKind::ListFactory`, TYP13), when `options.primitive_lists` is on. A `public` generic function and a generic `extern fn` need the list factory of every type parameter also when `options.primitive_lists` is off. So their native signature does not depend on the switch (FFI9; ROAD, rule 4; section 3.3). With the switch off, the parameter is `unused`.
-4. A call of a generic function passes one `HiddenArg` for each entry of `needs`, in the order of FFI9. The copy functions come first, then the constraint functions, then on Kotlin the list factories. Each group takes the type parameters in their order, and the constraint functions of one type parameter follow the order of its constraints. `item` names the derived function of a concrete type argument, and is `None` when the type argument is a type parameter of the caller: the caller passes its own hidden parameter on.
+4. A call of a generic function passes one `HiddenArg` for each entry of `needs`, in the order of FFI9. The copy functions come first, then the constraint functions, then on Kotlin the list factories. Each group takes the type parameters in their order, and the constraint functions of one type parameter follow the order of its constraints. `item` names the derived function of a concrete type argument, and is `None` when the type argument is a type parameter of the caller: the caller passes its own hidden parameter on. `Inner` comes right after `Show` among the hidden arguments of one type parameter. The hidden argument of kind `Inner` for a type argument `X` is the `Inner` item of `X` when `X` has one (section 8.1). For a type parameter of the caller it is the caller's own hidden parameter (`item` is `None`). For `string`, `char`, a number or `bool` it is the runtime function of the target table (`item` is `None`). For every other `X` it is what the hidden argument of kind `Show` passes, because the inner text of `X` is its top-level text.
 5. TypeScript and Kotlin print each hidden argument after the written arguments. Rust and Swift print no argument: they print the native bound or protocol on the type parameter (TYP13).
 6. A field whose type is a type parameter adds no entry to `needs` (section 8.3.4). `IsNull` tests the value on TypeScript and Kotlin, and calls a member of the bound or the protocol that `jsonw` already needs on Rust and Swift. `Absent` is an operation of the runtime (STD3).
 
@@ -1847,7 +1879,7 @@ Lowering and `legalize` move a part of an expression into a temporary when the p
 
 - **Simple.** An expression is simple when it is a literal, or a `Use` whose place is a local with `repr` `Plain` and no step, and whose `how` is `Read` or `Store(Plain)`. This is the "simple operand" of `../language/numbers-and-text.md`, section 6.
 - **Active.** An expression is active when it holds one of these, outside the body of a lambda:
-  - a `Call` of a function item, of a hidden function, of a function value, or of an intrinsic or an operation of the compiler whose effect is `Effect` (a call of a `Copy`, `Eq`, `Compare` or `Show` item is not active);
+  - a `Call` of a function item, of a hidden function, of a function value, or of an intrinsic or an operation of the compiler whose effect is `Effect` (a call of a `Copy`, `Eq`, `Compare`, `Show` or `Inner` item is not active);
   - a `Call` with a `Mut` argument, or with an argument of function type that is not a `Lambda` whose body is quiet;
   - `Await`, `Spawn`, `Try`, `Exit`, `Foreign` or `ToCanoa`;
   - a place whose root is a lazy cell (a `State` item with `Lazy`, a `Part` of such a cell, or an entry of `others` whose `constant` is false): its first use runs the initializer (VAL8).
@@ -1925,6 +1957,7 @@ A `continue` in `body` reaches the test of `c` again, so the last row keeps the 
 | lowering | both values of `assertEqual` directly in a `test` | section 10.2.11 |
 | lowering | each `?? return` in the copy of an append form; each part that leaves in a template in append position; each part that leaves or waits in the argument of `print` | section 10.2.9, rules 3, 6 and 9 |
 | lowering | each part that runs before a call of an `extern fn` and is not quiet | STR7; section 10.2.6 |
+| lowering | in each `Spawn`, on every target: the callee when it is a function value (`Callee::Value`), then each argument of the call, the receiver (argument 0) included, in the order of section 4.8. A literal (`ExprKind::Lit`) and a `FnRef` evaluate nothing (section 4.8), and a read of a temporary that another row made reads a value that no later code changes, so these stay in the call. Lowering first replaces each `Arg::Default` of the call, also of an `extern fn` or a `public` function: with `ParamDefault::lit` when it is set, which stays in the call; else with a call of `func`, which is hoisted after the written arguments. When a part that this row hoists lies in a guard, lowering first rewrites the `match` as rule 3 of the flush says (section 10.2.6). The body of a task reads a variable only when the task starts, so after this row it reads only literals, declared functions and temporaries that no code changes. The use of each temporary in the `Spawn` is a store (step 5 of section 9.2), and its initializer is a store of VAL4, which the ownership pass decides. The hidden arguments of TYP13 stay in the call | ASY1, ASY5; VAL4; VAL12 (5); `../language/execution.md`, sections 7.3 and 7.9 |
 | `legalize` | a `match` value, an exit inside an expression, `try` | rows 1, 2 and 6; section 11.4 |
 | `legalize` | the subject of a `match` that becomes a labeled block of `if` statements | rows 3 and 9 |
 | `legalize` | the index and key expressions and the value of an assignment; the old value of a compound assignment | rows 4, 13 and 14 |
@@ -1935,6 +1968,7 @@ A `continue` in `body` reaches the test of `c` again, so the last row keeps the 
 | `legalize` | the value of the place of an `&` access with copy in, copy out | row 17 |
 | `legalize` | the writer of a template value on Swift (prefix `W`) | row 18 |
 | `legalize` | an operand that a form reads two times, on Rust, Swift and Kotlin; the string of a loop over code points when it is not simple (prefix `S`); the scratch locals | row 20; section 9.4 |
+| `legalize` | on Rust, the later arguments of a call that read a place overlapping an `&` argument or a `&self` receiver of the call, or hold an `&` access of such a place | row 23 |
 
 ## 10. Lowering
 
@@ -1947,7 +1981,7 @@ A `continue` in `body` reaches the test of `c` again, so the last row keeps the 
    1. After each statement that completes (section 4.7, rule 3), in every body of a function, a test or a lambda, lowering inserts one statement ``$Probe("<func>", <line>, "<name>", `${<name>}`)`` for each local of the kinds `Param`, `Const`, `Let`, `LoopVar` and `PatternBind` that is live after the statement and whose type has a text (STR7), in the order of the local table. Derived items get no probe.
    2. The liveness is the binding liveness of `../language/values-and-ownership.md`, section 9.6. When the pass does not run, lowering computes it for the probe alone, so both builds of TEST7 probe the same bindings.
    3. `<func>` is the name of the function as written, and `test <name>` for a test; a lambda body uses the name of the function around it. `<line>` is the line of the statement, from 1. The read of `<name>` is a `Use` with `Read`. The probe runs after the pass, so it changes no decision of the pass, and a live binding still holds its value.
-3. **Derived items** (section 8): the items of the named types of the file, the structural and JSON items that the nodes need, a copy item for every type that a copy needs on TypeScript or Kotlin, and the append form of each text item (section 8.3.3). Then the table `FileIr::copy_fns` (section 8.2).
+3. **Derived items** (section 8): the items of the named types of the file, the structural and JSON items that the nodes need, a copy item for every type that a copy needs on TypeScript or Kotlin, and the append form of each text item and inner text item (section 8.3.3). Then the table `FileIr::copy_fns` (section 8.2).
 4. **The interval analysis** of `../language/numbers-and-text.md`, section 3 (CD-numtext-7). It does not run when `options.interval_proof` is off.
 5. **Numbers and checks.** Temporaries and labels get their final numbers (section 9.4), and `others` gets its final order (section 4.2, rule 6). The validator checks V1 to V18 (section 13).
 
@@ -1968,13 +2002,14 @@ Each table gives a form of the source, the IR that lowering writes, and the rule
 | `a < b`, `a <= b`, `a > b`, `a >= b` | `Binary` on a number, `bool`, `char` or `string`; else `cn_cmp_T(a, b) < 0` and the like | VAL10; CD-ir-17 |
 | `a + b` on two strings, `string(x)` | one `Template` (CD-numtext-27): `` `${a}${b}` ``, `` `${x}` `` | STR7 |
 | a hole `${x}` whose type is not a number, `bool`, `char`, `string`, or an optional of one of them | `${cn_show_T(x)}` | section 8.3.3 |
+| a prefix `-` before a number literal, with or without spaces and with no parenthesis between them (NUM4; `../language/numbers-and-text.md`, section 2.3) | one `Lit` with the negated value; for `float` and `f32` the negation is IEEE, so `-0.0` is `Lit::Float(-0.0)` | NUM4; CD-numtext-4 |
 | `int(x)`, `u8(x)`, `float(x)` | a `Call` of the conversion key; sub-step 4 sets `fit_test` | NUM6 |
 | `x.m(a)` on a user type | a `Call` of the method item, with `x` as argument 0: `Arg::Mut(x, pass)` for `&self` (section 6.2), else a `Value` | SYN12 |
 | `x.m(a)` on a prelude type, a prelude function, a function of a `std` module | a `Call` of `Callee::Intrinsic(key)`; a receiver is argument 0, an `Arg::Mut` when `info(key).changes_receiver` (section 7.1) | STD2 |
 | a name, `a.f`, `a[i]`, `m.get(k)!` as a place that changes, a payload field | a `Use` of a place with the steps `Field`, `Index`, `Entry`, `Payload` and `Unwrap` (section 4.9); `a[k]` on a tuple, with `k` an `int` literal, is the step `Elem(k)`, which never traps (TYP5); a tuple pattern also gives `Elem` (section 10.2.3); the context gives `how` (section 6.2) | VAL4, TYP3, TYP5 |
 | `T.V(a, b)`, `.V(a, b)`, `.V` | `Variant { ty, variant, payload }` | SYN5, TYP3 |
 | `try e` | `Try(e)`. When the error type `E` of `e` converts to `Error` (ERR1): `Try(@result.mapErr(e, lambda #direct (x: E): Error { return $ErrorFrom("E", `${x}`) }))` | ERR1; CD-execution-31 |
-| `await e`, `spawn f(x)` | `Await(e)`, `Spawn(call)`; when `f` is an `extern fn`, the callee of the call is the wrap of `f` (section 10.2.6, rule 5) | ASY1, ASY5; CD-ir-43 |
+| `await e`, `spawn f(x)` | `Await(e)`, `Spawn(call)`; when `f` is an `extern fn`, the callee of the call is the wrap of `f` (section 10.2.6, rule 5); lowering hoists the stored parts of the call (section 9.5) | ASY1, ASY5; CD-ir-43 |
 | `[a, ...b]` | `Array([Elem(a), Spread(b)])` | SYN1 |
 | `[a, b]` where the type is a tuple | `Tuple([a, b])` | SYN6 |
 | `c ? a : b`, `a && b`, `a \|\| b` | `Cond`, `And`, `Or` | SYN9 |
@@ -2082,7 +2117,7 @@ export fn label(): string {
 
 | Source | IR | Rule |
 | --- | --- | --- |
-| `for (const x of xs)` | `ForEach { binding: One(x), over: xs, kind: View }`; the pass may set `Consume` | SYN7, VAL4 |
+| `for (const x of xs)` | `ForEach { binding: One(x), over: xs, kind: Consume }`: the plain form of section 6.2, point 1, where `over` is the temporary itself, or, for a place whose type is neither plain nor a handle, a `Use` of it with `Store(Copy(Unproved))` (a snapshot, point 4). The pass sets `View`, or keeps `Consume` with an `over` that moves or copies with its reason | SYN7, VAL4 |
 | `for (const [k, v] of m)` | `ForEach { binding: KeyValue(k, v), over: m }` | SYN7 |
 | `for (const [i, x] of xs.entries())` | `ForEach { binding: IndexElem(i, x), over: xs }` | SYN7, STD1 rule 6 |
 | `for (&x of xs)` | `ForEach { binding: One(x), over: xs, kind: Mut(pass) }`; `pass` as for an `&` argument (section 6.2) | VAL6 |
@@ -2112,7 +2147,7 @@ export fn total(rows: int[][], limit: int): int {
 ```text
 export fn total(read rows: int[][], read limit: int): int {
   let sum: int = 0
-  outer: for row of rows {
+  outer: for row of copy(unproved) rows #consume {
     const cn_t1: int = @array.length(row)
     for i in 0..<cn_t1 {
       if sum > limit {
@@ -2169,7 +2204,7 @@ export fn area(read s: Shape): float {
 | --- | --- | --- |
 | `f(a, b)` | `Call { callee: Fn(f), args: [Value(a), Value(b)] }`; the argument of an owned parameter is a store | VAL5 |
 | `g(x)` where `g` is a function value | `Callee::Value(g)` | TYP6 |
-| `f(&p)` | `Arg::Mut(p, pass)`; the index and key expressions of `p` stay in the argument; `pass` is `CopyInOut` when the root of `p` is a shared root (section 6.2) | VAL6; VAL12 (4); section 11.4, row 15 |
+| `f(&p)` | `Arg::Mut(p, pass)`; the index and key expressions of `p` stay in the argument; `pass` is `CopyInOut` when the root of `p` is a shared root (section 6.2) | VAL6; VAL12 (4); section 11.4, rows 15 and 23 |
 | a call that leaves out parameters with defaults | `Arg::Default { param, func, ty }` for each left-out parameter, after the written arguments, in parameter order | SYN11; VAL12 (5) |
 | `f(1, 2, 3)` with a rest parameter `...xs: int[]` | one `Array` argument `[1, 2, 3]`; a spread argument `...ys` is a `Spread` part of that array | SYN11 |
 | a call of a generic function | `type_args` and the hidden arguments of section 8.5 | TYP13 |
@@ -2178,7 +2213,7 @@ export fn area(read s: Shape): float {
 
 1. Each parameter with a default has a hidden function in the module of the callee, named `Made(DefaultParam { owner, func, index })`. It has no parameter, returns the default value, and its body is the default expression lowered in the file of the callee. It exists for every default, also when every target prints a native default (CD-ir-18). It has the visibility of its function, with `Export` in place of `Public`, so every caller that can name the function can name it, and it is never part of the native API (MOD2; CD-ir-19).
 2. `ParamDefault { func, lit, native }`: `lit` is the default when the default is a literal (a number, `bool`, `char`, `string` or `null`). A native default prints `lit`, or a call of `func` when `lit` is `None`.
-3. `native` is true after lowering, except for the parameters of an `extern fn` (CD-interop-8) and of a `public` function (CD-interop-47): there the default is always passed at the call, and lowering replaces each `Arg::Default` of a call of such a function by a call of `func`.
+3. `native` is true after lowering, except for the parameters of an `extern fn` (CD-interop-8) and of a `public` function (CD-interop-47): there the default is always passed at the call, and lowering replaces each `Arg::Default` of a call of such a function by a call of `func`. In the call of a `Spawn`, lowering replaces each `Arg::Default`, also of such a function: with `lit` when it is set, else with a call of `func`, which it hoists after the written arguments (section 9.5).
 4. `name?: T` is `name: T? = null` (SYN11): `lit` is `null`.
 5. `legalize` drops an `Arg::Default` when its row runs the native default of that parameter and every later argument of the call is an `Arg::Default` that it drops too. It replaces every other `Arg::Default` with a call of `func`. A native default can run only for a trailing run of left-out arguments (section 11.4, row 8; CD-ir-20).
 
@@ -2331,10 +2366,11 @@ The derived items of `Todo` are left out of the sample. `make` copies the consta
 | a function value that is not a lambda (a named function, an `extern fn`, a function of the prelude or of `std`, a local, a parameter, a field, a call, a `? :`), as the argument of a `@called` prelude parameter, whatever its count, and at every other place whose expected function type has more parameters (rule 3 of section 5.1 of `../language/types-and-checking.md`: an argument, a binding, an assignment, a `return`, a field, an element, a payload) | the wrap: a `Lambda` with `wrap` set, the parameters that the value takes, `ignored` for the rest, and the result and the `async` mark of the expected type. Its body returns the call of the value with its parameters, under `await` for an `async` value: `Callee::Fn` for a named function or an `extern fn`, `Callee::Intrinsic` for a function of the prelude or of `std`, `Callee::Value` otherwise. Its class is `Direct` when the wrap is itself the argument of a `@called` prelude parameter, and `Value` elsewhere, also inside a `? :`, because two capturing direct closures as the branches of a Rust `if` are E0308. A value that the row of the wrap in section 9.5 names is hoisted first (section 9.2), and the wrap captures the temporary, because a lambda captures variables (VAL7) | TYP6, STD1 rule 5; CD-ir-22 |
 | a function of the prelude or of `std`, or an `extern fn`, as a value, at every other place | the wrap, with `ignored` empty. A function of the prelude or of `std` gets it because `FnRef` names only items. An `extern fn` gets it because the flush of section 10.2.6 stands only before a `Call` that names the `extern fn`, so no `FnRef` names an `extern fn` | TYP6; STR7, CD-ir-43 |
 | a named function with an owned parameter, or a generic function, as a value | an adapter lambda with `wrap` set; lowering writes it from the facts (`../language/values-and-ownership.md`, section 9.2). Where the wrap is due too, the adapter has the parameters of the expected type, with `ignored` for the rest, and lowering makes no second lambda | VAL5, TYP13, TYP6 |
+| a Canoa function value `f` given to foreign code that `../language/interop.md`, section 6.5, rule 4 wraps (only in an IR for TypeScript) | the wrap: a `Lambda` with `wrap` set, the class `Value`, one parameter of the type `ForeignValue` for each parameter of `f`, and the result type of `f`. Its body returns the call of `f`, with the callee of the rows above. The argument for each parameter is a `ToCanoa` of it to the type of that parameter of `f` (a conversion position, `../language/interop.md`, section 6.4, position 3). The value of that `return` is a value given to foreign code, so this row applies to it again. A value that is not stable is hoisted first (section 9.2). At the top of a value of type `F?`, the wrap stands in the branch of a `Cond` that tests the hoisted value against `null`. Where a wrap of the rows above or an adapter is also due for `f`, lowering makes one lambda, with the body of that row and these arguments | `../language/interop.md`, CD-interop-24; FFI5a |
 
 rustc rejects `return e` with a value in a closure whose result is `()` (E0308). swiftc rejects it in a closure whose result is `Void`. So `xs.forEach((x) => stack.pop())` and `xs.forEach((x) => m.delete(x))` take the statement form.
 
-The wrap is written on every target (TYP6; CD-ir-22). Rust, Swift and Kotlin reject a function with fewer parameters where a function type with more is expected. Their native callbacks with an index take one tuple (Rust, Swift) or the index first (Kotlin), so a printer needs a `Lambda` at every `@called` parameter, and it cannot make one (TGT7). A native TypeScript callback passes more arguments than the Canoa callback type. A direct lambda costs nothing on Rust and Swift. After lowering, the argument of a `@called` prelude parameter is always a `Lambda`, so the steps of a chain node always get one (section 10.2.10). For the call class of MOD7, the ownership pass reads a `Lambda` with `wrap` as the function value that its body calls (`../language/values-and-ownership.md`, sections 6.2, 9.11 and 9.12). The parameters of a lambda that lowering writes (a wrap or an adapter) are locals of the kind `Param` named as temporaries of the item, `Name::Temp` with the prefix `T` (section 9.4), so they never shadow a name of the source.
+The wrap is written on every target (TYP6; CD-ir-22). Rust, Swift and Kotlin reject a function with fewer parameters where a function type with more is expected. Their native callbacks with an index take one tuple (Rust, Swift) or the index first (Kotlin), so a printer needs a `Lambda` at every `@called` parameter, and it cannot make one (TGT7). A native TypeScript callback passes more arguments than the Canoa callback type. A direct lambda costs nothing on Rust and Swift. After lowering, the argument of a `@called` prelude parameter is always a `Lambda`, so the steps of a chain node always get one (section 10.2.10). For the call class of MOD7, the ownership pass reads a `Lambda` with `wrap` as the function value that its body calls (`../language/values-and-ownership.md`, sections 6.2, 9.11 and 9.12). The parameters of a lambda that lowering writes (a wrap, also the wrap of a function value given to foreign code, or an adapter) are locals of the kind `Param` named as temporaries of the item, `Name::Temp` with the prefix `T` (section 9.4), so they never shadow a name of the source.
 
 ```canoa
 // scores.cn
@@ -2380,7 +2416,7 @@ export fn counter(): () => int {
 3. **Append positions** (STR4): the right side of `+=` on a builder, the argument of `w.write` on a `TextWriter`, and the value that an append form appends. A value there that is not a template becomes a template with one hole. The template gets `append`. A template in append position holds no part that leaves. Lowering hoists out of it each `Coalesce(a, Exit(..))`, each `Try` and each `Match` with an `ArmValue::Leave` arm that is not inside a lambda (section 9.2; a `Coalesce` with an exit and a `Match` use the rows `a ?? <exit>` and `match` of section 9.3, and CD-ir-29 when `a` is simple). So no part leaves after an earlier part is in the buffer (CD-ir-42).
 4. **Holes that append.** In every template, a hole that is a call of a Canoa function that returns `string` and that is not `async`, not an `extern fn` and not a call of a function value gets `Call::append`, and so does a call of a text item and of a key with `append_native` (CD-prelude-6). On Rust, Swift and Kotlin every template is written into a buffer, so these calls use the append form (`../language/numbers-and-text.md`, section 11.3). `legalize` clears the marks for TypeScript (row 19).
 5. **Builders.** A `let` string with the five conditions of CD-numtext-29 gets `repr: Builder`.
-6. **Append-form items** (STR4; CD-numtext-30). For each emitted function that returns `string`, that is not `async` and that is not an `extern fn`, lowering writes an item `AppendForm { of, func }` right after the function; sub-step 3 does the same for each derived text item (section 8.3.3). `func` is named `Made(AppendForm { owner, func })`, where `owner` is the type of a method and `func` the name of `of`; its first parameter is `&cn_out: string` (`Made(Out)`, mode `Mut { repr: Native }`, and its local has `repr` `Builder`), followed by the parameters of `of`; its result is `void`. Its body is form A or form B of CD-numtext-30:
+6. **Append-form items** (STR4; CD-numtext-30). For each emitted function that returns `string`, that is not `async` and that is not an `extern fn`, lowering writes an item `AppendForm { of, func }` right after the function; sub-step 3 does the same for each derived text item and each inner text item (section 8.3.3). `func` is named `Made(AppendForm { owner, func })`, where `owner` is the type of a method and `func` the name of `of`; its first parameter is `&cn_out: string` (`Made(Out)`, mode `Mut { repr: Native }`, and its local has `repr` `Builder`), followed by the parameters of `of`; its result is `void`. Its body is form A or form B of CD-numtext-30:
    - Form A, case 1: every `return e` returns a template or a string literal. The body is copied; each `return e` becomes `cn_out += e #append` and `return`.
    - Form A, case 2: every `return` is `return s` for one builder `s` declared outside a loop, with no other read. The body is copied, `s` becomes `cn_out`, `let s = init` becomes `cn_out += init #append`, and `return s` becomes `return`.
    - Form B: `cn_out += `${of(<the parameters>)}` #append` and `return`. The call of `of` has no `append`.
@@ -2570,11 +2606,13 @@ TEST2 gives three ways for a form that a target warns about: an error of `canoa 
 3. **Unused locals, parameters and imports** (step 6). `legalize` finds them at its end and writes the forms of section 11.3, step 12. The root attribute of Rust allows `unused_variables`, but these forms stay, because the other targets need them.
 4. **Code after `never`** (step 6). Rust and Swift warn about code that no run reaches after an expression of type `never`; Kotlin and TypeScript do not, and TypeScript needs the code as written (TS2355). `legalize` rewrites it for Rust and Swift (section 11.4, row 21). `legalize` also moves the code after a `NativeIf` with one branch that does not complete (row 21, rule 4).
 
+A conversion whose operand already has, on the target, the native type that the conversion gives needs no form of this list. The rows of `../language/numbers-and-text.md`, section 6 print the operand alone (its rule 8). The printer chooses that row from the types that the node holds (section 12.2, point 5), the counter mark of a range loop and the type table of its target, as it chooses every row, so it rewrites nothing and CD-ir-26 holds. Lowering cannot make the choice: one IR serves every target, and Swift prints `Int64(truncatingIfNeeded: x)` for the node `i64(x)` with `x: int`, where Rust and Kotlin print `x`.
+
 ## 11. The capability table and `legalize`
 
 ### 11.1 The table
 
-A cell says whether the printer of the target prints the form as it stands in the IR. "No" means that `legalize` rewrites the form for that target (section 11.4). Rows 1 to 15 are rows of TGT7; the numbers are those of this chapter. Rows 16 to 22 are the rows of other forms that TGT7 leaves to this section; the note of each row names the decision that it follows (CD-ir-27). Rows 13 to 15 come from the native orders of `../language/values-and-ownership.md`, section 5.2, and from measurements for this chapter.
+A cell says whether the printer of the target prints the form as it stands in the IR. "No" means that `legalize` rewrites the form for that target (section 11.4). Rows 1 to 15 are rows of TGT7; the numbers are those of this chapter. Rows 16 to 23 are the rows of other forms that TGT7 leaves to this section; the note of each row names the decision that it follows (CD-ir-27). Rows 13 to 15 come from the native orders of `../language/values-and-ownership.md`, section 5.2, and from measurements for this chapter.
 
 | Row | Form | TypeScript | Rust | Swift | Kotlin |
 | --- | --- | --- | --- | --- | --- |
@@ -2600,6 +2638,7 @@ A cell says whether the printer of the target prints the form as it stands in th
 | 20 | a form that reads an operand two times, with an operand that is not simple | no: the scratch locals `x` and `y` | no | no | no |
 | 21 | code after an expression of type `never` | yes | no | no | yes |
 | 22 | a `Private` item that nothing names | no | yes | yes | yes |
+| 23 | a later argument that reads a place overlapping an `&` argument or a `&self` receiver of the same call, or holds an `&` access of such a place | yes | no | yes | yes |
 
 Notes on the rows:
 
@@ -2616,6 +2655,7 @@ Notes on the rows:
 - Row 20 follows VAL12, point 1: rule 6 of `../language/numbers-and-text.md`, section 6, and its section 1.1.
 - Row 21 follows TEST2, its second way (R1-072): the rule for code after `never` of `../language/types-and-checking.md`, section 15, and the move of the code after a `NativeIf` (rule 4 of the row).
 - Row 22 follows TEST2, TEST3 and TOOL2: `tsc` with `noUnusedLocals` rejects an unused declaration that is not exported. `tsc` 7.0.2 gave TS6133 for an unused derived function of a private type, and TS6196 for the private type that only that function named. The other targets accept such a declaration under TEST3. Kotlin prints such an item, but step 12 of `legalize` still removes a JSON item that nothing names on Kotlin, because TOOL2 gives a JSON codec only to the module that uses it there (section 8.1, rule 3; CD-ir-44).
+- Row 23 follows VAL13 (`addLen(&todos[0], todos.length)` is legal) and VAL12, point 4. rustc takes the `&mut` borrow of an `&` argument, and of an indexed receiver, where it stands, and holds it to the end of the call. So a later argument that reads an overlapping place is E0502 (rustc 1.100.1: `add_len(&mut todos[0], todos.len() as i64)`, `cn_rt::push(&mut xs, xs.len() as i64)`, `v[0].push(v.len())`), and a later `&mut` borrow of it is E0499 (`bump(&mut s.n, g(&mut s))`, `xs.push(h(&mut xs))`). A `&self` receiver with no `Index`, `Entry` or `Unwrap` step of a method of the source is a method call with autoref (`c.add(k)`). Rust takes a two-phase borrow there, so a later read of the receiver needs nothing (`c.add(c.n)` compiles), but a later `&mut` borrow is still E0499 (`c.add(g(&mut c))`). Places that do not overlap need nothing either (`bump(&mut s.n, s.m)` compiles).
 
 ### 11.2 The rows in code
 
@@ -2646,6 +2686,7 @@ pub struct Caps {
     pub reads_operand_twice: bool,       // row 20
     pub code_after_never: bool,          // row 21
     pub unused_private_items: bool,      // row 22
+    pub mut_reads_after: bool,           // row 23
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2671,7 +2712,7 @@ pub static TS: Caps = Caps {
     native_if: false, copy: CopyForm::Function, derives: Derives::None, old_value_first: true,
     store_check_after_value: false, mut_check_after_args: false, cell_reads_in_writes: true,
     copy_in_out: false, template_value: true, append_forms: false, reads_operand_twice: false,
-    code_after_never: true, unused_private_items: false,
+    code_after_never: true, unused_private_items: false, mut_reads_after: true,
 };
 
 pub static RUST: Caps = Caps {
@@ -2681,7 +2722,7 @@ pub static RUST: Caps = Caps {
     native_if: true, copy: CopyForm::Clone, derives: Derives::Rust, old_value_first: false,
     store_check_after_value: true, mut_check_after_args: false, cell_reads_in_writes: false,
     copy_in_out: false, template_value: true, append_forms: true, reads_operand_twice: false,
-    code_after_never: false, unused_private_items: true,
+    code_after_never: false, unused_private_items: true, mut_reads_after: false,
 };
 
 pub static SWIFT: Caps = Caps {
@@ -2691,7 +2732,7 @@ pub static SWIFT: Caps = Caps {
     native_if: true, copy: CopyForm::Implicit, derives: Derives::Swift, old_value_first: false,
     store_check_after_value: false, mut_check_after_args: true, cell_reads_in_writes: true,
     copy_in_out: false, template_value: false, append_forms: true, reads_operand_twice: false,
-    code_after_never: false, unused_private_items: true,
+    code_after_never: false, unused_private_items: true, mut_reads_after: true,
 };
 
 pub static KOTLIN: Caps = Caps {
@@ -2701,7 +2742,7 @@ pub static KOTLIN: Caps = Caps {
     native_if: false, copy: CopyForm::Function, derives: Derives::None, old_value_first: true,
     store_check_after_value: false, mut_check_after_args: false, cell_reads_in_writes: true,
     copy_in_out: false, template_value: true, append_forms: true, reads_operand_twice: false,
-    code_after_never: true, unused_private_items: true,
+    code_after_never: true, unused_private_items: true, mut_reads_after: true,
 };
 
 /// The row of a target.
@@ -2729,16 +2770,16 @@ A unit test asserts that `caps(t).target == t` for each target, and that each fi
 3. Rows 2 and 6: exits and `try` inside expressions.
 4. Row 1: `match` values.
 5. Rows 3 and 9: `match` statements.
-6. Rows 13, 4, 14, 5, 15 and 16, in this order: the native orders.
+6. Rows 13, 4, 14, 5, 15, 23 and 16, in this order: the native orders.
 7. Row 7: `&` parameters.
 8. Rows 19 and 18: append forms, builders and template values.
 9. Row 20 and the scratch locals of section 9.4.
 10. Row 21: code after `never`.
-11. Row 12: native derives (section 8.4), on the declarations, on the derived items and on the entries `OtherKind::Derived`. On Rust and Swift the JSON items of structural types and of named types of other modules get `native` too (section 8.1, rule 3).
+11. Row 12: native derives (section 8.4), on the declarations, on the derived items and on the entries `OtherKind::Derived`. On Rust and Swift the JSON items of structural types and of named types of other modules get `native` too (section 8.1, rule 3), except the items of section 8.4, rule 5. For a named type with type arguments whose JSON items are not native by that rule, the step adds the writer and the reader that the rule gives, and each call of the JSON item of the type then names them.
 12. **Clean-up**, on every target:
     1. `changed` and `unused` are computed again for every local and every hidden parameter.
     2. The forms of unused locals are written.
-    3. Row 22: unused private items are removed. On Kotlin only JSON items are removed (section 8.1, rule 3).
+    3. Row 22: unused private items are removed. On Kotlin only JSON items are removed (section 8.1, rule 3). The `EntryCheck` items follow section 4.3, rule 11 instead: on Kotlin `legalize` removes every one, and on TypeScript, Rust and Swift row 22 removes each one that no entry conversion of a kept item calls.
     4. The entries of `others` that nothing names are removed, and the rest get their order again (section 4.2, rule 6). The Canoa imports are computed again, and the unused names of foreign imports are removed. On TypeScript each foreign name and each re-exported name gets its kind.
     5. Temporaries and labels get their numbers (section 9.4).
     6. `legal_for` becomes `Some(caps.target)`.
@@ -2978,6 +3019,23 @@ const cn_t1: int = next()
 bump(&counts[i], cn_t1)
 ```
 
+#### Row 23: later uses of the place of an `&` access
+
+Target: Rust.
+
+Rule: for each `Arg::Mut` of a call, with the place `p`:
+
+1. Hoist each later argument of the call that holds an `&` access of a place that overlaps `p` (VAL4, Overlap; section 9.2).
+2. When Rust borrows `p` before the later arguments, also hoist each later argument that reads a place that overlaps `p`, quiet or not. Rust borrows `p` first for an `&` argument, for a `&self` receiver whose place has an `Index`, an `Entry` or an `Unwrap` step, and for the receiver of an intrinsic (`changes_receiver`), because the Rust form of some intrinsics passes `&mut xs` to a function of the runtime, as `cn_rt::push(&mut xs, v)` does. Any other `&self` receiver takes a two-phase borrow (section 11.1, note on row 23).
+
+```text
+// before
+addLen(&todos[0], @array.length(todos))
+// after
+const cn_t1: int = @array.length(todos)
+addLen(&todos[0], cn_t1)
+```
+
 #### Row 16: reads of a cell in a statement that writes it
 
 Target: Rust.
@@ -3039,7 +3097,7 @@ const line: string = move cn_w1
 
 Target: TypeScript.
 
-Rule: remove every `AppendForm` item; set every `Call::append` and `Template::append` to false; set every `LocalRepr::Builder` to `Plain`. A template with one hole and no text then prints as the value of the hole.
+Rule: remove every `AppendForm` item; set every `Call::append` and `Template::append` to false; set every `LocalRepr::Builder` to `Plain`. The TypeScript printer then prints a template with one hole and no text as the expression of the hole when that expression has the TypeScript type `string`: a `string`, a `char` through `String.fromCodePoint`, the optional of one of them, or a call that returns `string`. A hole of a number, a `bool`, or the optional of one of them keeps the template literal (`../targets/typescript.md`, section 7.9, rule 1; CD-ts-18).
 
 ```text
 // before
@@ -3135,6 +3193,7 @@ The validator checks these conditions after `legalize` (section 13, V14). A unit
 | 20 | every operand that a printed form reads two times is simple or has its scratch local |
 | 21 | no statement after a statement that does not complete; no `Return(Some(e))` with `e` of type `never`; no statement after a `NativeIf` one of whose branches does not complete |
 | 22 | no `Private` item that no kept item names |
+| 23 | no argument after an `Arg::Mut` holds an `&` access of a place that overlaps its place; no argument after an `&` argument, a `&self` receiver of an intrinsic or a `&self` receiver with an `Index`, `Entry` or `Unwrap` step reads a place that overlaps its place |
 
 ## 12. Printers
 
@@ -3143,7 +3202,7 @@ The validator checks these conditions after `legalize` (section 13, V14). A unit
 A printer is the function `emit(ir: &FileIr, options: &EmitOptions) -> Output` of its emitter crate (`architecture.md`, section 11.3). It gets:
 
 1. An IR that `legalize` prepared for its target: `ir.legal_for == Some(target)`. `emit` asserts this first. Any other IR is an internal error (CN0001).
-2. `EmitOptions`: the name space of a conformance case, the test build, the Vite switch, the layout of the check folder of stage B, and the build mode, which only the Kotlin printer reads, for the debug check of FFI10 (`architecture.md`, section 11.3; TOOL2). The build mode is an input of step 6 and never of the IR (section 3.2). A printer reads the switches of step 5 only from `FileIr::options` (CD-ir-2). `EmitOptions::tests` equals `FileIr::options.tests`, because the client sets the second from the first (`architecture.md`, section 12.4, step 10).
+2. `EmitOptions` (`architecture.md`, section 11.3; TOOL2): the name space of a conformance case, the test build, the Vite switch, the layout of the check folder of stage B, the build mode, which only the Kotlin printer reads, for the debug check of FFI10, and, in the emit of the entry module of a program on Rust, Swift and Kotlin, whether the program uses async (`EmitOptions::uses_async`; ASY6). The build mode is an input of step 6 and never of the IR (section 3.2). A printer reads the switches of step 5 only from `FileIr::options` (CD-ir-2). `EmitOptions::tests` equals `FileIr::options.tests`, because the client sets the second from the first (`architecture.md`, section 12.4, step 10).
 
 It reads nothing else: no HIR, no types of step 3, no facts, no other file (TGT7, TOOL3, invariant 6).
 
@@ -3162,11 +3221,15 @@ A printer has no rewriting code and reports no diagnostic. When an assumption do
 
 ### 12.3 What a printer writes
 
-`emit` returns `Output { files, meta }` (`architecture.md`, section 11.3). The files of one module start with the header line of PRJ6. Every printer writes a position comment `// <path>:<line>` before the attributes of each top-level item, made items included, and of each function or method inside a type (CD-architecture-45). `meta` (`ModuleMeta`) records what step 7 needs: the module, the source path, the runtime parts that the file uses, the field names of its shapes, on Rust and Swift the shapes that need a JSON codec, whether it has `main`, the names of its tests, whether it holds `native_if`, and on TypeScript the declaration form of the module for the mirror of FFI8.
+`emit` returns `Output { files, meta }` (`architecture.md`, section 11.3). The files of one module start with the header line of PRJ6. Every printer writes a position comment `// <path>:<line>` before the attributes of each top-level item, made items included, and of each function or method inside a type (CD-architecture-45). `meta` (`ModuleMeta`) records what step 7 needs: the module, the source path, the runtime parts that the file uses, the field names of its shapes, on Rust and Swift the shapes that need a JSON codec, whether it has `main`, for each test its name, the line of the keyword `test` and whether it is `async` (`TestMeta`), whether the file holds a `spawn` (`spawns`, a copy of `FileIr::spawns`), whether it holds `native_if`, and on TypeScript the declaration form of the module for the mirror of FFI8.
 
-**The shapes that need a JSON codec.** On Rust and Swift the JSON codec of an inline record type is in the project file of PRJ7, one time for the build unit (TOOL2; section 8.1, rule 3; lead decision L12). A shape needs a codec when the legalized IR holds a JSON item of it: an item `Derived` of the kind `JsonWrite` or `JsonRead` whose type `of` is a `Type::Shape` of that shape. Such an item is `native` (section 8.4), so the printer does not print it. The Rust and Swift printers write the field names of each such shape into `ModuleMeta::json_shapes`, one time each, in the order of `FileIr::shapes`. The TypeScript and Kotlin printers leave `json_shapes` empty, because there the codec of a shape is a private item of the module that uses it. Step 7 writes one codec for each list of field names in the `json_shapes` of all modules. The codec is generic over the field types, as the declaration of the shape is (PRJ7; `architecture.md`, section 11.4). (CD-ir-46)
+**The shapes that need a JSON codec.** On Rust and Swift the JSON codec of an inline record type is in the project file of PRJ7, one time for the build unit (TOOL2; section 8.1, rule 3; lead decision L12). A shape needs a codec when the legalized IR holds a JSON item of it: an item `Derived` of the kind `JsonWrite` or `JsonRead` whose type `of` is a `Type::Shape` of that shape. Such an item is `native` (section 8.4), so the printer does not print it, except an item of section 8.4, rule 5, which the printer prints as a private function. The Rust and Swift printers write the field names of each such shape into `ModuleMeta::json_shapes`, one time each, in the order of `FileIr::shapes`. The TypeScript and Kotlin printers leave `json_shapes` empty, because there the codec of a shape is a private item of the module that uses it. Step 7 writes one codec for each list of field names in the `json_shapes` of all modules. The codec is generic over the field types, as the declaration of the shape is (PRJ7; `architecture.md`, section 11.4). (CD-ir-46)
 
-For each function with `Vis::Public` the printer writes two native functions (CD-interop-37 of `../language/interop.md`, section 10.1): the native entry, with the `public` name, the native signature and the entry conversions, and the body, the function itself with the name `cn_b_<name>`. A call of a `public` function from Canoa code calls the body: an `ItemRef::Own` of the item, or an `ItemRef::Other` whose head has `Vis::Public`. A `FnRef` of a `public` function is the body too.
+For each function with `Vis::Public` the printer writes two native functions (CD-interop-37 of `../language/interop.md`, section 10.1): the native entry, with the `public` name, the native signature and the entry conversions, and the body, the function itself with the name `cn_b_<name>`. The body has the visibility of `Vis::Export` (`../language/interop.md`, section 10.1, rule 4). A call of a `public` function from Canoa code calls the body: an `ItemRef::Own` of the item, or an `ItemRef::Other` whose head has `Vis::Public`. A `FnRef` of a `public` function is the body too.
+
+The printer also writes the entry conversion of the result of a host-form `extern fn` (`../language/interop.md`, section 9.4) at each call that needs it. A call needs it when three things hold: its callee is an `Extern` item whose `texts` holds no text for the target, or an entry `OtherKind::Extern` whose `inline` does not hold the target; `fails` is false; and the conversion of `ExternFn::result` is not empty on the target. The printer writes the conversion around the call, or around the `Await` of the call for an `extern async fn`, inside the `mapped` entry of that node, so it has the origin of that node. When `fails` is true, the call names the wrapper `cn_x_<name>`, and the printer writes the conversion of `T` inside the wrapper, on the value that becomes `Ok`. The conversion stands inside the `try` in TypeScript, Swift and Kotlin, and it is `.map(...)` before `.map_err(cn_rt::error_in)` in Rust (`../language/interop.md`, section 3.7, rule 7). The generated function of the inline form converts its text in the same way. No node holds these conversions, as no node holds the conversions of a native entry. In the same way the printer writes some wrappers from the types of the head: the wrapper of a Canoa function value at the top of an argument of an `extern fn` or of the result of a `public` function, and the wrapper of a native function value at the top of a parameter of a `public` function or of the result of an `extern fn`. It also writes the wrappers that they compose (`../language/interop.md`, section 9.4, "The wrappers compose"). The wrapper of a Canoa function value given to foreign code is a `Lambda` that lowering writes (section 10.2.8).
+
+An `EntryCheck` item is printed at its place in the items, as the private check function of `../language/interop.md`, section 9.4, rule 6. The native entries, the calls of host-form `extern fn`s, the inline functions and the boundary wrappers call it where their visit reaches its type.
 
 ### 12.4 From marks to spellings
 
@@ -3174,11 +3237,12 @@ The target chapters give the text. This table gives what each mark selects.
 
 | Mark | TypeScript | Rust | Swift | Kotlin |
 | --- | --- | --- | --- | --- |
-| `Use` with `Read`, `Store(Plain)`, `Store(Move)` | the value | the value; a move | the value; `consume` where TGT4 says | the value |
-| `Store(Alias)` | the value | a reference | the value | the value |
-| `Store(Share)` | the value | `Rc::clone` for a function value; `.clone()` for a foreign value and a `Task` (CD-ownership-3) | the value | the value |
-| `Store(Copy(_))`, class owned | a call of the entry of `copy_fns` | `.clone()` | the value | a call of the entry of `copy_fns` |
-| `Store(Copy(_))`, class shared heap | the value | `.clone()` | the value | the value |
+| `Use` or `Call` with `Read`, `Store(Plain)`, `Store(Move)` | the value | the value; a move | the value; `consume` where TGT4 says | the value |
+| `Use` or `Call` with `Store(Alias)` | the value | a reference | the value | the value |
+| `Use` or `Call` with `Store(Share)` | the value | `Rc::clone` for a function value; `.clone()` for a foreign value and a `Task` (CD-ownership-3) | the value | the value |
+| `Use` or `Call` with `Store(Copy(_))`, class owned | a call of the entry of `copy_fns` | `.clone()` | the value | a call of the entry of `copy_fns` |
+| `Use` or `Call` with `Store(Copy(_))`, class shared heap | the value | `.clone()` | the value | the value |
+| `CaptureMode::Store(Copy(FrozenCapture))` (`frozen`) | the variable | `.clone()` | the capture list `[x]` | the variable |
 | `MutRepr::Native` | the object itself | `&mut` | `inout` and `&` | the object itself |
 | `MutRepr::StoreBack` | a value parameter (row 7) | | | a value parameter (row 7) |
 | `MutRepr::Builder` | | | | a `StringBuilder` parameter |
@@ -3203,6 +3267,8 @@ The target chapters give the text. This table gives what each mark selects.
 | `Scope` | `{ }` | `{ }` | `do { }` | `when { else -> { } }` |
 | `ImportKind` | the `Value` names of one foreign import in one `import { x }` declaration (`import x`, `import * as x`), then its `TypeOnly` names in one `import type { x }` declaration (`import type x`, `import type * as x`); never `import { type x }`. A Canoa import of `FileIr::imports` is printed the same way: its `Item` names are values and its `Type` names are type-only (TGT2, FFI4). The entries of `FileIr::reexports` are printed the same way, with `export` and `export type` (section 4.2, rule 7; FFI8) | | | |
 
+A capture whose mode is `Store(..)` and not `frozen` takes the row of its store mark.
+
 An empty cell is a mark that cannot occur on that target after `legalize`, or that the printer does not read.
 
 On Kotlin a proved unwrap (`Unwrap` or `Step::Unwrap` with `proved`) of a value of the type `Optional(Param(i))` is `x as T`, with the name of the type parameter. In a derived JSON reader that value can itself be `null` (section 8.3.4), and `x!!` throws on it. Anywhere else the value is proved not `null`, and the type parameter cannot be bound to an optional type (section 4.11, rule 2), so the cast gives the value that `x!!` gives. The printer reads only the type of the value (TGT7). The file-level `@Suppress` list of TGT5 holds `UNCHECKED_CAST` and `USELESS_CAST`, so the cast gives no warning under TEST3.
@@ -3216,7 +3282,7 @@ The capacity hint `c` of the buffer of a template value (`String::with_capacity(
 The printer derives no name: it decides no name and no number (TGT7; CD-ir-1). Every name that it writes is one of these:
 
 1. A `Name` of the IR. MOD5 converts a `Name::User` by the name table of the target. The target tables spell the made names below and keep each number.
-2. A fixed spelling whose inputs are data of the IR: the hidden parameters of TYP13, the names of inline record types, the start function, the body of a `public` function, the check lines and wrappers of host functions, the hidden case `cnMoved`, the storage and the access function of a lazy cell, the access function of an exported name of a pattern over a lazy cell, and on TypeScript the function through which another module writes an exported top-level `let` (`../language/execution.md`, section 4.7; CD-execution-21); and the names that a printed form adds in its own scope (TGT7): `cn_v` and `cn_o` (`../language/numbers-and-text.md`, sections 1.1, 11.1 and 13.2), and `CnV`, `cn_v`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>` and `cn_f<i>` (`../language/interop.md`, sections 3.4, 6.4 and 6.5, and the wrappers of section 9.4), and `cn_0`, `cn_1`, ..., the parameters of the Swift check function (`../language/interop.md`, section 3.4; CD-interop-4).
+2. A fixed spelling whose inputs are data of the IR: the hidden parameters of TYP13, the names of inline record types, the start function, the body of a `public` function, the check lines and wrappers of host functions, the check function of an `EntryCheck` item, the hidden case `cnMoved`, the storage and the access function of a lazy cell, the access function of an exported name of a pattern over a lazy cell, and on TypeScript the function through which another module writes an exported top-level `let` (`../language/execution.md`, section 4.7; CD-execution-21); and the names that a printed form adds in its own scope (TGT7): `cn_v` and `cn_o` (`../language/numbers-and-text.md`, sections 1.1, 11.1 and 13.2), and `CnV`, `cn_v`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>` and `cn_f<i>` (`../language/interop.md`, sections 3.4 and 6.4, and the wrappers of section 9.4), and `cn_0`, `cn_1`, ..., the parameters of the Swift check function (`../language/interop.md`, section 3.4; CD-interop-4).
 
 Lowering and `legalize` decide which made names exist and their numbers (section 9.4). The canonical spellings, which the text form uses and which the target tables convert (CD-ir-32):
 
@@ -3224,26 +3290,30 @@ Lowering and `legalize` decide which made names exist and their numbers (section
 | --- | --- | --- |
 | `Temp { prefix, n }` | `cn_t<n>`, `cn_b<n>`, `cn_s<n>`, `cn_i<n>`, `cn_w<n>` | the prefix, the number |
 | `Label(n)` | `cn_l<n>` | the number |
-| `Derived { kind, of: Named(T) }` | `cn_<kind>_<T>` | the kind words of section 8.2 |
-| `Derived { kind, of: Numbered(n) }` | `cn_<kind>_<n>` | |
+| `Derived { kind, of: Named(T) }` | `cn_<kind>_<T>`: `cn_show_Todo`, `cn_inner_Align` | the kind words of section 8.2 |
+| `Derived { kind, of: Numbered(n) }` | `cn_<kind>_<n>`: `cn_show_3`, `cn_inner_4` | |
 | `DefaultParam { owner, func, index }` | `cn_default_<func>_<index>`; `cn_default_<Owner>_<func>_<index>` for a method | |
 | `DefaultField { ty, field }` | `cn_default_<Ty>_<field>` | |
-| `AppendForm { owner, func }` | `cn_<func>_into` for a user name `func`; `<the spelling of func>_into` for a derived text item (`cn_show_Todo_into`, `cn_show_3_into`); a method of `Owner` for a method | |
+| `AppendForm { owner, func }` | `cn_<func>_into` for a user name `func`; `<the spelling of func>_into` for a derived text item or inner text item (`cn_show_Todo_into`, `cn_show_3_into`, `cn_inner_Align_into`, `cn_inner_4_into`); a method of `Owner` for a method | |
 | `Holder { owner, func }` | `cn_holder_<func>`; `cn_holder_<Owner>_<func>` for a method | |
 | `HolderField(None)`, `HolderField(Some(i))` | `result`, `p<i>` | |
 | `Out` | `cn_out` | |
 | `PatternParam { index }` | `cn_arg<index>` | |
 | `StatePattern { first }` | `cn_state_<first>` | |
 | `From(n)` | `cn_from<n>` | the number |
-| the hidden parameter of kind `k` of the type parameter at position `i` | `cn_p<i>_<k>`, with `copy`, `eq`, `cmp`, `show`, `jsonw`, `jsonr` and `list` for `k`. The position `i` counts from 0, like every other position of the IR (`p0`, `cn_arg0`, `Type::Param(u32)`): the first type parameter gives `cn_p0_<k>` | `TypeParam::needs` |
+| `Test { index }` | `cn_test_<index>` | `Test::index`; on Swift also `FileIr::module` (`../targets/swift.md`, section 5.11) |
+| the hidden parameter of kind `k` of the type parameter at position `i` | `cn_p<i>_<k>`, with `copy`, `eq`, `cmp`, `show`, `inner`, `jsonw`, `jsonr` and `list` for `k`. The position `i` counts from 0, like every other position of the IR (`p0`, `cn_arg0`, `Type::Param(u32)`): the first type parameter gives `cn_p0_<k>` | `TypeParam::needs` |
 | an inline record type | the name of PRJ7, from the field names | `ShapeDecl::fields` |
 | the start function | `cn_main` | `ItemKind::Main` |
 | the body of a `public` function `name` | `cn_b_<name>` (CD-interop-37) | `Func::vis`, the head of `others` |
 | the storage and the access function of a lazy cell `x`; the access function of a name `x` of a pattern over a lazy cell | `cn_cell_<x>`, `cn_get_<x>` (`../language/execution.md`, section 4.7). A binding that is a lazy cell (`StateCell::init` is `StateInit::Lazy`) has both. A name `x` of a pattern over a lazy cell (`StateInit::Part` whose cell has `StateInit::Lazy`) has no storage. When it is not `Private`, it has its own `cn_get_<x>` in the declaring module, which runs the table of the cell (`../language/execution.md`, section 4.2) and then reaches the part of `x` (lead decision L12). No other binding has either name. So another module reaches every lazy name in one way: it uses `cn_get_<x>` for each entry `OtherKind::State` whose `constant` is false | the `State` item: `name`, `is_let`, `vis`, `init`, and for a part the `init` of its cell; the entry `OtherKind::State`: `constant` |
 | on TypeScript, the function through which another module writes an exported top-level `let` `x` | `cn_set_<x>` (`../language/execution.md`, section 4.7; CD-execution-21) | the `State` item: `name`, `is_let`, `vis` |
 | a check line, a wrapper of a host function | `cn_check`, `cn_check_<name>`, `cn_x_<name>` (`../language/interop.md`, section 12.3; CD-interop-6) | the `extern fn` |
+| the check function of a type that holds itself (TypeScript, Swift, Rust) | `cn_in<n>` (`../language/interop.md`, section 9.4, rule 6) | `ItemKind::EntryCheck`: the number |
 | the hidden case of TGT4 | `cnMoved` | `swift_moved_case` |
 | a name that a printed form adds in its own scope | `cn_v`, `cn_o`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>`, `cn_f<i>`, `CnV`, and `cn_0`, `cn_1`, ... of the Swift check function | the chapter of the form |
+
+Swift adds the module path to the name of a test, because all its files share one name space (`../targets/swift.md`, sections 3.5 and 3.6).
 
 A user name cannot start with the reserved prefix of ID3, so no user name meets these names. A user name that is a keyword of the target is escaped by the name table of the target (MOD5).
 
@@ -3271,7 +3341,7 @@ Every printer writes through `CodeWriter` of `canoa_ir` (`architecture.md`, sect
 | V8 | The marks agree with section 6: `Copy(Unproved)` only when `options.ownership` is off; `FileIr::copies` has one entry for each copy with another reason outside derived items (section 8.6), and, when the ownership pass ran, at the end of step 5, one entry for each `MutPass::CopyInOut` whose place has a type that is neither plain nor a handle, for the copy that `legalize` makes later, and no entry for a `MutPass::CopyInOut` whose place has a plain type or a handle (section 6.2, point 7; lead decision L15); `consuming` only on a key with `consuming`; `Cell` and `StackCell` only on shared variables; `split` only on a statement that reads and writes one shared variable; `RtOp::Probe` only when `options.probe` is on. After step 5: `MutRepr::Native` on every `&` parameter, every `Scratch` empty, `ParamDefault::native` true except on `extern fn` and `public` functions, and no native derive. | both |
 | V9 | `Foreign`, `ToCanoa`, `ForeignValue` and `FromForeign` occur only when `legal_for` is TypeScript. | after `legalize` |
 | V10 | `NativeIf` occurs only when `legal_for` is Rust or Swift. | after `legalize` |
-| V11 | Every derived item that a call names exists; `copy_fns` is sorted, without repeats, and has an entry for each owned type that a `Copy` store or a `CopyInOut` copies; every `Callee::Hidden` names an entry of `TypeParam::needs` of its function. | both |
+| V11 | Every derived item that a call names exists; `copy_fns` is sorted, without repeats, and has an entry for each owned type that a `Copy` store other than a `frozen` capture, or a `CopyInOut`, copies; every `Callee::Hidden` names an entry of `TypeParam::needs` of its function. | both |
 | V12 | The temporaries and the labels of each item have the numbers 1, 2, 3, ... in IR order, with no gap (section 9.4). | both |
 | V13 | Every node has an origin. A span lies inside the source file. `Raw` stands only on raw text, and `Host` only on a host reference. | both |
 | V14 | The conditions of section 11.5 hold for each "no" cell of the row of `legal_for`. | after `legalize` |
@@ -3415,7 +3485,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 ```
 
 1. Rows 2 and 7 are "yes" on Rust: the `Exit` and the native `&` stay.
-2. Row 15: the `&` argument `items[i].count` is followed by `k`, which is quiet, so nothing moves.
+2. Rows 15 and 23: the `&` argument `items[i].count` is followed by `k`, which is quiet and reads no place that overlaps `items[i].count`, so nothing moves.
 3. Row 18: the template is a value, so it gets the scratch buffer `cn_s1`. The Rust printer writes `{ let mut cn_s1 = String::with_capacity(c); ...; cn_s1 }`.
 4. Row 11: the copy of a `String` is `.clone()`. Row 12 gives `Item` the derive `Clone`, and `PartialEq` when it is `Equatable` (TYP7).
 5. The append form of `sell` stays (form A).
@@ -3434,7 +3504,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-6 | The variant name of a key: split it at `.`, write the first character of each part in upper case, join the parts; no two keys give one name. | 7.2 |
 | CD-ir-7 | `info` is written by hand and tested against the prelude text; `effect` follows the rule of section 7.3. | 7.3 |
 | CD-ir-8 | The closed enum `RtOp` holds the operations that only the compiler writes. | 7.4 |
-| CD-ir-9 | A structural derived item is made only when a node needs it; the items are numbered from 1 in IR order; they follow the source items and the items made for them, and only the JSON items of named types of other modules and the `FromForeign` items come after them (section 4.2, rule 2). | 8.1, 8.2 |
+| CD-ir-9 | A structural derived item is made only when a node needs it; the items are numbered from 1 in IR order; they follow the source items and the items made for them, and only the JSON items of named types of other modules, the `FromForeign` items and the `EntryCheck` items come after them (section 4.2, rule 2). | 8.1, 8.2 |
 | CD-ir-10 | The copy of a `TextWriter` is the runtime operation `RtOp::Builtin(DerivedKind::Copy)`. | 8.1 |
 | CD-ir-11 | `FileIr::copy_fns` gives the copy function of each owned type that a copy copies: a hidden parameter, the runtime, or a derived item. | 8.2 |
 | CD-ir-12 | `JsonWriter` and `JsonReader` are opaque types of the runtime. | 8.3.4 |
@@ -3452,7 +3522,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-24 | The append form of a method is a method; it is `Export` when its function is `Export` or `Public`, and `Private` otherwise. | 10.2.9 |
 | CD-ir-25 | Lowering makes a chain node only where the two orders of the printers give the same result. | 10.2.10 |
 | CD-ir-26 | The IR carries the warning-free forms of TEST2: lowering writes redundant tests as plain forms, and `legalize` computes `changed`, `unused`, the unused private items and the imports at its end. | 10.3 |
-| CD-ir-27 | The capability table has the rows 16 to 22 in addition to the rows of TGT7 (R1-097). | 11.1 |
+| CD-ir-27 | The capability table has the rows 16 to 23 in addition to the rows of TGT7 (R1-097). | 11.1 |
 | CD-ir-28 | `legalize` runs its rewrites in the order of section 11.3 and ends with the clean-up step. | 11.3 |
 | CD-ir-29 | The split of `a ?? <exit>` with a simple `a` tests `a` itself and makes no temporary. | 11.4, 14.3 |
 | CD-ir-30 | Rows 3 and 9 rewrite the whole `match` into a labeled block of `if` statements; the bindings follow the guard; a moved binding becomes a view; a label that no `break` names is dropped, or becomes a `Scope` when a user name is declared directly in its block. | 11.4 |
@@ -3469,7 +3539,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-41 | On Rust and Swift, `return e` with `e` of type `never` becomes `e`, the statements after a statement that does not complete are removed, the parts before an operand of type `never` that are not quiet become `_ = q` statements, and the statements after a `NativeIf` with one branch that does not complete move into the other branch (R2-001). | 11.4 |
 | CD-ir-42 | A template in append position holds no `Exit`, no `Try` and no `Match` with an `ArmValue::Leave` arm. The argument of `core.print` holds none of these and no `Await`. Lowering hoists them first. | 9.5, 10.2.9 |
 | CD-ir-43 | Before each call of an `extern fn`, lowering hoists the parts that run before the call and are not quiet, and then inserts the statement `$Flush()` (`RtOp::Flush`) right before the statement of the call. An `extern fn` used as a value is the wrap, and `spawn` of an `extern fn` calls its wrap (STR7). | 6.6, 7.4, 9.5, 10.2.1, 10.2.6, 10.2.8 |
-| CD-ir-44 | One IR serves both rules of TOOL2 for JSON codecs: lowering makes the writer and the reader of each named `Json` type of the file, used or not, and the items of the other types that the file encodes or decodes. On Rust and Swift `legalize` gives `native` to the JSON items of structural types and of named types of other modules, and a call of such an item calls the runtime trait or protocol. On TypeScript and Kotlin it removes a JSON item that nothing names. | 8.1, 8.4, 11.1, 11.3 |
+| CD-ir-44 | One IR serves both rules of TOOL2 for JSON codecs: lowering makes the writer and the reader of each named `Json` type of the file, used or not, and the items of the other types that the file encodes or decodes. On Rust and Swift `legalize` gives `native` to the JSON items of structural types and of named types of other modules, except the items of section 8.4, rule 5, and a call of such an item calls the runtime trait or protocol. On TypeScript and Kotlin it removes a JSON item that nothing names. | 8.1, 8.4, 11.1, 11.3 |
 | CD-ir-45 | The reader of a record keeps the flag `ki` "the key was read" also for an optional field with a default other than `null`, so a `null` in the text is not taken for a missing key. | 8.3.4 |
 | CD-ir-46 | On Rust and Swift a shape needs a JSON codec when the legalized IR of a module holds a JSON item of it; the printer lists such shapes in `ModuleMeta::json_shapes`, and step 7 writes one generic codec for each list of field names. | 8.1, 12.3 |
 

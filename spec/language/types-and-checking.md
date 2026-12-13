@@ -141,7 +141,7 @@ export fn title(): string {
 }
 ```
 
-**One name in two branches.** A name can be declared more than once at module scope only when each declaration stands in an `#if` branch, the configuration sets of the declarations are disjoint, and the declarations have equal signatures (SYN3; `interop.md`, section 7.3, rule 2; CD-interop-31). This chapter applies the rule to every kind of declaration: the declarations have the same kind, the same visibility, the same type parameters and constraints, the same parameter types, modes and default marks, the same result type and `async` mark, the same fields with their optional and default marks, or the same variants with their payload fields. (CD-types-3) An inline and a host-form `extern fn` have the same kind. Overlapping sets are the error `duplicate-name`; different signatures are an error of `interop.md`, section 7.3. The name then exists in the union of the sets, and a use is checked one time, against that one signature. The same rule holds for two functions of one type (section 3.7).
+**One name in two branches.** A name can be declared more than once at module scope only when each declaration stands in an `#if` branch, the configuration sets of the declarations are disjoint, and the declarations have equal signatures (SYN3; `interop.md`, section 7.3, rule 2; CD-interop-31). This chapter applies the rule to every kind of declaration: the declarations have the same kind, the same visibility, the same type parameters and constraints, the same parameter types, modes and default marks, the same result type and `async` mark, the same fields with their optional and default marks, or the same variants with their payload fields. (CD-types-3) An inline and a host-form `extern fn` have the same kind. Overlapping sets are the error `duplicate-name`; different signatures are an error of `interop.md`, section 7.3. Two declarations in one list of items (`grammar.md`, section 5.4, rule 4) always overlap, also when the set of that list is empty. The name then exists in the union of the sets, and a use is checked one time, against that one signature. The same rule holds for two functions of one type (section 3.7).
 
 ```canoa
 #if (ts) {
@@ -275,6 +275,8 @@ The **signature** of a declaration is: the parameter and result types of a funct
 5. **Method.** A method of an `impl` of the declaration of `A`, or a method of the prelude `impl` of a built-in type. It is called as `q.name(args)`. A prelude method marked `@property` is read as `q.name` with no parentheses (`xs.length`, `s.isEmpty`; `prelude-and-std.md`, section 2.2). When `A` is `int` and `float` has the method and `int` has not, the receiver converts to `float` (NUM6).
 6. **Errors.** A method read with no call (and no `@property`) is the error `method-without-call`; the fix writes a lambda (SYN12). A static function called on a value (`q.origin()`) is the error `static-called-as-method` (SYN12). When the first parameter of the static function has the type of `q`, the fix writes `T.name(q, args)`: `p.distance(o)` becomes `Point.distance(p, o)`. Otherwise the fix writes `T.name(args)`: `p.origin()` becomes `Point.origin()`. A module function called on a value (`todo.save()` where `save` is a plain function) is the error `function-called-as-method`; the fix writes `save(todo)` (SYN12). Any other name is the error `unknown-member`; its message uses a row of SYN14 when one exists (`s.length`, STR2; `xs.size`).
 
+A call `q.name(args)` with an argument that is a `TsForm` of the row `ts-regex` gives no `unknown-member` for `name`, and the call has the type `{error}`. So the call gives only `ts-regex` (`typescript-forms.md`, section 13).
+
 A field whose type is a function type can be called: `q.onClick(event)` calls the function value in the field.
 
 ### 3.8 The leading dot
@@ -286,9 +288,9 @@ A leading-dot form `.V` or `.V(args)` is a context form (SYN5). `type(.V(args), 
 3. If `D` is an enum: when it has a variant `V`, the form is `D.V(args)` (section 6.6); otherwise it is the error `unknown-variant`.
 4. Otherwise (no expected type, or a type that is not an enum or its optional) it is the error `variant-no-type` with the message of SYN5: "Cannot tell which enum `.Circle` belongs to. Write `Shape.Circle`." The fix writes the enum name when exactly one enum in scope has the variant `V`.
 
-The positions that give an expected type are listed in section 6.2. They include every position that SYN5 lists: an argument, a typed binding, `return`, both sides of `==`, a record field, an array element, a default value, the branches of `? :` and `??`, the result of an arm, a pattern.
+The positions that give an expected type are listed in section 6.2. They include every position that SYN5 lists: an argument, a typed binding, `return`, both sides of `==`, `!=`, `<`, `<=`, `>` and `>=`, a record field, an array element, a default value, the branches of `? :` and `??`, the result of an arm, a pattern.
 
-**Raw values.** A string or `int` literal where a raw-value enum is expected is the error `literal-for-enum`; when a variant has that raw value, the fix replaces the literal with the variant (`"left"` becomes `.Left`, SYN5).
+**Raw values.** A string or `int` literal where a raw-value enum is expected is the error `literal-for-enum`; when a variant has that raw value, the fix replaces the literal with the variant (`"left"` becomes `.Left`, SYN5). An operand of `==` or `!=` whose other operand has a raw-value enum type or its optional is such a place, for a string literal and for an `int` literal (section 6.6, "Equality"). An operand of any other operator is not such a place: there the literal keeps its own type (section 6.6, rule 2) (R5-009).
 
 ```canoa
 enum Shape { Circle(radius: float), Rect(width: float, height: float), Empty }
@@ -316,6 +318,7 @@ export fn main() {
    - `allcases-variant`: a raw-value enum has a variant `AllCases` in a build unit that has the Swift target.
    - `rust-reserved-public`: a `public` name is `self`, `super`, `crate` or `Self`.
    - `bad-module-name`: a module file name or a folder name on its path does not match `[A-Za-z_][A-Za-z0-9_-]*`, has a dot before the extension, or is `self`, `super`, `crate` or `Self`; or two modules are equal after `-` becomes `_`; or a path part (a folder name, the module file name, or the package name of a dependency) starts with the reserved prefix after `-` becomes `_`: `cn_rec.cn`, `cn-rt/x.cn`, a dependency named `cn_rec` (MOD5). The runtime of TGT6 and the project files of PRJ7 stand beside the modules under such names (`canoa::cn_rt` and `canoa::cn_rec` in Rust). `reserved-prefix` (point 1) stays the error of declared names.
+   - The target names of MOD5, in a build unit that has the target: `rust-name-collision`, `rust-local-name` (step 3 for a local in a body), `rust-child-module-name`, `swift-variant-collision`, `swift-name-collision`, `swift-reserved-name` and `kotlin-reserved-name`. The conversions, the lists and the messages are in `../targets/rust.md` (sections 3.1, 3.5, 3.6), `../targets/swift.md` (sections 3.4, 3.5) and `../targets/kotlin.md` (section 3.5).
 
 ### 3.10 Labels
 
@@ -789,7 +792,7 @@ Step 4 types each argument one time, and step 8 does not type it again: a check 
 **The operands of a binary operator.** For an arithmetic, bit, comparison or equality operator, and for the operator of a compound assignment (section 7.4), the checker types the operands in this way (`numbers-and-text.md`, section 2.2, gives samples):
 
 1. When both operands are standalone forms, type each with no expected type.
-2. When one operand is a context form, type the other first, with type `A`. Then type the context form with the expected type `A`: `x == .Empty` works when `x` is a `Shape?` (section 3.8). A number literal with `.` or an exponent whose other operand is an `int` takes `float` instead, and rule 1 of section 5.1 converts the `int` operand: `n + 0.5` is a `float`. (CD-types-73) An operand `null` of `==` or `!=` does not follow this rule: it makes the test of `null` of the paragraph "Equality" below.
+2. When one operand is a context form, type the other first, with type `A`. Then type the context form with the expected type `A`: `x == .Empty` works when `x` is a `Shape?` (section 3.8). A number literal with `.` or an exponent whose other operand is an `int` takes `float` instead, and rule 1 of section 5.1 converts the `int` operand: `n + 0.5` is a `float`. (CD-types-73) A number literal whose other operand has a type `A` that is not a number type, not the optional of a number type and not `{error}` is typed with no expected type. It takes its own type by section 5.2, point 4, and the operator checks the pair. So `"Total: " + 5` is `string-plus`, and `f + 1` with a foreign `f` is `foreign-needs-type` (section 4.10, point 6). When `prio` has an `int` raw-value enum type, `prio + 1`, `prio < 2` and `prio == 1.5` are `operator-types`. The one exception is an `int` literal, with or without a unary `-`, that is an operand of `==` or `!=` whose other operand has a raw-value enum type or its optional. The paragraph "Equality" checks it against that enum type (R5-009). An operand `null` of `==` or `!=` does not follow this rule: it makes the test of `null` of the paragraph "Equality" below.
 3. When both are context forms, number literals take the types of section 5.2, point 4. The expected type of the whole operation does not reach them: `200 + 100` is an `int`, so `const x: u8 = 200 + 100` is an error. Any other pair is the error of its form (`null == null` is `null-no-type`, `.A == .B` is `variant-no-type`).
 4. The count of a shift is typed alone, with no expected type: a literal count is an `int` (NUM3).
 
@@ -813,9 +816,9 @@ Step 4 types each argument one time, and step 8 does not type it again: a check 
 
 Unary `-` takes a number type and keeps it; `-2 ** 2` and `-x ** 2` are the row `ts-unary-power` of SYN14, which the parser reports (SYN8; `grammar.md`, section 5.8, rule 24). The bit operators `&`, `|`, `^`, `~`, `<<`, `>>` take one whole-number type `i8` to `u64` on both sides and keep it; the count of a shift is `int` or any whole-number type (NUM3). Any other operand is the error `bit-operator-types`. There is no `>>>` and no `>>>=` (NUM3). The parser keeps them in the tree, and the checker reports each as the error `unsigned-shift`, whose message names an unsigned type (`grammar.md`, section 3.10; `numbers-and-text.md`, section 5.2). Unary `+` has no meaning: as the first token of an expression statement the checker types its operand and reports `dropped-value` (section 11.6; `grammar.md`, section 3.11, case 11); anywhere else the parser reports the row `ts-unary-plus` of SYN14.
 
-**Comparison** (`<`, `<=`, `>`, `>=`). The operands have one type after rule 1 of section 5.1, and that type is `Comparable` (TYP7). An optional operand is the error `optional-compare`: "`age` can be `null`. Test for `null` first." (TYP7). A `char` with a `string` is `char-string`. Another type is `not-comparable`, which names the part that has no order (section 10.2). The result is `bool`. A comparison whose operand is a comparison written without parentheses, `a < b < c`, is the error `chained-comparison` (SYN8).
+**Comparison** (`<`, `<=`, `>`, `>=`). The operands have one type after rule 1 of section 5.1, and that type is `Comparable` (TYP7). An optional operand is the error `optional-compare`: "`age` can be `null`. Test for `null` first." (TYP7). A `char` with a `string` is `char-string`. After these two checks and the rule of a foreign operand (section 4.10, point 6), two operands that have no one type after rule 1 of section 5.1 are the error `operator-types`, or `fixed-width-mismatch` where section 5.1 gives it. So `age < 18` with `age: int?` stays `optional-compare`. A literal is not read as a variant here: `prio < 2` is `operator-types`, because an enum is ordered by its variants (TYP7) and TypeScript orders the raw values (R5-009). Another type is `not-comparable`, which names the part that has no order (section 10.2). The result is `bool`. A comparison whose operand is a comparison written without parentheses, `a < b < c`, is the error `chained-comparison` (SYN8).
 
-**Equality** (`==`, `!=`). The operands have one type after the rules of section 5.1, and that type is `Equatable` (TYP7). A type that is not is the error `not-equatable`, which names the part: "`Button` has no `==`: its field `onClick` is a function." (TYP7). The result is `bool`.
+**Equality** (`==`, `!=`). The operands have one type after the rules of section 5.1, and that type is `Equatable` (TYP7). A type that is not is the error `not-equatable`, which names the part: "`Button` has no `==`: its field `onClick` is a function." (TYP7). The result is `bool`. When one operand is a string literal, or an `int` literal with or without a unary `-`, and the other operand has a raw-value enum type or its optional, the literal is checked against that enum type. So it is the error `literal-for-enum` (section 3.8; SYN5): `filter == "all"` becomes `filter == .All`. After this check come the test of `null` below and the rule of a foreign operand (section 4.10, point 6). After them, two operands that have no one type after the rules of section 5.1 are the error `operator-types`, or `fixed-width-mismatch` or `char-string` where section 5.1 gives them. So `name == 5` with `name: string` is `operator-types`, and so is `filter == "all"` when the enum `Filter` has no raw values (R5-009).
 
 **The test of `null`.** When one operand of `==` or `!=` is the literal `null`, the form is a test of `null` of type `bool`, and the other operand `x` is typed with no expected type. `x` must be an optional, a foreign value or `{error}`; another type is the error `never-null`, "`x` is an `int` and is never `null`." (CD-types-38) When the type of `x` is a type parameter that can be bound to an optional type (section 10.4), the error is `optional-of-type-parameter` in place of `never-null` (section 4.6, point 7). `null == null` is `null-no-type`. A foreign `x` takes `== null` and `!= null` and no other equality (section 4.10). The test narrows `x` when `x` is a path (section 8.3).
 
@@ -879,7 +882,9 @@ Unary `-` takes a number type and keeps it; `-2 ** 2` and `-x ** 2` are the row 
 | `while (c) { }` | `c` is a condition. |
 | `for (const x of e)` | `e` is a `T[]` or a `Set<T>`: `x` is a `T`. `e` is a `Map<K, V>`: the element is the tuple `[K, V]`, read with `[k, v]` (SYN7). `e` is a `Range`: `int`. `e` is a `string`: `char` (STR2). Another type is the error `not-iterable`; a foreign value is `foreign-needs-type`. The loop variable is read-only. |
 | `for (&x of e)` | `e` is an array place (section 7.3); `x` is an `&` view of each element (VAL6). |
-| `for (let x of e)` | the error `for-let`; the fix writes `const`, or `&` to change the elements. (CD-types-44) |
+| `for (let x of e)`, `for (var x of e)` | the error `for-let`; the fix writes `const`, or `&` to change the elements when the pattern is a name. The checker reads the head by the row of a head with an error below. (CD-types-44) |
+| `for (x of e)`, with no word | the row `ts-for-assign`, which the parser reports (`grammar.md`, section 5.7, rule 2) (R5-007) |
+| a head with `for-let`, `ts-for-assign` or the parser error `for-binding` | each name of the pattern is a `let` binding of a copy of the element; `e` is checked as in `for (const x of e)`. So the body gives no second error, and `let-never-changes` does not report these names (R5-007). |
 | `match (v) { ... }` | Section 9. |
 | `return e`, `return` | Sections 11.3 and 11.4. |
 | `break`, `continue` | Section 3.10. |
@@ -952,7 +957,7 @@ export fn finish(todos: Todo[]) {
 
 ### 7.3 `&` arguments and `&self`
 
-An `&` argument is written `&p`, where `p` is a place (VAL6). The receiver of a `&self` method is a place too, and so is the collection of `for (&x of xs)`. Whether that place can change is the error X6, decided in step 3 with its message from VAL13 (section 14.3); for a `&self` method on a `const` the message is "declare it with `let`" (SYN12). `&` before a temporary is X6 too.
+An `&` argument is written `&p`, where `p` is a place (VAL6). The receiver of a `&self` method is a place too, and so is the collection of `for (&x of xs)`. Whether that place can change is the error X6, decided in step 3 (section 14.3), with the message for the kind of the place (VAL13; `values-and-ownership.md`, section 8.7); for a `&self` method on a `const` the message is "declare it with `let`" (SYN12). `&` before a temporary is X6 too.
 
 ### 7.4 Compound assignment, `++` and `--`
 
@@ -1002,7 +1007,7 @@ Narrowing runs on the control-flow graph of the body (section 14). It uses these
 
 - **test nodes**: a node that evaluates a condition and has a true edge and a false edge. `!`, `&&`, `||` and the condition of `? :` make test nodes, so `a && b` is two test nodes in sequence (section 14.2);
 - **`??` nodes**, with an edge where the left operand is not `null` and an edge to the right operand;
-- **`match` nodes**, with an edge to each arm;
+- **`match` nodes**, with an edge to each arm and no edge for the failure of the last arm (section 14.2);
 - **write nodes**: an assignment (also `op=`, `??=`, `++`, `--`), an `&` argument, a `&self` receiver, the start of `for (&x of q)`;
 - **call nodes**: each call written with parentheses, each `new` and each `await`. Every other operation on a foreign value that can run TypeScript code is a call node too: a member access (also `?.`), indexing, an assignment to a member or an index, and a conversion to a Canoa value (section 4.10, point 4). Such an operation can run a getter, a setter or a `Proxy` trap, and that code can call a Canoa lambda (FFI5a, point 11; TYP9, point 4). Two hidden calls of VAL8 run code that the text does not show, so they are call nodes too; the third, an argument with a default that a call leaves out, stands inside a call node already (TYP9, point 4):
   - a use of a top-level binding, unless its initializer **runs no code**: it is built only from the literals of section 12.6, point 1, and `null`, with operators, array and tuple literals, and variants written with a leading dot (SYN5). Step 1 sees this form without name resolution: a name, a call and a record literal are not part of it. The first use of the binding runs its initializer (VAL8; `execution.md`, section 4.3). So a use of a binding declared `let todos: Todo[] = []` or `let filter: Filter = .All` ends no fact, and a use of a binding declared `let cache = Map<string, int>()`, or of a binding whose initializer holds a record literal, is a call node. The summary and the HIR show whether an initializer runs no code (section 13.1);
@@ -1058,19 +1063,21 @@ export fn show(first: Node?, xs: int[]) {
 
 ### 8.6 Joins and loops
 
-The set of a path before a node is the union of its sets on the edges that reach the node: a fact holds when it holds on every path that reaches the point (TYP9, point 2). A branch that ends with `return`, `break`, `continue` or a call of a `never` function (`trap`, `process.exit`; section 14.2) has no edge to the end of its `if`, so it does not count. The head of a loop has an edge from the entry of the loop and an edge from the end of the body and from each `continue` (TYP9, point 2). The two branches of an `#if` are two edges.
+The set of a path before a node is the union of its sets on the edges that reach the node: a fact holds when it holds on every path that reaches the point (TYP9, point 2). A branch that ends with `return`, `break`, `continue` or a call of a `never` function (`trap`, `process.exit`; section 14.2) has no edge to the end of its `if`, so it does not count. The end of a `match` joins the ends of its arms only. An arm that ends in one of these ways does not count (TYP9, point 2). The head of a loop has an edge from the entry of the loop and an edge from the end of the body and from each `continue` (TYP9, point 2). The two branches of an `#if` are two edges.
 
 ### 8.7 The algorithm and its time
 
 The possible sets are the least solution of the rules of sections 8.3 to 8.6. A rule that reads the type of an expression (section 8.3, rule 4) reads it with the sets at its node. The **inferred types** are part of the solution: the type of each local binding without a written type, and the type of each lambda whose result type comes from its body (section 6.5). The checker computes the least solution with this algorithm, NARROW. It runs one time for each body that is not a lambda; the graphs of the lambdas of the body take part in the same run (section 14.1).
 
-1. Build the control-flow graph of the body and of its lambdas (section 14), and find the tracked paths.
+1. Build the control-flow graph of the body and of its lambdas (section 14), and find the tracked paths. Mark each node that is reachable in no configuration (section 11.4, point 1), and each node of the graph of a lambda whose lambda node is marked. This is a fact of the graph alone (section 14.1).
 2. Give every edge the empty set for every path. Give the entry node the sets of section 8.3, rule 5. The edge from a lambda node to the entry of its lambda carries the sets of section 8.5, computed from the sets before the lambda node.
 3. Put every node into a work list, in reverse post-order.
-4. Take the first node `n` of the list. Its set before is the union over its incoming edges. Type the expressions of `n` with the narrowed types of these sets (sections 6 and 7). Compute the sets on its outgoing edges. An edge keeps the union of every set computed for it, so its set never shrinks. Put the target of each edge whose set grew into the list.
+4. Take the first node `n` of the list. Its set before is the union over its incoming edges. Type the expressions of `n` with the narrowed types of these sets (sections 6 and 7). Compute the sets on its outgoing edges. An edge keeps the union of every set computed for it, so its set never shrinks. Put the target of each edge whose set grew into the list. A marked node is typed as if the set of each path held every case: each path has its declared type (section 8.1), and a `match` there has the full `cons` of its type (section 9.4). The sets on the edges out of a marked node stay empty, so a marked node changes no set at another node. A marked node reads no set, so the rules keep their form and the least solution stays the same. (TYP9, point 2)
 5. When step 4 changes an inferred type, put every node that reads it into the list: each use of the binding, or the node that holds the lambda.
 6. Repeat steps 4 and 5 until the list is empty.
 7. Report the diagnostics of the last typing of each node.
+
+So a statement that no path reaches gets `unreachable-code` and no other diagnostic of step 3 (section 11.4, point 4). A node that no path reaches inside a reachable statement is typed with the declared types and keeps its diagnostics: in `foo(trap("x"), p.name)` with `p: User?`, `p.name` gives `optional-member`.
 
 Every rule has the form `S ↦ (S ∩ A) ∪ B`, and a larger set before a node gives larger types (more optional) and larger sets after it. So an inferred type changes only by becoming optional at some position, the list empties, and the result is the least solution, in any order of work. The diagnostics come only from that result.
 
@@ -1176,7 +1183,7 @@ A `match` is **exhaustive** when every value that the subject can hold matches t
 
 Only `bool`, enums, optionals, tuples and records have a finite set of constructors; a column of another type is complete only with `_` or a name. (CD-types-54) A pattern is a constructor pattern in this way: a literal is a constructor of arity 0; `.V` is `.V(_, ..., _)`; on `E?`, `.V(...)` is the constructor `V` itself; on another `U?`, a pattern that is not `_`, a name or `null` is `some` of that pattern.
 
-`cons(k)` is the set of constructors of column `k`: the constructors of its type. When the subject is a tracked path, `cons` of the column of the subject holds only the cases of its possible set at the `match` (section 8.1): for an enum or `E?`, the variants and `null` that are in the set; for another `U?`, `some` when `value` is in the set and `null` when `null` is in the set. A case that a test has excluded needs no arm. (CD-types-55)
+`cons(k)` is the set of constructors of column `k`: the constructors of its type. When the subject is a tracked path, `cons` of the column of the subject holds only the cases of its possible set at the `match` (section 8.1): for an enum or `E?`, the variants and `null` that are in the set; for another `U?`, `some` when `value` is in the set and `null` when `null` is in the set. A case that a test has excluded needs no arm. (CD-types-55) At a node that no path reaches (section 8.7, step 1), `cons` of the column of the subject holds every constructor of its type.
 
 **Patterns with an error.** A pattern with an error is a constructor that is in no `cons`, so it matches no value. `unreachable-arm` never names an arm or an alternative that holds one (section 9.5; lead decision L10). A `match` that holds a pattern with an error, in any arm and at any depth, gives no `non-exhaustive` (lead decision L12). So one mistake gives one diagnostic (section 2.2): `match (b) { 5 => 0, true => 1, false => 2 }` on a `bool` gives only `pattern-type`. On the `Shape` of section 3.8, the arm `.Circle(r, x)` gives only `variant-args`, and the typo `.Circel(r)` gives only `unknown-variant`. In both cases the `match` does not also report `.Circle` as not handled. The pattern `null` of section 4.6, point 7 is a pattern with an error.
 
@@ -1257,13 +1264,13 @@ The checker reads the table with these rules:
 2. `{error}` has every capability; `{foreign}` has none.
 3. A part of type `void` (in `Result<void, E>`) counts as a part with every capability except `Json` (STD3). So `json.encode` and `json.decode` of a `Result<void, E>` are the error `constraint-not-met`, which names the part (rule 5). A wire form of `void` is **[next]** (STD3).
 4. A type that holds itself (`type Node = { value: int, next: Node? }`) has a capability when the table gives it under the assumption that the type has it: the greatest solution. So `Node` is `Equatable`. (CD-types-61)
-5. When a type lacks a capability, the checker names the first part that lacks it, in the order of the fields, the variants and their payload fields, the elements (TYP7, STD3, STR7): "`Button` has no `==`: its field `onClick` is a function."
+5. When a type lacks a capability, the checker names the first part that lacks it, in the order of the fields, the variants and their payload fields, the elements (TYP7, STD3, STR7): "`Button` has no `==`: its field `onClick` is a function." When the first part that lacks the capability is a type parameter, the message says so: "`T` has no `==`: it is a type parameter without `Equatable`.", "`T[]` has no order: its element `T` is a type parameter without `Comparable`.", "`Box<T>` has no text: its field `value` has the type `T`, a type parameter without `Display`." (R5-010)
 6. A record or an enum that has no finite value is not `Json`, also when rule 4 would give it `Json` (TYP7, STD3; lead decision L12). A type has a **finite value** by the least solution of these rules: a record or a tuple has one when each of its parts has one; an enum with payload has one when one of its variants has one in each payload field; every other type has one (an optional holds `null`, and a collection can be empty). This is the definition of STD3 made exact: a record that needs the type again, or an enum whose every variant needs it again, with no optional, array or `Map` in between, has no finite value. So `type Loop = { next: Loop }` is not `Json`, and `enum List { Cons(head: int, tail: List), Nil }` is `Json`, because `.Nil` is a finite value. The table gives `Json` to a type only when its parts have it, so a type that holds such a record or enum at any depth is not `Json` either: `Loop[]` and `Loop?` are not `Json`. No JSON text holds a value of a type with no finite value, and its reader could build no plain value after an error (`../toolchain/ir.md`, section 8.3.4). So `json.decode`, `request.json<T>()`, `response.json<T>()` and a type argument for `T extends Json` give the error of a missing capability, `constraint-not-met` (section 10.3, point 1), and no target emits a codec for the type (STD3). When the type argument is or holds a record or an enum with no finite value, the message names the first one, the type argument itself first and then its parts in the order of rule 5: "`Loop` has no finite value, so it is not `Json`."
 
 ### 10.3 Constraints at a use
 
-1. **At a call or a type expression.** Each type argument has every capability of the constraints of its type parameter, else it is the error `constraint-not-met`, which names the capability and the part (rules 5 and 6 above). A prelude declaration may give its own message for a constraint (`prelude-and-std.md`; for example `int(x)` of a `float`, NUM6).
-2. **In a generic body.** An operation on a value of a type parameter `T` needs the capability: `==` and `!=` need `Equatable`, `<` and the other order operators `Comparable`, a template hole and `string(x)` `Display`, `json.encode` and `json.decode` `Json`, a key of a `Map` or an element of a `Set` `Hashable`. A call that binds a type parameter of the callee to `T` needs that the constraints of `T` imply those of the callee. A missing capability is the error `constraint-not-met`, and the fix adds it to the declaration: `<T extends Comparable>`.
+1. **At a call or a type expression.** Each type argument has every capability of the constraints of its type parameter, else it is the error `constraint-not-met`, which names the capability and the part (rules 5 and 6 above). A prelude declaration may give its own message for a constraint (`prelude-and-std.md`; for example `int(x)` of a `float`, NUM6). In a build unit that has the Rust target, a type argument that meets a constraint that holds `Json` is still the error `json-type-argument` when it is `i64` or `Bytes`, or when it is built from one of them with arrays, `Set`, `Map`, tuples, optionals, inline record types and the type arguments of named types, at any depth (`i64[]`, `Map<string, Bytes>`, `i64?`, `{ id: i64 }`, `Box<i64>`). In a build unit that has the Swift target, the same holds for `Bytes`. Both rules come from TYP7: `int` and `i64` are one Rust type, and `u8[]` and `Bytes` are one Rust type and one Swift type, so a generic codec cannot tell them apart (`../targets/rust.md`, section 6.4). The message is "`<type>` cannot be a `Json` type argument on target `<target>`; use a record field.", where `<type>` is the type argument and `<target>` is `rust` when the build unit has the Rust target, else `swift`. A field of a named record and a payload field are not type arguments. So their declared types may hold `i64` or `Bytes` at any depth: `ids: i64[]` and `b: Box<i64>` are legal fields (TYP7; `../toolchain/ir.md`, section 8.4, rule 5). A type argument that a declared type writes is checked as in any type expression. With `type Envelope<T extends Json> = { data: T }`, the field `e: Envelope<i64>` is the error `json-type-argument`, because the functions of `impl Envelope<T>` reach `T` through the bound. A named type that holds them only in its own fields, such as `type Batch = { ids: i64[] }`, is a legal type argument. Its own codec writes each field with the codec of the field type (R5-011).
+2. **In a generic body.** An operation on a value of a type parameter `T` needs the capability: `==` and `!=` need `Equatable`, `<` and the other order operators `Comparable`, a template hole and `string(x)` `Display`, `json.encode` and `json.decode` `Json`, a key of a `Map` or an element of a `Set` `Hashable`. A call that binds a type parameter of the callee to `T` needs that the constraints of `T` imply those of the callee. A missing capability of an operator or a template hole is the error of that operation (`not-equatable`, `not-comparable`, `not-display`; sections 5.2 and 6.6). A missing capability of a call or a type argument (`string(x)`, `json.encode`, `json.decode`, a key of a `Map`, an element of a `Set`) is `constraint-not-met` (point 1). In both cases a fix exists when the first part that lacks the capability (section 10.2, rule 5) is a type parameter `T` of the enclosing declaration, also inside another type (`xs == ys` with `xs: T[]`). The fix adds the capability to the declaration of `T`: `<T extends Comparable>`, or `& Comparable` after its constraint. For a type parameter of an `impl`, that declaration is the declaration of the type, because an `impl` writes its type parameters as plain names and takes no constraint (section 10.1). In `impl Ranked<T>`, the fix writes `type Ranked<T extends Comparable>`. The fix is not safe, because a call or a type argument that passes a type without the capability then becomes an error (R5-010).
 
 ```canoa
 export fn sortedText<T extends Comparable & Display>(xs: T[]): string {
@@ -1316,8 +1323,8 @@ The forms of a parameter are (SYN1, SYN11, VAL6):
 | `&name: T` | the call changes the caller's place (VAL6) |
 | `name?: T` | `name: T? = null` (SYN11) |
 | `name: T = value` | a parameter with a default |
-| `...name: T[]` | a rest parameter |
-| `{ a, b }: T`, `[a, b]: T` | an irrefutable pattern (section 9.2) |
+| `...name: T[]` | a rest parameter; not in an `extern fn` (rule 6) |
+| `{ a, b }: T`, `[a, b]: T`, `_: T` | an irrefutable pattern (section 9.2); `_` binds nothing; not in a `public` function or an `extern fn` (rule 6) |
 | `self`, `&self` | the receiver of a method (section 12.3) |
 
 1. Every parameter of a `fn` writes its type (TYP8); a parameter without one is the error `missing-parameter-type`.
@@ -1325,6 +1332,7 @@ The forms of a parameter are (SYN1, SYN11, VAL6):
 3. A rest parameter is the last parameter, has an array type, and has no default and no `&`; else it is the error `rest-parameter`. (CD-types-64)
 4. A default value is checked against the type of its parameter. It has no `await` (`default-await`) and names no parameter (`default-names-parameter`) (SYN11). Its names resolve in the module of the function, with the type parameters of the function in scope, because it is a hidden function of that module (SYN11). (CD-types-65) It runs at each call that leaves the argument out (VAL12, point 5).
 5. `self` and `&self` stand only as the first parameter of a function of an `impl` (SYN12). Anywhere else they are the error `self-position`. (CD-types-79)
+6. A parameter of a `public` function, a function of the `impl` of a `public` type included, and a parameter of an `extern fn` are names (SYN1). A pattern there, `_` included, is the error `public-pattern-parameter` or `extern-pattern-parameter` of step 2 (`interop.md`, sections 10.1 and 3.8). An `extern fn` has no rest parameter either: `extern-rest-parameter` (`interop.md`, section 3.8, point 7). When both pattern rules apply to one parameter, the step reports only `extern-pattern-parameter` (`diagnostics.md`, section 3, rule 9) (R5-012).
 
 ```canoa
 export type Options = { indent: int = 2, sorted?: bool }
@@ -1352,10 +1360,16 @@ export fn render(text: string, options: Options = {}, ...tags: string[]): string
 
 The checker uses the control-flow graph of the body (section 14).
 
-1. **Reachable.** A node is reachable when a path from the entry node reaches it. No path leaves a `return`, a `break`, a `continue`, or a call of a named function whose declared result type is `never` (`trap`, `process.exit`) by its normal edge (section 14.2). No path takes the false edge of `while (true)`: the literal `true` is the one constant condition. (CD-types-66) With `#if`, each edge into a branch holds the configuration set of the branch; a node is reachable in a configuration when a path whose edges all hold that configuration reaches it, and a node is reachable when it is reachable in one configuration of the body.
-2. **Every path returns.** When the result type of a `fn`, of a function of an `impl` or of a lambda with a block body is not `void`, the end of its body must not be reachable. Otherwise it is the error `missing-return`: "`find` must return a `User` on every path, and the end of the body is reached." The graph knows `?? return`, `?? break` and `?? continue`, so a body that leaves by them is correct (the POC missed `?? break`). For an `async` function the awaited type counts.
+1. **Reachable.** A node is reachable when a path from the entry node reaches it. No path leaves a `return`, a `break`, a `continue`, or a call of a named function whose declared result type is `never` (`trap`, `process.exit`) by its normal edge (section 14.2). No path takes the false edge of `while (true)`: the literal `true` is the one constant condition. (CD-types-66) No path goes past a `match` when its last arm fails (section 14.2). With `#if`, each edge into a branch holds the configuration set of the branch; a node is reachable in a configuration when a path whose edges all hold that configuration reaches it, and a node is reachable when it is reachable in one configuration of the body.
+2. **Every path returns.** When the result type of a `fn`, of a function of an `impl` or of a lambda with a block body is not `void`, the end of its body must not be reachable. Otherwise it is the error `missing-return`: "`find` must return a `User` on every path, and the end of the body is reached." The graph knows `?? return`, `?? break` and `?? continue`, so a body that leaves by them is correct (the POC missed `?? break`). For an `async` function the awaited type counts. A body that ends with a `match` whose arms all leave has no reachable end. So `export fn main(): int` in `tour.md`, sections 12 and 19.3, and in `prelude-and-std.md`, section 19.5, is legal.
 3. **`never`.** A function with the result type `never` has no reachable end and no `return` (`never-returns`).
-4. **Unreachable code.** A statement that is reachable in no configuration is the error `unreachable-code`, one error for each run of such statements, with a safe fix that removes them. (TEST2)
+4. **Unreachable code.** A statement that is reachable in no configuration is the error `unreachable-code`, one error for each run of such statements, with a safe fix that removes them. (TEST2) No diagnostic of step 3 other than `unreachable-code` has its primary span inside a statement that is reachable in no configuration. The file has an error, so such a statement is never printed. Its nodes are typed with the declared types (section 8.7, steps 1 and 4). So a statement after a `return`, or after a `match` whose arms all leave, gives only `unreachable-code`, also when it reads a value that a test narrowed before. A node that no path reaches inside a reachable statement keeps its diagnostics: in `foo(trap("x"), p.name)` with `p: User?`, the read `p.name` gives `optional-member`. The TypeScript and Kotlin printers keep that read (`../toolchain/ir.md`, section 11.4, row 21), and `tsc` and `kotlinc` reject it.
+5. **A broken `match`.** A `match` is broken when it has the error `non-exhaustive`, or when it holds a pattern with an error (section 9.4). Like every `match`, it has no edge past its last arm (section 14.2). So the flow and the facts after it assume that its arms cover every value. The body whose graph holds it (section 14.1) gets none of these diagnostics:
+   - `missing-return`, `unreachable-code` and `never-returns`, as a body that holds an `ErrorNode` or a `TsForm` (`grammar.md`, section 9.1, rule 4; CD-grammar-36);
+   - `dead-change` (`values-and-ownership.md`, section 8.8), because the read of a change can stand after the `match`;
+   - `never-null`, `redundant-null-check` and `unreachable-arm` at a node that a path from the end of one of its arms reaches, because the facts there leave out the values that no arm covers (sections 6.6, 9.5 and 15).
+
+   So `return 0` after a `match` that misses a variant gives only `non-exhaustive`, and `canoa fix` deletes no code through the safe fix of `unreachable-code` or of `unreachable-arm`. A statement after a broken `match` whose arms all leave gets no diagnostic of step 3 (point 4). A lambda is a body of its own: a broken `match` inside a lambda changes nothing for the body around the lambda. (SYN6)
 
 ```canoa
 export type User = { id: int, name: string }
@@ -1369,10 +1383,23 @@ export fn findName(users: User[], id: int): string {
 }                                // error: missing-return
 ```
 
+**Tests.** `tests/check/` (TEST2) has these cases:
+
+- a `fn` with a result type that ends with an exhaustive `match` whose arms all return gives no diagnostic;
+- after that `match`, `print(p.name)` and `if (p == null) { }`, where `p: User?` was narrowed to `User` before the `match`, give one `unreachable-code` for the run and nothing else;
+- the same `match` with one arm removed and `return 0` after it gives only `non-exhaustive`; so does `return p.name.length` after it;
+- with `let total = 0` and `total = 5` before that broken `match`, and `return total` after it, the body gives only `non-exhaustive`;
+- `match (s) { .Circle(r) => { print(r) } }` followed by a `match (s)` with an arm for each variant of `Shape` gives only `non-exhaustive`;
+- a broken `match` inside a lambda, in a `fn` with a result type and no `return`, gives `non-exhaustive` and `missing-return`;
+- a statement after a `return` that holds a lambda whose body reads `p.name`, for a `p: User?` narrowed before the `return`, gives only `unreachable-code`;
+- `foo(trap("x"), p.name)` with `fn foo(a: int, b: string)` and `p: User?` gives only `optional-member`;
+- `let p: User? = find(1)`, then `if (p == null) { return 0; p = find(2) }`, then `return p.name.length` gives only `unreachable-code`, at `p = find(2)`;
+- a fact that holds at the end of every arm that completes holds after the `match`.
+
 ### 11.5 `async`, `await` and `spawn`
 
-1. A call of an `async` function, method or function value needs `await` or `spawn` (ASY1); a call with neither is a row of SYN14, found by the checker: "An async call needs `await`, or `spawn` to run it with no wait."
-2. `await` stands only in an `async fn`, an `async` lambda or a `test` block; elsewhere it is a row of SYN14 (MOD4, ASY1).
+1. A call of an `async` function, method or function value, `Task.all` included, stands only as the operand of `await` or of `spawn` (ASY1). Parentheses change nothing: around the call for this rule, and around the operand of `await` and `spawn` for the checks of `execution.md`, sections 7.1 and 7.3. A call in any other place, for example a statement, an argument, a default value, the operand of `try` or a receiver, is the own row `ts-floating-call` (CN2701) of `typescript-forms.md`, section 10: "An async call needs `await`, or `spawn` to run it with no wait." When the call is the receiver of `.then`, `.catch` or `.finally`, the row `ts-then` (CN2703) stands in its place, so the form gives one diagnostic. Both rows give the call the error type (`typescript-forms.md`, section 2.4, point 7).
+2. An `await` belongs to its nearest enclosing function, lambda or `test` block (section 6.5, point 7). It stands only where that is an `async fn`, an `async` lambda or a `test` block (MOD4, ASY1). So an `await` in a lambda that is not `async` stands outside these places, also when the lambda is inside an `async fn`. Any other `await` is the own row `ts-await-sync` (CN2702). An `await` in the default value of a parameter (section 11.1, point 4) or of a field (section 4.4, point 3) is `default-await` (CN2604), and not `ts-await-sync`.
 3. The types of `await` and `spawn` are in section 6.3. `spawn` of anything but an `async` call is an error of `execution.md`, section 7.3; `spawn` in a top-level initializer is an error of `execution.md`, section 4.5.
 4. `Task.all(tasks)` is an `async` static function of the prelude of type `async (tasks: Task<T>[]) => T[]` (ASY1; `prelude-and-std.md`, section 13). So `await Task.all(tasks)` gives a `T[]`.
 5. For narrowing, an `await` is a call that may change every shared variable (ASY2; section 8.4).
@@ -1421,7 +1448,7 @@ Sections 4.4, 4.5 and 4.9.
 2. A module may hold several `impl` blocks for one type. All their functions are members of the type, and all member names are unique, except two functions whose configuration sets are disjoint (section 3.7). (CD-types-68)
 3. A function whose first parameter is `self` or `&self` is a **method**; `self` has the type of the `impl` (`Box<T>`). `self` cannot change, as no parameter can (VAL2); its mode follows VAL5. `&self` can change (VAL6). Any other function is a **static function**, called as `T.name()` (SYN12).
 4. `this` is the error `this-keyword` (SYN12), and the fix writes `self`. `self` in a static function is the error `self-in-static` (SYN12).
-5. A change of `self` in a `self` method is `assign-to-read-only` with "Write `&self`" (section 7.2). A `&self` method on a place that cannot change is X6 with "declare it with `let`" (section 7.3).
+5. A change of `self` in a `self` method is `assign-to-read-only` with "Write `&self`" (section 7.2). A `&self` method on a place that cannot change is X6, with the message for the kind of the place (`values-and-ownership.md`, section 8.7); on a `const` it says "declare it with `let`" (section 7.3).
 6. A function of an `impl` takes no visibility word (section 3.6).
 
 ```canoa
@@ -1547,7 +1574,7 @@ The nodes follow the order of evaluation of VAL12: the operands of an expression
 | an expression that reads, writes, calls or makes a value | one edge to the next node |
 | a declaration of a local | one edge; the binding starts here |
 | a test: the condition of `if`, `while`, `? :` and a guard, and each operand of `&&` and `\|\|` | a true edge and a false edge; `a && b` is a test of `a` whose true edge goes to the test of `b`; `!` swaps the edges |
-| `match` | one edge to each arm, in order, through the tests of its patterns and guards |
+| `match` | one edge to each arm, in order, through the tests of its patterns and guards; no edge when the last arm fails, by its pattern or by its guard, also when the `match` is not exhaustive or holds a pattern with an error (SYN6) |
 | `??` | an edge where the left operand is not `null`, and an edge to the right operand |
 | a call, `new`, `await` | one edge; the access of an `&` argument starts here and ends at the return (VAL12, point 4) |
 | a write: an assignment, `op=`, `++`, `--`, an `&` argument, a `&self` receiver, the start of `for (&x of q)` | one edge |
@@ -1559,6 +1586,8 @@ The nodes follow the order of evaluation of VAL12: the operands of an expression
 | `#if` | one edge into each branch, labeled with its configuration set |
 
 A method call and a call of a function value do not cut the graph, also when their result type is `never`, because their callee is known only after typing. Such a call still has the type `never`, and `return q.fail()` ends the path. (CD-types-76)
+
+The end of a `match` is reached only from the ends of its arms. The rule needs no type, so it keeps section 14.1. In a program with no error it removes no path. When the last arm of an exhaustive `match` has a guard, the arms above it that have no guard cover every value, and the last arm is `unreachable-arm` (section 9.5). So the last arm has no guard, and its pattern holds for every value that reaches it.
 
 The collection of a `for` and the bounds of a range are evaluated one time, before the loop head (VAL12, point 1). The graph has a bounded number of nodes and edges for each expression and statement, so its size is linear in the size of the body.
 
@@ -1586,7 +1615,7 @@ Step 3 gives these warnings. A warning never stops a build, and no warning comes
 
 | Name | Rule | Fix |
 | --- | --- | --- |
-| `let-never-changes` | a local `let`, or a private top-level `let`, that is never assigned, never changed in place, never passed with `&`, never the receiver of a `&self` method and never the collection of `for (&x of ...)`: "write `const`" (VAL2) | replace `let` with `const`; safe |
+| `let-never-changes` | a local `let`, or a private top-level `let`, that is never assigned, never changed in place, never passed with `&`, never the receiver of a `&self` method and never the collection of `for (&x of ...)`, and not a name of a `for` head with an error (section 6.8): "write `const`" (VAL2) | replace `let` with `const`; safe |
 | `redundant-null-check` | `?.`, `??` or `!` on a value that is not optional (section 6.6), except on a value of a type parameter where section 6.6 gives an error or no warning (section 4.6, point 7); unnecessary | remove the operator; safe |
 | `unused-binding` | a local `const` or `let`, or a name bound by a pattern, that is never read; unnecessary | rename it to `_` |
 | `unused-import` | an imported name or a module alias that is never used; unnecessary. A name of a foreign import is also used when a raw text or an `extern type` entry of its target names it as a maximal run of the characters `[A-Za-z0-9_$]` (FFI4; `interop.md`, section 5.3, rule 4). | remove it; safe |
@@ -1621,7 +1650,9 @@ No other local fact exists. A local fact never changes a type, an error or a mea
 
 ## 17. Diagnostics of this chapter
 
-The codes of these diagnostics are in `diagnostics.md`. The column "Step" names the step of section 2.1 that finds the diagnostic; every diagnostic is reported with the diagnostics of the file that holds it (section 2.1). In a message, `<name>` marks a part that the checker fills in. A fix is "safe" only where the table says so (TOOL5). A fix "—" means that the diagnostic has no text edit, because the right change is not one edit (TOOL5 allows a diagnostic with no fix); the message then says what to change. One mistake gives one diagnostic (section 2.2).
+The codes of these diagnostics are in `diagnostics.md`. The column "Step" names the step of section 2.1 that finds the diagnostic; every diagnostic is reported with the diagnostics of the file that holds it (section 2.1). In a message, `<name>` marks a part that the checker fills in. A fix is "safe" only where the table says so, or where the row of SYN14 that refines the diagnostic marks it safe (TOOL5; SYN14, rule 6). A fix "—" means that the diagnostic has no text edit, because the right change is not one edit (TOOL5 allows a diagnostic with no fix); the message then says what to change. One mistake gives one diagnostic (section 2.2).
+
+**Rows of SYN14.** Every diagnostic of this section is the finder of the checker rows of SYN14 that name it (`typescript-forms.md`, section 2.4), also where its row below does not say so. When it finds an error, it tests the shapes of those rows in the order of the tables of `typescript-forms.md`. The first shape that holds gives the message, the fixes and the marks "safe" of the one diagnostic, and the row can widen the span (CD-tsforms-4). The diagnostic keeps the name, the code and the step of this table. When no shape holds, the diagnostic has the message and the fix of this table. (SYN14, rule 6; CD-tsforms-3)
 
 ### 17.1 Errors
 
@@ -1654,9 +1685,9 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `function-called-as-method` | 3 | "`<name>` is a function, not a method. Call it as `<name>(<q>)`." | write `<name>(<q>, ...)` | 3.7 |
 | `unknown-variant` | 3 | "`<enum>` has no variant `<V>`." | — | 3.8 |
 | `variant-no-type` | 3 | "Cannot tell which enum `.<V>` belongs to. Write `<enum>.<V>`." | write the enum, when one enum in scope has the variant | 3.8, 5.3 |
-| `literal-for-enum` | 3 | "`<enum>` takes a variant, not its raw value. Write `.<V>`." | replace the literal with the variant | 3.8 |
+| `literal-for-enum` | 3 | "`<enum>` takes a variant, not its raw value. Write `.<V>`." When no variant has the literal as its raw value: "`<enum>` has no variant with the raw value `<literal>`." | replace the literal with the variant that has it as its raw value; none when no variant has it | 3.8 |
 | `reserved-prefix` | 2, 3 | "`<name>` starts with a reserved prefix: `cn_`, or `Cn` or `cn` and an upper-case letter." | — | 3.9 |
-| `this-keyword` | 3 | "Canoa has no `this`. Write `self`." | write `self` | 3.9, 12.3 |
+| `this-keyword` | 3 | "Canoa has no `this`. Write `self`." | write `self`; safe in the body of a function of an `impl` whose first parameter is `self` or `&self` | 3.9, 12.3 |
 | `public-name-collision` | 2 | "`<name>` and `<name>` are both `<native>` in `<target>`." | — | 3.9 |
 | `allcases-variant` | 2 | "A raw-value enum cannot have the variant `AllCases` when the build unit has the Swift target." | — | 3.9 |
 | `rust-reserved-public` | 2 | "`<name>` cannot be a `public` name: Rust reserves it." | — | 3.9 |
@@ -1693,7 +1724,7 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `fixed-width-mismatch` | 3 | "`<A>` and `<B>` are different number types. Convert one: `<T>(x)`." | for an index, `int(i)` (CD-types-40); for a value with an expected type `<E>`, `<E>(x)`; for two operands, none; never safe | 5.1, 6.6 |
 | `char-string` | 3 | "`<expr>` is a `<A>`, and a `<B>` is expected." | write the other literal form | 5.1, 6.6 |
 | `literal-out-of-range` | 3 | "`<literal>` does not fit `<type>`, whose range is `<range>`." | — | 5.2 |
-| `not-display` | 3 | "`<type>` has no text: `<part>`." | — | 5.2, 10.3 |
+| `not-display` | 3 | "`<type>` has no text: `<part>`." | when the first part that lacks `Display` is a type parameter of the enclosing declaration: add `Display` to its declaration (section 10.3, point 2); else none | 5.2, 10.3 |
 | `null-no-type` | 3 | "Cannot tell the type of `null`. Write the type: `let name: string? = null`." | — | 5.2, 5.3 |
 | `array-for-collection` | 3 | "An array literal is not a `<type>`. Write `<Set or Map>([...])`." | write `Set([...])`, `Map([...])`, `Set()` or `Map()` | 5.2, 6.7 |
 | `branch-types` | 3 | "The branches give `<A>` and `<B>`.", and for a foreign branch: "The branches give a TypeScript value and `<type>`. Give the TypeScript value a Canoa type first." | — | 4.10, 5.3 |
@@ -1711,13 +1742,13 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `fixed-width-power` | 3 | "`**` is not defined on `<type>`. Convert first: `float(a) ** b`." | — | 6.6 |
 | `string-plus` | 3 | "`+` never converts a number to text. Write a template `` `${n}` `` or `string(n)`." | write the template | 6.6 |
 | `optional-operand` | 3 | "`<expr>` can be `null`. Test it first, or write `<expr> ?? 0`." | — | 6.6 |
-| `operator-types` | 3 | "`<op>` does not take `<A>` and `<B>`." | — | 6.6 |
+| `operator-types` | 3 | "`<op>` does not take `<A>` and `<B>`." When one operand has a raw-value enum type and the other operand has its raw type (`string` or `int`), a note: "The raw value of `<x>` is `<x>.raw`.", where `<x>` is the enum operand. | — | 6.6 |
 | `bit-operator-types` | 3 | "`<op>` takes one whole-number type, `i8` to `u64`, and found `<A>`." | — | 6.6, 7.4 |
 | `unsigned-shift` | 3 | "Canoa has no `<op>`. On an unsigned type, `u8` to `u64`, `>>` shifts in zeros: `u32(x) >> n`." | — | 6.6 |
 | `optional-compare` | 3 | "`<expr>` can be `null`. Test for `null` first." | — | 6.6 |
-| `not-comparable` | 3 | "`<type>` has no order: `<part>`." | — | 6.6, 10.3 |
+| `not-comparable` | 3 | "`<type>` has no order: `<part>`." | when the first part that lacks `Comparable` is a type parameter of the enclosing declaration: add `Comparable` to its declaration (section 10.3, point 2); else none | 6.6, 10.3 |
 | `chained-comparison` | 3 | "`a < b < c` compares a `bool`. Write `a < b && b < c`." | write that form | 6.6 |
-| `not-equatable` | 3 | "`<type>` has no `==`: `<part>`." | — | 6.6, 10.3 |
+| `not-equatable` | 3 | "`<type>` has no `==`: `<part>`." | when the first part that lacks `Equatable` is a type parameter of the enclosing declaration: add `Equatable` to its declaration (section 10.3, point 2); else none | 6.6, 10.3 |
 | `never-null` | 3 | "`<expr>` is a `<type>` and is never `null`." | — | 6.6, 7.4 |
 | `not-bool` | 3 | "`<expr>` is a `<type>`, not a `bool`.", with the fix for the type | write `x != null`, `x != 0`, `!s.isEmpty` or `xs.length > 0` | 6.6, 11.7 |
 | `assign-through-optional-chain` | 3 | "An assignment cannot go through `?.`." | write `if (a != null) { a.b = 1 }` | 6.6, 7.2 |
@@ -1733,7 +1764,7 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `mixed-array` | 3 | "The elements of this array give `<A>` and `<B>`." | — | 6.7 |
 | `array-is-tuple` | 3 | "This literal is the tuple `[int, string]`, because its elements have different types." | — | 6.7 |
 | `binding-without-value` | 3 | "`<name>` needs a value: `let <name>: <T> = ...`." | — | 6.8 |
-| `for-let` | 3 | "A loop variable is a copy of the element and cannot be `let`." | write `const`, or `&` to change the elements | 6.8 |
+| `for-let` | 3 | "A loop variable is a copy of the element and cannot be `<word>`.", where `<word>` is `let` or `var` | write `const`, or `&` to change the elements when the pattern is a name | 6.8 |
 | `not-iterable` | 3 | "`for` cannot go over a `<type>`." | — | 6.8 |
 | `local-fn` | 3 | the message of SYN19 | the fix of SYN19 | 6.8 |
 | `generic-value-no-type` | 3 | "Write the type: `const f: (x: int) => int = identity`." | — | 6.9, 10.6 |
@@ -1748,9 +1779,10 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `non-exhaustive` | 3 | "This `match` does not handle `<values>`.", with at most three witnesses and "and more" | add one arm for each witness with `trap("not handled")`, or one `_` arm when there are more than three; not safe | 9.4 |
 | `unreachable-arm` | 3 | "This arm is never reached: the arms above cover `<values>`." | remove the arm or the alternative; safe | 9.5 |
 | `arm-must-leave` | 3 | "This arm gives no value. Write an expression, or end the block with `return`, `break`, `continue` or a trap." | — | 9.6 |
-| `constraint-not-met` | 2, 3 | "`<type>` is not `<capability>`: `<part>`.", or the message of the prelude declaration. For a type argument that is or holds a record or an enum with no finite value: "`<name>` has no finite value, so it is not `Json`." | add the capability to the type parameter | 4.2, 10.2, 10.3 |
+| `constraint-not-met` | 2, 3 | "`<type>` is not `<capability>`: `<part>`.", or the message of the prelude declaration. For a type argument that is or holds a record or an enum with no finite value: "`<name>` has no finite value, so it is not `Json`." | when the first part of the type argument that lacks the capability is a type parameter of the enclosing declaration and the missing constraint is one of the five capabilities: add it to the declaration of that type parameter (section 10.3, point 2); for `join` on an element type outside `Joinable`: write `<xs>.map((x) => string(x)).join(<separator>)` (`prelude-and-std.md`, section 8.2, rule 12); else none | 4.2, 10.2, 10.3 |
+| `json-type-argument` | 2, 3 | "`<type>` cannot be a `Json` type argument on target `<target>`; use a record field." | — | 10.3 |
 | `impl-type-parameters` | 2 | "This `impl` writes the type parameters of `<type>` as its declaration names them: `<form>`." | write the type parameters of the declaration | 10.1 |
-| `missing-parameter-type` | 2 | "Write the type of `<name>`." | — | 11.1 |
+| `missing-parameter-type` | 2 | "A parameter of a `fn` writes its type: `<name>: T`." | — | 11.1 |
 | `default-order` | 2 | "`<name>` has no default and follows a parameter with one." | — | 11.1 |
 | `rest-parameter` | 2 | "A rest parameter is the last parameter, has an array type, and has no default and no `&`." | — | 11.1 |
 | `default-await` | 3 | "A default value has no `await`." | — | 11.1 |
@@ -1791,10 +1823,11 @@ Steps 1 to 3 also find these, and they are reported with the diagnostics of thei
 - `values-and-ownership.md`: X1 to X6, the no-cycle rule of VAL7 and the dead-change error of VAL9 (section 14.3).
 - `execution.md`: the errors of `try` (section 6.1), the operands of `await` and `spawn` (sections 7.1 and 7.3), `spawn` in a top-level initializer (section 4.5), the forms of `main` and the entry module (sections 3.1 and 3.2), and the names of tests (section 8.1).
 - `interop.md`, section 13: the entries of `extern fn` and `extern type`, the rest and pattern parameters of an `extern fn`, raw text, the names of `#if` conditions, two declarations in `#if` branches with different signatures, the forms of foreign imports, a Canoa value assigned to a foreign `let`, the operand of `as`, a `Task` from a foreign value, attributes, and the pattern parameters of a `public` function.
-- `typescript-forms.md`: each row of SYN14. The checker finds some of them, for example an `async` call with neither `await` nor `spawn`, `await` outside an `async fn`, an `async` lambda and a `test` block (ASY1), and the types `any`, `unknown`, `object`, `number` and `undefined`. The parser finds the others, for example `-2 ** 2` (`ts-unary-power`) and `count++` inside an expression (`ts-pre-increment`) (`grammar.md`, section 9.4).
+- `typescript-forms.md`: each row of SYN14. The checker finds some of them, for example the own rows `ts-floating-call`, `ts-await-sync` and `ts-then` (CN2701 to CN2703; section 11.5; ASY1), and the types `any`, `unknown`, `object`, `number` and `undefined`. The parser finds the others, for example `-2 ** 2` (`ts-unary-power`) and `count++` inside an expression (`ts-pre-increment`) (`grammar.md`, section 9.4).
 - `numbers-and-text.md`: the conversions that are errors (`int(x)` of a `float` names the four rounding functions), the members of `Math`, and the escapes of string literals.
 - `prelude-and-std.md`: a form of the prelude dialect in a user file (section 2.2), which gives the error of the user rule that covers it, else the message of CD-prelude-2; a call with parentheses of a `@property` member (section 2.2, point 2), and a receiver whose type argument does not meet the constraint of a constrained `impl` (section 2.2, point 6).
 - `grammar.md`: every error of the syntax, for example a missing comma after an expression arm, a reserved word of SYN4 used as a name, and `fn f(): R => expr` (`fn-expression-body`, section 5.4, rule 5).
+- `../targets/rust.md`, `../targets/swift.md` and `../targets/kotlin.md`: the target names of MOD5 (section 3.9, point 3).
 
 ## 18. Chapter decisions
 
@@ -1845,7 +1878,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-types-41 | `v is .V` also takes an optional enum; it is `false` for `null`. | 6.6 |
 | CD-types-42 | Ratified: now TYP2. | 6.7 |
 | CD-types-43 | A name bound by a `let` pattern is a `let` binding. | 6.8 |
-| CD-types-44 | `for (let x of e)` is the error `for-let`. | 6.8 |
+| CD-types-44 | `for (let x of e)` and `for (var x of e)` are the error `for-let`. | 6.8 |
 | CD-types-45 | Ratified: now VAL4. | 7.1 |
 | CD-types-46 | Ratified: now TYP9. | 8.1 |
 | CD-types-47 | `p?.f != null` narrows both `p` and `p.f` on its true edge. | 8.3 |

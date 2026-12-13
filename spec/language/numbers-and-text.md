@@ -34,7 +34,7 @@ The chapter is about version 0.1. A part that is later is marked [next] or [late
 - A **code unit** is one element of the native encoding of a string: a byte of UTF-8 in Rust and Swift, a 16-bit unit of UTF-16 in TypeScript and Kotlin.
 - A **trap** is one of the closed list of ERR2. This chapter names a trap by its line without the prefix `canoa: trap: `: `integer overflow`, `division by zero`, `conversion out of range`, `negative exponent`, `invalid char`, `invalid argument`, `index out of range`.
 - A **runtime function** is a function of the runtime library of a target (TGT6). Its name carries the reserved prefix of ID3. Section 14 lists every runtime function of this chapter with its signature.
-- A **temporary** is a local variable that lowering or `legalize` adds to one function to hold an intermediate value (TGT7). A temporary that only the printed form of one node uses is a scratch local: `legalize` makes it for the forms of its own target and names it in the node (`../toolchain/ir.md`, section 9.4, CD-ir-15). On TypeScript `legalize` declares each scratch local of a checked form (`cn_t`, `cn_p`, `cn_x`, `cn_y`, and `cn_b` for a `bigint`) with a `let` at the start of the innermost function or lambda body, and the printer writes these as `let cn_t1 = 0, cn_t2 = 0, cn_b1 = 0n;`. Every other temporary is declared where its form puts it: the index `cn_i` by its loop, the string `cn_s` of a loop over code points by a `const` before the loop (8.6), the buffer `cn_s` of a Rust template value by the template, and the writer `cn_w` of a Swift template value by a `var` (11.1). Each occurrence of a form gets its own temporaries (CD-numtext-33). Lowering and `legalize` number the temporaries of a function 1, 2, 3, ... in IR order, which is the source order of TOOL12 (`../toolchain/ir.md`, section 9.4, CD-ir-14). No number names two temporaries, so a form inside an operand of another form never overwrites a temporary that the outer form still needs. The printer gives no name and no number (TGT7). The names in the tables stand for these numbered temporaries: `cn_t`, `cn_p`, `cn_x` and `cn_y` are spelled `cn_t<n>` (`cn_b<n>` for a `bigint`), and `cn_s`, `cn_w` and `cn_i` are spelled `cn_s<n>`, `cn_w<n>` and `cn_i<n>`. A name that a printed form adds in its own scope is a fixed name of the form, not a temporary. It starts with the reserved prefix (TGT7, ID3), so it never meets a user name: `cn_v` is the value of the `T?` row of 11.1 or the part that the Rust form of a cut function keeps (10.13), and `cn_o` is the buffer parameter of a closure that a form writes (the Kotlin `.also` forms of 11.1 and the `print` forms of 13.2).
+- A **temporary** is a local variable that lowering or `legalize` adds to one function to hold an intermediate value (TGT7). A temporary that only the printed form of one node uses is a scratch local: `legalize` makes it for the forms of its own target and names it in the node (`../toolchain/ir.md`, section 9.4, CD-ir-15). On TypeScript `legalize` declares the scratch locals of a checked form (`cn_t`, `cn_p`, `cn_x`, `cn_y`, and `cn_b` for a `bigint`) with one `Let` for each at the start of the innermost function or lambda body, in the order of the numbers (`../toolchain/ir.md`, section 9.4, rule 2), and the printer writes each as `let cn_t1: number = 0;` or `let cn_b1: bigint = 0n;` (`../targets/typescript.md`, section 7.1, rule 2). Every other temporary is declared where its form puts it: the index `cn_i` by its loop, the string `cn_s` of a loop over code points by a `const` before the loop (8.6), the buffer `cn_s` of a Rust template value by the template, and the writer `cn_w` of a Swift template value by a `var` (11.1). Each occurrence of a form gets its own temporaries (CD-numtext-33). Lowering and `legalize` number the temporaries of a function 1, 2, 3, ... in IR order, which is the source order of TOOL12 (`../toolchain/ir.md`, section 9.4, CD-ir-14). No number names two temporaries, so a form inside an operand of another form never overwrites a temporary that the outer form still needs. The printer gives no name and no number (TGT7). The names in the tables stand for these numbered temporaries: `cn_t`, `cn_p`, `cn_x` and `cn_y` are spelled `cn_t<n>` (`cn_b<n>` for a `bigint`), and `cn_s`, `cn_w` and `cn_i` are spelled `cn_s<n>`, `cn_w<n>` and `cn_i<n>`. A name that a printed form adds in its own scope is a fixed name of the form, not a temporary. It starts with the reserved prefix (TGT7, ID3), so it never meets a user name: `cn_v` is the value of the `T?` row of 11.1 or the part that the Rust form of a cut function keeps (10.13), and `cn_o` is the buffer parameter of a closure that a form writes (the Kotlin `.also` forms of 11.1 and the `print` forms of 13.2).
 - A **simple operand** is a name of a local variable or of a parameter, or a number literal. A TypeScript form that reads an operand more than once needs simple operands. When an operand is not simple, the form starts by storing each operand in a temporary, left to right: `(cn_x = A, cn_y = B, <form with cn_x and cn_y>)`. So each operand is evaluated one time, in the order of VAL12.
 - The **kept-with form** of a fixed-width type in TypeScript is the expression that brings a `number` or `bigint` back into the range of the type (the NUM table, section 5.1). `K_T(e)` is the kept-with form of type `T` applied to the expression `e`.
 
@@ -44,6 +44,7 @@ The chapter is about version 0.1. A part that is later is marked [next] or [late
 - A cell with a function name such as `cn_rt::int_add(a, b)` is a call of the runtime function of section 14.
 - `MAX` in a cell is printed as the literal `9007199254740991`. `-MAX` is printed as `-9007199254740991`.
 - Every row of the tables in section 6 is normative: an emitter prints exactly that text, with the operands and temporaries in place (NUM, the NUM table).
+- Printing rule 1 of section 6, with its rule for the parentheses of Rust, holds for every table of this chapter. So `c.code` (section 8.4) prints `c as i64` as an argument and `(c as i64)` as an operand, and `b.length` (section 12) prints `b.len() as i64` as a `let` value.
 
 ## 2. Number literals
 
@@ -84,9 +85,10 @@ const big: int = 1e15           // int, the value is whole
 const half: f32 = 0.5           // f32
 ```
 
-**Literals in an operator.** `types-and-checking.md`, section 6.6, types the operands of a binary operator (arithmetic, bit, comparison, compound assignment). For a number literal, with or without a unary `-`, its rules give:
+**Literals in an operator.** `types-and-checking.md`, section 6.6, types the operands of a binary operator (arithmetic, bit, comparison, equality, compound assignment). For a number literal, with or without a unary `-`, its rules give:
 
 - next to an operand of a number type `T`, the literal takes `T` by the rules above: `x + 256` with `x: u8` is an error;
+- next to an operand whose type is not a number type or the optional of one (a `string`, an enum, a type parameter, a foreign value), the literal takes its own type by rules 1 and 2, and the operator checks the pair: `"n = " + 5` is `string-plus`. The one exception is an `int` literal that is an operand of `==` or `!=` next to a raw-value enum or its optional: `prio == 1` is `literal-for-enum` (`types-and-checking.md`, section 6.6) (ruling R5-009);
 - a literal with `.` or an exponent next to an `int` takes `float`, and the `int` operand converts (section 3.2): `n * 0.5` and `n * 2.0` are `float`;
 - two literals take their own types by rules 1 and 2. The expected type of the whole operation does not reach them: `200 + 100` is an `int`, so `const x: u8 = 200 + 100` is an error.
 
@@ -128,7 +130,7 @@ A literal is printed from its value and its type, never from its source text (CD
 | `u64` | digits and `n` | digits and `u64` | `UInt64(..)` | digits and `uL` |
 | `f32` | `D` of the binary32 value | `D` of the binary32 value and `f32` | `Float(D)` with the `D` of the binary32 value | `D` of the binary32 value and `f` |
 
-The binary32 value of an `f32` literal is computed by the compiler (rule 4 of section 2.2). Every binary32 value is a binary64 value, and its text `D` reads back as that binary64 value; so each target reads `D` back as the same binary32 value in one rounding step (CD-numtext-4). For `0.1` as an `f32` every target prints `0.10000000149011612` with the form of its row.
+The binary32 value of an `f32` literal is computed by the compiler (rule 4 of section 2.2). Every binary32 value is a binary64 value, and its text `D` reads back as that binary64 value; so each target reads `D` back as the same binary32 value in one rounding step (CD-numtext-4). For `0.1` as an `f32` every target prints `0.10000000149011612` with the form of its row. A `float` or `f32` literal whose value is -0 keeps its sign, although its `D` is `0` (section 7.2, rule 2): TypeScript `-0`, Rust `-0f64` and `-0f32`, Swift `-0.0` and `Float(-0.0)`, Kotlin `-0.0` and `-0.0f` (CD-numtext-4).
 
 ## 3. `int` and the interval proof
 
@@ -586,6 +588,7 @@ A conversion is a call (NUM6). The table gives every legal pair; every other pai
 | Call | Operand | Result |
 | --- | --- | --- |
 | `int(x)` | a whole-number type | the value; trap `conversion out of range` when it is outside `FULL` (only `i64` and `u64` can be) |
+| `int(x)` | `int` | the value itself (`prelude-and-std.md`, section 4.1) |
 | `int(x)` | `float`, `f32` | error that names `Math.floor`, `Math.ceil`, `Math.trunc`, `Math.round` |
 | `float(x)` | any numeric type | the nearest binary64 value, ties to even |
 | `T(x)`, `T` a whole-number type | `int` or a whole-number type | the value; trap `conversion out of range` when it does not fit `T` |
@@ -593,6 +596,7 @@ A conversion is a call (NUM6). The table gives every legal pair; every other pai
 | `T(x)`, `T.wrap(x)` | `float`, `f32` | error that shows `i32(Math.trunc(x))` |
 | `f32(x)` | `float` | the nearest binary32 value, ties to even |
 | `f32(x)` | `int` or a whole-number type | `f32(float(x))`: two roundings for `i64` and `u64`, one for the others (NUM6) |
+| `f32(x)` | `f32` | the value itself (`prelude-and-std.md`, section 4.1) |
 | `string(x)` | any `Display` type | the text of STR7 (section 13) |
 | `c.code` | `char` | the scalar value as an `int` |
 | `char(n)` | `int` | the scalar; trap `invalid char` when `n` is not a scalar (NUM6) |
@@ -613,13 +617,14 @@ These tables are normative for the emitters (NUM, the NUM table). The checked fo
 
 **Printing rules for every row.**
 
-1. A form is printed as written, with the operands in place. The printer adds parentheses around an operand that is not a name, a literal, a call, a member access or a parenthesized expression, and around a whole form whose context binds tighter than the form.
+1. A form is printed as written, with the operands in place. The printer adds parentheses around an operand that is not a name, a literal, a call, a member access or a parenthesized expression, and around a whole form whose context binds tighter than the form. On Rust a pair of parentheses, written in a form or added by this rule, stands only where the expression inside it is an operand of an operator, the receiver of a method call or of a field access, or the operand of a cast: `(xs.len() as i64) < n`, `(a as f64).sqrt()`, and `(-7i64).abs()` for a negative literal (section 2.4). In every other place the printer drops them: an argument, a `let` initializer, an assigned value, a `return` value, a closure body, a condition, a `match` subject and an index, where rustc reports `unused_parens` and `-D warnings` (TEST3) makes it an error, and an element or a field of a literal, which follows the same rule so that each place has one form (`../targets/rust.md`, section 7.2, CD-rust-23).
 2. A TypeScript form that names `cn_t`, `cn_p` or `cn_b` uses temporaries of the function (section 1.1). A TypeScript form that reads an operand twice needs simple operands; otherwise it stores the operands in temporaries first, left to right (section 1.1).
 3. On Rust, Swift and Kotlin an operand that is not simple and whose native order of evaluation differs from VAL12 is moved into a temporary by `legalize` (VAL12, point 6). The tables assume operands in the order of VAL12.
 4. The checks of TypeScript are printed inline, never through a shared helper (NUM1, TGT2). The calls of the runtime in the columns of Rust, Swift and Kotlin are small functions that the runtime marks for inlining (`#[inline(always)]` in Rust, `@inline(__always)` in Swift); Kotlin relies on the JIT.
 5. A compound assignment `v op= e` is printed as `v = <the form of v op e>`, with `v` read one time where `v` is not simple. `v++` and `v--` are `v += 1` and `v -= 1`. Exception: `+=`, `-=`, `++` and `--` on an `int` with the mark `In53` keep the native compound form (`v += e`, `v++` in TypeScript and Kotlin; `v = v.wrapping_add(e)` in Rust; `v = v &+ e` in Swift). `*=` has no such exception, because the TypeScript product needs `+ 0` (section 6.1).
 6. A form of Rust, Swift or Kotlin that reads an operand two times needs a simple operand, as in TypeScript; `legalize` stores an operand that is not simple in a temporary first.
 7. A prelude constant (`int.MAX`, `i32.MIN`, `float.EPSILON`, `Math.PI`) is printed as a literal of its type by section 2.4.
+8. **Conversions between equal native types.** A native conversion whose operand already has the native type that the conversion gives is the identity: an `as` of Rust, an initializer `T(x)` or `T(truncatingIfNeeded: x)` of Swift, a call `x.toT()` of Kotlin (`toLong()`, `toDouble()` and the others), and `Number(x)` or `BigInt(x)` of TypeScript. Where a form of this chapter applies such a conversion to such an operand, the printer writes the operand alone. The native type of an operand is the native type of its Canoa type (the NUM table; sections 3.1, 4.1, 5.1 and 8.2). So the test compares native types, not Canoa types: `int` and `i64` are both `i64` on Rust and both `Long` on Kotlin. A read of a Kotlin `Counter32` counter is printed `i.toLong()` (section 3.4), so it is a `Long` too. Examples: `i64(x)` and `i64.wrap(x)` with `x: int` print `x` on Rust and Kotlin (6.5); `i64(i)` with a Kotlin `Counter32` counter `i` prints `i.toLong()`; the Rust count form of a `u32` count `n` is `n` (6.3); the holes of 11.1 write `cn_rt::write_int(out, e)` for an `int` and `cnAppendFloat(cn_o, e)` for a `float`. The TypeScript rows already choose `x`, `BigInt(x)` or `Number(x)` by native type. The rule drops only these native conversions. It never drops a call of the runtime (a check such as `cnToT`, `cnFit`, `cn_rt::fit`, `cnIntFromI64` or `cn_rt::int_from_i64`), a kept-with form `K_T` or `Math.fround`. kotlinc 2.4.10 reports a conversion to the same type as a "redundant call of conversion method", and `-Werror` makes that an error (TEST3). rustc 1.100.1 and swiftc 6.4.2 accept it; one rule keeps the four printers alike (ruling R5-021).
 
 ### 6.1 `int`
 
@@ -649,10 +654,10 @@ These tables are normative for the emitters (NUM, the NUM table). The checked fo
 | `a ** b` | `Checked` | `cn_intPow(a, b)` | `cn_rt::int_pow(a, b)` | `cnIntPow(a, b)` | `cnIntPow(a, b)` |
 | `a == b`, `a != b` | | `(a === b)`, `(a !== b)` | `(a == b)`, `(a != b)` | `(a == b)`, `(a != b)` | `(a == b)`, `(a != b)` |
 | `a < b`, `<=`, `>`, `>=` | | the operator | the operator | the operator | the operator |
-| `Math.abs(a)` | `NoCheck` | `Math.abs(a)` | `a.abs()` | `abs(a)` | `Math.abs(a)` |
+| `Math.abs(a)` | `NoCheck` | `Math.abs(a)` | `a.abs()` | `Swift.abs(a)` | `Math.abs(a)` |
 | `Math.sign(a)` | `NoCheck` | `Math.sign(a)` | `a.signum()` | `a.signum()` | `java.lang.Long.signum(a).toLong()` |
-| `Math.min(a, b)` | `NoCheck` | `Math.min(a, b)` | `a.min(b)` | `min(a, b)` | `minOf(a, b)` |
-| `Math.max(a, b)` | `NoCheck` | `Math.max(a, b)` | `a.max(b)` | `max(a, b)` | `maxOf(a, b)` |
+| `Math.min(a, b)` | `NoCheck` | `Math.min(a, b)` | `a.min(b)` | `Swift.min(a, b)` | `minOf(a, b)` |
+| `Math.max(a, b)` | `NoCheck` | `Math.max(a, b)` | `a.max(b)` | `Swift.max(a, b)` | `maxOf(a, b)` |
 | `int` to `float` | | `a` | `(a as f64)` | `Double(a)` | `a.toDouble()` |
 | `Math.floor(x)` | | `(cn_t = Math.floor(x), cn_t >= -MAX && cn_t <= MAX \|\| cn_convTrap(), cn_t + 0)` | `cn_rt::int_from_float(x.floor())` | `cnIntFromFloat(x.rounded(.down))` | `cnIntFromFloat(Math.floor(x))` |
 | `Math.ceil(x)` | | the same with `Math.ceil(x)` | `cn_rt::int_from_float(x.ceil())` | `cnIntFromFloat(x.rounded(.up))` | `cnIntFromFloat(Math.ceil(x))` |
@@ -684,15 +689,15 @@ Notes on the rows:
 | `a < b`, `<=`, `>`, `>=` | the operator | the operator | the operator | the operator |
 | `compare(a, b)` | `cn_floatCompare(a, b)` | `cn_rt::float_compare(a, b)` | `cnFloatCompare(a, b)` | `cnFloatCompare(a, b)` |
 | `Math.sqrt(x)` | `Math.sqrt(x)` | `x.sqrt()` | `x.squareRoot()` | `Math.sqrt(x)` |
-| `Math.abs(x)` | `Math.abs(x)` | `x.abs()` | `abs(x)` | `Math.abs(x)` |
+| `Math.abs(x)` | `Math.abs(x)` | `x.abs()` | `Swift.abs(x)` | `Math.abs(x)` |
 | `Math.sign(x)` | `Math.sign(x)` | `cn_rt::float_sign(x)` | `cnFloatSign(x)` | `Math.signum(x)` |
 | `Math.min(a, b)` | `Math.min(a, b)` | `cn_rt::float_min(a, b)` | `cnFloatMin(a, b)` | `Math.min(a, b)` |
 | `Math.max(a, b)` | `Math.max(a, b)` | `cn_rt::float_max(a, b)` | `cnFloatMax(a, b)` | `Math.max(a, b)` |
-| `Math.sin(x)` (and `cos`, `tan`, `asin`, `acos`, `atan`, `exp`, `cbrt`) | `Math.sin(x)` | `x.sin()` | `sin(x)` (C library) | `Math.sin(x)` |
-| `Math.log(x)` | `Math.log(x)` | `x.ln()` | `log(x)` | `Math.log(x)` |
-| `Math.log2(x)`, `Math.log10(x)` | `Math.log2(x)`, `Math.log10(x)` | `x.log2()`, `x.log10()` | `log2(x)`, `log10(x)` | `kotlin.math.log2(x)`, `Math.log10(x)` |
-| `Math.atan2(y, x)` | `Math.atan2(y, x)` | `y.atan2(x)` | `atan2(y, x)` | `Math.atan2(y, x)` |
-| `Math.hypot(a, b)` | `Math.hypot(a, b)` | `a.hypot(b)` | `hypot(a, b)` | `Math.hypot(a, b)` |
+| `Math.sin(x)` (and `cos`, `tan`, `asin`, `acos`, `atan`, `exp`, `cbrt`) | `Math.sin(x)` | `x.sin()` | `cnSin(x)` (and `cnCos`, `cnTan`, `cnAsin`, `cnAcos`, `cnAtan`, `cnExp`, `cnCbrt`) | `Math.sin(x)` |
+| `Math.log(x)` | `Math.log(x)` | `x.ln()` | `cnLog(x)` | `Math.log(x)` |
+| `Math.log2(x)`, `Math.log10(x)` | `Math.log2(x)`, `Math.log10(x)` | `x.log2()`, `x.log10()` | `cnLog2(x)`, `cnLog10(x)` | `kotlin.math.log2(x)`, `Math.log10(x)` |
+| `Math.atan2(y, x)` | `Math.atan2(y, x)` | `y.atan2(x)` | `cnAtan2(y, x)` | `Math.atan2(y, x)` |
+| `Math.hypot(a, b)` | `Math.hypot(a, b)` | `a.hypot(b)` | `cnHypot(a, b)` | `Math.hypot(a, b)` |
 | `Math.PI` and the other constants, `float.MAX`, `float.EPSILON` | the value as a `float` literal (section 2.4) | the same | the same | the same |
 | `float.NaN` | `NaN` | `f64::NAN` | `Double.nan` | `Double.NaN` |
 | `float.Infinity` | `Infinity` | `f64::INFINITY` | `Double.infinity` | `Double.POSITIVE_INFINITY` |
@@ -701,8 +706,8 @@ Notes on the rows:
 
 Notes on the rows:
 
-- The Swift functions `sin`, `log`, `hypot` and the others come from the C library of the platform (`Darwin`, `Glibc` or `Musl`), not from Foundation.
-- Kotlin `Math.pow` already gives NaN for `1 ** Infinity` and `x ** NaN` (the JVM rules), so it needs no runtime function. `float_pow` and `cnFloatPow` return NaN when `b` is NaN, or when `b` is infinite and `abs(a) == 1`, and call the native `pow` otherwise.
+- The Swift runtime functions `cnSin` to `cnHypot` are `@inline(__always)` and call the function of the C library of the platform (`Darwin`, `Glibc`, `Musl` or `Android`, `../targets/swift.md`, section 2.4) with the module name, for example `Glibc.sin(x)`; they do not use Foundation. `Swift.abs`, `Swift.min` and `Swift.max` are qualified, because a member or a user function with the same base name hides the unqualified name, and no printed form of a module file imports the C library (`../targets/swift.md`, section 8.2, CD-swift-22).
+- Kotlin `Math.pow` already gives NaN for `1 ** Infinity` and `x ** NaN` (the JVM rules), so it needs no runtime function. `float_pow` and `cnFloatPow` return NaN when `b` is NaN, or when `b` is infinite and `abs(a) == 1`, and call the native `pow` otherwise. On Swift the native `pow` is the C function. `cnFloatPow` calls it through the private wrapper `cnCPow(_ a: Double, _ b: Double) -> Double`, which names the module (`Glibc.pow(a, b)`; `../targets/swift.md`, section 2.4). So a user function `pow` does not hide it. Measured with swiftc 6.4.2: an unqualified `pow` in the runtime called a user `pow`.
 - `float_min` and `cnFloatMin`: NaN when an argument is NaN; when `a == b`, the argument that is `-0.0` if there is one; otherwise the smaller. `float_max` is the mirror. Rust `f64::min` and Swift `min` return the other argument for a NaN, so they are not used.
 - `float_sign` and `cnFloatSign`: `1.0` when `x > 0`, `-1.0` when `x < 0`, and `x` itself otherwise (`0.0`, `-0.0`, NaN). Rust `f64::signum` gives `1.0` for `0.0`, so it is not used. Kotlin `Math.signum` already has this rule.
 - Swift has no `%` on `Double` (NUM2).
@@ -755,9 +760,9 @@ When `b` is a literal other than 0, the zero test is left out (CD-numtext-13): T
 | `Math.abs(a)`, signed `T` | `K_T(Math.abs(a))` | `(a < 0n ? K_T(-a) : a)` | `a.wrapping_abs()` | `cnWrapAbs(a)` | `Int`, `Long`: `Math.abs(a)`; `Byte`, `Short`: `Math.abs(a.toInt()).toT()` |
 | `Math.abs(a)`, unsigned `T` | `a` | `a` | `a` | `a` | `a` |
 | `Math.sign(a)`, signed `T` | `Math.sign(a)` | `(a > 0n ? 1n : a < 0n ? -1n : 0n)` | `a.signum()` | `a.signum()` | `Int`: `Integer.signum(a)`; `Long`: `java.lang.Long.signum(a).toLong()`; `Byte`, `Short`: `Integer.signum(a.toInt()).toT()` |
-| `Math.sign(a)`, unsigned `T` | `Math.sign(a)` | `(a > 0n ? 1n : 0n)` | `a.min(1)` | `min(a, 1)` | `minOf(a, 1.toT())` |
-| `Math.min(a, b)` | `Math.min(a, b)` | `(a < b ? a : b)` | `a.min(b)` | `min(a, b)` | `minOf(a, b)` |
-| `Math.max(a, b)` | `Math.max(a, b)` | `(a > b ? a : b)` | `a.max(b)` | `max(a, b)` | `maxOf(a, b)` |
+| `Math.sign(a)`, unsigned `T` | `Math.sign(a)` | `(a > 0n ? 1n : 0n)` | `a.min(1)` | `Swift.min(a, 1)` | `minOf(a, 1.toT())` |
+| `Math.min(a, b)` | `Math.min(a, b)` | `(a < b ? a : b)` | `a.min(b)` | `Swift.min(a, b)` | `minOf(a, b)` |
+| `Math.max(a, b)` | `Math.max(a, b)` | `(a > b ? a : b)` | `a.max(b)` | `Swift.max(a, b)` | `maxOf(a, b)` |
 
 `cnWrapAbs` returns `0 &- a` when `a < 0`, else `a`. `Math.abs` of the most negative value wraps to itself on every row: `K_T` brings `128` back to `-128`, and the JVM `Math.abs` of `Int.MIN_VALUE` is `Int.MIN_VALUE`. A value of a whole-number type is never `-0` in TypeScript, because every `K_T` form gives `+0`.
 
@@ -778,7 +783,7 @@ Notes on the rows:
 | `-a` | `(-a)` | `(-a)` | `(-a)` | `(-a)` |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | as for `float` | the operator | the operator | the operator |
 | `compare(a, b)` | `cn_floatCompare(a, b)` | `cn_rt::float_compare(a as f64, b as f64)` | `cnFloatCompare(Double(a), Double(b))` | `cnFloatCompare(a.toDouble(), b.toDouble())` |
-| `Math.abs(x)` | `Math.abs(x)` | `x.abs()` | `abs(x)` | `Math.abs(x)` |
+| `Math.abs(x)` | `Math.abs(x)` | `x.abs()` | `Swift.abs(x)` | `Math.abs(x)` |
 | `Math.sign(x)` | `Math.sign(x)` | `(cn_rt::float_sign(x as f64) as f32)` | `Float(cnFloatSign(Double(x)))` | `Math.signum(x)` |
 | `Math.min(a, b)` | `Math.min(a, b)` | `(cn_rt::float_min(a as f64, b as f64) as f32)` | `Float(cnFloatMin(Double(a), Double(b)))` | `Math.min(a, b)` |
 | `Math.max(a, b)` | `Math.max(a, b)` | `(cn_rt::float_max(a as f64, b as f64) as f32)` | `Float(cnFloatMax(Double(a), Double(b)))` | `Math.max(a, b)` |
@@ -814,6 +819,8 @@ The conversions to binary64 and back are exact, so these rows give the binary32 
 
 The Kotlin functions `cnToI8`, `cnToI16`, `cnToI32`, `cnToI64`, `cnToU8`, `cnToU16`, `cnToU32`, `cnToU64` take a `Long` or a `ULong`. An operand of another Kotlin type is widened first with `x.toLong()` (sign-extended for a signed type, zero-extended for an unsigned type), which is exact. `cnFit` (Swift) and `fit` (Rust) are generic functions over the integer types of the target that test with `T(exactly:)` and `T::try_from`.
 
+A conversion whose operand already has the result type is the value itself (`prelude-and-std.md`, section 4.1; section 5.4): `i8(x)` or `i8.wrap(x)` with `x: i8`, `int(x)` with `x: int`, `float(x)` with `x: float`, `f32(x)` with `x: f32`. It prints the operand alone on every target, in place of the rows above. As a statement it is `Drop(x)` (`../toolchain/ir.md`, section 10.2.2): kotlinc 2.4.10 reports a statement that is a name or a literal ("expression is unused"), and rustc reports the statement `x;` (`path_statements`). Kotlin needs the operand alone: kotlinc reports `x.toByte()` on a `Byte` as a redundant conversion, and `-Werror` makes it an error (`../targets/kotlin.md`, section 13, rule 6). The same holds where the operand and the result share one native type on a target (section 6, rule 8): `i64(x)` and `i64.wrap(x)` with `x: int` print `x` on Rust, where both types are `i64`, and on Kotlin, where both are `Long`. The value does not change, because every `int` is in the range of `i64`. Swift and TypeScript print the rows above, because there the two types have two native types.
+
 ### 6.6 The checks of an element access
 
 The full rule is ERR4; `execution.md` holds it. This table repeats the spellings, because the index rule of section 3.3.7 depends on them.
@@ -821,7 +828,7 @@ The full rule is ERR4; `execution.md` holds it. This table repeats the spellings
 | Canoa | TypeScript | Rust | Swift | Kotlin |
 | --- | --- | --- | --- | --- |
 | `xs[i]` read, the element type holds no `null` | `(xs[i] ?? cn_indexTrap())` | `xs[i as usize]` | `xs[cnIndex(i, xs.count)]` | `xs[cnIndex(i, xs.size)]` |
-| `xs[i]` read, the element type is optional or a type parameter | `((i < 0 \|\| i >= xs.length) && cn_indexTrap(), xs[i])` | the same as above | the same as above | the same as above |
+| `xs[i]` read, the element type is optional or a type parameter | `((i < 0 \|\| i >= xs.length) && cn_indexTrap(), xs[i])` for an optional element type; `((i < 0 \|\| i >= xs.length) && cn_indexTrap(), xs[i] as T)` for a type-parameter element `T` | the same as above | the same as above | the same as above |
 | `xs[i] = v`, no `null` | `xs[i] ?? cn_indexTrap(); xs[i] = v;` | `xs[i as usize] = v;` | `xs[cnIndex(i, xs.count)] = v` | `xs[cnIndex(i, xs.size)] = v` |
 | `xs[i] = v`, optional or type parameter | `if (i < 0 \|\| i >= xs.length) cn_indexTrap(); xs[i] = v;` | the same as above | the same as above | the same as above |
 | `b[i]` of `Bytes` | `(b[i] ?? cn_indexTrap())` | `b[i as usize]` | `b[cnIndex(i, b.count)]` | `b[cnIndex(i, b.size)].toUByte()` |
@@ -830,6 +837,7 @@ The full rule is ERR4; `execution.md` holds it. This table repeats the spellings
 - Swift tests every condition itself (ERR2): `cnIndex(i, n)` traps with `index out of range` unless `0 <= i < n`, and returns `i`.
 - Kotlin tests the `Long` value before any conversion (ERR4): `cnIndex(i, n)` traps unless `0 <= i < n` and returns `i.toInt()`; an overload takes an `Int` for a `Counter32` counter.
 - In TypeScript the store reads first (ERR4). Operands that are not simple are stored in temporaries in the order of VAL12: the index, then the value, then the check and the store.
+- In TypeScript the read `xs[i]` has the type `T | undefined` under `noUncheckedIndexedAccess` (TEST3), and `tsc` rejects it where a `T` is needed (TS2322). So the read of a type-parameter element adds `as T`. An optional element type already includes `undefined`, so its read adds nothing (`../targets/typescript.md`, section 8, CD-ts-27).
 
 ## 7. The text of a number, and parsing
 
@@ -839,8 +847,8 @@ The text of an `int` and of a fixed-width whole number is its decimal digits, wi
 
 | Type | TypeScript | Rust | Swift | Kotlin |
 | --- | --- | --- | --- | --- |
-| `int`, `i8` to `u32` | `String(x)`; in a template hole `${x}` | `cn_rt::write_int(out, x as i64)` into a builder; `x.to_string()` for a value alone | `w.write(x)` into a writer; `String(x)` for a value alone | `sb.append(x)`; `x.toString()` for a value alone |
-| `i64`, `u64` | `String(x)`; in a template hole `${x}` (a `bigint` prints no `n`) | `cn_rt::write_int(out, x)` and `cn_rt::write_uint(out, x)` | the same as above | the same as above (`ULong.toString()` is unsigned) |
+| `int`, `i8` to `u32` | `${x}` in a template literal; `string(x)` is `` `${x}` `` (11.1) | `cn_rt::write_int(out, x)` (`x as i64` for `i8` to `u32`) into a builder; `string(x)` is the value form of a template with one hole (11.1) | `w.write(x)` (`w.write(Int(x))` for `i8` to `u32`) into a writer; `String(x)` for a value alone | `sb.append(x)`, with `sb.append(x.toLong())` for `UByte`, `UShort` and `UInt` (the hole of 11.1); `x.toString()` for a value alone |
+| `i64`, `u64` | `${x}` in a template literal (a `bigint` prints no `n`); `string(x)` is `` `${x}` `` (11.1) | `cn_rt::write_int(out, x)` and `cn_rt::write_uint(out, x)` into a builder; `string(x)` as above | the same as above | `sb.append(x)`, with `sb.append(x.toString())` for `ULong` (the hole of 11.1); `x.toString()` for a value alone (`ULong.toString()` is unsigned) |
 
 `write_int` and `write_uint` format into a buffer on the stack and append it (STR4); they never allocate a `String` of their own.
 
@@ -884,7 +892,7 @@ The text of a `float` is the ECMAScript `Number::toString(x)` text with radix 10
 
 **The routine of each runtime.** Each runtime has one routine that appends the text to the buffer of its caller (NUM5). The routines below give the table above for every value; the lab checked them against Node on 1,000,000 values (NUM5, Why).
 
-- **TypeScript:** the native `String(x)` and the template hole `${x}`. They are this algorithm.
+- **TypeScript:** the template hole `${x}`. It applies ECMAScript `Number::toString`, which is this algorithm. `string(x)` is `` `${x}` `` (11.1).
 - **Rust:** `cn_rt::write_float(out: &mut String, x: f64)`.
   1. Steps 1 to 4 as above.
   2. When `abs(x) < 2^53` and `x` is whole, write the digits of `abs(x) as u64` (rule 6 gives the same text).
@@ -933,7 +941,7 @@ The routine of each runtime:
 
 - **TypeScript:** `x.toFixed(d)` when `d` is an `int` literal in 0 to 100; otherwise `((cn_t = d) < 0 || cn_t > 100 ? cn_argTrap() : x.toFixed(cn_t))`, with the simple-operand rule for `x`. The native function is this algorithm; the test only replaces its `RangeError` with the trap.
 - **Rust:** `cn_rt::to_fixed(out: &mut String, x: f64, d: i64)`. Steps 1 to 4. Then: let `f` be the number of bits after the binary point of `a` (0 for a whole number). When `f == d + 1`, the exact value ends in the digit `5` at place `d + 1`, so it is a tie: format `a` with `{:.*}` and `d + 1` digits (exact), drop the last digit, and add one unit at the last kept place with carry (`9.95` with `d = 1` becomes `10.0`). Otherwise format `a` with `{:.*}` and `d` digits; there is no tie, so the half-to-even rounding of Rust gives step 5. Write `sign`, then the digits.
-- **Swift:** `cnToFixed(_ x: Double, _ d: Int) -> String` and `cnWriteFixed(_ w: inout CnWriter, _ x: Double, _ d: Int)`. The same steps as Rust, with the C function `vsnprintf` and the format `"%.*f"` of the platform C library (`Darwin`, `Glibc` or `Musl`) in place of `{:.*}`. Swift cannot call the variadic `snprintf`, so the runtime calls `withVaList([Int32(digits), a]) { vsnprintf(&buf, buf.count, "%.*f", $0) }` with a buffer of 512 `CChar` (`10^21` has 22 digits, and `digits` is at most 101). These three libraries format the exact binary value and round a half to even, as Rust does, so the tie step is the same (CD-numtext-19).
+- **Swift:** `cnToFixed(_ x: Double, _ d: Int) -> String` and `cnWriteFixed(_ w: inout CnWriter, _ x: Double, _ d: Int)`. The same steps as Rust, with the C function `vsnprintf` and the format `"%.*f"` of the platform C library (`Darwin`, `Glibc`, `Musl` or `Android`, `../targets/swift.md`, section 2.4) in place of `{:.*}`. Swift cannot call the variadic `snprintf`, so the runtime calls `Swift.withVaList([Int32(digits), a]) { cnCFormatFixed(&buf, buf.count, $0) }` with a buffer `[Swift.CChar]` of 512 elements (`10^21` has 22 digits, and `digits` is at most 101). `cnCFormatFixed(_ p: UnsafeMutablePointer<Swift.CChar>, _ n: Int, _ a: Swift.CVaListPointer) -> Int32` is a private wrapper in each branch of `../targets/swift.md`, section 2.4. It names the module: `Glibc.vsnprintf(p, n, "%.*f", a)`. So no user name hides `withVaList`, `CChar` or `vsnprintf` (`../targets/swift.md`, section 2.3, item 9; measured with swiftc 6.4.2). These libraries format the exact binary value and round a half to even, as Rust does, so the tie step is the same (CD-numtext-19). For Darwin, Musl and Android this is not verified here.
 - **Kotlin:** `cnToFixed(x: Double, d: Long): String`. Steps 1 to 4; then `java.math.BigDecimal(a).setScale(d.toInt(), java.math.RoundingMode.HALF_UP).toPlainString()`, with `sign` in front. `BigDecimal(a)` is the exact value, and `HALF_UP` is step 5.
 
 ### 7.4 `int.parse` and `float.parse`
@@ -1060,7 +1068,7 @@ The TypeScript and Kotlin printers add the scalar as a comment after the number 
 | `c < d` and the other orders | the operator | the operator | the operator | the operator |
 | `c.code` | `c` | `(c as i64)` | `Int(c.value)` | `c.toLong()` |
 | `char(n)` | section 6.5 | `cn_rt::char_from(n)` | `cnCharFrom(n)` | `cnCharFrom(n)` |
-| `string(c)` | `String.fromCodePoint(c)` | `c.to_string()` | `String(Character(c))` | `cnCharText(c)` |
+| `string(c)` | `String.fromCodePoint(c)` | the value form of a template with one hole (11.1) | `String(Character(c))` | `cnCharText(c)` |
 | `c` in a template hole | `${String.fromCodePoint(c)}` | `out.push(c)` | `w.write(c)` | `sb.appendCodePoint(c)` |
 
 The order of `char` is the order of the code. It agrees with the order of strings (STR5).
@@ -1142,7 +1150,7 @@ A position is an `int` that counts scalars from the start of the text (STR2). `n
 
 **`s.lastIndexOf(t): int?`** is the greatest such position; `null` when there is none. An empty `t` gives `n`.
 
-These four functions take exactly the arguments above. The second argument of TypeScript's `indexOf(t, from)` and `lastIndexOf(t, from)` is a compile error that names `s.slice(from).indexOf(t)` (CD-numtext-22).
+These four functions take exactly the arguments above. The second argument of TypeScript's `indexOf(t, p)` and `lastIndexOf(t, p)` is CN2303 `argument-count`, with the message of the row `ts-string-position-argument` of SYN14 (STR3; `typescript-forms.md`, section 13). The message names `s.slice(p).indexOf(t)`, whose result counts from `p`, and `s.slice(0, p + t.count()).lastIndexOf(t)`. The row has no fix for these two functions.
 
 | Call, `s = "a😀b"` | Canoa | TypeScript |
 | --- | --- | --- |
@@ -1176,7 +1184,7 @@ For text in the Basic Multilingual Plane every count and position equals JavaScr
 
 Each call costs up to one pass over the text up to the position; a negative position needs the count, which is one pass (STR2). A runtime answers in one step where the platform can tell that the text has one unit for each scalar (STR2):
 
-- TypeScript: the runtime tests the text (for `slice` and `at` with a negative position, and for `indexOf`, the whole text; for a position `i >= 0`, the first `i + 1` units) with `/[\uD800-\uDFFF]/`. When it holds no surrogate, the unit position is the scalar position, and the native `at`, `slice`, `indexOf` or `lastIndexOf` gives the answer; `at` returns `codePointAt`, and a missing scalar is `null`.
+- TypeScript: the runtime tests the text (for `slice` and `at` with a negative position, and for `indexOf`, the whole text; for a position `i >= 0`, the first `i + 1` units) with `/[\uD800-\uDFFF]/`. When it holds no surrogate, the unit position is the scalar position, and the native `at`, `slice`, `indexOf` or `lastIndexOf` gives the answer; `at` returns `codePointAt`, and a missing scalar is `undefined`.
 - Kotlin: the runtime compares `s.codePointCount(0, s.length)` with `s.length`; when they are equal, unit positions are scalar positions, and the native `codePointAt`, `substring`, `indexOf` and `lastIndexOf` give the answer.
 - Otherwise the runtime walks the units from the start, and converts positions with the count of scalars seen. Rust walks `char_indices()`; Swift walks `unicodeScalars.indices`; TypeScript and Kotlin step one or two units by the test of a high surrogate. The search of `indexOf` and `lastIndexOf` is the native search on units (a match of a whole text of scalars starts and ends between scalars in UTF-8 and in UTF-16, because `t` holds no half pair), and the runtime converts the unit position of the match to a scalar position.
 
@@ -1188,9 +1196,9 @@ Each call costs up to one pass over the text up to the position; a negative posi
 | `s.indexOf(t)` | `cn_strIndexOf(s, t)` | `cn_rt::str_index_of(s, t)` | `cnStrIndexOf(s, t)` | `cnStrIndexOf(s, t)` |
 | `s.lastIndexOf(t)` | `cn_strLastIndexOf(s, t)` | `cn_rt::str_last_index_of(s, t)` | `cnStrLastIndexOf(s, t)` | `cnStrLastIndexOf(s, t)` |
 
-**Left-out and optional arguments** (CD-numtext-21). `s.slice()` is `s` itself: a `string` is a shared type, so it needs no copy (VAL3). An end `b` of type `int?` is printed as `b ?? MAX` in the form of each target: `(b ?? 9007199254740991)`, `b.unwrap_or(9007199254740991)`, `(b ?? 9007199254740991)`, `(b ?: 9007199254740991L)`. The call then takes the row of `s.slice(a, b)`. A `null` end means the end of the text, and an end above the count is clamped to the count by rule 2, so the two give the same result.
+**Left-out and optional arguments** (CD-numtext-21). `s.slice()` is `s` itself: a `string` is a shared type, so it needs no copy (VAL3). An end `b` of type `int?` is printed as `b ?? MAX` in the form of each target: `(b ?? 9007199254740991)`, `b.unwrap_or(9007199254740991i64)`, `(b ?? 9007199254740991)`, `(b ?: 9007199254740991L)`. The call then takes the row of `s.slice(a, b)`. A `null` end means the end of the text, and an end above the count is clamped to the count by rule 2, so the two give the same result.
 
-**Parts of the input** (STD2). A runtime function that returns a part of its input returns a view where the target has one. Rust returns `&str` into `s`; the ownership and target chapters fix where it becomes a `String`. Swift returns a `Substring` (or a `Substring?`). The Swift emitter prints `String(e)` around such a call, and `e.map(String.init)` around an optional one, except where the call is a part in append position (section 11.3): there `CnWriter.write(_ s: Substring)` writes it as it is (CD-numtext-34). A runtime function whose result is a tuple or an array builds `String` values itself (`cnStrSplitOnce`, `cnStrSplit`, `cnStrLines`). The same holds for the cut functions and `trim` of section 10.
+**Parts of the input** (STD2). A runtime function that returns a part of its input returns a native borrowed string where the target has one. A native borrowed string is not by itself a view of VAL4. The ownership pass reads the result of `trim` as a view, because the prelude marks `trim` `@view` (VAL4), and the result of every other function as a new value. Rust returns `&str` into `s`, and `../targets/rust.md`, section 4.4, gives where it becomes a `String`. Swift returns a `Substring` (or a `Substring?`). The Swift emitter prints `String(e)` around such a call, and `e.map(String.init)` around an optional one, except where the call is a part in append position (section 11.3): there `CnWriter.write(_ s: Substring)` writes it as it is (CD-numtext-34). A runtime function whose result is a tuple or an array builds `String` values itself (`cnStrSplitOnce`, `cnStrSplit`, `cnStrLines`). The same holds for the cut functions and `trim` of section 10.
 
 ### 9.3 The lint
 
@@ -1222,7 +1230,7 @@ fn countVowels(s: string): int {
 - The **first occurrence** is the least such `p`; the **last occurrence** is the greatest.
 - The **occurrences from the left** of a non-empty `t`: take the first occurrence `p1`; then the first occurrence at or after `p1 + |T|`; and so on. They never overlap.
 - **White space** is the set of ECMAScript WhiteSpace and LineTerminator (STR3): U+0009, U+000A, U+000B, U+000C, U+000D, U+0020, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF. The set is fixed by this list, not by a Unicode version (CD-numtext-24). U+0085 and U+180E are not in it.
-- Every function takes exactly the arguments shown. The extra arguments of TypeScript (the position of `includes`, `startsWith` and `endsWith`; the limit of `split`; a regular expression or a function in `split` and `replaceAll`) are compile errors that name the Canoa form (CD-numtext-22).
+- Every function takes exactly the arguments shown (STR3). An extra argument of TypeScript is a row of SYN14 (`typescript-forms.md`, section 13). A position in `includes`, `startsWith` and `endsWith` is CN2303 `argument-count` with the row `ts-string-position-argument`, whose fix writes `s.slice(p).includes(t)`, `s.slice(p).startsWith(t)` or `s.slice(0, p).endsWith(t)`. The limit of `split` is CN2303 with the row `ts-string-split-limit`, whose fix writes `s.split(t).slice(0, n)`. A function as the replacement of `replaceAll` is CN2121 `type-mismatch` with the row `ts-string-replace-function`, whose message names `s.split(t).join(r)`. Canoa has no regular-expression literal (`grammar.md`, section 3.10), and `std:regex` is [next] (STD4).
 - A runtime function of this section works on the native code units and returns a part of its input where the target has one (STD2). A result too long for the target is a limit of G10 point 8, not a trap.
 
 ### 10.2 Search: `includes`, `startsWith`, `endsWith`
@@ -1277,7 +1285,7 @@ A match of a whole `t` in the native units starts and ends between scalars, beca
 1. Let `p1 .. pk` be the occurrences of `t` from the left.
 2. The result has `k + 1` parts: `S[0..p1]`, `S[p1+|T|..p2]`, ..., `S[pk+|T|..|S|]`. Empty parts stay (STR3).
 
-A `t` that is the literal `""` is a compile error that names `s.chars()` (STR3). A `t` that is empty at run time is the trap `invalid argument` (STR3, ERR2).
+A `t` that is the literal `""` is the compile error `ts-string-split-empty` (CN2707). It is the own checker row of SYN14 that names `s.chars()` (STR3; `typescript-forms.md`, section 13; `diagnostics.md`, section 7.1), and it has no other code. A `t` that is empty at run time is the trap `invalid argument` (STR3, ERR2).
 
 | Case | Result |
 | --- | --- |
@@ -1287,7 +1295,7 @@ A `t` that is the literal `""` is a compile error that names `s.chars()` (STR3).
 | `"aaa".split("aa")` | `["", "a"]` (from the left, no overlap) |
 | `"a😀b😀".split("😀")` | `["a", "b", ""]` |
 | `"e\u{301}".split("e")` | `["", "\u{301}"]` |
-| `s.split("")` | compile error that names `s.chars()` |
+| `s.split("")` | compile error `ts-string-split-empty` (CN2707), which names `s.chars()` |
 | `s.split(sep)` with `sep == ""` at run time | trap `invalid argument` |
 
 ### 10.5 `lines`
@@ -1482,7 +1490,9 @@ Notes:
 
 A template `` `text ${e} text` `` is a sequence of **parts**: literal texts and holes. A hole takes a value of any `Display` type and writes its text (STR7, section 13). The holes are evaluated from left to right, each one time (VAL12).
 
-`string(x)` is the template `` `${x}` ``. `a + b` on two strings is the template `` `${a}${b}` ``, and a chain `a + b + c` of `string` operands is one template with three holes (CD-numtext-27). `+` never converts: `"n=" + 1` is a compile error that names `` `n=${1}` `` (NUM6).
+`string(x)` has the text of the template `` `${x}` ``. In append position it writes the part of `x` (the table below). As a value it prints the row `string.construct` of the intrinsic table of each target chapter. For a number or a `char` that row gives the template literal `` `${x}` `` on TypeScript (`String.fromCodePoint(c)` for a `char`), the value form of a template with one hole on Rust, and the text calls of sections 7.1, 7.2 and 8.4 on Swift and Kotlin (`String(x)`, `x.toString()`, `cnFloatText(x)`, `String(Character(c))`, `cnCharText(c)`).
+
+`a + b` on two strings is the template `` `${a}${b}` ``, and a chain `a + b + c` of `string` operands is one template with three holes (CD-numtext-27). `+` never converts: `"n=" + 1` is a compile error that names `` `n=${1}` `` (NUM6).
 
 A template compiles to the fastest native text building of the target (STR4):
 
@@ -1501,9 +1511,9 @@ How each part is written:
 | `string` | `${e}` | `out.push_str(&e)` (or `e` when it is a `&str`) | `out.write(e)` | `.append(e)` |
 | `char` | `${String.fromCodePoint(e)}` | `out.push(e)` | `out.write(e)` | `.appendCodePoint(e)` |
 | `bool` | `${e}` | `out.push_str(if e { "true" } else { "false" })` | `out.write(e ? "true" : "false")` | `.append(e)` |
-| `int`, `i8` to `u32` | `${e}` | `cn_rt::write_int(out, e as i64)` | `out.write(Int(e))` | `.append(e)`; `UByte`, `UShort`, `UInt`: `.append(e.toLong())` |
+| `int`, `i8` to `u32` | `${e}` | `cn_rt::write_int(out, e)` for `int`; `cn_rt::write_int(out, e as i64)` for `i8` to `u32` | `out.write(e)` for `int`; `out.write(Int(e))` for `i8` to `u32` | `.append(e)`; `UByte`, `UShort`, `UInt`: `.append(e.toLong())` |
 | `i64`, `u64` | `${e}` | `cn_rt::write_int(out, e)`, `cn_rt::write_uint(out, e)` | `out.write(e)` | `.append(e)`; `ULong`: `.append(e.toString())` |
-| `float`, `f32` | `${e}` | `cn_rt::write_float(out, e as f64)` | `cnWriteFloat(&out, Double(e))` | `.also { cn_o -> cnAppendFloat(cn_o, e.toDouble()) }`; in a statement: `cnAppendFloat(out, e.toDouble())` |
+| `float`, `f32` | `${e}` | `cn_rt::write_float(out, e)` for `float`; `cn_rt::write_float(out, e as f64)` for `f32` | `cnWriteFloat(&out, e)` for `float`; `cnWriteFloat(&out, Double(e))` for `f32` | `.also { cn_o -> cnAppendFloat(cn_o, e) }`, with `e.toDouble()` for `f32`; in a statement: `cnAppendFloat(out, e)` (`e.toDouble()` for `f32`) |
 | `T?`, where `T` is a number, `bool`, `char` or `string` | `${e ?? "null"}` when the text of `T` is its TypeScript text; else `${e === undefined ? "null" : <the hole of T>}` (a Canoa `null` is `undefined`: TGT2, `null` rules 1 and 2) | `match e { Some(cn_v) => <the hole of cn_v>, None => out.push_str("null") }` | `if let cn_v = e { <the hole of cn_v> } else { out.write("null") }` | `.also { cn_o -> val cn_v = e; if (cn_v == null) cn_o.append("null") else <the hole of cn_v into cn_o> }` |
 | a call of a Canoa `fn` that returns `string` | `${f(args)}` | `cn_f_into(out, args)` (11.3) | `cn_f_into(&out, args)` | `.also { cn_o -> cn_f_into(cn_o, args) }`; in a statement: `cn_f_into(out, args)` |
 | `x.toFixed(d)` | `${x.toFixed(d)}` (with the test of 7.3) | `cn_rt::to_fixed(out, x, d)` | `cnWriteFixed(&out, x, d)` | `.also { cn_o -> cnAppendFixed(cn_o, x, d) }` |
@@ -1511,9 +1521,10 @@ How each part is written:
 | a template | its parts, flattened | its parts | its parts | its parts |
 | any other `Display` value | `${cn_show_<T>(e)}` | `cn_show_<T>_into(out, &e)` | `cn_show_<T>_into(&out, e)` | `.also { cn_o -> cn_show_<T>_into(cn_o, e) }` |
 
+- A conversion to the parameter type of a runtime function or method (`e as i64`, `Int(e)`, `e.toDouble()`) stands only where the native type of the operand differs from that type (section 6, rule 8). kotlinc reports a conversion to the same type as redundant, and `-Werror` makes that an error (`../targets/kotlin.md`, section 7.9, rule 3).
 - On Kotlin the emitter breaks the chain of `.append` calls into statements (`out.append(..); cnAppendFloat(out, e); out.append(..)`) whenever a part is not one `.append` call; the `.also { }` forms above are used only when the template is an expression that must stay one expression. Both give the same text.
 - `cn_v` and `cn_o` carry the reserved prefix (1.1), so a builder named `v` or a lambda parameter named `it` keeps its meaning inside these forms.
-- **Text items** (CD-numtext-28). For each `Display` type that is an array, a tuple, an optional, a `Set`, a `Map`, a record (inline records included) or an enum, lowering derives one text item (TOOL2): the item of a named type exists used or not, and the item of another type exists when a node needs it (`../toolchain/ir.md`, section 8.1). It is named `cn_show_<T>` for a named type `T`, and `cn_show_<n>` for a type that no module declares. `n` is the number that lowering gives the item in its file, from 1, in IR order (TOOL12; `../toolchain/ir.md`, section 8.2, CD-ir-9). In the row "any other `Display` value", `<T>` is the name of the type or its number. `Error` and `Headers` have their text functions in the runtime (`../toolchain/ir.md`, section 8.1, rule 4), and a hole of one of these types calls that function. The item writes the text of section 13 at the top level and returns `string` on every target (`function cn_show_<T>(x: T): string` in TypeScript). Like every function that returns `string` (STR4, 11.3), it has the append form `cn_show_<T>_into` on Rust, Swift and Kotlin, which appends to the buffer of its caller (CD-ir-38). The item itself is the plain form of ROAD rule 4. A nested value is written by the text item of its own type, through its append form on Rust, Swift and Kotlin, with the nested rules of section 13 for `string` and `char`. An optional of a type other than a number, `bool`, `char` or `string` is written by the row "any other `Display` value", with the text item of the optional type (`../toolchain/ir.md`, section 10.2.9, rule 2). In the tables of 11.1, `out` stands for the buffer: a builder, `cn_out`, `cn_s<n>`, `cn_w<n>`, `cn_o` or a `TextWriter`.
+- **Text items** (CD-numtext-28). For each `Display` type that is an array, a tuple, an optional, a `Set`, a `Map`, a record (inline records included) or an enum, lowering derives one text item (TOOL2): the item of a named type exists used or not, and the item of another type exists when a node needs it (`../toolchain/ir.md`, section 8.1). It is named `cn_show_<T>` for a named type `T`, and `cn_show_<n>` for a type that no module declares. `n` is the number that lowering gives the item in its file, from 1, in the order of the first need (TOOL12; `../toolchain/ir.md`, section 8.2, CD-ir-9). In the row "any other `Display` value", `<T>` is the name of the type or its number. `Error` and `Headers` have their text functions in the runtime (`../toolchain/ir.md`, section 8.1, rule 4), and a hole of one of these types calls that function. The item writes the text of section 13 at the top level and returns `string` on every target (`function cn_show_<T>(x: T): string` in TypeScript). Like every function that returns `string` (STR4, 11.3), it has the append form `cn_show_<T>_into` on Rust, Swift and Kotlin, which appends to the buffer of its caller (CD-ir-38). The item itself is the plain form of ROAD rule 4. A nested value is written by the text item of its own type, through its append form on Rust, Swift and Kotlin, with the nested rules of section 13 for `string` and `char`. A raw-value enum with `string` raw values also has an inner text item `cn_inner_<T>`, next to the type, used or not. Its body returns the quoted raw value as a literal. A nested value of such an enum is written by this item, through its append form on Rust, Swift and Kotlin (STR7). An optional of a `string`, a `char`, such an enum or a type parameter has an inner text item `cn_inner_<n>` when a hidden argument needs it (`../toolchain/ir.md`, section 8.3.3). An optional of a type other than a number, `bool`, `char` or `string` is written by the row "any other `Display` value", with the text item of the optional type (`../toolchain/ir.md`, section 10.2.9, rule 2). In the tables of 11.1, `out` stands for the buffer: a builder, `cn_out`, `cn_s<n>`, `cn_w<n>`, `cn_o` or a `TextWriter`.
 
 ### 11.2 Builders
 
@@ -1529,7 +1540,7 @@ A local string that is only appended to is emitted as a builder on Rust, Swift a
 | --- | --- | --- | --- | --- |
 | `let s = init` | `let s = init;` | `let mut s = String::new();`, then the parts of `init` into `s` (11.1) | `var s = CnWriter()`, then the parts of `init` into `s` | `val s = StringBuilder()`, then the parts of `init` into `s` |
 | `s += e` | `s += e;` | the parts of `e` into `s` (11.1) | the parts of `e` into `s` | the parts of `e` into `s` |
-| a read of `s` | `s` | `s` (a Rust builder is a `String`) | `s.toString()` | `s.toString()` |
+| a read of `s` | `s` | `s` (a Rust builder is a `String`) | `s.toString()`; a read with the store mark `move` (the last use of `s`): `s.finish()` | `s.toString()` |
 
 Each read of a builder is printed by the last row. No `+=` can run after a read (condition 5), so every read sees the whole text. A builder whose only read is `return s` converts its buffer one time; a builder with two reads converts it two times, and both give the same text.
 
@@ -1548,7 +1559,7 @@ Every `fn` that Canoa emits and that returns `string`, methods included, is emit
 | --- | --- | --- |
 | `fn cn_name_into(cn_out: &mut String, args)` | `func cn_name_into(_ cn_out: inout CnWriter, args)` | `fun cn_name_into(cn_out: StringBuilder, args)` |
 
-The buffer parameter is the made name `cn_out` (`../toolchain/ir.md`, section 12.5), so it never meets a user parameter named `out`. A method `T.name` has the append form `cn_name_into` as a method of the same type. The name carries the reserved prefix of ID3, so it never collides with a user name (STR4, MOD5).
+The buffer parameter is the made name `Out` of the IR, spelled `cn_out` (`../toolchain/ir.md`, sections 4.1 and 12.5), so it never meets a user parameter named `out`. A method `T.name` has the append form `cn_name_into` as a method of the same type. The name carries the reserved prefix of ID3, so it never collides with a user name (STR4, MOD5).
 
 **The body of the append form** (CD-numtext-30):
 
@@ -1603,7 +1614,7 @@ Here `html` is a builder; `html += row(name, count)` calls `cn_row_into(&mut htm
 | the type | `{ s: string }` | `String` | `CnWriter` | `StringBuilder` |
 | `TextWriter()` | `{ s: "" }` | `String::new()` | `CnWriter()` | `StringBuilder()` |
 | `w.write(e)` | `w.s += e;` | the parts of `e` into `w` | the parts of `e` into `w` | the parts of `e` into `w` |
-| `w.toString()` | `w.s` | `w.clone()`; at the last use of `w`: `w` (a move) | `w.toString()` (a copy) | `w.toString()` (a copy) |
+| `w.toString()` | `w.s` | `w.clone()`; at the last use of `w`: `w` (a move) | `w.toString()` (a copy); with the mark `consuming` (the last use of `w`): `w.finish()`, which copies the bytes too (STR4) | `w.toString()` (a copy) |
 | a copy `const w2 = w` | `{ s: w.s }` | `w.clone()` | `w` (a value type; the buffer is copied on write) | `StringBuilder(w)` |
 | an `&w` parameter | the object itself | `&mut String` | `inout CnWriter` | the object itself |
 
@@ -1617,7 +1628,7 @@ The argument of `w.write` is an append position (11.3). A template there is push
 - `write(_ s: String)` and `write(_ s: Substring)` copy the UTF-8 bytes of `s` (through `withUTF8` on the contiguous storage).
 - `write(_ c: Unicode.Scalar)` writes the UTF-8 encoding of `c`.
 - `write(_ n: Int)`, `write(_ n: Int64)`, `write(_ n: UInt64)` write the decimal digits (7.1) without an intermediate `String`.
-- `consuming func finish() -> String` builds one `String` from the bytes with `String(unsafeUninitializedCapacity:initializingUTF8With:)` and ends the writer; a template as a value (11.1) calls it one time, at its end. `toString() -> String` builds the same `String` and leaves the writer as it was; a read of a builder (11.2) and `w.toString()` of a `TextWriter` (11.4) call it. The bytes are valid UTF-8, because every write writes whole scalars.
+- `consuming func finish() -> String` builds one `String` from the bytes with `String(unsafeUninitializedCapacity:initializingUTF8With:)` and ends the writer; a template as a value (11.1) calls it one time, at its end. `toString() -> String` builds the same `String` and leaves the writer as it was; a read of a builder (11.2) and `w.toString()` of a `TextWriter` (11.4) call it. A read that ends the writer calls `finish()` in place of `toString()`: a read of a builder with the store mark `move`, and `w.toString()` with the mark `consuming`. These marks stand only on the last use of the writer (`values-and-ownership.md`, section 9.2; `../toolchain/ir.md`, section 11.4, row 18). The bytes are valid UTF-8, because every write writes whole scalars.
 
 ### 11.6 The flattening read of TypeScript
 
@@ -1640,16 +1651,16 @@ The runtime cannot know whether a string was a builder in Canoa, so it reads one
 | Canoa | TypeScript | Rust | Swift | Kotlin |
 | --- | --- | --- | --- | --- |
 | the type | `Uint8Array` | `Vec<u8>` | `[UInt8]` | `ByteArray` |
-| `Bytes.from(xs)` | `Uint8Array.from(xs)` | `xs.clone()`; `xs` at the last use of an owned `xs` | `xs` | `cnBytesFrom(xs)` |
-| `b.toArray()` | `Array.from(b)` | `b.clone()` | `b` | `cnBytesToArray(b)` |
+| `Bytes.from(xs)` | `Uint8Array.from(xs)` | `xs.to_vec()`; `xs` at the last use of an owned `xs` | `xs` | `cnBytesFrom(xs)` |
+| `b.toArray()` | `Array.from(b)` | `b.to_vec()`; `b` at the last use of an owned `b` | `b` | `cnBytesToArray(b)` |
 | `b.length` | `b.length` | `(b.len() as i64)` | `b.count` | `b.size.toLong()` |
 | `b[i]` | section 6.6 | section 6.6 | section 6.6 | section 6.6 |
 | `b.slice(a, e)` | `b.slice(a, e)` | `cn_rt::bytes_slice(&b, a, e)` | `cnBytesSlice(b, a, e)` | `cnBytesSlice(b, a, e)` |
 | `a == b` | `cn_bytesEq(a, b)` | `(a == b)` | `(a == b)` | `a.contentEquals(b)` |
-| `s.bytes()` | `cn_utf8Encode(s)` (11.6) | `s.as_bytes().to_vec()` | `Array(s.utf8)` | `s.encodeToByteArray()` |
+| `s.bytes()` | `cn_utf8Encode(s)` (11.6) | `s.as_bytes().to_vec()`; `s.into_bytes()` at the last use of an owned `s` (8.6) | `Array(s.utf8)` | `s.encodeToByteArray()` |
 | `string.fromUtf8(b)` | `cn_utf8Decode(b)` | `std::str::from_utf8(&b).ok().map(str::to_owned)` | `cnUtf8Decode(b)` | `cnUtf8Decode(b)` |
 
-- `b.slice(start = 0, end?)` (`prelude-and-std.md`, section 7). TypeScript prints the native call with the arguments as written. The other targets print a left-out start as `0` and a left-out end as MAX (a literal of `int`, section 2.4). An end of type `int?` is printed as `e ?? MAX`, as for a string (section 9.2). A `null` end and an end of MAX both mean the end of the bytes (CD-numtext-21).
+- `b.slice(start = 0, end?)` (`prelude-and-std.md`, section 7). TypeScript prints the native call with the arguments as written. The other targets print a left-out start as `0` and a left-out end as MAX, each an `int` literal of section 2.4 (`0i64` and `9007199254740991i64` on Rust). An end of type `int?` is printed as `e ?? MAX`, as for a string (section 9.2). A `null` end and an end of MAX both mean the end of the bytes (CD-numtext-21).
 - `b.slice(a, e)` resolves `a` and `e` by the rules of array `slice` (negative from the end, clamped; `prelude-and-std.md`, section 8.2), counted in bytes. The native `Uint8Array.prototype.slice` has these rules and copies. The other runtimes resolve and then copy (`b[a..e].to_vec()`, `Array(b[a..<e])`, `b.copyOfRange(a, e)`).
 - `Bytes` is immutable, so no generated code writes into the buffer. A Swift `[UInt8]` and a TypeScript `Uint8Array` can be shared without a copy for this reason.
 - `cnBytesFrom` and `cnBytesToArray` convert between `ByteArray` and the native type of `u8[]` (TGT5), whose elements are `UByte`, one element at a time.
@@ -1657,7 +1668,7 @@ The runtime cannot know whether a string was a builder in Canoa, so it reads one
 
 **`string.fromUtf8(b)`** gives the text whose UTF-8 encoding is `b`, or `null` when `b` is not well-formed UTF-8 in the sense of Unicode, Table 3-7: no overlong form, no surrogate (`ED A0 80` to `ED BF BF`), no value above U+10FFFF, no cut sequence, no lone continuation byte. A byte order mark at the start stays in the text as U+FEFF (`prelude-and-std.md`, CD-prelude-13).
 
-- `cn_utf8Decode` (TypeScript): `new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })`, made once; `decode(b)` in a `try`; an exception gives `null`.
+- `cn_utf8Decode` (TypeScript): `new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })`, made once; `decode(b)` in a `try`; an exception gives `undefined`.
 - `cnUtf8Decode` (Kotlin): `Charsets.UTF_8.newDecoder()` with `CodingErrorAction.REPORT` for malformed and unmappable input; `decode(ByteBuffer.wrap(b)).toString()` in a `try`; a `CharacterCodingException` gives `null`. The JDK decoder keeps a byte order mark.
 - `cnUtf8Decode` (Swift): `String(validating: b, as: UTF8.self)` where the system has it (an `#available` test). Every floor of TGT4 has it: Swift 6.2 on Linux, and macOS 15, iOS 18, tvOS 18 and visionOS 2, which ship the standard library of Swift 6 (checked with Swift 6.4 on Linux). On an older Apple system, below these floors, the runtime decodes with `Unicode.UTF8.decode` in a loop and returns `nil` at the first `.error`. The runtime keeps the `#available` test and this loop because it compiles into the user's module under the deployment target of the user's project, and TGT1 does not let generated code rely on that setting (ruling R1-046). Both check Table 3-7 and keep a byte order mark (CD-numtext-35).
 - Rust `str::from_utf8` checks Table 3-7 and keeps a byte order mark.
@@ -1701,6 +1712,8 @@ The runtime cannot know whether a string was a builder in Canoa, so it reads one
 | `Error` (ERR5) | the text of ECMAScript `Error.prototype.toString`: `name: message`; the name alone when the message is empty; the message alone when the name is empty | the same, with no quotes (STR7) |
 | `Headers` (STD4) | `Headers { `, then for each field in insertion order the name nested, `: `, the value nested, separated by `, `, then ` }`; `Headers {}` when empty (STR7) | the same |
 
+Generic code writes the same text. A value of a type parameter has the text of its type argument at its level, because `Display` passes both text functions (TYP13).
+
 A record prints the Canoa name of each field on every target, never the escaped native name of MOD5 (SYN4): a field named `type` prints `type`, also where Rust writes `r#type`.
 
 The escapes of a nested `string` or `char` (STR7): `"` is `\"`, `\` is `\\`, U+000A is `\n`, U+000D is `\r`, U+0009 is `\t`, and every other code point below U+0020 is `\u{hex}` with lower-case hex digits and no leading zero (`\u{1b}`, `\u{0}`). Every other scalar, U+007F included, is itself.
@@ -1739,7 +1752,7 @@ export fn main() {
 
 A module holds declarations only, so the calls stand in `main` (MOD3).
 
-The emitters write this text through the text items of 11.1 and their append forms, and through the routines of section 7. The TypeScript text of a type whose text at the top level equals ECMAScript `String(x)` (`string`, `bool`, the numbers held in a `number` or a `bigint`) is that native conversion.
+The emitters write this text through the text items of 11.1 and their append forms, and through the routines of section 7. The TypeScript text of a type whose text at the top level equals ECMAScript `String(x)` (`string`, `bool`, the numbers held in a `number` or a `bigint`) is that native conversion, through the template hole `${x}` (11.1).
 
 ### 13.2 `print`
 
@@ -1749,16 +1762,17 @@ Under the start function `cn_main` the runtime may keep the bytes in a buffer of
 
 | | TypeScript | Rust | Swift | Kotlin |
 | --- | --- | --- | --- | --- |
-| `print(x)` | `cn_print(<text of x>)` | `cn_rt::print(\|cn_o\| <the text of x into cn_o>)` | `cnPrint { cn_o in <the text of x into cn_o> }` | `cnPrint { cn_o -> <the text of x into cn_o> }` |
+| `print(x)` | `cn_print(<text of x>)` | `cn_rt::print(\|cn_o\| <the text of x into cn_o>)` | `cnPrint { (cn_o: inout CnWriter) in <the text of x into cn_o> }` | `cnPrint { cn_o -> <the text of x into cn_o> }` |
 
-- The text of `x` is built by 11.1, then the runtime appends U+000A and writes the UTF-8 bytes. Rust, Swift and Kotlin build the text in a buffer of this call of `print` (the runtime may reuse one buffer for each depth of nested calls); Kotlin encodes it with `Charsets.UTF_8`; TypeScript encodes with `cn_utf8Encode` (11.6) on a server platform. The native write is that of `execution.md`, section 3.7. The runtime passes the line on only when its text is complete: into its own buffer under `cn_main`, or to the native write without it (`execution.md`, section 3.7). So a `print` inside a function that `x` calls writes its line first, as on TypeScript, and a trap in `x` leaves no part of the line (ERR3, point 4).
+- The text of `x` is built by 11.1, then the runtime appends U+000A and writes the UTF-8 bytes. Rust, Swift and Kotlin build the text in a buffer that only this call of `print` uses and that starts empty (STR7); Kotlin encodes it with `Charsets.UTF_8`; TypeScript encodes with `cn_utf8Encode` (11.6) on a server platform. The native write is that of `execution.md`, section 3.7. The runtime passes the line on only when its text is complete: into its own buffer under `cn_main`, or to the native write without it (`execution.md`, section 3.7). So a `print` inside a function that `x` calls writes its line first, as on TypeScript, and a trap or a `process.exit` in `x` leaves no part of the line (STR7). A flush while `x` is evaluated (before a trap line, in `process.exit`, before a call of an `extern fn`, or at the end of an inner `print` on a terminal) writes only whole lines of other calls of `print`.
+- The Swift closure writes the type of `cn_o`, because TGT4 gives a written type to every closure parameter that Swift would infer through a closure (`../targets/swift.md`, section 7.7).
 - The argument of `print` holds no part that leaves or waits. Rust, Swift and Kotlin write its text inside a closure. In a closure a `return` leaves only the closure or does not compile, and `break`, `continue`, a native `?` and `await` do not compile. So lowering first moves out of the argument each `?? return`, `?? break`, `?? continue`, `try`, `match` value with a block arm and `await`, with the split of 11.3. It does this on every target, with or without append forms (CD-numtext-36; `../toolchain/ir.md`, section 10.2.9, rule 9).
 - In a browser `print` is `console.log(text)` with no line feed of its own (`execution.md`).
 - The bytes never depend on the platform: no `\r\n` on Windows, no encoding of the console. Kotlin never uses `System.out.println`, whose encoding and line end depend on the platform.
 
 ## 14. The runtime functions of this chapter
 
-The runtime of each target holds these functions (NUM5, STR3, TGT6). The target chapters (`../targets/typescript.md`, `../targets/rust.md`, `../targets/swift.md`, `../targets/kotlin.md`) list the whole runtime; this section gives the functions that the rows of this chapter call, with their signatures. A function that traps calls the trap function of `execution.md` with the line named in the column "Traps". The native types of `char[]`, `string[]`, `u8[]` and of a tuple are those of TGT2 to TGT5; the tables write a native type only where a decision or this chapter fixes it. On Kotlin a `char[]` is a `CnIntList` over `IntArray`, as an `i32[]` is (TGT5). The Kotlin functions that make or read a `char[]`, `cnStrChars` and `cnJoinChars`, use it. In the plain form of TGT5 a `char[]` is a `MutableList<Int>`, and these two functions use that type in place of `CnIntList` (ROAD, rule 4; the switch `primitive_lists` of `../toolchain/ir.md`, section 3.3).
+The runtime of each target holds these functions (NUM5, STR3, TGT6). The target chapters (`../targets/typescript.md`, `../targets/rust.md`, `../targets/swift.md`, `../targets/kotlin.md`) list the whole runtime; this section gives the functions that the rows of this chapter call, with their signatures. A function that traps calls the trap function of `execution.md` with the line named in the column "Traps". A TypeScript function with an optional result returns `undefined` for `null`, because a Canoa `null` is `undefined` there (TGT2, `null` rules 1 and 2). The native types of `char[]`, `string[]`, `u8[]` and of a tuple are those of TGT2 to TGT5; the tables write a native type only where a decision or this chapter fixes it. On Kotlin a `char[]` is a `CnIntList` over `IntArray`, as an `i32[]` is (TGT5). The Kotlin functions that make or read a `char[]`, `cnStrChars` and `cnJoinChars`, use it. In the plain form of TGT5 a `char[]` is a `MutableList<Int>`, and these two functions use that type in place of `CnIntList` (ROAD, rule 4; the switch `primitive_lists` of `../toolchain/ir.md`, section 3.3).
 
 ### 14.1 Numbers
 
@@ -1781,17 +1795,18 @@ The runtime of each target holds these functions (NUM5, STR3, TGT6). The target 
 | `**` of `float` | (native `**`) | `float_pow(a: f64, b: f64) -> f64` | `cnFloatPow(_ a: Double, _ b: Double) -> Double` | (native `Math.pow`) | none | 6.2 |
 | `Math.min`, `Math.max` of `float` | (native) | `float_min(a: f64, b: f64) -> f64`, `float_max` | `cnFloatMin(_ a: Double, _ b: Double) -> Double`, `cnFloatMax` | (native) | none | 6.2 |
 | `Math.sign` of `float` | (native `Math.sign`) | `float_sign(x: f64) -> f64` | `cnFloatSign(_ x: Double) -> Double` | (native `Math.signum`) | none | 6.2 |
+| C math functions | (native `Math`) | (native methods) | `cnSin(_ x: Double) -> Double`, `cnCos`, `cnTan`, `cnAsin`, `cnAcos`, `cnAtan`, `cnExp`, `cnLog`, `cnLog2`, `cnLog10`, `cnCbrt`, `cnAtan2(_ y: Double, _ x: Double) -> Double`, `cnHypot(_ a: Double, _ b: Double) -> Double` | (native `Math` and `kotlin.math.log2`) | none | 6.2 |
 | `Math.abs` of a signed fixed type | (inline) | (native `wrapping_abs`) | `cnWrapAbs<T: FixedWidthInteger & SignedInteger>(_ a: T) -> T` | (native) | none | 6.3 |
 | `compare` of `float` | `cn_floatCompare(a: number, b: number): number` | `float_compare(a: f64, b: f64) -> i64` | `cnFloatCompare(_ a: Double, _ b: Double) -> Int` | `cnFloatCompare(a: Double, b: Double): Long` | none | 4.1 |
-| `.div`, `%` of a fixed type | (inline) | `wrap_div(a: T, b: T) -> T`, `wrap_rem`, one for each `T` of `i8` to `u64` | `cnWrapDiv<T: FixedWidthInteger>(_ a: T, _ b: T) -> T`, `cnWrapRem` | `cnDiv(a: T, b: T): T`, `cnRem`, one overload for each of `Byte`, `Short`, `Int`, `Long`, `UByte`, `UShort`, `UInt`, `ULong` | `division by zero` | 6.3 |
+| `.div`, `%` of a fixed type | (inline) | `wrap_div<T: CnFixed>(a: T, b: T) -> T`, `wrap_rem`; `CnFixed` is a trait of the runtime with one impl for each type of `i8` to `u64` (`../targets/rust.md`, section 12.2, CD-rust-7) | `cnWrapDiv<T: FixedWidthInteger>(_ a: T, _ b: T) -> T`, `cnWrapRem` | `cnDiv(a: T, b: T): T`, `cnRem`, one overload for each of `Byte`, `Short`, `Int`, `Long`, `UByte`, `UShort`, `UInt`, `ULong` | `division by zero` | 6.3 |
 | `T(x)` with a test | (inline) | `fit<T: TryFrom<S>, S>(x: S) -> T` | `cnFit<T: FixedWidthInteger, S: BinaryInteger>(_ x: S, _ type: T.Type) -> T` | `cnToI8(x: Long): Byte`, `cnToI16`, `cnToI32`, `cnToI64`, `cnToU8(x: Long): UByte`, `cnToU16`, `cnToU32`, `cnToU64`, and the same eight for `x: ULong` | `conversion out of range` | 6.5 |
 | `int(x)` of `i64`, `u64` | (inline) | `int_from_i64(x: i64) -> i64`, `int_from_u64(x: u64) -> i64` | `cnIntFromI64(_ x: Int64) -> Int`, `cnIntFromU64(_ x: UInt64) -> Int` | `cnIntFromI64(x: Long): Long`, `cnIntFromU64(x: ULong): Long` | `conversion out of range` | 6.5 |
 | `char(n)` | (inline) | `char_from(n: i64) -> char` | `cnCharFrom(_ n: Int) -> Unicode.Scalar` | `cnCharFrom(n: Long): Int` | `invalid char` | 6.5 |
 | text of a whole number | (native) | `write_int(out: &mut String, x: i64)`, `write_uint(out: &mut String, x: u64)` | `CnWriter.write(_:)` | (native `append`) | none | 7.1 |
 | text of a `float` | (native) | `write_float(out: &mut String, x: f64)` | `cnWriteFloat(_ w: inout CnWriter, _ x: Double)`, `cnFloatText(_ x: Double) -> String` | `cnAppendFloat(sb: StringBuilder, x: Double)`, `cnFloatText(x: Double): String` | none | 7.2 |
 | `toFixed` | (native, with the test of 7.3) | `to_fixed(out: &mut String, x: f64, d: i64)` | `cnWriteFixed(_ w: inout CnWriter, _ x: Double, _ d: Int)`, `cnToFixed(_ x: Double, _ d: Int) -> String` | `cnAppendFixed(sb: StringBuilder, x: Double, d: Long)`, `cnToFixed(x: Double, d: Long): String` | `invalid argument` | 7.3 |
-| `int.parse` | `cn_parseInt(text: string): number \| null` | `parse_int(text: &str) -> Option<i64>` | `cnParseInt(_ text: String) -> Int?` | `cnParseInt(text: String): Long?` | none | 7.4 |
-| `float.parse` | `cn_parseFloat(text: string): number \| null` | `parse_float(text: &str) -> Option<f64>` | `cnParseFloat(_ text: String) -> Double?` | `cnParseFloat(text: String): Double?` | none | 7.4 |
+| `int.parse` | `cn_parseInt(text: string): number \| undefined` | `parse_int(text: &str) -> Option<i64>` | `cnParseInt(_ text: String) -> Int?` | `cnParseInt(text: String): Long?` | none | 7.4 |
+| `float.parse` | `cn_parseFloat(text: string): number \| undefined` | `parse_float(text: &str) -> Option<f64>` | `cnParseFloat(_ text: String) -> Double?` | `cnParseFloat(text: String): Double?` | none | 7.4 |
 
 The Rust functions carry `#[inline(always)]` and the Swift functions `@inline(__always)`, except the text routines and the parsers. The Rust runtime holds `const _: () = assert!(usize::BITS == 64);`, and the Swift runtime holds `#if _pointerBitWidth(_32)` with `#error` (6.6; TGT3, TGT4).
 
@@ -1805,11 +1820,11 @@ The Rust functions carry `#[inline(always)]` and the Swift functions `@inline(__
 | text of a `char` | (native) | (native) | (native) | `cnCharText(c: Int): String` | none | 8.4 |
 | count | `cn_strCount(s: string): number` | `str_count(s: &str) -> i64` | (native) | (native) | none | 8.6 |
 | chars | `cn_strChars(s: string): number[]` | (native) | (native) | `cnStrChars(s: String): CnIntList` (TGT5) | none | 8.6 |
-| `at` | `cn_strAt(s: string, i: number): number \| null` | `str_at(s: &str, i: i64) -> Option<char>` | `cnStrAt(_ s: String, _ i: Int) -> Unicode.Scalar?` | `cnStrAt(s: String, i: Long): Int?` | none | 9 |
+| `at` | `cn_strAt(s: string, i: number): number \| undefined` | `str_at(s: &str, i: i64) -> Option<char>` | `cnStrAt(_ s: String, _ i: Int) -> Unicode.Scalar?` | `cnStrAt(s: String, i: Long): Int?` | none | 9 |
 | `slice` | `cn_strSlice(s: string, a: number, b?: number): string` | `str_slice(s: &str, a: i64, b: i64) -> &str`, `str_slice_from(s: &str, a: i64) -> &str` | `cnStrSlice(_ s: String, _ a: Int) -> Substring`, `cnStrSlice(_ s: String, _ a: Int, _ b: Int) -> Substring` | `cnStrSlice(s: String, a: Long): String`, `cnStrSlice(s: String, a: Long, b: Long): String` | none | 9 |
-| `indexOf`, `lastIndexOf` | `cn_strIndexOf(s: string, t: string): number \| null`, `cn_strLastIndexOf` | `str_index_of(s: &str, t: &str) -> Option<i64>`, `str_last_index_of` | `cnStrIndexOf(_ s: String, _ t: String) -> Int?`, `cnStrLastIndexOf` | `cnStrIndexOf(s: String, t: String): Long?`, `cnStrLastIndexOf` | none | 9 |
+| `indexOf`, `lastIndexOf` | `cn_strIndexOf(s: string, t: string): number \| undefined`, `cn_strLastIndexOf` | `str_index_of(s: &str, t: &str) -> Option<i64>`, `str_last_index_of` | `cnStrIndexOf(_ s: String, _ t: String) -> Int?`, `cnStrLastIndexOf` | `cnStrIndexOf(s: String, t: String): Long?`, `cnStrLastIndexOf` | none | 9 |
 | search | (native) | (native) | `cnStrIncludes(_ s: String, _ t: String) -> Bool`, `cnStrStartsWith`, `cnStrEndsWith` | (native) | none | 10.2 |
-| cut functions | `cn_strBefore(s: string, t: string): string \| null`, `cn_strAfter`, `cn_strBeforeLast`, `cn_strAfterLast`, `cn_strStripPrefix`, `cn_strStripSuffix`; `cn_strSplitOnce(s: string, t: string): [string, string] \| null` | (native) | `cnStrBefore(_ s: String, _ t: String) -> Substring?` and the five others; `cnStrSplitOnce(_ s: String, _ t: String) -> CnTuple2<String, String>?` (the tuple of TGT4) | `cnStrBefore(s: String, t: String): String?` and the five others; `cnStrSplitOnce(s: String, t: String): CnTuple2<String, String>?` (the tuple of TGT5) | none | 10.3 |
+| cut functions | `cn_strBefore(s: string, t: string): string \| undefined`, `cn_strAfter`, `cn_strBeforeLast`, `cn_strAfterLast`, `cn_strStripPrefix`, `cn_strStripSuffix`; `cn_strSplitOnce(s: string, t: string): readonly [string, string] \| undefined` (the tuple of TGT2) | (native) | `cnStrBefore(_ s: String, _ t: String) -> Substring?` and the five others; `cnStrSplitOnce(_ s: String, _ t: String) -> CnTuple2<String, String>?` (the tuple of TGT4) | `cnStrBefore(s: String, t: String): String?` and the five others; `cnStrSplitOnce(s: String, t: String): CnTuple2<String, String>?` (the tuple of TGT5) | none | 10.3 |
 | `split` | `cn_strSplit(s: string, t: string): string[]` | `str_split(s: &str, t: &str) -> Vec<String>` | `cnStrSplit(_ s: String, _ t: String) -> [String]` | `cnStrSplit(s: String, t: String): MutableList<String>` | `invalid argument` | 10.4 |
 | `lines` | `cn_strLines(s: string): string[]` | (native) | `cnStrLines(_ s: String) -> [String]` | `cnStrLines(s: String): MutableList<String>` | none | 10.5 |
 | `trim`, `trimStart`, `trimEnd` | (native) | `str_trim(s: &str) -> &str`, `str_trim_start`, `str_trim_end` | `cnStrTrim(_ s: String) -> Substring`, `cnStrTrimStart`, `cnStrTrimEnd` | `cnStrTrim(s: String): String`, `cnStrTrimStart`, `cnStrTrimEnd` | none | 10.6 |
@@ -1820,7 +1835,7 @@ The Rust functions carry `#[inline(always)]` and the Swift functions `@inline(__
 | `join` of other `Joinable` | `cn_joinChars(xs: number[], sep: string): string` | `join<T: CnText>(xs: &[T], sep: &str) -> String` | `cnJoin<T>(_ xs: [T], _ sep: String) -> String` | `cnJoin(xs, sep: String): String`, one overload for each Kotlin element type of the other `Joinable` types; `cnJoinChars(xs: CnIntList, sep: String): String` for a `char[]` (TGT5) | none | 10.11 |
 | writer | (none) | (`String`) | `struct CnWriter` with `init()`, `init(capacity: Int)`, `write(_:)` for `String`, `Substring`, `Unicode.Scalar`, `Int`, `Int64`, `UInt64`, `consuming func finish() -> String`, `toString() -> String` (11.5) | (`StringBuilder`) | none | 11.5 |
 | UTF-8 encode | `cn_utf8Encode(s: string): Uint8Array` | (native) | (native) | (native) | none | 11.6 |
-| UTF-8 decode | `cn_utf8Decode(b: Uint8Array): string \| null` | (native) | `cnUtf8Decode(_ b: [UInt8]) -> String?` | `cnUtf8Decode(b: ByteArray): String?` | none | 12 |
+| UTF-8 decode | `cn_utf8Decode(b: Uint8Array): string \| undefined` | (native) | `cnUtf8Decode(_ b: [UInt8]) -> String?` | `cnUtf8Decode(b: ByteArray): String?` | none | 12 |
 | `Bytes` | `cn_bytesEq(a: Uint8Array, b: Uint8Array): boolean` | `bytes_slice(b: &[u8], a: i64, e: i64) -> Vec<u8>` | `cnBytesSlice(_ b: [UInt8], _ a: Int, _ e: Int) -> [UInt8]` | `cnBytesFrom(xs): ByteArray`, `cnBytesToArray(b: ByteArray)`, `cnBytesSlice(b: ByteArray, a: Long, e: Long): ByteArray` | none | 12 |
 | `print` | `cn_print(text: string): void` | `print(f: impl FnOnce(&mut String))` | `cnPrint(_ f: (inout CnWriter) -> Void)` | `cnPrint(f: (StringBuilder) -> Unit)` | none | 13.2 |
 
@@ -1835,7 +1850,7 @@ Each row is a point that the decisions do not fix; this chapter fixes it. A row 
 | CD-numtext-1 | Removed. NUM4 fixes this point (ruling R1-075); section 2.2 cites it. | 2.2 |
 | CD-numtext-2 | Removed. The types of literal operands are the rules of `types-and-checking.md`, section 6.6; section 2.2 cites them. | 2.2 |
 | CD-numtext-3 | The `-` in front of a literal belongs to the literal for the type and the range, with any spacing; it never changes precedence. | 2.3 |
-| CD-numtext-4 | Every emitter prints a literal from its value in decimal, with the spellings of each target; an `f32` literal prints the shortest decimal of the `f32` value. | 2.4 |
+| CD-numtext-4 | Every emitter prints a literal from its value in decimal, with the spellings of each target; an `f32` literal prints the text `D` of its binary32 value as a `float` (section 7.2), `0.10000000149011612` for `0.1`; a `float` or `f32` literal whose value is -0 keeps its sign. | 2.4 |
 | CD-numtext-5 | Removed. `Math.abs`, `Math.sign`, `Math.min` and `Math.max` take every number type by `prelude-and-std.md` (CD-prelude-12); section 3.2 cites it. | 3.2 |
 | CD-numtext-6 | Removed. The places of the implicit conversion from `int` to `float` are those of `types-and-checking.md`, section 5.1; section 3.2 cites them. | 3.2 |
 | CD-numtext-7 | The interval analysis runs once, after the ownership pass and before `legalize`; it is intraprocedural; bounds clamp at ±2^100; a captured `const` keeps its interval. | 3.3 |
@@ -1850,21 +1865,21 @@ Each row is a point that the decisions do not fix; this chapter fixes it. A row 
 | CD-numtext-16 | Ratified: now ERR2 (ruling R1-006). | 4.3 |
 | CD-numtext-17 | Removed. The member list of `Math` is CD-prelude-12 of `prelude-and-std.md`; section 4.4 gives the class of each member and section 6 its forms. | 4.4 |
 | CD-numtext-18 | Ratified: now TGT3 (ruling R1-052). | 6.6 |
-| CD-numtext-19 | Swift `toFixed` formats with the C `vsnprintf` (through `withVaList`) and the format `"%.*f"`, with the tie step of Rust. | 7.3 |
+| CD-numtext-19 | Swift `toFixed` formats with the C `vsnprintf`, with the format `"%.*f"` and the tie step of Rust. It calls `vsnprintf` through the private wrapper `cnCFormatFixed`, which names the module, inside `Swift.withVaList`. | 7.3 |
 | CD-numtext-20 | An escape of a surrogate or of a value above `10FFFF` in a literal is a compile error; the table of literal spellings for each target, with the bidirectional controls always escaped and `\'` in a Rust `char` literal. | 8.3 |
 | CD-numtext-21 | `s.slice()` is `s`; an end of type `int?` is printed as `b ?? MAX`; the same for `Bytes.slice`, whose left-out start is `0` and left-out end is MAX outside TypeScript. | 9.2, 12 |
-| CD-numtext-22 | The text functions take exactly the listed arguments; the extra arguments of TypeScript are compile errors. | 9.1, 10.1 |
+| CD-numtext-22 | Ratified: now STR3 (ruling R5-014). | 9.1, 10.1 |
 | CD-numtext-23 | The lint `text-index-loop` is a warning. It reports `s.at(i)` and `s.slice(i, ..)` where `i` is the counter of the enclosing range loop, or a `let` that the enclosing `while` loop changes only by steps of 1. | 9.3 |
 | CD-numtext-24 | White space is the fixed list of 10.1, not a Unicode property. | 10.1 |
 | CD-numtext-25 | Ratified: now STR2 (ruling R1-048). | 10.5 |
 | CD-numtext-26 | The Unicode version is 15.0, with the floors of TGT2 to TGT5. | 10.12 |
 | CD-numtext-27 | `+` on strings is a template; a chain of `+` is one template. | 11.1 |
-| CD-numtext-28 | Lowering derives one text item for each `Display` array, tuple, optional, set, map, record and enum type: `cn_show_<T>` for a named type, otherwise `cn_show_<n>`, numbered per file in IR order. It returns `string`, and its append form appends on Rust, Swift and Kotlin. | 11.1 |
-| CD-numtext-29 | The five conditions of a builder; the parts of its initializer are written into an empty buffer, and each read converts the buffer (`toString()` on Swift and Kotlin). | 11.2 |
+| CD-numtext-28 | Lowering derives one text item for each `Display` array, tuple, optional, set, map, record and enum type: `cn_show_<T>` for a named type, otherwise `cn_show_<n>`, numbered per file in the order of the first need (`../toolchain/ir.md`, section 8.2). It returns `string`, and its append form appends on Rust, Swift and Kotlin. A raw-value enum with `string` raw values also has `cn_inner_<T>`, and an optional of a `string`, a `char`, such an enum or a type parameter has `cn_inner_<n>` when a hidden argument needs it (ruling R5-015). | 11.1 |
+| CD-numtext-29 | The five conditions of a builder; the parts of its initializer are written into an empty buffer, and each read converts the buffer (`toString()` on Swift and Kotlin; on Swift `finish()` at a read with the store mark `move`, which is the last use). | 11.2 |
 | CD-numtext-30 | The body of an append form: the copied body (form A: every `return` returns a template or a literal, or every `return` is `return s` of one builder local that is not declared inside a loop and has no other read) or the wrapper (form B); a `return` in `a ?? return e` counts, and the copied body first makes it the statement `if (a == null) { return e }`. | 11.3 |
 | CD-numtext-31 | Removed. STR4 fixes this point (ruling R1-051); section 11.6 cites it. | 11.6 |
 | CD-numtext-32 | Ratified: now STR7 (ruling R1-055). | 13.1 |
 | CD-numtext-33 | Each occurrence of a form gets its own temporaries. Lowering and `legalize` number the temporaries of a function in IR order. A string loop stores a receiver that is not simple in a temporary first. A name that a printed form adds carries the reserved prefix (`cn_v`, `cn_o`). | 1.1, 8.6 |
 | CD-numtext-34 | Swift prints `String(e)`, or `e.map(String.init)` for an optional, around a runtime call that returns a `Substring`, except in append position; a runtime function whose result is a tuple or an array builds `String` values. | 9.2 |
 | CD-numtext-35 | Swift `string.fromUtf8` uses `String(validating:as:)` where the system has it, and a strict `Unicode.UTF8` decode loop otherwise. | 12 |
-| CD-numtext-36 | A template in append position holds no part that leaves, and the argument of `print` holds no part that leaves or waits. Lowering first moves out of it each `?? return`, `?? break`, `?? continue`, `try` and `match` value with a block arm, and in `print` also each `await`, on every target. The text of `print` is built in a buffer of the call and passed on whole. | 11.2, 11.3, 13.2 |
+| CD-numtext-36 | A template in append position holds no part that leaves, and the argument of `print` holds no part that leaves or waits. Lowering first moves out of it each `?? return`, `?? break`, `?? continue`, `try` and `match` value with a block arm, and in `print` also each `await`, on every target. The text of `print` is built in a buffer of the call and passed on whole; this part is ratified as STR7 (ruling R5-019). | 11.2, 11.3, 13.2 |

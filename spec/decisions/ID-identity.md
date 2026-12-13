@@ -28,19 +28,19 @@ Fixed names:
 - project file `canoa.json`;
 - language id `canoa`;
 - diagnostics `CN####`;
-- generated helper names start with `cn_`, or with `Cn` or `cn` and an upper-case letter (`CnMap`, and in Swift `cnMain` and `cnMoved`).
+- generated helper names start with `cn_`, or with `Cn` or `cn` and an upper-case letter (`CnMap`; `cnMain` and `cnTestMain` in Swift and Kotlin; `cnMoved` in Swift).
 
-The prefix of the helper names is reserved. A user name that starts with `cn_`, or with `Cn` or `cn` and an upper-case letter, is an error (MOD5). The form `cn` and an upper-case letter covers the generated Swift names of MOD3 and TGT4.
+The prefix of the helper names is reserved. A user name that starts with `cn_`, or with `Cn` or `cn` and an upper-case letter, is an error (MOD5). The form `cn` and an upper-case letter covers the start functions of Swift and Kotlin (MOD3, PRJ7) and the Swift names of TGT4.
 
 The folder `.canoa/` inside a project holds only tool files. It is never a source folder of a native build (PRJ1). Its content:
 
 | Path | Content | Decision |
 | --- | --- | --- |
-| `.canoa/types/` and `.canoa/tsconfig.json` | the declaration mirror of TypeScript and its settings | FFI8 |
+| `.canoa/types/` and `.canoa/tsconfig.json` | the declaration mirror of TypeScript and its settings | FFI8, TOOL2 |
 | `.canoa/maps/` | the span maps of Rust and Kotlin | TOOL11 |
 | `.canoa/test/<target>/` | test scratch: the scratch host of `canoa test` and `canoa run` for each target | MOD4, TOOL5 |
 | `.canoa/api/<target>.txt` | the recorded API; the user commits it | MOD2, PRJ6 |
-| `.canoa/check/ts/` | the TypeScript files that plain `canoa check` generates for `tsc`, the runtime file, and a copy of each hand-written TypeScript file of the source folder | TOOL2, FFI11 |
+| `.canoa/check/ts/` | the TypeScript files that plain `canoa check` generates for `tsc`, the runtime file, a copy of each hand-written TypeScript file of the source folder, the `tsconfig.json` of the folder, and the build information that `tsc` keeps there (`tsconfig.tsbuildinfo`) | TOOL2, FFI11 |
 
 **Why.** Plain `canoa check` runs `tsc` over generated TypeScript (FFI11). With Vite the generated files are only in memory, and no folder was named for them (issue 7). Generated names use the prefix, and no rule forbade a user name that starts with it (issue 33). The Swift start function `cnMain` (MOD3) and the hidden enum case `cnMoved` (TGT4) start with `cn` and an upper-case letter, so a user name of that form could collide with them. `canoa run` builds the same scratch host as `canoa test` (MOD4).
 
