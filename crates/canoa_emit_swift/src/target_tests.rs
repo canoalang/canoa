@@ -87,14 +87,13 @@ fn every_case_compiles_and_runs() {
     let Some(dir) = out_dir("cases") else { return };
     let mut files = Vec::new();
     let mut entry = String::from(
-        "import Foundation\n\nlet cnArgs = [CommandLine.arguments[0]] + CommandLine.arguments.dropFirst(2)\n\
+        "import Foundation\n\nlet cnCaseArgs = [CommandLine.arguments[0]] + CommandLine.arguments.dropFirst(2)\n\
          switch CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : \"\" {\n",
     );
     for (i, case) in CASES.iter().enumerate() {
         let start = format!("c{i:02}_cnMain");
         let options = EmitOptions {
             namespace: Some(format!("c{i:02}").into()),
-            entry: Some(start.clone().into()),
             ..EmitOptions::default()
         };
         for file in emit(&(case.ir)(), &options)
@@ -109,7 +108,7 @@ fn every_case_compiles_and_runs() {
             }
         }
         entry.push_str(&format!(
-            "case \"{}\": exit(await {start}(cnArgs))\n",
+            "case \"{}\": exit(await {start}(cnCaseArgs))\n",
             case.name
         ));
     }

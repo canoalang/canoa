@@ -32,7 +32,7 @@ Words in **bold** are defined where they stand. `[0.1]` is the scope of this cha
 - **Root file**: `<out>/cn_root.rs`, the module tree of the build unit (PRJ7).
 - **Runtime**: the file `<out>/cn_rt.rs`, the Rust module `crate::canoa::cn_rt` (TGT6). A **runtime part** is a named group of runtime items (section 12.1).
 - **Host crate**: the Cargo crate of the user that includes the root file. Canoa never edits its manifest (G7).
-- **Plain type**: `int`, `float`, `bool`, `char`, the fixed-width number types, and an enum or record whose fields are all plain (VAL3). A plain type is `Copy` in Rust (CD-rust-1).
+- **Plain type**: a type of the class plain of `../language/values-and-ownership.md`, section 3.1: a number, `bool`, `char`, an enum without payload, and a tuple, optional or enum whose parts are all plain and that has no indirect field. A record and a type parameter are never plain. A plain type is `Copy` in Rust (CD-rust-1). A `Copy` type need not be plain: `cn_rt::CnRange` is `Copy`, and a range is shared heap.
 - **Read-only parameter**, **`&` parameter**, **owned parameter**: the three parameter kinds of VAL4.
 - **View**: a Rust reference that the printer writes where the IR marks a view (`@view`, VAL5).
 - **Cell**: a `std::cell::Cell` or `std::cell::RefCell` that holds a shared value: a top-level `let`, a lazy cell, or a captured variable that a closure writes (TGT3).
@@ -65,7 +65,7 @@ The TEST3 check runs `rustc --edition 2024 -D warnings` on one file. In a Cargo 
 The root file puts two attributes on `mod canoa` (R2-048):
 
 ```rust
-#[allow(dead_code, unused_variables, unused_assignments, non_snake_case, non_camel_case_types, non_upper_case_globals)]
+#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]
 #[forbid(unsafe_code)]
 ```
 
@@ -76,6 +76,7 @@ The reason for each lint in the first list:
 | `dead_code` | The printer writes the derived items and the codec impls of every type, used or not (L11), and a private function may be unused in one configuration of `#if`. |
 | `unused_variables` | Canoa allows a parameter or a binding that the body never reads, and the printer keeps every name (TGT7). |
 | `unused_assignments` | Canoa accepts a first value that no path reads (`let x = 0`, then `x = f()`): the dead-change error of VAL9 covers only changes (R2-048). |
+| `unreachable_code` | `match e {}` around a call whose result type is `Infallible` (section 4.3): below 1.100 it is an enum with no variant, and rustc reports the match as unreachable (R5-057). |
 | `non_snake_case` | Names that are not `public` keep their Canoa spelling (`firstValid`, `bestSize`), and derived names hold a type name (`cn_show_Item`). |
 | `non_camel_case_types` | A Canoa type name keeps its spelling and may start with a small letter, and PRJ7 names inline record types `CnRec_x_y`. |
 | `non_upper_case_globals` | The storage of a lazy cell is a `static` with a made name (`cn_cell_table`, section 5.7). |
@@ -96,7 +97,7 @@ Generated code and the runtime never use:
 
 1. `unsafe`, `static mut`, raw pointers, `std::mem::transmute`, `#[no_mangle]` and `extern "C"`.
 2. Unstable features (`#![feature]`), build scripts and procedural macros.
-3. Threads, `Arc`, `Mutex` and atomics in module code. The isolate is one thread (FFI10). The runtime uses one `OnceLock` for the thread of the isolate.
+3. Threads, `Mutex` and atomics in module code, and `Arc` anywhere: the output, its runtime included, holds no `Arc` (TGT3, "Reference counts"). The isolate is one thread (FFI10). The runtime uses one `OnceLock` for the thread of the isolate.
 4. `std::collections::HashMap` and `HashSet` for Canoa maps and sets; their order is not the insertion order (TYP7). The runtime uses them nowhere.
 5. `format!`, `println!` and the other formatting macros. Text is built in a `String` with the writers of the runtime (STR4). Two exceptions: the runtime function `write_float` writes `{:e}` and `{:.*e}` of `abs(x)` with `write!` into a buffer on the stack to get the shortest digits of a `float` (section 15.4; `../language/numbers-and-text.md`, section 7.2), and `unreachable!()` with no argument: the IR node `Unreachable` prints `unreachable!();` (section 7.1), and the second destructuring of a consumed `match` ends with `else { unreachable!() };` (section 9). No path reaches these lines, so they never format a message.
 6. `.unwrap()` and `.expect()` on a value that the IR does not prove present. An unproved unwrap prints `cn_rt::unwrap` (section 7.3).
@@ -107,18 +108,22 @@ Generated code and the runtime never use:
 
 ### 2.4 Cargo: dependencies, profile and panic strategy
 
-A build unit whose runtime has no part `task` (section 12.1) has no dependency. A build unit whose runtime has the part `task` needs the first line below. A build unit that calls `http.serve` needs all four. `canoa init` writes them into the template; `canoa check` reports a missing line (G7: it never edits a manifest).
+A build unit whose runtime has no part `task` has no dependency (TGT6). A build unit whose runtime has `task` (section 12.1) needs the line of the first block. One that calls `http.serve` needs the four lines of the second block; tokio also turns on `net`. `canoa new` writes them into `Cargo.toml` of the template `api` (`../toolchain/cli-and-projects.md`, section 10.3). `canoa check` and `canoa build` warn for a missing line and for each required feature that a listed line does not turn on; `native-dependency-missing` prints the required line byte for byte (section 14.1 of that chapter). The compiler never edits a manifest (G7).
 
 ```toml
 [dependencies]
 tokio = { version = "1.54", features = ["rt", "sync", "time"] }
-# only with http.serve: add "net" to the features of tokio, and
+```
+
+```toml
+[dependencies]
+tokio = { version = "1.54", features = ["rt", "sync", "time", "net"] }
 hyper = { version = "1.13", features = ["server", "http1"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
 http-body-util = "0.1.5"
 ```
 
-`sync` is needed for `tokio::sync::Notify` (section 10.2). The floors of these crates are below 1.98: tokio 1.85, hyper 1.63, hyper-util 1.85, http-body-util 1.61. `LocalRuntime` is stable from tokio 1.51.0.
+`sync` is needed for `tokio::sync::Notify` (section 10.2). The feature `full` of tokio 1.54.1, hyper 1.13.0 and hyper-util 0.1.21 holds every feature this section names for its crate, so a line with `"full"` needs no other feature (R5-117). The floors of these crates are below 1.98: tokio 1.85, hyper 1.63, hyper-util 1.85, http-body-util 1.61. `LocalRuntime` is stable from tokio 1.51.0.
 
 The release profile of the template:
 
@@ -153,7 +158,7 @@ The root file of a build unit with the modules `shapes` and `ui/list`:
 
 ```rust
 // Generated by canoa from canoa.json. Do not edit.
-#[allow(dead_code, unused_variables, unused_assignments, non_snake_case, non_camel_case_types, non_upper_case_globals)]
+#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]
 #[forbid(unsafe_code)]
 pub mod canoa {
     pub mod cn_rt {
@@ -216,7 +221,7 @@ use crate::canoa::geometry::{Point, area, cn_show_Point};
 
 The line holds the types, the functions and the derived items that the module uses. It holds no `const` and no `static`: a use of a top-level binding of another module prints its full path (section 3.6). A module of a dependency package has the package name as its first path part (MOD1).
 
-Each top-level item starts with a position comment `// <path>:<line>`, the line of the Canoa declaration. A method inside `impl` has the comment on the line before its `fn`. Consecutive methods of one type are printed in one `impl <Type> { ... }` block. A made item has the line of the span of its `Origin::Made` (`../toolchain/ir.md`, section 4.1, rule 6): a derived item of a named type has the line of the type, and a numbered item of a structural type has the line of the node that first needs it. In the sample, `cn_show_4` has line 7 (the text of `Item` needs the text of `string[]`), and `cn_show_8` has line 79 (`print(byTag)`).
+Each top-level item starts with a position comment `// <path>:<line>`, the line of the Canoa declaration. A method inside `impl` has the comment on the line before its `fn`. Consecutive methods of one type are printed in one `impl <Type> { ... }` block. A made item has the line of the span of its `Origin::Made` (`../toolchain/ir.md`, section 4.1, rule 6): a derived item of a named type has the line of the type, and a numbered item has the line of the node that first needs it: an item of a structural type, and the JSON item of a named type with its type arguments put in, also of a type of this file (`../toolchain/ir.md`, sections 4.1, rule 6, and 8.4, rule 5). In the sample, `cn_show_4` has line 7 (the text of `Item` needs the text of `string[]`), and `cn_show_8` has line 79 (`print(byTag)`).
 
 ### 3.4 Visibility
 
@@ -230,6 +235,7 @@ Each top-level item starts with a position comment `// <path>:<line>`, the line 
 | a derived item and a codec impl of an `export` or `public` type | `pub(crate)` |
 | a derived item of a structural type (numbered, `cn_show_4`) and the JSON items of a module | no visibility word |
 | a native entry and `cn_main` | `pub` |
+| the body `cn_b_<name>` of a `public` function | `pub(crate)` |
 
 ### 3.5 Names and reserved words
 
@@ -313,7 +319,8 @@ The printer writes the Rust name of a declaration `T`, `f` or `x` in these place
 | `<out>/cn_rec.rs` | each inline record type of the build unit as a `pub struct` with `pub` fields and the name of PRJ7 (so a `public` signature can name it), its derived items, its `CnShow` and `CnCompare` impls when it has them, and its `CnJson` impl (L12). A build unit with no inline record type gets a file with the header only. |
 | `<out>/cn_test.rs` (with `options.tests`) | section 5.10 |
 | `.canoa/api/rust.txt` | the recorded API (MOD2) |
-| `src/main.rs` (written once by `canoa init`) | section 11.1 |
+
+`src/main.rs` is not a project file. It is the entry file of the template `api`, which `canoa new` writes once, and then it is the user's file (MOD3, PRJ3; `../toolchain/cli-and-projects.md`, sections 10.3 and 12.3). `canoa init` never writes it (section 12.8 of that chapter).
 
 A module that uses an inline record type writes `use crate::canoa::cn_rec::{<names>};`.
 
@@ -322,7 +329,7 @@ A module that uses an inline record type writes `use crate::canoa::cn_rec::{<nam
 | Kind | Native text |
 | --- | --- |
 | `fn` | `pub fn add_todo(list: &mut Vec<Todo>, title: &str) -> Todo` |
-| `fn` (a method) | `pub fn area(self) -> f64`, with the name `Shape.area` |
+| `fn` (a method) | `pub fn area(&self) -> f64`, with the name `Shape.area` |
 | `fn` (generic) | `pub fn largest<T: Clone + cn_rt::CnCompare>(items: &[T]) -> Option<T>` |
 | `fn` (async) | `pub async fn load(id: i64) -> String` |
 | `type` (record) | `pub struct Todo { pub id: i64, pub title: String }` |
@@ -330,9 +337,16 @@ A module that uses an inline record type writes `use crate::canoa::cn_rec::{<nam
 | `type` (`extern type`) | `pub type Clock = crate::host::Clock;` |
 | `enum` | `pub enum Shape { Circle { radius: f64 }, Empty }` |
 | `const` | `pub const LIMIT: i64` |
-| `let` | `pub static COUNT: &'static std::cell::Cell<i64>` |
 
 The runtime names that the heads use are fixed: `crate::canoa::cn_isolate`, `cn_rt::CnTrap`, `cn_rt::int_in`, `cn_rt::error_in`, `cn_rt::CnError`, `cn_rt::CnMap`, `cn_rt::CnSet`, `cn_rt::CnTask`, and the traits `cn_rt::CnCompare`, `cn_rt::CnShow` and `cn_rt::CnJson`. The Rust runtime has no `CnTuple2` to `CnTuple6`: those are runtime structs of Swift and Kotlin (TGT4, TGT5). A tuple in a Rust signature is a Rust tuple: `&(A, B)` as a read-only parameter, `(A, B)` as a result (FFI table of `../decisions/FFI-interop.md`).
+
+The native entry of a `public` method takes the receiver in the read-only form of FFI9: `&self`, also on a plain enum (VAL5). The body keeps `self` (section 5.4).
+
+An `extern` declaration that is not `public` has no line in the recorded API. The hover prints its entry with `ApiDecls::One`, using `../language/interop.md`, section 10.2, rule 6: the generated function head for an inline `extern fn`, the host function head for a host-form `extern fn`, and the alias for an `extern type`. The host forms `extern fn deviceName(): string` and `extern fn readSetting(key: string): Result<string, Error>` give `pub fn device_name() -> String` and `pub fn read_setting(key: &str) -> Result<String, impl std::fmt::Display>`.
+
+### 3.10 The name space of a conformance case
+
+With `EmitOptions::namespace` set (TEST1; `../toolchain/testing.md`, section 6.3), a case is the module `crate::canoa::<id>`. Its files and its own `cn_root.rs`, including its inline `cn_rec`, `cn_test` and module tree, stand under `<out>/<id>/`. Runtime paths stay `crate::canoa::cn_rt` and `crate::canoa::cn_isolate`. A case with host files is never built with a name space: FFI2 reaches a host function by a fixed name.
 
 ## 4. Type mapping
 
@@ -351,7 +365,7 @@ The **owned form** is the type of a field, a `let`, a result and an owned parame
 | `f32` | `f32` | `f32` | `&mut f32` |
 | `string` | `String` | `&str` | `&mut String` |
 | `void` | `()`; a `void` result prints no `->` | | |
-| `never` | `!` (section 4.3) | | |
+| `never` | `std::convert::Infallible` (section 4.3) | | |
 | `T?` | `Option<T>`; section 4.2 | `Option<&T>`; `Option<&str>` for `string?`; `Option<T>` for a plain `T` | `&mut Option<T>` |
 | `T[]` | `Vec<T>` | `&[T]` | `&mut Vec<T>` |
 | `[A, B]` (2 to 6 elements, TGT3) | `(A, B)` | `&(A, B)`; by value when every element is plain | `&mut (A, B)` |
@@ -362,25 +376,25 @@ The **owned form** is the type of a field, a `let`, a result and an owned parame
 | `Task<T>` | `cn_rt::CnTask<T>` | `&cn_rt::CnTask<T>` | `&mut cn_rt::CnTask<T>` |
 | `TextWriter` | `String` (`../language/numbers-and-text.md`, section 11.4) | `&String` (CD-rust-18) | `&mut String` |
 | `Bytes` | `Vec<u8>` | `&[u8]` | `&mut Vec<u8>` |
-| `Range` | `cn_rt::CnRange` (plain, `Copy`) | `cn_rt::CnRange` | `&mut cn_rt::CnRange` |
+| `Range` | `cn_rt::CnRange` (`Copy`) | `cn_rt::CnRange` | `&mut cn_rt::CnRange` |
 | `json.Value` | `cn_rt::json::Value` (TGT6: the runtime holds the `std` types that a target lacks) | `&cn_rt::json::Value` | `&mut cn_rt::json::Value` |
 | `json.JsonError` | `cn_rt::json::JsonError` | `&cn_rt::json::JsonError` | `&mut` |
-| `http.Headers`, `http.Request`, `http.Response`, `http.ServeOptions`, `http.HttpError`, `http.HttpErrorKind` | `cn_rt::http::Headers` and so on, with the same names | `&` of the owned form | `&mut` of the owned form |
-| a record or an enum `T` | `T` | `&T`; `T` for a plain type | `&mut T` |
+| `http.Headers`, `http.Request`, `http.Response`, `http.FetchOptions`, `http.ServeOptions`, `http.HttpError`, `http.HttpErrorKind` | `cn_rt::http::Headers` and so on, with the same names | `&` of the owned form | `&mut` of the owned form |
+| a record or an enum `T` | `T` | `&T`; `T` for a plain enum | `&mut T` |
 | an inline record type | its PRJ7 name, from `crate::canoa::cn_rec` | as a record | as a record |
 | an alias `A = U` | `A` (a Rust `type` alias) | the form of `U` | the form of `U` |
 | a type parameter `T` | `T` | `&T` | `&mut T` |
 | `extern type` (FFI9) | its native type | `&T` | `&mut T` |
-| `(A) => R`, a parameter that the function only calls | `impl FnMut(A') -> R'` | | |
+| `(A) => R`, a parameter that the function only calls | `impl FnMut(A') -> R'`; `&mut dyn FnMut(A') -> R'` in a function with the fact `recursive` (TGT3) | | |
 | `(A) => R`, every other place | `std::rc::Rc<dyn Fn(A') -> R'>` | `&std::rc::Rc<dyn Fn(A') -> R'>` | |
 | `async (A) => R` | `std::rc::Rc<dyn for<'a> Fn(A'a) -> cn_rt::CnFuture<'a, R'>>`; `std::rc::Rc<dyn Fn(A') -> cn_rt::CnFuture<'static, R'>>` when no parameter form holds a reference (CD-rust-17) | | |
 | a TypeScript foreign value (FFI5a) | none: `legalize` for Rust removes every `ts:` import and every use of it, which stand in `#if ts` branches; a foreign value in the Rust IR is an internal error | | |
 
-`A'` is the read-only form of `A`; `R'` is the owned form of `R`. The parameter of a function value is read-only, so `(item: Item) => float` is `impl FnMut(&Item) -> f64` (VAL4). `impl FnMut` needs `mut` on the parameter name (`mut size: impl FnMut(&T) -> f64`). A parameter that the facts show is only called takes the `impl FnMut` form; every other function value takes the `Rc<dyn Fn>` form (TGT3, VAL7). A `public` signature always takes the `Rc<dyn Fn>` form, because it takes every function parameter as kept (MOD2, VAL5).
+`A'` is the read-only form of `A`; `R'` is the owned form of `R`. The parameter of a function value is read-only, so `(item: Item) => float` is `impl FnMut(&Item) -> f64` (VAL4). `impl FnMut` needs `mut` on the parameter name (`mut size: impl FnMut(&T) -> f64`). A parameter that the facts show is only called takes the `impl FnMut` form; in a function with the fact `recursive` it takes `f: &mut dyn FnMut(A') -> R'`, with no `mut`; every other function value takes the `Rc<dyn Fn>` form (TGT3, VAL7). A `public` signature always takes the `Rc<dyn Fn>` form, because it takes every function parameter as kept (MOD2, VAL5). The function types of this table, the cell of a local with `LocalRepr::Cell` (section 7.5), and the handle `CnTask` (section 10.2) are the only `Rc` forms of the Rust output; the output holds no `Arc` (TGT3, "Reference counts"). Module state (section 5.7) and a local with `LocalRepr::StackCell` (section 7.5) hold no `Rc`. The M2 gate checks this (`../toolchain/testing.md`, section 15).
 
 **The lifetime of an `async` function type** (CD-rust-17). The future of an `async` function value can hold the references that its arguments hold, so its type names their lifetime. `A'a` is the read-only form `A'` with the lifetime `'a` written on each reference: `&'a T`, `&'a str`, `&'a [T]`, `Option<&'a T>`. So `async (id: int, name: string) => string` is `std::rc::Rc<dyn for<'a> Fn(i64, &'a str) -> cn_rt::CnFuture<'a, String>>`, and `async (id: int) => string` is `std::rc::Rc<dyn Fn(i64) -> cn_rt::CnFuture<'static, String>>`. Rust rejects `'_` in the result of a `Fn` type with no reference parameter (E0106) and with two (it cannot choose); `for<'a>` serves every count (checked in section 16).
 
-A plain record or enum has `Copy` in its derive list (section 5.1) and is passed by value (CD-rust-1).
+A plain enum has `Copy` in its derive list (section 5.1), and every plain type is passed by value (CD-rust-1). A read-only parameter whose declared type is a type parameter, or holds one, is not plain: it is `&T` (or `Option<&T>`), also when the call binds a plain type.
 
 ### 4.2 An optional of an optional (R3-001)
 
@@ -393,7 +407,7 @@ Generic code never flattens. A type parameter that the signature writes as `T?` 
 
 ### 4.3 `never`
 
-`never` prints `!` in every type position: a result (`-> !`), a parameter, a field, a type argument and a function type. The checks of section 16 compile `!` in each position on rustc 1.100.1 under `-D warnings`, with and without `-O`. The floor 1.98 is not installed on the check machine, so the same check on 1.98 is open (section 18, problem 3).
+`never` prints `std::convert::Infallible` in every position: a result, a parameter, a field, a type argument, an element, the result of a function type and of an `async` function, and the target of a `type` alias (TGT3). Rust 1.98 accepts `!` only as the result of a function or of a function type; from 1.100 on `Infallible` is `!`. An expression of type `never` whose Rust type is `Infallible` prints `match e {}`: `match fail(m) {}`, `match r.bad() {}`, `match f(1) {}`, `match load().await {}`, `match x {}`. `return`, `break`, `continue`, a call of `cn_rt::trap` or another runtime function whose result is `!`, and a conditional or a `match` whose results all have type `!` keep their text. Below 1.100 rustc reports `match e {}` around a call as unreachable, so the root list allows `unreachable_code` (section 2.2). Runtime functions keep `!` (section 12.2). Section 16 checks these forms on 1.100.1; the `1.98` variant of TEST3 builds them on the floor.
 
 ### 4.4 Read-only and owned strings
 
@@ -450,7 +464,7 @@ pub(crate) fn cn_default_Todo_tags() -> Vec<String> {
 
 1. The fields keep their source order. An optional field `f?: T` is `Option<T>`.
 2. A field default is the function `cn_default_<Ty>_<field>` that lowering makes (`../toolchain/ir.md`, section 12.5). A literal that leaves out the field calls it at the literal (VAL12, point 5): `{ id: 1, title: "a" }` prints `Todo { id: 1i64, title: "a".to_string(), done: cn_default_Todo_done(), note: None, tags: cn_default_Todo_tags() }`. A left-out optional field with no default is `None`.
-3. The derive list is `Clone`, then `Copy` for a plain type (CD-rust-1), then `PartialEq` when the type is `Equatable`, then `Eq, Hash` for an enum without payload (`../toolchain/ir.md`, section 11, row 12). A record never derives `Eq` or `Hash`; a map key of a record type is hashed through its `Hashable` impl (section 6.1).
+3. The derive list is `Clone`, then `Copy` for a plain enum, also a generic one by section 5.2 (CD-rust-1; a record is never plain), then `PartialEq` when the type is `Equatable`, then `Eq, Hash` for an enum without payload (`../toolchain/ir.md`, section 11, row 12). A record never derives `Eq` or `Hash`; a map key of a record type is hashed through its `Hashable` impl (section 6.1).
 4. A field whose type holds the record itself, not inside an array, a map or a set, is `Box<T>` (`Option<Box<T>>` when optional). A literal prints `Box::new(v)`, and a read prints `*x.f` or `&*x.f` (TGT3).
 
 ### 5.2 Enums
@@ -471,7 +485,7 @@ pub(crate) enum Align {
 }
 ```
 
-**With payload.** The variant fields are Rust struct-variant fields with the Canoa names. A payload enum whose fields are all plain is `Copy` (the sample `Shape`, section 15).
+**With payload.** The variant fields are Rust struct-variant fields with the Canoa names. A payload enum whose fields are all plain, with no indirect field, derives `Copy` (the sample `Shape`, section 15). A generic enum derives `Copy` when it is plain with `int` put for each type parameter; the derive asks `T: Copy`, so every plain instance is `Copy`.
 
 ```canoa
 enum Event {
@@ -594,14 +608,14 @@ pub(crate) struct Pair<A, B> {
 }
 
 // src/todo.cn:31
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Outcome<T> {
     Done { value: T },
     Pending,
 }
 ```
 
-A generic type never derives `Copy`. The derive macros add `A: Clone` and `A: PartialEq` to their impls, so the type needs no bound of its own.
+A generic record never derives `Copy`. A generic enum derives `Copy` when it is plain with `int` put for each type parameter (section 5.2): `Outcome<int>` is plain, so `Outcome<T>` derives it. The derive macros add a bound on each type parameter to their impls (`A: Clone`, `T: Copy`, `T: PartialEq`), so the type needs no bound of its own, and `Outcome<String>` is `Clone` but not `Copy`.
 
 ### 5.4 `impl`: methods, `&self` methods and static functions
 
@@ -686,7 +700,7 @@ An `impl` `const` with a constant initializer of a constant form (section 5.7) i
 | `x?: T` | `x: Option<T'>` in the form of the kind |
 | `x: T = d` | as without `= d`; a call that leaves it out passes `cn_default_<func>_<i>()` |
 | `...xs: T[]` | `xs: Vec<T>` (owned) or `xs: &[T]` (read-only); a call passes `vec![a, b]` or `&[a, b]` |
-| a function, only called | `mut f: impl FnMut(A') -> R'` |
+| a function, only called | `mut f: impl FnMut(A') -> R'`; `f: &mut dyn FnMut(A') -> R'` in a function with the fact `recursive` |
 | a function, kept | `f: std::rc::Rc<dyn Fn(A') -> R'>` |
 | a pattern parameter | `cn_arg<i>: T`, and the first statement of the body is the `let` of the pattern |
 
@@ -858,6 +872,8 @@ pub(crate) fn bump(by: i64) {
 
 Another module reads them with full paths: `cn_rt::state(&crate::canoa::cfg::COUNT).get()`, `crate::canoa::cfg::LIMIT`, `crate::canoa::cfg::cn_get_table()[2]`. Section 16 runs this text.
 
+The forms of a `let`, of a lazy `const`, and of a `const` of another type in this section serve only private and `export` bindings (MOD2; R5-042).
+
 ### 5.8 `extern fn`: the host form, the inline form and the check line
 
 ```canoa
@@ -890,12 +906,14 @@ fn now_ms() -> i64 {
 }
 ```
 
-1. **The host form** (no body) calls `crate::host::<snake_name>` with its full path at each call (`../language/interop.md`, section 3.2). The check line stands at the position of the declaration. Its function pointer type is the native signature of FFI9 (section 4.1, read-only forms; owned results).
+1. **The host form** (no body) calls `crate::host::<snake_name>` with its full path at each call (`../language/interop.md`, section 3.2). The check line stands at the position of the declaration. Its function pointer type is the native signature of FFI9 (section 4.1, read-only forms; owned results). When the result type needs the entry conversion, the call stands inside it, as the text of the inline form does (rule 4): `cn_rt::int_in(crate::host::count())` for an `int` result.
 2. An `extern async fn`, an `extern fn` that returns `Result<T, Error>` and a generic `extern fn` get a check function `cn_check_<name>` in place of the line (`../language/interop.md`, section 3.4, rule 3).
-3. A `Result<T, Error>` host function gets the wrapper `cn_x_<name>` with the visibility of the declaration; every call calls the wrapper (`../language/interop.md`, section 3.7).
-4. **The inline form** is a real function with the native name and the parameters of MOD5 in `snake_case`; the text is the block `{ text }`, inside the entry conversion of its result (`cn_rt::int_in` for `int`; nothing for `string` or `bool`).
+3. A `Result<T, Error>` host function gets the wrapper `cn_x_<name>` with the visibility of the declaration; every call calls the wrapper (`../language/interop.md`, section 3.7). When `T` needs the entry conversion, the wrapper converts the `Ok` value before `map_err`: `crate::host::read_count(key).map(cn_rt::int_in).map_err(cn_rt::error_in)` for `Result<int, Error>`. A failed check panics, so it stays a trap (`../language/interop.md`, section 3.7, rule 7).
+4. **The inline form** is a real function with the native name and the parameters of MOD5 in `snake_case`; the text is the block `{ text }`, inside the entry conversion of its result (`cn_rt::int_in` for `int`; nothing for `string` or `bool`). With the result `Result<T, Error>`, the text gives the native result of the host form, and the body is `{ text }.map_err(cn_rt::error_in)`, the catch of `../language/interop.md`, section 3.7, rule 1. For `Result<int, Error>`, `.map(cn_rt::int_in)` stands before `.map_err`.
 5. **Flush.** Lowering puts the statement `$Flush()` (`RtOp::Flush`) right before the statement that holds each call of an `extern fn`, after it hoists the parts that run first (`../toolchain/ir.md`, section 10.2.6, CD-ir-43). The printer writes it where the IR holds it, as the statement `cn_rt::cn_flush();`, and adds no other flush (TGT7). The wrapper `cn_x_<name>` holds no flush, because each call of the wrapper has its own. A call of the host form `share(...)` in a statement prints `cn_rt::cn_flush();` and then the statement.
 6. `cn_rt::int_in(x)` traps with `conversion out of range` when `x` is outside -2^53+1 to 2^53-1 (FFI9). `cn_rt::error_in(e)` makes the `Error` (section 12.2).
+
+7. **The result of an `extern fn`** whose type needs work is checked where `../language/interop.md`, section 9.4 says, with the forms of section 11.4, rule 2. For the host form, the check stands at the call site: `cn_rt::int_in(crate::host::count())` for `int`. For the inline form, it stands inside the generated function (rule 4). In the wrapper `cn_x_<name>`, it applies to the `Ok` value: `crate::host::read_count(key).map(cn_rt::int_in).map_err(cn_rt::error_in)` for `Result<int, Error>`. A result with parts below the top uses the block `{ let cn_v = <call>; <checks of cn_v> cn_v }`, and in the wrapper `.map(|cn_v| { <checks of cn_v> cn_v })`.
 
 ### 5.9 Raw blocks
 
@@ -1441,6 +1459,8 @@ The order of the variants decides `cn_cmp_Shape` first; equal variants compare t
 6. **Inline record types.** Their codecs are impls in `cn_rec.rs`, next to their structs (L12).
 7. **Two Canoa types, one Rust type.** `int` and `i64` are both `i64`, and `u8[]` and `Bytes` are both `Vec<u8>`. The trait impl on `i64` is the codec of `int`, and the impl on `Vec<u8>` is the codec of `u8[]`. A field or a value of the Canoa type `i64` or `Bytes` calls the codec of its Canoa type directly: `w.write_whole_text(x as i128)`, `r.read_whole_text(i64::MIN as i128, i64::MAX as i128) as i64`, `w.write_bytes(&b)`, `r.read_bytes()` (section 12.2). `legalize` for Rust does not mark native a JSON item whose type, with its type arguments put in, holds `i64` or `Bytes` at a generic place. The generic places are an element of an array or a `Set`, a key or a value of a `Map`, a part of a tuple, the type inside an optional, a field of an inline record type or a type argument of a named type, at any depth (`../toolchain/ir.md`, section 8.4, rule 5). The printer writes that item as the numbered functions `cn_jsonw_<n>` and `cn_jsonr_<n>` of the file that needs it, as section 6.1 writes `cn_show_4`, and a call of the item calls that function. A named generic type has one generic impl of `cn_rt::CnJson` (`../toolchain/ir.md`, sections 8.1 and 8.5), and that impl gives `i64` the codec of `int`. For an instance such as `Box<i64>`, step 11 of `../toolchain/ir.md`, section 11.3 therefore writes these functions with the type arguments put in. A record field `ids: i64[]` with the value `[1]` writes `["1"]`. A field `b: Box<i64>` with the value `{ value: 1 }` writes `{"value":"1"}`. Both are the same as on the other targets (CD-rust-10). In a build unit with the Rust target, a type argument for a type parameter whose constraint holds `Json` is the error `json-type-argument` when it is `i64` or `Bytes`, or when it is built from one of them with arrays, `Set`, `Map`, tuples, optionals, inline record types and the type arguments of named types (TYP7; `../language/types-and-checking.md`, section 10.3): "`<type>` cannot be a `Json` type argument on target `rust`; use a record field." So `json.encode(n)` with `n: i64`, `json.encode(ids)` with `ids: i64[]`, `json.encode(p)` with `p: { id: i64 }` and `json.encode(b)` with `b: Box<i64>` are errors. A record field `n: i64`, `ids: i64[]` or `b: Box<i64>`, with `type Box<T> = { value: T }`, is not. The type of a field can write a type argument for a type parameter whose constraint holds `Json`. Such a type argument is still the error: `e: Envelope<i64>` with `type Envelope<T extends Json> = { data: T }` (TYP7).
 
+A named generic type has one generic impl of `cn_rt::CnJson`, which gives `i64` the codec of `int`. Thus `Box<i64>` and `Result<i64, string>` get private writer and reader functions in the file that uses them (`../toolchain/ir.md`, section 11.3, step 11). A field `b: Box<i64>` or `r: Result<i64, string>` is legal unless it writes a forbidden `Json` constraint type argument. `Ok(1)` in the field `r` writes `{"kind":"Ok","value":"1"}`, as on the other targets (CD-rust-10; R5-046).
+
 ## 7. Statements and expressions
 
 The tables give the printed form of each IR node (`../toolchain/ir.md`, section 5). `e'` is the printed form of `e`.
@@ -1507,7 +1527,7 @@ The loop variable of `KeyValue` and of a set is a view in every kind: `CnMap` an
 | `Range` (a value) | `cn_rt::CnRange::new(a', b', closed)`, then `.reversed()` and `.step(n')` in the order written |
 | `Lambda`, a called parameter (`Borrowing`) | `\|x: &T\| -> R { ... }` or `\|x: &T\| e'` |
 | `Lambda`, kept (`Keeping`) | `std::rc::Rc::new(move \|x: &T\| -> R { ... })`; a capture that is a share, a copy or a cell is bound first in a block around the closure (section 9; cells: section 7.5) |
-| `FnRef` | `f` in an `impl FnMut` place; `std::rc::Rc::new(f)` in an `Rc<dyn Fn>` place; `f::<T>` with type arguments |
+| `FnRef` | `f` in an `impl FnMut` place; `&mut f` in a `&mut dyn FnMut` place; `std::rc::Rc::new(f)` in an `Rc<dyn Fn>` place; `f::<T>` with type arguments |
 | `Match` (a value) | `match s' { p => e', ... }` |
 | `Template` | section 7.4 |
 | `Chain` | `xs'.iter()` (`xs'` when `consuming`), then for each step `.filter(\|cn_v\| ...)`, `.map(\|cn_v\| ...)`, `.flat_map(\|cn_v\| ...)`, `Entries` `(0_i64..).zip(...)`; a step whose lambda takes the index works on the pairs. The end: `Collect` `.collect::<Vec<U>>()`; `Reduce` the iterator method of the key (section 13: `.any`, `.all`, `.count`, `.fold`, `.find`, `.position`); `Iterate` the `for` of section 7.1 |
@@ -1522,7 +1542,7 @@ The loop variable of `KeyValue` and of a set is a view in every kind: `CnMap` an
 
 **Literals** (`../language/numbers-and-text.md`, section 2.4, CD-numtext-4). A number literal is printed from its value and its type, with the type as a suffix: `int` and `i64` as digits and `i64` (`42i64`, `-7i64`), the fixed types as digits and the type (`-128i8`, `255u8`, `18446744073709551615u64`), `float` as the text `D` of its value (`../language/numbers-and-text.md`, section 7.2) and `f64` (`0.5f64`, `2f64`, `1e+21f64`), `f32` as the `D` of its binary32 value, read as a binary64 value, and `f32` (`0.1` as an `f32` prints `0.10000000149011612f32`). A value of -0 prints `-0f64`, and `-0f32` for an `f32` (`../language/numbers-and-text.md`, section 2.4). So a method on a literal always has a known type: `Math.sqrt(2.0)` prints `2f64.sqrt()`, while `2.0.sqrt()` is E0689 in rustc 1.100.1 (section 16). Two places print a whole number with no suffix, because Rust needs a `usize` there: a literal index (`xs[0]`, section 8) and the literal position of `array.at` (`xs.get(0)`, section 13). A number that the printer makes and that is not a literal of the IR keeps the text of its form: a capacity (`String::with_capacity(34)`), the status of the start function (`cn_rt::cn_end(0)`) and the start of the counter of an `IndexElem` loop (`(0_i64..)`, section 7.1).
 
-**`Lambda::repr`.** The target table gives `impl FnMut` or `&dyn` for `Borrowing` (`../toolchain/ir.md`, section 12.4). Rust 0.1 uses only `impl FnMut` for a `Borrowing` lambda: the parameter that takes it is `impl FnMut` (section 4.1), and a `Borrowing` lambda is only an argument of such a parameter (VAL7). No printed form uses `&dyn FnMut` (CD-rust-20).
+**`Lambda::repr`.** A `Borrowing` lambda prints the closure at an `impl FnMut` parameter, and `&mut` before the closure at a `&mut dyn FnMut` parameter, which is an only-called parameter of a function with the fact `recursive` (TGT3; `../toolchain/ir.md`, section 12.4; CD-rust-20).
 
 ### 7.3 Optionals
 
@@ -1672,6 +1692,17 @@ Each parameter kind with its argument (section 5.5):
 | `await t` | `cn_rt::cn_await(&t).await`: the runtime clones the result, which is the one copy mark of the `await` node (execution.md, section 7.4) |
 
 A copy with the reason `CannotMove` (L13) is a `clone()` like every other copy.
+
+The words plain and other in the parameter tables name the declared type of the parameter, not the argument type. A plain value passed to a read-only type-parameter parameter is `&x`: `id(&n)`; `id(n)` is E0308 (R5-056).
+
+| Recursive callback argument | Rust |
+| --- | --- |
+| `&mut dyn FnMut` from an `Rc<dyn Fn>` value `f` | `&mut &*f`, also for a temporary |
+| `&mut dyn FnMut` from an `impl FnMut` parameter `f` | `&mut f` |
+| `&mut dyn FnMut` from a `&mut dyn FnMut` parameter `f` | `&mut *f` |
+| `&mut dyn FnMut` from a lambda | `&mut` and the closure text |
+| `&mut dyn FnMut` from a function `g` | `&mut g` |
+| `impl FnMut` from a `&mut dyn FnMut` parameter `f` | `&mut *f` |
 
 ## 10. Async
 
@@ -1854,7 +1885,7 @@ pub fn cn_main_async(main: impl std::future::Future<Output = i32> + 'static) -> 
 | wake the waiters | `Notify::notify_waiters()`. A waiter makes its `Notified` future before it reads the outcome, and tokio wakes a `Notified` that exists before the call, so no wake is lost |
 | `cn_wait_all` | waits on the leaked `Notify` `ALL` until `LIVE` is 0 |
 | the boundary of a task | `CnCatch`: `catch_unwind` around each `poll` of the body |
-| `testing` in `finish` | in a test program (`canoa test`) the runtime also holds the part `test`, and in `finish` the body of `if let Some(line) = unobserved { ... }` becomes the `else` branch of `if CN.with(\|s\| s.testing.get()) { cn_test_trap(line) } else { ... }` (execution.md, section 8.5); a program never holds this line (CD-rust-13) |
+| `testing` in `finish` | in a test program (`canoa test`) the runtime also holds the part `test`, and in `finish` the body of `if let Some(line) = unobserved { ... }` becomes the `else` branch of `if CN.with(\|s\| s.testing.get()) { cn_test_trap(line) } else { ... }` (execution.md, section 8.5); a program holds this line only in the conformance name space (section 12.1, rule 4; CD-rust-13) |
 
 `CnTask<T>` is a handle: copies share one task (`Store(Share)` prints `t.clone()`). `await` clones the value, which is the one copy of execution.md, section 7.4 (note 12). `T: Clone` holds for every Rust type of section 4.
 
@@ -1868,6 +1899,7 @@ pub fn cn_main_async(main: impl std::future::Future<Output = i32> + 'static) -> 
 | `await t` | `cn_rt::cn_await(&t).await` |
 | `await Task.all(ts)` | `cn_rt::cn_all(&ts).await` |
 | `await load(id)` | `load(id).await` |
+| `await walk(n)`, where `walk` is an `async` function with the fact `recursive` | `Box::pin(walk(n)).await` (TGT3); a spawn of it keeps the spawn form, with no box |
 | `await time.sleep(ms)` | `cn_rt::sleep(ms).await` |
 | an `async` lambda, kept | `std::rc::Rc::new(cn_f1)` with a nested `fn cn_f1<'a>(a: &'a A) -> cn_rt::CnFuture<'a, R> { Box::pin(async move { ... }) }` (CD-rust-12); the parameters take the forms `A'a` of section 4.1, and with no reference parameter the nested `fn` has no `<'a>` and returns `cn_rt::CnFuture<'static, R>` (CD-rust-17) |
 | a call of an async function value `f` | `f(a').await` |
@@ -1936,7 +1968,7 @@ The steps of execution.md, section 3.6, in this text:
 | 9. Wait | `cn_wait_all` |
 | 10 to 12. Status, flush, return | `cn_end` returns 70 when `unobserved` is set, flushes, and returns the status; `src/main.rs` passes it to `std::process::exit` |
 
-**The native entry.** `src/main.rs` is written once by `canoa init` and is the user's file (section 3.2):
+**The native entry.** `src/main.rs` is the entry file of MOD3. The template `api` holds it: `canoa new` writes it once, and then it is the user's file (PRJ3; section 3.2). `canoa init` does not write it (`../toolchain/cli-and-projects.md`, section 12.8). Its text:
 
 ```rust
 fn main() {
@@ -1977,16 +2009,31 @@ A library has no `cn_main`. Native code calls `crate::canoa::cn_isolate()` once 
 pub fn share(text: &str, tags: &[String]) -> bool {
     cn_rt::cn_entry(|| cn_b_share(text, tags))
 }
-fn cn_b_share(text: &str, tags: &[String]) -> bool {
+pub(crate) fn cn_b_share(text: &str, tags: &[String]) -> bool {
     return crate::host::share(text, tags);
 }
 ```
 
 1. `cn_entry` runs the body inside `catch_unwind`. A trap goes on to the caller as a panic with the payload `cn_rt::CnTrap`; any other panic becomes `CnTrap` with the line `canoa: trap: foreign exception`. The host can stop it with `catch_unwind` and `downcast_ref::<cn_rt::CnTrap>()` (execution.md, section 5.8).
-2. An `int` parameter passes through `cn_rt::int_in(x)` in the entry: `cn_b_f(cn_rt::int_in(n))` (FFI9).
-3. The entry has the signature of the FFI table; the body has the signature of section 5.5. Where they differ (an enum passed as `&T`, section 4.1), the entry converts: `cn_b_f(*e)`.
+2. The entry runs the visit of `../language/interop.md`, section 9.4 (rules 1 and 6), inside the closure of `cn_entry`, before the call of the body. An `int` parameter passes through `cn_rt::int_in(x)` as the argument: `cn_b_f(cn_rt::int_in(n))`. Every other part that needs work is checked by a statement, in parameter order. The forms, for a part `e`:
+- an `int` part: `cn_rt::int_in(e);`, or `cn_rt::int_in(*e);` when `e` is a reference;
+- `T?`: `if let Some(cn_v) = e { <check of cn_v> }`;
+- `T[]` and `Set<T>`: `for cn_e in e.iter() { <check of cn_e> }`;
+- `Map<K, V>`: `for (cn_k, cn_e) in e.iter() { <check of cn_k> <check of cn_e> }`;
+- a tuple: the checks of `e.0`, `e.1`, ..., in order;
+- a record: the checks of its fields `e.f`, in field order, with the type arguments put in (`cn_rt::int_in(b.value);` for `b: &Box<i64>`);
+- an enum with payload: for each payload field that needs work, in declaration order, `if let T::A { f: cn_v, .. } = e { <check of cn_v> }`;
+- a record or an enum that holds itself: `cn_in<n>(e, <one closure for each type parameter>);`, the call of its `EntryCheck` item (`../toolchain/ir.md`, section 4.3, rule 11). The item is the private function `fn cn_in1(cn_v: &Node)`, or with a type parameter `fn cn_in2<T>(cn_v: &Tree<T>, cn_f0: &dyn Fn(&T))`. Its body is the visit of `cn_v`, with `cn_f<i>(x);` for a part `x` of the type parameter `i` (`cn_f0(&cn_v.value);`). The closure for `int` is `&|cn_v: &i64| { cn_rt::int_in(*cn_v); }`. A type argument that needs no work, or that is a type parameter of the boundary function, gets `&|_| {}`. Inside a check function, its own `cn_f<i>` is passed on;
+- a native function value `(A) => R` at the top whose result needs work: the wrapper `std::rc::Rc::new(move |cn_a0: A'| <checked result>)`. It is bound to `cn_a<i>` with the type `std::rc::Rc<dyn Fn(A') -> R'>` and passed to the body. The checked result is `cn_rt::int_in(f(cn_a0))` for `int`, and `{ let cn_v = f(cn_a0); <checks of cn_v> cn_v }` otherwise. Inside a `T?` at the top: `let cn_a<i>: Option<std::rc::Rc<dyn Fn(A') -> R'>> = match f { Some(cn_v) => Some(<the wrapper of cn_v>), None => None };`.
+
+A function value below the top gets no wrapper (`../language/interop.md`, section 9.4, rule 1). An inner loop binds `cn_e` and `cn_v` again. The places add `&` and `*` as the read-only forms of section 4.1 need. A part whose type is a type parameter of the boundary function gets no work (`../language/interop.md`, section 9.5, may-not 12).
+
+3. The entry has the signature of the FFI table; the body has the signature of section 5.5. Where they differ (a plain enum or a plain tuple, which FFI9 passes as `&T`, also as the receiver `&self`), the entry converts: `cn_b_f(*e)`, and `*self` for the receiver.
 4. With `panic = "abort"`, a trap in a library aborts the process after the host's panic hook (execution.md, section 5.10).
-5. A `public async fn` is native async (`../language/interop.md`, section 10.1, point 7). Its native entry is `pub async fn f(<parameters>) -> R { cn_rt::cn_entry_async(cn_b_f(<arguments>)).await }`, with the conversions of points 2 and 3. `cn_entry_async` pins the body and runs each of its polls inside `catch_unwind` (`std::future::poll_fn`); a panic goes on as in point 1. It needs only `std`, so the entry adds no part `task` and no tokio (TGT6). Measured with rustc 1.100.1: a trap in the second poll reached the caller as `CnTrap`, and a native panic as `canoa: trap: foreign exception`.
+5. A Canoa function value given to native code (the result of a `public` function, an argument of an `extern fn`) whose parameter types need work gets the wrapper `std::rc::Rc::new(move |cn_a0: A'| f(<checked cn_a0>))`. The call is `f(cn_rt::int_in(cn_a0))` for an `int` parameter, and `{ <checks of cn_a0> f(cn_a0) }` otherwise. A `public` function that returns such a value binds it first, inside `cn_entry`: `let cn_v: std::rc::Rc<dyn Fn(i64) -> i64> = cn_b_make_adder(cn_rt::int_in(k));`, then `std::rc::Rc::new(move |cn_a0: i64| cn_v(cn_rt::int_in(cn_a0)))`.
+6. A `public async fn` is native async (`../language/interop.md`, section 10.1, point 7). Its native entry is `pub async fn f(<parameters>) -> R { cn_rt::cn_entry_async(cn_b_f(<arguments>)).await }`, with the conversions of points 2 and 3. `cn_entry_async` pins the body and runs each of its polls inside `catch_unwind` (`std::future::poll_fn`); a panic goes on as in point 1. It needs only `std`, so the entry adds no part `task` and no tokio (TGT6). Measured with rustc 1.100.1: a trap in the second poll reached the caller as `CnTrap`, and a native panic as `canoa: trap: foreign exception`.
+
+The boundary tests include a `&[Todo]` whose `id` is 2^60, `&Box<i64>` whose `value` is 2^60, `&Node` with a child whose `id` is 2^60, `&[Option<i64>]`, an enum payload, a returned `(x: int) => int` called with 2^60, and a host `count(): int` that returns 2^60. Each panics with `cn_rt::CnTrap` and `canoa: trap: conversion out of range` (R5-043).
 
 ## 12. The runtime
 
@@ -1997,6 +2044,7 @@ The runtime is one file, `<out>/cn_rt.rs`, the module `crate::canoa::cn_rt` (TGT
 1. The part `core` is always written.
 2. Every other part is written only when the build unit uses it: when a printed module or a project file names one of its items, or when a written part names one. The emitter takes the set of used parts from the module records of PRJ7 and closes it over the "needs" column.
 3. In a test build (`canoa test`) the part `test` is written, and `task` gets the branch of section 10.2.
+4. With `EmitOptions::namespace` set (TEST1), every part is written, including `task` and `http`, and rule 3 holds as in a test build. The panic hook has the test-program form (section 11.2, point 3). These branches read the flag `testing`, which only a test start function sets, so a program case runs as before. This is the one runtime that holds these lines outside a test build (an exception to CD-rust-13). The native project lists the four dependency lines of section 2.4, with `net` enabled for tokio. So the runtime has the same bytes for every case.
 
 | Part | Needs | Used when |
 | --- | --- | --- |
@@ -2007,16 +2055,16 @@ The runtime is one file, `<out>/cn_rt.rs`, the module `crate::canoa::cn_rt` (TGT
 | `array` | `core` | an array function of section 13 that is not native |
 | `map` | `core` | `Map` |
 | `set` | `map` | `Set` |
-| `show` | `text` | a `Display` type, `string(x)`, `print(x)` of a value that is not a string |
-| `compare` | `num` | a `Comparable` type, `compare`, `sort`, `min`, `max` |
-| `json` | `text`, `map`, `error` | a `Json` type, `json.encode`, `json.decode`, `json.Value` |
+| `show` | `text`, `error`, `map`, `set` | a `Display` type, `string(x)`, `print(x)` of a value that is not a string |
+| `compare` | `num`, `text` | a `Comparable` type, `compare`, `sort`, `min`, `max` |
+| `json` | `text`, `map`, `set`, `error`, `show`, `compare` | a `Json` type, `json.encode`, `json.decode`, `json.Value` |
 | `state` | `core` | a top-level `let`, a lazy cell, a plain `const` that is not a Rust `const` |
 | `entry` | `error` | a `public` function, an `extern fn` |
 | `range` | `core` | a `Range` value, `.step` in a `for` |
 | `task` | `core` | a printed module or project file names one of its items (rule 2): a `spawn`, a `Task` or `Task.all`, an async function value or type (`CnFuture`), `time.sleep`, `std:http`, `cn_main_async`, the async test program (section 5.10) |
 | `sys` | `core` | `time`, `env`, `process` |
 | `html` | `text` | `html.escape` |
-| `http` | `task`, `json`, `map` | `std:http` |
+| `http` | `task`, `json`, `map`, `show`, `compare` | `std:http` |
 | `test` | `show` | a test build |
 
 `TextWriter` is a `String` and needs no part (section 7.4, rule 7). The sample of section 15 uses `core`, `num`, `text`, `error`, `map`, `show`, `compare` and `json`, so the emitter writes these eight parts whole. Section 15.4 is shorter than that file: it holds only the items that the sample calls, with its `num` items in `text`.
@@ -2115,9 +2163,9 @@ The sort functions use `sort_by` of the standard library, which is stable. A com
 
 **`set`**: `pub struct CnSet<T> { map: CnMap<T, ()> }` with `new`, `from_values(values: Vec<T>)`, `len`, `has`, `add(&mut self, value: T)`, `remove`, `clear`, `iter`, and `PartialEq` with the order ignored.
 
-**`show`**: `pub trait CnShow { fn cn_show(&self, out: &mut String); fn cn_inner(&self, out: &mut String) { self.cn_show(out) } }`, with impls for `i64`, `f64`, the fixed-width numbers, `bool`, `char` and `String` (their `cn_inner` writes quotes, STR7), `Option<T>`, `Vec<T>`, `CnMap<K, V>`, `CnSet<T>`, tuples of 2 to 6, `CnError`, `json::JsonError` and the `http` types.
+**`show`**: `pub trait CnShow { fn cn_show(&self, out: &mut String); fn cn_inner(&self, out: &mut String) { self.cn_show(out) } }`, with impls for `i64`, `f64`, the fixed-width numbers, `bool`, `char` and `String` (their `cn_inner` writes quotes, STR7), `Option<T>`, `Vec<T>`, `CnMap<K, V>`, `CnSet<T>`, tuples of 2 to 6, `CnError` and `Result<T, E>` (text `Ok(<inner>)`, `Err(<inner>)`). The impls for a type of `json` or `http` stand in the part of that type (TGT6), never in a part that does not need it.
 
-**`compare`**: `pub trait CnCompare { fn cn_cmp(&self, other: &Self) -> i64; }` with impls for the numbers, `bool`, `char`, `String`, `Option<T>` (null first) and tuples.
+**`compare`**: `pub trait CnCompare { fn cn_cmp(&self, other: &Self) -> i64; }` with impls for the numbers, `bool`, `char`, `String`, `Option<T>` (null first), tuples, `Vec<T>` (element by element, then shorter first; TYP7) and `Result<T, E>` (variant order, then payload).
 
 **`json`**: `pub mod json { pub struct JsonError { pub message: String, pub path: String } pub enum Value { Null, Bool(bool), Number(f64), String(String), Array(Vec<Value>), Object(CnMap<String, Value>) } }`; `pub trait CnJson: Sized { fn cn_jsonw(&self, w: &mut CnJsonWriter); fn cn_jsonr(r: &mut CnJsonReader<'_>) -> Self; fn cn_is_null(&self) -> bool { false } }`; the generic impls for `i64`, `f64`, the fixed-width numbers, `bool`, `char`, `String`, `Option<T>`, `Vec<T>`, `CnMap<String, V>`, `CnSet<T>`, tuples, `Result<T, E>`, `CnError` and `json::Value`. The writer and the reader spell the operations of `JsonOp` (`../toolchain/ir.md`, section 7.4):
 
@@ -2128,25 +2176,32 @@ The sort functions use `sort_by` of the standard library, which is stable. A com
 | `IsNull` | `x.cn_is_null()` |
 | `ReadNull`, `ReadBool`, `ReadWhole`, `ReadWholeText`, `ReadFloat`, `ReadChar`, `ReadString` | `r.read_null() -> bool`, `r.read_bool() -> bool`, `r.read_whole(lo: i64, hi: i64) -> i64`, `r.read_whole_text(lo: i128, hi: i128) -> i128`, `r.read_float() -> f64`, `r.read_char() -> char`, `r.read_string() -> String` |
 | `ReadObject`, `NextKey`, `Skip`, `ReadArray`, `NextElem`, `FindKind` | `r.read_object() -> bool`, `r.next_key() -> Option<String>`, `r.skip()`, `r.read_array() -> bool`, `r.next_elem() -> bool`, `r.find_kind() -> Option<String>` |
-| `Fail`, `TakeError`, `PutError`, `Absent` | `r.fail(message)`, `r.fail_member(name, message)`, `r.take_error() -> Option<json::JsonError>`, `r.put_error(e)`, `r.absent(name) -> CnJsonReader<'static>` |
+| `Fail`, `TakeError`, `PutError`, `Absent` | `r.fail(message)`, `r.take_error() -> Option<json::JsonError>`, `r.put_error(e)`, `r.absent(name) -> CnJsonReader<'static>` |
+| `FailMember` | `r.fail_member(name, message)` |
+| `NextMapKey` | `r.next_map_key()` |
+| `Unknown` | `cn_rt::json_unknown(&t)` for a string, `cn_rt::json_unknown_whole(t)` for an `int` |
 
-`CnJsonWriter::write_bytes(b: &[u8])` writes the string of STD3: Base64 of RFC 4648, section 4, with padding. `CnJsonReader::read_bytes() -> Vec<u8>` reads it by the strict rules of `../language/prelude-and-std.md`, section 17 (CD-prelude-28), and records `invalid Base64` for any other string. The impl for `u64` writes and reads the string of decimal digits (`write_whole_text`, `read_whole_text(0, u64::MAX as i128)`). `impl CnJson for http::Headers` writes an object with one key for each name, as stored, in insertion order, each value a string. It reads that object back with the errors of STD3. `RtOp::Builtin(JsonWrite)` and `RtOp::Builtin(JsonRead)` (`../toolchain/ir.md`, section 8.1, rule 4) print `w.write_bytes(&x)` and `r.read_bytes()` for `Bytes`. For `Error`, `Headers` and `json.Value` they print `cn_rt::CnJson::cn_jsonw(&x, w)` and `<T as cn_rt::CnJson>::cn_jsonr(r)`.
+`CnJsonWriter::write_bytes(b: &[u8])` writes the string of STD3: Base64 of RFC 4648, section 4, with padding. `CnJsonReader::read_bytes() -> Vec<u8>` reads it by the strict rules of `../language/prelude-and-std.md`, section 17 (CD-prelude-28), and records `invalid Base64` for any other string. The impl for `u64` writes and reads the string of decimal digits (`write_whole_text`, `read_whole_text(0, u64::MAX as i128)`). `RtOp::Builtin(JsonWrite)` and `RtOp::Builtin(JsonRead)` (`../toolchain/ir.md`, section 8.1, rule 4) print `w.write_bytes(&x)` and `r.read_bytes()` for `Bytes`. For every other type of `../toolchain/ir.md`, section 8.1, rule 4 they print `cn_rt::CnJson::cn_jsonw(&x, w)` and `<T as cn_rt::CnJson>::cn_jsonr(r)`, with the Rust type for `T`. `RtOp::Builtin` of the other kinds prints the trait call of the table of section 5.6, with the Rust type for `T`.
 
-Also `json_quote(out: &mut String, s: &str)`, `json_unknown(t: &str) -> String`, `json_encode<T: CnJson>(x: &T) -> String`, `json_decode<T: CnJson>(text: &str) -> Result<T, json::JsonError>`, `CnJsonWriter::new()`, `CnJsonWriter::finish(self) -> String`, `CnJsonReader::new(text: &str)`, `CnJsonReader::finish<T>(self, v: T) -> Result<T, json::JsonError>`. `read_whole` names the type of its range in the error text (`expected a whole number from -9007199254740991 to 9007199254740991`).
+Also `json_quote(out: &mut String, s: &str)`, `json_unknown(t: &str) -> String`, `json_encode<T: CnJson>(x: &T) -> String`, `json_decode<T: CnJson>(text: &str) -> Result<T, json::JsonError>`, `CnJsonWriter::new()`, `CnJsonWriter::finish(self) -> String`, `CnJsonReader::new(text: &str)`, `CnJsonReader::finish<T>(self, v: T) -> Result<T, json::JsonError>`. `read_whole` gives `not a whole number` and `out of range for <type>`, and names the type from its range (`../language/prelude-and-std.md`, section 17.6). `json_unknown_whole(t: i64) -> String` writes `unknown variant ` and the digits.
+
+The part `json` holds `CnShow` for `json::JsonError` and `json::Value`, `CnCompare` for `json::JsonError`, and `CnJson` for `json::JsonError` (R5-046).
 
 **`state`** (section 5.7): `pub struct CnLazy<C> { state: Cell<u8>, value: std::cell::OnceCell<C> }` with `fn leak() -> &'static CnLazy<C>`; `state<T: ?Sized + 'static>(key: &'static std::thread::LocalKey<&'static T>) -> &'static T` (i); `constant<T: ?Sized + 'static>(key: &'static std::thread::LocalKey<&'static T>) -> &'static T` (i); `lazy<C>(key: &'static std::thread::LocalKey<&'static CnLazy<C>>, name: &str, init: impl FnOnce() -> C) -> &'static C`; `read<T: Clone>(c: &std::cell::RefCell<T>) -> T` (i). The states of `lazy`: 0 not initialized, 1 running, 2 done, 3 failed; a guard sets 3 when the initializer unwinds.
 
-**`entry`**: `cn_entry<R>(body: impl FnOnce() -> R) -> R` (section 11.4); `pub async fn cn_entry_async<F: std::future::Future>(f: F) -> F::Output` (section 11.4, point 5).
+**`entry`**: `cn_entry<R>(body: impl FnOnce() -> R) -> R` (section 11.4); `pub async fn cn_entry_async<F: std::future::Future>(f: F) -> F::Output` (section 11.4, point 6).
 
 **`range`**: `#[derive(Clone, Copy, PartialEq)] pub struct CnRange { pub from: i64, pub to: i64, pub closed: bool, pub reversed: bool, pub step: i64 }` with `new(from: i64, to: i64, closed: bool) -> CnRange`, `reversed(self) -> CnRange`, `step(self, n: i64) -> CnRange`, `iter(self) -> impl Iterator<Item = i64>`.
 
 **`task`**: section 10.2, and `sleep(ms: i64) -> impl Future<Output = ()>` (`tokio::time::sleep` with `ms` clamped at 0).
 
-**`sys`**: `now() -> i64` (milliseconds since the epoch, through `int_in`), `monotonic() -> f64` (milliseconds since the first call, from `std::time::Instant`), `env_get(name: &str) -> Option<String>` (`std::env::var`, `None` when absent or not Unicode), `args() -> Vec<String>`, `cn_exit(code: i64) -> !` (flush, then `std::process::exit`; traps `conversion out of range` outside 0 to 255).
+**`sys`**: `now() -> i64` (milliseconds since the epoch, through `int_in`), `monotonic() -> f64` (milliseconds since the first call, from `std::time::Instant`), `env_get(name: &str) -> Option<String>` (`None` for a name that is empty or holds `=` or `\0`, and for a variable that is not set; else `std::env::var_os(name)` with `to_string_lossy()`, so each invalid sequence becomes U+FFFD, as for `args`; STD4), `args() -> Vec<String>`, `cn_exit(code: i64) -> !` (flush, then `std::process::exit`; traps `conversion out of range` outside 0 to 255).
 
 **`html`**: `html_escape(out: &mut String, s: &str)` and `html_escape_text(s: &str) -> String`: `&`, `<`, `>`, `"` and `'` become `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`.
 
-**`http`**: `pub mod http` with `Headers`, `Request`, `Response`, `ServeOptions`, `HttpError`, `HttpErrorKind` (the fields of STD4), and `serve(options: ServeOptions, handler: std::rc::Rc<dyn Fn(&Request) -> CnFuture<'_, Response>>) -> Result<(), HttpError>` (async), and the functions of the rows `http.*` of section 13.
+**`http`**: `pub mod http` with `Headers`, `Request`, `Response`, `FetchOptions`, `ServeOptions`, `HttpError`, `HttpErrorKind` (the fields of STD4), and `serve(options: ServeOptions, handler: std::rc::Rc<dyn Fn(&Request) -> CnFuture<'_, Response>>) -> Result<(), HttpError>` (async), and the functions of the rows `http.*` of section 13.
+
+The part `http` holds the impls of its types: `CnShow` for `Headers`, `HttpErrorKind`, `HttpError` and `ServeOptions`; `CnCompare` for `HttpErrorKind` and `HttpError`; `CnJson` for `Headers`, `Request`, `Response`, `HttpErrorKind`, `HttpError`, `FetchOptions` and `ServeOptions`. `CnJson for http::Headers` writes one key for each name, as stored, in insertion order, with string values; it reads each key with `next_map_key()`. So do the readers of `CnMap<String, V>` and `json::Value`. The declarations in `json` and `http` have the native derives of a user type of the same shape: `Clone` on each, `PartialEq` on each `Equatable` type (the `Headers` impl stays as in section 10.5), and `Eq` and `Hash` on `HttpErrorKind`, which is `Hashable` (TYP7). Copy and equality stay `.clone()` and `==`. A `Result` whose type arguments hold `i64` or `Bytes` at a generic place keeps private JSON items in the file that uses it (`../toolchain/ir.md`, sections 8.1, rule 4, and 8.4, rule 5).
 
 **`test`**: `pub struct CnTest { pub name: &'static str, pub file: &'static str, pub line: u32, pub run: fn() }`, where `file` is the path relative to the source folder and `line` the line of the keyword `test` (execution.md, section 8.4); `cn_test_run(args: impl IntoIterator<Item = std::ffi::OsString>, tests: &[CnTest]) -> i32`; in a test program that uses async (ASY6; step 7 reads `ModuleMeta::spawns` and `TestMeta::is_async`), `pub struct CnTestAsync { pub name: &'static str, pub file: &'static str, pub line: u32, pub run: fn() -> CnFuture<'static, ()> }` and `cn_test_run_async(args: impl IntoIterator<Item = std::ffi::OsString>, tests: &[CnTestAsync]) -> i32`, which runs the tests inside the `LocalRuntime` of section 10.4 and calls `cn_wait_all` after each body. Both run steps 1 to 5 of the start function with `testing` set and take the name of the first test from `args` after the program path. For an unknown name they write `canoa: unknown test <name>` to standard error and return 2. Also `cn_test_trap(line: String) -> !`, `fail_test(message: &str, line: u32)`, `assert(c: bool, message: Option<&str>)`, `assert_equal<T: PartialEq + CnShow>(actual: &T, expected: &T)`.
 
@@ -2405,7 +2460,7 @@ The numbers come from the labs that the decisions cite. "Budget" is the start va
 
 | Form of this chapter | Cost | Source |
 | --- | --- | --- |
-| a call through `Rc<dyn Fn>` (a kept function value) | 3.21 times a direct call; a called parameter (`impl FnMut`) costs nothing, so only kept values pay | TGT3 |
+| a call through `Rc<dyn Fn>` (a kept function value) | 3.21 times a direct call; a called `impl FnMut` parameter costs nothing; a called `&mut dyn FnMut` parameter of a recursive function is one indirect call, with no `Rc` | TGT3 |
 | `int` arithmetic with the trap (`cn_rt::int_add`) | numeric loop budget 2.0; lab 1.78 against wrapping 32-bit code. `i32`, `i64` and `float` loops: budget 1.1 | NUM1, TEST4 |
 | the index rule (`xs[i as usize]` with the native check) | the proof is worth up to 4.3 times on Rust (`matmul`) | NUM1 |
 | module state in `thread_local!` with a leaked cell (section 5.7) | budget 1.5 for the module-state workload; a hidden `struct CnState` would be 1.48 times faster on a state read [next] | TGT3, C-8, TEST4 |
@@ -2419,6 +2474,7 @@ The numbers come from the labs that the decisions cite. "Budget" is the start va
 | `cn_rt::push` | one compare of length and capacity, which `Vec::push` makes too | section 8 |
 | a `RefCell` read of a top-level `let` (`borrow()`) | one flag test and one flag write; `Cell` for a plain type has none | TGT3 |
 | a debug thread test (`check_thread`) | one thread-local read per use of module state, in a debug build only | execution.md, section 4.8 |
+| an `await` of a call of a recursive `async` function | one heap allocation for the boxed future | TGT3 |
 
 ## 15. The shared sample
 
@@ -3166,7 +3222,7 @@ fn cn_show_8_into(cn_out: &mut String, x: &cn_rt::CnMap<String, i64>) {
 
 ```rust
 // Generated by canoa from canoa.json. Do not edit.
-#[allow(dead_code, unused_variables, unused_assignments, non_snake_case, non_camel_case_types, non_upper_case_globals)]
+#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]
 #[forbid(unsafe_code)]
 pub mod canoa {
     pub mod cn_rt {
@@ -4001,8 +4057,16 @@ pub fn json_unknown(t: &str) -> String {
     m
 }
 
+/// The message of an unknown whole-number variant.
+pub fn json_unknown_whole(t: i64) -> String {
+    let mut m = String::from("unknown variant ");
+    write_int(&mut m, t);
+    m
+}
+
 enum Seg {
     Key(String),
+    Member(String),
     Index(usize),
 }
 
@@ -4016,6 +4080,7 @@ pub struct CnJsonReader<'a> {
     path: Vec<Seg>,
     first: Vec<bool>,
     half: bool,
+    map_half: Vec<bool>,
 }
 
 /// The kind of a value, for `expected <E>, found <F>`.
@@ -4032,7 +4097,7 @@ fn found(b: u8) -> &'static str {
 
 impl<'a> CnJsonReader<'a> {
     pub fn new(text: &'a str) -> CnJsonReader<'a> {
-        CnJsonReader { s: text.as_bytes(), i: 0, bad: false, absent: false, err: None, path: Vec::new(), first: Vec::new(), half: false }
+        CnJsonReader { s: text.as_bytes(), i: 0, bad: false, absent: false, err: None, path: Vec::new(), first: Vec::new(), half: false, map_half: Vec::new() }
     }
 
     fn path_text(&self, extra: Option<&str>) -> String {
@@ -4041,6 +4106,11 @@ impl<'a> CnJsonReader<'a> {
             Seg::Key(k) => {
                 p.push('.');
                 p.push_str(k);
+            }
+            Seg::Member(k) => {
+                p.push('[');
+                json_quote(p, k);
+                p.push(']');
             }
             Seg::Index(i) => {
                 p.push('[');
@@ -4078,7 +4148,7 @@ impl<'a> CnJsonReader<'a> {
     }
 
     pub fn put_error(&mut self, e: json::JsonError) {
-        if !self.bad {
+        if !self.bad && self.err.is_none() {
             self.err = Some(e);
         }
     }
@@ -4090,13 +4160,14 @@ impl<'a> CnJsonReader<'a> {
             .iter()
             .map(|s| match s {
                 Seg::Key(k) => Seg::Key(k.clone()),
+                Seg::Member(k) => Seg::Member(k.clone()),
                 Seg::Index(i) => Seg::Index(*i),
             })
             .collect();
         if !name.is_empty() {
             path.push(Seg::Key(name.to_string()));
         }
-        CnJsonReader { s: b"", i: 0, bad: false, absent: true, err: None, path, first: Vec::new(), half: false }
+        CnJsonReader { s: b"", i: 0, bad: false, absent: true, err: None, path, first: Vec::new(), half: false, map_half: Vec::new() }
     }
 
     fn ws(&mut self) {
@@ -4443,6 +4514,7 @@ impl<'a> CnJsonReader<'a> {
         self.i += 1;
         self.path.push(seg);
         self.first.push(true);
+        self.map_half.push(false);
         true
     }
 
@@ -4453,6 +4525,15 @@ impl<'a> CnJsonReader<'a> {
 
     /// `NextKey`: the next key, or `None` after `}`.
     pub fn next_key(&mut self) -> Option<String> {
+        self.next_key_mode(false)
+    }
+
+    /// `NextMapKey`: a key with the path step `["key"]`.
+    pub fn next_map_key(&mut self) -> Option<String> {
+        self.next_key_mode(true)
+    }
+
+    fn next_key_mode(&mut self, map_key: bool) -> Option<String> {
         if self.bad {
             return None;
         }
@@ -4462,6 +4543,9 @@ impl<'a> CnJsonReader<'a> {
                 self.i += 1;
                 self.path.pop();
                 self.first.pop();
+                if self.map_half.pop().unwrap_or(false) {
+                    self.fail("half of a surrogate pair");
+                }
                 return None;
             }
             Some(b',') if !first => self.i += 1,
@@ -4475,8 +4559,11 @@ impl<'a> CnJsonReader<'a> {
         if let Some(f) = self.first.last_mut() {
             *f = false;
         }
+        if map_key && self.half {
+            if let Some(half) = self.map_half.last_mut() { *half = true; }
+        }
         if let Some(seg) = self.path.last_mut() {
-            *seg = Seg::Key(k.clone());
+            *seg = if map_key { Seg::Member(k.clone()) } else { Seg::Key(k.clone()) };
         }
         Some(k)
     }
@@ -4497,6 +4584,7 @@ impl<'a> CnJsonReader<'a> {
                 self.i += 1;
                 self.path.pop();
                 self.first.pop();
+                self.map_half.pop();
                 false
             }
             Some(b',') if !first => {
@@ -4521,9 +4609,15 @@ impl<'a> CnJsonReader<'a> {
 
     /// `FindKind`: the value of the last member `kind`, by one pass over the object.
     /// `Some` leaves the reader at the object. `None` keeps the error and skips the value:
-    /// a value that is not an object, no member `kind`, or a `kind` that is not a string.
+    /// a value that is not an object, a depth above 512, no member `kind`,
+    /// a `kind` that is not a string, or a `kind` with half of a surrogate pair.
     pub fn find_kind(&mut self) -> Option<String> {
         if !self.expect(b"{", "an object") {
+            return None;
+        }
+        if self.path.len() >= 512 {
+            self.fail("nesting deeper than 512");
+            self.skip();
             return None;
         }
         let start = self.i;
@@ -4712,7 +4806,6 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | the declarations of sections 5.1 to 5.6, taken from this file, with the runtime | `rustc --edition 2024 -D warnings t.rs` | compiles; `a=2 Some(9) green 2` |
 | module state of section 5.7, `CnSet`, the native entry of section 11.4 and the check line of section 5.8 | `rustc --edition 2024 -D warnings t.rs && ./t` | `12 n12 2 10 13p 1 2`, `shared`, then `canoa: trap: again is used while it is being initialized` and status 70 (a cycle in a lazy cell) |
 | a local with the name of a `const` or a `static` (section 3.6) | `rustc --edition 2024 a.rs` | E0005 for a parameter `limit` with `const limit`; E0308 for `let count` with a `thread_local!` `count` |
-| `!` in every position (section 4.3): a field, a parameter, a result, `Vec<!>`, `Option<!>`, `Rc<dyn Fn(i64) -> !>`, `async fn h() -> !` | `rustc --edition 2024 -D warnings n.rs`, also with `-O` | compiles |
 | the task part (section 10.2) with tokio 1.54.1: `spawn` of a child, `Task.all` of three tasks, `await` of a spawned task, an async function value through `cn_f1`, and an unobserved trap | `RUSTFLAGS="-D warnings" cargo build --offline --release && ./target/release/app` | `main`, `child`, `[1, 4, 9]`, `16`, `5`, then `canoa: trap: index out of range` on standard error and status 70 |
 | traps (section 11.2) | a program that indexes past the end, and the same with `-C panic=abort` | `canoa: trap: index out of range`, status 70 in both; standard output is written before the trap line |
 | JSON (section 6.4) | the `Item` round trip and the lines of `run/json/generic-optional/` | equal to the expected lines |
@@ -4732,12 +4825,15 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | user names that hide the prelude (CD-rust-5) | `rustc --edition 2024` | an imported user type `Box` gave E0107 at `Box<Node>`; a user type `i64` gave E0308 at `let x: i64 = 5`, and `str` and `usize` did the same; `std::boxed::Box` and `std::primitive::i64` compile |
 | a user method `clone` (CD-rust-24) | `rustc --edition 2024` | with `fn clone(&self) -> Todo { Todo { id: 0 } }`, `a.clone()` and `Todo::clone(&a)` gave 0; `Clone::clone(&a)`, `Clone::clone(&xs[0])` and `Clone::clone(x)` for `x: &Todo` gave the copied value |
 | the test of section 5.10 and the entries of the test program | `rustc --edition 2024 -D warnings` with the runtime of section 15.4 and a stub of `fail_test` | the test passes; with `"a=1"` the failure is `expected "a=1", got "a=0"` at line 62; entries of `CnTest` and `CnTestAsync` compile |
+| `std::convert::Infallible` in every type position, `match e {}` around a call, method call, function-value call, await, parameter, field and element | `rustc --edition 2024 -D warnings`, with and without `-O` | compiles, no warning (1.100.1); floor case uses a local enum with no variant, needs `unreachable_code` at calls (R5-057) |
+| an only-called parameter of a recursive function | `rustc --edition 2024 -D warnings`, with and without `-O` | `impl FnMut` with changing closure types reaches the recursion limit; `&mut dyn FnMut` works with mutual recursion, a generic function and a method (R5-060) |
+| a recursive `async fn` | `rustc --edition 2024 -D warnings`, with and without `-O` | without `Box::pin`: E0733; with a box at each await of a recursive async call: compiles, also with mutual recursion and an async method; a spawn needs no box (R5-060) |
 
 ## 17. Chapter decisions
 
 | ID | Rule | Reason | Section |
 | --- | --- | --- | --- |
-| CD-rust-1 | A plain record or enum derives `Copy` and is passed by value. | VAL3 makes a plain type a value; `Copy` lets the printer pass and store it without `clone()` (G1, G2). | 4.1, 5.1 |
+| CD-rust-1 | A plain enum derives `Copy`, and a plain type is passed by value. | A store of a plain value is a use (values-and-ownership.md 3.1); `Copy` lets the printer pass and store it without `clone()` (TGT3; G1, G2). | 4.1, 5.1 |
 | CD-rust-2 | The name and the parameters of an `extern fn` are `snake_case` in both forms; two names of one scope that are equal after a conversion are an error. | interop.md sections 3.2 and 3.3 name host and inline functions in `snake_case`; a silent collision would break the build. | 3.5 |
 | CD-rust-3 | A top-level `const` or `let` is `UPPER_SNAKE`; a module never imports a `const` or `static` of another module; a local with the Rust name of a top-level binding of its module is an error. | Rust reads such a local as a constant pattern (E0005, E0308), and SYN3 allows the hiding. | 3.6 |
 | CD-rust-4 | A local, a parameter or a pattern name `self`, `super`, `crate`, `Self`, `None`, `Some`, `Ok` or `Err` is written `cn_<name>`. | `r#` cannot escape the first four words; Rust reads the last four as variants of its prelude (E0530, E0308; section 16); MOD5 already uses the prefix for fields and methods. | 3.5 |
@@ -4746,17 +4842,17 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-7 | `wrap_div` and `wrap_rem` are generic over the runtime trait `CnFixed`. | numbers-and-text.md 14.1 asks for one function name for eight types, and Rust has no overloading. | 12.2 |
 | CD-rust-8 | An `impl` `const` that is not a Rust `const` is an associated function with its own lazy cell. | Rust has no associated `static`; a function keeps the use `Counter::NAME()` local to the type. | 5.4 |
 | CD-rust-9 | A test is `cn_test_<index>`, the made name `Test { index }` of `../toolchain/ir.md`, section 12.5; the test program is `<out>/cn_test.rs` with `pub fn cn_test_main` and `cn_rt::cn_test_run`. | `Test::index` is unique in a module, so Rust prints the canonical spelling of ir.md 12.5 (R5-032). | 3.7, 5.10 |
-| CD-rust-10 | A type argument for a `Json` constraint that is or holds `i64` or `Bytes` is the error `json-type-argument` with the Rust target (TYP7). It holds one as an element, a key or a value, a part of a tuple or an optional, a field of an inline record type, or a type argument of a named type. The error also applies when the type of a field writes such a type argument (`e: Envelope<i64>` with `type Envelope<T extends Json>`). A field is not this error in any other way. A field or a value of the Canoa type `i64` or `Bytes` calls the codec of its Canoa type. A JSON item whose type holds one at a generic place is not native, also for an instance such as `Box<i64>` (`../toolchain/ir.md`, section 8.4, rule 5; section 11.3, step 11). | Two Canoa types share one Rust type and one trait impl (E0119). The generic impls of `Vec<T>`, `CnMap<K, V>`, `CnSet<T>`, `Option<T>`, the tuples and a named generic type give `i64` the codec of `int`; so `../toolchain/ir.md`, section 8.4, rule 5 makes such items not native, and section 11.3, step 11 writes the items of each instance that a file needs. | 6.4 |
+| CD-rust-10 | A type argument for a `Json` constraint that is or holds `i64` or `Bytes` is the error `json-type-argument` with the Rust target (TYP7). It holds one as an element, a key or a value, a part of a tuple or an optional, a field of an inline record type, or a type argument of a named type. The error also applies when the type of a field writes such a type argument (`e: Envelope<i64>` with `type Envelope<T extends Json>`). A field is not this error in any other way. A field or a value of the Canoa type `i64` or `Bytes` calls the codec of its Canoa type. A JSON item whose type holds one at a generic place is not native, also for an instance such as `Box<i64>` or `Result<i64, string>` (`../toolchain/ir.md`, section 8.4, rule 5; section 11.3, step 11). | Two Canoa types share one Rust type and one trait impl (E0119). The generic impls of `Vec<T>`, `CnMap<K, V>`, `CnSet<T>`, `Option<T>`, the tuples, `Result<T, E>` and a named generic type give `i64` the codec of `int`; so `../toolchain/ir.md`, section 8.4, rule 5 makes such items not native, and section 11.3, step 11 writes the items of each instance that a file needs. | 6.4 |
 | CD-rust-11 | The printer of the entry module reads `EmitOptions::uses_async` (ASY6). | Only the start function needs the fact, and the lowering of the entry module sees no other module (MOD6); `build` computes the fact and passes it to the emit of the entry module only (`../toolchain/architecture.md`, section 11.3; R5-028). | 10.1 |
 | CD-rust-12 | A kept `async` function value is `Rc::new(cn_f<i>)` with a nested generic-lifetime `fn` that returns `cn_rt::CnFuture<'a, R>`; with no reference parameter the `fn` has no lifetime parameter and returns `cn_rt::CnFuture<'static, R>`. | A closure cannot name the lifetime of its argument in its result; a `fn` item can (checked, section 16). | 10.3 |
-| CD-rust-13 | In a test build, `finish` calls `cn_test_trap` for an unobserved trap, and the panic hook under `panic = "abort"` calls it for a trap; a program never holds these lines. | execution.md 7.8 `finish`, step 3, and sections 5.5 and 8.5. | 10.2, 11.2 |
+| CD-rust-13 | In a test build, `finish` calls `cn_test_trap` for an unobserved trap, and the panic hook under `panic = "abort"` calls it for a trap; a program holds these lines only in the conformance name space (section 12.1, rule 4). | execution.md 7.8 `finish`, step 3, and sections 5.5 and 8.5. | 10.2, 11.2 |
 | CD-rust-14 | A module file and a folder with the same name share one `mod`; a name of the type name space named like a child module is an error; a child module named like a type or trait of the prelude list, or `std`, is an error when the module file exists. | This is the Rust layout of `x.rs` and `x/`; the output of `ui.cn` does not depend on the folder (MOD6). | 3.1 |
 | CD-rust-15 | A lazy `const` holds `T` in `CnLazy<T>`, with no `Cell` or `RefCell`. | Nothing writes a `const`; a view of it needs no borrow. | 5.7 |
 | CD-rust-16 | A plain `const` without a Rust constant form is a leaked `&'static T` in a `thread_local!`, read with `cn_rt::constant`. | execution.md 4.7 asks for a `thread_local!` with the native lazy initializer; the leak gives a `&'static` view without a closure. | 5.7 |
 | CD-rust-17 | The type of an `async` function value is `Rc<dyn for<'a> Fn(A'a) -> cn_rt::CnFuture<'a, R'>>`, with `'a` on every reference of the parameter forms; with no reference it is `Rc<dyn Fn(A') -> cn_rt::CnFuture<'static, R'>>`. | `'_` in the result is E0106 with no reference parameter and ambiguous with two; `for<'a>` serves every count (section 16). | 4.1, 10.3 |
 | CD-rust-18 | The read-only form of `TextWriter` is `&String`; `w.toString()` is `w` at the last use of an owned local and `w.clone()` everywhere else. | numbers-and-text.md 11.4 fixes the type `String` and the two forms of `toString`, but no read-only form; `&String` keeps `w.clone()` a `String` in every position. | 4.1, 7.4, 9 |
 | CD-rust-19 | A loop over a map or a set binds views also when the IR marks it `Consume`. | `CnMap` and `CnSet` have no consuming iterator in 0.1; a store of the loop variable copies, which is correct and only slower. | 7.1 |
-| CD-rust-20 | A `Borrowing` lambda is always an `impl FnMut` argument; Rust 0.1 prints no `&dyn FnMut`. | ir.md 12.4 allows both; one form keeps one text for each node (TGT7). | 7.2 |
+| CD-rust-20 | An only-called parameter of a function with the fact `recursive` is `&mut dyn FnMut`; every other only-called parameter is `impl FnMut`. An `await` of a call of a recursive `async` function boxes the future. | rustc stops at the recursion limit for an `impl FnMut` parameter of a recursive function, and rejects an unboxed recursive `async fn` (E0733) (TGT3, R5-060). | 4.1, 7.2, 10.3 |
 | CD-rust-21 | Withdrawn (R5-028): a Rust library follows TGT6 by names. | A library has no start function and no fact "uses async" (ASY6); an `async fn` alone names no item of the part `task` (section 10.1). | 10.1 |
 | CD-rust-22 | In an intrinsic row, a lambda argument is printed in parentheses and called inside the printed closure: `(\|x: &T\| ...)(cn_v)`; a function name `g(cn_v)`; a parameter or value `f(cn_v)`. | The rows of section 13 need one meaning for `f(cn_v)`; rustc inlines the inner closure and coerces `&&T` to `&T` (section 16). | 13 |
 | CD-rust-23 | The outer parentheses of a printed form stand only where it is an operand, a receiver or the operand of a cast; everywhere else they are dropped. | rustc rejects them under `-D warnings` as a `let` value, an argument, a `return` value, a closure body, a condition, a `match` subject and an index (`unused_parens`), and needs them before `<` after a cast (section 16). | 7.2, 8, 13 |
@@ -4764,27 +4860,19 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 
 ## 18. Problems found in decisions and chapters
 
-1. **No `Copy` for plain types.** `../decisions/TGT-targets.md`, TGT3 "Derived functions", and `../toolchain/ir.md`, section 11.1, row 12, list `Clone`, `PartialEq`, `Eq` and `Hash`, but not `Copy`. The sample passes `Shape` by value (`area(self)`, `cn_cmp_Shape(*self, *other)`). This chapter derives `Copy` for plain types (CD-rust-1). Proposal: add `Copy` for plain types to TGT3 and row 12.
-2. **A module file and a folder with one name.** Answered by MOD5 (R5-033).
-3. **`!` on the floor.** Note 14 asks to confirm `!` in every position on rustc 1.98. Only 1.100.1 is installed, and the checks pass there (section 16). Proposal: run `never/n.rs` of section 16 on 1.98 in CI before the floor is fixed.
-4. **The Rust sample of interop.** Answered by MOD5 (R5-033).
-5. **Views of string results.** Settled by R5-017. Only `trim` is `@view` (VAL4). The conversion of every other result stays, and section 4.4 records its cost: it builds the new value and is not a copy of VAL9.
-6. **The inner text of a type parameter.** Settled by R5-015. The IR has the derived kind `Inner`, and the inner text of a part of a type parameter calls `Callee::Hidden { kind: Inner }`. Rust prints that call as `cn_rt::CnShow::cn_inner` (section 5.6).
-7. **Native access to `public` module state.** `../language/interop.md`, section 10.1, and MOD2 give no native form for a `public` `let` or a `public` lazy `const`. This chapter prints `pub static X` (used with `cn_rt::state(&X)`) and `pub fn cn_get_x()`, and records them in `.canoa/api/rust.txt`. Proposal: interop.md fixes the native access of each target.
-8. **`$Fail` without a member.** `../toolchain/ir.md`, section 8.3 (the reader table) writes `$Fail(r, <message>)` with no member name, and the enum reader does not skip the value of an unknown `kind`. The Rust reader needs the member for the path (`$.value`) and skips the value. Proposal: add the member to `Fail` (or a `FailMember` operation) and a `Skip` after an unknown `kind`.
-9. **One Rust type for two Canoa types.** Settled by R5-011. `int` and `i64` are both `i64`, and `u8[]` and `Bytes` are both `Vec<u8>`. TYP7 ("Shared native types") makes a type argument of a `Json` constraint that is or holds one of them the error `json-type-argument`, also when the type of a field writes it. `../toolchain/ir.md`, section 8.4, rule 5 and section 11.3, step 11 give a codec that is not native to every other field whose type holds one of them at a generic place, `ids: i64[]` and `b: Box<i64>` included (section 6.4, rule 7).
-10. **The place of the `std` types.** `json.JsonError`, `json.Value` and the `http` types need a Rust declaration. TGT6 says that the target chapter lists the content of the runtime, and its "Why" names the HTTP types as runtime parts, so this chapter puts all of them in the runtime (`cn_rt::json`, `cn_rt::http`; section 4.1). TGT6 names no `json` type. Proposal: the "Why" of TGT6 adds `json.Value` and `JsonError` to its list of parts.
-11. **"Uses async" in the IR.** Settled by R5-028. ASY6 defines the fact, and `build` passes it to the emit of the entry module as `EmitOptions::uses_async` (section 10.1, CD-rust-11).
-12. **The tokio line of the template.** `../toolchain/cli-and-projects.md` (the `Cargo.toml` of its `http.serve` sample) writes `tokio` with the features `rt`, `net` and `time`. `Notify` needs `sync` (section 10.2). This chapter's line of section 2.4 holds. Proposal: add `sync` there.
-13. **SYN3 and Rust constants.** Answered by SYN3 (R5-033).
-14. **A lazy `const` cell.** `../language/execution.md`, section 4.7, Rust row: a lazy cell holds a `OnceCell` of `RefCell<T>` or `Cell<T>`. For a `const`, nothing writes the value, so CD-rust-15 holds `T` directly. Proposal: the row says "of `T` for a `const`".
-15. **No made name for a test.** Answered by R5-032 and R5-028. `../toolchain/ir.md`, section 12.5 gives the made name `Test { index }`, and Rust spells it `cn_test_<index>` (section 3.7, CD-rust-9).
-16. **`wrap_div` on Rust.** `../language/numbers-and-text.md`, section 14.1, gives `wrap_div(a: T, b: T) -> T` "one for each `T`". Rust has no overloading; CD-rust-7 uses one generic function. Proposal: the row names the trait `CnFixed`.
-17. **Parentheses of the Rust forms.** `../language/numbers-and-text.md`, sections 6.1 to 6.5 and 12, write Rust forms in parentheses (`(a as f64)`, `(a / b)`, `(b.len() as i64)`). Printed as a `let` value, an argument, a `return` value or a closure body, rustc 1.100.1 rejects them under `-D warnings` (`unused_parens`; section 16). CD-rust-23 keeps them only for an operand, a receiver and the operand of a cast. Proposal: numbers-and-text.md states that the parentheses of its Rust column stand only in those places.
-18. **A literal in `numbers-and-text.md`, section 9.2.** The Rust form of an optional end is written `b.unwrap_or(9007199254740991)`, without the `i64` of section 2.4 of the same chapter. This chapter writes `9007199254740991i64` (section 13, rows 27 and 125). Proposal: section 9.2 writes the suffix.
-19. **The literal `-0.0`.** Settled by R5-018. `../language/numbers-and-text.md`, section 2.4 and the row CD-numtext-4 already print a literal whose value is -0 with its sign: `-0f64`, and `-0f32` for an `f32` (section 7.2).
-20. **`&dyn` in the target table.** `../toolchain/ir.md`, section 12.4, row `Lambda::repr`, gives Rust "`impl FnMut` or `&dyn`" for `Borrowing` and does not say when `&dyn` stands. No Rust form uses it (CD-rust-20). Proposal: the row gives `impl FnMut` only.
-21. **"Uses async" for a library.** Settled by R5-028. A library has no start function and no such fact (ASY6). Its runtime parts follow TGT6 by names: the part `task` is written when printed code names one of its items (section 12.1). CD-rust-21 is withdrawn.
-22. **The copy of `Bytes`.** `../language/numbers-and-text.md`, section 12, writes `Bytes.from(xs)` as `xs.clone()` and `b.toArray()` as `b.clone()` on Rust. For a read-only `&[u8]` (the read-only form of section 4.1), `.clone()` gives a `&[u8]` and not a `Vec<u8>` (E0308). This chapter prints the copy mark of section 9 (`xs.to_vec()`). Proposal: section 12 names the copy mark of the target chapter.
-23. **The number of a structural item across the target chapters.** In the shared sample this chapter names the text of `Map<string, int>` `cn_show_8`: it comes after `cn_copy_1`, `cn_eq_2`, `cn_eq_3`, `cn_show_4` and the JSON items 5 to 7 that the writer and the reader of `Item` need (`../toolchain/ir.md`, section 8.2: the writer and the reader of a named type follow the type, used or not). `targets/typescript.md` (rule 1 under its printed sample) and `targets/kotlin.md` name it `cn_show_5`. ir.md, section 8.2 says that the numbers depend only on the file, so the four targets must agree. Proposal: ir.md, section 8.2 says whether the structural JSON items of a writer and a reader take numbers on every target, and the chapters follow it.
-24. **The `f32` literal in CD-numtext-4.** Settled by R5-018. `../language/numbers-and-text.md`, section 2.4 and the row CD-numtext-4 already print the `D` of the binary32 value read as a binary64 value: `0.10000000149011612f32` for `0.1` (section 7.2).
+1. **A module file and a folder with one name.** Answered by MOD5 (R5-033).
+2. **The Rust sample of interop.** Answered by MOD5 (R5-033).
+3. **Views of string results.** Settled by R5-017. Only `trim` is `@view` (VAL4). The conversion of every other result stays, and section 4.4 records its cost: it builds the new value and is not a copy of VAL9.
+4. **The inner text of a type parameter.** Settled by R5-015. The IR has the derived kind `Inner`, and the inner text of a part of a type parameter calls `Callee::Hidden { kind: Inner }`. Rust prints that call as `cn_rt::CnShow::cn_inner` (section 5.6).
+5. **Native access to `public` module state.** Settled by R5-042: a `public` binding is only a `const` with the primitive, string or variant literal initializer that MOD2 permits. Section 5.7 serves private and `export` state.
+6. **`$Fail` without a member.** Settled by ruling R5-045: `FailMember`, `NextMapKey`, `Unknown` and the exact `FindKind` of `../toolchain/ir.md`, section 7.4. The enum reader skips the object after an unknown `kind`.
+7. **One Rust type for two Canoa types.** Settled: `../toolchain/ir.md`, section 8.4, rule 5 makes the JSON item of a type that holds `i64` or `Bytes` at a generic place not native, and step 11 of section 11.3 gives a named type with such type arguments a private writer and reader in the file that uses it (CD-rust-10; ruling R5-046 for `Result`).
+8. **The place of the `std` types.** Settled by ruling R5-046: TGT6 gives the home of every type of a declaration file, and lists `json.JsonError` and `json.Value`.
+9. **"Uses async" in the IR.** Settled by R5-028. ASY6 defines the fact, and `build` passes it to the emit of the entry module as `EmitOptions::uses_async` (section 10.1, CD-rust-11).
+10. **The tokio line of the template.** Closed by R5-117: section 2.4 and the template `api` include `sync`.
+11. **SYN3 and Rust constants.** Answered by SYN3 (R5-033).
+12. **No made name for a test.** Answered by R5-032 and R5-028. `../toolchain/ir.md`, section 12.5 gives the made name `Test { index }`, and Rust spells it `cn_test_<index>` (section 3.7, CD-rust-9).
+13. **The literal `-0.0`.** Settled by R5-018. `../language/numbers-and-text.md`, section 2.4 and the row CD-numtext-4 already print a literal whose value is -0 with its sign: `-0f64`, and `-0f32` for an `f32` (section 7.2).
+14. **"Uses async" for a library.** Settled by R5-028. A library has no start function and no such fact (ASY6). Its runtime parts follow TGT6 by names: the part `task` is written when printed code names one of its items (section 12.1). CD-rust-21 is withdrawn.
+15. **The number of a structural item across the target chapters.** **Settled** (R5-054). TOOL12 and `../toolchain/ir.md`, section 8.2 say that lowering numbers the structural items on the IR that every target shares, JSON items included, and that `legalize` keeps every number. The four target chapters print `cn_show_8`.
+16. **The `f32` literal in CD-numtext-4.** Settled by R5-018. `../language/numbers-and-text.md`, section 2.4 and the row CD-numtext-4 already print the `D` of the binary32 value read as a binary64 value: `0.10000000149011612f32` for `0.1` (section 7.2).

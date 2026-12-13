@@ -5,18 +5,13 @@ use std::sync::Arc;
 
 use crate::json::{Skip, parse_skips};
 
-// spec gap: TEST1 lets a case hold a `canoa.json` and says nothing of a case without one. The runner
-// makes one (architecture, section 12.8, CD-architecture-29): the case folder is the source folder,
-// the module `main` is the entry, and the four targets run TypeScript on Node and Kotlin on the JVM
-// (TEST1, TEST6). A `check` case without its own file gets the same file without `main`.
 pub const RUN_PROJECT: &str = r#"{
   "src": ".",
-  "main": "main",
   "targets": {
     "ts": { "platform": "node" },
     "rust": {},
-    "swift": {},
-    "kotlin": { "platform": "jvm" }
+    "swift": { "module": "Conformance" },
+    "kotlin": { "package": "conformance", "platform": "jvm" }
   }
 }
 "#;
@@ -26,12 +21,13 @@ pub const CHECK_PROJECT: &str = r#"{
   "targets": {
     "ts": { "platform": "node" },
     "rust": {},
-    "swift": {},
-    "kotlin": { "platform": "jvm" }
+    "swift": { "module": "CheckCase" },
+    "kotlin": { "package": "checkcase", "platform": "jvm" }
   }
 }
 "#;
 
+#[derive(Clone)]
 pub struct RunCase {
     /// The folder below `run/`, with `/`: `numbers/forms`. The report names it `run/numbers/forms`.
     pub name: String,
@@ -44,6 +40,8 @@ pub struct RunCase {
     /// `exit: <code>` or `trap: <first line after the prefix>`.
     pub expected_end: String,
     pub args: Vec<String>,
+    pub bun: bool,
+    pub node: bool,
 }
 
 pub struct CheckCase {
@@ -74,13 +72,60 @@ pub fn load(tests: &Path) -> Result<Suite, String> {
                 .map_err(|error| format!("{}: {error}", dir.join("expected.end").display()))?,
             None => "exit: 0".to_string(),
         };
+        let name = relative(&dir, &run_root)?;
+        let (area, short) = name
+            .split_once('/')
+            .ok_or_else(|| format!("{name}: a run case needs an area and name"))?;
+        const AREAS: &[&str] = &[
+            "syntax",
+            "numbers",
+            "text",
+            "values",
+            "types",
+            "functions",
+            "modules",
+            "order",
+            "errors",
+            "traps",
+            "async",
+            "tests",
+            "ownership",
+            "ffi",
+            "foreign",
+            "prelude",
+            "std",
+            "corpus",
+        ];
+        if !AREAS.contains(&area)
+            || short.is_empty()
+            || !short
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err(format!("{name}: invalid run case name or area"));
+        }
+        if run
+            .iter()
+            .any(|c: &RunCase| c.name.to_lowercase() == name.to_lowercase())
+        {
+            return Err(format!("{name}: case names differ only by letter case"));
+        }
+        if expected_end == "exit: 0" && read(&dir.join("expected.end"))?.is_some() {
+            return Err(format!("{name}: omit expected.end for exit: 0"));
+        }
+        let (node, bun) = match read(&dir.join("engines.txt"))? {
+            None => (true, false),
+            Some(s) => parse_engines(&s).map_err(|e| format!("{name}: {e}"))?,
+        };
         run.push(RunCase {
-            name: relative(&dir, &run_root)?,
+            name,
             id: format!("c{:04}", i + 1),
             files,
             expected_out: read(&dir.join("expected.txt"))?.map(|text| text.to_string()),
             expected_end,
             args: read(&dir.join("args.txt"))?.map_or_else(Vec::new, |text| parse_args(&text)),
+            bun,
+            node,
         });
     }
     let check_root = tests.join("check");
@@ -107,7 +152,9 @@ pub fn load(tests: &Path) -> Result<Suite, String> {
 }
 
 fn find(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    canoa_host::find_sources(&[dir.to_path_buf()]).map_err(|error| error.to_string())
+    canoa_host::find_sources(&[dir.to_path_buf()])
+        .map(|sources| sources.files)
+        .map_err(|error| error.to_string())
 }
 
 fn read(path: &Path) -> Result<Option<Arc<str>>, String> {
@@ -179,9 +226,6 @@ fn group_run(root: &Path, sources: &[PathBuf]) -> Result<Vec<(PathBuf, Vec<PathB
     Ok(cases)
 }
 
-// spec gap: TEST2 says that a case is one file or a folder, and not where a folder case starts.
-// Like `run/<area>/<name>/`, a file `check/<area>/<name>.cn` is a case, and so is a folder
-// `check/<area>/<name>/` with every file below it.
 /// The `check` cases: the name, the folder of the workspace, whether the case is a folder, and the
 /// sources; sorted by name.
 type CheckGroup = (String, PathBuf, bool, Vec<PathBuf>);
@@ -191,17 +235,18 @@ fn group_check(root: &Path, sources: &[PathBuf]) -> Result<Vec<CheckGroup>, Stri
     for source in sources {
         let name = relative(source, root)?;
         let parts: Vec<&str> = name.split('/').collect();
-        if parts.len() <= 2 {
+        if parts.len() == 1 || (parts.len() == 2 && !parts[0].contains('-')) {
             let base = source.parent().unwrap_or(root).to_path_buf();
             cases.push((name.clone(), base, false, vec![source.clone()]));
             continue;
         }
-        let folder = parts[..2].join("/");
+        let depth = if parts[0].contains('-') { 1 } else { 2 };
+        let folder = parts[..depth].join("/");
         match cases.iter_mut().find(|(known, ..)| *known == folder) {
             Some(case) => case.3.push(source.clone()),
             None => cases.push((
-                folder,
-                root.join(parts[0]).join(parts[1]),
+                folder.clone(),
+                root.join(&folder),
                 true,
                 vec![source.clone()],
             )),
@@ -226,7 +271,22 @@ pub fn parse_end(text: &str) -> Result<String, String> {
     }
 }
 
-// spec gap: TEST1 names `args.txt` and gives no form. One argument on each line.
+pub fn parse_engines(text: &str) -> Result<(bool, bool), String> {
+    let mut engines = (false, false);
+    for line in text.lines() {
+        match line {
+            "node" => engines.0 = true,
+            "bun" => engines.1 = true,
+            _ => return Err(format!("unknown TypeScript engine `{line}`")),
+        }
+    }
+    if engines == (false, false) {
+        return Err("engines.txt is empty".into());
+    }
+    Ok(engines)
+}
+
+/// One argument per line of `args.txt` (TEST1).
 pub fn parse_args(text: &str) -> Vec<String> {
     text.lines().map(str::to_string).collect()
 }
@@ -239,6 +299,42 @@ mod tests {
 
     fn paths(list: &[&str]) -> Vec<PathBuf> {
         list.iter().map(PathBuf::from).collect()
+    }
+
+    #[test]
+    fn the_suite_preserves_extensions_and_the_float_table() {
+        let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+        let suite = load(&tests).unwrap();
+        let long = suite
+            .run
+            .iter()
+            .filter(|c| c.files.iter().any(|(p, _)| p == "main.canoa"))
+            .count();
+        assert!(long * 10 >= suite.run.len());
+        assert!(
+            suite
+                .run
+                .iter()
+                .any(|c| c.files.iter().any(|(p, _)| p.ends_with(".cn"))
+                    && c.files.iter().any(|(p, _)| p.ends_with(".canoa")))
+        );
+        let table = suite
+            .run
+            .iter()
+            .find(|c| c.name == "numbers/float-text-1000")
+            .unwrap();
+        assert_eq!(table.expected_out.as_ref().unwrap().lines().count(), 1000);
+        assert_eq!(
+            table
+                .files
+                .iter()
+                .find(|(p, _)| p == "main.cn")
+                .unwrap()
+                .1
+                .matches("  print(")
+                .count(),
+            1000
+        );
     }
 
     #[test]
@@ -314,6 +410,14 @@ mod tests {
         assert!(parse_end("trap: \n").is_err());
         assert!(parse_end("trap: a\nb\n").is_err());
         assert!(parse_end("status 70\n").is_err());
+    }
+
+    #[test]
+    fn engines_are_explicit_and_nonempty() {
+        assert_eq!(parse_engines("node\nbun\n"), Ok((true, true)));
+        assert_eq!(parse_engines("bun\n"), Ok((false, true)));
+        assert!(parse_engines("").is_err());
+        assert!(parse_engines("deno\n").is_err());
     }
 
     #[test]

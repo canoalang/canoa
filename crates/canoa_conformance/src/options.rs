@@ -8,17 +8,18 @@ use std::time::Duration;
 use canoa_base::Target;
 use canoa_project::target_by_name;
 
-// spec gap: `toolchain/testing.md`, which gives the arguments of the runner (architecture, section
-// 4.4), does not exist yet. TEST1 names `--bless`; the task of M1 names `--target`, `--case`,
-// `--ownership=off` and `--facts=conservative`. The other options find the tools and the folders.
 pub const USAGE: &str = "\
-usage: canoa_conformance [options]
+usage: canoa_conformance [options] [filter...]
   runs tests/conformance/run (TEST1) and tests/check (TEST2) from the current folder
 
   --target <ts|rust|swift|kotlin>  only this target (again for more)
   --case <name>                    only this case, or the cases below this folder, as the report
-                                   names them: run/traps, check/numbers/string-plus.cn (again for more)
-  --bless                          write expected.txt where every target gives the same result
+                                   names them: conformance/run/traps, check/types-unknown-name.cn (again for more)
+  --list <file>                    select the gate list cases
+  --mode normal                   the M1 gate mode
+  --jobs <n>                      maximum concurrent builds and runs
+  --json <path>                   JSON report (default target/conformance/report.json)
+  --bless                          write golden files where every target gives the same result
   --ownership=off                  build with a copy at every store (VAL3)
   --facts=conservative             build with the conservative facts (MOD7)
   --timeout <seconds>              the time limit of one case (default 10)
@@ -35,6 +36,9 @@ pub struct Options {
     pub targets: Vec<Target>,
     /// Empty: every case.
     pub cases: Vec<String>,
+    pub list: Option<PathBuf>,
+    pub json: PathBuf,
+    pub jobs: usize,
     pub bless: bool,
     pub ownership_off: bool,
     pub facts_conservative: bool,
@@ -50,6 +54,9 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
     let mut options = Options {
         targets: Vec::new(),
         cases: Vec::new(),
+        list: None,
+        json: PathBuf::from("target/conformance/report.json"),
+        jobs: canoa_host::threads(),
         bless: false,
         ownership_off: false,
         facts_conservative: false,
@@ -103,12 +110,30 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
                 }
                 options.timeout = Duration::from_secs_f64(seconds);
             }
+            "--list" => options.list = Some(PathBuf::from(value()?)),
+            "--json" => options.json = PathBuf::from(value()?),
+            "--jobs" => {
+                options.jobs = value()?
+                    .parse()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or("--jobs needs a positive integer")?;
+            }
+            "--mode" => match value()?.as_str() {
+                "normal" => {}
+                "ownership-off" => options.ownership_off = true,
+                "facts-conservative" => options.facts_conservative = true,
+                other => return Err(format!("mode {other} is outside M1")),
+            },
             "--node" => options.node = PathBuf::from(value()?),
             "--kotlin-lib" => options.kotlin_lib = Some(PathBuf::from(value()?)),
             "--work-dir" => options.work_dir = PathBuf::from(value()?),
             "--bless" if inline.is_none() => options.bless = true,
             "--self-test" if inline.is_none() => options.self_test = true,
             "--help" | "-h" if inline.is_none() => options.help = true,
+            _ if !name.starts_with('-') => {
+                options.cases.push(name.trim_end_matches('/').to_string())
+            }
             _ => return Err(format!("unknown argument {}", show(&name, &inline))),
         }
     }
@@ -205,7 +230,7 @@ mod tests {
             parse_all(&["--timeout", "-1"]),
             Err("--timeout -1 is not between 0 and 3600".to_string())
         );
-        assert_eq!(parse_all(&["run"]), Err("unknown argument run".to_string()));
+        assert_eq!(parse_all(&["run"]).unwrap().cases, ["run"]);
     }
 
     #[test]

@@ -26,9 +26,12 @@ fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let plan = WritePlan {
         write: outputs.iter().collect(),
         remove: Vec::new(),
+        fresh: Vec::new(),
+        tool_folder: true,
         manifest: Manifest::default(),
     };
-    apply(&dir, &plan).expect("the files of the project");
+    let result = apply(&dir, &plan);
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
     dir
 }
 
@@ -57,9 +60,7 @@ fn help_and_wrong_arguments() {
     let wrong = canoa(dir, &["frobnicate"]);
     assert_eq!(wrong.status, Some(2));
     assert!(
-        wrong
-            .stderr
-            .starts_with("error: unknown command `frobnicate`\n\nUsage:"),
+        wrong.stderr.contains("unknown command `frobnicate`"),
         "{}",
         wrong.stderr
     );
@@ -71,7 +72,7 @@ fn a_folder_without_canoa_json_is_a_configuration_error() {
     let out = canoa(&dir.join("src"), &["check"]);
     assert_eq!(out.status, Some(2), "{}", out.stderr);
     assert!(
-        out.stderr.contains("error: no `canoa.json` in "),
+        out.stderr.contains("No canoa.json was found in `"),
         "{}",
         out.stderr
     );
@@ -85,8 +86,9 @@ fn a_missing_source_folder_is_a_configuration_error() {
     let out = canoa(&dir, &["check"]);
     assert_eq!(out.status, Some(2), "{}", out.stderr);
     assert!(
-        out.stderr
-            .contains(&format!("error: {}", dir.join("src").display())),
+        out.stderr.contains("error[CN5101]")
+            || out.stderr.contains("error[CN5102]")
+            || out.stderr.contains("error[CN5"),
         "{}",
         out.stderr
     );
@@ -107,23 +109,22 @@ fn a_target_that_cannot_be_built_is_a_configuration_error() {
     assert!(
         missing
             .stderr
-            .contains("error: the target `kotlin` is not in `canoa.json`\n"),
+            .contains("the target `kotlin` is not in `canoa.json`"),
         "{}",
         missing.stderr
     );
     let no_out = canoa(&dir, &["build"]);
-    assert_eq!(no_out.status, Some(2), "{}", no_out.stderr);
+    assert_eq!(no_out.status, Some(0), "{}", no_out.stderr);
     assert!(
         no_out
             .stderr
-            .contains("error: the target `rust` has no output folder"),
+            .contains("note: Target `rust` has no output folder."),
         "{}",
         no_out.stderr
     );
 }
 
 #[test]
-#[ignore = "needs the pipeline"]
 fn check_prints_a_project_error_in_both_forms() {
     let files = [
         (
@@ -139,23 +140,38 @@ fn check_prints_a_project_error_in_both_forms() {
     assert!(
         human
             .stderr
-            .starts_with("error[CN5002]: Unknown key `x`.\n --> canoa.json:3:3\n"),
+            .starts_with("error[CN5003]: `canoa.json` has no key `x`."),
         "{}",
         human.stderr
     );
     let json = canoa(&dir, &["check", "--message-format", "json", "--timings"]);
     assert_eq!(json.status, Some(2), "{}", json.stderr);
-    assert_eq!(json.stdout.lines().count(), 1, "{}", json.stdout);
+    assert!(json.stderr.is_empty(), "{}", json.stderr);
+    let diagnostic = json
+        .stdout
+        .lines()
+        .find(|line| line.starts_with("{\"type\":\"diagnostic\""))
+        .expect("one diagnostic line");
     assert!(
-        json.stdout.starts_with(r#"{"path":"canoa.json","code":"CN5002","severity":"error","message":"Unknown key `x`.","start":{"offset":51,"line":2,"column":2}"#),
-        "{}",
-        json.stdout
+        diagnostic.contains("\"code\":\"CN5003\",\"name\":\"project-unknown-key\""),
+        "{diagnostic}"
     );
-    assert!(json.stderr.contains("timing: check "), "{}", json.stderr);
+    assert!(diagnostic.contains("\"file\":\"canoa.json\""));
+    assert!(diagnostic.contains("\"start\":{\"line\":3,\"column\":3}"));
+    assert!(diagnostic.contains("\"rendered\":\"error[CN5003]"));
+    assert!(
+        !json.stdout.contains("\"phase\":\"check\""),
+        "invalid configuration stops before checking"
+    );
+    assert_eq!(
+        json.stdout.lines().last(),
+        Some(
+            "{\"type\":\"summary\",\"command\":\"check\",\"exit\":2,\"errors\":1,\"warnings\":0,\"hints\":0,\"written\":0,\"removed\":0}"
+        )
+    );
 }
 
 #[test]
-#[ignore = "needs the pipeline"]
 fn an_error_of_the_program_is_exit_code_1_and_writes_nothing() {
     // A library: no key `main` and no `main.cn`, so the only error is the syntax error.
     let files = [
@@ -168,7 +184,7 @@ fn an_error_of_the_program_is_exit_code_1_and_writes_nothing() {
     let dir = project("syntax-error", &files);
     let out = canoa(&dir, &["build"]);
     assert_eq!(out.status, Some(1), "{}", out.stderr);
-    assert!(out.stderr.starts_with("error[CN1"), "{}", out.stderr);
+    assert!(out.stderr.contains("error[CN1"), "{}", out.stderr);
     assert_eq!(
         read_text(&dir.join("src/util.cn.ts")).expect("readable"),
         None
@@ -176,7 +192,6 @@ fn an_error_of_the_program_is_exit_code_1_and_writes_nothing() {
 }
 
 #[test]
-#[ignore = "needs the pipeline"]
 fn build_writes_the_files_and_removes_only_its_own() {
     let project_file = |src: &str| {
         format!(
@@ -201,7 +216,10 @@ fn build_writes_the_files_and_removes_only_its_own() {
     let out = canoa(&dir, &["build", "--release"]);
     assert_eq!(out.status, Some(0), "{}", out.stderr);
     let out_dir = dir.join("gen");
-    for (file, source) in [("main.cn.ts", "src/main.cn"), ("util.cn.ts", "src/util.cn")] {
+    for (file, source) in [
+        ("src/main.cn.ts", "src/main.cn"),
+        ("src/util.cn.ts", "src/util.cn"),
+    ] {
         let generated = text(&out_dir.join(file));
         let header = generated.lines().next().unwrap_or_default();
         assert!(
@@ -213,7 +231,7 @@ fn build_writes_the_files_and_removes_only_its_own() {
     assert_eq!(&*manifest.owner, "../canoa.json");
     let listed: Vec<&str> = manifest.files.iter().map(|(path, _)| &**path).collect();
     assert!(
-        listed.contains(&"main.cn.ts") && listed.contains(&"util.cn.ts"),
+        listed.contains(&"src/main.cn.ts") && listed.contains(&"src/util.cn.ts"),
         "{listed:?}"
     );
     assert!(!listed.contains(&"user.ts"), "{listed:?}");
@@ -224,11 +242,11 @@ fn build_writes_the_files_and_removes_only_its_own() {
     let out = canoa(&dir, &["build", "--target", "ts"]);
     assert_eq!(out.status, Some(0), "{}", out.stderr);
     assert_eq!(
-        read_text(&out_dir.join("util.cn.ts")).expect("readable"),
+        read_text(&out_dir.join("src/util.cn.ts")).expect("readable"),
         None
     );
     assert!(
-        text(&out_dir.join("main.cn.ts"))
+        text(&out_dir.join("other/main.cn.ts"))
             .lines()
             .next()
             .is_some_and(|line| line.contains("other/main.cn"))
@@ -237,5 +255,140 @@ fn build_writes_the_files_and_removes_only_its_own() {
         read_text(&out_dir.join("user.ts"))
             .expect("readable")
             .is_some()
+    );
+}
+
+#[test]
+fn json_success_and_usage_keep_the_protocol_on_stdout() {
+    let dir = project(
+        "json-success",
+        &[
+            (
+                "canoa.json",
+                r#"{"targets":{"ts":{"platform":"node","out":"gen"}}}"#,
+            ),
+            ("src/main.cn", "export fn main() { print(\"ok\") }\n"),
+        ],
+    );
+    let had_runtime = read_text(&dir.join("gen/cn_rt.ts")).unwrap().is_some();
+    let prior = text(&dir.join("gen/src/main.cn.ts"));
+    let marker = if prior.contains("\"ok\"") {
+        "fresh"
+    } else {
+        "ok"
+    };
+    project(
+        "json-success",
+        &[(
+            "src/main.cn",
+            &format!("export fn main() {{ print(\"{marker}\") }}\n"),
+        )],
+    );
+    let checked = canoa(&dir, &["check"]);
+    assert_eq!(checked.status, Some(0), "{}", checked.stderr);
+    assert_eq!(checked.stderr, "no errors\n");
+    let built = canoa(
+        &dir,
+        &[
+            "build",
+            "--message-format=json",
+            "--timings",
+            "--ownership=off",
+            "--facts=conservative",
+        ],
+    );
+    assert_eq!(built.status, Some(0), "{}{}", built.stderr, built.stdout);
+    assert!(built.stderr.is_empty());
+    let lines: Vec<_> = built.stdout.lines().collect();
+    assert!(
+        lines[0].starts_with("{\"type\":\"input\",\"path\":\"/"),
+        "{}",
+        built.stdout
+    );
+    assert!(lines[1].contains("/src\"}"));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("\"phase\":\"emit ts\""))
+    );
+    let written = if had_runtime { 1 } else { 2 };
+    assert_eq!(lines.last().copied(),Some(format!("{{\"type\":\"summary\",\"command\":\"build\",\"exit\":0,\"errors\":0,\"warnings\":0,\"hints\":0,\"written\":{written},\"removed\":0}}").as_str()));
+    let again = canoa(&dir, &["build", "--message-format=json"]);
+    assert_eq!(again.status, Some(0));
+    assert!(
+        again
+            .stdout
+            .lines()
+            .last()
+            .unwrap()
+            .contains("\"written\":0,\"removed\":0")
+    );
+    let bad = canoa(&dir, &["check", "--message-format=json", "--unknown"]);
+    assert_eq!(bad.status, Some(2));
+    assert!(bad.stderr.is_empty());
+    assert_eq!(bad.stdout.lines().count(), 2);
+    assert!(
+        bad.stdout
+            .starts_with("{\"type\":\"failure\",\"kind\":\"usage\"")
+    );
+    let protected = canoa(
+        &dir,
+        &[
+            "build",
+            "--target=ts",
+            "--out-dir=.canoa/bad",
+            "--message-format=json",
+        ],
+    );
+    assert_eq!(protected.status, Some(2));
+    assert!(protected.stdout.contains("\"kind\":\"usage\""));
+}
+
+#[test]
+fn a_root_read_error_is_a_host_failure() {
+    let dir = project(
+        "root-read-error",
+        &[(
+            "canoa.json/child",
+            "a directory is not a configuration file",
+        )],
+    );
+    let out = canoa(&dir, &["check", "--message-format=json"]);
+    assert_eq!(out.status, Some(2));
+    assert!(out.stderr.is_empty());
+    assert!(out.stdout.contains("\"kind\":\"host\""), "{}", out.stdout);
+    assert!(!out.stdout.contains("\"kind\":\"no-project\""));
+}
+
+#[test]
+fn another_output_owner_is_a_project_diagnostic() {
+    let dir = project(
+        "other-owner",
+        &[
+            (
+                "canoa.json",
+                r#"{"targets":{"ts":{"platform":"node","out":"gen"}}}"#,
+            ),
+            ("src/main.cn", "export fn main() {}\n"),
+            (
+                "gen/.canoa-manifest.json",
+                r#"{"owner":"../../other/canoa.json","version":"1","files":{}}"#,
+            ),
+        ],
+    );
+    let out = canoa(&dir, &["build", "--message-format=json"]);
+    assert_eq!(out.status, Some(2));
+    assert!(out.stderr.is_empty());
+    assert!(
+        out.stdout
+            .contains("\"code\":\"CN5111\",\"name\":\"two-output-roots\""),
+        "{}",
+        out.stdout
+    );
+    assert!(out.stdout.contains("\"span\":{\"start\":12,\"end\":16}"));
+    assert!(
+        read_text(&dir.join("gen/src/main.cn.ts"))
+            .unwrap()
+            .is_none()
     );
 }

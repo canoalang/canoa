@@ -363,6 +363,17 @@ impl Parser<'_> {
     fn unary(&mut self, min: u8) -> bool {
         let exit_ok = std::mem::take(&mut self.exit_ok);
         let kind = self.current();
+        let generic = kind == K::Lt && self.generic_lambda_at(self.pos);
+        let async_generic =
+            kind == K::AsyncKw && self.nth(1) == K::Lt && self.generic_lambda_at(self.pos + 1);
+        if generic || async_generic {
+            let Some(m) = self.open() else { return false };
+            if async_generic {
+                self.bump();
+            }
+            self.generic_lambda(m, async_generic);
+            return true;
+        }
         let node = match kind {
             _ if self.fused_variant => return self.operand(min, exit_ok),
             K::Bang | K::Minus | K::Tilde => K::PrefixExpr,
@@ -436,46 +447,115 @@ impl Parser<'_> {
         let ty_end = self.pos;
         self.close_place(K::Gt);
         let operand = self.pos;
-        let after = self
-            .matching_at(operand)
-            .map(|close| self.kind_at(close + 1));
-        let lambda = self.at(K::LParen) && matches!(after, Some(K::Arrow | K::Colon));
-        self.expr_bp(if lambda { 1 } else { PREFIX });
+        self.expr_bp(PREFIX);
         let span = Span::new(at.start, self.end_offset());
-        if lambda {
-            let i = m.sig as usize;
-            let bound = i >= 2 && self.kind_at(i - 1) == K::Eq && self.kind_at(i - 2) == K::Ident;
-            let name = if bound { self.text_at(i - 2) } else { "name" };
-            let message = format!(
-                "Canoa has no generic lambda. Write a generic `fn`: `fn {name}<T>(x: T): T {{ ... }}`."
-            );
-            self.error(TS_AS, span, message);
+        let (x, t) = (
+            self.part(operand, self.pos, "x"),
+            self.part(ty, ty_end, "T"),
+        );
+        let text = format!(
+            "{} as {}",
+            self.source(operand, self.pos),
+            self.source(ty, ty_end)
+        );
+        let text = if min > 1 || self.infix().is_some() {
+            format!("({text})")
         } else {
-            let (x, t) = (
-                self.part(operand, self.pos, "x"),
-                self.part(ty, ty_end, "T"),
-            );
-            let text = format!(
-                "{} as {}",
-                self.source(operand, self.pos),
-                self.source(ty, ty_end)
-            );
-            let text = if min > 1 || self.infix().is_some() {
-                format!("({text})")
-            } else {
-                text
-            };
-            let fixes = vec![fix(
-                format!("Write `{x} as {t}`"),
-                false,
-                vec![(span, text)],
-            )];
-            let message = format!(
-                "A type assertion is written `{x} as {t}`, and is for TypeScript values only."
-            );
-            self.error_fix(TS_AS, span, message, fixes);
-        }
+            text
+        };
+        let fixes = vec![fix(
+            format!("Write `{x} as {t}`"),
+            false,
+            vec![(span, text)],
+        )];
+        let message =
+            format!("A type assertion is written `{x} as {t}`, and is for TypeScript values only.");
+        self.error_fix(TS_AS, span, message, fixes);
         self.close(m, K::AsExpr);
+    }
+
+    /// The bounded lookahead of grammar 9.4, independent of type lookup.
+    fn generic_lambda_at(&self, lt: usize) -> bool {
+        match (self.kind_at(lt + 1), self.kind_at(lt + 2)) {
+            (K::ConstKw, K::Ident) => true,
+            (K::Ident, K::Comma | K::Eq) => true,
+            (K::Ident, _) if self.text_at(lt + 2) == "extends" => true,
+            (K::Ident, K::Gt) if self.kind_at(lt + 3) == K::LParen => self
+                .matching_at(lt + 3)
+                .is_some_and(|close| matches!(self.kind_at(close + 1), K::Arrow | K::Colon)),
+            _ => false,
+        }
+    }
+
+    /// Keep the type-parameter tokens opaque and parse the operand once.
+    fn generic_lambda(&mut self, m: Marker, is_async: bool) {
+        let at = self.span_at(m.sig as usize).start;
+        let first = m.sig as usize;
+        let bound = first >= 3
+            && self.kind_at(first - 1) == K::Eq
+            && self.kind_at(first - 2) == K::Ident
+            && matches!(self.kind_at(first - 3), K::ConstKw | K::LetKw);
+        let name = if bound {
+            self.text_at(first - 2)
+        } else {
+            "name"
+        };
+        self.bump(); // `<`
+        let mut depth = 1;
+        let mut start = self.pos;
+        let mut end = None;
+        let mut parameters = Vec::new();
+        while depth > 0 && self.current() != EOF {
+            let kind = self.current();
+            if depth == 1 && (kind == K::Comma || kind == K::Gt) {
+                let begin = start + usize::from(self.kind_at(start) == K::ConstKw);
+                let stop = end.unwrap_or(self.pos);
+                if begin < stop {
+                    parameters.push(self.part(begin, stop, "tparams"));
+                }
+                start = self.pos + 1;
+                end = None;
+            } else if depth == 1 && kind == K::Eq && end.is_none() {
+                end = Some(self.pos);
+            }
+            match kind {
+                K::Lt => depth += 1,
+                K::Gt => depth -= 1,
+                K::LParen | K::LBrack | K::LBrace => {
+                    self.skip_group();
+                    continue;
+                }
+                _ => {}
+            }
+            self.bump_plain();
+        }
+        let params = self
+            .matching_at(self.pos)
+            .filter(|_| self.at(K::LParen))
+            .map_or_else(
+                || "params".to_string(),
+                |close| {
+                    if close == self.pos + 1 {
+                        String::new()
+                    } else {
+                        self.part(self.pos + 1, close, "params")
+                    }
+                },
+            );
+        let errors = self.errors.len();
+        let renames = self.renames.len();
+        let uses = self.uses.len();
+        self.expr_bp(1);
+        self.errors.truncate(errors);
+        self.renames.truncate(renames);
+        self.uses.truncate(uses);
+        let keyword = if is_async { "async fn" } else { "fn" };
+        let tparams = parameters.join(", ");
+        let message = format!(
+            "Canoa has no generic lambda. Write a generic `fn`: `{keyword} {name}<{tparams}>({params}) {{ ... }}`."
+        );
+        self.error(TS_GENERIC_LAMBDA, Span::new(at, self.end_offset()), message);
+        self.close(m, K::TsForm);
     }
 
     /// An operand and its postfixes.
@@ -670,7 +750,7 @@ impl Parser<'_> {
                 K::LParen | K::LBrack | K::Bang => !line,
                 K::Lt => callee != Callee::None && self.type_args_call(),
                 K::Plus2 | K::Minus2 => !line && min > 0,
-                K::Backtick => callee == Callee::Name && self.adjacent(self.pos - 1),
+                K::Backtick => callee != Callee::None && self.adjacent(self.pos - 1),
                 _ => false,
             };
             if !ok {
@@ -721,9 +801,29 @@ impl Parser<'_> {
                     K::TsForm
                 }
                 _ => {
-                    let message = "Canoa has no tagged template. Call a function with the values.";
-                    self.error(TS_TAGGED_TEMPLATE, self.span_at(self.pos - 1), message);
+                    let first = lhs.sig as usize;
+                    let raw = self.pos == first + 3
+                        && self.kind_at(first) == K::Ident
+                        && self.text_at(first) == "String"
+                        && self.kind_at(first + 1) == K::Dot
+                        && self.text_at(first + 2) == "raw";
+                    let message = if raw {
+                        "Canoa 0.1 has no raw strings. Write the escapes."
+                    } else {
+                        "Canoa has no tagged template. Call a function with the values."
+                    };
+                    let errors = self.errors.len();
+                    let renames = self.renames.len();
+                    let uses = self.uses.len();
                     self.template();
+                    self.errors.truncate(errors);
+                    self.renames.truncate(renames);
+                    self.uses.truncate(uses);
+                    self.error(
+                        TS_TAGGED_TEMPLATE,
+                        Span::new(self.span_at(first).start, self.end_offset()),
+                        message,
+                    );
                     K::TsForm
                 }
             };

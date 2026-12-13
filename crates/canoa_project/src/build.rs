@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use canoa_base::{Code, Diagnostic, FileId, FxHashSet, Platform, Severity, Target, par_map};
+use canoa_base::{Diagnostic, FileId, FxHashSet, Platform, Severity, Target, par_map};
 use canoa_check::{
     Facts, FactsMode, FileHir, FileTypes, LocalFacts, SigError, SigPlace, Signatures, check,
     fact_warnings, sig_diagnostic, solve_facts,
@@ -25,10 +25,11 @@ pub struct Request {
     pub options: BuildOptions,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Files {
     All,
     One(FileId),
+    Some(Arc<[FileId]>),
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -94,7 +95,7 @@ impl Snapshot {
     /// The one entry to the steps (TOOL2). It never writes a file: a client gives `Built::outputs` to
     /// `plan_writes` and the plan to the host layer.
     pub fn build(&self, request: &Request) -> Built {
-        let all = request.files == Files::All;
+        let all = !matches!(request.files, Files::One(_));
         let threads = self.project.threads;
         let mut built = Built {
             diagnostics: Vec::new(),
@@ -105,10 +106,10 @@ impl Snapshot {
             tool_files: Vec::new(),
         };
         // Point 1: the files.
-        let list: Vec<(FileId, &Slot)> = match request.files {
-            Files::All => self.unit_slots(),
-            Files::One(file) => match self.slot(file) {
-                Some(slot) if !file.is_declaration() => vec![(file, &**slot)],
+        let list: Vec<(FileId, &Slot)> = match &request.files {
+            Files::All | Files::Some(_) => self.unit_slots(),
+            Files::One(file) => match self.slot(*file) {
+                Some(slot) if !file.is_declaration() => vec![(*file, &**slot)],
                 _ => Vec::new(),
             },
         };
@@ -213,18 +214,24 @@ impl Snapshot {
         let options = LowerOptions {
             ownership: request.options.ownership,
             conservative_facts: request.options.facts == FactsMode::Conservative,
-            interval_proof: true,
-            chain_nodes: true,
-            builders: true,
-            append_forms: true,
-            primitive_lists: true,
-            kotlin_inline: true,
+            interval_proof: false,
+            chain_nodes: false,
+            builders: false,
+            append_forms: false,
+            primitive_lists: false,
+            kotlin_inline: false,
             tests,
             probe: request.options.probe,
         };
         let lowerable: Vec<_> = checked
             .into_iter()
-            .filter(|(file, ..)| !broken.contains(file))
+            .filter(|(file, ..)| {
+                !broken.contains(file)
+                    && match &request.files {
+                        Files::Some(files) => files.contains(file),
+                        _ => true,
+                    }
+            })
             .collect();
         let lowered = par_map(threads, &lowerable, |&(file, slot, types)| {
             self.lower_file(file, slot, types, &configs, &options, &solved.facts)
@@ -364,6 +371,7 @@ impl Snapshot {
             .flatten()
             .unwrap_or_else(|| CheckKey {
                 project: self.project_gen,
+                entry: self.signatures.entry == Some(file),
                 imports: Arc::from([]),
                 reach: Arc::from([]),
             })
@@ -426,25 +434,12 @@ impl Snapshot {
         }
     }
 
-    /// The errors of step 2 whose place is in `file`, after the errors that the module graph found at its
-    /// imports. Step 2 gets the target `Missing` only from the module graph, which reports it, so a
-    /// `module-not-found` of step 2 at such an import is the same mistake and is left out.
+    /// Step 2 owns import diagnostics; the graph only supplies targets.
     fn step2_errors(&self, file: FileId) -> impl Iterator<Item = &SigError> {
-        let graph = self
-            .unit
-            .import_errors
+        self.signatures
+            .errors
             .iter()
-            .filter(move |error| place_file(error.at) == file);
-        let resolve = self.signatures.errors.iter().filter(move |error| {
-            place_file(error.at) == file
-                && !(error.diagnostic.code == Code(2007)
-                    && self
-                        .unit
-                        .import_errors
-                        .iter()
-                        .any(|found| found.at == error.at))
-        });
-        graph.chain(resolve)
+            .filter(move |error| place_file(error.at) == file)
     }
 
     fn sig_diagnostic(&self, error: &SigError) -> Diagnostic {
@@ -623,15 +618,15 @@ impl Snapshot {
 
     /// Point 12: `debug` only on Kotlin (section 11.3), and the base package of MOD5 only on Kotlin.
     fn emit_options(&self, target: Target, emit: &EmitOptions, debug: bool) -> EmitOptions {
-        let kotlin = target == Target::Kotlin;
-        let package = || self.target(Target::Kotlin)?.package.clone();
         EmitOptions {
-            debug: kotlin && debug,
-            kotlin_package: if kotlin {
-                package().unwrap_or_else(|| "canoa".into())
+            debug: target == Target::Kotlin && debug,
+            native: self.target(target).and_then(|config| config.native.clone()),
+            platform: if matches!(target, Target::Ts | Target::Kotlin) {
+                emit.platform
             } else {
-                "".into()
+                None
             },
+            uses_async: false,
             ..emit.clone()
         }
     }
@@ -639,7 +634,10 @@ impl Snapshot {
 
 fn place_file(place: SigPlace) -> FileId {
     match place {
-        SigPlace::Import(file, _) | SigPlace::Test(file, _) => file,
+        SigPlace::Import(file, _)
+        | SigPlace::ImportName(file, _, _)
+        | SigPlace::Test(file, _)
+        | SigPlace::File(file) => file,
         SigPlace::Decl(def, _) => def.file,
     }
 }
@@ -675,6 +673,7 @@ mod tests {
 
     use super::*;
     use crate::Workspace;
+    use canoa_base::Code;
 
     fn request(goal: Goal) -> Request {
         Request {
@@ -696,7 +695,7 @@ mod tests {
         workspace.set_text("src/main.cn", Arc::from("export fn main() {}\n"));
         let snapshot = workspace.snapshot();
         let built = snapshot.build(&request(Goal::Check));
-        let unknown = (ROOT, Code(5002), Span::new(16, 23));
+        let unknown = (ROOT, Code(5003), Span::new(16, 23));
         assert!(
             built
                 .diagnostics
@@ -774,20 +773,19 @@ mod tests {
         let config = snapshot.lower_config(Target::Kotlin, None, true);
         assert_eq!(config.platform, Some(Platform::Jvm));
         let emit = snapshot.emit_options(Target::Kotlin, &EmitOptions::default(), true);
-        assert!(emit.debug && &*emit.kotlin_package == "dev.app");
+        assert!(emit.debug && emit.native.as_deref() == Some("dev.app"));
         let emit = snapshot.emit_options(Target::Ts, &EmitOptions::default(), true);
-        assert!(!emit.debug && emit.kotlin_package.is_empty());
+        assert!(!emit.debug && emit.native.is_none());
         assert_eq!(line_starts("a\nb\n"), [0, 2, 4]);
     }
 
     #[test]
-    #[ignore = "needs the pipeline"]
     fn a_program_of_m1_builds_on_four_targets() {
         let mut workspace = Workspace::new(2);
         workspace.set_text(
             "canoa.json",
             Arc::from(
-                r#"{"main": "main.cn", "targets": {"ts": {"platform": "node"}, "rust": {}, "swift": {}, "kotlin": {"platform": "jvm"}}}"#,
+                r#"{"main": "main.cn", "targets": {"ts": {"platform": "node"}, "rust": {}, "swift": {"module": "AppCore"}, "kotlin": {"platform": "jvm", "package": "dev.app"}}}"#,
             ),
         );
         workspace.set_text(
@@ -817,6 +815,43 @@ mod tests {
             copies.irs.len(),
             1,
             "a file without `#if` is lowered one time"
+        );
+    }
+    #[test]
+    fn a_subset_checks_the_unit_and_emits_only_selected_modules() {
+        let mut workspace = Workspace::new(2);
+        workspace.set_text(
+            "canoa.json",
+            Arc::from(r#"{"targets":{"ts":{"platform":"node"}}}"#),
+        );
+        let selected = workspace.set_text("src/a.cn", Arc::from("export fn a(): int { return 1 }"));
+        workspace.set_text("src/b.cn", Arc::from("export fn b(): int { return 2 }"));
+        workspace.set_text(
+            "src/bad.cn",
+            Arc::from("export fn bad(): int { return true }"),
+        );
+        let snapshot = workspace.snapshot();
+        let mut request = request(Goal::Emit {
+            target: Target::Ts,
+            platform: None,
+            emit: EmitOptions::default(),
+        });
+        request.files = Files::Some(Arc::from([selected]));
+        let built = snapshot.build(&request);
+        assert_eq!(built.files.len(), 3);
+        assert!(
+            built
+                .diagnostics
+                .iter()
+                .any(|(_, error)| error.code == Code(2121))
+        );
+        assert_eq!(
+            built
+                .outputs
+                .iter()
+                .map(|file| file.path.as_ref())
+                .collect::<Vec<_>>(),
+            ["src/a.cn.ts"]
         );
     }
 }

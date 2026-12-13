@@ -118,6 +118,7 @@ names! {
     TS_IN = "ts-in",
     TS_DELETE = "ts-delete",
     TS_AS = "ts-as",
+    TS_GENERIC_LAMBDA = "ts-generic-lambda",
     TS_UNARY_POWER = "ts-unary-power",
     TS_UNARY_PLUS = "ts-unary-plus",
     TS_LAMBDA_PARENS = "ts-lambda-parens",
@@ -131,43 +132,17 @@ names! {
     RAW_TEXT_SHAPE = "raw-text-shape",
 }
 
-// The code table of `canoa_base` has no row for `string-prefix`, `where-clause` and `for-where`,
-// and gives their codes of `diagnostics.md` (CN1017, CN1121, CN1132) to other names. Until it has
-// them, they take free codes of their block in that table.
-const MISSING: [(&str, u16); 3] = [
-    ("string-prefix", 1022),
-    ("where-clause", 1139),
-    ("for-where", 1140),
-];
-
-/// The code and the severity of a name.
+/// The code and severity have one source in the normative table.
 fn row(name: Name) -> (Code, Severity) {
-    match CODES.iter().find(|row| row.name == name.0) {
-        Some(row) => (row.code, row.severity),
-        None => {
-            let code = MISSING
-                .iter()
-                .find(|row| row.0 == name.0)
-                .map_or(1, |row| row.1);
-            (Code(code), Severity::Error)
-        }
-    }
+    let row = CODES
+        .iter()
+        .find(|row| row.name == name.0)
+        .expect("every parser diagnostic has a code-table row");
+    (row.code, row.severity)
 }
 
-/// A diagnostic of this crate. It does not call `Diagnostic::new`, which panics for a code that the
-/// table of `canoa_base` lacks.
 pub(crate) fn diagnostic(name: Name, span: Span, message: impl Into<String>) -> Diagnostic {
-    let (code, severity) = row(name);
-    Diagnostic {
-        code,
-        severity,
-        span,
-        message: message.into(),
-        labels: Vec::new(),
-        notes: Vec::new(),
-        fixes: Vec::new(),
-        unnecessary: false,
-    }
+    Diagnostic::new(row(name).0, span, message)
 }
 
 /// A fix of edits in this file.

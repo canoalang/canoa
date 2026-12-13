@@ -1,0 +1,1225 @@
+use canoa_base::{FileId, FxHashMap, IdVec, Idx, Span, Symbol};
+use canoa_check as h;
+use canoa_ir as i;
+
+pub(crate) fn lower(
+    file: FileId,
+    module: &str,
+    hir: &h::FileHir,
+    types: &h::FileTypes,
+    sigs: &h::Signatures,
+    facts: &h::FactsView,
+    options: &i::LowerOptions,
+) -> i::FileIr {
+    let source = sigs
+        .modules
+        .get(&file)
+        .map(|p| p.1.clone())
+        .unwrap_or_else(|| format!("{module}.cn").into());
+    // M1 has the plain form of ownership and every numeric check (ROAD rule 4).
+    let options = i::LowerOptions {
+        ownership: false,
+        interval_proof: false,
+        builders: false,
+        append_forms: false,
+        chain_nodes: false,
+        kotlin_inline: false,
+        ..*options
+    };
+    let mut out = i::FileIr {
+        module: module.into(),
+        source: i::SourceInfo {
+            file: source,
+            line_starts: hir.lines.starts().to_vec(),
+        },
+        options,
+        types: IdVec::new(),
+        classes: IdVec::new(),
+        others: IdVec::new(),
+        imports: Vec::new(),
+        spawns: false,
+        items: Vec::new(),
+        copies: Vec::new(),
+        warnings: Vec::new(),
+        legal_for: None,
+    };
+    let mut type_ids = Vec::new();
+    for (_, ty) in types.types.iter() {
+        let ty = match ty {
+            h::TypeData::Void => i::Type::Void,
+            h::TypeData::Never => i::Type::Never,
+            h::TypeData::Bool => i::Type::Bool,
+            h::TypeData::Int => i::Type::Int,
+            h::TypeData::Float => i::Type::Float,
+            h::TypeData::String => i::Type::String,
+            _ => i::Type::Void,
+        };
+        type_ids.push(intern(&mut out, ty));
+    }
+    for ty in [
+        i::Type::Void,
+        i::Type::Never,
+        i::Type::Bool,
+        i::Type::Int,
+        i::Type::Float,
+        i::Type::String,
+    ] {
+        intern(&mut out, ty);
+    }
+    let mut own = FxHashMap::default();
+    let mut index = 0;
+    for (_, item) in hir.items.iter() {
+        if matches!(
+            item.kind,
+            h::ItemKind::Fn { .. } | h::ItemKind::Const { .. } | h::ItemKind::Let { .. }
+        ) {
+            if let Some(decl) = item.decl {
+                own.insert(h::DefId { file, decl }, i::ItemId(index));
+            }
+            index += 1;
+        }
+    }
+    let mut ctx = Module {
+        file,
+        hir,
+        types,
+        sigs,
+        facts,
+        out,
+        type_ids,
+        own,
+        other: FxHashMap::default(),
+    };
+    for (id, item) in hir.items.iter() {
+        let (body, result) = match &item.kind {
+            h::ItemKind::Fn { body, .. } => (*body, ctx.type_ids[types.items[id].index()]),
+            h::ItemKind::Const { init, .. } | h::ItemKind::Let { init, .. } => {
+                (*init, ctx.type_ids[types.items[id].index()])
+            }
+            _ => continue,
+        };
+        let def = item.decl.map(|decl| h::DefId { file, decl });
+        let mut body_ctx = Function::new(&mut ctx, body);
+        let kind = match &item.kind {
+            h::ItemKind::Fn { sig, .. } => {
+                let mut stmts = Vec::new();
+                body_ctx.root(&mut stmts);
+                let params = body_ctx
+                    .body
+                    .params
+                    .iter()
+                    .filter_map(|pat| match body_ctx.body.pats[*pat] {
+                        h::Pat::Bind(local) => Some(i::Param {
+                            local: i::LocalId(local.0),
+                            mode: i::ParamMode::Read,
+                        }),
+                        _ => None,
+                    })
+                    .collect();
+                i::ItemKind::Fn(i::Func {
+                    name: i::Name::User(hir.names.name(item.name).into()),
+                    vis: visibility(item.vis),
+                    params,
+                    result,
+                    is_async: sig.is_async,
+                    isolation: i::Isolation::MainActor,
+                    kotlin_inline: false,
+                    locals: body_ctx.locals,
+                    labels: body_ctx.labels,
+                    body: i::Block { stmts },
+                })
+            }
+            h::ItemKind::Const { .. } | h::ItemKind::Let { .. } => {
+                let mut prefix = Vec::new();
+                let root = body_ctx.body.root;
+                let constant = def.is_some_and(|def| facts.constants.contains(&def));
+                let expr = if let Some(value) = h::constant_value(hir, body_ctx.body, root) {
+                    let ty = result;
+                    let origin = i::Origin::Source(body_ctx.spans.exprs[root]);
+                    let kind = i::ExprKind::Lit(match value {
+                        h::Lit::Int(s) => {
+                            if body_ctx.ctx.out.types[ty] == i::Type::Float {
+                                i::Lit::Float(
+                                    h::whole_literal_float(&s)
+                                        .expect("an exactly represented float literal"),
+                                )
+                            } else {
+                                i::Lit::Int(parse_int(&s) as i64)
+                            }
+                        }
+                        h::Lit::Float(s) => i::Lit::Float(s.parse().expect("constant float")),
+                        h::Lit::Bool(v) => i::Lit::Bool(v),
+                        h::Lit::Str(s) => i::Lit::Str(s),
+                        _ => unreachable!("scalar constant"),
+                    });
+                    i::Expr { kind, ty, origin }
+                } else {
+                    body_ctx.expr(root, &mut prefix, true)
+                };
+                let init = if constant && prefix.is_empty() {
+                    i::StateInit::Constant(expr)
+                } else {
+                    prefix.push(stmt(
+                        i::StmtKind::Return(Some(expr)),
+                        i::Origin::Source(hir.index.items[id]),
+                    ));
+                    i::StateInit::Lazy(i::Block { stmts: prefix })
+                };
+                i::ItemKind::State(i::StateCell {
+                    name: i::Name::User(hir.names.name(item.name).into()),
+                    vis: visibility(item.vis),
+                    ty: result,
+                    is_let: matches!(item.kind, h::ItemKind::Let { .. }),
+                    init,
+                    locals: body_ctx.locals,
+                })
+            }
+            _ => unreachable!("only M1 items are lowered"),
+        };
+        ctx.out.items.push(i::Item {
+            kind,
+            origin: i::Origin::Source(hir.index.items[id]),
+        });
+        if sigs.entry == Some(file)
+            && hir.names.name(item.name) == "main"
+            && matches!(item.kind, h::ItemKind::Fn { .. })
+        {
+            // Added after source items below, so all preassigned own item references keep their number.
+        }
+    }
+    if sigs.entry == Some(file)
+        && let Some((id, item)) = hir.items.iter().find(|(_, item)| {
+            item.parent.is_none()
+                && hir.names.name(item.name) == "main"
+                && matches!(item.kind, h::ItemKind::Fn { .. })
+        })
+    {
+        let main = ctx.own[&h::DefId {
+            file,
+            decl: item.decl.expect("main has a declaration"),
+        }];
+        let i::ItemKind::Fn(func) = &ctx.out.items[main.index()].kind else {
+            unreachable!("main is a function")
+        };
+        ctx.out.items.push(i::Item {
+            kind: i::ItemKind::Main(i::MainFn {
+                main,
+                takes_args: !func.params.is_empty(),
+                returns_int: ctx.out.types[func.result] == i::Type::Int,
+                is_async: func.is_async,
+            }),
+            origin: i::Origin::Made(hir.index.items[id]),
+        });
+    }
+    ctx.out
+}
+fn visibility(vis: h::Vis) -> i::Vis {
+    match vis {
+        h::Vis::Private => i::Vis::Private,
+        h::Vis::Export => i::Vis::Export,
+        h::Vis::Public => i::Vis::Public,
+    }
+}
+fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
+    if let Some((id, _)) = ir.types.iter().find(|(_, t)| **t == ty) {
+        return id;
+    }
+    ir.classes.push(if ty == i::Type::String {
+        i::TypeClass::SharedHeap
+    } else {
+        i::TypeClass::Plain
+    });
+    ir.types.push(ty)
+}
+fn stmt(kind: i::StmtKind, origin: i::Origin) -> i::Stmt {
+    i::Stmt {
+        kind,
+        origin,
+        split: false,
+    }
+}
+fn mark(int: bool, zero: bool) -> i::OpMark {
+    i::OpMark {
+        proof: if int {
+            i::Proof::Checked
+        } else {
+            i::Proof::NoCheck
+        },
+        zero_test: zero,
+        non_negative: false,
+        in_index: false,
+    }
+}
+struct Module<'a> {
+    file: FileId,
+    hir: &'a h::FileHir,
+    types: &'a h::FileTypes,
+    sigs: &'a h::Signatures,
+    facts: &'a h::FactsView,
+    out: i::FileIr,
+    type_ids: Vec<i::TypeId>,
+    own: FxHashMap<h::DefId, i::ItemId>,
+    other: FxHashMap<h::DefId, i::OtherId>,
+}
+impl Module<'_> {
+    fn type_of(&mut self, ty: &h::Ty) -> i::TypeId {
+        intern(
+            &mut self.out,
+            match ty {
+                h::Ty::Int => i::Type::Int,
+                h::Ty::Float => i::Type::Float,
+                h::Ty::Bool => i::Type::Bool,
+                h::Ty::String => i::Type::String,
+                h::Ty::Never => i::Type::Never,
+                _ => i::Type::Void,
+            },
+        )
+    }
+    fn item(&mut self, def: h::DefId) -> i::ItemRef {
+        if def.file == self.file {
+            return i::ItemRef::Own(self.own[&def]);
+        }
+        if let Some(id) = self.other.get(&def) {
+            return i::ItemRef::Other(*id);
+        }
+        let sig = &self.sigs.defs[&def];
+        let (module, source) = self
+            .sigs
+            .modules
+            .get(&def.file)
+            .cloned()
+            .unwrap_or_else(|| ("module".into(), "module.cn".into()));
+        let kind = match &sig.kind {
+            h::DefKind::Fn {
+                params,
+                result,
+                is_async,
+                ..
+            } => {
+                let mut locals = IdVec::new();
+                let params = params
+                    .iter()
+                    .map(|param| {
+                        let ty = self.type_of(&param.ty);
+                        let local = locals.push(i::Local {
+                            name: i::Name::User(param.name.clone()),
+                            ty,
+                            kind: i::LocalKind::Param,
+                            repr: i::LocalRepr::Plain,
+                            changed: false,
+                            unused: false,
+                            counter: None,
+                            origin: i::Origin::Made(Span::default()),
+                        });
+                        i::Param {
+                            local,
+                            mode: i::ParamMode::Read,
+                        }
+                    })
+                    .collect();
+                let result = self.type_of(result);
+                i::OtherKind::Fn(i::Func {
+                    name: i::Name::User(sig.name.clone()),
+                    vis: visibility(sig.vis),
+                    params,
+                    result,
+                    is_async: *is_async,
+                    isolation: i::Isolation::MainActor,
+                    kotlin_inline: false,
+                    locals,
+                    labels: IdVec::new(),
+                    body: i::Block::default(),
+                })
+            }
+            h::DefKind::Const(ty) | h::DefKind::Let(ty) => {
+                let ty = self.type_of(
+                    ty.as_ref()
+                        .expect("an exported binding has a signature type"),
+                );
+                i::OtherKind::State {
+                    name: i::Name::User(sig.name.clone()),
+                    vis: visibility(sig.vis),
+                    ty,
+                    is_let: matches!(sig.kind, h::DefKind::Let(_)),
+                    constant: self.facts.constants.contains(&def),
+                }
+            }
+            _ => unreachable!("a checked M1 reference names a function or a binding"),
+        };
+        let id = self.out.others.push(i::OtherItem {
+            module: module.clone(),
+            source: source.clone(),
+            kind,
+        });
+        self.other.insert(def, id);
+        if let Some(import) = self
+            .out
+            .imports
+            .iter_mut()
+            .find(|import| import.module == module)
+        {
+            import.names.push(i::ImportName::Item(id));
+        } else {
+            self.out.imports.push(i::Import {
+                module,
+                source,
+                names: vec![i::ImportName::Item(id)],
+            });
+        }
+        i::ItemRef::Other(id)
+    }
+}
+struct Function<'a, 'b> {
+    ctx: &'b mut Module<'a>,
+    body: &'a h::Body,
+    spans: &'a h::BodySpans,
+    typed: &'a h::BodyTypes,
+    locals: IdVec<i::LocalId, i::Local>,
+    labels: IdVec<i::LabelId, i::Name>,
+    loop_labels: Vec<(Option<Symbol>, Option<i::LabelId>)>,
+    temps: u32,
+    in_loop: bool,
+}
+impl<'a, 'b> Function<'a, 'b> {
+    fn new(ctx: &'b mut Module<'a>, body: h::BodyId) -> Self {
+        let hir = &ctx.hir.bodies[body];
+        let typed = &ctx.types.bodies[body];
+        let spans = &ctx.hir.index.bodies[body];
+        let mut locals = IdVec::new();
+        for (id, local) in hir.locals.iter() {
+            let ty = ctx.type_ids[typed.locals[id].index()];
+            let unused = !typed.res.iter().any(|(_, r)| *r == Some(h::Res::Local(id)));
+            let changed = hir.stmts.iter().any(|(_, stmt)| match stmt {
+                h::Stmt::Assign { place, .. } | h::Stmt::Step { place, .. } => {
+                    typed.res[*place] == Some(h::Res::Local(id))
+                }
+                _ => false,
+            });
+            locals.push(i::Local {
+                name: i::Name::User(ctx.hir.names.name(local.name).into()),
+                ty,
+                kind: match local.kind {
+                    h::LocalKind::Param(_) => i::LocalKind::Param,
+                    h::LocalKind::Const | h::LocalKind::Bind => i::LocalKind::Const,
+                    h::LocalKind::Let => i::LocalKind::Let,
+                    h::LocalKind::LoopVar { .. } => i::LocalKind::LoopVar,
+                },
+                repr: i::LocalRepr::Plain,
+                changed,
+                unused,
+                counter: matches!(local.kind, h::LocalKind::LoopVar { .. })
+                    .then_some(i::CounterMark::Counter64),
+                origin: i::Origin::Source(spans.locals[id]),
+            });
+        }
+        Self {
+            ctx,
+            body: hir,
+            spans,
+            typed,
+            locals,
+            labels: IdVec::new(),
+            loop_labels: Vec::new(),
+            temps: 0,
+            in_loop: false,
+        }
+    }
+    fn root(&mut self, out: &mut Vec<i::Stmt>) {
+        match self.body.exprs[self.body.root].clone() {
+            h::Expr::Block(stmts) => self.block(&stmts, out),
+            _ => {
+                let expr = self.expr(self.body.root, out, false);
+                out.push(stmt(
+                    i::StmtKind::Expr(expr),
+                    i::Origin::Source(self.spans.exprs[self.body.root]),
+                ));
+            }
+        }
+    }
+    fn block(&mut self, stmts: &[h::StmtId], out: &mut Vec<i::Stmt>) {
+        for &id in stmts {
+            self.statement(id, out);
+        }
+    }
+    fn primitive(&mut self, ty: i::Type) -> i::TypeId {
+        intern(&mut self.ctx.out, ty)
+    }
+    fn temp(&mut self, expr: i::Expr, out: &mut Vec<i::Stmt>) -> i::Expr {
+        self.temps += 1;
+        let ty = expr.ty;
+        let origin = i::Origin::Made(origin_span(expr.origin));
+        let local = self.locals.push(i::Local {
+            name: i::Name::Temp {
+                prefix: i::TempPrefix::T,
+                n: self.temps,
+            },
+            ty,
+            kind: i::LocalKind::Temp,
+            repr: i::LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: None,
+            origin,
+        });
+        let init = self.store(expr);
+        out.push(stmt(
+            i::StmtKind::Let {
+                local,
+                init: Some(init),
+            },
+            origin,
+        ));
+        self.read(local, origin)
+    }
+    fn read(&self, local: i::LocalId, origin: i::Origin) -> i::Expr {
+        i::Expr {
+            kind: i::ExprKind::Use {
+                place: i::Place {
+                    root: i::Root::Local(local),
+                },
+                how: i::Use::Read,
+            },
+            ty: self.locals[local].ty,
+            origin,
+        }
+    }
+    fn store(&mut self, mut expr: i::Expr) -> i::Expr {
+        if let i::ExprKind::Use { how, .. } = &mut expr.kind {
+            let mark = if self.ctx.out.types[expr.ty] == i::Type::String {
+                i::StoreMark::Copy(i::CopyReason::Unproved)
+            } else {
+                i::StoreMark::Plain
+            };
+            *how = i::Use::Store(mark);
+        }
+        expr
+    }
+    fn expr(&mut self, id: h::ExprId, out: &mut Vec<i::Stmt>, store: bool) -> i::Expr {
+        let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
+        let origin = i::Origin::Source(self.spans.exprs[id]);
+        let expression = self.body.exprs[id].clone();
+        let kind = match expression {
+            h::Expr::Lit(lit) => i::ExprKind::Lit(match lit {
+                h::Lit::Bool(v) => i::Lit::Bool(v),
+                h::Lit::Str(s) => i::Lit::Str(s),
+                h::Lit::Int(s) => {
+                    if self.ctx.out.types[ty] == i::Type::Float {
+                        i::Lit::Float(
+                            h::whole_literal_float(&s)
+                                .expect("an exactly represented float literal"),
+                        )
+                    } else {
+                        i::Lit::Int(parse_int(&s) as i64)
+                    }
+                }
+                h::Lit::Float(s) => {
+                    i::Lit::Float(s.replace('_', "").parse().expect("a checked float literal"))
+                }
+                _ => unreachable!("unsupported literals never lower"),
+            }),
+            h::Expr::Name(_) => {
+                let root = match self.typed.res[id].expect("a checked name resolves") {
+                    h::Res::Local(local) => i::Root::Local(i::LocalId(local.0)),
+                    h::Res::Def(def) => i::Root::State(self.ctx.item(def)),
+                    _ => unreachable!("an M1 value names storage"),
+                };
+                let actual = match root {
+                    i::Root::Local(local) => self.locals[local].ty,
+                    i::Root::State(i::ItemRef::Own(item)) => {
+                        let def = self
+                            .ctx
+                            .own
+                            .iter()
+                            .find(|(_, v)| **v == item)
+                            .map(|(k, _)| *k)
+                            .expect("own item");
+                        let hir = self
+                            .ctx
+                            .hir
+                            .items
+                            .iter()
+                            .find(|(_, item)| item.decl == Some(def.decl))
+                            .map(|(id, _)| id)
+                            .expect("own declaration");
+                        self.ctx.type_ids[self.ctx.types.items[hir].index()]
+                    }
+                    i::Root::State(i::ItemRef::Other(item)) => match self.ctx.out.others[item].kind
+                    {
+                        i::OtherKind::State { ty, .. } => ty,
+                        _ => unreachable!("state reference"),
+                    },
+                };
+                let raw = i::Expr {
+                    kind: i::ExprKind::Use {
+                        place: i::Place { root },
+                        how: i::Use::Read,
+                    },
+                    ty: actual,
+                    origin,
+                };
+                return self.convert_and_store(raw, ty, store);
+            }
+            h::Expr::Member { receiver, name, .. } => {
+                let name = self.ctx.hir.names.name(name);
+                let primitive = if let h::Expr::Name(owner) = self.body.exprs[receiver] {
+                    self.ctx.hir.names.name(owner)
+                } else {
+                    ""
+                };
+                match (primitive, name) {
+                    ("int", "MAX") => {
+                        i::ExprKind::Lit(if self.ctx.out.types[ty] == i::Type::Float {
+                            i::Lit::Float(9_007_199_254_740_991.0)
+                        } else {
+                            i::Lit::Int(9_007_199_254_740_991)
+                        })
+                    }
+                    ("int", "MIN") => {
+                        i::ExprKind::Lit(if self.ctx.out.types[ty] == i::Type::Float {
+                            i::Lit::Float(-9_007_199_254_740_991.0)
+                        } else {
+                            i::Lit::Int(-9_007_199_254_740_991)
+                        })
+                    }
+                    ("float", "NaN") => i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::FloatNaN),
+                        Vec::new(),
+                        false,
+                        false,
+                    )),
+                    ("float", "Infinity") => i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::FloatInfinity),
+                        Vec::new(),
+                        false,
+                        false,
+                    )),
+                    _ => unreachable!("a standalone M1 member is a primitive constant"),
+                }
+            }
+            h::Expr::Call { callee, args, .. } => {
+                let def = match self.typed.res[callee] {
+                    Some(h::Res::Def(def)) => def,
+                    _ => unreachable!("M1 calls name functions"),
+                };
+                let sig = &self.ctx.sigs.defs[&def];
+                let key = match &sig.kind {
+                    h::DefKind::Fn { intrinsic, .. } => intrinsic.as_deref(),
+                    _ => None,
+                };
+                let callee_kind = if let Some(key) = key {
+                    i::Callee::Intrinsic(intrinsic(key))
+                } else {
+                    i::Callee::Fn(self.ctx.item(def))
+                };
+                let mut values = Vec::new();
+                if let h::Expr::Member { receiver, .. } = self.body.exprs[callee] {
+                    let value = self.expr(receiver, out, false);
+                    let value = if simple(&value) {
+                        value
+                    } else {
+                        self.temp(value, out)
+                    };
+                    values.push(i::Arg::Value(value));
+                }
+                for arg in args {
+                    let h::Arg::Value(id) = arg else {
+                        unreachable!("M1 arguments are values")
+                    };
+                    let value = self.expr(id, out, false);
+                    let value = if simple(&value) {
+                        value
+                    } else {
+                        self.temp(value, out)
+                    };
+                    values.push(i::Arg::Value(value));
+                }
+                let div = key == Some("int.div");
+                let result = match &sig.kind {
+                    h::DefKind::Fn { result, .. } => result.clone(),
+                    _ => unreachable!("a checked function"),
+                };
+                let actual = self.ctx.type_of(&result);
+                let value = i::Expr {
+                    kind: i::ExprKind::Call(call(callee_kind, values, div, div)),
+                    ty: actual,
+                    origin,
+                };
+                return self.convert_and_store(value, ty, store);
+            }
+            h::Expr::Unary(op, value) => {
+                let operand = self.expr(value, out, false);
+                if let i::ExprKind::Lit(i::Lit::Int(v)) = operand.kind
+                    && op == h::UnOp::Neg
+                {
+                    return i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Int(-v)),
+                        ty,
+                        origin,
+                    };
+                }
+                if let i::ExprKind::Lit(i::Lit::Float(v)) = operand.kind
+                    && op == h::UnOp::Neg
+                {
+                    return i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Float(-v)),
+                        ty,
+                        origin,
+                    };
+                }
+                i::ExprKind::Unary {
+                    op: if op == h::UnOp::Not {
+                        i::UnOp::Not
+                    } else {
+                        i::UnOp::Neg
+                    },
+                    operand: Box::new(operand),
+                    mark: mark(self.ctx.out.types[ty] == i::Type::Int, false),
+                    scratch: i::Scratch::default(),
+                }
+            }
+            h::Expr::Binary(op, left, right) => {
+                let lhs = self.expr(left, out, false);
+                let lhs = if simple(&lhs) {
+                    lhs
+                } else {
+                    self.temp(lhs, out)
+                };
+                let mut right_prefix = Vec::new();
+                let rhs = self.expr(right, &mut right_prefix, false);
+                if matches!(op, h::BinOp::And | h::BinOp::Or) {
+                    if !right_prefix.is_empty() {
+                        return self.lazy_bool(
+                            lhs,
+                            rhs,
+                            right_prefix,
+                            op == h::BinOp::And,
+                            out,
+                            origin,
+                        );
+                    }
+                    if op == h::BinOp::And {
+                        i::ExprKind::And(Box::new(lhs), Box::new(rhs))
+                    } else {
+                        i::ExprKind::Or(Box::new(lhs), Box::new(rhs))
+                    }
+                } else {
+                    out.extend(right_prefix);
+                    let rhs = if simple(&rhs) {
+                        rhs
+                    } else {
+                        self.temp(rhs, out)
+                    };
+                    let lhs_type = self.ctx.out.types[lhs.ty].clone();
+                    i::ExprKind::Binary {
+                        op: binary(op),
+                        lhs: Box::new(lhs),
+                        rhs: Box::new(rhs),
+                        mark: mark(
+                            lhs_type == i::Type::Int,
+                            matches!(op, h::BinOp::Rem) && lhs_type == i::Type::Int,
+                        ),
+                        scratch: i::Scratch::default(),
+                    }
+                }
+            }
+            h::Expr::Template(parts) => {
+                let parts = parts
+                    .into_iter()
+                    .map(|part| match part {
+                        h::TemplatePart::Text(s) => i::TemplatePart::Text(s),
+                        h::TemplatePart::Value(id) => {
+                            let expr = self.expr(id, out, false);
+                            i::TemplatePart::Hole(if simple(&expr) {
+                                expr
+                            } else {
+                                self.temp(expr, out)
+                            })
+                        }
+                    })
+                    .collect();
+                i::ExprKind::Template(i::Template {
+                    parts,
+                    scratch: i::Scratch::default(),
+                })
+            }
+            h::Expr::Cond {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let cond = self.expr(cond, out, false);
+                let mut a = Vec::new();
+                let then = self.expr(then, &mut a, store);
+                let mut b = Vec::new();
+                let els = self.expr(otherwise, &mut b, store);
+                return self.conditional(cond, (then, a), (els, b), out, origin);
+            }
+            _ => unreachable!("unsupported source expressions never lower"),
+        };
+        let actual = match &kind {
+            i::ExprKind::Binary { op, lhs, rhs, .. }
+                if !matches!(
+                    op,
+                    i::BinOp::Eq
+                        | i::BinOp::Ne
+                        | i::BinOp::Lt
+                        | i::BinOp::Le
+                        | i::BinOp::Gt
+                        | i::BinOp::Ge
+                ) =>
+            {
+                if *op == i::BinOp::Div
+                    || self.ctx.out.types[lhs.ty] == i::Type::Float
+                    || self.ctx.out.types[rhs.ty] == i::Type::Float
+                {
+                    self.primitive(i::Type::Float)
+                } else {
+                    lhs.ty
+                }
+            }
+            i::ExprKind::Unary {
+                operand,
+                op: i::UnOp::Neg,
+                ..
+            } => operand.ty,
+            _ => ty,
+        };
+        let value = i::Expr {
+            kind,
+            ty: actual,
+            origin,
+        };
+        self.convert_and_store(value, ty, store)
+    }
+    fn convert_and_store(&mut self, expr: i::Expr, want: i::TypeId, store: bool) -> i::Expr {
+        let expr = if expr.ty != want
+            && self.ctx.out.types[expr.ty] == i::Type::Int
+            && self.ctx.out.types[want] == i::Type::Float
+        {
+            let origin = expr.origin;
+            i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(i::Intrinsic::FloatConstruct),
+                    vec![i::Arg::Value(expr)],
+                    false,
+                    false,
+                )),
+                ty: want,
+                origin,
+            }
+        } else {
+            expr
+        };
+        if store { self.store(expr) } else { expr }
+    }
+    fn conditional(
+        &mut self,
+        cond: i::Expr,
+        then_branch: (i::Expr, Vec<i::Stmt>),
+        else_branch: (i::Expr, Vec<i::Stmt>),
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let (then, mut a) = then_branch;
+        let (els, mut b) = else_branch;
+        self.temps += 1;
+        let ty = then.ty;
+        let local = self.locals.push(i::Local {
+            name: i::Name::Temp {
+                prefix: i::TempPrefix::T,
+                n: self.temps,
+            },
+            ty,
+            kind: i::LocalKind::Temp,
+            repr: i::LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: None,
+            origin,
+        });
+        out.push(stmt(i::StmtKind::Let { local, init: None }, origin));
+        let place = || i::Place {
+            root: i::Root::Local(local),
+        };
+        a.push(stmt(
+            i::StmtKind::Assign {
+                place: place(),
+                op: None,
+                value: then,
+                mark: mark(false, false),
+                scratch: i::Scratch::default(),
+            },
+            origin,
+        ));
+        b.push(stmt(
+            i::StmtKind::Assign {
+                place: place(),
+                op: None,
+                value: els,
+                mark: mark(false, false),
+                scratch: i::Scratch::default(),
+            },
+            origin,
+        ));
+        out.push(stmt(
+            i::StmtKind::If {
+                cond,
+                then: i::Block { stmts: a },
+                els: i::Block { stmts: b },
+            },
+            origin,
+        ));
+        self.read(local, origin)
+    }
+    fn lazy_bool(
+        &mut self,
+        lhs: i::Expr,
+        rhs: i::Expr,
+        prefix: Vec<i::Stmt>,
+        and: bool,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let boolean = self.primitive(i::Type::Bool);
+        let fixed = i::Expr {
+            kind: i::ExprKind::Lit(i::Lit::Bool(!and)),
+            ty: boolean,
+            origin,
+        };
+        if and {
+            self.conditional(lhs, (rhs, prefix), (fixed, Vec::new()), out, origin)
+        } else {
+            self.conditional(lhs, (fixed, Vec::new()), (rhs, prefix), out, origin)
+        }
+    }
+    fn place(&mut self, id: h::ExprId) -> i::Place {
+        let root = match self.typed.res[id].expect("a checked place resolves") {
+            h::Res::Local(local) => i::Root::Local(i::LocalId(local.0)),
+            h::Res::Def(def) => i::Root::State(self.ctx.item(def)),
+            _ => unreachable!("M1 places have a root only"),
+        };
+        i::Place { root }
+    }
+    fn statement(&mut self, id: h::StmtId, out: &mut Vec<i::Stmt>) {
+        let origin = i::Origin::Source(self.spans.stmts[id]);
+        match self.body.stmts[id].clone() {
+            h::Stmt::Bind { pat, init, .. } => {
+                let value = self.expr(init, out, true);
+                match self.body.pats[pat] {
+                    h::Pat::Bind(local) => out.push(stmt(
+                        i::StmtKind::Let {
+                            local: i::LocalId(local.0),
+                            init: Some(value),
+                        },
+                        origin,
+                    )),
+                    h::Pat::Wild => out.push(stmt(i::StmtKind::Drop(value), origin)),
+                    _ => unreachable!("M1 simple bindings"),
+                }
+            }
+            h::Stmt::Assign { place, op, value } => {
+                let target = self.place(place);
+                let old = if op.is_some() {
+                    let expr = self.expr(place, out, false);
+                    Some(self.temp(expr, out))
+                } else {
+                    None
+                };
+                let mut value = self.expr(value, out, true);
+                if let Some(op) = op {
+                    let lhs = old.expect("compound assignment has its old value");
+                    let ty = lhs.ty;
+                    value = i::Expr {
+                        kind: i::ExprKind::Binary {
+                            op: binary(op),
+                            lhs: Box::new(lhs),
+                            rhs: Box::new(value),
+                            mark: mark(
+                                self.ctx.out.types[ty] == i::Type::Int,
+                                op == h::BinOp::Rem && self.ctx.out.types[ty] == i::Type::Int,
+                            ),
+                            scratch: i::Scratch::default(),
+                        },
+                        ty,
+                        origin,
+                    };
+                }
+                out.push(stmt(
+                    i::StmtKind::Assign {
+                        place: target,
+                        op: None,
+                        value,
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    origin,
+                ));
+            }
+            h::Stmt::Step { place, up } => {
+                let target = self.place(place);
+                let lhs = self.expr(place, out, false);
+                let ty = lhs.ty;
+                let rhs = i::Expr {
+                    kind: i::ExprKind::Lit(if self.ctx.out.types[ty] == i::Type::Float {
+                        i::Lit::Float(1.0)
+                    } else {
+                        i::Lit::Int(1)
+                    }),
+                    ty,
+                    origin,
+                };
+                let value = i::Expr {
+                    kind: i::ExprKind::Binary {
+                        op: if up { i::BinOp::Add } else { i::BinOp::Sub },
+                        lhs: Box::new(lhs),
+                        rhs: Box::new(rhs),
+                        mark: mark(self.ctx.out.types[ty] == i::Type::Int, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    ty,
+                    origin,
+                };
+                out.push(stmt(
+                    i::StmtKind::Assign {
+                        place: target,
+                        op: None,
+                        value,
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    origin,
+                ));
+            }
+            h::Stmt::Drop(id) => {
+                let value = self.expr(id, out, false);
+                out.push(stmt(i::StmtKind::Drop(value), origin));
+            }
+            h::Stmt::Expr(expr) => match self.body.exprs[expr].clone() {
+                h::Expr::Return(value) => {
+                    let value = value.map(|id| self.expr(id, out, true));
+                    out.push(stmt(i::StmtKind::Return(value), origin));
+                }
+                h::Expr::Break(name) | h::Expr::Continue(name) => {
+                    let label = name.and_then(|name| {
+                        self.loop_labels
+                            .iter()
+                            .rev()
+                            .find(|(n, _)| *n == Some(name))
+                            .and_then(|(_, label)| *label)
+                    });
+                    out.push(stmt(
+                        if matches!(self.body.exprs[expr], h::Expr::Break(_)) {
+                            i::StmtKind::Break(label)
+                        } else {
+                            i::StmtKind::Continue(label)
+                        },
+                        origin,
+                    ));
+                }
+                h::Expr::Block(stmts) => {
+                    let mut block = Vec::new();
+                    self.block(&stmts, &mut block);
+                    out.push(stmt(i::StmtKind::Scope(i::Block { stmts: block }), origin));
+                }
+                _ => {
+                    let value = self.expr(expr, out, false);
+                    out.push(stmt(i::StmtKind::Expr(value), origin));
+                }
+            },
+            h::Stmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let cond = self.expr(cond, out, false);
+                let mut a = Vec::new();
+                self.block(&then, &mut a);
+                let mut b = Vec::new();
+                if let Some(els) = otherwise {
+                    self.block(&els, &mut b);
+                }
+                out.push(stmt(
+                    i::StmtKind::If {
+                        cond,
+                        then: i::Block { stmts: a },
+                        els: i::Block { stmts: b },
+                    },
+                    origin,
+                ));
+            }
+            h::Stmt::While { label, cond, body } => {
+                let label_id = self.label(label);
+                self.loop_labels.push((label, label_id));
+                let before = self.in_loop;
+                self.in_loop = true;
+                let mut condition = Vec::new();
+                let cond = self.expr(cond, &mut condition, false);
+                let has_prefix = !condition.is_empty();
+                let mut stmts = Vec::new();
+                if has_prefix {
+                    stmts.append(&mut condition);
+                    let ty = self.primitive(i::Type::Bool);
+                    let not = i::Expr {
+                        kind: i::ExprKind::Unary {
+                            op: i::UnOp::Not,
+                            operand: Box::new(cond.clone()),
+                            mark: mark(false, false),
+                            scratch: i::Scratch::default(),
+                        },
+                        ty,
+                        origin,
+                    };
+                    stmts.push(stmt(
+                        i::StmtKind::If {
+                            cond: not,
+                            then: i::Block {
+                                stmts: vec![stmt(i::StmtKind::Break(None), origin)],
+                            },
+                            els: i::Block::default(),
+                        },
+                        origin,
+                    ));
+                }
+                self.block(&body, &mut stmts);
+                self.in_loop = before;
+                self.loop_labels.pop();
+                let cond = if has_prefix {
+                    i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Bool(true)),
+                        ty: self.primitive(i::Type::Bool),
+                        origin,
+                    }
+                } else {
+                    cond
+                };
+                out.push(stmt(
+                    i::StmtKind::While {
+                        label: label_id,
+                        cond,
+                        body: i::Block { stmts },
+                    },
+                    origin,
+                ));
+            }
+            h::Stmt::For {
+                label,
+                pat,
+                over,
+                body,
+                ..
+            } => {
+                let h::Expr::Range { from, to, closed } = self.body.exprs[over] else {
+                    unreachable!("M1 ranges")
+                };
+                let from = self.expr(from, out, false);
+                let from = if simple(&from) {
+                    from
+                } else {
+                    self.temp(from, out)
+                };
+                let to = self.expr(to, out, false);
+                let to = if simple(&to) { to } else { self.temp(to, out) };
+                let h::Pat::Bind(local) = self.body.pats[pat] else {
+                    unreachable!("M1 range binding")
+                };
+                let label_id = self.label(label);
+                self.loop_labels.push((label, label_id));
+                let before = self.in_loop;
+                self.in_loop = true;
+                let mut stmts = Vec::new();
+                self.block(&body, &mut stmts);
+                self.in_loop = before;
+                self.loop_labels.pop();
+                out.push(stmt(
+                    i::StmtKind::ForRange {
+                        label: label_id,
+                        counter: i::LocalId(local.0),
+                        range: i::RangeExpr {
+                            from: Box::new(from),
+                            to: Box::new(to),
+                            closed,
+                        },
+                        body: i::Block { stmts },
+                    },
+                    origin,
+                ));
+            }
+            h::Stmt::CfgIf { .. } => unreachable!("target forms outside M1"),
+        }
+    }
+    fn label(&mut self, label: Option<Symbol>) -> Option<i::LabelId> {
+        label.map(|name| {
+            self.labels
+                .push(i::Name::User(self.ctx.hir.names.name(name).into()))
+        })
+    }
+}
+fn origin_span(origin: i::Origin) -> Span {
+    match origin {
+        i::Origin::Source(s) | i::Origin::Made(s) | i::Origin::Raw(s) | i::Origin::Host(s) => s,
+    }
+}
+fn simple(e: &i::Expr) -> bool {
+    matches!(e.kind, i::ExprKind::Lit(_))
+}
+fn call(callee: i::Callee, args: Vec<i::Arg>, int: bool, zero: bool) -> i::Call {
+    i::Call {
+        callee,
+        type_args: Vec::new(),
+        args,
+        mark: mark(int, zero),
+        fit_test: false,
+        scratch: i::Scratch::default(),
+    }
+}
+fn intrinsic(key: &str) -> i::Intrinsic {
+    match key {
+        "core.print" => i::Intrinsic::CorePrint,
+        "core.assert" => i::Intrinsic::CoreAssert,
+        "core.trap" => i::Intrinsic::CoreTrap,
+        "int.div" => i::Intrinsic::IntDiv,
+        "string.count" => i::Intrinsic::StringCount,
+        _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),
+    }
+}
+fn binary(op: h::BinOp) -> i::BinOp {
+    match op {
+        h::BinOp::Add => i::BinOp::Add,
+        h::BinOp::Sub => i::BinOp::Sub,
+        h::BinOp::Mul => i::BinOp::Mul,
+        h::BinOp::Div => i::BinOp::Div,
+        h::BinOp::Rem => i::BinOp::Rem,
+        h::BinOp::Pow => i::BinOp::Pow,
+        h::BinOp::Eq => i::BinOp::Eq,
+        h::BinOp::Ne => i::BinOp::Ne,
+        h::BinOp::Lt => i::BinOp::Lt,
+        h::BinOp::Le => i::BinOp::Le,
+        h::BinOp::Gt => i::BinOp::Gt,
+        h::BinOp::Ge => i::BinOp::Ge,
+        _ => unreachable!("unsupported binary operator"),
+    }
+}
+fn parse_int(text: &str) -> i128 {
+    let text = text.replace('_', "");
+    let negative = text.starts_with('-');
+    let digits = text.strip_prefix('-').unwrap_or(&text);
+    let (s, radix) = digits
+        .strip_prefix("0x")
+        .or_else(|| digits.strip_prefix("0X"))
+        .map(|s| (s, 16))
+        .or_else(|| {
+            digits
+                .strip_prefix("0b")
+                .or_else(|| digits.strip_prefix("0B"))
+                .map(|s| (s, 2))
+        })
+        .or_else(|| {
+            digits
+                .strip_prefix("0o")
+                .or_else(|| digits.strip_prefix("0O"))
+                .map(|s| (s, 8))
+        })
+        .unwrap_or((digits, 10));
+    let value = i128::from_str_radix(s, radix).expect("a checked int literal");
+    if negative { -value } else { value }
+}

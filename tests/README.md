@@ -1,30 +1,49 @@
-# tests
+# Tests
 
-The programs of the conformance suite. `canoa_conformance` runs both kinds of case from the folder
-`canoa/` (`cargo run --release -p canoa_conformance -- --help`). The unit tests of each crate live next
-to its code.
+Run the suite from the product repository root:
 
-- `conformance/` (TEST1): `run/<area>/<name>/` holds `main.cn` or `main.canoa` and its helper modules,
-  `expected.txt` (standard output, byte for byte), and when needed `expected.end` (`exit: <code>` or
-  `trap: <first line>`; the default is `exit: 0`), `args.txt` (one argument on each line), a
-  `canoa.json` and `host/<target>/`. Without a `canoa.json`, the runner uses one with the case folder as
-  the source folder, the module `main` as the entry, and the four targets (TypeScript on Node, Kotlin on
-  the JVM). A case passes when every target gives `expected.txt` and `expected.end`.
-- `conformance/skip.json` is the only way to turn a case off on one target; its form is
-  `conformance/skip.schema.json`. `unsupported` names the decision that allows it, and the case does not
-  run there. `xfail` names an issue; the case runs, its failure is expected, and a pass fails the run.
-- `check/` (TEST2): programs that must not compile. A case is one file, `check/<area>/<name>.cn`, or a
-  folder, `check/<area>/<name>/`. A mark at the end of a line, `//~ CN2001`, names the code that the line
-  must get (several codes after one mark: several diagnostics); no other line may get a diagnostic.
+```sh
+cargo run --release -p canoa_conformance -- --list tests/gates/m1.txt --mode normal
+```
 
-The runner builds each `run` case in its own name space (`c0001`, ...), writes one native project for
-each target that holds every case, one runtime copy and one entry that chooses the case by its first
-argument, builds each project one time under the settings of TEST3 (Swift two times), and runs each case
-as one process with a time limit. The projects are in `target/conformance/<target>/` (`--work-dir`).
-`--bless` writes `expected.txt` where every target gives the same output and end; the host writes
-`conformance/.canoa-manifest.json` with it, which git ignores. Exit status: 0 when every case passes,
-1 when one fails, 2 when the runner cannot run.
+The M1 gate lists 13 run cases, including the 1,000-float table, and five check cases.
+The complete M1 suite has 20 run cases and nine check cases. Regenerate the float
+table with `node ci/float-table.cjs`: it reads the 285 curated lab bit patterns and
+expected texts, then adds 715 finite SplitMix64 outputs from seed 1.
+A run case lives in `conformance/run/<area>/<name>/`, with `main.cn` or `main.canoa`,
+its helper modules and `expected.txt`. `expected.end` names a nonzero exit or trap;
+its absence means `exit: 0`. `args.txt` has one argument per line. `engines.txt`
+selects `node` and/or `bun`; without it TypeScript runs on Node.
 
-`--self-test` builds and runs the hand-made programs of `crates/canoa_conformance/fixtures/` instead of
-the cases: 200 copies of two cases on the four targets, with a pass, a failure, a trap and a timeout
-that the runner must tell apart, and the time of each target.
+Without its own `canoa.json`, a case uses the case folder as its source folder and
+all four targets, with Swift module `Conformance`, Kotlin package `conformance`,
+and the Node/JVM platforms. The entry module is discovered from `main.cn` or
+`main.canoa`. Each selected case gets a namespace `c0001`, `c0002`, and so on.
+The runner compiles one project per target, then runs one process per case and
+variant with a ten-second limit. Projects stay in `target/conformance/normal/`.
+
+Both TypeScript versions pinned in `conformance/package-lock.json` check the
+same output. Rust builds on 1.98 and stable, Swift builds with default isolation
+and MainActor isolation, and Kotlin uses language/API 2.2, JVM21 and `-Werror`.
+The Kotlin jars can come from Gradle 9.8.1 or a Kotlin compiler distribution:
+pass its library folder with `--kotlin-lib`.
+
+A check case is one file `check/<area>-<name>.cn` (or `.canoa`) or a folder
+`check/<area>-<name>/`. End-of-line marks such as `//~ division-gives-float`
+name exactly the diagnostics expected on that line. Numeric codes also work.
+Unknown marks are errors of the suite. Expectations follow the specification.
+
+`--bless` writes the run case golden output and end only when all configured
+runs agree. Review these changes as code. `skip.json` is the only way to skip
+a target or expect a failure, using `skip.schema.json`. Gate lists reject xfails.
+
+`--json` selects the JSON report (default `target/conformance/report.json`).
+Exit codes are 0 for passing cases, 1 for a failed case and 2 for a suite error.
+
+`--self-test` runs 20 hand-made target programs. It checks that the runner can
+distinguish success, output mismatch, traps and timeout on every native variant.
+The ignored native unit test runs the same self-test when explicitly requested.
+
+CI definitions are in `.github/workflows/ci.yml`; `ci/gate.sh m1` becomes blocking
+when the reviewed gate is added to `gates/met.txt`. Linux/macOS run all targets;
+Windows runs TypeScript and Rust. A local Linux run does not verify the other hosts.

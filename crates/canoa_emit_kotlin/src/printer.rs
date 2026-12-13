@@ -19,10 +19,7 @@ use crate::{CELL, ENTRY, FLOAT, INT, STR};
 /// One level of indentation.
 pub(crate) const INDENT: &str = "    ";
 
-// spec gap: TGT5 asks for a file-level `@Suppress` list and does not give it. Two forms of the tables warn under
-// TEST3 (kotlinc 2.4.10): `x / 0.0` with a literal zero, and `e.toDouble()` of a `float` hole on a `Double`.
-const SUPPRESS: &str =
-    "@file:Suppress(\"DIVISION_BY_ZERO\", \"REDUNDANT_CALL_OF_CONVERSION_METHOD\")";
+pub(crate) const SUPPRESS: &str = "@file:Suppress(\"UNCHECKED_CAST\", \"USELESS_CAST\", \"NAME_SHADOWING\", \"REDUNDANT_ELSE_IN_WHEN\", \"DUPLICATE_BRANCH_CONDITION_IN_WHEN\", \"DIVISION_BY_ZERO\", \"USELESS_IS_CHECK\", \"UNNECESSARY_NOT_NULL_ASSERTION\")";
 
 /// Prints one module; gives its file and the parts of the runtime that it uses.
 pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u64) {
@@ -34,13 +31,15 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
     w.newline();
+    w.text("@file:JvmName(\"CnFile\")");
+    w.newline();
     w.text(SUPPRESS);
     w.newline();
     w.newline();
     w.text(&format!("package {}", package(&ir.module, options)));
     w.newline();
     w.newline();
-    w.text(&format!("import {}.cn_rt.*", base(options)));
+    w.text(&format!("import {}.*", base(options)));
     printer.imports(&mut w);
     for item in &ir.items {
         w.newline();
@@ -105,12 +104,10 @@ fn kotlin_type(ty: &Type) -> &'static str {
     }
 }
 
-// spec gap: no target chapter gives the native API of a `public` top-level `const` or `let` on Kotlin. It is
-// printed as an `export` binding, with its Canoa name.
 fn visibility(vis: Vis) -> &'static str {
     match vis {
         Vis::Private => "private ",
-        Vis::Export | Vis::Public => "internal ",
+        Vis::Export | Vis::Public => "",
     }
 }
 
@@ -271,6 +268,8 @@ fn other_form(op: BinOp, string: bool) -> Form {
         BinOp::Add if string => Form::Concat,
         BinOp::Eq | BinOp::Ne => Form::Paren(word(op), EQUALITY),
         BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge if string => Form::StrOrder(word(op)),
+        // Boolean.compareTo orders false before true, as required for Comparable bool.
+        BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => Form::Bare(word(op), COMPARISON),
         op => panic!(
             "CN0001: the operator `{}` has no form on this type",
             word(op)
@@ -409,8 +408,6 @@ impl Printer<'_> {
             return w.text("}");
         }
         w.indented(|w| {
-            // spec gap: no target chapter says how a Kotlin parameter, which is a `val`, changes; the body starts
-            // with a local of the same name.
             for name in changed {
                 w.newline();
                 w.text(&format!("var {name} = {name}"));
@@ -433,10 +430,9 @@ impl Printer<'_> {
         let vis = visibility(cell.vis);
         match &cell.init {
             StateInit::Constant(value) => {
-                // spec problem: execution, section 4.7 makes every plain `const` of these types a `const val`, and
-                // Kotlin takes only a constant expression there; a checked form such as `cnIntAdd(1L, 2L)` is not.
-                let keyword = match value.kind {
+                let keyword = match &value.kind {
                     _ if cell.is_let => "var",
+                    ExprKind::Lit(Lit::Str(text)) if text.encode_utf16().count() > 21845 => "val",
                     ExprKind::Lit(_) => "const val",
                     _ => "val",
                 };
@@ -444,8 +440,6 @@ impl Printer<'_> {
                 self.value(w, fx, value, self.ty(cell.ty));
             }
             StateInit::Lazy(block) => {
-                // spec gap: execution, section 4.7 asks for a private value that holds a cell object of the runtime
-                // and gives no text; the access function `cn_get_<x>` of section 12.5 returns the cell.
                 self.need(CELL);
                 let name = raw(&cell.name);
                 w.text(&format!(
@@ -465,7 +459,7 @@ impl Printer<'_> {
 
     /// The start function of MOD3 (execution, section 3.5) under the name that the options give.
     fn main(&self, w: &mut CodeWriter, main: &MainFn) {
-        let entry = self.options.entry.as_deref().unwrap_or("cnMain");
+        let entry = "cnMain";
         let func = self.func_of(ItemRef::Own(main.main));
         let args = if main.takes_args {
             "args.toMutableList()"
@@ -479,7 +473,7 @@ impl Printer<'_> {
             format!("{call}; 0L")
         };
         w.text(&format!(
-            "fun {entry}(args: Array<String>): Int = cnRunMain {{ {body} }}"
+            "fun {entry}(args: Array<String>): Int = cnStart(args) {{ {body} }}"
         ));
     }
 
@@ -526,8 +520,6 @@ impl Printer<'_> {
             } => self.assign(w, fx, place, *op, value, *mark),
             StmtKind::Expr(expr) if self.shape(fx, expr) == Shape::Call => self.expr(w, fx, expr),
             StmtKind::Expr(expr) => {
-                // spec problem: TGT5 names the function of a dropped value `discard`, without the reserved prefix of
-                // ID3, so it could meet a user name; the runtime calls it `cnDiscard`.
                 w.text("cnDiscard(");
                 self.expr(w, fx, expr);
                 w.text(")");
@@ -570,9 +562,17 @@ impl Printer<'_> {
             }
             StmtKind::Break(label) => self.jump(w, fx, "break", *label),
             StmtKind::Continue(label) => self.jump(w, fx, "continue", *label),
-            // spec gap: no target chapter spells `Unreachable` on Kotlin; the runtime function has the type `Nothing`,
-            // so kotlinc needs no `return` after it, and reaching it is a foreign exception.
             StmtKind::Unreachable => w.text("cnUnreachable()"),
+            StmtKind::Drop(expr) => {
+                w.text("cnDiscard(");
+                self.expr(w, fx, expr);
+                w.text(")");
+            }
+            StmtKind::Scope(block) => {
+                w.text("when { else -> ");
+                self.block(w, fx, block);
+                w.text(" }");
+            }
         });
     }
 
@@ -585,6 +585,7 @@ impl Printer<'_> {
             [] => {}
             [
                 Stmt {
+                    split: false,
                     kind: StmtKind::If { cond, then, els },
                     origin,
                 },
@@ -749,6 +750,15 @@ impl Printer<'_> {
                 let parts = self.parts(Opd::Expr(expr));
                 self.template_value(w, fx, &parts);
             }
+            ExprKind::Cond { cond, then, els } => {
+                w.text("(if (");
+                self.expr(w, fx, cond);
+                w.text(") ");
+                self.expr(w, fx, then);
+                w.text(" else ");
+                self.expr(w, fx, els);
+                w.text(")");
+            }
         });
     }
 
@@ -774,6 +784,7 @@ impl Printer<'_> {
             ExprKind::And(..) => Shape::Infix(AND),
             ExprKind::Or(..) => Shape::Infix(OR),
             ExprKind::Template(_) => text_shape(&self.parts(Opd::Expr(expr))),
+            ExprKind::Cond { .. } => Shape::Paren,
         }
     }
 
@@ -915,6 +926,7 @@ impl Printer<'_> {
             | Intrinsic::MathRound
             | Intrinsic::MathSqrt
             | Intrinsic::StringConstruct => Shape::Call,
+            Intrinsic::StringCount => Shape::Call,
         }
     }
 
@@ -1017,6 +1029,12 @@ impl Printer<'_> {
                     }
                 }
             }
+            Intrinsic::StringCount => {
+                self.need(STR);
+                w.text("cnStrCount(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(")");
+            }
         }
     }
 
@@ -1081,8 +1099,8 @@ impl Printer<'_> {
         let Part::Value(value) = part else { return };
         self.need(FLOAT);
         w.text(&format!("cnAppendFloat({out}, "));
-        self.operand(w, fx, *value, Ctx::Tight);
-        w.text(".toDouble())");
+        self.operand(w, fx, *value, Ctx::Free);
+        w.text(")");
     }
 
     /// A template as a value (section 11.1): a literal when it has no hole, else

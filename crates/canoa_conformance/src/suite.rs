@@ -9,18 +9,28 @@ use canoa_project::{BuildOptions, OutputFile, target_name};
 
 use crate::cases::{self, RunCase, Suite};
 use crate::compile;
-use crate::json::SkipKind;
+use crate::json::{CaseRecord, RunRecord, SkipKind};
 use crate::native::{self, Printed, Tools};
 use crate::options::{self, Options, selected};
 use crate::report::{judge, seconds};
 
 /// `Ok(false)` when a case fails.
-pub fn run(options: &Options) -> Result<bool, String> {
+pub fn run(given: &Options) -> Result<bool, String> {
+    let mut configured = given.clone();
+    if let Some(list) = &given.list {
+        let text = canoa_host::read_text(list)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("{}: no gate list", list.display()))?;
+        configured.cases.extend(
+            text.lines()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.starts_with('#'))
+                .map(|s| s.trim_end_matches('/').to_string()),
+        );
+    }
+    let options = &configured;
     let total = Stopwatch::start();
     let targets = options::targets(options);
-    // spec gap: TEST1 says that `--bless` writes `expected.txt` where all targets agree, and not
-    // whether it writes `expected.end` or runs with fewer targets. It writes only `expected.txt`
-    // (the end is written by hand, from the rules), and only when every target runs.
     if options.bless && targets.len() < Target::ALL.len() {
         return Err(
             "--bless needs every target: it writes expected.txt only where all targets agree"
@@ -30,6 +40,28 @@ pub fn run(options: &Options) -> Result<bool, String> {
     let root = canoa_host::current_dir().map_err(|error| error.to_string())?;
     let tests = root.join("tests");
     let suite = cases::load(&tests)?;
+    let names: Vec<String> = suite
+        .run
+        .iter()
+        .map(|c| format!("conformance/run/{}", c.name))
+        .chain(suite.check.iter().map(|c| format!("check/{}", c.name)))
+        .collect();
+    for filter in &options.cases {
+        if !names
+            .iter()
+            .any(|n| n == filter || n.strip_prefix(filter).is_some_and(|s| s.starts_with('/')))
+        {
+            return Err(format!("filter {filter} selects no case"));
+        }
+    }
+    if options.list.is_some()
+        && suite.skips.iter().any(|s| {
+            matches!(s.kind, SkipKind::Xfail { .. })
+                && selected(options, &format!("conformance/run/{}", s.case))
+        })
+    {
+        return Err("a gate list case has an xfail entry".into());
+    }
     for skip in &suite.skips {
         if !suite.run.iter().any(|case| case.name == skip.case) {
             return Err(format!(
@@ -39,8 +71,33 @@ pub fn run(options: &Options) -> Result<bool, String> {
         }
     }
     let build = compile::build_options(options.ownership_off, options.facts_conservative);
-    let checked = check_cases(options, &suite, build);
-    let ran = run_cases(options, &root, &tests, &suite, &targets, build)?;
+    let mut records = Vec::new();
+    let checked = check_cases(options, &suite, build, &mut records);
+    let ran = run_cases(
+        options,
+        &root,
+        &tests,
+        &suite,
+        &targets,
+        build,
+        &mut records,
+    )?;
+    let report = OutputFile {
+        path: options
+            .json
+            .file_name()
+            .ok_or("JSON report path has no file name")?
+            .to_string_lossy()
+            .into_owned()
+            .into(),
+        text: crate::json::report(&records),
+        map: Default::default(),
+        type_text: Vec::new(),
+    };
+    native::write(
+        &root.join(options.json.parent().unwrap_or(Path::new("."))),
+        &[report],
+    )?;
     println!("total {}", seconds(total.elapsed()));
     Ok(checked && ran)
 }
@@ -49,7 +106,15 @@ pub fn run(options: &Options) -> Result<bool, String> {
 fn verdict(name: &str, problems: &[String], notes: &[String]) {
     println!(
         "{} {name}",
-        if problems.is_empty() { "pass" } else { "FAIL" }
+        if !problems.is_empty() {
+            "FAILED"
+        } else if notes.iter().any(|s| s.contains("fails as skip.json")) {
+            "xfail"
+        } else if notes.iter().any(|s| s.contains("unsupported (")) {
+            "skip"
+        } else {
+            "ok"
+        }
     );
     for text in problems.iter().chain(notes) {
         for (i, line) in text.lines().enumerate() {
@@ -74,7 +139,12 @@ fn fold(problems: Vec<(&str, String)>) -> Vec<String> {
 }
 
 /// Each `check` case builds to step 5, and its diagnostics meet its marks (TEST2).
-fn check_cases(options: &Options, suite: &Suite, build: BuildOptions) -> bool {
+fn check_cases(
+    options: &Options,
+    suite: &Suite,
+    build: BuildOptions,
+    records: &mut Vec<CaseRecord>,
+) -> bool {
     let watch = Stopwatch::start();
     let cases: Vec<_> = suite
         .check
@@ -84,7 +154,7 @@ fn check_cases(options: &Options, suite: &Suite, build: BuildOptions) -> bool {
     if cases.is_empty() {
         return true;
     }
-    let results = par_map(canoa_host::threads(), &cases, |case| {
+    let results = par_map(options.jobs, &cases, |case| {
         compile::check_case(case, build)
     });
     let mut failed = 0;
@@ -96,6 +166,12 @@ fn check_cases(options: &Options, suite: &Suite, build: BuildOptions) -> bool {
         };
         failed += usize::from(!problems.is_empty());
         verdict(&format!("check/{}", case.name), &problems, &[]);
+        records.push(CaseRecord {
+            case: format!("check/{}", case.name),
+            result: if problems.is_empty() { "ok" } else { "FAILED" }.into(),
+            reason: problems.join("\n"),
+            runs: Vec::new(),
+        });
     }
     println!(
         "check: {} cases, {failed} failed, {}",
@@ -115,12 +191,19 @@ fn run_cases(
     suite: &Suite,
     targets: &[Target],
     build: BuildOptions,
+    records: &mut Vec<CaseRecord>,
 ) -> Result<bool, String> {
-    let threads = canoa_host::threads();
-    let cases: Vec<&RunCase> = suite
+    let threads = options.jobs;
+    let cases: Vec<RunCase> = suite
         .run
         .iter()
-        .filter(|case| selected(options, &format!("run/{}", case.name)))
+        .filter(|case| selected(options, &format!("conformance/run/{}", case.name)))
+        .cloned()
+        .enumerate()
+        .map(|(i, mut case)| {
+            case.id = format!("c{:04}", i + 1);
+            case
+        })
         .collect();
     if cases.is_empty() {
         return Ok(true);
@@ -164,12 +247,25 @@ fn run_cases(
             )
         })
         .collect();
+    for (target, printed) in &projects {
+        native::project(*target, printed)?;
+    }
     let tools = Tools {
+        jobs: options.jobs,
         node: options.node.clone(),
         kotlin_lib: options.kotlin_lib.clone(),
     };
-    let prepared = native::prepare_all(&root.join(&options.work_dir), &projects, &tools);
+    let prepared = native::prepare_all(
+        &root.join(&options.work_dir).join("normal"),
+        &projects,
+        &tools,
+    );
     for ((_, printed), prepared) in projects.iter().zip(&prepared) {
+        if let Err(error) = &prepared.launches
+            && error.starts_with("missing toolchain:")
+        {
+            return Err(error.clone());
+        }
         let name = target_name(prepared.target);
         let count = printed.len();
         match &prepared.launches {
@@ -192,7 +288,15 @@ fn run_cases(
                 .filter_map(|prepared| prepared.launches.as_ref().ok())
                 .flatten()
             {
-                jobs.push((i, launch));
+                let excluded = prepared
+                    .iter()
+                    .any(|p| p.target == *target && p.failed.contains_key(&cases[i].id));
+                if !excluded
+                    && (launch.variant != native::Variant::TsBun || cases[i].bun)
+                    && (launch.variant != native::Variant::Ts || cases[i].node)
+                {
+                    jobs.push((i, launch));
+                }
             }
         }
     }
@@ -213,6 +317,7 @@ fn run_cases(
     // The verdict of each case, after `--bless`.
     let mut failed = 0;
     let mut blessed = Vec::new();
+    let mut remove = Vec::new();
     for (i, case) in cases.iter().enumerate() {
         let mut outcomes: Vec<(&str, Target, Outcome)> = Vec::new();
         let mut notes = Vec::new();
@@ -222,6 +327,14 @@ fn run_cases(
                 .iter()
                 .find(|prepared| prepared.target == *target)
                 .map(|p| &p.launches);
+            if let Some(error) = prepared
+                .iter()
+                .filter(|p| p.target == *target)
+                .find_map(|p| p.failed.get(&case.id))
+            {
+                outcomes.push((name, *target, Err(error.clone())));
+                continue;
+            }
             match (result, built) {
                 (Err(error), _) => outcomes.push((name, *target, Err(error.clone()))),
                 (Ok(_), Some(Err(_))) | (Ok(_), None) => {
@@ -249,15 +362,31 @@ fn run_cases(
             }
         }
         let mut expected = case.expected_out.clone();
+        let mut expected_end = case.expected_end.clone();
         if options.bless {
-            match agreed(&outcomes) {
-                Some(out) if expected.as_deref() == Some(out) => {}
+            let eligible: Vec<_> = outcomes
+                .iter()
+                .filter(|(_, target, _)| skip(case, *target).is_none())
+                .cloned()
+                .collect();
+            match agreed(&eligible) {
                 Some(out) => {
                     blessed.push(expected_file(&case.name, out));
                     expected = Some(out.to_string());
-                    notes.push("blessed: expected.txt written".to_string());
+                    if let Some((_, _, Ok((_, end)))) = eligible.first() {
+                        expected_end = end.clone();
+                        let path = format!("run/{}/expected.end", case.name);
+                        if end == "exit: 0" {
+                            remove.push(path.into());
+                        } else {
+                            let mut file = expected_file(&case.name, &(end.clone() + "\n"));
+                            file.path = path.into();
+                            blessed.push(file);
+                        }
+                    }
+                    notes.push("blessed: golden files written".into());
                 }
-                None => notes.push("not blessed: the targets do not agree".to_string()),
+                None => notes.push("not blessed: the targets do not agree".into()),
             }
         }
         let mut problems = Vec::new();
@@ -267,7 +396,7 @@ fn run_cases(
                 (Ok(_), None) => {
                     Some("no expected.txt; --bless writes it where every target agrees".to_string())
                 }
-                (Ok((out, end)), Some(want)) => judge(want, &case.expected_end, out, end),
+                (Ok((out, end)), Some(want)) => judge(want, &expected_end, out, end),
             };
             match (skip(case, *target), problem) {
                 (Some(SkipKind::Xfail { issue }), Some(problem)) => {
@@ -275,20 +404,69 @@ fn run_cases(
                         "{name}: fails as skip.json expects ({issue}): {problem}"
                     ));
                 }
-                (Some(SkipKind::Xfail { issue }), None) => problems.push((
-                    *name,
-                    format!("passes, and skip.json expects a failure ({issue}); remove the entry"),
-                )),
+                (Some(SkipKind::Xfail { .. }), None) => {}
                 (_, Some(problem)) => problems.push((*name, problem)),
                 (_, None) => {}
             }
         }
+        for target in targets {
+            if let Some(SkipKind::Xfail { issue }) = skip(case, *target) {
+                let all_pass = outcomes.iter().filter(|(_, on, _)| on == target).all(
+                    |(_, _, outcome)| match (outcome, &expected) {
+                        (Ok((out, end)), Some(want)) => {
+                            judge(want, &expected_end, out, end).is_none()
+                        }
+                        _ => false,
+                    },
+                );
+                if all_pass {
+                    problems.push((
+                        canoa_project::target_name(*target),
+                        format!("xfail passed ({issue})"),
+                    ));
+                }
+            }
+        }
         let problems = fold(problems);
+        let runs = jobs
+            .iter()
+            .zip(&ran)
+            .filter(|((index, _), _)| *index == i)
+            .map(|((_, launch), (outcome, time))| RunRecord {
+                target: launch.variant.target(),
+                variant: launch.variant.name().into(),
+                mode: if options.ownership_off {
+                    "ownership-off"
+                } else if options.facts_conservative {
+                    "facts-conservative"
+                } else {
+                    "normal"
+                }
+                .into(),
+                end: outcome
+                    .as_ref()
+                    .map_or_else(|_| "not-run".into(), |(_, end)| end.clone()),
+                time_ms: time.as_secs_f64() * 1000.0,
+                failure: outcome.as_ref().err().cloned(),
+                engine: if launch.variant == native::Variant::TsBun {
+                    "bun"
+                } else {
+                    "node"
+                }
+                .into(),
+            })
+            .collect();
+        records.push(CaseRecord {
+            case: format!("conformance/run/{}", case.name),
+            result: if problems.is_empty() { "ok" } else { "FAILED" }.into(),
+            reason: problems.join("\n"),
+            runs,
+        });
         failed += usize::from(!problems.is_empty());
-        verdict(&format!("run/{}", case.name), &problems, &notes);
+        verdict(&format!("conformance/run/{}", case.name), &problems, &notes);
     }
     if !blessed.is_empty() {
-        native::write(&tests.join("conformance"), &blessed)?;
+        native::write_and_remove(&tests.join("conformance"), &blessed, remove)?;
     }
 
     println!(

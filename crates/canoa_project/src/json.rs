@@ -22,7 +22,7 @@ pub(crate) struct Json {
 pub(crate) enum Value {
     Object(Vec<Entry>),
     String(String),
-    Other,
+    Other(&'static str),
 }
 
 /// One key of an object, in the order of the file. A repeated key gives two entries.
@@ -49,6 +49,9 @@ pub(crate) fn parse_jsonc(text: &str) -> Result<Json, Diagnostic> {
 /// byte keeps its offset and every line its number.
 fn blank_comments(text: &str) -> Result<String, Diagnostic> {
     let mut bytes = text.as_bytes().to_vec();
+    if bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
+        bytes[..3].fill(b' ');
+    }
     let mut i = 0;
     let mut in_string = false;
     while i < bytes.len() {
@@ -77,7 +80,7 @@ fn blank_comments(text: &str) -> Result<String, Diagnostic> {
                 None => {
                     let at = i as u32;
                     return Err(Diagnostic::new(
-                        Code(5001),
+                        Code(5002),
                         Span::new(at, at + 2),
                         "This comment has no end: `*/` is missing.",
                     ));
@@ -117,7 +120,7 @@ fn syntax_error(text: &str, error: &serde_json::Error) -> Diagnostic {
     Diagnostic::new(
         Code(5001),
         Span::new(at, at),
-        format!("`canoa.json` is not valid JSON: {message}."),
+        format!("`canoa.json` is not JSON: {message}."),
     )
 }
 
@@ -186,7 +189,7 @@ impl Scanner<'_> {
                         }
                     }
                 }
-                Value::Other
+                Value::Other("an array")
             }
             Some(b'"') => {
                 let span = self.string();
@@ -199,7 +202,11 @@ impl Scanner<'_> {
                 if self.pos == start && self.peek().is_some() {
                     self.pos += 1;
                 }
-                Value::Other
+                Value::Other(match self.text.as_bytes()[start] {
+                    b'n' => "`null`",
+                    b't' | b'f' => "a boolean",
+                    _ => "a number",
+                })
             }
         };
         Json {
@@ -230,9 +237,7 @@ impl Scanner<'_> {
     }
 }
 
-// spec gap: PRJ6 names the parts of `.canoa-manifest.json` but no form. The form here: one object with
-// `owner`, `version` and `files`, an object from each path to its hash as 16 lowercase hex digits (a
-// JSON number loses bits above 2^53 in JavaScript), in path order, then a line end.
+// PRJ6 stores each hash as 16 lowercase hexadecimal digits, in path order.
 #[derive(Serialize, Deserialize)]
 struct ManifestJson {
     owner: String,
@@ -266,9 +271,21 @@ impl Manifest {
             .files
             .into_iter()
             .map(|(path, hash)| {
-                let hash = (hash.len() == 16)
-                    .then(|| u64::from_str_radix(&hash, 16).ok())
-                    .flatten()?;
+                if path.is_empty()
+                    || path == ".canoa-manifest.json"
+                    || path.contains(['\\', ':', '\0'])
+                    || path
+                        .split('/')
+                        .any(|part| part.is_empty() || part == "." || part == "..")
+                {
+                    return None;
+                }
+                let hash = (hash.len() == 16
+                    && hash
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+                .then(|| u64::from_str_radix(&hash, 16).ok())
+                .flatten()?;
                 Some((path.into_boxed_str(), hash))
             })
             .collect();
@@ -319,43 +336,63 @@ pub(crate) fn map_file(source: &str, map: &SpanMap) -> String {
     serde_json::to_string(&file).expect("plain data serializes")
 }
 
-// spec gap: TOOL5 gives every command `--message-format json`, and the form is in no chapter. The
-// form below carries every part of the diagnostic value of TOOL5, with the positions of section 5.7.
-/// The diagnostics in the form of `--message-format json`. The snapshot gives each file its path and text.
-///
-/// The schema: one JSON object for each diagnostic, one object on each line, in the order of the list.
-///
-/// ```text
-/// diagnostic = { "path": string, "code": "CN####", "severity": "error" | "warning" | "hint",
-///                "message": string, "start": position, "end": position, "labels": [label],
-///                "notes": [string], "fixes": [fix], "unnecessary": bool }
-/// label      = { "path": string, "start": position, "end": position, "message": string }
-/// fix        = { "title": string, "safe": bool, "edits": [edit] }
-/// edit       = { "path": string, "start": position, "end": position, "text": string }
-/// position   = { "offset": int, "line": int, "column": int }
-/// ```
-///
-/// `path` is a workspace path. `offset` counts the UTF-8 bytes of the file; `line` and `column`
-/// count from 0, and `column` counts UTF-16 code units (section 5.7: only the human form adds 1).
-pub fn diagnostics_json(snapshot: &Snapshot, diagnostics: &[(FileId, Diagnostic)]) -> String {
+/// The target key in the root configuration, for host-side diagnostics about its output.
+pub fn target_key_span(text: &str, target: canoa_base::Target) -> Span {
+    let Ok(json) = parse_jsonc(text) else {
+        return Span::default();
+    };
+    let Value::Object(root) = json.value else {
+        return Span::default();
+    };
+    let Some(entry) = root.into_iter().find(|e| e.key == "targets") else {
+        return Span::default();
+    };
+    let Value::Object(targets) = entry.value.value else {
+        return Span::default();
+    };
+    targets
+        .into_iter()
+        .find(|e| e.key == crate::target_name(target))
+        .map_or(Span::default(), |e| e.key_span)
+}
+
+/// Serializes diagnostics in schema order. The client supplies the plain human rendering so that
+/// the pure project crate does not depend on the human renderer.
+pub fn diagnostics_json(
+    snapshot: &Snapshot,
+    diagnostics: &[(FileId, Diagnostic)],
+    render: impl Fn(FileId, &Diagnostic) -> String,
+) -> String {
     #[derive(Serialize)]
     struct Position {
-        offset: u32,
         line: u32,
         column: u32,
     }
     #[derive(Serialize)]
+    struct JsonSpan {
+        start: u32,
+        end: u32,
+    }
+    impl From<Span> for JsonSpan {
+        fn from(s: Span) -> Self {
+            Self {
+                start: s.start,
+                end: s.end,
+            }
+        }
+    }
+    #[derive(Serialize)]
     struct JsonLabel<'a> {
-        path: &'a str,
+        file: &'a str,
+        span: JsonSpan,
         start: Position,
         end: Position,
         message: &'a str,
     }
     #[derive(Serialize)]
     struct JsonEdit<'a> {
-        path: &'a str,
-        start: Position,
-        end: Position,
+        file: &'a str,
+        span: JsonSpan,
         text: &'a str,
     }
     #[derive(Serialize)]
@@ -366,18 +403,23 @@ pub fn diagnostics_json(snapshot: &Snapshot, diagnostics: &[(FileId, Diagnostic)
     }
     #[derive(Serialize)]
     struct JsonDiagnostic<'a> {
-        path: &'a str,
-        code: String,
+        #[serde(rename = "type")]
+        kind: &'static str,
         severity: &'static str,
+        code: String,
+        name: &'static str,
         message: &'a str,
+        file: &'a str,
+        span: JsonSpan,
         start: Position,
         end: Position,
         labels: Vec<JsonLabel<'a>>,
         notes: &'a [String],
         fixes: Vec<JsonFix<'a>>,
         unnecessary: bool,
+        source: &'a str,
+        rendered: String,
     }
-
     let mut texts = FxHashMap::default();
     let mut position = |file: FileId, offset: u32| {
         let (text, lines) = &*texts.entry(file).or_insert_with(|| {
@@ -385,73 +427,139 @@ pub fn diagnostics_json(snapshot: &Snapshot, diagnostics: &[(FileId, Diagnostic)
             let lines = LineIndex::new(&text);
             (text, lines)
         });
-        let offset = floor_char_boundary(text, offset);
         let at = lines.line_col(text, offset, Encoding::Utf16);
         Position {
-            offset,
-            line: at.line,
-            column: at.col,
+            line: at.line + 1,
+            column: at.col + 1,
         }
     };
     let mut out = String::new();
-    for (file, diagnostic) in diagnostics {
-        let labels = diagnostic
+    for (file, d) in diagnostics {
+        let labels = d
             .labels
             .iter()
-            .map(|label| JsonLabel {
-                path: snapshot.path(label.file),
-                start: position(label.file, label.span.start),
-                end: position(label.file, label.span.end),
-                message: &label.message,
+            .map(|l| JsonLabel {
+                file: snapshot.path(l.file),
+                span: l.span.into(),
+                start: position(l.file, l.span.start),
+                end: position(l.file, l.span.end),
+                message: &l.message,
             })
             .collect();
-        let fixes = diagnostic
+        let fixes = d
             .fixes
             .iter()
-            .map(|fix| JsonFix {
-                title: &fix.title,
-                safe: fix.safe,
-                edits: fix
+            .map(|f| JsonFix {
+                title: &f.title,
+                safe: f.safe,
+                edits: f
                     .edits
                     .iter()
-                    .map(|edit| JsonEdit {
-                        path: snapshot.path(edit.file),
-                        start: position(edit.file, edit.span.start),
-                        end: position(edit.file, edit.span.end),
-                        text: &edit.text,
+                    .map(|e| JsonEdit {
+                        file: snapshot.path(e.file),
+                        span: e.span.into(),
+                        text: &e.text,
                     })
                     .collect(),
             })
             .collect();
-        let json = JsonDiagnostic {
-            path: snapshot.path(*file),
-            code: diagnostic.code.to_string(),
-            severity: match diagnostic.severity {
+        let mut rendered = render(*file, d);
+        if !rendered.ends_with('\n') {
+            rendered.push('\n');
+        }
+        let value = JsonDiagnostic {
+            kind: "diagnostic",
+            severity: match d.severity {
                 Severity::Error => "error",
                 Severity::Warning => "warning",
                 Severity::Hint => "hint",
             },
-            message: &diagnostic.message,
-            start: position(*file, diagnostic.span.start),
-            end: position(*file, diagnostic.span.end),
+            code: d.code.to_string(),
+            name: canoa_base::CODES
+                .iter()
+                .find(|row| row.code == d.code)
+                .map_or(
+                    if d.code.0 == 2699 {
+                        "not-supported-yet"
+                    } else {
+                        "unknown"
+                    },
+                    |row| row.name,
+                ),
+            message: &d.message,
+            file: snapshot.path(*file),
+            span: d.span.into(),
+            start: position(*file, d.span.start),
+            end: position(*file, d.span.end),
             labels,
-            notes: &diagnostic.notes,
+            notes: &d.notes,
             fixes,
-            unnecessary: diagnostic.unnecessary,
+            unnecessary: d.unnecessary,
+            source: d.source(),
+            rendered,
         };
-        out.push_str(&serde_json::to_string(&json).expect("plain data serializes"));
-        out.push('\n');
+        out.push_str(&json_line(&value));
     }
     out
 }
 
-/// The largest char boundary at or before `offset`, inside the text: a span never makes a client panic.
-pub(crate) fn floor_char_boundary(text: &str, offset: u32) -> u32 {
-    let mut offset = (offset as usize).min(text.len());
-    while !text.is_char_boundary(offset) {
-        offset -= 1;
+/// The non-diagnostic messages of M1, in the field order of the command-line schema.
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum CliMessage<'a> {
+    Note {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        target: Option<&'a str>,
+        message: &'a str,
+        rendered: &'a str,
+    },
+    Failure {
+        kind: &'a str,
+        message: &'a str,
+        rendered: &'a str,
+    },
+    Input {
+        path: &'a str,
+    },
+    Timing {
+        phase: &'a str,
+        ms: f64,
+    },
+    Summary {
+        command: &'a str,
+        exit: u8,
+        errors: usize,
+        warnings: usize,
+        hints: usize,
+        written: usize,
+        removed: usize,
+    },
+}
+
+impl CliMessage<'_> {
+    pub fn to_json(&self) -> String {
+        json_line(self)
     }
-    offset as u32
+}
+
+/// Serde's compact form, with the exact control-character escapes of the message protocol.
+fn json_line(value: &impl Serialize) -> String {
+    let json = serde_json::to_string(value).expect("plain message data serializes");
+    let mut out = String::with_capacity(json.len() + 1);
+    let mut chars = json.chars();
+    while let Some(c) = chars.next() {
+        out.push(c);
+        if c == '\\' {
+            match chars.next() {
+                Some('b') => out.push_str("u0008"),
+                Some('f') => out.push_str("u000c"),
+                Some(c) => out.push(c),
+                None => {}
+            }
+        }
+    }
+    out.push('\n');
+    out
 }
 
 #[cfg(test)]
@@ -476,7 +584,7 @@ mod tests {
                 format!("{{{}}}", entries.join(", "))
             }
             Value::String(value) => format!("string {value:?} at {at}"),
-            Value::Other => format!("other {at}"),
+            Value::Other(_) => format!("other {at}"),
         }
     }
 
@@ -493,8 +601,8 @@ mod tests {
     fn a_syntax_error_points_at_its_byte() {
         let text = "{\n  \"name\": \"é\" // the name\n  \"src\": \"src\"\n}";
         let error = parse_jsonc(text).err().expect("an error");
-        expect![[r#"(5001, 31, 31, "`canoa.json` is not valid JSON: expected `,` or `}`.")"#]]
-            .assert_eq(&format!(
+        expect![[r#"(5001, 31, 31, "`canoa.json` is not JSON: expected `,` or `}`.")"#]].assert_eq(
+            &format!(
                 "{:?}",
                 (
                     error.code.0,
@@ -502,19 +610,19 @@ mod tests {
                     error.span.end,
                     error.message
                 )
-            ));
+            ),
+        );
         assert_eq!(&text[31..32], "\"");
     }
 
     #[test]
     fn an_open_comment_and_an_empty_text_are_errors() {
         let error = parse_jsonc("{} /* no end").err().expect("an error");
-        assert_eq!((error.code, error.span), (Code(5001), Span::new(3, 5)));
+        assert_eq!((error.code, error.span), (Code(5002), Span::new(3, 5)));
         expect!["This comment has no end: `*/` is missing."].assert_eq(&error.message);
         let error = parse_jsonc("").err().expect("an error");
         assert_eq!(error.span, Span::new(0, 0));
-        expect!["`canoa.json` is not valid JSON: EOF while parsing a value."]
-            .assert_eq(&error.message);
+        expect!["`canoa.json` is not JSON: EOF while parsing a value."].assert_eq(&error.message);
     }
 
     #[test]
@@ -574,7 +682,7 @@ mod tests {
         let main = workspace.set_text("src/main.cn", Arc::from("fn main() {\n  let é = 1\n}\n"));
         let util = workspace.set_text("src/util.cn", Arc::from("export fn f() {}\n"));
         let snapshot = workspace.snapshot();
-        let mut error = Diagnostic::new(Code(2902), Span::new(18, 20), "`é` is never read.");
+        let mut error = Diagnostic::new(Code(9004), Span::new(18, 20), "`é` is never read.");
         error.labels.push(Label {
             file: util,
             span: Span::new(10, 11),
@@ -593,12 +701,74 @@ mod tests {
         error.unnecessary = true;
         let past_the_end = Diagnostic::new(Code(1), Span::new(19, 99), "a step panicked");
         expect![[r#"
-            {"path":"src/main.cn","code":"CN2902","severity":"warning","message":"`é` is never read.","start":{"offset":18,"line":1,"column":6},"end":{"offset":20,"line":1,"column":7},"labels":[{"path":"src/util.cn","start":{"offset":10,"line":0,"column":10},"end":{"offset":11,"line":0,"column":11},"message":"here"}],"notes":["a note"],"fixes":[{"title":"Remove it","safe":true,"edits":[{"path":"src/main.cn","start":{"offset":12,"line":1,"column":0},"end":{"offset":25,"line":2,"column":0},"text":""}]}],"unnecessary":true}
-            {"path":"src/main.cn","code":"CN0001","severity":"error","message":"a step panicked","start":{"offset":18,"line":1,"column":6},"end":{"offset":27,"line":3,"column":0},"labels":[],"notes":[],"fixes":[],"unnecessary":false}
+            {"type":"diagnostic","severity":"warning","code":"CN9004","name":"unused-binding","message":"`é` is never read.","file":"src/main.cn","span":{"start":18,"end":20},"start":{"line":2,"column":7},"end":{"line":2,"column":8},"labels":[{"file":"src/util.cn","span":{"start":10,"end":11},"start":{"line":1,"column":11},"end":{"line":1,"column":12},"message":"here"}],"notes":["a note"],"fixes":[{"title":"Remove it","safe":true,"edits":[{"file":"src/main.cn","span":{"start":12,"end":25},"text":""}]}],"unnecessary":true,"source":"canoa","rendered":"CN9004: `é` is never read.\n"}
+            {"type":"diagnostic","severity":"error","code":"CN0001","name":"internal-panic","message":"a step panicked","file":"src/main.cn","span":{"start":19,"end":99},"start":{"line":2,"column":8},"end":{"line":4,"column":1},"labels":[],"notes":[],"fixes":[],"unnecessary":false,"source":"canoa","rendered":"CN0001: a step panicked\n"}
         "#]]
         .assert_eq(&diagnostics_json(
             &snapshot,
             &[(main, error), (main, past_the_end)],
+            |_,d| format!("{}: {}\n",d.code,d.message),
         ));
+    }
+    #[test]
+    fn a_manifest_cannot_name_a_path_outside_its_output() {
+        for path in [
+            "../x",
+            "/x",
+            "C:/x",
+            "a/../x",
+            "a//x",
+            "./x",
+            "a\\x",
+            "",
+            ".canoa-manifest.json",
+        ] {
+            let text=serde_json::json!({"owner":"canoa.json","version":"1","files":{path:"0000000000000000"}}).to_string();
+            assert_eq!(Manifest::from_json(&text), Manifest::default(), "{path}");
+        }
+        let text =
+            r#"{"owner":"canoa.json","version":"1","files":{"src/main.cn.ts":"0000000000000000"}}"#;
+        assert_eq!(
+            Manifest::from_json(text).files,
+            vec![(Box::from("src/main.cn.ts"), 0)]
+        );
+    }
+
+    #[test]
+    fn message_strings_follow_the_exact_control_escape_rules() {
+        let message = "é😀\u{8}\u{c}\\b";
+        let line = CliMessage::Note {
+            target: None,
+            message,
+            rendered: "note\n",
+        }
+        .to_json();
+        assert_eq!(
+            line,
+            "{\"type\":\"note\",\"message\":\"é😀\\u0008\\u000c\\\\b\",\"rendered\":\"note\\n\"}\n"
+        );
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&line).unwrap()["message"],
+            message
+        );
+    }
+
+    #[test]
+    fn diagnostic_positions_use_one_based_utf16_columns() {
+        let mut workspace = Workspace::new(1);
+        let file = workspace.set_text("src/main.cn", Arc::from("a😀b\n"));
+        let snapshot = workspace.snapshot();
+        let error = Diagnostic::new(Code(2003), Span::new(5, 6), "Cannot find `b`.");
+        let line = diagnostics_json(&snapshot, &[(file, error)], |_, _| "rendered\n".into());
+        assert!(line.contains("\"span\":{\"start\":5,\"end\":6},\"start\":{\"line\":1,\"column\":4},\"end\":{\"line\":1,\"column\":5}"));
+        assert!(line.ends_with("\"rendered\":\"rendered\\n\"}\n"));
+    }
+
+    #[test]
+    fn target_diagnostics_point_to_the_configuration_key() {
+        let text = r#"{"other":"rust","targets":{"rust":{}}}"#;
+        let span = target_key_span(text, canoa_base::Target::Rust);
+        assert_eq!(&text[span.start as usize..span.end as usize], "\"rust\"");
+        assert!(span.start > 20);
     }
 }

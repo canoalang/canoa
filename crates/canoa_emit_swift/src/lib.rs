@@ -16,16 +16,14 @@ mod tests;
 use canoa_base::{IdVec, Idx, Span, Target};
 use canoa_ir::{
     Arg, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind, FileIr,
-    Func, Intrinsic, Isolation, ItemKind, ItemRef, LabelId, Lit, Local, LocalId, MainFn,
+    Func, Intrinsic, Isolation, ItemKind, ItemRef, LabelId, Lit, Local, LocalId, LocalRepr, MainFn,
     ModuleMeta, Name, OpMark, Origin, OtherKind, Output, OutputFile, ParamMode, Place, Proof, Root,
-    RuntimeNeeds, StateCell, StateInit, Stmt, StmtKind, StoreMark, TempPrefix, TemplatePart, Type,
-    TypeId, UnOp, Use, Vis, header_line,
+    RuntimeNeeds, StateCell, StateInit, Stmt, StmtKind, StoreMark, TemplatePart, Type, TypeId,
+    UnOp, Use, Vis, header_line,
 };
 
 use crate::text::{float_literal, plain_name, public_name, string_literal, swift_name};
 
-// spec gap: the target chapters that list the runtime files do not exist yet; the one file is
-// `runtime/cn_rt.swift`, named like the generated helpers (`cn_`, ID3).
 /// The runtime of TGT6, which `project_files` writes (architecture, section 18.3, rule 3).
 const RUNTIME: &str = include_str!("../runtime/cn_rt.swift");
 const RUNTIME_FILE: &str = "cn_rt.swift";
@@ -38,8 +36,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         Some(Target::Swift),
         "emit takes an IR that legalize prepared for Swift"
     );
-    // spec gap: MOD5 shows the prefix of a name space as `c0042_` and TEST1 gives the name space as a name; the
-    // prefix is the name and `_`.
+    // The native names of a case carry its namespace prefix.
     let prefix = options
         .namespace
         .as_deref()
@@ -56,7 +53,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         match &item.kind {
             ItemKind::Fn(f) => file.func(&mut w, f, item.origin),
             ItemKind::State(cell) => file.state(&mut w, cell, item.origin),
-            ItemKind::Main(main) => file.start(&mut w, main, item.origin, options.entry.as_deref()),
+            ItemKind::Main(main) => file.start(&mut w, main, item.origin),
         }
     }
     w.newline();
@@ -65,9 +62,12 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
     Output {
         files: vec![w.finish(path.into())],
         meta: ModuleMeta {
+            json_shapes: Vec::new(),
+            spawns: ir.spawns,
+            primitive_lists: false,
             module: ir.module.clone(),
             source: ir.source.file.clone(),
-            // spec gap: no chapter defines the parts of the runtime and their bits; the one runtime file is whole.
+            // M1 embeds the complete runtime.
             needs: RuntimeNeeds::default(),
             shapes: Vec::new(),
             has_main: ir
@@ -89,7 +89,13 @@ pub fn project_files(_modules: &[ModuleMeta], _options: &EmitOptions) -> Vec<Out
     w.text(&header_line("canoa.json"));
     w.text("\n");
     w.text(RUNTIME);
-    vec![w.finish(RUNTIME_FILE.into())]
+    let mut records = CodeWriter::new(INDENT);
+    records.text(&header_line("canoa.json"));
+    records.newline();
+    vec![
+        w.finish(RUNTIME_FILE.into()),
+        records.finish("cn_rec.swift".into()),
+    ]
 }
 
 /// The lines of the recorded API (MOD2) for the declarations of `lower_api`, after `legalize` (section 11.5):
@@ -115,8 +121,7 @@ pub fn print_api(api: &FileIr) -> String {
                 entries.push((name.clone(), format!("fn {name}: {head}{free}")));
             }
             ItemKind::State(cell) if cell.vis == Vis::Public => {
-                // spec gap: section 10.2 gives the native text of a function and of a type; a `const` or a `let`
-                // is its declaration up to the initializer.
+                // The recorded binding head leaves out its initializer.
                 let name = plain_name(&cell.name);
                 let kind = if cell.is_let { "let" } else { "const" };
                 entries.push((
@@ -164,14 +169,19 @@ impl<'a> File<'a> {
 
     /// A top-level name: the prefix of the name space and the name (MOD5).
     fn top(&self, name: &str) -> String {
-        swift_name(&format!("{}{name}", self.prefix))
+        swift_name(&format!(
+            "{}{}",
+            self.prefix,
+            crate::text::standard_name(name)
+        ))
     }
 
     /// The name that Canoa code calls: the body `cn_b_<name>` of a `public` function (section 12.3).
     fn fn_name(&self, f: &Func) -> String {
         match f.vis {
             Vis::Public => self.top(&format!("cn_b_{}", public_name(&f.name))),
-            Vis::Private | Vis::Export => self.top(&plain_name(&f.name)),
+            Vis::Private => self.top(&plain_name(&f.name)),
+            Vis::Export => self.top(&crate::text::export_name(&plain_name(&f.name))),
         }
     }
 
@@ -206,7 +216,8 @@ impl<'a> File<'a> {
     fn state_name(&self, name: &Name, vis: Vis) -> String {
         match vis {
             Vis::Public => self.top(&public_name(name)),
-            Vis::Private | Vis::Export => self.top(&plain_name(name)),
+            Vis::Private => self.top(&plain_name(name)),
+            Vis::Export => self.top(&crate::text::export_name(&plain_name(name))),
         }
     }
 
@@ -369,8 +380,8 @@ impl<'a> File<'a> {
 
     /// The start function of MOD3 (`language/execution.md`, sections 3.5 and 3.6): marks the process, installs
     /// the handlers, runs `main` on the main actor, and checks and returns the status.
-    fn start(&self, w: &mut CodeWriter, main: &MainFn, origin: Origin, entry: Option<&str>) {
-        let name = entry.map_or_else(|| self.top("cnMain"), str::to_owned);
+    fn start(&self, w: &mut CodeWriter, main: &MainFn, origin: Origin) {
+        let name = self.top("cnMain");
         let f = match &self.ir.items[main.main.index()].kind {
             ItemKind::Fn(f) => f,
             _ => panic!("`MainFn::main` names a function"),
@@ -379,11 +390,7 @@ impl<'a> File<'a> {
             "{}{}({})",
             if main.is_async { "await " } else { "" },
             self.fn_name(f),
-            if main.takes_args {
-                "Array(args.dropFirst())"
-            } else {
-                ""
-            }
+            if main.takes_args { "cnArgs" } else { "" }
         );
         self.position(w, origin);
         w.mapped(origin, |w| {
@@ -392,10 +399,12 @@ impl<'a> File<'a> {
             ));
             w.indented(|w| {
                 w.newline();
-                w.text("cnStart()");
+                w.text("cnStart(args)");
                 w.newline();
                 if main.returns_int {
-                    w.text(&format!("return cnEnd({call})"));
+                    w.text(&format!("let cn_s: Int32 = cnStatus({call})"));
+                    w.newline();
+                    w.text("return cnEnd(cn_s)");
                 } else {
                     w.text(&call);
                     w.newline();
@@ -414,17 +423,8 @@ fn span(origin: Origin) -> Span {
     }
 }
 
-/// The writer of the Swift form of a template value (`toolchain/ir.md`, section 11.4, row 18).
-// spec gap: row 18 marks the writer with `LocalRepr::Builder`, which the IR of M1 does not have; the prefix `W` of
-// its name is reserved for it (section 9.4), so the printer reads the prefix.
 fn is_writer(local: &Local) -> bool {
-    matches!(
-        local.name,
-        Name::Temp {
-            prefix: TempPrefix::W,
-            ..
-        }
-    )
+    local.repr == LocalRepr::Builder
 }
 
 /// How a printed form binds, for the parentheses of rule 1 of section 6 of `language/numbers-and-text.md`.
@@ -536,7 +536,6 @@ impl<'a> Body<'a> {
                 ..
             } => self.assign(w, place, *op, value, *mark),
             StmtKind::Expr(e) => {
-                // spec gap: the IR of M1 has no `Drop`, so an expression statement with a value is `_ = e`;
                 // Swift warns about an unused result.
                 if !matches!(self.ty(e.ty), Type::Void | Type::Never) {
                     w.text("_ = ");
@@ -561,14 +560,13 @@ impl<'a> Body<'a> {
                 if let Some(label) = label {
                     w.text(&format!("{}: ", self.label(*label)));
                 }
-                // spec gap: no chapter gives the Swift form of a range loop. `stride` runs no time when the range
-                // is empty, where `a..<b` traps when `a > b`.
+                // Swift.stride gives an empty loop when the lower bound exceeds the upper bound.
                 let name = if self.locals[*counter].unused {
                     "_".to_owned()
                 } else {
                     self.local(*counter)
                 };
-                w.text(&format!("for {name} in stride(from: "));
+                w.text(&format!("for {name} in Swift.stride(from: "));
                 self.expr(w, &range.from);
                 w.text(if range.closed {
                     ", through: "
@@ -598,8 +596,15 @@ impl<'a> Body<'a> {
                     w.text(&format!(" {}", self.label(*label)));
                 }
             }
-            // spec gap: no chapter gives the Swift spelling of a point that no execution reaches.
-            StmtKind::Unreachable => w.text("fatalError()"),
+            StmtKind::Unreachable => w.text("cnUnreachable()"),
+            StmtKind::Drop(e) => {
+                w.text("_ = ");
+                self.expr(w, e);
+            }
+            StmtKind::Scope(block) => {
+                w.text("do");
+                self.block(w, block);
+            }
         }
     }
 
@@ -626,7 +631,6 @@ impl<'a> Body<'a> {
         let ty = self.file.type_name(local.ty);
         match init {
             Some(init) if local.unused => {
-                // spec gap: section 11.3, step 12 makes this `Drop(init)`, which the IR of M1 does not have.
                 w.text("_ = ");
                 self.expr(w, init);
             }
@@ -677,7 +681,7 @@ impl<'a> Body<'a> {
             AssignOp::Div => BinOp::Div,
         };
         match (self.ty(ty), op, mark.proof) {
-            // spec gap: no chapter gives `+=` on a string that is not a builder; Swift has it.
+            // A plain string uses native append.
             (Type::String, BinOp::Add, _) => {
                 w.text(&format!("{name} += "));
                 self.expr(w, value);
@@ -705,6 +709,7 @@ impl<'a> Body<'a> {
             [] => {}
             [
                 Stmt {
+                    split: false,
                     kind: StmtKind::If { cond, then, els },
                     origin,
                 },
@@ -779,6 +784,15 @@ impl<'a> Body<'a> {
                     }
                 }
                 w.text(&string_literal(&text));
+            }
+            ExprKind::Cond { cond, then, els } => {
+                w.text("(");
+                self.expr(w, cond);
+                w.text(" ? ");
+                self.expr(w, then);
+                w.text(" : ");
+                self.expr(w, els);
+                w.text(")");
             }
         }
     }
@@ -893,6 +907,11 @@ impl<'a> Body<'a> {
                 w.text(")");
             }
             (Type::Float, BinOp::Pow) => self.call_form(w, "cnFloatPow", &[a, b]),
+            (Type::Bool, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge) => {
+                w.text("(");
+                self.call_form(w, "cnBoolCompare", &[a, b]);
+                w.text(&format!(" {} 0)", comparison(op)));
+            }
             // Section 8.5: equality and order of strings are those of their scalars and bytes.
             (Type::String, BinOp::Eq) => self.call_form(w, "cnStrEq", &[a, b]),
             (Type::String, BinOp::Ne) => {
@@ -967,13 +986,13 @@ impl<'a> Body<'a> {
                 Type::String => self.expr(w, arg(call, 0)),
                 Type::Int => self.call_form(w, "String", args),
                 Type::Float => self.call_form(w, "cnFloatText", args),
-                Type::Bool => {
-                    w.text("(");
-                    self.operand(w, args[0], Class::Prefix);
-                    w.text(" ? \"true\" : \"false\")");
-                }
+                Type::Bool => self.call_form(w, "String", args),
                 Type::Void | Type::Never => panic!("the argument of `string` has a `Display` type"),
             },
+            Intrinsic::StringCount => {
+                self.operand(w, args[0], Class::Atom);
+                w.text(".unicodeScalars.count");
+            }
         }
     }
 
@@ -1025,9 +1044,11 @@ impl<'a> Body<'a> {
                     w.text(")");
                 }
                 Type::Bool => {
-                    w.text(&format!("{out}.write("));
-                    self.operand(w, Operand::Expr(e), Class::Prefix);
-                    w.text(" ? \"true\" : \"false\")");
+                    // spec gap: Swift warns for a statically known ternary condition; String(Bool)
+                    // preserves the required boolean text without an unreachable-branch warning.
+                    w.text(&format!("{out}.write(String("));
+                    self.expr(w, e);
+                    w.text("))");
                 }
                 Type::Void | Type::Never => panic!("a hole of a template has a `Display` type"),
             },

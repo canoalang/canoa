@@ -40,7 +40,7 @@ pub struct FnLocalFacts {
     /// The pairs (function, top-level `let`) whose chain of witnesses W1 can print: for each `&` argument, `&self`
     /// receiver or `for (&x of P)` loop whose root is a top-level `let`, the functions of points 1 to 4 of
     /// `language/values-and-ownership.md`, section 10.1, each with that `let`.
-    pub w1_pairs: Vec<(DefId, DefId)>,
+    pub w1_pairs: Vec<(FnKey, DefId)>,
     /// The condition `unknownLocal`.
     pub unknown: GateId,
     pub spawns: bool,
@@ -49,6 +49,7 @@ pub struct FnLocalFacts {
     /// The body is a `public fn`: its modes and function parameters are declared (C-2), so the solver keeps
     /// its `Owned` atoms false and its `Kept` atoms true, and its `NeedsCopy` atoms are true (TYP13).
     pub public: bool,
+    pub constant: bool,
     /// The body has an error: the solver gives it the conservative facts (MOD7).
     pub conservative: bool,
 }

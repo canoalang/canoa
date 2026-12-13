@@ -55,7 +55,32 @@ pub struct TextEdit {
     pub text: String,
 }
 
+impl TextEdit {
+    /// Empty insertions at the end of a replaced range do not conflict (TOOL5).
+    pub fn conflicts(&self, other: &TextEdit) -> bool {
+        self.file == other.file
+            && (self.span.start == other.span.start
+                || self.span.contains(other.span.start)
+                || other.span.contains(self.span.start))
+    }
+}
+
 impl Diagnostic {
+    /// The native tool is identified only by the first note of a target diagnostic.
+    pub fn source(&self) -> &'static str {
+        if matches!(self.code.0, 2 | 4601 | 4602) {
+            match self.notes.first().map(String::as_str) {
+                Some("Reported by `tsc`.") => "tsc",
+                Some("Reported by `rustc`.") => "rustc",
+                Some("Reported by `swiftc`.") => "swiftc",
+                Some("Reported by `kotlinc`.") => "kotlinc",
+                _ => "canoa",
+            }
+        } else {
+            "canoa"
+        }
+    }
+
     pub fn new(code: Code, span: Span, message: impl Into<String>) -> Diagnostic {
         Diagnostic {
             code,
@@ -103,7 +128,37 @@ mod tests {
             }
         "#]]
         .assert_debug_eq(&error);
-        let warning = Diagnostic::new(Code(2902), Span::default(), "`x` is never read.");
+        let warning = Diagnostic::new(Code(9004), Span::default(), "`x` is never read.");
         assert_eq!(warning.severity, Severity::Warning);
+    }
+    #[test]
+    fn edit_conflicts_follow_replaced_bytes_and_file_identity() {
+        let edit = |file, start, end| TextEdit {
+            file: FileId(file),
+            span: Span::new(start, end),
+            text: String::new(),
+        };
+        let replace = edit(10, 2, 5);
+        for other in [edit(10, 2, 2), edit(10, 3, 3), edit(10, 4, 6)] {
+            assert!(replace.conflicts(&other) && other.conflicts(&replace));
+        }
+        for other in [edit(10, 5, 5), edit(10, 0, 2), edit(11, 2, 5)] {
+            assert!(!replace.conflicts(&other) && !other.conflicts(&replace));
+        }
+        assert!(edit(10, 2, 2).conflicts(&edit(10, 2, 2)));
+    }
+
+    #[test]
+    fn only_a_target_diagnostic_reads_its_first_note() {
+        for code in [2, 4601, 4602, 2003] {
+            for tool in ["tsc", "rustc", "swiftc", "kotlinc"] {
+                let mut d = Diagnostic::new(Code(code), Span::default(), "message");
+                d.notes.push(format!("Reported by `{tool}`."));
+                assert_eq!(d.source(), if code == 2003 { "canoa" } else { tool });
+            }
+        }
+        let mut d = Diagnostic::new(Code(4601), Span::default(), "message");
+        d.notes = vec!["Other note.".into(), "Reported by `tsc`.".into()];
+        assert_eq!(d.source(), "canoa");
     }
 }

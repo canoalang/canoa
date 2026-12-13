@@ -1,0 +1,284 @@
+use crate::*;
+use canoa_base::{IdVec, Span};
+use expect_test::expect;
+
+const ORIGIN: Origin = Origin::Source(Span { start: 0, end: 1 });
+const INT: TypeId = TypeId(0);
+const BOOL: TypeId = TypeId(1);
+const VOID: TypeId = TypeId(2);
+fn expr(kind: ExprKind, ty: TypeId) -> Expr {
+    Expr {
+        kind,
+        ty,
+        origin: ORIGIN,
+    }
+}
+fn lit(n: i64) -> Expr {
+    expr(ExprKind::Lit(Lit::Int(n)), INT)
+}
+fn stmt(kind: StmtKind) -> Stmt {
+    Stmt {
+        kind,
+        split: false,
+        origin: ORIGIN,
+    }
+}
+fn sample() -> FileIr {
+    let mut types = IdVec::new();
+    types.push(Type::Int);
+    types.push(Type::Bool);
+    types.push(Type::Void);
+    let mut classes = IdVec::new();
+    for _ in 0..3 {
+        classes.push(TypeClass::Plain);
+    }
+    let mut locals = IdVec::new();
+    let n = locals.push(Local {
+        name: Name::User("n".into()),
+        ty: INT,
+        kind: LocalKind::Const,
+        repr: LocalRepr::Plain,
+        changed: false,
+        unused: false,
+        counter: None,
+        origin: ORIGIN,
+    });
+    let use_n = expr(
+        ExprKind::Use {
+            place: Place {
+                root: Root::Local(n),
+            },
+            how: Use::Read,
+        },
+        INT,
+    );
+    FileIr {
+        module: "main".into(),
+        source: SourceInfo {
+            file: "src/main.cn".into(),
+            line_starts: vec![0],
+        },
+        options: LowerOptions {
+            ownership: false,
+            conservative_facts: false,
+            interval_proof: false,
+            chain_nodes: false,
+            builders: false,
+            append_forms: false,
+            primitive_lists: false,
+            kotlin_inline: false,
+            tests: false,
+            probe: false,
+        },
+        types,
+        classes,
+        others: IdVec::new(),
+        imports: Vec::new(),
+        spawns: false,
+        items: vec![
+            Item {
+                origin: ORIGIN,
+                kind: ItemKind::Fn(Func {
+                    name: Name::User("main".into()),
+                    vis: Vis::Export,
+                    params: Vec::new(),
+                    result: INT,
+                    is_async: false,
+                    isolation: Isolation::Nonisolated,
+                    kotlin_inline: false,
+                    locals,
+                    labels: IdVec::new(),
+                    body: Block {
+                        stmts: vec![
+                            stmt(StmtKind::Let {
+                                local: n,
+                                init: Some(lit(7)),
+                            }),
+                            stmt(StmtKind::Return(Some(use_n))),
+                        ],
+                    },
+                }),
+            },
+            Item {
+                origin: ORIGIN,
+                kind: ItemKind::Main(MainFn {
+                    main: ItemId(0),
+                    takes_args: false,
+                    returns_int: true,
+                    is_async: false,
+                }),
+            },
+        ],
+        copies: Vec::new(),
+        warnings: Vec::new(),
+        legal_for: None,
+    }
+}
+fn function(ir: &mut FileIr) -> &mut Func {
+    let ItemKind::Fn(f) = &mut ir.items[0].kind else {
+        unreachable!()
+    };
+    f
+}
+
+#[test]
+fn dump_uses_the_documented_layout() {
+    let ir = sample();
+    validate(&ir);
+    expect![[r#"
+        export fn main(): int {
+          const n: int = 7
+          return n
+        }
+
+        main cn_main -> main #int
+    "#]]
+    .assert_eq(&dump(&ir));
+}
+#[test]
+fn dump_preserves_precedence_and_negative_zero() {
+    let mut ir = sample();
+    let float = ir.types.push(Type::Float);
+    ir.classes.push(TypeClass::Plain);
+    let checked = OpMark {
+        proof: Proof::Checked,
+        zero_test: false,
+        non_negative: false,
+        in_index: false,
+    };
+    let a = expr(
+        ExprKind::Binary {
+            op: BinOp::Add,
+            lhs: Box::new(lit(1)),
+            rhs: Box::new(lit(2)),
+            mark: checked,
+            scratch: Scratch::default(),
+        },
+        INT,
+    );
+    let e = expr(
+        ExprKind::Binary {
+            op: BinOp::Mul,
+            lhs: Box::new(a),
+            rhs: Box::new(lit(3)),
+            mark: checked,
+            scratch: Scratch::default(),
+        },
+        INT,
+    );
+    let f = function(&mut ir);
+    f.body.stmts.insert(0, stmt(StmtKind::Drop(e)));
+    f.body.stmts.insert(
+        1,
+        stmt(StmtKind::Drop(expr(ExprKind::Lit(Lit::Float(-0.0)), float))),
+    );
+    let text = dump(&ir);
+    assert!(text.contains("_ = (1 + 2) * 3"));
+    assert!(text.contains("_ = -0.0"));
+    validate(&ir);
+}
+#[test]
+#[should_panic(expected = "V2")]
+fn validator_rejects_duplicate_types() {
+    let mut ir = sample();
+    ir.types.push(Type::Int);
+    ir.classes.push(TypeClass::Plain);
+    validate(&ir);
+}
+#[test]
+#[should_panic(expected = "V3")]
+fn validator_rejects_mismatched_initializer() {
+    let mut ir = sample();
+    let StmtKind::Let { init: Some(e), .. } = &mut function(&mut ir).body.stmts[0].kind else {
+        unreachable!()
+    };
+    *e = expr(ExprKind::Lit(Lit::Bool(true)), BOOL);
+    validate(&ir);
+}
+#[test]
+#[should_panic(expected = "V4")]
+fn validator_rejects_read_before_declaration() {
+    let mut ir = sample();
+    function(&mut ir).body.stmts.swap(0, 1);
+    validate(&ir);
+}
+#[test]
+#[should_panic(expected = "V6")]
+fn validator_rejects_break_outside_loop() {
+    let mut ir = sample();
+    function(&mut ir)
+        .body
+        .stmts
+        .push(stmt(StmtKind::Break(None)));
+    validate(&ir);
+}
+#[test]
+#[should_panic(expected = "V8")]
+fn validator_rejects_scratch_before_legalization() {
+    let mut ir = sample();
+    let StmtKind::Let { init: Some(e), .. } = &mut function(&mut ir).body.stmts[0].kind else {
+        unreachable!()
+    };
+    *e = expr(
+        ExprKind::Call(Call {
+            callee: Callee::Intrinsic(Intrinsic::CorePrint),
+            type_args: Vec::new(),
+            args: vec![Arg::Value(lit(1))],
+            mark: OpMark {
+                proof: Proof::Checked,
+                zero_test: false,
+                non_negative: false,
+                in_index: false,
+            },
+            fit_test: false,
+            scratch: Scratch {
+                t: Some(LocalId(0)),
+                ..Scratch::default()
+            },
+        }),
+        VOID,
+    );
+    validate(&ir);
+}
+#[test]
+fn validator_requires_initialization_in_every_completing_branch() {
+    let mut ir = sample();
+    let f = function(&mut ir);
+    let original = f.body.stmts[0].clone();
+    let StmtKind::Let { local, .. } = original.kind else {
+        unreachable!()
+    };
+    f.body.stmts[0] = stmt(StmtKind::Let { local, init: None });
+    let assign = stmt(StmtKind::Assign {
+        place: Place {
+            root: Root::Local(local),
+        },
+        op: None,
+        value: lit(1),
+        mark: OpMark {
+            proof: Proof::Checked,
+            zero_test: false,
+            non_negative: false,
+            in_index: false,
+        },
+        scratch: Scratch::default(),
+    });
+    f.body.stmts.insert(
+        1,
+        stmt(StmtKind::If {
+            cond: expr(ExprKind::Lit(Lit::Bool(true)), BOOL),
+            then: Block {
+                stmts: vec![assign.clone()],
+            },
+            els: Block {
+                stmts: vec![assign],
+            },
+        }),
+    );
+    validate(&ir);
+    let StmtKind::If { els, .. } = &mut function(&mut ir).body.stmts[1].kind else {
+        unreachable!()
+    };
+    els.stmts.clear();
+    assert!(std::panic::catch_unwind(|| validate(&ir)).is_err());
+}

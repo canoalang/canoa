@@ -173,12 +173,12 @@ fn addAll(&xs: int[], k: int) {
   }
 }
 
-async fn worker() {
+async fn addTotals() {
   addAll(&totals, 6)
 }
 
 export async fn main() {
-  spawn worker()
+  spawn addTotals()
   await time.sleep(10)
   print(totals)
 }

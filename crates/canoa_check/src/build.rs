@@ -12,9 +12,9 @@ use crate::syntax::{El, Syntax};
 use crate::{
     Arg, BinOp, BindingText, Body, BodyId, BodySpans, DeclIndex, DeclKind, DeclSig, Expr, ExprId,
     FileHir, FnSig, FnSigText, ImportNames, ImportSig, Item, ItemId, ItemKind, Lit, Local, LocalId,
-    LocalKind, Marks, Occurrence, ParamDecl, ParamText, Pat, PatId, Role, SourceIndex, Stmt, StmtId,
-    Summary, TemplatePart, TypeExpr, TypeExprId, TypeParam, TypeParamText, TypeText, UnOp, Vis,
-    Written,
+    LocalKind, Marks, Occurrence, ParamDecl, ParamText, Pat, PatId, Role, SourceIndex, Stmt,
+    StmtId, Summary, TemplatePart, TypeExpr, TypeExprId, TypeParam, TypeParamText, TypeText, UnOp,
+    Vis, Written,
 };
 
 /// The type names of the prelude that are not in the language of M1.
@@ -41,7 +41,14 @@ const LATER_TYPES: [&str; 19] = [
 ];
 
 /// The marks of the prelude dialect (`language/prelude-and-std.md`, section 2.2).
-const PRELUDE_MARKS: [&str; 6] = ["intrinsic", "called", "stored", "view", "consuming", "property"];
+const PRELUDE_MARKS: [&str; 6] = [
+    "intrinsic",
+    "called",
+    "stored",
+    "view",
+    "consuming",
+    "property",
+];
 
 /// The names that an `impl` of a user file cannot extend: the types and name spaces of the prelude.
 const PRELUDE_TYPES: [&str; 7] = ["int", "float", "bool", "string", "void", "never", "Math"];
@@ -64,6 +71,7 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
             tests: Vec::new(),
         },
         occurrences: Vec::new(),
+        import_sites: Vec::new(),
         diagnostics: Vec::new(),
         top_stmts: Vec::new(),
     };
@@ -80,12 +88,19 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
         types: b.types,
         summary: b.summary,
         index: SourceIndex {
+            imports: b.import_sites,
             items: b.item_spans,
             types: b.type_spans,
             bodies: b.body_spans,
             occurrences: b.occurrences,
         },
         lines: LineIndex::new(text),
+        syntax_errors: parse
+            .errors
+            .iter()
+            .filter(|d| d.severity == canoa_base::Severity::Error)
+            .map(|d| d.span)
+            .collect(),
         diagnostics: b.diagnostics,
     }
 }
@@ -102,6 +117,7 @@ struct BodyB {
     pat_spans: IdVec<PatId, Span>,
     locals: IdVec<LocalId, Local>,
     local_spans: IdVec<LocalId, Span>,
+    local_keywords: IdVec<LocalId, Option<Span>>,
 }
 
 impl BodyB {
@@ -116,6 +132,7 @@ impl BodyB {
     /// A local and the pattern that binds it, both at the span of the name.
     fn bind(&mut self, name: Symbol, kind: LocalKind, span: Span) -> PatId {
         self.local_spans.push(span);
+        self.local_keywords.push(None);
         let local = self.locals.push(Local { name, kind });
         self.pat_spans.push(span);
         self.pats.push(Pat::Bind(local))
@@ -138,6 +155,7 @@ struct Builder<'a> {
     type_spans: IdVec<TypeExprId, Span>,
     summary: Summary,
     occurrences: Vec<Occurrence>,
+    import_sites: Vec<crate::ImportSite>,
     diagnostics: Vec<Diagnostic>,
     top_stmts: Vec<NodeId>,
 }
@@ -345,7 +363,8 @@ impl<'a> Builder<'a> {
         if let Some(t) = self.token(node, K::PublicKw) {
             if !self.prelude {
                 let span = self.syn.tok_span(t);
-                self.diagnostics.push(unsupported(span, "A `public` declaration"));
+                self.diagnostics
+                    .push(unsupported(span, "A `public` declaration"));
             }
             Vis::Public
         } else if self.token(node, K::ExportKw).is_some() {
@@ -383,9 +402,12 @@ impl<'a> Builder<'a> {
                 self.report(mark, error);
             }
         }
-        if !self.prelude && let Some(t) = self.token(node, K::AttributeText) {
+        if !self.prelude
+            && let Some(t) = self.token(node, K::AttributeText)
+        {
             let span = self.syn.tok_span(t);
-            self.diagnostics.push(unsupported(span, "A target attribute"));
+            self.diagnostics
+                .push(unsupported(span, "A target attribute"));
         }
         key
     }
@@ -441,16 +463,16 @@ impl<'a> Builder<'a> {
             Some(list) => self.params(list, owner.is_some()),
             None => (None, Vec::new(), Vec::new(), Vec::new()),
         };
-        let after_params = self.syn.children(node).into_iter().skip_while(|&c| Some(c) != list);
+        let after_params = self
+            .syn
+            .children(node)
+            .into_iter()
+            .skip_while(|&c| Some(c) != list);
         let result_node = after_params.skip(1).find(|&c| is_type_kind(self.kind(c)));
         let result = result_node.map(|ty| self.ty(ty));
         let block = self.child(node, |k| k == K::Block);
         if user && block.is_none() && intrinsic.is_none() && !is_extern && !self.error_after(span) {
-            let error = diag(
-                "missing-body",
-                span,
-                "A function needs a body: `{ ... }`.",
-            );
+            let error = diag("missing-body", span, "A function needs a body: `{ ... }`.");
             self.diagnostics.push(error);
         }
         let body = self.body(&names, block, span);
@@ -533,7 +555,12 @@ impl<'a> Builder<'a> {
         &mut self,
         list: NodeId,
         in_impl: bool,
-    ) -> (Option<Written>, Vec<ParamDecl>, Vec<ParamText>, Vec<ParamName>) {
+    ) -> (
+        Option<Written>,
+        Vec<ParamDecl>,
+        Vec<ParamText>,
+        Vec<ParamName>,
+    ) {
         let user = !self.prelude;
         let mut receiver = None;
         let mut decls = Vec::new();
@@ -638,12 +665,16 @@ impl<'a> Builder<'a> {
         let user = !self.prelude;
         if user {
             match self.token(node, K::Ident) {
-                Some(t) if PRELUDE_TYPES.contains(&&*name_text) || LATER_TYPES.contains(&&*name_text) => {
+                Some(t)
+                    if PRELUDE_TYPES.contains(&&*name_text)
+                        || LATER_TYPES.contains(&&*name_text) =>
+                {
                     let message = format!(
                         "`impl` stands in the module that declares `{name_text}`. Write a plain function."
                     );
                     let at = self.syn.tok_span(t);
-                    self.diagnostics.push(diag("impl-foreign-type", at, message));
+                    self.diagnostics
+                        .push(diag("impl-foreign-type", at, message));
                 }
                 _ => self.later(node, "An `impl` block"),
             }
@@ -715,15 +746,37 @@ impl<'a> Builder<'a> {
                     self.exported_lambda(node, lambda, &name_text)
                 }
                 _ if is_let => self.later(node, "A top-level `let`"),
-                _ => self.later(node, "A top-level `const`"),
+                _ => {}
             }
         }
         let mut body = BodyB::default();
-        let root = body.expr(Expr::Missing, span);
+        let root = if self.prelude
+            || init.is_some_and(|n| vis != Vis::Private && self.kind(n) == K::LambdaExpr)
+        {
+            body.expr(Expr::Missing, span)
+        } else {
+            init.map(|node| self.expr(&mut body, node))
+                .unwrap_or_else(|| body.expr(Expr::Missing, span))
+        };
+        let literal_type = match &body.exprs[root] {
+            Expr::Lit(Lit::Int(_)) => Some("int"),
+            Expr::Lit(Lit::Float(_)) => Some("float"),
+            Expr::Lit(Lit::Bool(_)) => Some("bool"),
+            Expr::Lit(Lit::Str(_)) => Some("string"),
+            Expr::Template(parts) if parts.iter().all(|p| matches!(p, TemplatePart::Text(_))) => {
+                Some("string")
+            }
+            _ => None,
+        };
+        let inferred = literal_type.map(|name| TypeText::Named {
+            path: vec![Box::<str>::from(name)].into(),
+            args: Box::new([]),
+        });
+        let literal = inferred.is_some();
         let init = self.finish(body, root);
         let binding = BindingText {
-            ty: ty.map(|ty| self.text(ty)),
-            literal: false,
+            ty: ty.map(|ty| self.text(ty)).or(inferred),
+            literal,
             path: Vec::new(),
         };
         let decl = self.push_decl(DeclSig {
@@ -796,9 +849,12 @@ impl<'a> Builder<'a> {
                 "{word} fn {name}{}{result} {body_text}",
                 self.syn.slice(self.span(params))
             );
-            error
-                .fixes
-                .push(fix(self.file, "Write the `fn` form", false, vec![(span, text)]));
+            error.fixes.push(fix(
+                self.file,
+                "Write the `fn` form",
+                false,
+                vec![(span, text)],
+            ));
         }
         self.report(node, error);
     }
@@ -893,6 +949,7 @@ impl<'a> Builder<'a> {
     }
 
     fn import(&mut self, node: NodeId) {
+        let occurrence_start = self.occurrences.len();
         let spec = self
             .token(node, K::StringLit)
             .map(|t| string_value(self.syn.tok_text(t)))
@@ -916,6 +973,18 @@ impl<'a> Builder<'a> {
             self.later(node, "An import with no names");
             ImportNames::Bare
         };
+        self.import_sites.push(crate::ImportSite {
+            whole: self.span(node),
+            specifier: self
+                .token(node, K::StringLit)
+                .map(|t| self.syn.tok_span(t))
+                .unwrap_or(self.span(node)),
+            names: self.occurrences[occurrence_start..]
+                .iter()
+                .filter(|o| o.role == Role::ImportName)
+                .map(|o| o.span)
+                .collect(),
+        });
         self.summary.imports.push(ImportSig {
             spec: spec.into(),
             names,
@@ -924,6 +993,7 @@ impl<'a> Builder<'a> {
     }
 
     fn export_from(&mut self, node: NodeId) {
+        let occurrence_start = self.occurrences.len();
         self.later(node, "A re-export");
         let spec = self
             .token(node, K::StringLit)
@@ -936,6 +1006,18 @@ impl<'a> Builder<'a> {
             let names = self.import_specs(node);
             ImportNames::ReExport(names.into_iter().map(|(name, _)| name).collect())
         };
+        self.import_sites.push(crate::ImportSite {
+            whole: self.span(node),
+            specifier: self
+                .token(node, K::StringLit)
+                .map(|t| self.syn.tok_span(t))
+                .unwrap_or(self.span(node)),
+            names: self.occurrences[occurrence_start..]
+                .iter()
+                .filter(|o| o.role == Role::ImportName)
+                .map(|o| o.span)
+                .collect(),
+        });
         self.summary.imports.push(ImportSig {
             spec: spec.into(),
             names,
@@ -1007,8 +1089,10 @@ impl<'a> Builder<'a> {
             );
             if i == 0 && !has_main {
                 let end = self.syn.text.len() as u32;
-                let mut edits: Vec<(Span, String)> =
-                    stmts.iter().map(|&s| (self.span(s), String::new())).collect();
+                let mut edits: Vec<(Span, String)> = stmts
+                    .iter()
+                    .map(|&s| (self.span(s), String::new()))
+                    .collect();
                 let lines: Vec<String> = stmts
                     .iter()
                     .map(|&s| format!("  {}\n", self.syn.slice(self.span(s))))
@@ -1134,6 +1218,7 @@ impl<'a> Builder<'a> {
             stmts: b.stmt_spans,
             pats: b.pat_spans,
             locals: b.local_spans,
+            local_keywords: b.local_keywords,
         });
         self.bodies.push(Body {
             params: b.params,
@@ -1254,7 +1339,8 @@ impl<'a> Builder<'a> {
                     let ty_text = ty.map_or(String::new(), |ty| {
                         format!(": {}", self.syn.slice(self.type_spans[ty]))
                     });
-                    let message = format!("`{name}` needs a value: `{word} {name}{ty_text} = ...`.");
+                    let message =
+                        format!("`{name}` needs a value: `{word} {name}{ty_text} = ...`.");
                     self.report(node, diag("binding-without-value", at, message));
                 }
                 let kind = if mutable {
@@ -1262,7 +1348,14 @@ impl<'a> Builder<'a> {
                 } else {
                     LocalKind::Const
                 };
-                b.bind(symbol, kind, at)
+                let pat = b.bind(symbol, kind, at);
+                if let Pat::Bind(local) = b.pats[pat] {
+                    let keyword = if mutable { K::LetKw } else { K::ConstKw };
+                    b.local_keywords[local] = self
+                        .token(node, keyword)
+                        .map(|token| self.syn.tok_span(token));
+                }
+                pat
             }
             None => {
                 if let Some(pattern) = pattern {
@@ -1302,6 +1395,7 @@ impl<'a> Builder<'a> {
             Some(K::StarEq) => Some(BinOp::Mul),
             Some(K::SlashEq) => Some(BinOp::Div),
             Some(K::PercentEq) => Some(BinOp::Rem),
+            Some(K::Star2Eq) => Some(BinOp::Pow),
             Some(_) => {
                 let t = op_token.unwrap_or_default();
                 let what = format!("The operator `{}`", self.syn.tok_text(t));
@@ -1553,6 +1647,21 @@ impl<'a> Builder<'a> {
                     None => Expr::Missing,
                 }
             }
+            K::CondExpr => {
+                let parts = self.syn.children(node);
+                if let [cond, then, otherwise] = parts.as_slice() {
+                    let cond = self.expr(b, *cond);
+                    let then = self.expr(b, *then);
+                    let otherwise = self.expr(b, *otherwise);
+                    Expr::Cond {
+                        cond,
+                        then,
+                        otherwise,
+                    }
+                } else {
+                    Expr::Missing
+                }
+            }
             K::CallExpr => return self.call(b, node),
             K::ReturnExpr => {
                 let value = self.syn.children(node).first().map(|&c| self.expr(b, c));
@@ -1606,14 +1715,10 @@ impl<'a> Builder<'a> {
     }
 
     fn literal(&mut self, node: NodeId) -> Option<Lit> {
-        let t = self
-            .syn
-            .elems(node)
-            .into_iter()
-            .find_map(|el| match el {
-                El::Token(t) => Some(t),
-                El::Node(_) => None,
-            })?;
+        let t = self.syn.elems(node).into_iter().find_map(|el| match el {
+            El::Token(t) => Some(t),
+            El::Node(_) => None,
+        })?;
         let text = self.syn.tok_text(t);
         Some(match self.syn.tok(t) {
             K::IntLit => Lit::Int(text.into()),
@@ -1664,7 +1769,7 @@ impl<'a> Builder<'a> {
             Some(K::Minus) => {
                 // A `-` in front of a number literal belongs to it (NUM4).
                 if let Some(literal) = operand.filter(|&o| self.kind(o) == K::LiteralExpr)
-                    && let Some(lit) = self.literal_peek(literal)
+                    && let Some(lit @ (Lit::Float(_) | Lit::Int(_))) = self.literal_peek(literal)
                 {
                     let lit = match lit {
                         Lit::Float(text) => Lit::Float(format!("-{text}").into()),
@@ -1679,6 +1784,10 @@ impl<'a> Builder<'a> {
             Some(K::Bang) => {
                 let operand = self.expr_child(b, node);
                 b.expr(Expr::Unary(UnOp::Not, operand), span)
+            }
+            Some(K::Tilde) => {
+                let operand = self.expr_child(b, node);
+                b.expr(Expr::Unary(UnOp::BitNot, operand), span)
             }
             Some(K::Plus) => self.expr_child(b, node),
             _ => self.missing(b, node, "This operator"),
@@ -1725,6 +1834,11 @@ impl<'a> Builder<'a> {
             (Some(K::LtEq), _) => BinOp::Le,
             (Some(K::Gt), Some(K::Eq)) => BinOp::Ge,
             (Some(K::Gt), None) => BinOp::Gt,
+            (Some(K::Amp), _) => BinOp::BitAnd,
+            (Some(K::Pipe), _) => BinOp::BitOr,
+            (Some(K::Caret), _) => BinOp::BitXor,
+            (Some(K::Shl), _) => BinOp::Shl,
+            (Some(K::Gt), Some(K::Gt)) if tokens.len() == 2 => BinOp::Shr,
             (Some(K::Amp2), _) => BinOp::And,
             (Some(K::Pipe2), _) => BinOp::Or,
             _ => {
@@ -1837,6 +1951,14 @@ mod tests {
         expect.assert_eq(&out);
     }
 
+    #[test]
+    fn malformed_parameter_suppresses_unsupported_cascade() {
+        let text = "export fn f( {\n";
+        let parsed = canoa_syntax::parse(text);
+        assert!(!parsed.errors.is_empty());
+        let hir = crate::lower_hir(FileId(10), text, &parsed);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+    }
     #[test]
     fn escapes_give_their_scalars() {
         assert_eq!(unescape(r"a\nb\t\\\x41\u{1F600}é"), "a\nb\t\\A😀é");
@@ -1972,12 +2094,12 @@ mod tests {
         check(
             "import * as m from \"./m\"\ntype P = { x: int }\nexport fn f(xs: int[], c: char) {\n  const g = (x: int) => x\n  print(null)\n}\n",
             expect![[r#"
-                CN0004 not-supported-yet `import * as m from "./m"`: `import * as` is not supported yet in this version.
-                CN0004 not-supported-yet `type P = { x: int }`: A `type` declaration is not supported yet in this version.
-                CN0004 not-supported-yet `int[]`: An array type is not supported yet in this version.
-                CN0004 not-supported-yet `char`: The type `char` is not supported yet in this version.
-                CN0004 not-supported-yet `(x: int) => x`: A lambda is not supported yet in this version.
-                CN0004 not-supported-yet `null`: `null` is not supported yet in this version.
+                CN2699 not-supported-yet `import * as m from "./m"`: `import * as` is not supported yet in this version.
+                CN2699 not-supported-yet `type P = { x: int }`: A `type` declaration is not supported yet in this version.
+                CN2699 not-supported-yet `int[]`: An array type is not supported yet in this version.
+                CN2699 not-supported-yet `char`: The type `char` is not supported yet in this version.
+                CN2699 not-supported-yet `(x: int) => x`: A lambda is not supported yet in this version.
+                CN2699 not-supported-yet `null`: `null` is not supported yet in this version.
             "#]],
         );
     }
@@ -1987,20 +2109,20 @@ mod tests {
         check(
             "fn f(a, self) {\n  let z: int\n  for (let i of 0..<3) {}\n  lbl: print(1)\n  if (a < 1 < 2) {}\n  -a\n  fn g() {}\n}\nfn h()\nx = 1\n",
             expect![[r#"
-                CN2033 missing-parameter-type `a`: Write the type of `a`.
-                CN2049 self-position `self`: `self` stands only as the first parameter of a function of an `impl`.
-                CN2027 binding-without-value `z`: `z` needs a value: `let z: int = ...`.
-                CN2028 for-let `let`: A loop variable is a copy of the element and cannot be `let`.
+                CN2601 missing-parameter-type `a`: Write the type of `a`.
+                CN2606 self-position `self`: `self` stands only as the first parameter of a function of an `impl`.
+                CN2338 binding-without-value `z`: `z` needs a value: `let z: int = ...`.
+                CN2339 for-let `let`: A loop variable is a copy of the element and cannot be `let`.
                   fix Write `const`: 36..39 "const"
                   fix Write `&` to change the elements: 36..40 "&"
-                CN2012 label-not-on-loop `lbl`: A label stands only on `for` or `while`.
+                CN2016 label-not-on-loop `lbl`: A label stands only on `for` or `while`.
                   fix Remove the label: 57..62 ""
-                CN2025 chained-comparison `a < 1 < 2`: `a < b < c` compares a `bool`. Write `a < b && b < c`.
+                CN2322 chained-comparison `a < 1 < 2`: `a < b < c` compares a `bool`. Write `a < b && b < c`.
                   fix Write `a < b && b < c`: 82..82 " && 1"
-                CN2039 dropped-value `-a`: This line computes a value and drops it. To continue the line above, end that line with the operator.
-                CN2030 local-fn `g`: A `fn` inside a function is not part of Canoa yet. Write a lambda in a `const`, or a private function of the module.
+                CN2614 dropped-value `-a`: This line computes a value and drops it. To continue the line above, end that line with the operator.
+                CN2341 local-fn `g`: A `fn` inside a function is not part of Canoa yet. Write a lambda in a `const`, or a private function of the module.
                 CN1201 missing-body `fn h()`: A function needs a body: `{ ... }`.
-                CN2040 top-level-statement `x = 1`: A module holds declarations. Put this code in `export fn main()`.
+                CN2211 top-level-statement `x = 1`: A module holds declarations. Put this code in `export fn main()`.
                   fix Move the statements into `export fn main()`: 117..122 "", 123..123 "\nexport fn main() {\n  x = 1\n}\n"
             "#]],
         );
@@ -2009,12 +2131,12 @@ mod tests {
     #[test]
     fn errors_of_declarations() {
         check(
-            "export const twice = (n: int): int => n * 2\n@intrinsic(\"x\") fn f() {}\nimpl int {}\n",
+            "export const twice = (n: int) => n * 2\n@intrinsic(\"x\") fn f() {}\nimpl int {}\n",
             expect![[r#"
-                CN2048 exported-lambda `export const twice = (n: int): int => n * 2`: An exported function is written with `fn`: `export fn twice(...) { ... }`.
-                  fix Write the `fn` form: 0..43 "export fn twice(n: int): int { return n * 2 }"
+                CN2210 exported-lambda `export const twice = (n: int) => n * 2`: An exported function is written with `fn`: `export fn twice(...) { ... }`.
+                  fix Write the `fn` form: 0..38 "export fn twice(n: int) { return n * 2 }"
                 CN1202 prelude-only-form `@intrinsic("x")`: Only the prelude text can use this form.
-                CN2047 impl-foreign-type `int`: `impl` stands in the module that declares `int`. Write a plain function.
+                CN2616 impl-foreign-type `int`: `impl` stands in the module that declares `int`. Write a plain function.
             "#]],
         );
     }

@@ -1,0 +1,7 @@
+export fn main() {
+  let sum = 0
+  for (const i of 0..<5) { sum += i }
+  let n = 0
+  while (n < 3) { n += 1 }
+  if (sum == 10 && n == 3) { print("ok") } else { print("bad") }
+}

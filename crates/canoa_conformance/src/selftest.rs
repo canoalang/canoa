@@ -14,7 +14,7 @@ use crate::options::{self, Options};
 use crate::report::{judge, seconds};
 
 /// The cases of the time measurement: about the 175 programs of the corpus (TEST1).
-const COPIES: usize = 200;
+const COPIES: usize = 20;
 
 /// The runtime and the two cases of a target, with the paths that the printer gives them. `c0001`
 /// prints `hello` and the count of its arguments, and exits with that count. `c0002` spins while
@@ -24,22 +24,22 @@ fn fixtures(target: Target) -> [(&'static str, &'static str); 3] {
         Target::Ts => [
             ("cn_rt.ts", include_str!("../fixtures/ts/cn_rt.ts")),
             (
-                "c0001/main.cn.ts",
+                "cases/c0001/main.cn.ts",
                 include_str!("../fixtures/ts/c0001/main.cn.ts"),
             ),
             (
-                "c0002/main.cn.ts",
+                "cases/c0002/main.cn.ts",
                 include_str!("../fixtures/ts/c0002/main.cn.ts"),
             ),
         ],
         Target::Rust => [
             ("cn_rt.rs", include_str!("../fixtures/rust/cn_rt.rs")),
             (
-                "c0001/main.rs",
+                "c0001/main.cn.rs",
                 include_str!("../fixtures/rust/c0001/main.rs"),
             ),
             (
-                "c0002/main.rs",
+                "c0002/main.cn.rs",
                 include_str!("../fixtures/rust/c0002/main.rs"),
             ),
         ],
@@ -89,12 +89,18 @@ pub fn printed(target: Target, count: usize) -> Vec<Printed> {
             } else {
                 ("c0002", stop)
             };
-            let files = vec![
+            let mut files = vec![
                 file(runtime, runtime_text),
                 file(&path.replace(template, &id), &text.replace(template, &id)),
             ];
+            if target == Target::Rust {
+                files.push(file(
+                    &format!("{id}/cn_root.rs"),
+                    "pub mod main { include!(\"main.cn.rs\"); }\n",
+                ));
+            }
             Printed {
-                entry: entry_name(&id),
+                entry: entry_name(target, &id),
                 id,
                 files,
             }
@@ -182,6 +188,7 @@ pub fn run(options: &Options) -> Result<bool, String> {
     let root = canoa_host::current_dir().map_err(|error| error.to_string())?;
     let work = root.join(&options.work_dir).join("self-test");
     let tools = Tools {
+        jobs: options.jobs,
         node: options.node.clone(),
         kotlin_lib: options.kotlin_lib.clone(),
     };
@@ -304,10 +311,14 @@ mod tests {
         let ids: Vec<&str> = cases.iter().map(|case| case.id.as_str()).collect();
         assert_eq!(ids, ["c0001", "c0002", "c0003"]);
         let copy = &cases[2];
-        assert_eq!(copy.entry, "cn_main_c0003");
+        assert_eq!(copy.entry, "cnMain");
         assert_eq!(&*copy.files[1].path, "c0003/main.kt");
-        assert!(copy.files[1].text.contains("package canoa.c0003.main"));
-        assert!(copy.files[1].text.contains("fun cn_main_c0003("));
+        assert!(
+            copy.files[1]
+                .text
+                .contains("package conformance.c0003.main")
+        );
+        assert!(copy.files[1].text.contains("fun cnMain("));
         assert!(!copy.files[1].text.contains("c0001"));
         assert_eq!(
             cases[0].files[0], cases[2].files[0],

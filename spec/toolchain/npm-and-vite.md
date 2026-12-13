@@ -57,9 +57,9 @@ Other chapters hold the neighbouring rules:
 
 **Declaration mirror.** The declaration files of FFI8 under `.canoa/types/`, with `.canoa/tsconfig.json` (ID3). Section 8 gives the files.
 
-**Protocol path.** A path in a message of the service: the absolute real path of a file or a folder (symbolic links resolved), with `/` as the separator. On Windows it starts with a drive letter, `C:/app/src/main.cn`. This is the form of a module id in Vite, whose resolver follows symbolic links (`resolve.preserveSymlinks` is `false` by default). (CD-npm-2)
+**Protocol path.** A path in a message of the service: the absolute real path of a file or a folder (symbolic links resolved), with `/` as the separator. On Windows it starts with a drive letter, `C:/app/src/main.cn`. This is the form of a module id in Vite, whose resolver follows symbolic links (`resolve.preserveSymlinks` is `false` by default). `canoa_host` takes the real path from the system. On Windows it removes the verbatim prefix that `std::fs::canonicalize` adds (`\\?\C:\x` becomes `C:/x`, and `\\?\UNC\server\share\x` becomes `//server/share/x`) and writes `/` for each backslash. The root of a protocol path comes from its text, in the same way on every system: for a path that starts with `//`, the server and the share (`//server/share`); for a path that starts with a letter and `:`, the drive letter with its colon (`C:`); else `/`. Two roots are equal when their texts are equal without ASCII case. (CD-npm-2)
 
-**Workspace path.** A path relative to the project folder, with `/` (`architecture.md`, section 1). A file of a dependency package outside the project folder has a path with `..`: `../shared/src/todo.cn` (`cli-and-projects.md`, section 6.2). The service converts the two forms by the package that holds the file. A protocol path lies under the `dir` of a package (section 5.4.1), the longest such `dir` when several match; its workspace path is the workspace path of that package folder, then the rest of the protocol path. The way back joins the `dir` of the package and the rest of the workspace path. A protocol path that lies under no package folder is not a file of the build unit. (CD-npm-2)
+**Workspace path.** A path relative to the project folder, with `/` (`architecture.md`, section 1). A file of a dependency package outside the project folder has a path with `..`: `../shared/src/todo.cn` (`cli-and-projects.md`, section 6.2). The service converts the two forms by the package that holds the file. A protocol path lies under the `dir` of a package (section 5.4.1), the longest such `dir` when several match; its workspace path is the workspace path of that package folder, then the rest of the protocol path. The way back joins the `dir` of the package and the rest of the workspace path. A protocol path that lies under no package folder is not a file of the build unit. Every file of the build unit has a workspace path, because every path of `canoa.json` is relative and resolved as text (PRJ4; `cli-and-projects.md`, section 5.3). When the service matches a protocol path to a `dir`, it compares a drive letter without case. (CD-npm-2)
 
 ## 2. The parts and who uses them
 
@@ -341,8 +341,10 @@ pub const SUPPORTED_TSC: &[(u16, u16)] = &[(6, 0), (7, 0), (7, 1)];
 | Minor | How Canoa runs it (`../language/interop.md`, section 12.1, rule 1) | The check of FFI11 and stage B | The editor part of FFI5a (TOOL7) | TEST3 |
 | --- | --- | --- | --- | --- |
 | 6.0 | `<typescript>/bin/tsc` with `node`, or with `bun` when there is no `node` | yes | no: `tsc --api` needs 7.0 or later | the oldest version |
-| 7.0 | the file `lib/tsc` of `@typescript/typescript-<system>-<processor>` | yes | yes; the oldest version of the gate of M7 | |
-| 7.1 | the same | yes | yes | the newest version |
+| 7.0 | the file `lib/tsc` of `@typescript/typescript-<system>-<processor>` | yes | yes; the oldest version of the gate of M7 | the newest version while 7.1 has no stable release |
+| 7.1 | the same | yes | yes | the newest version from its first stable release |
+
+TEST3 runs only stable releases: the first and the last row that have one, pinned in `tests/conformance/package.json` (`testing.md`, section 7). Lab L4 keeps a row, and a later release adds one, only for a minor version that has a stable release (TOOL9).
 
 A version is in the table when its major and minor numbers are a row; the patch number does not matter. A version older than the first row and a version newer than the last row are run, with the note of `../language/interop.md`, section 12.1, rule 1. The table changes only with a release of Canoa.
 
@@ -525,6 +527,7 @@ TEST4 runs the compiler benchmark (`architecture.md`, section 17) with the stati
 3. `canoa` lists eight platform packages in `optionalDependencies`.
 4. **The lookup** in `binaryPath()`, in PRJ5 (rule 2) and in the editors (TOOL8) takes the folder `@canoa/cli-<system>-<processor>` when it exists, and else `@canoa/cli-<system>-<processor>-musl`. npm, pnpm, Yarn and Bun skip a package whose `libc` does not match the machine (`canoa-specs/survey/research-npm-vite.md`, section 5). So on a musl system only the `-musl` package is installed, and on a glibc system the glibc package is installed and found first. No tool detects the C library. (CD-npm-12)
 5. The change is a release of its own, and its notes name the measurement.
+6. The smoke job and the install test of section 4.4 (steps 4 and 6) for a `-musl` package run in an Alpine Linux container on the runner of its processor. The glibc packages keep the machines of section 4.4.
 
 Until TEST4 asks for it, none of this applies, and the six packages of section 3.1 are the whole list.
 
@@ -535,9 +538,9 @@ The release job runs on a push of a tag `v*` to `canoalang/canoa`. Its steps, in
 1. **Check the version** (section 4.1, rule 5).
 2. **Build** the six executables of section 4.2. Write the version into every `package.json` of `npm/`. Build `npm/canoa/lib/` (section 3.9). Check that the scope of the platform packages is the same in every place that section 3.1 lists.
 3. **Test on the hosts of TEST6.** Linux x64, macOS arm64 and Windows x64 run their jobs of TEST6 with the executable of their own system and processor.
-4. **Smoke test on every platform.** For each of the six executables, a job on a machine of that system and processor runs `canoa --version`, `canoa new` with the template `library` into an empty folder, and `canoa check` in that folder. The machines: the three hosts of TEST6; a Linux arm64 runner; a Windows arm64 runner; and for `darwin-x64` the macOS arm64 runner through Rosetta 2 (`arch -x86_64`). A platform package is published when it belongs to the stage (section 4.5) and its smoke job is green (TOOL9, TEST6). The job removes every other platform package from the `optionalDependencies` of `npm/canoa/package.json` before step 5 (section 3.3, rule 2). A user on a platform without a package gets the message of section 3.5. (CD-npm-13)
+4. **Smoke test on every platform.** For each platform package of the stage (section 4.5), a job on a machine of that system and processor runs `canoa --version`, `canoa new` with the template `library` into an empty folder, and `canoa check` in that folder. The machines: the three hosts of TEST6; a Linux arm64 runner; a Windows arm64 runner; and for `darwin-x64` the macOS arm64 runner through Rosetta 2 (`arch -x86_64`). A red smoke job fails the step, so the release publishes nothing. A release never leaves out a platform package of its stage (TOOL9, TEST6). The job removes every platform package outside the stage from the `optionalDependencies` of `npm/canoa/package.json` before step 5 (section 3.3, rule 2). A user on a platform without a package gets the message of section 3.5. (CD-npm-13)
 5. **Pack.** Copy each executable into the folder of its platform package, set the mode `0755`, and run `npm pack` in each folder of `npm/`. The job lists each tarball with `tar -tvzf` and fails when the executable in it does not have the mode `-rwxr-xr-x`. A file that an artifact upload of GitHub passes on can lose the mode, so the job sets it again after each download.
-6. **Install test.** A registry on `127.0.0.1` serves the tarballs of step 5. On Linux x64 (glibc), on Alpine Linux (musl), on macOS arm64 and on Windows x64, when the release has the platform package of that system, a job installs `canoa` with npm, pnpm, Yarn (with `nodeLinker: node-modules` and with Plug'n'Play) and Bun, and runs `npx canoa --version` and `npm create canoa@<version> app -- --template web --ext cn` (with `--template library` before M5, which brings the template `web`). For pnpm and Yarn the job turns off the age gate of new versions (`minimumReleaseAge`, `npmMinimalAgeGate`).
+6. **Install test.** A registry on `127.0.0.1` serves the tarballs of step 5. On Linux x64 (glibc), on Alpine Linux (musl), on macOS arm64 and on Windows x64, when the release has the platform package of that system, a job installs `canoa` with npm, pnpm, Yarn (with `nodeLinker: node-modules` and with Plug'n'Play) and Bun, and runs `npx canoa --version` and `npm create canoa@<version> app -- --template web --ext cn` (with `--template library` before M5, which brings the template `web`). For pnpm and Yarn the job turns off the age gate of new versions (`minimumReleaseAge`, `npmMinimalAgeGate`). On the machines of step 4 for `linux-arm64` and `win32-arm64`, and on the macOS arm64 runner for `darwin-x64`, a job does the same with npm only, when that platform package belongs to the stage. The job of `darwin-x64` installs an x64 Node with `actions/setup-node` and `architecture: x64`. So npm and the launcher choose `darwin-x64` by `process.arch`, and its executable runs through Rosetta 2. Every job of this step then runs `npx canoa check` in `app`. So `npm install canoa`, `canoa new` and `canoa check` pass on every published platform, as the gate of M6 asks (TEST6).
 7. **Publish to npm** with trusted publishing: the job runs on a runner of GitHub, with the permission `id-token: write`, npm 11.5.1 or later and Node 22.14 or later. npm then adds a provenance statement to each package. The job stages the packages with `npm stage publish`, and a person approves them with two-factor authentication, in two batches:
    1. the published platform packages;
    2. after the first batch is visible in the registry, `canoa`, then `create-canoa`.
@@ -554,7 +557,7 @@ The release job runs on a push of a tag `v*` to `canoalang/canoa`. Its steps, in
 | M5 | `canoa/vite` and `canoa/bun`, the service (section 5) and the template `web` (CD-npm-14) |
 | M6 | the other four platform packages (TOOL9); the release 0.1 |
 
-Before M5 the main package has no export `./vite` and no export `./bun`. So the Vite host of the gate of M4 uses files on disk. Its `canoa.json` sets `"out": "."` in `targets.ts`, because a `ts` target with the platform `browser` has no default output folder (`cli-and-projects.md`, section 8.1). Its `build` script runs `canoa build` before `vite build`, and its TypeScript files import `./x.cn.ts` (FFI8; problem P3 of section 15).
+Before M5 the main package has no export `./vite` and no export `./bun`. So the Vite host of the gate of M4 uses files on disk. It keeps files on disk after M5, so the gate keeps its commands (ROAD, rule 2), and the example `web/` uses the plugin. Its `canoa.json` sets `"out": "."` in `targets.ts`, because a `ts` target with the platform `browser` has no default output folder (`cli-and-projects.md`, section 8.1). Its `build` script runs `canoa build` before `vite build`, and its TypeScript files import `./x.cn.ts` (FFI8; TEST5).
 
 ## 5. The build service
 
@@ -566,7 +569,7 @@ The service is the loop `canoa_lsp::run_service` (`architecture.md`, section 13.
 canoa service --stdio
 ```
 
-1. The service reads requests on standard input and writes answers on standard output. It writes its log on standard error. The flag `--stdio` is required; with no flag the command exits with 2 and the message "canoa service: the only transport is --stdio." (TOOL5).
+1. The service reads requests on standard input and writes answers on standard output. It writes its log on standard error. The flag `--stdio` is required; with no flag the command exits with 2 and the message "canoa service: the only transport is --stdio." (TOOL5). Any argument other than `--stdio`, also `--message-format` and `--timings`, writes the line "canoa service takes no argument except --stdio." to standard error and exits with 2. This test comes before the test of `--stdio`. `--help` is the one exception: it prints the help of the command and exits with 0 (`cli-and-projects.md`, section 4.15).
 2. The service runs in the current folder. A client starts it in the project folder (section 6.2, `findProject`). The project folder of the service is the real path of its current folder. When the current folder has no `canoa.json`, the service writes the message "canoa service: no canoa.json in <folder>." on standard error and exits with 2. The service does not look in the folders above: the client has done that. (CD-npm-15)
 3. One service serves one project folder. A process that needs two projects starts two services.
 
@@ -680,11 +683,11 @@ The fixes and the mark `unnecessary` of the value are not sent in 0.1. A line fr
 
 ### 5.4 The methods
 
-Five methods exist. TOOL10 names `update`, `transform` and `shutdown`; `project` and `runtime` are added here, because the plugin needs the list of the packages before the first transform (section 6.2) and the runtime of `virtual:canoa/runtime` is a module of its own in Vite. (CD-npm-18)
+Five methods exist, as TOOL10 names them. `project` gives the plugin the packages before the first transform (section 6.2), and `runtime` gives the module `virtual:canoa/runtime`, which is a module of its own in Vite. Both clients need the source folder of the root package for `virtual:canoa/host` (sections 6.2 and 7). (CD-npm-18)
 
 | Method | Params | Result | When the client sends it |
 | --- | --- | --- | --- |
-| `project` | `{}` | `{version, root, packages, serverPlatform, optimize, diagnostics}` | the `config` hook of `canoa/vite`: at each start and restart of Vite, and for each worker build; the Bun loader does not send it |
+| `project` | `{}` | `{version, root, packages, serverPlatform, optimize, diagnostics}` | the `config` hook of `canoa/vite`: at each start and restart of Vite, and for each worker build; the Bun loader at its start (section 7) |
 | `transform` | `{path, platform, mode}` | `{code, map, diagnostics}` | Vite or Bun loads a `.cn` or `.canoa` module |
 | `runtime` | `{platform, mode}` | `{code}` | Vite loads `virtual:canoa/runtime`; the Bun loader at its start |
 | `update` | `{path, text}` | `{changed}` | a file of the project changed on disk |
@@ -741,7 +744,7 @@ The fields:
 
 Each `project` answers from the current state of the workspace, so a `project` after an `update` of a `canoa.json` gives the new packages and the new list `optimize`. When the project model has an error (a CN5xxx code), `packages` and `optimize` are empty, `serverPlatform` is `node`, and `diagnostics` holds the error. (CD-npm-47)
 
-Errors: -32002 when the root `canoa.json` is valid and has no `ts` target (section 5.6).
+Errors: -32002 when the root `canoa.json` is valid and has no `ts` target, and -32003 while the service keeps the error of section 5.5, step 1 (section 5.6).
 
 #### 5.4.2 `transform`
 
@@ -775,13 +778,13 @@ The result:
 
 The algorithm (`architecture.md`, section 13.5, point 2):
 
-1. When the project model has an error (a CN5xxx code), answer -32001. Else convert `path` to a workspace path (section 1). When it is not a source file of the build unit, answer -32602.
-2. When the pair (`platform`, `mode`) has no first build yet, run `build` with `Files::All`, `Goal::Emit`, the target TypeScript, that platform, `BuildOptions::debug` equal to `mode == "debug"`, and `EmitOptions::vite`. Keep its outputs as the base of the pair (section 5.4.4) and keep its runtime when step 7 ran (section 5.4.3). Add the pair to the set of pairs in use.
+1. When the project model has an error (a CN5xxx code), answer -32001. When the service keeps the error -32003, answer it. Else convert `path` to a workspace path (section 1). When it is not a source file of the build unit, answer -32602.
+2. When the pair (`platform`, `mode`) has no first build yet, run `build` with `Files::All`, `Goal::Emit`, the target TypeScript, that platform, `BuildOptions::debug` equal to `mode == "debug"`, and `EmitOptions::vite`. Keep its module outputs as the base of the pair (section 5.4.4), and its runtime as the runtime of the base when step 7 ran (section 5.4.3). Add the pair to the set of pairs in use.
 3. Run `build` with `Files::One(file)` and the same goal and options.
-4. `diagnostics` are the diagnostics of the file, in the order of `architecture.md`, section 5.5. They include the errors of the steps that `Files::One` ran for the file and the warnings and hints of the file.
+4. `diagnostics` are the diagnostics of the file, in the order of `architecture.md`, section 5.5. They include the errors of the steps that `Files::One` ran for the file and the warnings and hints of the file. The list also holds each CN0001 of a project step: those of the build of step 3, and the CN0001 of step 7 of the last build of the pair with `Files::All` (step 2 of this section, or step 4 of section 5.4.4).
 5. When one of these diagnostics has the severity `error`, `code` and `map` are `null`. Else `code` is `canoa_emit_ts::javascript` of the output of the file, and `map` is its Source Map v3 (section 5.8).
 
-A diagnostic of another file is not in the answer: Vite shows one error for each module, and the other file gets its own `transform`. A build that has an error writes nothing and gives no runtime (`architecture.md`, section 12.4), but the transform of a file without error still gives code, so a page shows its other modules. (CD-npm-19)
+A diagnostic of another file is not in the answer, except the CN0001 of a project step: Vite shows one error for each module, and the other file gets its own `transform`. The CN0001 of a project step belongs to no module, so every module shows it: a bug of the compiler does not stay hidden in the dev server (TOOL12), and after a panic in step 2 no file has an output. A build that has an error writes nothing and gives no runtime (`architecture.md`, section 12.4), but the transform of a file without error still gives code, so a page shows its other modules. (CD-npm-19)
 
 #### 5.4.3 `runtime`
 
@@ -810,8 +813,8 @@ The result:
 
 The algorithm:
 
-1. When the project model has an error (a CN5xxx code), answer -32001. When the pair has no first build yet, run it as in step 2 of section 5.4.2.
-2. Take the runtime file of the last build of the pair in which step 7 ran. Its `code` is `canoa_emit_ts::javascript` of that file. The runtime has no span map entry (`architecture.md`, section 14.1, rule 1), so the answer has no map.
+1. When the project model has an error (a CN5xxx code), answer -32001. When the service keeps the error -32003, answer it. When the pair has no first build yet, run it as in step 2 of section 5.4.2.
+2. Take the runtime file of the last build of the pair in which step 7 ran. Its `code` is `canoa_emit_ts::javascript` of that file. The runtime has no span map entry (`architecture.md`, section 14.1, rule 1), so the answer has no map. Step 7 ran when it gave the project files. A step 7 that panicked gave none (`architecture.md`, section 16, rule 3), so it did not run: step 2 takes the runtime of an earlier build of the pair, and step 3 answers -32001 when no build of the pair ran step 7.
 3. When no build of the pair has run step 7, answer -32001: the build unit has an error. (CD-npm-20)
 
 #### 5.4.4 `update`
@@ -843,13 +846,14 @@ The result:
 
 `text` is the new text of the file, or `null` when the file was removed. The algorithm (`architecture.md`, section 13.5, point 3):
 
-1. **A `canoa.json` of a package of the build unit.** Load the build unit again (`cli-and-projects.md`, section 6.2): `params.text` is the text of this file (`null`: the file is missing), and `canoa_host::read_text` reads the other `canoa.json` files. When the project model now has an error (a CN5xxx code), keep the sources as they are, answer `{changed: []}`, and do not run steps 4 and 5: `project` reports the error, and `transform` and `runtime` answer -32001, until an `update` of a `canoa.json` repairs it. Else list the sources of every package with `canoa_host::find_sources`, read them, call `set_text` for each new or changed file and `remove` for each source that is gone, and go on with step 4.
-2. **A source file.** While the project model has an error, answer `{changed: []}` and do nothing else: step 1 reads every source again when the model is repaired. Else, when the path ends in `.cn` or `.canoa`, lies under the source folder of a package of the build unit, and is not inside a folder named `node_modules` or `.canoa` (the rule of `find_sources`, `architecture.md`, section 13.1): call `set_text` with the text, or `remove` when `text` is `null`. A new file is added. When the text is equal to the text of its slot, or a `null` text names a file that has no slot, answer `{changed: []}` and stop.
+1. **A `canoa.json` of a package of the build unit.** Load the build unit again (`cli-and-projects.md`, section 6.2): `params.text` is the text of this file (`null`: the file is missing), and `canoa_host::read_text` reads the other `canoa.json` files. When the project model now has an error (a CN5xxx code) other than `main-file-missing` and `entry-without-main`, keep the sources as they are, answer `{changed: []}`, and do not run steps 4 and 5: `project` reports the error, and `transform` and `runtime` answer -32001, until an `update` of a `canoa.json` repairs it. Else test the folders as in section 5.5, step 1. When the test fails, keep the error -32003, keep the sources as they are, answer `{changed: []}`, and do not run steps 4 and 5. When it passes, drop the error -32003, then list the sources of every package with `canoa_host::find_sources` and read them. Call `set_text` for each new or changed file, `remove` for each source that is gone, and `set_missing_folders` with the `Package::source` of each folder of `Sources::missing`. When the project model then has an error (`source-folder-missing`), answer `{changed: []}` and do not run steps 4 and 5; else go on with step 4.
+2. **A source file.** While the project model has an error other than `main-file-missing` and `entry-without-main`, or the service keeps the error -32003, answer `{changed: []}` and do nothing else: step 1 reads every source again when the build unit is repaired. Those two model errors read the slots, so an update of a source file can repair them (`architecture.md`, section 12.2, the checks of the key `"main"`). The one exception is a `text` that is not `null` for a path that has no source slot and lies under the source folder of a package with `source-folder-missing`. Then list and read the sources again, as step 1 does after the load, and go on as step 1 says. This exception does not bypass -32003. Else, when the path ends in `.cn` or `.canoa`, lies under the source folder of a package of the build unit, and is not inside a folder named `node_modules` or `.canoa` (the rule of `find_sources`, `architecture.md`, section 13.1): call `set_text` with the text, or `remove` when `text` is `null`. A new file is added. When the text is equal to the text of its slot, or a `null` text names a file that has no slot, answer `{changed: []}` and stop.
 3. **Any other path** gives `{changed: []}`, and nothing else happens.
 4. **Builds.** For each pair in use, in the order of the platforms `browser`, `node`, `bun`, `deno`, and for one platform `debug` before `release`: run `build` with `Files::All` and `Goal::Emit` as in step 2 of section 5.4.2, and compare it with the base of the pair (`architecture.md`, section 13.5, point 3):
    - a module whose `javascript` text differs, or which only one of the two builds has, goes into `changed`. A file with an error has no output (`architecture.md`, section 12.4), so a file that gets an error or loses it is in `changed`;
    - each file that has an error in the new build goes into `changed`, so Vite asks for it again and shows its current error;
    - when step 7 ran and its runtime differs from the runtime of the base, or the base has none, the literal id `virtual:canoa/runtime` goes into `changed`.
+   - when the CN0001 diagnostics of the project steps of the new build differ from those of the base, every source file of the build unit goes into `changed`, so Vite asks for each module again and shows the new error or drops the old one. The base keeps the CN0001 diagnostics of the project steps of its build.
    The module outputs of the new build become the base of the pair, also when the build has an error. The runtime of the base changes only when step 7 ran. (CD-npm-21)
 5. **The mirror.** Write the declaration mirror (section 8.3).
 6. Answer `changed`: the protocol paths of the source files of the modules and the literal id, sorted by bytes, each one time.
@@ -877,8 +881,8 @@ The service computes the list at each `project` request from the summaries of st
 
 `canoa_lsp::run_service` does these steps before it reads the first frame (`architecture.md`, section 13.5, point 1):
 
-1. **The project.** Read the root `canoa.json` of the current folder and the files of its dependency packages (PRJ1, PRJ4). A file that is missing, a `canoa.json` that is not valid, or a dependency that is not found is a configuration error. The service keeps such errors as diagnostics with a CN5xxx code and goes on to step 5; each request then answers as section 5.6 says.
-2. **The sources.** List and read the sources of all packages with `canoa_host::find_sources` and `read_text`, and call `set_text` for each. A source that is not UTF-8 gets `set_not_utf8` (`architecture.md`, section 13.1, rule 2).
+1. **The project.** Read the root `canoa.json` of the current folder and the files of its dependency packages (PRJ1, PRJ4). A file that is missing, a `canoa.json` that is not valid, or a dependency that is not found is a configuration error. The service keeps such errors as diagnostics with a CN5xxx code and goes on to step 5; each request then answers as section 5.6 says. When the project model has no error, the service takes the real path of each package folder and of each source folder (the `dir` and `src` of section 5.4.1), in the order of `packages`, a package folder before its source folder. When the root of one of them differs from the root of the real project folder (section 1), the service keeps the error -32003 for the first such folder and goes on to step 5, as for a configuration error, because no request can use the sources, a build or the mirror while the error holds (TOOL10). The service tests the folders again after each new load of a `canoa.json` (section 5.4.4, step 1). A restart of Vite keeps the service (CD-npm-44), so a change of a link alone, with no change of a `canoa.json`, takes effect when a new service starts.
+2. **The sources.** List and read the sources of all packages with `canoa_host::find_sources` and `read_text`, and call `set_text` for each. Call `set_missing_folders` with the `Package::source` of each folder of `Sources::missing`. A source that is not UTF-8 gets `set_not_utf8` (`architecture.md`, section 13.1, rule 2).
 3. **The check.** Run `build` with `Files::All` and `Goal::Facts`: steps 1 to 4 for the whole project (TOOL10). Its errors are the `diagnostics` of `project`.
 4. **The mirror.** When the root `canoa.json` has a `ts` target and the build of step 3 has no error, run `build` with `Files::All` and `Goal::Emit` for the TypeScript target in the mirror configuration (section 1): the `platform` of the `ts` target, the mode `debug`, and no `EmitOptions` switch. Then write the declaration mirror from the `tool_files` of that build by steps 2 to 6 of section 8.3. The build of step 3 cannot give the mirror, because `Goal::Facts` ends before step 7 of `build` (`architecture.md`, section 12.4). The service writes the mirror at the start too, so the editor sees the types of a new checkout as soon as Vite starts. (CD-npm-23)
 5. **The tools.** The service does not look for `tsc`, `node` or Vite. It never runs a target tool.
@@ -894,11 +898,14 @@ The start reads each file one time and makes no network request. A HostError whi
 | -32600 | Invalid request | the body is JSON but not a JSON-RPC 2.0 request, or the header part has no `Content-Length` |
 | -32601 | Method not found | a method that section 5.4 does not list |
 | -32602 | Invalid params | params that do not match the schema; a `path` that is not a source of the build unit (`transform`) |
-| -32603 | Internal error | a panic outside the steps (`architecture.md`, section 16, rule 4); the message is the text of the panic |
+| -32603 | Internal error | a panic outside the steps while the service answers a request, except while `update` changes the workspace (`architecture.md`, section 16, rule 4); the message is the message of that rule |
 | -32001 | Project has errors | `transform` and `runtime` when the project model has an error (a CN5xxx code), so no build can run; `runtime` when no build of the pair ran step 7. The message is "canoa: the project has errors. Run canoa check to see them." |
 | -32002 | No TypeScript target | any request except `shutdown`, when the root `canoa.json` is valid and has no `ts` target |
+| -32003 | Folder on another drive | `project`, `transform` and `runtime` while the service keeps the error of section 5.5, step 1. The message is "canoa: the folder <folder> of the package <name> is on another drive or share than the project folder <root>, so no relative import can join them. Move it to the drive or share of the project folder." <folder> and <root> are protocol paths. For a root package without a `name`, "the package <name>" is "the root package". |
 
-A panic inside a step is not an error answer: it is CN0001 on the file (`architecture.md`, section 16, rule 2), and it reaches the client as a diagnostic of `transform` or `project`. The service goes on after every error and every panic (TOOL12). A frame with a header part that the service cannot read ends the service with exit code 3, because it cannot find the start of the next frame. (CD-npm-24)
+Of -32001, -32002 and -32003, -32002 comes first. -32001 and -32003 never apply together, because the service tests the folders only when the project model has no error.
+
+A panic inside a step is not an error answer (TOOL12). A panic in a file step (1, 3, 5 or 6) is CN0001 on that file: the `transform` of that file returns it, and `project` returns it when it comes from step 1 or 3. A panic in a project step (2, 4 or 7) is CN0001 at the start of the root `canoa.json` (`architecture.md`, section 16, rule 2): `project` returns it when it comes from step 2 or 4, and the `transform` of every module returns it (section 5.4.2). The service goes on after every error, after every panic inside a step, and after a panic outside the steps that gives -32603. Every other panic ends it with exit code 3 (section 5.7). A frame with a header part that the service cannot read ends the service with exit code 3, because it cannot find the start of the next frame. (CD-npm-24)
 
 ### 5.7 The life of the process
 
@@ -910,8 +917,8 @@ A panic inside a step is not an error answer: it is CN0001 on the file (`archite
    | --- | --- |
    | `shutdown` | 0 |
    | the end of standard input before `shutdown` (the client died or closed the pipe) | 1 |
-   | no `canoa.json` in the current folder, or a missing `--stdio` | 2 |
-   | a frame that cannot be read; a write to standard output that fails | 3 |
+   | no `canoa.json` in the current folder, a missing `--stdio`, or another argument (section 5.1) | 2 |
+   | a frame that cannot be read; a write to standard output that fails; a panic outside the steps outside every request (at the start or between two requests) or while `update` changes the workspace (`architecture.md`, section 16, rule 4) | 3 |
 
 4. **The client side.** One Node process has at most one service for each project folder: the plugin of the main build, the plugin of the worker build and the Bun loader share it through `acquire`, and the last `release` sends `shutdown` (section 6.2). (CD-npm-44) A client sends `shutdown` when Vite closes the server or ends the build, and then closes standard input. When the service ends for another reason, the client rejects every waiting request with the cause and starts a new service at the next request (section 6.2). The pipes do not keep the Node process alive while no request waits, so `vite build` ends without waiting for the service (section 6.2, `hold`).
 5. **No watching.** The service does not watch files; the plugin sends `update` (`architecture.md`, section 13.3).
@@ -1169,6 +1176,7 @@ import {
 
 const SOURCE = /\.(?:cn|canoa)$/;
 const RUNTIME = "virtual:canoa/runtime";
+const HOST = "virtual:canoa/host";
 const RESOLVED_RUNTIME = "\0virtual:canoa/runtime";
 const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
@@ -1231,9 +1239,11 @@ export default function canoa(): Plugin {
     },
 
     resolveId: {
-      filter: { id: /^virtual:canoa\/runtime$/ },
+      filter: { id: /^virtual:canoa\/(?:runtime|host)$/ },
       handler(id) {
-        return id === RUNTIME ? RESOLVED_RUNTIME : undefined;
+        if (id === RUNTIME) return RESOLVED_RUNTIME;
+        if (id === HOST) return `${project!.packages[0]!.src}/host.ts`;
+        return undefined;
       },
     },
 
@@ -1260,6 +1270,7 @@ export default function canoa(): Plugin {
         const answer = await use().request<Transformed>("transform", { path: id, platform, mode });
         for (const d of answer.diagnostics) if (d.severity === "warning") this.warn(describe(d), position(d));
         const error = answer.diagnostics.find((d) => d.severity === "error");
+        if (error && !SOURCE.test(error.path)) this.error(`${error.path}: ${describe(error)}`);
         if (error) this.error(describe(error), position(error));
         if (answer.code === null) this.error("canoa: the service gave no code for this module.");
         return { code: answer.code, map: answer.map, moduleType: "js" };
@@ -1304,7 +1315,7 @@ Both files compile with `tsc` 6.0.3 and 7.0.2 under the settings of section 3.9,
 | `config` | none | Finds the project folder from the Vite root (`findProject`). Starts the service and sends `project`. Stops Vite with the errors of `project`: all of them in `vite build`, those of the project model (CN5xxx) in the dev server (section 6.8). Compares the versions (section 4.1). Returns the settings of section 6.6. Does nothing for `vite preview`, which serves built files. |
 | `configResolved` | none | Takes the build mode from the Vite mode (section 6.5). |
 | `configureServer` | none | Adds the source folder and the `canoa.json` of each package to the watcher of Vite, so a change in a dependency package reaches `hotUpdate`. |
-| `resolveId` | `id: /^virtual:canoa\/runtime$/` | Resolves `virtual:canoa/runtime` to `\0virtual:canoa/runtime`. |
+| `resolveId` | `id: /^virtual:canoa\/(?:runtime\|host)$/` | Resolves `virtual:canoa/runtime` to `\0virtual:canoa/runtime`, and `virtual:canoa/host` to the `src` of the first entry of `project.packages`, followed by `/host.ts`. |
 | `load` | `id: /^\0virtual:canoa\/runtime$/` | Sends `runtime` with the platform and the mode, and returns its code. |
 | `transform` | `id: /\.(?:cn\|canoa)$/` | Sends `transform` and returns `{code, map, moduleType: "js"}`, or reports the diagnostics (section 6.8). |
 | `hotUpdate` | none | Sends `update` for a change of a source or a `canoa.json`, invalidates the modules of `changed`, and reloads the page (section 6.7). |
@@ -1312,11 +1323,11 @@ Both files compile with `tsc` 6.0.3 and 7.0.2 under the settings of section 3.9,
 
 Rules:
 
-1. **`enforce: "pre"`.** The plugin runs before the plugins of Vite, so no other plugin sees the Canoa text.
+1. **`enforce: "pre"`.** The plugin runs before the plugins of Vite, so no other plugin sees the Canoa text. In `plugins` and in `worker.plugins`, `canoa()` stands before any plugin that resolves ids through the `paths` of `tsconfig.json`, such as `vite-tsconfig-paths`, which is also `enforce: "pre"` and resolves bare ids. Plugins with the same `enforce` run in their order in the list, and the first `resolveId` that gives an answer wins. So a plugin before `canoa()` could resolve `virtual:canoa/runtime` to a file of `.canoa/` (section 8.4). Vite's own option `resolve.tsconfigPaths` belongs to its core plugins, which run after the plugins with `enforce: "pre"`.
 2. **The filters** are the hook filters of Vite 8. Vite does not call the handler for another id. Each handler tests the id again, so the plugin also works in a tool that ignores filters.
 3. **`moduleType: "js"`** is set on every result. Vite 8 needs it for a module whose id does not end in `.js`.
 4. **Ids.** The id of a Canoa module is the real path of its source file, a protocol path (section 1), so the module graph of Vite holds `/home/ann/app/src/main.cn`. The plugin needs the default `resolve.preserveSymlinks: false`: with `true`, an id under a symbolic link is not a file of the build unit for the service, and `transform` answers -32602. An id with a query (`main.cn?url`, `main.cn?raw`) does not match the filter, and Vite handles it as a plain file. (CD-npm-27)
-5. **`resolveId`** handles only the runtime. Vite resolves the relative ids `./util.cn` of the generated code by its own rules, to the file on disk.
+5. **`resolveId`** handles `virtual:canoa/runtime` and `virtual:canoa/host`. Vite resolves the relative ids `./util.cn` of the generated code by its own rules, to the file on disk.
 
 ### 6.4 The platform
 
@@ -1366,7 +1377,7 @@ In a project without errors, an edit that changes no JavaScript (a comment, a bl
 ### 6.8 Diagnostics and the error overlay
 
 1. **Errors at the start** (`config`). In `vite build` the plugin throws one `Error` that lists each error of `project` as `path:line:column: CNxxxx: message`; Vite prints it and does not build. So a build shows every error at once. In the dev server it throws only for the errors of the project model (a CN5xxx code), because then no module can be built; an error of the program shows in the error overlay when the page loads its module (rule 2). So the dev server starts and restarts while the program has an error. Until a build of the pair has no error, `virtual:canoa/runtime` fails with -32001 (section 5.4.3), and the overlay shows the first module that fails; the fix of the last error puts `virtual:canoa/runtime` into `changed`, and the page reloads (section 5.4.4). (CD-npm-48)
-2. **Errors of a module** (`transform`). The plugin calls `this.error` with the text of the first error of the answer and its position: `line` from 1 and `column` from 0 (section 5.3). Vite adds the file, the position and a code frame. In the dev server the browser shows the error overlay of Vite with that text. In `vite build` the build fails with that error.
+2. **Errors of a module** (`transform`). The plugin calls `this.error` with the text of the first error of the answer and its position: `line` from 1 and `column` from 0 (section 5.3). Vite adds the file, the position and a code frame. In the dev server the browser shows the error overlay of Vite with that text. In `vite build` the build fails with that error. When the `path` of that error is not a source file (the CN0001 of a project step, on the root `canoa.json`), the plugin calls `this.error` with that path, `: ` and the text of `describe`, and with no position, so Vite shows no code frame of the module.
 3. **Warnings** of the answer go to `this.warn` with their position. Vite prints them in the terminal. Hints are not shown.
 4. **The text** of a diagnostic is made by `describe`: the code and the message on the first line, then each label as `path:line:column: message`, then each note as `note: text`.
 5. **An error answer** of the service (section 5.6) becomes a plugin error with the message of the answer.
@@ -1408,20 +1419,20 @@ The import specifiers of the generated code:
 | --- | --- | --- | --- |
 | a module of the same package | `./todos.cn`: the relative path between the two source files | `./todos.cn.ts` | `./todos.cn.ts` |
 | a module of a dependency package | the relative path from the folder of the workspace path of the importing file to the workspace path of the imported file: from `src/main.cn` to `../shared/src/todo.cn` it is `../../shared/src/todo.cn` | the relative path inside the check folder, `../cn_deps/shared/src/todo.cn.ts` | the same, `../cn_deps/shared/src/todo.cn.ts` |
-| the host file `<src>/host.ts`, from a module of a dependency package | the relative path from the real folder of the importing module to the real path of the host file, computed from the real paths of the two package folders: from `../shared/src/todo.cn` with the root package in the folder `web` it is `../../web/src/host.ts` | the relative path inside the check folder, `../../../src/host.ts` from `cn_deps/shared/src/todo.cn.ts` | the same, `../../../src/host.ts` |
+| the host file `<src>/host.ts`, from a module of a dependency package | `virtual:canoa/host`, which the plugin and the Bun loader resolve to `<src>/host.ts` of the root package (sections 6.3 and 7) | the relative path inside the check folder, `../../../src/host.ts` from `cn_deps/shared/src/todo.cn.ts` | the same, `../../../src/host.ts` |
 | the runtime | `virtual:canoa/runtime` | the relative path to `cn_rt.ts` at the root of the check folder, `../cn_rt.ts` | the same, `../cn_rt.ts` |
 
-A relative specifier starts with `./` or `../` and uses `/`. It is computed from workspace paths, which are never absolute (CD-architecture-1). The one exception is the host file in a module of a dependency package under `EmitOptions::vite`: its specifier is computed from the real paths of the two package folders, so it can name a folder that no workspace path holds, such as `web` in the table (`../targets/typescript.md`, section 3.2). No specifier holds an absolute path, so the output depends on no absolute path (TOOL12; `architecture.md`, section 15). Vite resolves a relative specifier from the real folder of the importing module to the file on disk and then to its real path, which the service converts by its package (section 1). (CD-npm-31)
+A relative specifier starts with `./` or `../` and uses `/`. It is computed from workspace paths, which are never absolute (CD-architecture-1). Under `EmitOptions::vite` the host file seen from a module of a dependency package is the fixed id `virtual:canoa/host`, so there is no exception. No specifier holds an absolute path, so the output depends on no absolute path (TOOL12; `architecture.md`, section 15). Vite resolves a relative specifier from the real folder of the importing module to the file on disk and then to its real path, which the service converts by its package (section 1). (CD-npm-31) These relative specifiers always exist, because the service serves only a build unit whose real folders share one root (section 5.5, step 1; TOOL10).
 
 ## 7. The Bun loader
 
-`canoa/bun` is a plugin of the Bun runtime (PRJ2). It lets `bun run` and `bun test` load `.cn` and `.canoa` files from memory, through the same service. The generated code imports `./util.cn` and re-exports from `./util.cn`, as under Vite (TGT2; ruling L12), so the `transform` request is the same.
+`canoa/bun` is a plugin of the Bun runtime (PRJ2). It lets `bun run` and `bun test` load `.cn` and `.canoa` files from memory, through the same service. The generated code imports `./util.cn` and re-exports from `./util.cn`, as under Vite (TGT2; ruling L12), so the `transform` request is the same. The service handles it with `EmitOptions::vite`: section 5.4.2, steps 2 and 3 call `Snapshot::build` with that switch for the Bun pair, just as for Vite (architecture 11.3; L13).
 
 `npm/canoa/src/bun.ts`:
 
 ```ts
 // npm/canoa/src/bun.ts: the export "canoa/bun", a plugin of the Bun runtime.
-import { acquire, describe, findProject, type Diagnostic, type Mode, type Runtime, type Transformed } from "./service.ts";
+import { acquire, describe, findProject, type Diagnostic, type Mode, type Project, type Runtime, type Transformed } from "./service.ts";
 
 /** The part of Bun's plugin builder that this plugin uses. */
 export interface BunPluginBuilder {
@@ -1437,11 +1448,17 @@ const where = (d: Diagnostic): string => `${d.path}:${d.line}:${d.column + 1}: $
 export default async function canoa(): Promise<BunPlugin> {
   const service = acquire(findProject(process.cwd()));
   const mode: Mode = process.env["NODE_ENV"] === "production" ? "release" : "debug";
+  const project = await service.request<Project>("project");
   const runtime = await service.request<Runtime>("runtime", { platform: "bun", mode });
   return {
     name: "canoa",
     setup(build) {
       build.module("virtual:canoa/runtime", () => ({ contents: runtime.code, loader: "js" }));
+      build.module("virtual:canoa/host", () => {
+        const root = project.packages[0];
+        if (!root) throw new Error(project.diagnostics.map(where).join("\n"));
+        return { contents: `export * from ${JSON.stringify(`${root.src}/host.ts`)};`, loader: "js" };
+      });
       build.onLoad({ filter: /\.(?:cn|canoa)$/ }, async (args) => {
         const path = args.path.replaceAll("\\", "/");
         const answer = await service.request<Transformed>("transform", { path, platform: "bun", mode });
@@ -1477,8 +1494,8 @@ preload = ["./preload.ts"]
 Rules:
 
 1. **The platform** is always `bun`. The mode is `release` when `NODE_ENV` is `production`, else `debug`. (CD-npm-32)
-2. **The factory is async.** Bun does not wait for an async `setup`, and the runtime must be known before the first import. So `canoa()` starts the service, asks for the runtime first, and returns the plugin; the preload file waits for it with `await`.
-3. **The runtime** is the virtual module `virtual:canoa/runtime`, registered with `build.module`. A runtime plugin of Bun does not call `onResolve` for this id; `build.module` serves it.
+2. **The factory is async.** Bun does not wait for an async `setup`, and the runtime must be known before the first import. So `canoa()` starts the service, sends `project`, asks for the runtime, and returns the plugin; the preload file waits for it with `await`.
+3. **The virtual modules** are `virtual:canoa/runtime` and `virtual:canoa/host`, registered with `build.module`. The host module re-exports `<src>/host.ts` of the first package of `project`; with no package its callback throws the errors of `project`. A runtime plugin of Bun does not call `onResolve` for these ids; `build.module` serves them.
 4. **The source map** goes inline, as a `sourceMappingURL` comment with a `data:` URL, because `onLoad` has no field for a map.
 5. **Errors.** An error of a module throws an `Error` whose message lists each error as `path:line:column: CNxxxx: message`. Bun prints it and the import fails. Warnings go to `console.warn`.
 6. **The end.** The service does not keep Bun alive (section 6.2, `hold`). When Bun exits, the service sees the end of its input and exits with 1 (section 5.7).
@@ -1616,8 +1633,8 @@ The mirror is written by `canoa service` (section 5.5, step 4, and section 5.4.4
 
 1. Run `build` with `Files::All` and `Goal::Emit` for the TypeScript target, in the mirror configuration (section 1), with no `EmitOptions` switch. The service reuses the build of a pair in use when the pair is the mirror configuration, and else runs this build after the builds of section 5.4.4, step 4.
 2. When the build has an error, stop: the mirror stays as it is. Old types are more useful to the editor than no types.
-3. Take the mirror from `Built::tool_files` of that build. Step 7 of `build` makes it (`architecture.md`, section 12.4, step 13), and it calls `canoa_emit_ts::mirror` with the records of all modules of the build unit, sorted by module path, not only those of the root package (CD-npm-33; problem P1). `mirror` returns the mirror files of section 8.1 under `types/`, the file `types/cn_rt.d.ts`, and `tsconfig.json`.
-4. Apply a write plan for the folder `.canoa/types/` with the files under `types/` (`architecture.md`, section 12.7; PRJ6). So a file is written only when its bytes change, and the mirror of a removed module is removed.
+3. Take the mirror from `Built::tool_files` of that build. Step 7 of `build` makes it (`architecture.md`, section 12.4, step 13), and it calls `canoa_emit_ts::mirror` with the records of all modules of the build unit, sorted by module path, not only those of the root package (FFI8; CD-npm-33). `mirror` returns the mirror files of section 8.1 under `types/`, the file `types/cn_rt.d.ts`, and `tsconfig.json`.
+4. Apply a write plan with `tool_folder` true for the folder `.canoa/types/` with the files under `types/` (`architecture.md`, section 12.7; PRJ6). So a file is written only when its bytes change, and the mirror of a removed module is removed.
 5. Write `.canoa/tsconfig.json` only when its bytes differ from the file on disk.
 6. A `HostError` of a write is logged on standard error (the service) or printed (the CLI, exit code 2), and the work goes on.
 
@@ -1629,13 +1646,14 @@ The file has these bytes, with one line end after each line:
 
 ```jsonc
 // Generated by canoa from canoa.json. Do not edit.
-{ "compilerOptions": { "allowArbitraryExtensions": true, "rootDirs": ["..", "./types"] } }
+{ "compilerOptions": { "allowArbitraryExtensions": true, "rootDirs": ["..", "./types"], "paths": { "virtual:canoa/runtime": ["./types/cn_rt.d.ts", "./check/ts/cn_rt.ts"] } } }
 ```
 
 The second line is the text of FFI8 (`../language/interop.md`, section 10.4, point 3). The first line is the header line of PRJ6; `tsc` reads `tsconfig.json` as JSON with comments, so the line is allowed. (CD-npm-37)
 
 - `rootDirs` makes the project folder and `.canoa/types/` one folder for `tsc`. So `./todos.cn` in `src/main.ts` finds `.canoa/types/src/todos.d.cn.ts`.
 - `allowArbitraryExtensions` lets `tsc` read `todos.d.cn.ts` for the specifier `./todos.cn`.
+- `paths` maps `virtual:canoa/runtime` to `./types/cn_rt.d.ts` and then to `./check/ts/cn_rt.ts`. So a TypeScript file that imports `cn_isTrap` or `CnTrap` from the runtime (`../targets/typescript.md`, CD-ts-36) passes `tsc`, also in the check folder of a fresh clone. A project `tsconfig.json` that sets its own `paths` or a `baseUrl` holds this entry itself (`../language/interop.md`, section 10.4). At run time the plugin resolves the id (section 6.3), and `paths` is not used.
 - A project `tsconfig.json` that sets its own `rootDirs` replaces this list; it must then list both folders (`../language/interop.md`, section 10.4).
 
 ### 8.5 How a TypeScript file imports a Canoa module, by ecosystem
@@ -1651,9 +1669,9 @@ This is issue 12 of the rulings, as FFI8, PRJ2 and TGT2 settle it:
 | `tsc` that writes JavaScript | as Node | `import { addTodo } from "./todos.cn.ts"` | the generated file | `rewriteRelativeImportExtensions` |
 | Bun without the loader | as Node | `import { addTodo } from "./todos.cn.ts"` | the generated file | as Node |
 
-With the extension `.canoa` the specifiers are `./todos.canoa` and `./todos.canoa.ts` (ID2). The files-on-disk rows need no mirror and do not extend `.canoa/tsconfig.json`. A project of these rows can still extend it; the mirror then adds nothing that `tsc` uses, because `tsc` finds `todos.cn.ts` first.
+With the extension `.canoa` the specifiers are `./todos.canoa` and `./todos.canoa.ts` (ID2). The files-on-disk rows need no mirror and do not extend `.canoa/tsconfig.json`. A project of these rows can still extend it; the mirror then adds nothing that `tsc` uses, because `tsc` finds `todos.cn.ts` first. In a project whose `tsconfig.json` is a solution file, the last column means the referenced file of FFI11 (`../language/interop.md`, section 12.2, folder rule 3).
 
-**Mixing the forms is an error of the user.** Under Vite, `./todos.cn.ts` names a file that does not exist; on disk, `./todos.cn` passes `tsc` through the mirror and then fails at run time with `ERR_UNKNOWN_FILE_EXTENSION` (FFI8). The templates write the right form, and `cli-and-projects.md` gives each template.
+**Mixing the forms is an error of the user.** Under Vite, `./todos.cn.ts` names a file that does not exist. On disk, `./todos.cn` passes `tsc` through the mirror and then fails at run time: Node stops with `ERR_UNKNOWN_FILE_EXTENSION` (FFI8), and Bun without the loader loads the Canoa source `todos.cn` and stops with `SyntaxError: Export named 'addTodo' not found` (Bun 1.4.5; R5-053). The templates write the right form, and `cli-and-projects.md` gives each template.
 
 ## 9. `canoa sync`
 
@@ -1671,14 +1689,14 @@ The steps (`architecture.md`, section 3.3):
 4. When the build of a target has an error, print the diagnostics and write nothing for that target.
 5. Else write `.canoa/api/<target>.txt` with the text of `architecture.md`, section 11.5, only when its bytes change (MOD2, PRJ6).
 6. For the `ts` target, write the declaration mirror by steps 3 to 6 of section 8.3, from the build of step 3.
-7. Remove `.canoa/api/<t>.txt` of each target `t` that `canoa.json` does not list any more, when the file starts with the line `canoa-api 1 <t>` (`cli-and-projects.md`, section 4.6, CD-cli-16).
+7. Remove `.canoa/api/<t>.txt` of each target `t` that `canoa.json` does not list any more, when the file starts with the line `canoa-api 1 <t>` (`cli-and-projects.md`, section 4.6, PRJ6, CD-cli-16).
 8. Print the diagnostics in the order of `architecture.md`, section 5.5, and exit with the code of TOOL5.
 
 `canoa sync` writes no output folder, no `.canoa/maps/`, no `.canoa/check/` and no `.canoa/test/`. It runs no target tool. The written files are those of the row `canoa sync` of `architecture.md`, section 3.3: `.canoa/types/`, `.canoa/tsconfig.json` and `.canoa/api/`.
 
 | Exit code | When (TOOL5, in this order) |
 | --- | --- |
-| 3 | a diagnostic CN0001 or CN0003 |
+| 3 | a diagnostic CN0001 or CN0003, or the failure `internal` |
 | 2 | a configuration error, or a `HostError` of a write |
 | 1 | an error of the program in a target; the files of the other targets were written |
 | 0 | every target was written |
@@ -1794,7 +1812,7 @@ export default defineConfig({
 
 - `extends` gives the settings of the mirror (section 8.4).
 - `moduleResolution: "bundler"` resolves `./main.cn` to `main.d.cn.ts` through the mirror in the project, and to `main.cn.ts` in the check folder of stage B.
-- `allowImportingTsExtensions` is needed by stage B: the generated files in `.canoa/check/ts/` import each other as `./greet.cn.ts`, and the check folder inherits these settings (`../language/interop.md`, section 12.2). Without it `tsc` reports TS5097 on each such import. (CD-npm-40; see problem P5 of section 15)
+- `allowImportingTsExtensions` lets a TypeScript file of the project write a `.ts` specifier (`tsc` gives TS5097 without it). The `tsconfig.json` of the check folder sets the option by itself (`../language/interop.md`, section 12.2; FFI11). (CD-npm-40)
 - The other options are those of TEST3.
 
 `index.html`:
@@ -1893,11 +1911,11 @@ The two Canoa files show the split of a web project: `greet.cn` is plain Canoa a
 | --- | --- | --- |
 | the launcher | `npm/canoa/test/launcher.test.ts` (`node --test`), on the three hosts of TEST6 | the exit status of the executable passes through; a signal gives `128 + n` on Unix; a missing platform package gives exit code 2 and the text of section 3.5; `CANOA_BINARY` wins |
 | the starter | `npm/create-canoa/test/create.test.ts` (`node --test`), on Linux x64, with a stand-in executable in `CANOA_BINARY` | on a pseudo-terminal: each question of section 3.8 for a missing value, an empty answer takes the default, a wrong template asks again, Ctrl-C gives 130; without a terminal: no question, and the arguments reach `canoa new` unchanged; the status of `canoa new` passes through |
-| the service | `crates/canoa_lsp/tests/service.rs`, frames in memory | each method of section 5.4 on a fixture project; `changed` after an edit of a body, of a signature, of a removed file and of a `canoa.json`, after an edit that makes an error and after the edit that fixes it (with `virtual:canoa/runtime`); a protocol path under a symbolic link to a dependency folder; each error code of section 5.6; the exit codes of section 5.7; a panic in a step gives CN0001 and the next request is answered |
+| the service | `crates/canoa_lsp/tests/service.rs`, frames in memory | each method of section 5.4 on a fixture project; `changed` after an edit of a body, of a signature, of a removed file and of a `canoa.json`, after an edit that makes an error and after the edit that fixes it (with `virtual:canoa/runtime`); a protocol path under a symbolic link to a dependency folder; each error code of section 5.6; the exit codes of section 5.7; a panic in a step gives CN0001 and the next request is answered; a panic in a project step gives CN0001 at the root `canoa.json` in `project` and in the `transform` of each module, and the next `update` without it puts every module into `changed`; a panic outside the steps in a request gives -32603 with the message of `architecture.md`, section 16, rule 4, and the next request is answered; a panic while `update` changes the workspace ends the loop with 3; the root test of section 1 runs on path strings on every CI host: `C:/app` and `c:/lib` have one root, `C:/app` and `D:/lib` have two, `//srv/share/a` and `//SRV/Share/b` have one, `//srv/a/x` and `//srv/b/x` have two, `/home/a` and `/mnt/b` have one |
 | the source map | `crates/canoa_emit_ts`, a snapshot test | the `mappings` of section 5.8 for the sample, and for a file with a character outside ASCII inside a type |
-| the plugin, dev | `npm/canoa/test/vite.test.ts` with the real executable and a fixture project | `createServer`: `transformRequest` of a `.cn` id in `client` (platform `browser`) and `ssr` (platform `node`); the runtime by `virtual:canoa/runtime`; an edit gives one `update` for two environments, invalidates the module and sends one `full-reload`; an edit of a comment sends none; an error gives `loc` and `frame`; a program error at the start lets the server start, and a CN5xxx error stops it; a change of `canoa.json` restarts the server; `close` sends `shutdown` |
-| the plugin, build | the same file | `vite build` writes `dist/` with mode `release`, a worker chunk, and exits; the service ends with 0; a program error stops the build in `config` with every error |
-| the Bun loader | `npm/canoa/test/bun/`, with Bun 1.4 | `bun src/entry.ts` and `bun test` through the preload; an error stops the import with the text of section 7; Bun exits |
+| the plugin, dev | `npm/canoa/test/vite.test.ts` with the real executable and a fixture project | `createServer`: `transformRequest` of a `.cn` id in `client` (platform `browser`) and `ssr` (platform `node`); the runtime by `virtual:canoa/runtime`; an edit gives one `update` for two environments, invalidates the module and sends one `full-reload`; an edit of a comment sends none; an error gives `loc` and `frame`; a program error at the start lets the server start, and a CN5xxx error stops it; a change of `canoa.json` restarts the server; `close` sends `shutdown`; a dependency package outside the root folder calls and re-exports a host function, and `host.ts` runs once |
+| the plugin, build | the same file | `vite build` writes `dist/` with mode `release`, a worker chunk, and exits; the service ends with 0; a program error stops the build in `config` with every error; a dependency package outside the root folder calls and re-exports a host function, and `host.ts` runs once |
+| the Bun loader | `npm/canoa/test/bun/`, with Bun 1.4 | `bun src/entry.ts` and `bun test` through the preload; an error stops the import with the text of section 7; Bun exits; a dependency package outside the root folder calls and re-exports a host function, and `host.ts` runs once |
 | the mirror | `tests/mirror/`, with every version of the table of section 3.7 | `canoa sync` writes the files of section 8.1 for a fixture with a dependency package, a re-export, a type-only re-export, a runtime type and a `host.ts` type; `tsc --noEmit` passes; a file with a wrong use gives the expected TS code at the expected line |
 | the template | `ci/examples.sh` | `canoa new t --template web --ext cn` and `--ext canoa`; `npm install` against the local registry of section 4.4; `npm test`, `npm run check`, `npm run build`; then a fresh clone of the result with `npm install` and `npm run check` |
 | the packages | the release job, section 4.4, steps 2, 5 and 6 | the scope in every place of section 3.1; `optionalDependencies` equal to the published platform packages; the mode `0755`; the install with four package managers |
@@ -1913,7 +1931,7 @@ The code of sections 3.5, 3.8, 6.2 and 7, the schemas of section 5 and the files
 5. Bun 1.4.5: `bun src/entry.ts` and `bun test` load `.cn` files through the preload; an error stops the import with the message; Bun exits. In Bun, `onResolve` is not called for `virtual:canoa/runtime` in a runtime plugin, an async `setup` is not awaited, and the pipes of a child have no `ref`; the code of sections 6.2 and 7 handles the three.
 6. The launcher: exit status 3 through `execve`, through Bun, and 4 through `spawnSync`; a missing platform package gives exit code 2 and the text, which lists the systems of the `optionalDependencies`; `CANOA_BINARY` wins; `SIGTERM` gives 143 through `execve` and through `spawnSync`.
 7. The mirror of section 8.2 with the `tsconfig.json` of section 10.2 type-checks with `tsc` 7.0.2 and 6.0.3, also with the real relative path of `host.ts`; a wrong use gives TS2322 at its line. Without `.canoa/tsconfig.json`, `tsc` gives TS5083. A hand-written import of `../cn_deps/shared/src/todo.cn` also passes `tsc`, through `rootDirs` (section 8.1).
-8. A check folder in the layout of `../language/interop.md`, section 12.2, under the template `tsconfig.json`, passes `tsc` 7.0.2 and 6.0.3; without `allowImportingTsExtensions`, every import `./x.cn.ts` gives TS5097. Under `moduleResolution: "bundler"`, `./main.cn` resolves to `main.cn.ts`.
+8. A check folder in the layout of `../language/interop.md`, section 12.2, under the template `tsconfig.json`, passes `tsc` 7.0.2 and 6.0.3; without `allowImportingTsExtensions` in the template and in the check `tsconfig.json`, every import `./x.cn.ts` gives TS5097. Under `moduleResolution: "bundler"`, `./main.cn` resolves to `main.cn.ts`.
 9. The source map algorithm of section 5.8, run on the four entries of its table, gives the `mappings` of the sample, and `source-map-js` reads them back to the stated positions.
 10. `create-canoa` (section 3.8) on a pseudo-terminal: an empty answer takes the default, a wrong template asks again, `--template=api` leaves only the question of the extension, Ctrl-C gives 130, and `-- my-app` is passed on. Without a terminal it asks nothing and passes its arguments unchanged.
 11. The start rules of section 6.8, rule 1: in the dev server a program error lets the server start and a CN5xxx error stops it; in `vite build` a program error stops the build in `config`. An executable of another version stops the plugin with the message of section 6.2, also when the program has an error (section 4.1), and `CANOA_BINARY` lets it start.
@@ -1951,17 +1969,17 @@ Not run: a build of the executables, static musl and glibc builds, macOS, Window
 | CD-npm-10 | Windows builds link the C runtime statically (`+crt-static`). | No Visual C++ runtime on the machine is needed. |
 | CD-npm-11 | The glibc fallback targets glibc 2.28 with `cargo zigbuild`. | A wide range of Linux systems. |
 | CD-npm-12 | With the glibc fallback, the lookup takes `cli-<s>-<p>` and then `cli-<s>-<p>-musl`; no tool detects the C library. | Package managers install only the package whose `libc` matches. |
-| CD-npm-13 | A smoke job on each of the six platforms is the green job that publishing needs; `optionalDependencies` list exactly the platform packages that the release publishes. | TEST6 has three hosts; TOOL9 asks for a green job for each package; no pin names a version that the registry lacks. |
+| CD-npm-13 | Each platform package of the stage has a smoke job on a machine of its system and processor, and a red smoke job stops the release; `optionalDependencies` list exactly the platform packages of the stage. | TEST6 has three hosts; TOOL9 asks for a green job for each package; no pin names a version that the registry lacks, and no release leaves out a platform that the release before served. |
 | CD-npm-14 | `canoa/vite`, `canoa/bun`, the service and the template `web` come at M5. | ROAD lists the Vite plugin in M5. |
-| CD-npm-15 | The service exits with 2 when the current folder has no `canoa.json`; it does not search upward. | The client has searched. |
+| CD-npm-15 | Now in TOOL10 (R5-114): The service exits with 2 when the current folder has no `canoa.json`; it does not search upward. | The client has searched. |
 | CD-npm-16 | The service ignores every notification and sends none. | No handshake (TOOL10); nothing to cancel in a serial loop. |
 | CD-npm-17 | The diagnostic of a message has byte offsets, lines from 1 and UTF-16 columns from 0; no fixes. | The units of `this.error` of Vite. |
-| CD-npm-18 | The methods `project` and `runtime` are added. | The plugin needs the packages before the first transform, and the runtime is a module of its own. |
-| CD-npm-19 | `transform` answers only the diagnostics of its file; a file without error gets code although another file has an error. | Vite reports per module. |
+| CD-npm-18 | The fields and the clients of the five methods of TOOL10. | The plugin needs the packages before the first transform, and the runtime is a module of its own. |
+| CD-npm-19 | `transform` answers the diagnostics of its file and the CN0001 of a project step; a file without error gets code although another file has an error. | Vite reports per module. |
 | CD-npm-20 | `runtime` gives the runtime of the last build of the pair in which step 7 ran, else -32001. | Step 7 runs only without errors. |
-| CD-npm-21 | After an update, `changed` holds the modules whose JavaScript differs or that one of the two builds lacks, each file with an error, and `virtual:canoa/runtime` when step 7 gave another runtime; the module outputs of the new build always become the base. | `architecture.md`, section 13.5 compares with the last build; Vite asks again for a file with an error and shows its current error. |
+| CD-npm-21 | Now in TOOL10 (R5-114): After an update, `changed` holds the modules whose JavaScript differs or that one of the two builds lacks, each file with an error, and `virtual:canoa/runtime` when step 7 gave another runtime; the module outputs of the new build always become the base. | `architecture.md`, section 13.5 compares with the last build; Vite asks again for a file with an error and shows its current error. |
 | CD-npm-22 | `optimize` is computed at each `project` from the summaries: the `ts:` specifiers active for `browser`, without `global`, `node:`, `bun:`, relative ones and the host file; imports with only type uses are in it. | A summary holds no uses; Vite warns about a package without JavaScript and goes on. |
-| CD-npm-23 | The service writes the mirror also at the start. | The editor needs types before the first edit. |
+| CD-npm-23 | Now in TOOL10 (R5-114): The service writes the mirror also at the start. | The editor needs types before the first edit. |
 | CD-npm-24 | An unreadable frame header ends the service with 3. | The next frame cannot be found. |
 | CD-npm-25 | The source map names the source by its file name only, with `sourcesContent`. | The map and the source stand in one Vite folder. |
 | CD-npm-26 | `canoa()` has no options in 0.1. | Every setting comes from `canoa.json` and Vite. |
@@ -1971,14 +1989,14 @@ Not run: a build of the executables, static musl and glibc builds, macOS, Window
 | CD-npm-30 | Modules in memory, the check folder and the mirror share one layout: `src/x.cn.ts`, `cn_deps/<p>/…`, `cn_rt.ts`. | One build code for all three. |
 | CD-npm-31 | Under `EmitOptions::vite`, an import of a module of another package is the relative path between the workspace paths of the two files. | No output depends on an absolute path (TOOL12); Vite resolves it to the real path. |
 | CD-npm-32 | The Bun loader uses the platform `bun` and the mode from `NODE_ENV`. | Bun has no mode of its own. |
-| CD-npm-33 | The mirror covers the modules of dependency packages under `cn_deps/` and the runtime declarations. | Signatures and re-exports name their types. |
-| CD-npm-34 | The runtime declarations are a fixed file next to the runtime source, with the header line, tested against `tsc --declaration` on the text after that line. | The runtime is fixed text. |
+| CD-npm-33 | The mirror covers the modules of dependency packages under `cn_deps/` and the runtime declarations. | FFI8; signatures and re-exports name their types. |
+| CD-npm-34 | The runtime declarations are a fixed file next to the runtime source, with the header line, tested against `tsc --declaration` on the text after that line. | FFI8; the runtime is fixed text. |
 | CD-npm-35 | Mirror specifiers: `.cn` for Canoa modules, `.js` for the runtime, the real relative path for hand-written files, bare npm names as written. | They resolve under every module resolution, verified. |
 | CD-npm-36 | The mirror is written only when the build has no error and the project has a `ts` target. | Old types are better than none. |
 | CD-npm-37 | `.canoa/tsconfig.json` starts with the header line of PRJ6. | PRJ6; `tsc` reads JSON with comments. |
 | CD-npm-38 | `canoa new` runs no package manager and prints the next steps of `cli-and-projects.md`, section 4.13. | It writes files only. |
 | CD-npm-39 | The template pins `typescript` to `~<newest minor of the table>` and `vite` with `^`. | A tested minor of `tsc`; Vite patches are safe. |
-| CD-npm-40 | The template `tsconfig.json` sets `allowImportingTsExtensions`. | Stage B imports `./x.cn.ts` in the check folder. |
+| CD-npm-40 | The template `tsconfig.json` sets `allowImportingTsExtensions`. | A TypeScript file of the project may write a `.ts` specifier; the check folder sets the option by itself (FFI11). |
 | CD-npm-41 | The template holds `.canoa/api/ts.txt` with the line `canoa-api 1 ts`. | No warning of a missing file at the first check. |
 | CD-npm-42 | The TypeScript stage of `canoa check` writes `.canoa/tsconfig.json` first when its bytes differ. | A fresh clone has no such file, and the check folder extends it. |
 | CD-npm-43 | The plugin ignores `.canoa/**` in the watcher and adds every package source folder and `canoa.json`. | The mirror writes must not start updates; dependencies live outside the root. |
@@ -1992,16 +2010,13 @@ Not run: a build of the executables, static musl and glibc builds, macOS, Window
 
 | ID | Where | Problem | Proposal |
 | --- | --- | --- | --- |
-| P1 | `architecture.md`, section 11.4, point 1, and section 12.4, step 13; `../language/interop.md`, section 10.4 | The mirror "covers no module of a dependency", and step 7 of `build` runs `mirror` on the root records only. A signature of a root module can name a type of a dependency module or of the runtime, and a root module can re-export a name of a dependency (FFI8), so `tsc` cannot check such a mirror. | `mirror` takes all modules of the build unit and writes `cn_deps/<p>/…` and `cn_rt.d.ts` (sections 8.1 and 8.2). A TypeScript file still imports only its own package. |
-| P2 | TEST6; TOOL9; `testing.md`, section 14 | TEST6 has three CI hosts. TOOL9 publishes a platform package only for a host whose job is green, and the gate of M6 asks for six platforms. `linux-arm64`, `darwin-x64` and `win32-arm64` have no host. | A smoke job on a machine of each platform (section 4.4, step 4) is the green job of that package. |
-| P3 | ROAD, gate of M4; `testing.md`, sections 12 and 13 | The gate of M4 builds a Vite host with `vite build`, and `testing.md` measures a `transform` of the service from M4, but ROAD puts the Vite plugin in M5. | At M4 the Vite host uses files on disk (`"out": "."` in `targets.ts`, `canoa build` before `vite build`, imports of `./x.cn.ts`; section 4.5); the service benchmark starts at M5. Or move the plugin to M4. |
-| P4 | `architecture.md`, section 3.3; `../language/interop.md`, section 12.2 | `.canoa/tsconfig.json` is not in git, and only `canoa watch`, `canoa sync` and the service write it. The tsconfig of the check folder extends the project tsconfig, which extends it, so stage B on a fresh clone fails with TS5083. | Stage B writes `.canoa/tsconfig.json` first (CD-npm-42). The language server may also write the mirror. |
-| P5 | `../language/interop.md`, section 12.2, rule 3 | The generated files of the check folder import `./x.cn.ts`, and the check tsconfig adds only `noEmit` and `rootDirs`. A Vite project tsconfig has no `allowImportingTsExtensions`, so `tsc` gives TS5097 on every generated import (verified with `tsc` 7.0.2). | The check tsconfig adds `"allowImportingTsExtensions": true`. The template sets it already (CD-npm-40). |
-| P6 | TOOL10 | `transform {path}` has no platform and no mode, although the plugin takes both from Vite and `architecture.md`, section 13.5 uses them. `update` has no form for a removed file, and the runtime has no request. | `transform {path, platform, mode}`; `update {path, text}` with `text` a string or `null`; the methods `project` and `runtime`; `virtual:canoa/runtime` may appear in `changed` (section 5.4). |
-| P7 | `architecture.md`, section 13.5, points 1 and 3 | The service writes the mirror only after an update, and the start runs `Goal::Facts` only, so the mirror of a new checkout is missing until the first edit. The comparison of point 3 has no rule for a build with an error. | Write the mirror at the start (CD-npm-23); compare also after a build with an error, and list each file with an error and the runtime id (CD-npm-21). |
-| P8 | `testing.md`, section 14.2, `release.yml` | Each job "builds and publishes its package", so `canoa` can be published before its platform packages. | The release job of section 4.4: platform packages first, then `canoa`, then `create-canoa`, with staged publishing. |
-| P9 | `../language/interop.md`, section 12.2, rule 1 | The runtime file of the check folder stands "at the path from which the generated files import it", and `../targets/typescript.md` does not exist yet. | The runtime is `cn_rt.ts` at the root of the output folder and of the check folder (section 6.10), as `../language/execution.md` shows (`./cn_rt.ts`). |
-| P10 | `architecture.md`, section 11.4, point 3; `../language/interop.md`, section 10.4, point 3 | `.canoa/tsconfig.json` is "the fixed text" of one JSON line, but PRJ6 says that every generated file starts with the header line. | The file is the header line, then the JSON line (CD-npm-37); `tsc` 6.0.3 and 7.0.2 read it. |
-| P12 | `cli-and-projects.md`, sections 3.8, 5.5 and 8.4 | The `$id` of the schemas is `https://canoa.dev/schema/0.1/…`, but the site is `canoalang.org` (ID1). | `https://canoalang.org/schema/0.1/…`, as the schemas of section 5 of this chapter. |
-| P13 | `architecture.md`, section 13.5, last paragraph | "A panic gives an error answer with CN0001", but section 16 makes a panic inside a step a diagnostic CN0001 (rule 2) and gives the error answer -32603 only to a panic outside the steps (rule 4). | Section 16 holds; section 5.6 follows it. |
-| P14 | CD-architecture-1; `cli-and-projects.md`, section 6.2 | On Windows a dependency folder on another drive has no relative workspace path, and a workspace path is never absolute. No rule says what happens. | `canoa_project` reports a CN51xx error for such a dependency. |
+| P1 | `architecture.md`, section 11.4, point 1, and section 12.4, step 13; `../language/interop.md`, section 10.4 | The mirror "covers no module of a dependency", and step 7 of `build` runs `mirror` on the root records only. A signature of a root module can name a type of a dependency module or of the runtime, and a root module can re-export a name of a dependency (FFI8), so `tsc` cannot check such a mirror. | Resolved by FFI8 (R5-034): sections 8.1 to 8.4 cover dependency modules and the runtime. |
+| P4 | `architecture.md`, section 3.3; `../language/interop.md`, section 12.2 | `.canoa/tsconfig.json` is not in git, and only `canoa watch`, `canoa sync` and the service write it. The tsconfig of the check folder extends the project tsconfig, which extends it, so stage B on a fresh clone fails with TS5083. | Resolved by ruling R5-099: stage B writes `.canoa/tsconfig.json` (CD-npm-42; FFI8, TOOL2, TOOL7). The language server writes no file of the mirror in 0.1; stage B does not read the mirror. |
+| P5 | `../language/interop.md`, section 12.2, rule 3 | The generated files of the check folder import `./x.cn.ts`, and the check tsconfig adds only `noEmit` and `rootDirs`. A Vite project tsconfig has no `allowImportingTsExtensions`, so `tsc` gives TS5097 on every generated import (verified with `tsc` 7.0.2). | Resolved by FFI11 (R5-035): the check folder sets `allowImportingTsExtensions` itself. |
+| P6 | TOOL10 | `transform {path}` has no platform and no mode, although the plugin takes both from Vite and `architecture.md`, section 13.5 uses them. `update` has no form for a removed file, and the runtime has no request. | Resolved: TOOL10 has the five methods (chapter review), and the folder of the service, the base after a build with an error, the files with an error in `changed` and the mirror at the start (R5-114). |
+| P7 | `architecture.md`, section 13.5, points 1 and 3 | The service writes the mirror only after an update, and the start runs `Goal::Facts` only, so the mirror of a new checkout is missing until the first edit. The comparison of point 3 has no rule for a build with an error. | Resolved: TOOL10 has the five methods (chapter review), and the folder of the service, the base after a build with an error, the files with an error in `changed` and the mirror at the start (R5-114). |
+| P9 | `../language/interop.md`, section 12.2, rule 1 | The runtime file of the check folder stands "at the path from which the generated files import it", and `../targets/typescript.md` does not exist yet. | Resolved (R5-036): the runtime is `cn_rt.ts` at the root of the output folder and of the check folder (section 6.10; `../targets/typescript.md`, section 3.1). |
+| P10 | `architecture.md`, section 11.4, point 3; `../language/interop.md`, section 10.4, point 3 | `.canoa/tsconfig.json` is "the fixed text" of one JSON line, but PRJ6 says that every generated file starts with the header line. | Resolved by ruling R5-099: PRJ6 gives the header line to every generated `tsconfig.json` (CD-npm-37). |
+| P12 | `cli-and-projects.md`, sections 3.8, 5.5 and 8.4 | The `$id` of the schemas is `https://canoa.dev/schema/0.1/…`, but the site is `canoalang.org` (ID1). | Resolved: `cli-and-projects.md` uses `https://canoalang.org/schema/0.1/`, and TOOL5 puts the `$id` of every schema that has one under `https://canoalang.org/schema/` (R5-112). |
+| P13 | `architecture.md`, section 13.5, last paragraph | "A panic gives an error answer with CN0001", but section 16 makes a panic inside a step a diagnostic CN0001 (rule 2) and gives the error answer -32603 only to a panic outside the steps (rule 4). | Resolved (R5-115): `architecture.md`, section 13.5 follows section 16; sections 5.6 and 5.7 follow the same panic rules. |
+| P14 | CD-architecture-1; `cli-and-projects.md`, section 6.2 | On Windows a dependency folder on another drive has no relative workspace path, and a workspace path is never absolute. No rule says what happens. | Resolved (R5-116): TOOL10 and sections 1 and 5.5 reject real folders on another drive or share with service error -32003; no CN51xx code is needed. |

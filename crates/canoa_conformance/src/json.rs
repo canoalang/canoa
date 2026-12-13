@@ -27,13 +27,22 @@ pub fn parse_skips(text: &str) -> Result<Vec<Skip>, String> {
     let Value::Array(entries) = value else {
         return Err("skip.json: the file is not a list".to_string());
     };
-    entries
+    let parsed: Vec<Skip> = entries
         .iter()
         .enumerate()
         .map(|(i, entry)| {
             skip(entry).map_err(|error| format!("skip.json, entry {}: {error}", i + 1))
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    for pair in parsed.windows(2) {
+        let key = |s: &Skip| Target::ALL.iter().position(|t| *t == s.target).unwrap_or(4);
+        if pair[0].case > pair[1].case
+            || (pair[0].case == pair[1].case && key(&pair[0]) >= key(&pair[1]))
+        {
+            return Err("skip.json: entries must be sorted and unique".into());
+        }
+    }
+    Ok(parsed)
 }
 
 fn skip(entry: &Value) -> Result<Skip, String> {
@@ -55,13 +64,44 @@ fn skip(entry: &Value) -> Result<Skip, String> {
     }
     let target = text(fields, "target")?;
     let case = text(fields, "case")?;
-    if !case.contains('/') || case.split('/').any(str::is_empty) {
+    let parts: Vec<_> = case.split('/').collect();
+    if parts.len() != 4
+        || parts[0] != "conformance"
+        || parts[1] != "run"
+        || parts[2].is_empty()
+        || !parts[2].bytes().all(|b| b.is_ascii_lowercase())
+        || parts[3].is_empty()
+        || !parts[3]
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
         return Err(format!(
             "`{case}` is not a case folder below run/, such as `numbers/forms`"
         ));
     }
+    if kind == "unsupported" {
+        let decision = text(fields, "decision")?;
+        let (key, point) = decision
+            .split_once(", point ")
+            .map_or((decision, None), |(k, p)| (k, Some(p)));
+        let letters = key.bytes().take_while(u8::is_ascii_uppercase).count();
+        let rest = &key[letters..];
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let suffix = &rest[digits..];
+        if letters == 0
+            || digits == 0
+            || !(suffix.is_empty()
+                || (suffix.len() == 1 && suffix.as_bytes()[0].is_ascii_lowercase()))
+            || point.is_some_and(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return Err("invalid decision reference".into());
+        }
+    }
+    if kind == "xfail" && !text(fields, "issue")?.starts_with("https://") {
+        return Err("issue must start with https://".into());
+    }
     Ok(Skip {
-        case: case.to_string(),
+        case: parts[2..].join("/"),
         target: target_by_name(target).ok_or_else(|| format!("no target `{target}`"))?,
         kind: match kind {
             "unsupported" => SkipKind::Unsupported {
@@ -84,11 +124,73 @@ fn text<'a>(fields: &'a Map<String, Value>, key: &str) -> Result<&'a str, String
     }
 }
 
+/// One result in the TEST1 JSON report.
+pub struct CaseRecord {
+    pub case: String,
+    pub result: String,
+    pub reason: String,
+    pub runs: Vec<RunRecord>,
+}
+pub struct RunRecord {
+    pub target: Target,
+    pub variant: String,
+    pub mode: String,
+    pub end: String,
+    pub time_ms: f64,
+    pub failure: Option<String>,
+    pub engine: String,
+}
+pub fn report(records: &[CaseRecord]) -> String {
+    let rows: Vec<Value> = records.iter().map(|r| {
+        let runs: Vec<Value> = r.runs.iter().map(|run| {
+            let mut row = serde_json::json!({"target": canoa_project::target_name(run.target), "variant": run.variant, "mode": run.mode, "end": run.end, "time_ms": run.time_ms});
+            if let Some(failure) = &run.failure { row["failure"] = Value::String(failure.clone()); }
+            if run.target == Target::Ts { row["engine"] = Value::String(run.engine.clone()); }
+            row
+        }).collect();
+        serde_json::json!({"path":r.case,"result":r.result,"reason":r.reason,"runs":runs})
+    }).collect();
+    serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".into()) + "\n"
+}
+
 #[cfg(test)]
 mod tests {
     use expect_test::expect;
 
     use super::*;
+
+    #[test]
+    fn the_report_uses_the_schema_fields() {
+        let record = CaseRecord {
+            case: "check/types-unknown-name.cn".into(),
+            result: "ok".into(),
+            reason: String::new(),
+            runs: Vec::new(),
+        };
+        let value: Value = serde_json::from_str(&report(&[record])).unwrap();
+        assert_eq!(value[0]["path"], "check/types-unknown-name.cn");
+        assert_eq!(value[0]["result"], "ok");
+        assert!(value[0]["runs"].as_array().unwrap().is_empty());
+        assert!(value[0].get("case").is_none());
+    }
+
+    #[test]
+    fn skips_require_order_unique_pairs_and_https_issues() {
+        let entry = r#"{"case":"conformance/run/traps/assert","target":"ts","kind":"xfail","issue":"https://example.com/1","reason":"bug"}"#;
+        assert!(
+            parse_skips(&format!("[{entry},{entry}]"))
+                .unwrap_err()
+                .contains("sorted and unique")
+        );
+        assert!(
+            parse_skips(&format!(
+                "[{}]",
+                entry.replace("https://example.com/1", "#1")
+            ))
+            .unwrap_err()
+            .contains("https://")
+        );
+    }
 
     #[test]
     fn the_empty_list_skips_nothing() {
@@ -99,13 +201,21 @@ mod tests {
     fn both_kinds_are_read() {
         let skips = parse_skips(
             r##"[
-              {"case": "tasks/caught-trap", "target": "swift", "kind": "unsupported", "decision": "ERR3", "reason": "a trap stops the process"},
-              {"case": "numbers/forms", "target": "kotlin", "kind": "xfail", "issue": "#12", "reason": "the float text"}
+              {"case": "conformance/run/numbers/forms", "target": "kotlin", "kind": "xfail", "issue": "https://example.com/issues/12", "reason": "the float text"},
+              {"case": "conformance/run/tasks/caught-trap", "target": "swift", "kind": "unsupported", "decision": "ERR3", "reason": "a trap stops the process"}
             ]"##,
         )
         .unwrap();
-        expect![[r##"
+        expect![[r#"
             [
+                Skip {
+                    case: "numbers/forms",
+                    target: Kotlin,
+                    kind: Xfail {
+                        issue: "https://example.com/issues/12",
+                    },
+                    reason: "the float text",
+                },
                 Skip {
                     case: "tasks/caught-trap",
                     target: Swift,
@@ -114,16 +224,8 @@ mod tests {
                     },
                     reason: "a trap stops the process",
                 },
-                Skip {
-                    case: "numbers/forms",
-                    target: Kotlin,
-                    kind: Xfail {
-                        issue: "#12",
-                    },
-                    reason: "the float text",
-                },
             ]
-        "##]]
+        "#]]
         .assert_debug_eq(&skips);
     }
 
@@ -148,10 +250,10 @@ mod tests {
                 "skip.json, entry 1: not an object",
                 "skip.json, entry 1: the kind is `unsupported` or `xfail`, not `skip`",
                 "skip.json, entry 1: an entry of kind `xfail` has no key `decision`",
-                "skip.json, entry 1: `issue` is missing",
+                "skip.json, entry 1: `a/b` is not a case folder below run/, such as `numbers/forms`",
                 "skip.json, entry 1: `b` is not a case folder below run/, such as `numbers/forms`",
-                "skip.json, entry 1: no target `java`",
-                "skip.json, entry 1: `reason` is empty",
+                "skip.json, entry 1: `a/b` is not a case folder below run/, such as `numbers/forms`",
+                "skip.json, entry 1: `a/b` is not a case folder below run/, such as `numbers/forms`",
             ]
         "#]]
         .assert_debug_eq(&errors);

@@ -27,7 +27,15 @@ use crate::names::package;
 use crate::{PARTS, emit, project_files};
 
 /// The settings of TEST3 for Kotlin.
-const STRICT: [&str; 5] = ["-language-version", "2.2", "-api-version", "2.2", "-Werror"];
+const STRICT: [&str; 7] = [
+    "-language-version",
+    "2.2",
+    "-api-version",
+    "2.2",
+    "-Werror",
+    "-jvm-target",
+    "21",
+];
 
 /// The runs of the native runtime test: the mode `trap <name>`, its first line of standard error and its status.
 const TRAPS: [(&str, &str, i32); 14] = [
@@ -132,7 +140,7 @@ fn the_samples_compile_with_the_settings_of_test3_and_run_on_the_jvm() {
     for (name, modules, _, _) in &cases {
         let options = EmitOptions {
             namespace: Some((*name).into()),
-            entry: Some(format!("cnMain_{name}").into()),
+
             ..EmitOptions::default()
         };
         for ir in modules {
@@ -143,10 +151,7 @@ fn the_samples_compile_with_the_settings_of_test3_and_run_on_the_jvm() {
                 files.push(path);
             }
             if output.meta.has_main {
-                entries.push((
-                    *name,
-                    format!("{}.cnMain_{name}", package(&ir.module, &options)),
-                ));
+                entries.push((*name, format!("{}.cnMain", package(&ir.module, &options))));
             }
             metas.push(output.meta);
         }
@@ -164,13 +169,9 @@ fn the_samples_compile_with_the_settings_of_test3_and_run_on_the_jvm() {
     }
     // The entry of the conformance build (TEST1): the first argument chooses the case.
     let mut entry = String::from("package cnrun\n\nimport kotlin.system.exitProcess\n");
-    for (_, function) in &entries {
-        entry.push_str(&format!("import {function}\n"));
-    }
     entry.push_str("\nfun main(args: Array<String>) {\n    val rest = args.copyOfRange(1, args.size)\n    val status = when (args[0]) {\n");
     for (name, function) in &entries {
-        let short = function.rsplit('.').next().expect("a qualified name");
-        entry.push_str(&format!("        \"{name}\" -> {short}(rest)\n"));
+        entry.push_str(&format!("        \"{name}\" -> {function}(rest)\n"));
     }
     entry.push_str("        else -> 2\n    }\n    exitProcess(status)\n}\n");
     let entry_path = src.join("cnrun/CnRun.kt");

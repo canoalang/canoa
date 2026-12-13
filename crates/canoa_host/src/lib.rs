@@ -37,6 +37,8 @@ pub enum HostError {
     },
     /// Larger than `u32::MAX` bytes (section 5.1).
     TooLarge { path: PathBuf },
+    /// An existing unlisted output without the generated header (PRJ6).
+    NotOurs(PathBuf),
     Spawn {
         program: PathBuf,
         error: std::io::Error,
@@ -65,6 +67,11 @@ impl fmt::Display for HostError {
                     u32::MAX
                 )
             }
+            HostError::NotOurs(path) => write!(
+                f,
+                "`{}` exists and canoa did not write it. Move it, or choose another output folder.",
+                path.display()
+            ),
             HostError::Spawn { program, error } => {
                 write!(f, "{}: cannot start: {error}", program.display())
             }
@@ -116,9 +123,27 @@ pub fn read_text(path: &Path) -> Result<Option<Arc<str>>, HostError> {
 
 /// Every `.cn` and `.canoa` file under the folders, sorted by path. It skips `node_modules` and `.canoa`,
 /// and it does not follow a symbolic link to a folder, so a walk always ends (section 13.1, point 3).
-pub fn find_sources(dirs: &[PathBuf]) -> Result<Vec<PathBuf>, HostError> {
+pub struct Sources {
+    pub files: Vec<PathBuf>,
+    pub missing: Vec<PathBuf>,
+}
+
+pub fn find_sources(dirs: &[PathBuf]) -> Result<Sources, HostError> {
     let mut found = Vec::new();
-    let mut stack = dirs.to_vec();
+    let mut missing = Vec::new();
+    let mut stack = Vec::new();
+    for dir in dirs {
+        match std::fs::metadata(dir) {
+            Ok(meta) if meta.is_dir() => stack.push(dir.clone()),
+            Ok(_) => missing.push(dir.clone()),
+            Err(error)
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+            {
+                missing.push(dir.clone())
+            }
+            Err(error) => return Err(io(dir, error)),
+        }
+    }
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).map_err(|error| io(&dir, error))? {
             let entry = entry.map_err(|error| io(&dir, error))?;
@@ -135,7 +160,11 @@ pub fn find_sources(dirs: &[PathBuf]) -> Result<Vec<PathBuf>, HostError> {
         }
     }
     found.sort();
-    Ok(found)
+    found.dedup();
+    Ok(Sources {
+        files: found,
+        missing,
+    })
 }
 
 fn is_source(path: &Path) -> bool {
@@ -143,29 +172,71 @@ fn is_source(path: &Path) -> bool {
         .is_some_and(|ext| ext == "cn" || ext == "canoa")
 }
 
-/// Executes a plan in the folder `dir`; returns the paths that it wrote or removed (section 13.1, point 4).
-pub fn apply(dir: &Path, plan: &WritePlan<'_>) -> Result<Vec<PathBuf>, HostError> {
-    let mut done = Vec::new();
+/// Completed paths and failures from one output plan.
+#[derive(Debug, Default)]
+pub struct ApplyResult {
+    pub paths: Vec<PathBuf>,
+    pub errors: Vec<HostError>,
+}
+
+/// Executes every independent operation; writes the manifest only after complete success.
+pub fn apply(dir: &Path, plan: &WritePlan<'_>) -> ApplyResult {
+    let mut result = ApplyResult::default();
+    if !plan.tool_folder {
+        for path in &plan.fresh {
+            let path = dir.join(&**path);
+            let check = (|| {
+                if path.try_exists().map_err(|error| io(&path, error))?
+                    && !starts_with_header(&path)?
+                {
+                    return Err(HostError::NotOurs(path.clone()));
+                }
+                Ok(())
+            })();
+            if let Err(error) = check {
+                result.errors.push(error);
+            }
+        }
+        if !result.errors.is_empty() {
+            return result;
+        }
+    }
     for file in &plan.write {
         let path = dir.join(&*file.path);
-        if write_if_changed(&path, file.text.as_bytes())? {
-            done.push(path);
+        match write_if_changed(&path, file.text.as_bytes()) {
+            Ok(true) => result.paths.push(path),
+            Ok(false) => {}
+            Err(error) => result.errors.push(error),
         }
     }
     for path in &plan.remove {
         let path = dir.join(&**path);
-        if starts_with_header(&path)? {
-            std::fs::remove_file(&path).map_err(|error| io(&path, error))?;
-            done.push(path);
+        let removed = (|| {
+            if plan.tool_folder || starts_with_header(&path)? {
+                match std::fs::remove_file(&path) {
+                    Ok(()) => return Ok(true),
+                    Err(error) if error.kind() == ErrorKind::NotFound => {}
+                    Err(error) => return Err(io(&path, error)),
+                }
+            }
+            Ok(false)
+        })();
+        match removed {
+            Ok(true) => result.paths.push(path),
+            Ok(false) => {}
+            Err(error) => result.errors.push(error),
         }
     }
-    // Last, so a build that stops in the middle leaves the old manifest.
-    let path = dir.join(MANIFEST);
-    if write_if_changed(&path, plan.manifest.to_json().as_bytes())? {
-        done.push(path);
+    if result.errors.is_empty() {
+        let path = dir.join(MANIFEST);
+        match write_if_changed(&path, plan.manifest.to_json().as_bytes()) {
+            Ok(true) => result.paths.push(path),
+            Ok(false) => {}
+            Err(error) => result.errors.push(error),
+        }
     }
-    done.sort();
-    Ok(done)
+    result.paths.sort();
+    result
 }
 
 /// An equal file keeps its time. Else the bytes go to a temporary file in the same folder, which is
@@ -297,6 +368,23 @@ pub fn args() -> Vec<OsString> {
     std::env::args_os().skip(1).collect()
 }
 
+/// A Unicode environment value, or none when absent or not Unicode.
+pub fn env_var(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+/// The real path of the running executable (TOOL5).
+pub fn exe_path() -> Result<PathBuf, HostError> {
+    let path = std::env::current_exe().map_err(|error| io(Path::new("canoa"), error))?;
+    std::fs::canonicalize(&path).map_err(|error| io(&path, error))
+}
+
+/// Whether the human diagnostic stream is a terminal.
+pub fn stderr_is_terminal() -> bool {
+    use std::io::IsTerminal;
+    std::io::stderr().is_terminal()
+}
+
 /// The one clock of the clients: `--timings` (TOOL5) measures each phase with it.
 pub struct Stopwatch(Instant);
 
@@ -347,6 +435,12 @@ mod tests {
                 .replace('\\', "/")
         });
         names.collect()
+    }
+
+    fn applied(dir: &Path, plan: &WritePlan<'_>) -> Vec<PathBuf> {
+        let result = apply(dir, plan);
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        result.paths
     }
 
     #[test]
@@ -405,13 +499,14 @@ mod tests {
         }
         let found = find_sources(&[dir.join("src")]).expect("sources");
         assert_eq!(
-            names(&dir, &found),
+            names(&dir, &found.files),
             ["src/b/c/d.cn", "src/b/util.canoa", "src/main.cn"]
         );
-        assert!(matches!(
-            find_sources(&[dir.join("none")]),
-            Err(HostError::Io { .. })
-        ));
+        assert!(found.missing.is_empty());
+        let absent = find_sources(&[dir.join("none"), dir.join("src/main.cn")])
+            .expect("missing folders are not I/O errors");
+        assert!(absent.files.is_empty());
+        assert_eq!(absent.missing, [dir.join("none"), dir.join("src/main.cn")]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -424,8 +519,8 @@ mod tests {
             output("old.cn.ts", "2"),
             output("keep.cn.ts", "3"),
         ];
-        let plan = plan_writes(&first, &Manifest::default(), owner);
-        let done = apply(&dir, &plan).expect("written");
+        let plan = plan_writes(&first, &Manifest::default(), owner, false).expect("owned folder");
+        let done = applied(&dir, &plan);
         assert_eq!(
             names(&dir, &done),
             [
@@ -444,7 +539,10 @@ mod tests {
 
         // The same outputs: nothing is written again.
         assert_eq!(
-            apply(&dir, &plan_writes(&first, &manifest, owner)).expect("applied"),
+            applied(
+                &dir,
+                &plan_writes(&first, &manifest, owner, false).expect("owned folder")
+            ),
             Vec::<PathBuf>::new()
         );
 
@@ -458,7 +556,10 @@ mod tests {
             output("main.cn.ts", "changed"),
             output("api/new.cn.ts", "4"),
         ];
-        let done = apply(&dir, &plan_writes(&second, &manifest, owner)).expect("applied");
+        let done = applied(
+            &dir,
+            &plan_writes(&second, &manifest, owner, false).expect("owned folder"),
+        );
         assert_eq!(
             names(&dir, &done),
             [
@@ -521,5 +622,64 @@ mod tests {
         let missing = run(&dir.join("no-such-tool"), &[], &dir, None);
         assert!(matches!(missing, Err(HostError::Spawn { .. })));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn fresh_user_outputs_stop_the_plan_before_any_write() {
+        let dir = folder("user-output");
+        write(&dir.join("user.ts"), b"user source\n");
+        let outputs = [
+            output("added.ts", "generated"),
+            output("user.ts", "replaced"),
+        ];
+        let plan = plan_writes(&outputs, &Manifest::default(), "../canoa.json", false).unwrap();
+        assert!(
+            matches!(apply(&dir, &plan).errors.as_slice(), [HostError::NotOurs(path)] if *path == dir.join("user.ts"))
+        );
+        assert!(!dir.join("added.ts").exists());
+        assert!(!dir.join(MANIFEST).exists());
+        assert_eq!(
+            std::fs::read(dir.join("user.ts")).unwrap(),
+            b"user source\n"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn tool_plans_remove_listed_copies_without_headers() {
+        let dir = folder("tool-copy");
+        write(&dir.join("old.json"), b"{}\n");
+        let before = Manifest {
+            owner: "../canoa.json".into(),
+            files: vec![("old.json".into(), 0)],
+            ..Manifest::default()
+        };
+        let outputs = [OutputFile {
+            path: "new.json".into(),
+            text: "[]\n".into(),
+            map: Default::default(),
+            type_text: Vec::new(),
+        }];
+        let plan = plan_writes(&outputs, &before, "../canoa.json", true).unwrap();
+        applied(&dir, &plan);
+        assert!(!dir.join("old.json").exists());
+        assert_eq!(std::fs::read(dir.join("new.json")).unwrap(), b"[]\n");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn failed_writes_preserve_the_manifest_and_allow_other_files() {
+        let dir = folder("partial-write");
+        write(&dir.join("blocked"), b"not a directory");
+        write(&dir.join(MANIFEST), b"previous manifest");
+        let outputs = [output("blocked/a.ts", "first"), output("ok.ts", "second")];
+        let plan = plan_writes(&outputs, &Manifest::default(), "../canoa.json", true).unwrap();
+        let result = apply(&dir, &plan);
+        assert_eq!(result.errors.len(), 1);
+        assert_eq!(result.paths, [dir.join("ok.ts")]);
+        assert!(dir.join("ok.ts").is_file());
+        assert_eq!(
+            std::fs::read(dir.join(MANIFEST)).unwrap(),
+            b"previous manifest"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

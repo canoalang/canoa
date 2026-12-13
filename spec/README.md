@@ -107,19 +107,19 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 63 |
 | [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 47 |
 | [language/prelude-and-std.md](language/prelude-and-std.md#21-index-of-the-chapter-decisions) | `CD-prelude-n` | 48 |
-| [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 27 |
+| [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 28 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
-| [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 58 |
-| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 23 |
+| [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 59 |
+| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 24 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 41 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 34 |
-| [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 67 |
+| [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 46 |
-| [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 51 |
+| [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 52 |
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 55 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
-| [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 55 |
-| Total | | 911 |
+| [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
+| Total | | 920 |
 
 ### language/tour.md
 
@@ -130,7 +130,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-tour-1 | How to read the samples | A comment after a `print` call shows the line that the call writes ... |
 | CD-tour-2 | How to read the samples | A comment `// error: ...` gives the diagnostic code or a short form of the message ... |
 | CD-tour-3 | How to read the samples | A sample is a complete module unless its first line is `// fragment` ... |
-| CD-tour-4 | 17 | Withdrawn: TGT3 and PRJ2 put the include in `src/lib.rs` ... |
+| CD-tour-4 | 17 | Withdrawn: TGT3 and PRJ2 put the include in `src/lib.rs`, and a program adds `src/main.rs` (`execution.md`, section 3.5; `../toolchain/cli-and-projects.md`, section 10.3) |
 
 ### language/grammar.md
 
@@ -146,7 +146,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-grammar-6 | 3.4 | The keywords have four classes ... |
 | CD-grammar-7 | 3.4 | Follows from SYN4, and leaves out `_`. Any Word except `_` stands after `.` and `?.`, after a leading dot ... |
 | CD-grammar-8 | 3.5 | Numbers are read in six steps (prefix, whole part, fraction, exponent, suffix, checks) |
-| CD-grammar-9 | 3.6 | A single-quoted text whose value is not one scalar is a `STRING_LIT` with the row `ts-single-quote` |
+| CD-grammar-9 | 3.6 | A single-quoted text whose value is not one scalar is a `STRING_LIT` with the row `ts-single-quote`. An unterminated single-quoted text is a `STRING_LIT` with the one error `unterminated-string` |
 | CD-grammar-10 | 3.7 | A CR LF in the text of a template is LF in its value |
 | CD-grammar-11 | 3.8 | Follows from TOOL8. A raw text with a line end has a canonical shape ... |
 | CD-grammar-12 | 3.9 | An unterminated attribute ends at the end of its first line |
@@ -159,7 +159,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-grammar-19 | 4.4 | Inside the body of an expression arm, a `.` that starts a line starts the next ... |
 | CD-grammar-20 | 4.4 | A comma after a block arm is legal, and `canoa fmt` removes it |
 | CD-grammar-21 | 5.4 | The words before `fn` stand in the order: attributes and marks, visibility, `extern`, `async` ... |
-| CD-grammar-22 | 5.4 | A `fn` without a body ... |
+| CD-grammar-22 | 5.4 | A `fn` without a body and a binding without `=` are legal syntax for the declaration files. In a user file step 1 reports `missing-body`, and the checker `binding-without-value`; a form with `@intrinsic` gets ... |
 | CD-grammar-23 | 5.4 | `fn f(): R => expr` is the parser error `fn-expression-body`, not a row of SYN14 ... |
 | CD-grammar-24 | 5.4 | An `extern type` without a body is `extern-type-body` |
 | CD-grammar-25 | 5.5 | A `(` in a type starts a function type when its matching `)` is followed by ... |
@@ -173,7 +173,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-grammar-33 | 8.1 | In Rust a token kind is written in UpperCamelCase, a node kind as here ... |
 | CD-grammar-34 | 8.4 | The tree-sitter grammar, the TextMate grammar ... |
 | CD-grammar-35 | 9.1 | The parser reports at most one error at one offset |
-| CD-grammar-36 | 9.1, 9.4, 11.4 | A parser row of SYN14 builds a mapped node, a grammar node or an opaque `TsForm` |
+| CD-grammar-36 | 9.1, 9.4, 11.4 | A parser row of SYN14 builds a mapped node, a grammar node or an opaque `TsForm`. The checker gives a `TsForm` and an `ErrorNode` the error type, declares a name of a `TsForm` with ... |
 | CD-grammar-37 | 9.3 | A closing bracket of an outer place ... |
 | CD-grammar-38 | 9.5 | The level of a node counts its ancestors; no node but an `ErrorNode` passes 256 |
 | CD-grammar-39 | 9.6 | The table of matching brackets matches a closing token only with the top of the stack ... |
@@ -189,7 +189,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-grammar-49 | 10.3 | The layout of section 10.3, and the spaces between two tokens on one line ... |
 | CD-grammar-50 | 5.4, 9.4 | `type Name` followed on its line by `{` is the parser error `type-without-eq` ... |
 | CD-grammar-51 | 3.6 | An identifier `r` or `b` followed at once by `"` is one `STRING_LIT` ... |
-| CD-grammar-52 | 5.4, 5.7 | The Name `where` after a `fn` signature on its line is the parser error `where-clause` ... |
+| CD-grammar-52 | 5.4, 5.7 | The Name `where` after a `fn` signature on its line is the parser error `where-clause`, and `where` after the expression that follows `of` in the head of a `for` is the parser error `for-where`; ... |
 
 ### language/types-and-checking.md
 
@@ -199,8 +199,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | --- | --- | --- |
 | CD-types-1 | 2.1 | Step 2 records its errors with the signatures ... |
 | CD-types-2 | 2.4 | Withdrawn: the configurations are those of `interop.md`, section 7.2 (CD-interop-28) |
-| CD-types-3 | 2.4 | Two declarations of one name in `#if` branches with disjoint sets ... |
-| CD-types-4 | 3.1 | A name has at most one declaration in one scope ... |
+| CD-types-3 | 2.4 | Two declarations of one name in `#if` branches with disjoint sets (CD-interop-31) have equal signatures for every kind of declaration: the same kind, visibility, type parameters and constraints, parameter types, modes and default marks, ... |
+| CD-types-4 | 3.1 | A name has at most one declaration in one scope, across the type space and the value space |
 | CD-types-5 | 3.2 | Ratified: now SYN3 (scopes) |
 | CD-types-6 | 3.2 | An expression searches the value spaces first, then the type spaces ... |
 | CD-types-7 | 3.2 | A `ts:` name in a type expression is the error `foreign-name-as-type` ... |
@@ -234,13 +234,13 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-35 | 6.4 | A spread argument stands only last, for a rest parameter |
 | CD-types-36 | 6.4 | Generic inference is the algorithm of section 6.4: tight and loose candidates ... |
 | CD-types-37 | 6.5 | A lambda whose expected result type is `void` has a body that is legal as a ... |
-| CD-types-38 | 6.6 | An operand `null` of `==` or `!=` makes a test of `null` ... |
+| CD-types-38 | 6.6 | An operand `null` of `==` or `!=` makes a test of `null`; the other operand must be optional, foreign or `{error}`, else it is the error `never-null`, or `optional-of-type-parameter` on a type parameter that ... |
 | CD-types-39 | 6.6 | An optional chain ends at the first `null` and has the type `opt(X)` ... |
 | CD-types-40 | 6.6 | An index of a fixed-width type is the error `fixed-width-mismatch`, with the fix `int(i)` |
 | CD-types-41 | 6.6 | `v is .V` also takes an optional enum; it is `false` for `null` |
 | CD-types-42 | 6.7 | Ratified: now TYP2 (record, array and tuple literals) |
 | CD-types-43 | 6.8 | A name bound by a `let` pattern is a `let` binding |
-| CD-types-44 | 6.8 | `for (let x of e)` is the error `for-let` |
+| CD-types-44 | 6.8 | `for (let x of e)` and `for (var x of e)` are the error `for-let` |
 | CD-types-45 | 7.1 | Ratified: now VAL4 (places) |
 | CD-types-46 | 8.1 | Ratified: now TYP9 (paths and possible sets) |
 | CD-types-47 | 8.3 | `p?.f != null` narrows both `p` and `p.f` on its true edge |
@@ -251,7 +251,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-52 | 9.1 | Ratified: now SYN6 (patterns and the types of their bindings) |
 | CD-types-53 | 9.2 | A refutable pattern in a binding, a parameter or a `for` head is an error |
 | CD-types-54 | 9.4 | Only `bool`, enums, optionals, tuples and records have a finite set of constructors |
-| CD-types-55 | 9.4 | The exhaustiveness of a `match` on a tracked path uses its possible set ... |
+| CD-types-55 | 9.4 | The exhaustiveness of a `match` on a tracked path uses its possible set: `cons` of the subject column holds only the cases in the set, and `E?` lists the variants of `E` and `null` ... |
 | CD-types-56 | 9.4 | The witnesses of `non-exhaustive` come from the algorithm `W`; the message names at most three ... |
 | CD-types-57 | 9.5 | Ratified: now TEST2 (unreachable arms) |
 | CD-types-58 | 9.6 | In a `match` that is a statement, each expression arm is legal as a statement |
@@ -269,7 +269,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-70 | 13.1 | The content of the summary is the list of section 13.1, and nothing else ... |
 | CD-types-71 | 13.2 | A field is indirect when its type holds, by value ... |
 | CD-types-72 | 15 | The warnings `redundant-null-check`, `unused-binding`, `unused-import` and `unused-declaration` ... |
-| CD-types-73 | 6.6 | In a binary operator, a number literal with `.` or an exponent whose other operand is ... |
+| CD-types-73 | 6.6 | In a binary operator, a number literal with `.` or an exponent whose other operand is an `int` takes `float`, and the `int` converts |
 | CD-types-74 | 8.4 | A write through `p!` does not end the narrowing facts of `p` |
 | CD-types-75 | 8.2, 8.4, 13.1 | Ratified: now TYP9, point 4, with the hidden calls of VAL8 |
 | CD-types-76 | 4.11, 11.4, 14.2 | The control-flow graph reads no type ... |
@@ -296,7 +296,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ownership-11 | 7.2 | `copy(T)` comes from the copy sites of a type that holds `T` whose source is not ... |
 | CD-ownership-12 | 7.3 | A function of another build unit without recorded facts gets the conservative facts |
 | CD-ownership-13 | 7.4 | The members of a component are ordered by their position in the source |
-| CD-ownership-14 | 7.4, 10.1 | The solver records one witness for each top-level `let` in `reads` or `writes` ... |
+| CD-ownership-14 | 7.4, 10.1 | The solver records one witness for each top-level `let` in `reads` or `writes`; inside a component a witness call goes to a member at a lower level of a breadth-first walk, so each chain ... |
 | CD-ownership-15 | 7.7 | The callback of `reduce` gets its accumulator as an owner |
 | CD-ownership-16 | 8.6 | Now VAL13. X5 covers `&self` and the variable of `for (&x of ...)` |
 | CD-ownership-17 | 9.6 | Now VAL4. An assignment to a place below `p` writes into the storage of `p` ... |
@@ -305,11 +305,11 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ownership-20 | 9.9 | The mark `consumed` on a `match` ... |
 | CD-ownership-21 | 9.10 | Replaced by VAL9. A copy from a source that cannot move has the reason `cannot-move` |
 | CD-ownership-22 | 9.13 | Now VAL4 and VAL7. An owner local that is dead after the lambda node moves into the capture |
-| CD-ownership-23 | 10 | The lint of step 5 is named `filter-length` |
+| CD-ownership-23 | 10 | The lint of step 5 is named `filter-length`. The names W1, W2 and W3 come from VAL13 |
 | CD-ownership-24 | 10.1 | Now VAL6 and VAL13. W1 fires only when the compiler sees a use by name ... |
 | CD-ownership-25 | 10.2 | Now VAL9. W2 covers a copy in the body of a loop ... |
 | CD-ownership-26 | 10.3 | W3 fires at the first change of a `let` made from a place ... |
-| CD-ownership-27 | 11.1 | The output of `canoa check --copies` ... |
+| CD-ownership-27 | 11.1 | The output of `canoa check --copies`: one entry for each copy mark, its fields, its order, the summary line, and the JSON form as `copy` and `summary` messages of TOOL5 |
 | CD-ownership-28 | 11.2 | The codes of the ten reasons of VAL9 |
 | CD-ownership-29 | 11.3 | The take-over fix inserts `const d = p` ... |
 | CD-ownership-30 | 11.4 | The golden file `copies.txt` holds the first line of each entry and the summary line |
@@ -322,7 +322,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ownership-37 | 9.11 | Now VAL4 and VAL7. A read-only argument, a read-only receiver or the callee of a function value of a handle ... |
 | CD-ownership-38 | 7.7 | A prelude call or chain node that is not consuming stores the receiver parts that it ... |
 | CD-ownership-39 | 9.13 | Now VAL9. A copied capture whose root is a read-only parameter has the reason `param-stored` ... |
-| CD-ownership-40 | 8.1 | The TEST2 names of the dead-change error and of the no-cycle error are `dead-change` and `shared-variable-type` |
+| CD-ownership-40 | 8.1 | The dead-change error and the no-cycle error have the names `dead-change` and `shared-variable-type` in the code table |
 | CD-ownership-41 | 4.8, 9.7, 9.10, 9.13 | A place set never moves |
 
 ### language/numbers-and-text.md
@@ -334,7 +334,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-numtext-1 | 2.2 | Removed: NUM4 fixes this point (ruling R1-075); section 2.2 cites it |
 | CD-numtext-2 | 2.2 | Removed: The types of literal operands are the rules of `types-and-checking.md`, section 6.6; section 2.2 cites them |
 | CD-numtext-3 | 2.3 | The `-` in front of a literal belongs to the literal for the type ... |
-| CD-numtext-4 | 2.4 | Every emitter prints a literal from its value in decimal, with the spellings of each target ... |
+| CD-numtext-4 | 2.4 | Every emitter prints a literal from its value in decimal, with the spellings of each target; an `f32` literal prints the text `D` of its binary32 value as a `float` (section 7.2), `0.10000000149011612` for ... |
 | CD-numtext-5 | 3.2 | Removed: `Math.abs`, `Math.sign`, `Math.min` and `Math.max` take every number type by `prelude-and-std.md` (CD-prelude-12); section 3.2 cites it |
 | CD-numtext-6 | 3.2 | Removed: The places of the implicit conversion from `int` to `float` are those of `types-and-checking.md`, section 5.1 ... |
 | CD-numtext-7 | 3.3 | The interval analysis runs once, after the ownership pass and before `legalize`; it is intraprocedural ... |
@@ -349,24 +349,24 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-numtext-16 | 4.3 | Ratified: now ERR2 (ruling R1-006) (conversions and rounding) |
 | CD-numtext-17 | 4.4 | Removed: The member list of `Math` is CD-prelude-12 of `prelude-and-std.md` ... |
 | CD-numtext-18 | 6.6 | Ratified: now TGT3 (ruling R1-052) (the checks of an element access) |
-| CD-numtext-19 | 7.3 | Swift `toFixed` formats with the C `vsnprintf` (through `withVaList`) and the format `"%.*f"` ... |
+| CD-numtext-19 | 7.3 | Swift `toFixed` formats with the C `vsnprintf`, with the format `"%.*f"` and the tie step of Rust. It calls `vsnprintf` through the private wrapper `cnCFormatFixed`, which names the module, inside `Swift.withVaList` |
 | CD-numtext-20 | 8.3 | An escape of a surrogate or of a value above `10FFFF` in a literal is a ... |
 | CD-numtext-21 | 9.2, 12 | `s.slice()` is `s`; an end of type `int?` is printed as `b ?? MAX` ... |
-| CD-numtext-22 | 9.1, 10.1 | The text functions take exactly the listed arguments; the extra arguments of TypeScript are compile errors |
+| CD-numtext-22 | 9.1, 10.1 | Ratified: now STR3 (ruling R5-014) |
 | CD-numtext-23 | 9.3 | The lint `text-index-loop` is a warning |
 | CD-numtext-24 | 10.1 | White space is the fixed list of 10.1, not a Unicode property |
 | CD-numtext-25 | 10.5 | Ratified: now STR2 (ruling R1-048) (`lines`) |
 | CD-numtext-26 | 10.12 | The Unicode version is 15.0, with the floors of TGT2 to TGT5 |
 | CD-numtext-27 | 11.1 | `+` on strings is a template; a chain of `+` is one template |
-| CD-numtext-28 | 11.1 | Lowering derives one text item for each `Display` array, tuple, optional, set, map ... |
+| CD-numtext-28 | 11.1 | Lowering derives one text item for each `Display` array, tuple, optional, set, map, record and enum type: `cn_show_<T>` for a named type, otherwise `cn_show_<n>`, numbered per file in the order of the first need ... |
 | CD-numtext-29 | 11.2 | The five conditions of a builder ... |
 | CD-numtext-30 | 11.3 | The body of an append form ... |
 | CD-numtext-31 | 11.6 | Removed: STR4 fixes this point (ruling R1-051); section 11.6 cites it |
 | CD-numtext-32 | 13.1 | Ratified: now STR7 (ruling R1-055) (the text of a value) |
 | CD-numtext-33 | 1.1, 8.6 | Each occurrence of a form gets its own temporaries |
-| CD-numtext-34 | 9.2 | Swift prints `String(e)`, or `e.map(String.init)` for an optional, around a runtime call that returns a `Substring` ... |
+| CD-numtext-34 | 9.2 | Swift prints `String(e)`, or `e.map(String.init)` for an optional, around a runtime call that returns a `Substring`, except in append position; a runtime function whose result is a tuple or an array builds `String` values |
 | CD-numtext-35 | 12 | Swift `string.fromUtf8` uses `String(validating:as:)` where the system has it, and a strict `Unicode.UTF8` decode loop otherwise |
-| CD-numtext-36 | 11.2, 11.3, 13.2 | A template in append position holds no part that leaves ... |
+| CD-numtext-36 | 11.2, 11.3, 13.2 | A template in append position holds no part that leaves, and the argument of `print` holds no part that leaves or waits. Lowering first moves out of it each `?? return`, `?? break`, `?? continue`, ... |
 
 ### language/execution.md
 
@@ -379,13 +379,13 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-execution-3 | 3.1 | Ratified (MOD3, PRJ1). Without the key `"main"`, `main.cn` or `main.canoa` is the entry module only when it declares a ... |
 | CD-execution-4 | 3.1 | A dependency package is always compiled as a library; its `main` is an ordinary function |
 | CD-execution-5 | 3.2 | `main` has exactly eight forms; every other form is an error |
-| CD-execution-6 | 3.3 | The arguments are the native list without the program path; Rust converts with `to_string_lossy` |
+| CD-execution-6 | 3.3 | The arguments are the native list without the program path; each invalid sequence becomes U+FFFD |
 | CD-execution-7 | 3.3 | `process.args()` returns the same list as the parameter of `main` |
-| CD-execution-8 | 3.5 | The Rust and Kotlin signatures of the start function ... |
+| CD-execution-8 | 3.5 | The Rust signature of the start function, in the generated module of the entry module: `pub fn cn_main(args: impl IntoIterator<Item = std::ffi::OsString>) -> i32`. The Swift and Kotlin parts are now in MOD3 |
 | CD-execution-9 | 3.6 | Ratified (ERR3, point 5). The Swift signal handlers flush and end with 70; they write no trap line |
 | CD-execution-10 | 3.6 | Ratified (G9; ERR3, point 1). After a trap in the main task the start function calls the native exit with 70 ... |
-| CD-execution-11 | 3.7 | Without the start function, in a browser, and on a thread that is not the thread ... |
-| CD-execution-12 | 3.8, 8.4 | A program whose tasks wait forever never ends, on every target (ASY6) |
+| CD-execution-11 | 3.7 | Without the start function, in a browser, and on a thread that is not the thread of the isolate, `print` keeps no buffer and writes through to the native standard output; the trap function ... |
+| CD-execution-12 | 3.8, 8.4 | A program whose tasks wait forever never ends, on every target (ASY6). On a TypeScript server platform, under the start function the runtime keeps one timer (`setInterval` with an empty callback and the delay ... |
 | CD-execution-13 | 3.9 | `process.exit` in a spawned task ends the program, in a test ends the test program ... |
 | CD-execution-14 | 4.1 | A template with no hole counts as a string literal in a constant initializer |
 | CD-execution-15 | 4.1 | A constant initializer whose compile-time evaluation traps is not constant; the binding is a lazy cell |
@@ -394,7 +394,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-execution-18 | 4.3 | An assignment uses the binding first, before the index expressions of the place and the value |
 | CD-execution-19 | 4.5 | Ratified (VAL8). The error for `spawn` in an initializer covers the text of the initializer only ... |
 | CD-execution-20 | 4.5 | Ratified (VAL8). The three conditions of the warning for an initializer ... |
-| CD-execution-21 | 4.7 | What each target uses to store a plain binding and a lazy cell ... |
+| CD-execution-21 | 4.7 | What each target uses to store a plain binding and a lazy cell; on Swift a plain `const` whose type is not `Sendable` is `nonisolated(unsafe) let`, and a lazy cell is one `@MainActor var` ... |
 | CD-execution-22 | 4.8 | The thread check covers top-level `let`s and lazy cells, not plain `const`s |
 | CD-execution-23 | 4.8 | Ratified (FFI10). Kotlin: the start function sets the thread of the isolate to its own thread ... |
 | CD-execution-24 | 5.2 | Ratified (ERR2). The rounding functions trap with `conversion out of range` (the same rule as CD-numtext-16) |
@@ -402,13 +402,13 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-execution-26 | 5.3 | The message of `trap(message)` is written as it is ... |
 | CD-execution-27 | 5.5 | The three steps of the Rust panic hook |
 | CD-execution-28 | 5.6 | Ratified (ERR3, point 7; ERR5). The native entry of a `public` function turns a foreign exception into the trap `foreign exception` ... |
-| CD-execution-29 | 5.10 | `canoa check` reads the profiles that Cargo uses ... |
+| CD-execution-29 | 5.10 | `canoa check` scans the lines of the manifest from which Cargo takes profiles (the root manifest of the workspace, else the crate's `Cargo.toml`) and warns on `panic = "abort"`, except in the profiles `test` ... |
 | CD-execution-30 | 6.1 | `try` cannot stand in a `test` block or a top-level initializer |
 | CD-execution-31 | 6.1 | The `name` of a converted `Error` is the declared type name ... |
 | CD-execution-32 | 6.5 | Removed: the rule for the `name` and the `message` of a foreign failure is CD-interop-7 of `language/interop.md` ... |
 | CD-execution-33 | 7.1 | Ratified (ASY1, MOD4). `await` may stand in an `async fn`, an `async` lambda and a `test` block |
 | CD-execution-34 | 7.1 | The operand of `await` is an async call, a `Task` or a foreign value |
-| CD-execution-35 | 7.3 | The operand of `spawn` is a call of an async function ... |
+| CD-execution-35 | 7.3 | The operand of `spawn` is a call of an async function; else an error (also for a call on a foreign value) |
 | CD-execution-36 | 7.4 | `Task.all([])` is `[]`; a task twice gives its value twice |
 | CD-execution-37 | 7.5 | Ratified (ERR3, point 2). A trap is unobserved when no wait of the task has started at the moment it ... |
 | CD-execution-38 | 7.8 | The names of the functions of the supervisor |
@@ -423,7 +423,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-execution-47 | 8.2 | Removed: the messages of a failed `assert` and `assertEqual` are in MOD4 and in CD-prelude-9 of `language/prelude-and-std.md` |
 | CD-execution-48 | 8.3 | The tests of dependency packages are not part of the test program |
 | CD-execution-49 | 8.3 | Modules are ordered by the UTF-8 bytes of their module path, without the extension |
-| CD-execution-50 | 8.3 | The test program has its own start function ... |
+| CD-execution-50 | 8.3 | The test program has its own start function, `cn_test_main` (`cnTestMain` on Swift and Kotlin) in the project file `cn_test`, and never calls `main`. Now in PRJ7 and MOD4 (R5-103) |
 | CD-execution-51 | 8.3 | The argument of the test program; an unknown name ends with 2; `process.args()` is `[]` |
 | CD-execution-52 | 8.4 | After the body of a test the runner waits for every spawned task before the protocol ... |
 | CD-execution-53 | 8.4 | The message of a trap in a protocol line, and the escape of a line feed |
@@ -432,10 +432,10 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-execution-56 | 8.6 | The steps of `canoa test`, its output and its exit codes ... |
 | CD-execution-57 | 8.7 | Ratified (MOD4) with one change. Cause 3 is any `ts:` import when the `ts` platform is not `node` |
 | CD-execution-58 | 3.1 | Ratified (PRJ1, MOD3). The path of `"main"` is relative to the source folder |
-| CD-execution-59 | 3.6 | When a program and a test program use async |
+| CD-execution-59 | 3.6 | When a program and a test program use async; ratified in ASY6 |
 | CD-execution-60 | 3.7 | The hook of each target that empties the buffer of `print` before the isolate waits |
 | CD-execution-61 | 3.7 | The native writes of standard output and of a trap line on each target ... |
-| CD-execution-62 | 4.1, 4.7 | A top-level binding with a pattern is one cell, `cn_state_<first>` |
+| CD-execution-62 | 4.1, 4.7 | A top-level binding with a pattern is one cell, `cn_state_<first>`. Over a plain cell each name is a plain binding with its part; over a lazy cell a name holds no value of its ... |
 | CD-execution-63 | 5.6 | Ratified (ERR3, point 3). A limit is never stopped ... |
 
 ### language/interop.md
@@ -445,13 +445,13 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | ID | Section | In short |
 | --- | --- | --- |
 | CD-interop-1 | 3.1 | Inline entries: the tag is followed at once by the fence ... |
-| CD-interop-2 | 3.2 | TypeScript reaches `<src>/host.ts` by the relative path from the generated module ... |
+| CD-interop-2 | 3.2 | TypeScript reaches `<src>/host.ts` by the relative path from the generated module; Kotlin imports each host function by `import <package>.<name>` |
 | CD-interop-3 | 3.3, 3.4 | Ratified in FFI2 (R1-023). The entry conversion of an inline result runs inside the generated function ... |
-| CD-interop-4 | 3.4 | On Rust the check of an async, `Result` or generic extern, and on Kotlin the check ... |
+| CD-interop-4 | 3.4 | On Rust the check of an async, `Result` or generic extern, and on Kotlin the check of a generic extern, is a private function `cn_check_<name>` that is never called. On Swift every check is ... |
 | CD-interop-5 | 3.4 | Kotlin check constants are named `cn_check_<name>`; a `suspend` host function is checked with a `suspend` type |
-| CD-interop-6 | 3.7 | The catch of a host-form `Result<T, Error>` extern stands in a wrapper `cn_x_<name>` ... |
-| CD-interop-7 | 3.7 | The runtime functions that make `Error` from a native failure are `cn_error`, `cn_rt::error_in`, `CnError` and `cnError` ... |
-| CD-interop-8 | 3.8 | An extern parameter default is always passed at the call ... |
+| CD-interop-6 | 3.7 | The catch of a host-form `Result<T, Error>` extern stands in a wrapper `cn_x_<name>` with the visibility of the `extern fn` |
+| CD-interop-7 | 3.7 | The runtime functions that make `Error` from a native failure are `cn_error`, `cn_rt::error_in`, `CnError` and `cnError`; each takes the `name` from the native type name (ERR5) and the `message` from the text of the ... |
+| CD-interop-8 | 3.8 | An extern parameter default is always passed at the call; an extern has no rest parameter and no pattern parameter. The pattern part, `_` included, is ratified in SYN1 (R5-012) |
 | CD-interop-9 | 3.10 | An `extern type` prints a native alias on each target |
 | CD-interop-10 | 3.10 | An `extern type` has no type parameters in 0.1 |
 | CD-interop-11 | 4.1 | Raw text is printed byte for byte; no white space is removed |
@@ -467,12 +467,12 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-interop-21 | 6.2 | Only `=` assigns to a foreign place |
 | CD-interop-22 | 6.4 | A conversion position is a position with an expected type ... |
 | CD-interop-23 | 6.4 | The printed conversion: `cn_known(e)`, or a generic `cn_fromN` with the loose type ... |
-| CD-interop-24 | 6.5 | A Canoa function value given to foreign code is wrapped ... |
+| CD-interop-24 | 6.5 | A Canoa function value given to foreign code is wrapped when a parameter type needs work at a conversion of section 6.4, or when its result needs this wrapper. Lowering writes the wrapper, whose ... |
 | CD-interop-25 | 6.6 | A typed lambda parameter in a foreign argument position is converted at the start of the ... |
 | CD-interop-26 | 6.11 | The runtime parts of TypeScript that this chapter needs |
 | CD-interop-27 | 7.1 | SYN13 now holds this rule (R2-001): no `#else #if` (a chain nests) ... |
 | CD-interop-28 | 7.2 | The configurations of each target, `serverPlatform` included, and the system "other" on Swift and Rust |
-| CD-interop-29 | 7.2 | TGT3 now holds this rule (R1-027) ... |
+| CD-interop-29 | 7.2 | TGT3 now holds this rule (R1-027): a Rust module with a `native_if` allows `unused_mut` and `unused_imports` on its `mod`; `unused_assignments` is off at the root |
 | CD-interop-30 | 7.2, 7.3 | The facts of a function are the union over all its `#if` branches |
 | CD-interop-31 | 7.3 | Configuration sets; two declarations of one name in disjoint branches with the signatures of CD-types-3 ... |
 | CD-interop-32 | 8 | The text, the place and the printing of attributes |
@@ -484,13 +484,13 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-interop-38 | 10.2 | The format of `.canoa/api/<target>.txt`: the order of entries (equal names in source order), the `[if]` condition ... |
 | CD-interop-39 | 11 | `cn_isolate()` on a second thread traps in a debug build |
 | CD-interop-40 | 12.1 | The commands, folders and error forms of `canoa check --compile`; which sources it writes first ... |
-| CD-interop-41 | 12.2 | Ratified in FFI11 and ID3 (R1-021). `.canoa/check/ts/` holds the generated files, the runtime file, copies of the hand-written TypeScript files ... |
+| CD-interop-41 | 12.2 | Ratified in FFI11 and ID3 (R1-021, R5-035): `.canoa/check/ts/` holds the generated files, the runtime file, copies of the hand-written TypeScript files, and its own `tsconfig.json`. Its `files` names every file that the compiler wrote ... |
 | CD-interop-42 | 4.1 | A tag followed at once by a backtick is always a raw text token ... |
 | CD-interop-43 | 4.2 | A `rust` raw block under a condition that leaves a native condition for Rust is an ... |
-| CD-interop-44 | 6.4 | The conversion of a foreign function to a Canoa function type copies each argument whose type ... |
+| CD-interop-44 | 6.4 | The conversion of a foreign function to a Canoa function type copies each argument whose type is not shared; `canoa check --copies` lists such a conversion as one entry with the reason `boundary` |
 | CD-interop-45 | 10.1 | A TypeScript file that calls an `export` function that is not `public` calls the internal form ... |
 | CD-interop-46 | 12.3 | Ratified in FFI11 and TOOL11 (R1-020). Check lines, host function names in generated imports ... |
-| CD-interop-47 | 10.1 | A `public` native entry declares every parameter with no native default ... |
+| CD-interop-47 | 10.1 | A `public` native entry declares every parameter with no native default; a rest parameter is an array parameter; a pattern parameter is an error. The pattern part, `_` and the functions of the `impl` ... |
 
 ### language/prelude-and-std.md
 
@@ -499,7 +499,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | ID | Section | In short |
 | --- | --- | --- |
 | CD-prelude-1 | 2.1 | The declaration files are the ten files of section 2.1 under `crates/canoa_check/prelude/`, embedded with `include_str!` ... |
-| CD-prelude-2 | 2.2 | The eight additions of the prelude dialect are legal only in a declaration file (SYN12) ... |
+| CD-prelude-2 | 2.2 | The eight additions of the prelude dialect are legal only in a declaration file (SYN12), which step 1 knows by `FileId::is_declaration`. In a user file each addition gives one diagnostic: the error of the ... |
 | CD-prelude-3 | 2.2 | The constraints `AnyNumber`, `AnyWhole` and `Joinable` exist only in declaration files |
 | CD-prelude-4 | 2.3 | A key has the form `<owner>.<name>[.<variant>]` ... |
 | CD-prelude-5 | 2.4 | A name that a module declares or imports hides the prelude name; methods are never hidden |
@@ -528,9 +528,9 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-prelude-28 | 17.5 | Base64 decoding is strict |
 | CD-prelude-29 | 17.5 | Enum decoding accepts only what `encode` writes; a raw `int` value uses the whole-number rule |
 | CD-prelude-30 | 17.6 | The path syntax and the messages of `JsonError` |
-| CD-prelude-31 | 2.2, 17.7 | `json.Value` has the key `json.Value` and its own codec in the runtime ... |
+| CD-prelude-31 | 2.2, 17.7 | `json.Value` has the key `json.Value` and its own codec in the runtime: decode accepts any JSON, encode writes the JSON that it holds |
 | CD-prelude-32 | 18.1 | `time.sleep` waits on the clock of `monotonic` ... |
-| CD-prelude-33 | 18.2 | `env.get` gives `null` for an invalid name or a value that is not Unicode ... |
+| CD-prelude-33 | 18.2 | `env.get` gives `null` for a variable that is not set and for an invalid name; a value that is not valid text has U+FFFD in place of each invalid sequence (on Deno `null`); a ... |
 | CD-prelude-34 | 18.3 | `process.args()` reads the list that `cn_main` keeps ... |
 | CD-prelude-35 | 18.4 | The five entities of `html.escape` |
 | CD-prelude-36 | 19.1 | The option records are the named types `FetchOptions` and `ServeOptions` |
@@ -549,37 +549,38 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/typescript-forms.md
 
-27 chapter decisions, `CD-tsforms-n`. Full rules: [language/typescript-forms.md, "22. Chapter decisions"](language/typescript-forms.md#22-chapter-decisions).
+28 chapter decisions, `CD-tsforms-n`. Full rules: [language/typescript-forms.md, "22. Chapter decisions"](language/typescript-forms.md#22-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
 | CD-tsforms-1 | 2.3 | The primary span of a parser row covers the tokens that are not Canoa ... |
 | CD-tsforms-2 | 2.3 | The fix of a parser row is computed from the tree ... |
-| CD-tsforms-3 | 2.4 | A checker row refines its finder ... |
-| CD-tsforms-4 | 2.4 | The diagnostic of a row of a TypeScript name covers the whole call or member access ... |
+| CD-tsforms-3 | 2.4 | A checker row with a finder refines that finder: the finder tests the shapes of its rows in table order and reports its own name and code with the message and fixes of the ... |
+| CD-tsforms-4 | 2.4 | The diagnostic of a row of a TypeScript name covers the whole call or member access, and the tokens inside give no second diagnostic |
 | CD-tsforms-5 | 2.5 | The holes of a message follow `diagnostics.md`, section 5.2 ... |
 | CD-tsforms-6 | 2.6 | Every fix adds parentheses where a moved or replaced expression needs them and around a function ... |
-| CD-tsforms-7 | 2.6 | A fix is safe when it passes five tests ... |
-| CD-tsforms-8 | 2.7 | `canoa fix` runs rounds of check and apply on the named files or the root package ... |
-| CD-tsforms-9 | 2.7 | The language server offers each fix as a quick fix, prefers the safe fix ... |
-| CD-tsforms-10 | 2.8 | Each row has a check case folder `tests/check/syntax-<key>/` ... |
-| CD-tsforms-11 | 2.9 | The keys of the evidence stay, except `ts-string-old`, which is split into `ts-string-substring`, `ts-string-replace` ... |
+| CD-tsforms-7 | 2.6 | A fix is safe when it passes five tests: one form, same reading, same result (except the differences of VAL1, VAL10 and TYP4 that the message names), nothing lost, idempotent |
+| CD-tsforms-8 | 2.7 | `canoa fix` runs rounds of check and apply on the named files or the root package: safe fixes only, sorted by their smallest start offset and then the order of their diagnostics, a fix ... |
+| CD-tsforms-9 | 2.7 | The language server offers each fix as a quick fix, prefers the safe fix, and offers `source.fixAll.canoa`; the VS Code extension sets it on save as `"explicit"` for `canoa` |
+| CD-tsforms-10 | 2.8 | Each row has check case folders `tests/check/syntax-<key>/` or `syntax-<key>-<n>/`, one for each line, shape, further message and kind of a fix that is safe for some forms only, built from the text without the marks ... |
+| CD-tsforms-11 | 2.9 | The keys of the evidence stay, except `ts-string-old`, which is split into `ts-string-substring`, `ts-string-replace`, `ts-string-split-empty` and `ts-string-charcodeat`; no key ends with a digit |
 | CD-tsforms-12 | 2.9 | The table is the statics `TS_LINES` and `TS_SAMPLES` (types `TsLine` and `TsSample`) of `canoa_base::ts_forms` ... |
 | CD-tsforms-13 | 4.1 | The fix of `ts-union` and `ts-literal-union` exists only for the whole right side of a `type` ... |
 | CD-tsforms-14 | 4.2 | The fix of `ts-intersection` joins the fields of record operands of the same file, in order ... |
 | CD-tsforms-15 | 5.1 | The fix of `ts-for-c` covers four head shapes ... |
 | CD-tsforms-16 | 5.2 | The fix of `ts-do-while` replaces `do` with `while (true)` ... |
 | CD-tsforms-17 | 5.3 | The fix of `ts-switch` writes a `match` with block arms in a fixed layout ... |
-| CD-tsforms-18 | 6.1 | For an expression statement `c && e`, the checker reports `ts-and-guard` before it checks the operands ... |
-| CD-tsforms-19 | 6.1 | `<T>` before a lambda gives the message of a generic lambda and no fix ... |
+| CD-tsforms-18 | 6.1 | For an expression statement `c && e`, the checker reports `ts-and-guard` before it checks the operands against `bool`, so the form gives one diagnostic |
+| CD-tsforms-19 | 6.1 | `<T>` before an operand is the shape `<T>x` of `ts-as`, and the checker reports no `as-on-canoa-value` on it. A `<` that passes the test of `grammar.md`, section 9.4, is the row `ts-generic-lambda` (ruling R5-003) |
 | CD-tsforms-20 | 8.1 | The fix of `ts-class` converts a class with no heritage, no constructor ... |
-| CD-tsforms-21 | 11 | The fix of `ts-try-error` inserts `.mapErr((e) => e)` ... |
+| CD-tsforms-21 | 11 | The fix of `ts-try-error` inserts `.mapErr((e) => e)`, so the text parses, and the checker names the type of the conversion when no implicit conversion (TYP8) applies. Ratified in ERR1 (R5-025) |
 | CD-tsforms-22 | 15.1 | The fix of `ts-console` with several arguments builds one template ... |
 | CD-tsforms-23 | 16 | The names of `ts-dom-global` are a closed list in 0.1 |
 | CD-tsforms-24 | 2.4 | The own checker rows are `ts-floating-call`, `ts-await-sync`, `ts-then`, `ts-index-of`, `ts-import-default`, `ts-export-star` and `ts-string-split-empty` |
 | CD-tsforms-25 | 20 | The page "Coming from TypeScript" is printed by a pure function from the statics of `canoa_base::ts_forms` ... |
-| CD-tsforms-26 | 3 | A `fn` without a body gives no `missing-body` ... |
+| CD-tsforms-26 | 3 | A `fn` without a body gives no `missing-body` when the same list of items holds another `fn` of its name (the form is `ts-overload`, one diagnostic at the second declaration), or when `declare` stands ... |
 | CD-tsforms-27 | 7 | The fix of `ts-plus-text` writes one template for the left chain of `+` that holds the ... |
+| CD-tsforms-28 | 13 | For a lambda as the second argument of `replaceAll` on a `string`, the checker reports `ts-string-replace-function` before it types the lambda, and types the lambda with the expected type `{error}`, so the form gives ... |
 
 ### language/diagnostics.md
 
@@ -587,7 +588,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 | ID | Section | In short |
 | --- | --- | --- |
-| CD-diagnostics-1 | 2.2 | The severity of a diagnostic is the severity of the row of its code ... |
+| CD-diagnostics-1 | 2.2 | The severity of a diagnostic is the severity of the row of its code; one code has one severity; no flag changes it in 0.1. Target compiler text is split into `target-text-error` and `target-text-warning` ... |
 | CD-diagnostics-2 | 2.3 | Where the defining chapter gives no primary span, the six default span rules hold in their ... |
 | CD-diagnostics-3 | 4.1 | A fix has at least one edit ... |
 | CD-diagnostics-4 | 2.5 | The mark "unnecessary" is set on exactly six codes ... |
@@ -596,128 +597,130 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-diagnostics-7 | 2.4, 5.1 | The ten rules for message templates, and the five rules for notes |
 | CD-diagnostics-8 | 6.2, 6.4 | Each range is cut into blocks of 100 codes by topic, except the two blocks of ... |
 | CD-diagnostics-9 | 6.3 | A name is ASCII lower-case letters, digits and `-`, starts with a letter ... |
-| CD-diagnostics-10 | 6.6 | A TEST2 mark names a code or a name of the table; the runner compares codes |
-| CD-diagnostics-11 | 6.5 | Lexer and parser rows of SYN14 take codes CN1501 to CN1799 ... |
-| CD-diagnostics-12 | 6.1 | The range of a code follows the subject of its rule ... |
+| CD-diagnostics-10 | 6.6 | A TEST2 mark names a code or the one name of its row; a name is compared byte for byte; the runner compares codes |
+| CD-diagnostics-11 | 6.5 | Lexer and parser rows of SYN14 take codes CN1501 to CN1799, own checker rows CN2701 to CN2999, the first ones in the order of `typescript-forms.md`, and a row added later the next free code ... |
+| CD-diagnostics-12 | 6.1 | The range of a code follows the subject of its rule, not the step that finds it or the chapter that defines it (TOOL5) |
 | CD-diagnostics-13 | 7.1 | `s.split("")` has only the code of the own row `ts-string-split-empty` (CN2707) |
 | CD-diagnostics-14 | 7.2 | `always-traps` is a warning of step 3 for a closed list of forms that trap on ... |
 | CD-diagnostics-15 | 7.3 | `property-call`: a call with parentheses of a member marked `@property` is an error of step 3 ... |
-| CD-diagnostics-16 | 7.4 | `prelude-only-form`: a form of the prelude dialect in a user file that no user rule covers ... |
+| CD-diagnostics-16 | 7.4 | `prelude-only-form`: a form of the prelude dialect in a user file that no user rule covers, and a mark with the form of a TypeScript decorator in any file, is an error of step ... |
 | CD-diagnostics-17 | 7.5 | `reexport-cycle`: one error of step 2 for each cycle of re-exports ... |
 | CD-diagnostics-18 | 7.6 | `foreign-reexport`: a re-export of a name of a foreign import is an error of step 1 |
 | CD-diagnostics-19 | 7.7, 7.8 | The unnamed rows of `interop.md`, section 13 and the rows of `execution.md` ... |
 | CD-diagnostics-20 | 7.9 | The templates of the internal errors CN0001 to CN0003 ... |
-| CD-diagnostics-21 | 7.10 | A target compiler diagnostic has the message "\<native code> ... |
-| CD-diagnostics-22 | 7.11 | `api-changed` and `api-file-missing` are warnings of stage A, not in the editor ... |
-| CD-diagnostics-23 | 7.8 | `rust-panic-abort` is a warning of step `H` of plain `canoa check` for the target `rust` ... |
+| CD-diagnostics-21 | 7.10 | A target compiler diagnostic has the message "\<native code>: \<native message>", with no code span, or the native message alone when the tool gives no code. Its first note names the tool; a child ... |
+| CD-diagnostics-22 | 7.11 | `api-changed` and `api-file-missing` are warnings of stage A, not in the editor, with the messages of `interop.md`, section 10.2. This chapter adds the templates of a new and of a gone entry, the spans, ... |
+| CD-diagnostics-23 | 7.8 | `rust-panic-abort` is a warning of step `H` of `canoa check` for the target `rust`, one for each profile, at the key `rust` in `"targets"` of the root `canoa.json`, with a note that names the ... |
 | CD-diagnostics-24 | 7.12 | The diagnostics of the project model are about `canoa.json` files and have the step `P` ... |
-| CD-diagnostics-25 | 7.12 | A dependency key that differs from the `"name"` of its package is the error `dependency-name-mismatch` ... |
-| CD-diagnostics-26 | 7.12 | A package that builds a target that a dependency does not list gets `dependency-target-missing` at the ... |
-| CD-diagnostics-27 | 7.12 | Two packages of one build unit with one `"name"` are the error `package-name-collision` ... |
-| CD-diagnostics-28 | 7.12 | A source folder that does not exist is the error `source-folder-missing` of the project model |
-| CD-diagnostics-29 | 7.12 | `typescript-not-checked` and `typescript-version-unsupported` are warnings, since the value has no severity "note" ... |
+| CD-diagnostics-25 | 7.12 | A dependency key that differs from the `"name"` of its package is the error `dependency-name-mismatch`; its fix renames the key and is not safe |
+| CD-diagnostics-26 | 7.12 | A package of the build unit that does not list a target of the root package gets `dependency-target-missing`, once for each missing target, at the first entry that names it |
+| CD-diagnostics-27 | 7.12 | Two packages of one build unit with one `"name"` are the error `package-name-collision`; so are two names that are equal after `-` becomes `_`, and a top-level module or folder with the name of ... |
+| CD-diagnostics-28 | 7.12 | A source folder that does not exist is the error `source-folder-missing` of the project model; the client passes the missing folders, and a source file under such a folder ends the error |
+| CD-diagnostics-29 | 7.12 | `typescript-not-checked` and `typescript-version-unsupported` are warnings, since the value has no severity "note"; under `--compile` the cause is the error `target-not-checked` (FFI11) |
 | CD-diagnostics-30 | 8.8 | `filter-length` is a warning, as every other lint |
 | CD-diagnostics-31 | 8.8 | `text-index-loop` is reported by step 3 |
-| CD-diagnostics-32 | 8.1 | A diagnostic of the step `P` comes with tier 1 |
-| CD-diagnostics-33 | 7.7 | An attribute before an `import`, a `test` or a statement is `misplaced-attribute`, not `attribute-host-form` |
-| CD-diagnostics-34 | 1, 5.3 | A template stands in double quotes, `\"` in it is `"` ... |
-| CD-diagnostics-35 | 8.1, 7.12 | Step `P` is the project model of `Workspace::snapshot` ... |
-| CD-diagnostics-36 | 5.2 | The default fills of holes: names as written; types in the notation of `types-and-checking.md`, section 1.2 ... |
+| CD-diagnostics-32 | 8.1 | A diagnostic of the step `P` comes with tier 1. A diagnostic of the step `H` has its primary span in the root `canoa.json` |
+| CD-diagnostics-33 | 7.7 | An attribute outside the places of SYN13 is `misplaced-attribute`; `attribute-host-form` is only for an `extern fn` with a body that has no entry for the target |
+| CD-diagnostics-34 | 1, 5.3 | A template stands in double quotes, `\"` in it is `"`, and it is printed as written, backticks included; in the Markdown text of this chapter a hole outside backticks has a backslash before ... |
+| CD-diagnostics-35 | 8.1, 7.12 | Step `P` is the project model of `Workspace::snapshot`: the checks of the `canoa.json` files, their paths, the source folders, the dependencies and the entry module, `entry-without-main` included, before step 2; `Snapshot::build` returns its diagnostics ... |
+| CD-diagnostics-36 | 5.2 | The default fills of holes: names as written; types in the notation of `types-and-checking.md`, section 1.2; source text with white space runs made one space; `<line>` from 1, filled by `sig_diagnostic` for step 2; ... |
 
 ### targets/typescript.md
 
-58 chapter decisions, `CD-ts-n`. Full rules: [targets/typescript.md, "20. Index of the chapter decisions"](targets/typescript.md#20-index-of-the-chapter-decisions).
+59 chapter decisions, `CD-ts-n`. Full rules: [targets/typescript.md, "20. Index of the chapter decisions"](targets/typescript.md#20-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
 | CD-ts-1 | 2.3, 12.2 | `lib` is `es2025` alone; the runtime reaches the host only through `cn_g` ... |
 | CD-ts-2 | 2.4 | The closed table of forms that the printer and the runtime never write |
 | CD-ts-3 | 3.1 | A dependency module is `cn_deps/<name>/<path in the package>.ts` below the root of every layout |
-| CD-ts-4 | 3.2 | The relative specifier algorithm: drop the common folders, `../` for each folder left, `./` when none ... |
+| CD-ts-4 | 3.2 | The relative specifier algorithm: drop the common folders, `../` for each folder left, `./` when none; no final `.ts` of a generated module file in the Vite and Bun layouts, and the mirror file ... |
 | CD-ts-5 | 3.2 | A `ts:./x` specifier is the relative path from the generated file to the same file ... |
 | CD-ts-6 | 3.4 | A method `m` of `T` is the function `T_m` ... |
 | CD-ts-7 | 3.4 | A made name is its canonical spelling of `../toolchain/ir.md`, section 12.5, with its number |
 | CD-ts-8 | 3.4 | A name of the name table is `cn_<name>` ... |
 | CD-ts-9 | 3.5 | One value import line and one `import type` line for each specifier ... |
-| CD-ts-10 | 3.6 | A made item takes the line of the start of its `Origin::Made` span for its position ... |
+| CD-ts-10 | 3.6 | A made item takes the line of the start of its `Origin::Made` span for its position comment: the type for a derived item of a named type, the node that first needed it for ... |
 | CD-ts-11 | 3.6, 4 | Two-space indent, `;`, double quotes ... |
 | CD-ts-12 | 4 | A prelude or `std` type that is not a TypeScript built-in type is a runtime type ... |
 | CD-ts-13 | 4, 5.10, 15.5 | Inside the project, arrays, maps and sets are mutable types ... |
 | CD-ts-14 | 5.2 | A narrowed payload read is `s.radius` ... |
 | CD-ts-15 | 5.5 | The names `cn_p<i>_<kind>` and the TypeScript types of the hidden parameters of TYP13 |
 | CD-ts-16 | 5.5 | A type argument with no derived item passes a runtime function ... |
-| CD-ts-17 | 5.9 | A test is the exported function `cn_test_<index>`, `async` when it awaits |
-| CD-ts-18 | 6.1, 7.9, 13 | A template with no text ... |
+| CD-ts-17 | 5.9 | A test is the exported function `cn_test_<index>`, the made name `Test { index }` of `../toolchain/ir.md`, section 12.5, `async` when it awaits |
+| CD-ts-18 | 6.1, 7.9, 13 | A template with no text and one hole prints as the expression of the hole when that expression is a `string` (a `string`, a `char` through `String.fromCodePoint`, the optional of a `string` or a ... |
 | CD-ts-19 | 6.4 | `json.decode` prints `cn_jsonDecode(text, cn_jsonr_T, deep)`, with `deep` true for a type that holds itself or `json.Value` |
 | CD-ts-20 | 6.4 | Each JSON operation is a call of a `cn_j*` runtime function ... |
 | CD-ts-21 | 7.1, 7.6, 7.7 | Every local and every lambda parameter and result carries its type ... |
 | CD-ts-22 | 7.4 | A `for (&x of xs)` over a `StoreBack` element type is an index loop that reads ... |
-| CD-ts-23 | 7.5 | A `match` statement is an `if` chain, never a `switch` ... |
+| CD-ts-23 | 7.5 | A `match` statement is an `if` chain, never a `switch`; a subject that is not simple is `const cn_v: T = <subject>;` at the start of a block around the chain, and the bindings ... |
 | CD-ts-24 | 7.7, 13 | A rest parameter is one array parameter, also inside the project ... |
 | CD-ts-25 | 7.8 | A part of an optional chain that is not simple is a temporary of the chain ... |
 | CD-ts-26 | 7.12 | The size limit `2^31 - 1` is tested on the path that grows a value |
 | CD-ts-27 | 8, 16 | An index read of a type-parameter element is `xs[i] as T` after the length test |
 | CD-ts-28 | 9.2 | Copied captures, except a frozen capture, are made by an arrow called in place ... |
-| CD-ts-29 | 10 | `legalize` hoists the receiver, a callee value ... |
+| CD-ts-29 | 10 | Lowering hoists the stored parts of a `Spawn` into temporaries (ir.md 9.5) |
 | CD-ts-30 | 11.1 | The texts of `cn_main` for the eight forms of `main` |
-| CD-ts-31 | 11.1 | `cn_start(true)` arms the keep-alive timer `setInterval(cn_noop, 2147483647)` at once; `cn_start(false)` arms it at the first `spawn` |
+| CD-ts-31 | 11.1 | `cn_start(true)` arms the timer at once; `cn_start(false)` lets `cn_spawn` arm it (ASY6) |
 | CD-ts-32 | 11.1 | The terminal test is `isatty(1)` of `node:tty` |
 | CD-ts-33 | 11.3 | `RtOp::Flush` is `if (cn_outSize !== 0) cn_flush();`, with `cn_outSize` an exported live binding |
 | CD-ts-34 | 11.4 | A lazy cell keeps its value in a private `let` with the user name ... |
 | CD-ts-35 | 11.4 | Reads and writes of module state across modules go through `cn_get_<x>` and `cn_set_<x>` |
 | CD-ts-36 | 11.5 | A host imports `cn_isTrap` and `CnTrap` from the runtime specifier of its layout |
 | CD-ts-37 | 11.6 | `cn_error(e)` gives `{ name: e.name, message: e.message }` for an `Error` ... |
-| CD-ts-38 | 11.7 | The test entry `cn_test.ts` imports the modules as `cn_m1`, `cn_m2` ... |
+| CD-ts-38 | 11.7 | The test entry `cn_test.ts` imports the modules as `cn_m1`, `cn_m2`, ... and lists each test with its name, file and line |
 | CD-ts-39 | 12.1, 17.1 | The runtime text depends only on the platform, through the line `const cn_server: boolean = true;` |
 | CD-ts-40 | 12.1, 19.3 | The runtime holds every item of section 12, used or not |
 | CD-ts-41 | 12.10 | The strict Base64 decoder, with no `atob` |
 | CD-ts-42 | 7.12, 12.13, 13 | `cn_pushAll`, `cn_spliceAll` and `cn_concatAll` for spread parts of `push`, `unshift`, `splice` and `concat` |
 | CD-ts-43 | 14.2 | A record conversion reads each field that it reads two times into a typed local `cn_f<n>` ... |
-| CD-ts-44 | 15.1 | The list of the type ranges that the JavaScript flavour blanks |
+| CD-ts-44 | 15.1 | The list of the type ranges that the JavaScript flavour blanks; it is the list of `../toolchain/architecture.md`, section 14.2, rule 3 |
 | CD-ts-45 | 3.6, 14.1 | A form that is the whole condition of `if` or `while` has no outer parentheses of ... |
 | CD-ts-46 | 15.5 | The head of each kind of entry in `.canoa/api/ts.txt` |
 | CD-ts-47 | 13 | `includes`, `indexOf` and `lastIndexOf` take the native member, and `float` and `f32` elements take `indexOf` |
 | CD-ts-48 | 7.5 | The test of an optional match subject starts with `v !== undefined && ` |
-| CD-ts-49 | 5.7 | A host-form call whose result needs the entry conversion is an arrow called in place ... |
-| CD-ts-50 | 5.7 | The ERR5 forms: the caught value `cn_e` ... |
-| CD-ts-51 | 5.10 | Below the top of a value the entry conversion only checks and writes nothing ... |
+| CD-ts-49 | 5.7 | A host-form call whose result needs the entry conversion is an arrow called in place: `((cn_v: T'): T => conv(T, cn_v))(c)`; a `T?` with no other work is `(c ?? undefined)` |
+| CD-ts-50 | 5.7 | The ERR5 forms: the caught value `cn_e`; the wrapper `cn_x_<name>` at the place of the `extern fn` with its visibility; the `Ok` and `Err` literals; `await` inside the `try` for `extern async fn` |
+| CD-ts-51 | 5.10 | Below the top of a value the entry conversion only checks and writes nothing: `-0`, an `f32` value and a `null` stay, and a nested native function value gets no wrapper; the test of ... |
 | CD-ts-52 | 5.10 | The native entry of a `public` function: the checks and the call inside one `try` ... |
-| CD-ts-53 | 5.10 | The body `cn_b_<name>` is `export` ... |
+| CD-ts-53 | 5.10 | The body `cn_b_<name>` is `export`; every Canoa call and value use of a `public` function names it; a method body is `cn_b_T_m` |
 | CD-ts-54 | 3.6, 8 | Parentheses stand exactly where the text without them parses as another expression or not at all ... |
-| CD-ts-55 | 3.5, 5.7, 15.4, 15.5 | A module that calls a host-form `extern fn` of another module imports the host function from ... |
+| CD-ts-55 | 3.5, 5.7, 15.4, 15.5 | A module that calls a host-form `extern fn` of another module imports the host function from the host file; an exported host-form `extern fn` without `Result` is also re-exported by its module, in the ... |
 | CD-ts-56 | 7.3 | `Drop(e)` prints `e;`, and `(e);` ... |
-| CD-ts-57 | 7.5 | `legalize` for TypeScript applies the rewrite of rows 3 ... |
-| CD-ts-58 | 3.6 | The order of a generated file ... |
+| CD-ts-57 | 7.5 | A `match` with a guard in an arm whose pattern binds a name reaches the printer as the labeled block of `../toolchain/ir.md`, section 11.4 (row 24): the bindings of the arm, then the guard ... |
+| CD-ts-58 | 3.6 | The order of a generated file: the header line, the imports, the re-exports, the raw blocks, the items, `cn_check`, the export lines of the name table and of the ERR5 wrappers (`export { cn_x_<name> as <name> };`) ... |
+| CD-ts-59 | 5.7 | An import alias of another module's host-form extern keeps the native export name on the left and the local alias on the right; a Result wrapper is imported from the declaring module |
 
 ### targets/rust.md
 
-23 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
+24 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
-| CD-rust-1 | 4.1, 5.1 | A plain record or enum derives `Copy` and is passed by value |
-| CD-rust-2 | 3.5 | The name and the parameters of an `extern fn` are `snake_case` in both forms ... |
-| CD-rust-3 | 3.6 | A top-level `const` or `let` is `UPPER_SNAKE` ... |
+| CD-rust-1 | 4.1, 5.1 | A plain enum derives `Copy`, and a plain type is passed by value |
+| CD-rust-2 | 3.5 | The name and the parameters of an `extern fn` are `snake_case` in both forms; two names of one scope that are equal after a conversion are an error |
+| CD-rust-3 | 3.6 | A top-level `const` or `let` is `UPPER_SNAKE`; a module never imports a `const` or `static` of another module; a local with the Rust name of a top-level binding of its module is an error |
 | CD-rust-4 | 3.5 | A local, a parameter or a pattern name `self`, `super`, `crate`, `Self`, `None`, `Some` ... |
-| CD-rust-5 | 3.5 | A use of a Rust prelude item in a module that declares the same name is ... |
+| CD-rust-5 | 3.5 | A use of a Rust prelude item or of a primitive type in a module that declares that name, or whose `use` lines bring it in, is written with its full path; a path ... |
 | CD-rust-6 | 3.7, 7.5 | The cell rules of section 7.5 ... |
 | CD-rust-7 | 12.2 | `wrap_div` and `wrap_rem` are generic over the runtime trait `CnFixed` |
 | CD-rust-8 | 5.4 | An `impl` `const` that is not a Rust `const` is an associated function ... |
-| CD-rust-9 | 5.10 | A test is `cn_test_<index>`; the test program is `<out>/cn_test.rs` with `pub fn cn_test_main` and `cn_rt::cn_test_run` |
-| CD-rust-10 | 6.4 | A type argument for a `Json` constraint that is or holds `i64` or `Bytes` ... |
-| CD-rust-11 | 10.1 | The printer of the entry module takes "a module holds a `spawn`" from the module records ... |
-| CD-rust-12 | 10.3 | A kept `async` function value is `Rc::new(cn_f<i>)` with a nested generic-lifetime `fn` that returns `cn_rt::CnFuture<'a, R>` ... |
-| CD-rust-13 | 10.2, 11.2 | In a test build, `finish` calls `cn_test_trap` for an unobserved trap, and the panic hook under ... |
-| CD-rust-14 | 3.1 | A module file and a folder with the same name share one `mod` ... |
+| CD-rust-9 | 3.7, 5.10 | A test is `cn_test_<index>`, the made name `Test { index }` of `../toolchain/ir.md`, section 12.5; the test program is `<out>/cn_test.rs` with `pub fn cn_test_main` and `cn_rt::cn_test_run` |
+| CD-rust-10 | 6.4 | A type argument for a `Json` constraint that is or holds `i64` or `Bytes` is the error `json-type-argument` with the Rust target (TYP7). It holds one as an element, a key or a value, ... |
+| CD-rust-11 | 10.1 | The printer of the entry module reads `EmitOptions::uses_async` (ASY6) |
+| CD-rust-12 | 10.3 | A kept `async` function value is `Rc::new(cn_f<i>)` with a nested generic-lifetime `fn` that returns `cn_rt::CnFuture<'a, R>`; with no reference parameter the `fn` has no lifetime parameter and returns `cn_rt::CnFuture<'static, R>` |
+| CD-rust-13 | 10.2, 11.2 | In a test build, `finish` calls `cn_test_trap` for an unobserved trap, and the panic hook under `panic = "abort"` calls it for a trap; a program never holds these lines |
+| CD-rust-14 | 3.1 | A module file and a folder with the same name share one `mod`; a name of the type name space named like a child module is an error; a child module named like a ... |
 | CD-rust-15 | 5.7 | A lazy `const` holds `T` in `CnLazy<T>`, with no `Cell` or `RefCell` |
 | CD-rust-16 | 5.7 | A plain `const` without a Rust constant form is a leaked `&'static T` in a `thread_local!` ... |
-| CD-rust-17 | 4.1, 10.3 | The type of an `async` function value is `Rc<dyn for<'a> Fn(A'a) -> cn_rt::CnFuture<'a, R'>>` ... |
+| CD-rust-17 | 4.1, 10.3 | The type of an `async` function value is `Rc<dyn for<'a> Fn(A'a) -> cn_rt::CnFuture<'a, R'>>`, with `'a` on every reference of the parameter forms; with no reference it is `Rc<dyn Fn(A') -> cn_rt::CnFuture<'static, R'>>` |
 | CD-rust-18 | 4.1, 7.4, 9 | The read-only form of `TextWriter` is `&String` ... |
 | CD-rust-19 | 7.1 | A loop over a map or a set binds views also ... |
-| CD-rust-20 | 7.2 | A `Borrowing` lambda is always an `impl FnMut` argument; Rust 0.1 prints no `&dyn FnMut` |
-| CD-rust-21 | 10.1 | A library uses async when one of its modules holds an `async fn` |
+| CD-rust-20 | 4.1, 7.2, 10.3 | An only-called parameter of a recursive function is `&mut dyn FnMut`; every other only-called parameter is `impl FnMut`; an `await` of a call of a recursive `async` function boxes the future |
+| CD-rust-21 | 10.1 | Withdrawn (R5-028): a Rust library follows TGT6 by names |
 | CD-rust-22 | 13 | In an intrinsic row, a lambda argument is printed in parentheses and called inside the printed ... |
 | CD-rust-23 | 7.2, 8, 13 | The outer parentheses of a printed form stand only where it is an operand ... |
+| CD-rust-24 | 3.5, 7, 9 | A copy of a value whose type has `TypeDecl::clone_method` is printed `Clone::clone(r)`, not `<e>.clone()` |
 
 ### targets/swift.md
 
@@ -725,36 +728,36 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 | ID | Section | In short |
 | --- | --- | --- |
-| CD-swift-1 | 2.2 | The output compiles with and without `-default-isolation MainActor`; every declaration has its isolation word ... |
+| CD-swift-1 | 2.2 | The output compiles with and without `-default-isolation MainActor`; every declaration whose isolation would otherwise come from the default isolation has its isolation word (a top-level declaration and each member of an `extension`); a field, ... |
 | CD-swift-2 | 2.4 | Only the runtime imports the C library ... |
 | CD-swift-3 | 3.4 | A variant name starts with a small letter in every enum ... |
 | CD-swift-4 | 3.5 | In a build unit with the Swift target, two `export` or `public` top-level names with one ... |
 | CD-swift-5 | 3.4 | A user name in the list L1 is written `cn_<name>` in every scope ... |
-| CD-swift-6 | 5.2 | A `string` raw enum has a written `init?(rawValue:)` that compares with `cnStrEq` ... |
+| CD-swift-6 | 5.2 | A `string` raw enum has a written `init?(rawValue:)` that compares with `cnStrEq`; an `int` raw enum keeps the native one |
 | CD-swift-7 | 5.4, 6.1 | The items right after a named type ... |
-| CD-swift-8 | 5.2 | An enum with payload has the accessors `cnIs_V` and `cnGet_V_f` ... |
-| CD-swift-9 | 5.5 | Each parameter with `ParamDefault::native` prints its native default ... |
+| CD-swift-8 | 5.2 | An enum with payload has the accessors `cnIs_V` and `cnGet_V_f`; a legalized variant test and a narrowed payload read use them |
+| CD-swift-9 | 5.5 | A parameter prints `= <d>` exactly when `ParamDefault::native` holds. `legalize` sets it false for a `@MainActor` default function on a function that is not `@MainActor`, and it resolves every left-out argument by rule 5 ... |
 | CD-swift-10 | 7.1 | Every binding writes its type, except a writer whose initializer names its type ... |
 | CD-swift-11 | 7.1 | A compound assignment prints `p = <op form>`, `+=` on `string` the native append ... |
 | CD-swift-12 | 11.2 | Every growth of an array or a map tests the length against 2^31 - 1 and ... |
 | CD-swift-13 | 4.2, 13 | Non-generic code flattens the result of `at`, `first`, `last`, `find`, `findLast`, `pop` ... |
-| CD-swift-14 | 5.6, 12.2 | Each TYP13 constraint is a runtime protocol: `CnEq`, `CnKey`, `CnCompare`, `CnShow` (also for `Joinable`), `CnJson` ... |
-| CD-swift-15 | 12.1, 12.2 | The runtime is written item by item when used; `core` and `CnWriter` always ... |
+| CD-swift-14 | 5.6, 12.2 | Each TYP13 constraint is a runtime protocol: `CnEq`, `CnKey`, `CnCompare`, `CnShow` (also for `Joinable`), `CnJson`; `Copy` has none |
+| CD-swift-15 | 12.1, 12.2 | The runtime is written item by item when used; `core` and `CnWriter` always; `CnMap` has an index into insertion-ordered slots; `CnSet` wraps `CnMap<T, CnVoid>` |
 | CD-swift-16 | 12.2 | `CnResult` is an enum with `ok` and `err`; `CnError(error)` takes the type name and `String(describing: error)` |
 | CD-swift-17 | 2.2, 12.2 | `CnWriter` keeps a raw UTF-8 buffer in a final class, copied on write ... |
-| CD-swift-18 | 11.3 | Each `print` writes its line into a local writer and appends it to the 64 KiB ... |
+| CD-swift-18 | 11.3 | Each `print` writes its line into a local writer and appends it to the 64 KiB buffer; terminal, flush hook and before-host flush as in section 11.3. The local writer is ratified as STR7 ... |
 | CD-swift-19 | 11.2 | Under the start function `cnTrap` writes the `FAILED` line in a test program, flushes standard output ... |
 | CD-swift-20 | 11.1 | The text of `cnMain` and its call line for each form of `main` |
-| CD-swift-21 | 4.1, 12.2 | A std type is a runtime type with the prefix `Cn` ... |
-| CD-swift-22 | 2.3, 7.3, 8.2 | `Math.abs`, `Math.min`, `Math.max` print `Swift.abs`, `Swift.min`, `Swift.max`; a range loop prints `Swift.stride` ... |
-| CD-swift-23 | 5.7 | A lazy cell is one `@MainActor var cn_cell_x: CnCell<T>` with `state` and `value` ... |
-| CD-swift-24 | 5.11 | A test is the internal function `cn_test_<k>_<i>`; the test program `cn_test.swift` lists `CnTestCase` values |
+| CD-swift-21 | 4.1, 12.2 | A std type is a runtime type with the prefix `Cn`; the JSON codecs use `CnJsonWriter` and `CnJsonReader` with the listed API |
+| CD-swift-22 | 2.3, 7.3, 8.2 | `Math.abs`, `Math.min`, `Math.max` print `Swift.abs`, `Swift.min`, `Swift.max`; a range loop prints `Swift.stride`; the C math functions print the runtime wrappers `cnSin` to `cnHypot` |
+| CD-swift-23 | 5.7 | A lazy cell is one `@MainActor var cn_cell_x: CnCell<T>` with `state` and `value`, and the access function `cn_get_x`; a write runs `cn_get_x()` first |
+| CD-swift-24 | 5.11 | A test is the internal function `cn_test_<index>_<m>`; the test program `cn_test.swift` lists `CnTestCase` values |
 | CD-swift-25 | 7.2, 12.2 | A tuple is `CnTuple2` to `CnTuple6` with the fields `p0` to `p5` and an unlabeled `init` |
 | CD-swift-26 | 3.4 | In a written `init`, a field whose name is a keyword takes the internal name `cn_f<i>` |
 | CD-swift-27 | 10.2 | A task is a `@MainActor` final class with the value and the handle ... |
 | CD-swift-28 | 7.4 | A tuple or record pattern matches on a native tuple of the parts in the head ... |
 | CD-swift-29 | 7.6 | `m.set(k, f(m.get(k) ?? d))` prints `m.cnSetWith(k) { ... }` with one hash lookup |
-| CD-swift-30 | 3.3 | A protocol witness of a `public` type is `public` ... |
+| CD-swift-30 | 3.3, 5.2 | A member that satisfies a protocol requirement (`==`, `cnCmp`, `cnShow`, `cnJsonW`, `cnJsonR`) in a `public` type is `public`, because Swift requires it. It is printed for a derived item and stays outside the native ... |
 | CD-swift-31 | 3.2 | A position comment stands also before each `extension` |
 | CD-swift-32 | 10.1 | The printer prints `Func::isolation`: `@MainActor` by the causes of ASY3 in section 10.1, else `nonisolated` ... |
 | CD-swift-33 | 9.3 | A payload changes in place by `if case` with `var cn_f<i>`, empty, change, store back |
@@ -764,8 +767,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-swift-37 | 7.2, 7.4 | A variant writes its type where the expected type is an optional of its enum ... |
 | CD-swift-38 | 11.4 | The entry conversion loops over a collection with `cn_e` (and `cn_k` for a key) ... |
 | CD-swift-39 | 7.7 | `cnPrint` with one part stands on one line ... |
-| CD-swift-40 | 7.6, 12.2 | An `&` argument or a `&self` receiver whose place has an index step that is not ... |
-| CD-swift-41 | 6.4 | The JSON item of a structural type that holds `Bytes` is not native ... |
+| CD-swift-40 | 7.6, 12.2 | An `&` argument or a `&self` receiver whose place has an `Index`, an `Entry` or an `Unwrap` step that is not proved prints that step through a runtime accessor: `[cnPlace: i]` of `Array`, `[cnPlace: k]` ... |
+| CD-swift-41 | 6.4 | The JSON item of a structural type that holds `Bytes`, and of a named type whose type arguments hold `Bytes` at a generic place (`Box<Bytes>`, `Result<Bytes, string>`), is not native: the printer writes private ... |
 
 ### targets/kotlin.md
 
@@ -777,49 +780,49 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-kotlin-2 | 3.1 | The module path under the source folder of its package ... |
 | CD-kotlin-3 | 3.2 | Every module file has `@file:JvmName("CnFile")` |
 | CD-kotlin-4 | 3.2 | A module file imports the runtime with `import <base>.*` |
-| CD-kotlin-5 | 3.3, 15.6 | `Private` is `private`; `Export` has no modifier, and `internal` for a function with `Func::kotlin_inline` ... |
-| CD-kotlin-6 | 3.5 | A Canoa name that is equal to a fixed Kotlin name of section 3.5 is written ... |
-| CD-kotlin-7 | 3.6, 5.11, 11.5 | A test is the `internal` function `cn_test<index>` ... |
+| CD-kotlin-5 | 3.3 | `Private` is `private`; `Export` and `Public` have no modifier |
+| CD-kotlin-6 | 3.5 | A user name that is equal to a fixed Kotlin name of section 3.5 is written `cn_<name>`, also a field, a method, a static function, a variant and a type parameter; this covers `Result` ... |
+| CD-kotlin-7 | 3.6, 5.11, 11.5 | A test is the `internal` function `cn_test_<index>`, and the start function of a test program is `cnTestMain` |
 | CD-kotlin-8 | 5.1 | Only the class of a record or variant whose type is `Equatable` and has no type ... |
 | CD-kotlin-9 | 4 | Inside Canoa code every array, map and set has the mutable Kotlin type ... |
 | CD-kotlin-10 | 5.2 | A generic enum gives its type parameters to every variant class, with no variance ... |
 | CD-kotlin-11 | 5.4 | A function with `self` or `&self` is a member function ... |
 | CD-kotlin-12 | 5.4 | A method that assigns a store-back `self` starts with `var self = this` ... |
-| CD-kotlin-13 | 5.4 | A member named `equals`, `hashCode` or `toString` is written `cn_<name>` |
+| CD-kotlin-13 | 5.4 | A method or a static function named `equals`, `hashCode` or `toString` is written `cn_<name>`; on a `public` type it is the error `kotlin-reserved-name` |
 | CD-kotlin-14 | 5.7 | The access to a lazy top-level name `x` is the top-level property `cn_get_x` ... |
 | CD-kotlin-15 | 5.7 | In a `--debug` build every plain `let` gets accessors that test the thread, and each lazy ... |
 | CD-kotlin-16 | 5.8, 11.4 | `cnError(e)` throws `e` again when it is a `CnTrap` or a `CancellationException` ... |
 | CD-kotlin-17 | 5.10 | The native entry of a `public` function converts read-only collections (`cnListIn`, `cnMapIn`, `cnSetIn`), checks each parameter ... |
-| CD-kotlin-18 | 6.5 | A JSON reader reports a missing field, and a missing or unknown `kind`, with `failMember` ... |
-| CD-kotlin-19 | 7.5 | A guard is a Kotlin 2.2 guard condition ... |
+| CD-kotlin-18 | 6.5 | A JSON reader reports a missing field and a `kind` that names no variant with `failMember`, which gives the path of the member; `findKind()` keeps every other error of `kind` |
+| CD-kotlin-19 | 7.5 | A guard on an arm whose pattern binds no name is a Kotlin 2.2 guard condition, printed as it stands; a guard on an arm whose pattern binds a name reaches the printer as ... |
 | CD-kotlin-20 | 7.3, 7.12 | An assignment `p = v` to a native `&` binding ... |
 | CD-kotlin-21 | 7.1 | `Labeled` is `run cn_l<n>@{ ... }`, and a `Break` of its label is `return@cn_l<n>` |
-| CD-kotlin-22 | 10 | `legalize` hoists the receiver, a callee value ... |
+| CD-kotlin-22 | 10 | Lowering hoists the stored parts of a `Spawn` into temporaries (ir.md 9.5) |
 | CD-kotlin-23 | 7.4 | A loop `for (&x of xs)` over a row 7 element type copies the element into ... |
 | CD-kotlin-24 | 7.4 | The index of an `entries()` loop is the `Int` index of `withIndex()` ... |
 | CD-kotlin-25 | 7.6 | A lambda whose body is not one `return` has the label `cn_f<d>` ... |
 | CD-kotlin-26 | 7.6 | A `Keeping` lambda with a capture of the mode `Store(Copy(...))` other than `Store(Copy(FrozenCapture))` is printed inside ... |
 | CD-kotlin-27 | 7.4 | A `Counter32` header converts each bound and the step with `.toInt()` ... |
-| CD-kotlin-28 | 6.5 | A JSON item of a named type of another module has the span of the node ... |
-| CD-kotlin-29 | 6.7, 12.3, 12.4 | The record and enum types of `std` are runtime classes `Cn<Name>`, with their copy, equality ... |
+| CD-kotlin-28 | 6.5 | A JSON item of a named type of another module has the span of the node of this file that first needs it |
+| CD-kotlin-29 | 6.7, 12.3, 12.4 | The record and enum types of `std` are runtime classes `Cn<Name>`, with all their derived functions in the runtime, the JSON writer and reader included |
 | CD-kotlin-30 | 12.4, 13 | The native append forms are `cnHtmlEscapeInto`, `cnAppendFixed` ... |
 | CD-kotlin-31 | 12.4, 13 | `cnArrSlice` takes both ends as `Long` ... |
 | CD-kotlin-32 | 15.4 | The speed forms of the list classes are those of the table of section 15.4 ... |
-| CD-kotlin-33 | 5.5, 15.6 | In an `inline fun`, an `OnlyCalled` parameter of a function type that is not nullable is ... |
-| CD-kotlin-34 | 5.7 | A plain `const` is a `const val` only when its type is `int`, `float` ... |
+| CD-kotlin-33 | 5.5, 15.6 | In an `inline fun`, each inline parameter of `ir.md` 4.5, rule 6, is `crossinline`, and every other function-typed parameter is `noinline` ... |
+| CD-kotlin-34 | 5.7 | A plain `const` is a `const val` only when its type is `int`, `float`, `bool` or `string` and its initializer is one `Lit`, or `-` before a number `Lit`; every other plain `const` is ... |
 
 ### toolchain/architecture.md
 
-67 chapter decisions, `CD-architecture-n`. Full rules: [toolchain/architecture.md, "21. Index of the chapter decisions"](toolchain/architecture.md#21-index-of-the-chapter-decisions).
+69 chapter decisions, `CD-architecture-n`. Full rules: [toolchain/architecture.md, "21. Index of the chapter decisions"](toolchain/architecture.md#21-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
-| CD-architecture-1 | 1 | A workspace path is relative to the folder of the root `canoa.json`, with `/` ... |
+| CD-architecture-1 | 1 | A workspace path is relative to the folder of the root `canoa.json`, with `/`, and `..` for a dependency outside that folder. It is never absolute |
 | CD-architecture-2 | 3.1 | Step 2 also takes the import targets of each file, the entry module ... |
 | CD-architecture-3 | 3.2 | Now in TOOL2 and FFI11 (R1-021). Stage B takes the TypeScript runtime file from step 7 |
-| CD-architecture-4 | 3.3 | The order of the exit codes is that of TOOL5 (R1-031) |
+| CD-architecture-4 | 3.3 | The order of the exit codes is that of TOOL5 (R1-031). The codes map to its kinds: CN0001, CN0003 and the failure `internal` give the first 3; CN5xxx, a target that `canoa check --compile` ... |
 | CD-architecture-5 | 4.1 | `canoa_conformance` runs both the `run` cases and the `check` cases |
-| CD-architecture-6 | 4.3 | `canoa_project::json` replaces every byte of each comment of `canoa.json` outside a string with a space ... |
+| CD-architecture-6 | 4.3 | `canoa_project::json` replaces every byte of each comment of `canoa.json` outside a string with a space, except `\n` and `\r`, before `serde_json` parses it; an unterminated `/*` is a project error at the `/*` |
 | CD-architecture-7 | 4.3 | `Cargo.lock` is committed, and `deps.txt` lists every third-party package of it ... |
 | CD-architecture-8 | 4.4 | `canoa_lsp` holds both loops; its module `service` holds the Vite service and shares the transport |
 | CD-architecture-9 | 5.1 | The declaration files have the ids 0 to 9 and the paths `canoa:<name>` ... |
@@ -836,29 +839,29 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-architecture-20 | 8 | `Signatures` holds types as `Ty` trees ... |
 | CD-architecture-21 | 10 | `Facts::get` gives the conservative facts for a key with no entry |
 | CD-architecture-22 | 11.1 | Step 5 runs one time for each different lowering key ... |
-| CD-architecture-23 | 11.4 | `project_files` reads the module records sorted by module path and writes the runtime ... |
+| CD-architecture-23 | 11.4 | `project_files` reads the module records sorted by module path and writes the runtime, the Rust module tree, the declarations of inline record types (sorted by name, in the file of PRJ7), on Rust and ... |
 | CD-architecture-24 | 11.4 | The Rust root file declares `pub mod canoa` with one inline `mod` for each module ... |
-| CD-architecture-25 | 11.5 | Stage A compares the text that `lower_api`, `legalize` and `print_api` make with `.canoa/api/<target>.txt` ... |
+| CD-architecture-25 | 11.5 | Stage A compares the text that `lower_api`, `legalize` and `print_api` make with `.canoa/api/<target>.txt`, which `canoa build` and `canoa sync` write |
 | CD-architecture-26 | 11.6 | The JavaScript flavour keeps the span map of the TypeScript text ... |
 | CD-architecture-27 | 12.1 | A `MemoSet` keeps up to 8 values, and a new key replaces the oldest |
 | CD-architecture-28 | 12.2 | Step 2 runs in `Workspace::snapshot`, before any request |
 | CD-architecture-29 | 12.2 | Project files and source files share one space of ids and paths ... |
 | CD-architecture-30 | 12.3 | The keys of the memo cells are those of the table of section 12.3 |
 | CD-architecture-31 | 12.4 | `Goal::Copies` lowers each file for each configured target of the root `canoa.json` ... |
-| CD-architecture-32 | 12.4 | A file with an error of steps 1 to 3 gets no IR ... |
+| CD-architecture-32 | 12.4 | A file with an error of steps 1 to 3 gets no IR; a client writes outputs, and stage B runs, only when the build has no error |
 | CD-architecture-33 | 12.4 | A command that runs several builds shows the union of their diagnostics, sorted, each one time |
 | CD-architecture-34 | 12.6 | Cells are locked in the order output, IR, facts, check |
-| CD-architecture-35 | 12.7 | The manifest holds the owner (the path of the root `canoa.json` relative to the folder) ... |
+| CD-architecture-35 | 12.7 | The manifest holds the owner (the path of the root `canoa.json` relative to the folder), the compiler version, and each output path with the FNV-1a hash of its bytes, sorted by path; when the ... |
 | CD-architecture-36 | 13 | A `HostError` is no diagnostic: the CLI prints it and exits with 2 ... |
-| CD-architecture-37 | 13.1 | `find_sources` skips `node_modules` and `.canoa` and follows no symbolic link to a folder |
+| CD-architecture-37 | 13.1 | `find_sources` skips `node_modules` and `.canoa`, follows no symbolic link below a folder of `dirs`, and reports a missing folder in `Sources::missing` |
 | CD-architecture-38 | 13.1 | `apply` writes the manifest last, and a folder that becomes empty stays |
 | CD-architecture-39 | 13.2 | `Child` of `canoa_host` knows only frames; the protocol of the TypeScript engine is in `canoa_lsp` |
 | CD-architecture-40 | 13.3 | `watch` watches each folder alone, skips `node_modules` and `.canoa`, adds a watch for a new folder ... |
 | CD-architecture-41 | 13.4 | Every event of the language server reaches its loop through one channel |
 | CD-architecture-42 | 13.4 | A tier-2 job starts after 100 ms with no event |
-| CD-architecture-43 | 13.5 | After an `update`, the service builds all files for each platform and mode in use, and ... |
-| CD-architecture-44 | 14.1 | Every source range of a span map is in the one source file of its output ... |
-| CD-architecture-45 | 14.2 | Every printer writes a position comment `// <path>:<line>` before the attributes of each top-level item, made ... |
+| CD-architecture-43 | 13.5 | Now in TOOL10 (R5-114): after an `update`, the service builds all files for each platform and mode in use and compares each build with the base of that pair, the last build of all ... |
+| CD-architecture-44 | 14.1 | Every source range of a span map is in the one source file of its output file; code from another file is `Made`, with the span of the first node of this file that ... |
+| CD-architecture-45 | 14.2 | Every printer writes a position comment `// <path>:<line>` before the attributes of each top-level item, made items included, and of each function or method inside a type; fields, variants, imports and statements get none |
 | CD-architecture-46 | 14.4 | The map file of Rust ... |
 | CD-architecture-47 | 15 | No output depends on the numbers of `FileId` or on another number of a run |
 | CD-architecture-48 | 15 | Generated text uses `\n` on every host; raw target text keeps its bytes |
@@ -874,13 +877,15 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-architecture-58 | 7.2, 7.3, 8 | A top-level `const` or `let` with a pattern gives one item ... |
 | CD-architecture-59 | 8 | Step 2 records its errors as `SigError`s with places, not spans ... |
 | CD-architecture-60 | 10 | The witnesses of W1 live in `Facts::witnesses`, outside `FnFacts` ... |
-| CD-architecture-61 | 11.4 | The TypeScript printer fills `ModuleMeta::mirror` ... |
+| CD-architecture-61 | 11.4 | The TypeScript printer fills `ModuleMeta::mirror`; `canoa_emit_ts::mirror` makes, as tool files, the files of the mirror of FFI8 (R5-034): one mirror file for each module of the build unit (`types/<p>.d.<e>.ts` for the root package, `types/cn_deps/<name>/<q>.d.<e>.ts` ... |
 | CD-architecture-62 | 12.2 | `Workspace::set_not_utf8` keeps the valid prefix as the text, an empty module ... |
 | CD-architecture-63 | 9 | Step 3 writes the facts that a declaration fixes into the local facts ... |
 | CD-architecture-64 | 8 | The input order of step 2 is the ten declaration files by id ... |
-| CD-architecture-65 | 9, 10 | The local facts of a top-level initializer that is a constant initializer have `constant: true` ... |
-| CD-architecture-66 | 12.2 | `Workspace::fork` makes a copy that shares the slots ... |
-| CD-architecture-67 | 8 | `canoa_project` sets `twin` on a `.cn` file whose module also has a `.canoa` file ... |
+| CD-architecture-65 | 9, 10 | The local facts of a top-level initializer that is a constant initializer have `constant: true` and are empty otherwise. `Facts::constants` holds the bindings of these initializers, outside `FnFacts`; the solver keeps only the other ... |
+| CD-architecture-66 | 12.2 | `Workspace::fork` makes a copy that shares the slots, the facts cell and the counter of `summary_gen` with its workspace; a client changes only the texts of source files in a copy |
+| CD-architecture-67 | 8 | `canoa_project` sets `twin` on a `.cn` file whose module also has a `.canoa` file; step 2 reports `same-module-name` one time for each such file, at offset 0 of the `.cn` file (`SigPlace::File`) with a ... |
+| CD-architecture-68 | 12.2, 8 | `Workspace::snapshot` makes `main-file-missing` and `entry-without-main` in every new snapshot, after project-model point 2 and before signature step 2, unless project-model point 2 reported an error at `"main"` or `source-folder-missing` for the root package; a ... |
+| CD-architecture-69 | 11.5 | `Snapshot::native_head` runs the path of section 11.5 on one declaration (`ApiDecls::One`) and gives its entry without `<kind> <name>: `; the language server reaches `lower_api`, `legalize` and `print_api` only through it |
 
 ### toolchain/ir.md
 
@@ -896,7 +901,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ir-6 | 7.2 | The variant name of a key ... |
 | CD-ir-7 | 7.3 | `info` is written by hand and tested against the prelude text ... |
 | CD-ir-8 | 7.4 | The closed enum `RtOp` holds the operations that only the compiler writes |
-| CD-ir-9 | 8.1, 8.2 | A structural derived item is made only when a node needs it ... |
+| CD-ir-9 | 8.1, 8.2 | A structural derived item is made only when a node needs it. Lowering numbers the items from 1 in the order of the first need, by the walk and the queue of section 8.2, ... |
 | CD-ir-10 | 8.1 | The copy of a `TextWriter` is the runtime operation `RtOp::Builtin(DerivedKind::Copy)` |
 | CD-ir-11 | 8.2 | `FileIr::copy_fns` gives the copy function of each owned type that a copy copies ... |
 | CD-ir-12 | 8.3.4 | `JsonWriter` and `JsonReader` are opaque types of the runtime |
@@ -907,91 +912,92 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ir-17 | 10.2.1 | `==` and the order operators on a type that is not a number, `bool`, `char` ... |
 | CD-ir-18 | 10.2.6 | Every parameter default has a hidden function, also when every target prints a native default |
 | CD-ir-19 | 10.2.6, 10.2.7 | A hidden default function has the visibility of its function or of its type ... |
-| CD-ir-20 | 10.2.6 | `legalize` drops an `Arg::Default` only inside a trailing run of left-out arguments whose native defaults the ... |
+| CD-ir-20 | 10.2.6, 11.4 | On every target `legalize` drops an `Arg::Default` only inside a trailing run of left-out arguments whose native defaults the row prints. On TypeScript a hidden argument ends the run |
 | CD-ir-21 | 10.2.7 | The fields of a record literal are in the order of evaluation ... |
 | CD-ir-22 | 4.8, 10.2.8 | Lowering wraps a function value that is not a lambda at a `@called` prelude parameter ... |
 | CD-ir-23 | 10.2.9 | In the copy of an append form, each `Exit` with `return` is first split into an ... |
-| CD-ir-24 | 10.2.9 | The append form of a method is a method ... |
+| CD-ir-24 | 10.2.9 | The append form of a method is a method; it is `Export` when its function is `Export` or `Public`, and `Private` otherwise |
 | CD-ir-25 | 10.2.10 | Lowering makes a chain node only where the two orders of the printers give the same ... |
-| CD-ir-26 | 10.3 | The IR carries the warning-free forms of TEST2 ... |
-| CD-ir-27 | 11.1 | The capability table has the rows 16 to 23 in addition to the rows of TGT7 ... |
+| CD-ir-26 | 10.3 | The IR carries the warning-free forms of TEST2: lowering writes redundant tests as plain forms, and `legalize` computes `changed`, `unused`, the unused private items and the imports at its end |
+| CD-ir-27 | 11.1 | The capability table has the rows 16 to 25 in addition to the rows of TGT7 ... |
 | CD-ir-28 | 11.3 | `legalize` runs its rewrites in the order of section 11.3 and ends with the clean-up step |
 | CD-ir-29 | 11.4, 14.3 | The split of `a ?? <exit>` with a simple `a` tests `a` itself ... |
-| CD-ir-30 | 11.4 | Rows 3 and 9 rewrite the whole `match` into a labeled block of `if` statements ... |
+| CD-ir-30 | 11.4 | Rows 3, 9 and 24 rewrite the whole `match` into a labeled block of `if` statements ... |
 | CD-ir-31 | 11.4 | The holder of row 7 has the type parameters of its function ... |
 | CD-ir-32 | 12.5 | The canonical spellings of made names, with `cn_p<i>_<kind>` for the hidden parameters of TYP13 |
 | CD-ir-33 | 12.7 | `print_api` prints the IR of `lower_api` after `legalize` for its target |
 | CD-ir-34 | 13 | The validator runs at the end of step 5 ... |
 | CD-ir-35 | 4.3, 10.2.11 | A top-level binding with a pattern is one private cell `cn_state_<first>` ... |
 | CD-ir-36 | 2, 4.2, 11.3 | `FileIr::others` holds the heads of the items of other modules that the nodes name ... |
-| CD-ir-37 | 3.3, 7.4, 10.1 | With `options.probe` on, lowering inserts the alias probe after the ownership pass ... |
+| CD-ir-37 | 3.3, 7.4, 10.1 | With `options.probe` on, lowering inserts the alias probe after the ownership pass: one `$Probe` call after each statement that completes, for each live local whose type has a text; the liveness is computed also ... |
 | CD-ir-38 | 8.3.3, 10.2.9, 12.5 | Sub-step 3 gives each derived text item an append form, spelled `<the spelling of the item>_into` |
 | CD-ir-39 | 8.1 | A derived item of a named type, and its append form ... |
 | CD-ir-40 | 9.2 | The hoist algorithm moves only the parts before `p` that conflict with `p`, simple or not ... |
-| CD-ir-41 | 11.4 | On Rust and Swift, `return e` with `e` of type `never` becomes `e`, the statements after ... |
+| CD-ir-41 | 11.4 | On Rust and Swift, `return e` with `e` of type `never` becomes `e`, the statements after a statement that does not complete are removed, the parts before an operand of type `never` that are ... |
 | CD-ir-42 | 9.5, 10.2.9 | A template in append position holds no `Exit` ... |
-| CD-ir-43 | 6.6, 7.4, 9.5, 10.2.1, 10.2.6, 10.2.8 | Before each call of an `extern fn`, lowering hoists the parts that run before the call ... |
-| CD-ir-44 | 8.1, 8.4, 11.1, 11.3 | One IR serves both rules of TOOL2 for JSON codecs ... |
+| CD-ir-43 | 6.6, 7.4, 9.5, 10.2.1, 10.2.6, 10.2.8 | Before each call of an `extern fn`, lowering hoists the parts that run before the call and are not quiet, and then inserts the statement `$Flush()` (`RtOp::Flush`) right before the statement of the call. ... |
+| CD-ir-44 | 8.1, 8.4, 11.1, 11.3 | One IR serves both rules of TOOL2 for JSON codecs: lowering makes the writer and the reader of each named `Json` type of the file, used or not, and the items of the other ... |
 | CD-ir-45 | 8.3.4 | The reader of a record keeps the flag `ki` "the key was read" also for an ... |
 | CD-ir-46 | 8.1, 12.3 | On Rust and Swift a shape needs a JSON codec when the legalized IR of a ... |
 
 ### toolchain/cli-and-projects.md
 
-51 chapter decisions, `CD-cli-n`. Full rules: [toolchain/cli-and-projects.md, "17. Chapter decisions"](toolchain/cli-and-projects.md#17-chapter-decisions).
+52 chapter decisions, `CD-cli-n`. Full rules: [toolchain/cli-and-projects.md, "17. Chapter decisions"](toolchain/cli-and-projects.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
 | CD-cli-1 | 3.2 | Long flags only, `--flag value` or `--flag=value`, each once; `--` ends the flags ... |
-| CD-cli-2 | 3.3 | The project is the first `canoa.json` from the current folder upwards; no `--project` flag ... |
+| CD-cli-2 | 3.3 | The project is the first `canoa.json` from the current folder upwards; no `--project` flag; no stop at `.git` |
 | CD-cli-3 | 3.4 | `--ownership on\|off` and `--facts normal\|conservative` are taken by `check --copies`, `build`, `watch`, `run` and `test` ... |
 | CD-cli-4 | 3.5 | The human form of messages goes to standard error ... |
 | CD-cli-6 | 3.7, 3.8 | The JSON form: one object per line, keys in schema order, no spaces, only `"` ... |
 | CD-cli-7 | 3.7 | The phases of `--timings` |
-| CD-cli-8 | 3.8 | A line of `check --copies` is the object of CD-ownership-27 with `type: "copy"` first ... |
+| CD-cli-8 | 3.8 | A line of `check --copies` is a `copy` message with the fields of CD-ownership-27, from `type` to `configs`, and its `file` is a workspace path; the counts of the reasons are the field `summary` ... |
 | CD-cli-9 | 3.10 | Only `CANOA_BINARY` and `NO_COLOR` are read from the environment ... |
 | CD-cli-10 | 3.11 | In a build with several targets, a target whose build has an error writes nothing, and ... |
-| CD-cli-11 | 4.1 | Stage A runs only when steps 1 to 3 gave no error ... |
-| CD-cli-12 | 4.2 | An entry of `check --copies` that only some configurations have ends ... |
+| CD-cli-11 | 4.1 | The API comparison of stage A runs only when steps 1 to 3 gave no error; else `Goal::Facts` runs with no recorded text, so step 4 and `fact_warnings` still run, and the warnings that ... |
+| CD-cli-12 | 4.2 | An entry of `check --copies` that only some configurations have ends with the line `only in: …`, after the explanation and the `fix:` line |
 | CD-cli-13 | 4.4 | `canoa build` prints `input` messages first ... |
 | CD-cli-15 | 4.5 | `canoa watch` never runs a native build tool ... |
-| CD-cli-16 | 4.6 | `canoa sync` removes the recorded API of a target that is no longer configured ... |
+| CD-cli-16 | 4.6 | `canoa sync` removes the recorded API of a target that is no longer configured, when its first line is `canoa-api 1 <t>` |
 | CD-cli-17 | 4.8 | A missing toolchain of one target is a failure for that target ... |
 | CD-cli-18 | 4.8 | The test program runs in the package folder with an empty standard input |
 | CD-cli-19 | 4.8 | The standard error of a test run is printed ... |
 | CD-cli-20 | 4.9 | `canoa fmt --check` writes nothing and exits with 1 when a file would change |
-| CD-cli-22 | 4.13 | `canoa new` takes one folder and `--template`, asks nothing, needs an empty or new folder ... |
+| CD-cli-21 | 4.10 | Withdrawn: `canoa fix` follows typescript-forms 2.7 (CD-tsforms-8), with one limit of 16 rounds |
+| CD-cli-22 | 4.13 | `canoa new` takes one folder and `--template`, asks nothing, needs an empty or new folder, converts the name to a package name, embeds the Gradle wrapper, runs no tool and uses no network |
 | CD-cli-23 | 4.14 | `canoa init` finds the ecosystem by the first file of a fixed list |
 | CD-cli-24 | 5.1 | Two equal keys in one object are `project-value` ... |
-| CD-cli-25 | 5.3 | Paths in `canoa.json` are relative, with `/` ... |
+| CD-cli-25 | 5.3 | Paths in `canoa.json` are relative, with `/`; `src` stays inside the package folder and outside `.canoa/` and `node_modules`; `out` stays outside `.canoa/` |
 | CD-cli-26 | 5.4 | The rule of a package name and of a dependency key ... |
 | CD-cli-27 | 5.4 | The default of `src` by the files of the package folder |
 | CD-cli-28 | 5.4 | `swift.module` is required; `kotlin.package` is required ... |
 | CD-cli-29 | 5.4 | The native names, platforms and `out` of a dependency are checked and not used ... |
-| CD-cli-30 | 5.10 | The project model has `Package::main`, `Package::deps` and `TargetConfig::native` |
+| CD-cli-30 | 5.10 | The project model has `Package::main` (the key and its span), `Package::deps` and `TargetConfig::native` (`architecture.md`, section 12.2); section 5.10 fills them |
 | CD-cli-31 | 6.1 | A package imports only the packages that its own `canoa.json` lists |
-| CD-cli-32 | 6.2 | The identity of a package is the workspace path of its folder ... |
-| CD-cli-33 | 6.3 | A top-level folder or module with the name of a dependency is `package-name-collision` |
+| CD-cli-32 | 6.2 | The identity of a package is the workspace path of its folder, with `.` and `..` resolved by text; no symbolic link is followed; the build unit is loaded breadth-first in the order of ... |
+| CD-cli-33 | 6.3 | A top-level module or folder whose name, with `-` written `_`, is the name of a package that its package depends on, directly or not, is `package-name-collision` |
 | CD-cli-34 | 8.1 | The default output folder of each target |
-| CD-cli-35 | 8.2 | The names of the project files ... |
-| CD-cli-36 | 8.5 | An old manifest with another owner, or a second root in one Swift module, is `two-output-roots` ... |
-| CD-cli-37 | 8.5 | The compiler never overwrites a file that is not in the old manifest ... |
+| CD-cli-35 | 8.2 | The names of the project files: `cn_root.rs`, `cn_rt.*`, `cn_rec.*`, `cn_test.*` with `cn_test_main` (`cnTestMain`) in the package `<base>` on Kotlin. Now in PRJ7 (R5-103) |
+| CD-cli-36 | 8.5 | An old manifest with another owner, or any other manifest below the source root of the native module (`Sources/<X>/` outside hidden folders; `src/<S>/kotlin/` and `src/<S>/java/`), is `two-output-roots`, and the folder is not touched |
+| CD-cli-37 | 8.5 | The compiler never overwrites a file that is not in the old manifest and has no header |
 | CD-cli-38 | 8.5 | In the tool folder a path of the old manifest is removed without the header test |
 | CD-cli-40 | 10.1 | Stage B writes `.canoa/tsconfig.json` when its bytes differ, before it runs `tsc` |
 | CD-cli-41 | 10.3 | `build.rs` passes `--release` when `PROFILE` is `release`, else `--debug` |
-| CD-cli-42 | 10.5 | The Xcode Run Script compares the manifest before and after `canoa build` ... |
+| CD-cli-42 | 10.5 | The Xcode Run Script compares the files of the generated folder, the manifest included, before and after `canoa build`, and fails with "Build again" when one was written or removed (PRJ2) |
 | CD-cli-43 | 10.6, 10.7 | The Gradle task takes the mode from `-PcanoaRelease=true` on the JVM ... |
 | CD-cli-44 | 10.8 | The scripts use the POSIX form `./gradlew`; on Windows the user sets `script-shell` or runs `gradlew.bat` |
 | CD-cli-45 | 11.1 | The scratch platform: `node` for `ts`, `jvm` for `kotlin`, the machine for `swift` and `rust` |
 | CD-cli-46 | 11.1 | The tool of each scratch host, with Gradle from the `gradlew` of the host project first |
-| CD-cli-47 | 11.1 | The scratch hosts emit only their modules, through `Files::Some(list)` ... |
+| CD-cli-47 | 11.1 | The scratch hosts emit only their modules, through `Files::Some(list)`: steps 1 to 4 on every file, steps 5 to 7 on the list |
 | CD-cli-48 | 11.3 | The Rust scratch host has an empty `[workspace]` and its own `--target-dir` |
 | CD-cli-49 | 12.1 | The Swift module `AppCore` and the Kotlin base package `dev.example.<n>` of the templates |
-| CD-cli-50 | 12.4 | `swift --ios` writes the SwiftUI files and the Run Script ... |
-| CD-cli-51 | 12.8 | `canoa init` writes a hook file only when it does not exist ... |
+| CD-cli-50 | 12.4 | `swift --ios` writes the SwiftUI files and the Run Script, and prints the steps that make the Xcode project in `App/<Name>/`; no `project.pbxproj` |
+| CD-cli-51 | 12.8 | `canoa init` writes a hook file only when it does not exist, and prints the lines for the files that exist |
 | CD-cli-52 | 13 | The examples install `canoa` from `file:../npm/canoa`, and CI sets `CANOA_BINARY` to the executable of the job |
-| CD-cli-53 | 14.1 | `native-dependency-missing` is a warning found by a text test of the manifest |
+| CD-cli-53 | 14.1 | `native-dependency-missing` is a warning found by a text test of the manifest; on Rust the test also reads the features of the line of each crate, and `"full"` counts as all of them |
 | CD-cli-54 | 13 | `hosts/swiftpm` commits its generated folder, and CI checks that `canoa build` changes nothing in it |
-| CD-cli-55 | 5.10 | The client gives the workspace the source folders that exist (`Workspace::set_source_folders`) ... |
+| CD-cli-55 | 5.10 | The client gives the workspace the source folders that `find_sources` did not find (`Workspace::set_missing_folders`). The list starts empty, so a client that reads no folder gets no `source-folder-missing` |
 
 ### toolchain/editors-and-lsp.md
 
@@ -1000,9 +1006,9 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | ID | Section | In short |
 | --- | --- | --- |
 | CD-editors-1 | 2.1 | `canoa lsp` takes no argument except `--stdio`, which it ignores ... |
-| CD-editors-2 | 2.2 | The server holds one workspace for each root package ... |
+| CD-editors-2 | 2.2 | The server holds one workspace for each root package: the owner of a file is the nearest `canoa.json` above it; a text goes to every workspace whose build unit holds it; a request is ... |
 | CD-editors-3 | 2.2 | A loose file (no owner, outside the build unit of its owner, or a URI scheme ... |
-| CD-editors-4 | 2.2 | Only the URI scheme `file` names a source file ... |
+| CD-editors-4 | 2.2 | Only the URI scheme `file` names a source file; the path is the decoded URI, with no link followed |
 | CD-editors-5 | 2.6 | Diagnostics are pulled only; a client without pull gets one message; pushed diagnostics are [next] |
 | CD-editors-6 | 2.6 | `resultId` is a counter of the file; an equal list with an equal id answers `unchanged` |
 | CD-editors-7 | 2.6 | A tier-2 job covers the open files of one workspace ... |
@@ -1016,42 +1022,42 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-15 | 3.3 | The expected enum of completion comes from nine contexts read from `BodyTypes` and the signatures |
 | CD-editors-16 | 3.3 | Resolve runs completion again on the same version and adds the doc comment |
 | CD-editors-17 | 3.4 | The contents of a hover ... |
-| CD-editors-18 | 3.4 | The native line of a non-`public` `extern` declaration comes from the same path as the recorded ... |
-| CD-editors-19 | 3.4 | With an error in the build unit, the hover shows one line in place of the ... |
+| CD-editors-18 | 3.4 | The native line of each target is the text of `Snapshot::native_head`, marks included, in one fence; a non-`public` `extern` declaration gets it from the same path as the recorded API (`../language/interop.md`, section 10.2, rule ... |
+| CD-editors-19 | 3.4 | With an error in the build unit, the hover shows one line in place of the native signatures |
 | CD-editors-20 | 3.5 | Go to definition answers `null` for a target in a declaration file |
 | CD-editors-21 | 3.6 | Signature help: one signature, the active parameter by commas, `...` stays active |
 | CD-editors-22 | 3.7 | The kinds, ranges, selection ranges and children of document symbols |
 | CD-editors-23 | 3.8 | Formatting answers one minimal edit, `null` on a syntax error, and ignores the options |
-| CD-editors-24 | 3.9 | `source.fixAll.canoa` is offered when its kind passes the `only` filter by the prefix rule of LSP ... |
+| CD-editors-24 | 3.9 | `source.fixAll.canoa` is offered when its kind passes the `only` filter by the prefix rule of LSP 3.17, and runs the rounds of `canoa fix` on a copy of the workspace; a fix with an ... |
 | CD-editors-25 | 4.2, 4.8 | The messages when the engine is off ... |
 | CD-editors-26 | 4.2 | The engine starts after the first stage-B job of its root package ... |
 | CD-editors-27 | 4.3 | A question to the engine has a time limit of 2 seconds |
-| CD-editors-28 | 4.4 | Before a question, the server writes the generated file of the current text into the check ... |
+| CD-editors-28 | 4.4 | Before a question, the server writes the generated file of the current text into the check folder with a `WritePlan` of that one file that it makes itself, never with `plan_writes`; a completion after ... |
 | CD-editors-29 | 4.6, 4.7 | Signature help on both wires comes from `typeToString` of the callee type ... |
 | CD-editors-30 | 5.1 | Scenes call `serve(connection, ServeOptions { idle: Idle::Manual })` with a connection in memory ... |
 | CD-editors-31 | 6.2 | The VS Code extension has no setting for the path of the binary |
 | CD-editors-32 | 6.2 | The VS Code extension does not turn on format on save |
 | CD-editors-33 | 6.3 | In Restricted Mode the VS Code extension starts no server |
-| CD-editors-34 | 6.3 | In VS Code, the manifest folder of PRJ5 is the folder of the `canoa.json` that owns ... |
+| CD-editors-34 | 6.3 | In VS Code, the manifest folder of PRJ5 is the folder of the `canoa.json` that owns the first open Canoa document with the scheme `file`; a `node_modules/canoa` without the platform package stops the lookup ... |
 | CD-editors-35 | 6.3 | The VS Code extension holds no binary; it is one VSIX for all platforms |
 | CD-editors-36 | 6.5 | The TextMate patterns of the contextual keywords, with the word as group 1 ... |
 | CD-editors-37 | 6.5 | The three TextMate rules of raw text for each tag ... |
 | CD-editors-38 | 6.7 | The snippets |
 | CD-editors-39 | 6.8 | `schemas/canoa.schema.json` is the copy of the JSON Schema of `cli-and-projects.md`, section 5.5 ... |
 | CD-editors-40 | 6.10 | The extensions take the version of the release of `canoa` ... |
-| CD-editors-41 | 7.2 | The Zed extension declares one capability, `process:exec` of any command with the one argument `--exe-path` ... |
-| CD-editors-42 | 7.3 | The lookup of the binary in Zed: `CANOA_BINARY` ... |
+| CD-editors-41 | 7.2 | The Zed extension declares one capability, `process:exec` of any command with the one argument `--exe-path`, and downloads no file; when the run is refused, it starts the file on `PATH` as it is |
+| CD-editors-42 | 7.3 | The lookup of the binary in Zed: `CANOA_BINARY`; the platform package at four places under the root of the worktree, with the message of `cli-and-projects.md`, section 9 and the words "or set CANOA_BINARY" when ... |
 | CD-editors-43 | 7.5 | The injections of Zed name the languages `typescript`, `rust`, `swift`, `kotlin`; `overrides.scm` is in 0.1 ... |
 | CD-editors-44 | 8.1 | The tree-sitter folder has no bindings in 0.1 |
-| CD-editors-45 | 8.2 | The rules of `grammar.js`: names, children, fields (with the Words that carry `name`), statement ends ... |
+| CD-editors-45 | 8.2 | The rules of `grammar.js`: names, children, fields (with the Words that carry `name`), statement ends, words as names, precedence, `>`, the one conflict, no rule for errors |
 | CD-editors-46 | 8.3 | The algorithm of the external scanner |
 | CD-editors-47 | 9.2 | The generated parts of the three editor files, the lists they hold and their order ... |
 | CD-editors-48 | 9.3 | A `MISSING` node fails the check of the examples, as an `ERROR` node does |
-| CD-editors-49 | 2.6 | `codeDescription.href` is `https://canoalang.org/errors/<code>`; a code CN0xxx has none |
-| CD-editors-50 | 2.6 | One stage-B queue for all workspaces and one stage-B job at a time ... |
+| CD-editors-49 | 2.6 | Now in TOOL5 (R5-112): `codeDescription.href` is `https://canoalang.org/errors/<code>`; a code CN0xxx has none |
+| CD-editors-50 | 2.6 | One stage-B queue for all workspaces and one stage-B job at a time; a root package whose `tsc` cannot run gets the one warning `typescript-not-checked` on its root `canoa.json` |
 | CD-editors-51 | 2.4, 2.6 | One edit counter for each workspace ... |
 | CD-editors-52 | 2.2 | A new text of a `canoa.json` runs the discovery of section 2.2 again for its workspace |
-| CD-editors-53 | 4.5 | From Canoa to the engine, the entry that holds or ends at the offset, the shortest ... |
+| CD-editors-53 | 4.5 | From Canoa to the engine, the entry that holds or ends at the offset, the shortest one; from the engine to Canoa, a span maps only inside one `Raw` entry or one entry whose ... |
 | CD-editors-54 | 3.1 | In the content of a raw text, the word at an offset is the run of ... |
 | CD-editors-55 | 5.2, 10 | The time of the gate of M4 is the row of the compiler benchmark of `testing.md` ... |
 
@@ -1062,7 +1068,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | ID | Section | In short |
 | --- | --- | --- |
 | CD-npm-1 | - | The mirror is printed from a build of the mirror configuration ... |
-| CD-npm-2 | - | Paths in service messages are absolute real paths with `/` (protocol paths) ... |
+| CD-npm-2 | - | Paths in service messages are absolute real paths with `/` (protocol paths); the service converts them to workspace paths by the package folder that holds them |
 | CD-npm-3 | - | `engines.node` is `>=24` for `canoa` and `create-canoa` |
 | CD-npm-4 | - | The `typescript` peer range is `>=<oldest minor of the table>`, today `>=6.0.0` |
 | CD-npm-5 | - | The table of supported `tsc` versions is `canoa_host::SUPPORTED_TSC` |
@@ -1072,18 +1078,18 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-npm-9 | - | The release builds with Rust 1.98, the `rust-version` of the workspace |
 | CD-npm-10 | - | Windows builds link the C runtime statically (`+crt-static`) |
 | CD-npm-11 | - | The glibc fallback targets glibc 2.28 with `cargo zigbuild` |
-| CD-npm-12 | - | With the glibc fallback, the lookup takes `cli-<s>-<p>` and then `cli-<s>-<p>-musl` ... |
-| CD-npm-13 | - | A smoke job on each of the six platforms is the green job that publishing needs ... |
+| CD-npm-12 | - | With the glibc fallback, the lookup takes `cli-<s>-<p>` and then `cli-<s>-<p>-musl`; no tool detects the C library |
+| CD-npm-13 | - | Each platform package of the stage has a smoke job on a machine of its system and processor, and a red smoke job stops the release; `optionalDependencies` list exactly the platform packages of the ... |
 | CD-npm-14 | - | `canoa/vite`, `canoa/bun`, the service and the template `web` come at M5 |
-| CD-npm-15 | - | The service exits with 2 when the current folder has no `canoa.json` ... |
+| CD-npm-15 | - | Now in TOOL10 (R5-114): The service exits with 2 when the current folder has no `canoa.json`; it does not search upward |
 | CD-npm-16 | - | The service ignores every notification and sends none |
 | CD-npm-17 | - | The diagnostic of a message has byte offsets, lines from 1 and UTF-16 columns from 0 ... |
-| CD-npm-18 | - | The methods `project` and `runtime` are added |
-| CD-npm-19 | - | `transform` answers only the diagnostics of its file ... |
-| CD-npm-20 | - | `runtime` gives the runtime of the last build of the pair in which step 7 ran ... |
-| CD-npm-21 | - | After an update, `changed` holds the modules whose JavaScript differs or that one of the two ... |
+| CD-npm-18 | - | The fields and the clients of the five methods of TOOL10 |
+| CD-npm-19 | - | `transform` answers the diagnostics of its file and the CN0001 of a project step; a file without error gets code although another file has an error |
+| CD-npm-20 | - | `runtime` gives the runtime of the last build of the pair in which step 7 ran, else -32001 |
+| CD-npm-21 | - | Now in TOOL10 (R5-114): After an update, `changed` holds the modules whose JavaScript differs or that one of the two builds lacks, each file with an error, and `virtual:canoa/runtime` when step 7 gave another ... |
 | CD-npm-22 | - | `optimize` is computed at each `project` from the summaries ... |
-| CD-npm-23 | - | The service writes the mirror also at the start |
+| CD-npm-23 | - | Now in TOOL10 (R5-114): The service writes the mirror also at the start |
 | CD-npm-24 | - | An unreadable frame header ends the service with 3 |
 | CD-npm-25 | - | The source map names the source by its file name only, with `sourcesContent` |
 | CD-npm-26 | - | `canoa()` has no options in 0.1 |
@@ -1091,12 +1097,12 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-npm-28 | - | The `client` environment always uses `browser`, whatever the `platform` of `canoa.json` |
 | CD-npm-29 | - | A worker entry is a TypeScript file; the worker build shares the service |
 | CD-npm-30 | - | Modules in memory, the check folder and the mirror share one layout: `src/x.cn.ts`, `cn_deps/<p>/…`, `cn_rt.ts` |
-| CD-npm-31 | - | Under `EmitOptions::vite`, an import of a module of another package is the relative path between the ... |
+| CD-npm-31 | - | Under `EmitOptions::vite`, an import of a module of another package is the relative path between the workspace paths of the two files |
 | CD-npm-32 | - | The Bun loader uses the platform `bun` and the mode from `NODE_ENV` |
 | CD-npm-33 | - | The mirror covers the modules of dependency packages under `cn_deps/` and the runtime declarations |
-| CD-npm-34 | - | The runtime declarations are a fixed file next to the runtime source, with the header line ... |
+| CD-npm-34 | - | The runtime declarations are a fixed file next to the runtime source, with the header line, tested against `tsc --declaration` on the text after that line |
 | CD-npm-35 | - | Mirror specifiers: `.cn` for Canoa modules, `.js` for the runtime ... |
-| CD-npm-36 | - | The mirror is written only when the build has no error ... |
+| CD-npm-36 | - | The mirror is written only when the build has no error and the project has a `ts` target |
 | CD-npm-37 | - | `.canoa/tsconfig.json` starts with the header line of PRJ6 |
 | CD-npm-38 | - | `canoa new` runs no package manager and prints the next steps of `cli-and-projects.md`, section 4.13 |
 | CD-npm-39 | - | The template pins `typescript` to `~<newest minor of the table>` and `vite` with `^` |
@@ -1107,24 +1113,24 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-npm-44 | - | One process has one service for each project folder, shared by `acquire` and `release` |
 | CD-npm-45 | - | The tests of section 11 are added to CI |
 | CD-npm-46 | - | Before 0.1 the releases of M4 and M5 have the versions `0.0.<n>` and go to `latest` ... |
-| CD-npm-47 | - | Each `project` answers from the current workspace ... |
+| CD-npm-47 | - | Each `project` answers from the current workspace; with a CN5xxx error, `packages` and `optimize` are empty and `serverPlatform` is `node` |
 | CD-npm-48 | - | At the start, `vite build` stops for every error of `project`, and the dev server only ... |
 
 ### toolchain/testing.md
 
-55 chapter decisions, `CD-testing-n`. Full rules: [toolchain/testing.md, "16. Chapter decisions"](toolchain/testing.md#16-chapter-decisions).
+58 chapter decisions, `CD-testing-n`. Full rules: [toolchain/testing.md, "16. Chapter decisions"](toolchain/testing.md#16-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
-| CD-testing-1 | 1, 6.2 | A run case has the case id `c` and its 1-based index ... |
+| CD-testing-1 | 1, 6.2 | A run case has the case id `c` and its 1-based index, with at least four digits, in the sorted list of the run cases of the run |
 | CD-testing-2 | 3.2 | A new speed form adds its row to the table of speed forms in the change ... |
 | CD-testing-3 | 3.4 | The mutation test uses seed 1, SplitMix64, 20 mutants for each file, four kinds of edit ... |
 | CD-testing-4 | 3.5 | A formatter case is `tests/format/<name>/` with `input.cn` and `output.cn` ... |
 | CD-testing-5 | 4.1 | A check case name starts with its area and `-`; a corpus check case is `corpus-<name>` |
-| CD-testing-6 | 4.1 | A check case with no `canoa.json` gets the text of section 4.1 ... |
+| CD-testing-6 | 4.1 | A check case with no `canoa.json` gets the text of section 4.1: `"src": "."` and the four targets, with the platforms `node` and `jvm`, the Swift module `CheckCase` and the Kotlin package `checkcase`; an ... |
 | CD-testing-7 | 4.3 | A check case passes when the multiset of ... |
 | CD-testing-8 | 5.3 | `engines.txt` names the TypeScript engines of a case ... |
-| CD-testing-9 | 5.3 | A file of a case folder that section 5.3 does not name is an error of ... |
+| CD-testing-9 | 4.1, 5.3 | A file of a run case folder that section 5.3 does not name, or of a check case folder that section 4.1 does not name, is an error of the case |
 | CD-testing-10 | 5.4 | The areas are a closed list of 18 names |
 | CD-testing-11 | 5.5 | A test of the runner counts the cases in `.canoa` ... |
 | CD-testing-12 | 5.6 | The JSON schema of `skip.json`: `case` (`^conformance/run/[a-z]+/[A-Za-z0-9_-]+$`), `target`, `kind`, `decision` or `issue`, `reason` ... |
@@ -1132,10 +1138,10 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-testing-14 | 5.3, 5.8 | `--bless` writes `expected.txt`, `expected.end` and `copies.txt` only ... |
 | CD-testing-15 | 5.9 | A case of the area `tests` has no `main.cn` ... |
 | CD-testing-16 | 5.11 | The equivalence test of a key is the run case `run/prelude/<key>/` or `run/std/<key>/` with `reference.cn` ... |
-| CD-testing-17 | 5.12 | The tables of the number lab become five run cases ... |
+| CD-testing-17 | 5.12 | The tables of the number lab become six run cases; `float-text-1000` uses ten functions of 100 print calls without arrays in M1, and the other tables use array literals of at most 500 elements |
 | CD-testing-18 | 6.1 | The arguments of `canoa_conformance` |
-| CD-testing-19 | 6.2 | The ten steps of the runner, with the `EmitOptions` and `BuildOptions` of each build ... |
-| CD-testing-20 | 6.3 | A native project holds the files of each case in its name space ... |
+| CD-testing-19 | 6.2 | The ten steps of the runner, with the `EmitOptions` and `BuildOptions` of each build; a native build error that maps to a case removes that case and builds again; an error that maps to ... |
+| CD-testing-20 | 6.3 | A shared native project namespaces each case and holds the whole test-build runtime outside every name space; Rust, Swift and Kotlin cases with host files, benchmarks and tool checks use a project of one ... |
 | CD-testing-21 | 6.4 | The build and run commands of each target and variant |
 | CD-testing-22 | 6.4 | `npm ci` runs once in `tests/conformance/`; each TypeScript project links its `node_modules` there |
 | CD-testing-23 | 6.4 | The modes other than `normal` build one variant of each target |
@@ -1147,30 +1153,33 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-testing-29 | 9 | The layout of the output of `canoa test` ... |
 | CD-testing-30 | 10.1 | The five classes of a corpus program ... |
 | CD-testing-31 | 10.1 | Corpus run cases are `run/corpus/<source>-<name>/`; corpus check cases are `check/corpus-<name>` |
-| CD-testing-32 | 10.2 | The respelling guide S1 to S26; S14 turns `toInt` of a `float` into `Math.trunc` |
-| CD-testing-33 | 10.4 | Nine programs move to "rewritten" because of TYP5 and SYN1; the gates keep their counts |
+| CD-testing-32 | 10.2 | The respelling guide S1 to S28; S14 turns `toInt` of a `float` into `Math.trunc`, S27 renames reserved words and S28 writes assignment lambda bodies as blocks |
+| CD-testing-33 | 10.4 | Nine programs move to "rewritten" because of TYP5 and SYN1; the gates keep their counts (TEST1; R5-127) |
 | CD-testing-34 | 10.5 | The list and the paths of the new cases |
-| CD-testing-35 | 10.5 | A check case named `ffi-*` or `foreign-*` is also checked ... |
-| CD-testing-36 | 11 | The 12 run cases and 5 check cases of the gate of M1 ... |
-| CD-testing-37 | 11 | The prelude of M1 also declares `int.div` and `string.count` ... |
+| CD-testing-35 | 10.5 | A check case with a mark `target-text-error` or `target-text-warning` configures one target; its error-free `Goal::Copies` build is followed by emission, a native tool check without warning-as-error flags and `map_tool_errors`, and all diagnostics are compared ... |
+| CD-testing-36 | 11 | The 12 run cases and 5 check cases of the gate of M1, the gate list `tests/gates/m1.txt`, and how the 60 s of the suite are measured |
+| CD-testing-37 | 11 | M1 declares `int.div`, `string.count`, `int.MAX`, `float.NaN` and `float.Infinity`; its checker accepts the methods and constants, and the port of `e01` drops `toInt` |
 | CD-testing-38 | 12.1 | `workload.toml` holds `size` and `step`; each benchmark program takes `n` and prints one digest line ... |
-| CD-testing-39 | 12.1 | `derived-list` and `tree-leaves` are gates of M5 |
+| CD-testing-39 | 12.1 | `derived-list` and `tree-leaves` are gates of M2; `numeric-loop-i32` and `numeric-loop-i64` are gates of M3 (TEST4; R5-130) |
 | CD-testing-40 | 12.2 | The harness: release builds under `target/bench/` with the release flags of TGT6, an output check ... |
 | CD-testing-41 | 12.3 | `budgets.toml` uses a subset of TOML that the runner reads itself (sections, `key = number`, comments) ... |
-| CD-testing-42 | 12.3 | `matmul` takes the budgets of the numeric loop with `int` |
+| CD-testing-42 | 12.3 | `matmul` takes the budgets of the numeric loop with `int` on TypeScript, Rust and Swift, and 4.0 on Kotlin (TEST4) |
 | CD-testing-43 | 12.4 | The benchmark machines, the comparison by CPU model ... |
 | CD-testing-44 | 12.6 | The generated project of exactly 100,000 lines ... |
-| CD-testing-45 | 12.7 | The linear-time test: best of five, sizes in significant tokens ... |
-| CD-testing-46 | 13 | The CI commands of each example, the contract test ... |
+| CD-testing-45 | 12.7 | The linear-time test, ratified by R5-129: best of five, sizes in significant tokens, `T(s2) / T(s1) <= (s2 / s1) × 1.10`, and the generators and sizes of the four hard inputs |
+| CD-testing-46 | 13 | The CI commands of each example, the contract test, and the load test in the job `bench`: the answers are checked first, each kind of request runs alone, eleven pairs of runs with the ... |
 | CD-testing-47 | 14.1, 14.2 | The runner images of the hosts (`ubuntu-24.04`, `macos-15`, `windows-2025`) and three workflow files ... |
-| CD-testing-48 | 14.2 | A gate job blocks pull requests from the change that adds its step to `tests/gates/met.txt` ... |
+| CD-testing-48 | 14.2 | A gate job blocks pull requests from the change that adds its step to `tests/gates/met.txt`; before that `ci/gate.sh` ends with 0 |
 | CD-testing-49 | 15 | A gate is a checklist with a gate list `tests/gates/<step>.txt` ... |
 | CD-testing-50 | 5.3, 6.3 | A case with `main.ts` has no Canoa entry module and configures `ts` only ... |
 | CD-testing-51 | 5.3 | A foreign-value case holds a `package.json` whose dependencies stand, with the same versions, in `tests/conformance/package.json` |
 | CD-testing-52 | 5.3 | A case name matches `[A-Za-z0-9_-]+` ... |
-| CD-testing-53 | 6.3 | The `canoa.json` of a run case uses the Swift module `Conformance` and the Kotlin package `conformance` ... |
+| CD-testing-53 | 6.3 | The `canoa.json` of a run case uses Swift module `Conformance`, Kotlin package `conformance` and the platforms `node` and `jvm`; with no file the runner gives the text of section 6.3 |
 | CD-testing-54 | 11 | The mark of `same-module-name` in `check/modules-same-name/` stands on line 1 of `util.cn` ... |
 | CD-testing-55 | 14.3 | The versions of section 14.3 are the versions that CI installs |
+| CD-testing-56 | 4.5 | A row case of SYN14 is a check case `syntax-<key>` or `syntax-<key>-<n>` of a key of `TS_LINES`, and it is the only check case with files `expected.*`. The runner builds it from the plain ... |
+| CD-testing-57 | 6.7 | The runner JSON report is an array of case records and their runs, with the draft 2020-12 schema of section 6.7; the CLI test command keeps its JSON-lines messages |
+| CD-testing-58 | 4.6 | A client check case uses `command.txt` and native fixtures; the runner executes the matching CLI binary in a scratch copy and compares its JSON diagnostics with TEST2 marks |
 
 ## 6. Evidence
 

@@ -1,11 +1,11 @@
 //! One native project for each target with every case (TEST1), its build under the settings of
 //! TEST3, and the run of one case.
 //!
-//! The conformance build of a case (`EmitOptions::namespace` and `entry`) gives files relative to
+//! The conformance build of a case (`EmitOptions::namespace`) gives files relative to
 //! the output folder. A file inside the name space of the case belongs to that case: `c0042/` on
 //! TypeScript, Rust and Kotlin, the prefix `c0042_` on Swift. Every other file, the runtime, is
 //! the same for every case, and the project holds it one time. The start function of a case is the
-//! function named `entry`, in the form of MOD3. The runner writes what is left: the entry that
+//! fixed start function, in the form of MOD3. The runner writes what is left: the entry that
 //! chooses the case by its first argument, the Rust root file, and the build files.
 
 use std::collections::BTreeMap;
@@ -26,16 +26,22 @@ pub struct Printed {
     pub files: Vec<OutputFile>,
 }
 
-/// The name of the start function of a case in the conformance build (`EmitOptions::entry`).
-pub fn entry_name(id: &str) -> String {
-    format!("cn_main_{id}")
+/// The fixed start function inside a case namespace (MOD3, TEST1).
+pub fn entry_name(target: Target, id: &str) -> String {
+    match target {
+        Target::Ts | Target::Rust => "cn_main".to_string(),
+        Target::Swift => format!("{id}_cnMain"),
+        Target::Kotlin => "cnMain".to_string(),
+    }
 }
 
 /// A native build that runs every case. TEST3 builds Swift two times.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Variant {
     Ts,
+    TsBun,
     Rust,
+    RustMinimum,
     Swift,
     SwiftMainActor,
     Kotlin,
@@ -44,8 +50,8 @@ pub enum Variant {
 impl Variant {
     pub fn target(self) -> Target {
         match self {
-            Variant::Ts => Target::Ts,
-            Variant::Rust => Target::Rust,
+            Variant::Ts | Variant::TsBun => Target::Ts,
+            Variant::Rust | Variant::RustMinimum => Target::Rust,
             Variant::Swift | Variant::SwiftMainActor => Target::Swift,
             Variant::Kotlin => Target::Kotlin,
         }
@@ -53,17 +59,19 @@ impl Variant {
 
     pub fn name(self) -> &'static str {
         match self {
-            Variant::Ts => "ts",
-            Variant::Rust => "rust",
-            Variant::Swift => "swift",
-            Variant::SwiftMainActor => "swift-main-actor",
-            Variant::Kotlin => "kotlin",
+            Variant::Ts | Variant::TsBun => "newest",
+            Variant::Rust => "stable",
+            Variant::RustMinimum => "1.98",
+            Variant::Swift => "default",
+            Variant::SwiftMainActor => "mainactor",
+            Variant::Kotlin => "jvm",
         }
     }
 }
 
 pub struct Tools {
     pub node: PathBuf,
+    pub jobs: usize,
     /// The lib folder of Gradle 9.8.1; `None`: the one below `~/.gradle/wrapper/dists`.
     pub kotlin_lib: Option<PathBuf>,
 }
@@ -93,8 +101,9 @@ fn declaration(target: Target, entry: &str) -> String {
 fn place(target: Target, path: &str) -> String {
     match target {
         Target::Rust => format!("src/canoa/{path}"),
-        Target::Kotlin => format!("src/{path}"),
-        Target::Ts | Target::Swift => path.to_string(),
+        Target::Kotlin => format!("src/conformance/{path}"),
+        Target::Swift => format!("Sources/Conformance/{path}"),
+        Target::Ts => path.to_string(),
     }
 }
 
@@ -161,7 +170,7 @@ pub fn project(target: Target, cases: &[&Printed]) -> Result<Vec<OutputFile>, St
         .collect();
     let own = match target {
         Target::Ts => vec![
-            file("main.ts", ts_entry(&starts)),
+            file("entry.ts", ts_entry(&starts)),
             file("tsconfig.json", TSCONFIG.to_string()),
             file("package.json", PACKAGE_JSON.to_string()),
         ],
@@ -174,10 +183,14 @@ pub fn project(target: Target, cases: &[&Printed]) -> Result<Vec<OutputFile>, St
             vec![
                 file("Cargo.toml", CARGO_TOML.to_string()),
                 file("src/main.rs", rust_entry(&modules, &starts)),
+                file("src/canoa/cn_root.rs", rust_root(&starts)),
             ]
         }
-        Target::Swift => vec![file("main.swift", swift_entry(&starts))],
-        Target::Kotlin => vec![file("src/Main.kt", kotlin_entry(&starts))],
+        Target::Swift => vec![
+            file("Sources/Conformance/main.swift", swift_entry(&starts)),
+            file("Package.swift", SWIFT_PACKAGE.to_string()),
+        ],
+        Target::Kotlin => vec![file("src/conformance/Entry.kt", kotlin_entry(&starts))],
     };
     for written in own {
         if files.iter().any(|printed| printed.path == written.path) {
@@ -195,7 +208,9 @@ pub fn project(target: Target, cases: &[&Printed]) -> Result<Vec<OutputFile>, St
 // TEST3: the settings of TypeScript. Node runs the `.ts` files, so the imports name them (FFI8).
 const TSCONFIG: &str = r#"{
   "compilerOptions": {
-    "target": "esnext",
+    "target": "es2025",
+    "lib": ["es2025"],
+    "moduleResolution": "nodenext",
     "module": "nodenext",
     "noEmit": true,
     "allowImportingTsExtensions": true,
@@ -214,26 +229,26 @@ const TSCONFIG: &str = r#"{
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "files": ["main.ts"]
+  "include": ["entry.ts", "cn_rt.ts", "cases/**/*.ts"]
 }
 "#;
 
-// spec gap: TEST3 names the oldest and the newest supported `tsc`, and no chapter names them; the
-// runner pins the `tsc` of this machine and the types of Node 26.
 const PACKAGE_JSON: &str = r#"{
   "private": true,
   "type": "module",
   "devDependencies": {
     "@types/node": "26.2.0",
-    "typescript": "7.0.2"
+    "tsc-oldest": "npm:typescript@6.0.3",
+    "tsc-newest": "npm:typescript@7.0.2"
   }
 }
 "#;
 
 const CARGO_TOML: &str = r#"[package]
-name = "cases"
+name = "canoa-conformance"
 version = "0.0.0"
 edition = "2024"
+rust-version = "1.98"
 publish = false
 
 [workspace]
@@ -250,69 +265,62 @@ fn ts_entry(starts: &[Start]) -> String {
             start.id, start.path, start.entry
         );
     }
-    text += "  default:\n    process.stderr.write(`canoa_conformance: no case ${cn_case}\\n`);\n";
+    text +=
+        "  default:\n    process.stderr.write(`canoa-conformance: unknown case ${cn_case}\\n`);\n";
     text + "    process.exitCode = 2;\n}\n"
 }
 
-/// The modules of the Rust root file: one inline `mod` for each folder and file (TGT3).
-#[derive(Default)]
-struct ModTree<'a> {
-    file: Option<&'a str>,
-    children: BTreeMap<&'a str, ModTree<'a>>,
-}
-
-impl<'a> ModTree<'a> {
-    fn write(&self, depth: usize, text: &mut String) {
-        let indent = "    ".repeat(depth);
-        for (name, child) in &self.children {
-            *text += &format!("{indent}pub mod {name} {{\n");
-            if let Some(path) = child.file {
-                *text += &format!("{indent}    include!(\"canoa/{path}\");\n");
-            }
-            child.write(depth + 1, text);
-            *text += &format!("{indent}}}\n");
-        }
+fn rust_name(name: &str) -> String {
+    if matches!(name, "self" | "Self" | "super" | "crate") {
+        format!("cn_{name}")
+    } else {
+        format!("r#{name}")
     }
 }
 
-fn module_path(path: &str) -> String {
-    path.strip_suffix(".rs").unwrap_or(path).replace('/', "::")
-}
-
-fn rust_entry(modules: &[&str], starts: &[Start]) -> String {
-    let mut tree = ModTree::default();
-    for path in modules {
-        let mut node = &mut tree;
-        for part in path.strip_suffix(".rs").unwrap_or(path).split('/') {
-            node = node.children.entry(part).or_default();
-        }
-        node.file = Some(path);
-    }
-    let mut text = String::from(WRITTEN);
-    text += "#![forbid(unsafe_code)]\n";
-    text += "// TEST3: `-D warnings`, as an attribute, so that no setting of the environment drops it.\n";
-    text += "#![deny(warnings)]\n\n";
-    text += "// The root module of TGT3, with the attributes of the generated root file.\n";
-    text += "#[allow(dead_code, unused_variables, unused_assignments, non_snake_case, non_camel_case_types, non_upper_case_globals)]\n";
-    text += "#[forbid(unsafe_code)]\npub mod canoa {\n";
-    tree.write(1, &mut text);
-    text += "}\n\nfn main() {\n";
-    text += "    // The first argument chooses the case; it is not an argument of the program (TEST1).\n";
-    text += "    let mut args: Vec<std::ffi::OsString> = std::env::args_os().collect();\n";
-    text +=
-        "    let case = if args.len() > 1 { args.remove(1) } else { std::ffi::OsString::new() };\n";
-    text += "    let status = match case.to_str() {\n";
+fn rust_root(starts: &[Start]) -> String {
+    let mut text = String::from(
+        "#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]\n#[forbid(unsafe_code)]\npub mod canoa {\n    pub mod cn_rt { include!(\"cn_rt.rs\"); }\n    pub fn cn_isolate() { cn_rt::isolate(); }\n",
+    );
     for start in starts {
         text += &format!(
-            "        Some(\"{}\") => canoa::{}::{}(args),\n",
+            "    pub mod {} {{ include!(\"{}/cn_root.rs\"); }}\n",
+            rust_name(start.id),
+            start.id
+        );
+    }
+    text + "}\n"
+}
+
+fn rust_entry(_modules: &[&str], starts: &[Start]) -> String {
+    let mut text = String::from(WRITTEN);
+    text += "#![forbid(unsafe_code)]\n#![deny(warnings)]\ninclude!(\"canoa/cn_root.rs\");\n\nfn main() -> std::process::ExitCode {\n    let mut all = std::env::args_os();\n    let program = all.next().unwrap_or_default();\n    let id = all.next().unwrap_or_default();\n    let args = std::iter::once(program).chain(all);\n    let status = match id.to_str().unwrap_or(\"\") {\n";
+    for start in starts {
+        let module = start
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap_or(start.path)
+            .strip_suffix(".cn.rs")
+            .unwrap_or("main");
+        let module = module
+            .split('.')
+            .map(rust_name)
+            .collect::<Vec<_>>()
+            .join("::");
+        text += &format!(
+            "        \"{}\" => canoa::{}::{}::{}(args),\n",
             start.id,
-            module_path(start.path),
+            rust_name(start.id),
+            module,
             start.entry
         );
     }
-    text += "        _ => {\n            eprintln!(\"canoa_conformance: no case {}\", case.to_string_lossy());\n            2\n        }\n";
-    text + "    };\n    std::process::exit(status)\n}\n"
+    text += "        other => { eprintln!(\"canoa-conformance: unknown case {other}\"); 2 }\n    };\n    std::process::ExitCode::from(status as u8)\n}\n";
+    text
 }
+
+const SWIFT_PACKAGE: &str = "// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(name: \"Conformance\", products: [.executable(name: \"Conformance\", targets: [\"Conformance\"])], targets: [.executableTarget(name: \"Conformance\")], swiftLanguageModes: [.v6])\n";
 
 fn swift_entry(starts: &[Start]) -> String {
     let mut text = String::from(WRITTEN);
@@ -325,18 +333,18 @@ fn swift_entry(starts: &[Start]) -> String {
         text += &format!("\n    \"{}\": {},", start.id, start.entry);
     }
     text += if starts.is_empty() { ":]\n" } else { "\n]\n" };
-    text += "let cnArgs = CommandLine.arguments\n";
-    text += "let cnCase = cnArgs.count > 1 ? cnArgs[1] : \"\"\n";
-    text += "let cnRest = Array(cnArgs.prefix(1) + cnArgs.dropFirst(2))\n";
+    text += "let cnRunnerArgs = CommandLine.arguments\n";
+    text += "let cnCase = cnRunnerArgs.count > 1 ? cnRunnerArgs[1] : \"\"\n";
+    text += "let cnRest = Array(cnRunnerArgs.prefix(1) + cnRunnerArgs.dropFirst(2))\n";
     text += "let cnStatus: Int32\nif let cnRun = cnCases[cnCase] {\n    cnStatus = await cnRun(cnRest)\n} else {\n";
-    text += "    var cnLine = \"canoa_conformance: no case \\(cnCase)\\n\"\n";
+    text += "    var cnLine = \"canoa-conformance: unknown case \\(cnCase)\\n\"\n";
     text += "    cnLine.withUTF8 { bytes in _ = write(2, bytes.baseAddress, bytes.count) }\n";
     text + "    cnStatus = 2\n}\nexit(cnStatus)\n"
 }
 
 fn kotlin_entry(starts: &[Start]) -> String {
     let mut text = String::from(WRITTEN);
-    text += "import kotlin.system.exitProcess\n\nfun main(args: Array<String>) {\n";
+    text += "package conformance\n\nimport kotlin.system.exitProcess\n\nfun main(args: Array<String>) {\n";
     text += "    // The first argument chooses the case; it is not an argument of the program (TEST1).\n";
     text += "    val rest = args.drop(1).toTypedArray()\n";
     text += "    val status = when (val case = args.firstOrNull()) {\n";
@@ -352,7 +360,7 @@ fn kotlin_entry(starts: &[Start]) -> String {
             start.id, start.entry
         );
     }
-    text += "        else -> {\n            System.err.println(\"canoa_conformance: no case $case\")\n            2\n        }\n";
+    text += "        else -> {\n            System.err.println(\"canoa-conformance: unknown case $case\")\n            2\n        }\n";
     text + "    }\n    exitProcess(status)\n}\n"
 }
 
@@ -362,6 +370,7 @@ pub struct Prepared {
     pub target: Target,
     pub launches: Result<Vec<Launch>, String>,
     pub time: Duration,
+    pub failed: BTreeMap<String, String>,
 }
 
 /// Writes the project of each target into `<work>/<target>` and builds it, each target on its own
@@ -374,49 +383,110 @@ pub fn prepare_all(
     let prepare = |target: Target, cases: &[&Printed]| {
         let watch = Stopwatch::start();
         let dir = work.join(target_name(target));
-        let launches = if cases.is_empty() {
-            Ok(Vec::new())
-        } else {
-            project(target, cases).and_then(|files| {
-                write(&dir, &files)?;
+        let mut active = cases.to_vec();
+        let mut failed = BTreeMap::new();
+        let launches = loop {
+            if active.is_empty() {
+                break Ok(Vec::new());
+            }
+            let result = project(target, &active).and_then(|files| {
+                write_project(&dir, &files)?;
                 build(target, &dir, &files, tools)
-            })
+            });
+            match result {
+                Err(error) => {
+                    let Some(ids) = error_cases(&error, &active) else {
+                        break Err(error);
+                    };
+                    for id in &ids {
+                        failed.insert(
+                            id.clone(),
+                            error.lines().take(5).collect::<Vec<_>>().join("\n"),
+                        );
+                    }
+                    active.retain(|case| !ids.contains(&case.id));
+                }
+                ok => break ok,
+            }
         };
         Prepared {
             target,
             launches,
             time: watch.elapsed(),
+            failed,
         }
     };
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = projects
-            .iter()
-            .map(|(target, cases)| (*target, scope.spawn(move || prepare(*target, cases))))
-            .collect();
-        handles
-            .into_iter()
-            .map(|(target, handle)| {
-                handle.join().unwrap_or_else(|_| Prepared {
-                    target,
-                    launches: Err("the build of the project panicked".to_string()),
-                    time: Duration::ZERO,
-                })
-            })
-            .collect()
+    canoa_base::par_map(tools.jobs, projects, |(target, cases)| {
+        prepare(*target, cases)
     })
+}
+
+/// Only primary tool locations map an error: command lines can list every source file.
+fn error_cases(error: &str, cases: &[&Printed]) -> Option<Vec<String>> {
+    let mut ids = Vec::new();
+    for line in error.lines().filter(|s| {
+        s.contains(".ts(")
+            || s.trim_start().starts_with("-->")
+            || (s.contains(".swift:") && s.contains("error:"))
+            || (s.contains(".kt:") && s.contains("error:"))
+    }) {
+        let found: Vec<_> = cases
+            .iter()
+            .filter(|case| {
+                line.contains(&format!("/{}/", case.id)) || line.contains(&format!("/{}_", case.id))
+            })
+            .collect();
+        if found.len() != 1 {
+            return None;
+        }
+        if !ids.contains(&found[0].id) {
+            ids.push(found[0].id.clone());
+        }
+    }
+    (!ids.is_empty()).then_some(ids)
+}
+
+fn write_project(dir: &Path, files: &[OutputFile]) -> Result<(), String> {
+    let before = canoa_host::read_text(&dir.join(canoa_host::MANIFEST))
+        .map_err(|e| e.to_string())?
+        .map_or_else(Manifest::default, |s| Manifest::from_json(&s));
+    let plan = canoa_project::plan_writes(files, &before, "conformance", true)
+        .map_err(|s| s.to_string())?;
+    applied(canoa_host::apply(dir, &plan))
 }
 
 /// Writes files through the host, which writes only the files whose bytes changed, so the tools of a
 /// second run find the times of the files that stayed.
 pub fn write(dir: &Path, files: &[OutputFile]) -> Result<(), String> {
+    write_and_remove(dir, files, Vec::new())
+}
+
+pub fn write_and_remove(
+    dir: &Path,
+    files: &[OutputFile],
+    remove: Vec<Box<str>>,
+) -> Result<(), String> {
     let plan = WritePlan {
         write: files.iter().collect(),
-        remove: Vec::new(),
+        remove,
+        fresh: Vec::new(),
+        tool_folder: true,
         manifest: Manifest::default(),
     };
-    canoa_host::apply(dir, &plan)
-        .map(drop)
-        .map_err(|error| error.to_string())
+    applied(canoa_host::apply(dir, &plan))
+}
+
+fn applied(result: canoa_host::ApplyResult) -> Result<(), String> {
+    if result.errors.is_empty() {
+        Ok(())
+    } else {
+        Err(result
+            .errors
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
 }
 
 /// Runs a tool of a build to its end; an error holds its output.
@@ -460,75 +530,131 @@ pub fn build(
     };
     match target {
         Target::Ts => {
-            // TEST1: the runner installs the npm packages one time for the suite.
-            let types = canoa_host::read_text(&dir.join("node_modules/@types/node/package.json"))
-                .map_err(|error| error.to_string())?;
-            if types.is_none() {
-                tool(dir, "bun", &["install", "--prefer-offline"])?;
+            let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance");
+            if canoa_host::read_text(&suite.join("node_modules/tsc-newest/package.json"))
+                .map_err(|e| e.to_string())?
+                .is_none()
+            {
+                tool(&suite, "npm", &["ci", "--ignore-scripts"])?;
             }
-            tool(dir, "bunx", &["--bun", "tsc", "-p", "tsconfig.json"])?;
-            Ok(vec![launch(
-                Variant::Ts,
-                tools.node.clone(),
-                vec!["main.ts".to_string()],
-            )])
-        }
-        Target::Rust => {
             tool(
                 dir,
-                "cargo",
-                &["build", "--quiet", "--offline", "--target-dir", "target"],
+                tools.node.to_str().ok_or("node path is not UTF-8")?,
+                &[
+                    "--input-type=module",
+                    "-e",
+                    "import { existsSync, symlinkSync } from 'node:fs'; if (!existsSync('node_modules')) symlinkSync(process.argv[1], 'node_modules', process.platform === 'win32' ? 'junction' : 'dir');",
+                    suite
+                        .join("node_modules")
+                        .to_str()
+                        .ok_or("suite path is not UTF-8")?,
+                ],
             )?;
-            let program = dir.join(format!(
-                "target/debug/cases{}",
-                std::env::consts::EXE_SUFFIX
-            ));
-            Ok(vec![launch(Variant::Rust, program, Vec::new())])
+            // Both pinned TypeScript versions check all generated files; Node runs the same text.
+            for alias in ["tsc-oldest", "tsc-newest"] {
+                let compiler = suite.join(format!("node_modules/{alias}/bin/tsc"));
+                tool(
+                    dir,
+                    tools.node.to_str().ok_or("node path is not UTF-8")?,
+                    &[
+                        compiler.to_str().ok_or("compiler path is not UTF-8")?,
+                        "-p",
+                        "tsconfig.json",
+                    ],
+                )?;
+            }
+            Ok(vec![
+                launch(
+                    Variant::Ts,
+                    tools.node.clone(),
+                    vec!["entry.ts".to_string()],
+                ),
+                launch(
+                    Variant::TsBun,
+                    PathBuf::from("bun"),
+                    vec!["entry.ts".to_string()],
+                ),
+            ])
+        }
+        Target::Rust => {
+            let mut launches = Vec::new();
+            for (version, variant) in [("1.98", Variant::RustMinimum), ("stable", Variant::Rust)] {
+                let target_dir = format!("target-{version}");
+                tool(
+                    dir,
+                    "cargo",
+                    &[
+                        &format!("+{version}"),
+                        "build",
+                        "--quiet",
+                        "--offline",
+                        "--target-dir",
+                        &target_dir,
+                    ],
+                )?;
+                launches.push(launch(
+                    variant,
+                    dir.join(format!(
+                        "{target_dir}/debug/canoa-conformance{}",
+                        std::env::consts::EXE_SUFFIX
+                    )),
+                    Vec::new(),
+                ));
+            }
+            Ok(launches)
         }
         Target::Swift => {
-            let sources = sources(files, ".swift");
-            // `-Onone` is the debug profile (TEST1). `-wmo` compiles the module in one job: without it,
-            // each job reads every file, and 200 cases build ten times slower.
-            let swiftc = |extra: &[&str], out: &str| {
-                let mut args = vec![
-                    "-swift-version",
-                    "6",
+            tool(
+                dir,
+                "swift",
+                &[
+                    "build",
+                    "--no-color-diagnostics",
+                    "-c",
+                    "debug",
+                    "-Xswiftc",
                     "-warnings-as-errors",
-                    "-Onone",
-                    "-wmo",
-                    "-module-name",
-                    "Cases",
-                ];
-                args.extend(extra);
-                args.extend(&sources);
-                args.extend(["-o", out]);
-                tool(dir, "swiftc", &args)
-            };
-            // TEST3: two builds, without and with `-default-isolation MainActor`.
-            let (plain, main_actor) = std::thread::scope(|scope| {
-                let main_actor = scope
-                    .spawn(|| swiftc(&["-default-isolation", "MainActor"], "cases-main-actor"));
-                (swiftc(&[], "cases"), main_actor.join())
-            });
-            plain?;
-            main_actor.map_err(|_| {
-                "the build with -default-isolation MainActor panicked".to_string()
-            })??;
+                ],
+            )?;
+            tool(
+                dir,
+                "swift",
+                &[
+                    "build",
+                    "--no-color-diagnostics",
+                    "-c",
+                    "debug",
+                    "-Xswiftc",
+                    "-warnings-as-errors",
+                    "-Xswiftc",
+                    "-default-isolation",
+                    "-Xswiftc",
+                    "MainActor",
+                    "--build-path",
+                    ".build-mainactor",
+                ],
+            )?;
             Ok(vec![
-                launch(Variant::Swift, dir.join("cases"), Vec::new()),
+                launch(
+                    Variant::Swift,
+                    dir.join(".build/debug/Conformance"),
+                    Vec::new(),
+                ),
                 launch(
                     Variant::SwiftMainActor,
-                    dir.join("cases-main-actor"),
+                    dir.join(".build-mainactor/debug/Conformance"),
                     Vec::new(),
                 ),
             ])
         }
         Target::Kotlin => {
-            let jars = kotlin_jars(dir, tools.kotlin_lib.as_deref())?;
+            let jars = kotlin_jars(dir, tools.kotlin_lib.as_deref())
+                .map_err(|e| format!("missing toolchain: {e}"))?;
             let separator = if cfg!(windows) { ";" } else { ":" };
             let compiler = jars.join(separator);
             let library = [jars[1].as_str(), jars[6].as_str()].join(separator);
             let mut args = vec![
+                "--enable-native-access=ALL-UNNAMED",
                 "-cp",
                 &compiler,
                 "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
@@ -539,6 +665,8 @@ pub fn build(
                 "-api-version",
                 "2.2",
                 "-Werror",
+                "-jvm-target",
+                "21",
                 "-cp",
                 &library,
                 "-d",
@@ -549,7 +677,10 @@ pub fn build(
             let first = ["-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-cp"]
                 .iter()
                 .map(|arg| arg.to_string())
-                .chain([format!("classes{separator}{library}"), "MainKt".to_string()])
+                .chain([
+                    format!("classes{separator}{library}"),
+                    "conformance.EntryKt".to_string(),
+                ])
                 .collect();
             Ok(vec![launch(Variant::Kotlin, PathBuf::from("java"), first)])
         }
@@ -563,6 +694,14 @@ const KOTLIN_JARS: &str = r#"lib="$1"
 if [ -z "$lib" ]; then lib=$(ls -d "$HOME"/.gradle/wrapper/dists/gradle-9.8.1-bin/*/gradle-9.8.1/lib 2>/dev/null | head -n 1); fi
 for name in kotlin-compiler-embeddable kotlin-stdlib kotlin-script-runtime kotlin-reflect kotlin-daemon-embeddable annotations kotlinx-coroutines-core-jvm; do
   jar=$(ls "$lib"/"$name"-[0-9]*.jar 2>/dev/null | head -n 1)
+  if [ -z "$jar" ] && [ -f "$lib/$name.jar" ]; then jar="$lib/$name.jar"; fi
+  if [ -z "$jar" ]; then
+    case "$name" in
+      kotlin-compiler-embeddable) jar=$(ls "$lib"/kotlin-compiler.jar 2>/dev/null || true);;
+      kotlin-script-runtime|kotlin-reflect|kotlin-daemon-embeddable) jar=$(ls "$lib"/"${name%-embeddable}".jar 2>/dev/null || true);;
+      annotations) jar=$(ls "$lib"/annotations-*.jar 2>/dev/null | head -n 1);;
+    esac
+  fi
   if [ -z "$jar" ]; then echo "no $name jar in ${lib:-the Gradle 9.8.1 distribution}" >&2; exit 1; fi
   echo "$jar"
 done
@@ -643,14 +782,42 @@ mod tests {
     }
 
     #[test]
+    fn tool_locations_remove_only_the_case_with_the_error() {
+        let cases = printed(Target::Ts, 2);
+        let refs: Vec<_> = cases.iter().collect();
+        assert_eq!(
+            error_cases("cases/c0002/main.cn.ts(3,2): error TS1234: broken", &refs),
+            Some(vec!["c0002".into()])
+        );
+        assert_eq!(
+            error_cases("cn_rt.ts(3,2): error TS1234: broken", &refs),
+            None
+        );
+        assert_eq!(
+            error_cases(
+                "command files: cases/c0001/main.cn.ts cases/c0002/main.cn.ts",
+                &refs
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn native_rust_modules_escape_reserved_names() {
+        assert_eq!(rust_name("loop"), "r#loop");
+        assert_eq!(rust_name("crate"), "cn_crate");
+        assert_eq!(rust_name("main"), "r#main");
+    }
+
+    #[test]
     fn the_typescript_project() {
         check(
             Target::Ts,
             expect![[r#"
-                c0001/main.cn.ts
-                c0002/main.cn.ts
+                cases/c0001/main.cn.ts
+                cases/c0002/main.cn.ts
                 cn_rt.ts
-                main.ts
+                entry.ts
                 package.json
                 tsconfig.json
 
@@ -662,13 +829,13 @@ mod tests {
                 process.argv.splice(2, 1);
                 switch (cn_case) {
                   case "c0001":
-                    (await import("./c0001/main.cn.ts")).cn_main_c0001();
+                    (await import("./cases/c0001/main.cn.ts")).cn_main();
                     break;
                   case "c0002":
-                    (await import("./c0002/main.cn.ts")).cn_main_c0002();
+                    (await import("./cases/c0002/main.cn.ts")).cn_main();
                     break;
                   default:
-                    process.stderr.write(`canoa_conformance: no case ${cn_case}\n`);
+                    process.stderr.write(`canoa-conformance: unknown case ${cn_case}\n`);
                     process.exitCode = 2;
                 }
             "#]],
@@ -681,48 +848,30 @@ mod tests {
             Target::Rust,
             expect![[r#"
                 Cargo.toml
-                src/canoa/c0001/main.rs
-                src/canoa/c0002/main.rs
+                src/canoa/c0001/cn_root.rs
+                src/canoa/c0001/main.cn.rs
+                src/canoa/c0002/cn_root.rs
+                src/canoa/c0002/main.cn.rs
+                src/canoa/cn_root.rs
                 src/canoa/cn_rt.rs
                 src/main.rs
 
                 // Written by canoa_conformance: the entry of the conformance build (TEST1).
                 #![forbid(unsafe_code)]
-                // TEST3: `-D warnings`, as an attribute, so that no setting of the environment drops it.
                 #![deny(warnings)]
+                include!("canoa/cn_root.rs");
 
-                // The root module of TGT3, with the attributes of the generated root file.
-                #[allow(dead_code, unused_variables, unused_assignments, non_snake_case, non_camel_case_types, non_upper_case_globals)]
-                #[forbid(unsafe_code)]
-                pub mod canoa {
-                    pub mod c0001 {
-                        pub mod main {
-                            include!("canoa/c0001/main.rs");
-                        }
-                    }
-                    pub mod c0002 {
-                        pub mod main {
-                            include!("canoa/c0002/main.rs");
-                        }
-                    }
-                    pub mod cn_rt {
-                        include!("canoa/cn_rt.rs");
-                    }
-                }
-
-                fn main() {
-                    // The first argument chooses the case; it is not an argument of the program (TEST1).
-                    let mut args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-                    let case = if args.len() > 1 { args.remove(1) } else { std::ffi::OsString::new() };
-                    let status = match case.to_str() {
-                        Some("c0001") => canoa::c0001::main::cn_main_c0001(args),
-                        Some("c0002") => canoa::c0002::main::cn_main_c0002(args),
-                        _ => {
-                            eprintln!("canoa_conformance: no case {}", case.to_string_lossy());
-                            2
-                        }
+                fn main() -> std::process::ExitCode {
+                    let mut all = std::env::args_os();
+                    let program = all.next().unwrap_or_default();
+                    let id = all.next().unwrap_or_default();
+                    let args = std::iter::once(program).chain(all);
+                    let status = match id.to_str().unwrap_or("") {
+                        "c0001" => canoa::r#c0001::r#main::cn_main(args),
+                        "c0002" => canoa::r#c0002::r#main::cn_main(args),
+                        other => { eprintln!("canoa-conformance: unknown case {other}"); 2 }
                     };
-                    std::process::exit(status)
+                    std::process::ExitCode::from(status as u8)
                 }
             "#]],
         );
@@ -733,10 +882,11 @@ mod tests {
         check(
             Target::Swift,
             expect![[r#"
-                c0001_main.cn.swift
-                c0002_main.cn.swift
-                cn_rt.swift
-                main.swift
+                Package.swift
+                Sources/Conformance/c0001_main.cn.swift
+                Sources/Conformance/c0002_main.cn.swift
+                Sources/Conformance/cn_rt.swift
+                Sources/Conformance/main.swift
 
                 // Written by canoa_conformance: the entry of the conformance build (TEST1).
                 #if canImport(Glibc)
@@ -748,17 +898,17 @@ mod tests {
                 // The first argument chooses the case; it is not an argument of the program (TEST1). One table
                 // and one `await`: a `switch` with an `await` in each branch makes the build of many cases slow.
                 let cnCases: [String: @MainActor ([String]) async -> Int32] = [
-                    "c0001": cn_main_c0001,
-                    "c0002": cn_main_c0002,
+                    "c0001": c0001_cnMain,
+                    "c0002": c0002_cnMain,
                 ]
-                let cnArgs = CommandLine.arguments
-                let cnCase = cnArgs.count > 1 ? cnArgs[1] : ""
-                let cnRest = Array(cnArgs.prefix(1) + cnArgs.dropFirst(2))
+                let cnRunnerArgs = CommandLine.arguments
+                let cnCase = cnRunnerArgs.count > 1 ? cnRunnerArgs[1] : ""
+                let cnRest = Array(cnRunnerArgs.prefix(1) + cnRunnerArgs.dropFirst(2))
                 let cnStatus: Int32
                 if let cnRun = cnCases[cnCase] {
                     cnStatus = await cnRun(cnRest)
                 } else {
-                    var cnLine = "canoa_conformance: no case \(cnCase)\n"
+                    var cnLine = "canoa-conformance: unknown case \(cnCase)\n"
                     cnLine.withUTF8 { bytes in _ = write(2, bytes.baseAddress, bytes.count) }
                     cnStatus = 2
                 }
@@ -772,22 +922,24 @@ mod tests {
         check(
             Target::Kotlin,
             expect![[r#"
-                src/Main.kt
-                src/c0001/main.kt
-                src/c0002/main.kt
-                src/cn_rt.kt
+                src/conformance/Entry.kt
+                src/conformance/c0001/main.kt
+                src/conformance/c0002/main.kt
+                src/conformance/cn_rt.kt
 
                 // Written by canoa_conformance: the entry of the conformance build (TEST1).
+                package conformance
+
                 import kotlin.system.exitProcess
 
                 fun main(args: Array<String>) {
                     // The first argument chooses the case; it is not an argument of the program (TEST1).
                     val rest = args.drop(1).toTypedArray()
                     val status = when (val case = args.firstOrNull()) {
-                        "c0001" -> canoa.c0001.main.cn_main_c0001(rest)
-                        "c0002" -> canoa.c0002.main.cn_main_c0002(rest)
+                        "c0001" -> conformance.c0001.main.cnMain(rest)
+                        "c0002" -> conformance.c0002.main.cnMain(rest)
                         else -> {
-                            System.err.println("canoa_conformance: no case $case")
+                            System.err.println("canoa-conformance: unknown case $case")
                             2
                         }
                     }
@@ -821,8 +973,8 @@ mod tests {
     #[test]
     fn a_printed_file_cannot_take_the_place_of_the_entry() {
         let mut cases = printed(Target::Ts, 1);
-        cases[0].files.push(file("main.ts", String::new()));
-        expect!["main.ts: a printed file has the path of a file of the runner"]
+        cases[0].files.push(file("entry.ts", String::new()));
+        expect!["entry.ts: a printed file has the path of a file of the runner"]
             .assert_eq(&project(Target::Ts, &[&cases[0]]).unwrap_err());
     }
 

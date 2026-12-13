@@ -1,0 +1,5 @@
+fn twice(n: int): int { return n * 2 }
+export fn main() {
+  const name = "Ana"
+  print(`Hi ${name}: ${twice(21)}`)
+}

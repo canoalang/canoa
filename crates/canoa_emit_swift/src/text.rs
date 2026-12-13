@@ -10,6 +10,7 @@ use canoa_ir::{Name, TempPrefix};
 const KEYWORDS: &[&str] = &[
     "Any",
     "Self",
+    "_",
     "as",
     "associatedtype",
     "await",
@@ -40,6 +41,7 @@ const KEYWORDS: &[&str] = &[
     "is",
     "let",
     "nil",
+    "open",
     "operator",
     "precedencegroup",
     "private",
@@ -66,6 +68,8 @@ const KEYWORDS: &[&str] = &[
 
 /// A name as Swift writes it: in backticks when it is a reserved word (MOD5).
 pub(crate) fn swift_name(name: &str) -> String {
+    let native = standard_name(name);
+    let name = &*native;
     if KEYWORDS.binary_search(&name).is_ok() {
         format!("`{name}`")
     } else {
@@ -145,7 +149,7 @@ pub(crate) fn float_literal(x: f64) -> String {
         }
         .to_owned();
     }
-    // spec problem: section 2.4 prints `D`, and `D` of -0.0 is "0", which reads back as +0.0. The sign stays.
+    // NUM4 preserves the sign of a literal zero.
     if x == 0.0 {
         return if x.is_sign_negative() { "-0.0" } else { "0.0" }.to_owned();
     }
@@ -162,88 +166,82 @@ pub(crate) fn float_literal(x: f64) -> String {
     }
 }
 
-/// The text of a `float` by NUM5 (`Number.prototype.toString`; section 7.2): the routine of the number lab
-/// (`labs/number-tower/rust/rt.rs`, `float_text`).
-pub(crate) fn float_text(x: f64) -> String {
-    if x.is_nan() {
-        return "NaN".to_owned();
-    }
-    if x == 0.0 {
-        return "0".to_owned(); // also -0
-    }
-    if x.is_infinite() {
-        return if x > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
-    }
-    let mut out = String::new();
-    if x < 0.0 {
-        out.push('-');
-    }
-    let a = x.abs();
-    if a < 9_007_199_254_740_992.0 && a.fract() == 0.0 {
-        let _ = write!(out, "{}", a as u64); // a whole number below 2^53 prints all its digits
-        return out;
-    }
-    // `{:e}` gives the shortest digits that read back as `a`: "d.ddde-7".
-    let shortest = format!("{a:e}");
-    let (mut digits, mut e) = split_exp(&shortest);
-    // When two candidates are at the same distance, Rust takes the upper one and ECMAScript the one with the even
-    // last digit ("662936471232937.25" is "...7.3" in Rust and "...7.2" in JavaScript). A tie needs a value with few
-    // bits after the point; the precision form `{:.N$e}` rounds the exact value half to even.
-    let bits = a.to_bits();
-    let biased = (bits >> 52) as i32;
-    let mantissa = (bits & ((1 << 52) - 1)) | if biased != 0 { 1 << 52 } else { 0 };
-    if digits.ends_with(['1', '3', '5', '7', '9'])
-        && biased.max(1) - 1075 + mantissa.trailing_zeros() as i32 >= -25
-    {
-        let even = format!("{a:.*e}", digits.len() - 1);
-        if even != shortest && even.parse::<f64>() == Ok(a) {
-            (digits, e) = split_exp(&even);
-        }
-    }
-    let k = digits.len() as i32;
-    let n = e + 1; // the value is 0.d1d2..dk * 10^n
-    if k <= n && n <= 21 {
-        out.push_str(&digits);
-        out.extend(std::iter::repeat_n('0', (n - k) as usize));
-    } else if 0 < n && n <= 21 {
-        out.push_str(&digits[..n as usize]);
-        out.push('.');
-        out.push_str(&digits[n as usize..]);
-    } else if -6 < n && n <= 0 {
-        out.push_str("0.");
-        out.extend(std::iter::repeat_n('0', (-n) as usize));
-        out.push_str(&digits);
+pub(crate) use canoa_ir::float_text;
+
+/// Swift standard names used by generated declarations (target section 3.4, L1).
+pub(crate) fn standard_name(name: &str) -> String {
+    const L1: &[&str] = &[
+        "Any",
+        "AnyObject",
+        "Array",
+        "Bool",
+        "CaseIterable",
+        "Character",
+        "CommandLine",
+        "Double",
+        "Equatable",
+        "Error",
+        "Float",
+        "Hashable",
+        "Hasher",
+        "Int",
+        "Int8",
+        "Int16",
+        "Int32",
+        "Int64",
+        "MainActor",
+        "Never",
+        "Optional",
+        "Result",
+        "Sendable",
+        "String",
+        "Substring",
+        "Swift",
+        "Task",
+        "UInt",
+        "UInt8",
+        "UInt16",
+        "UInt32",
+        "UInt64",
+        "Unicode",
+        "Void",
+        "exit",
+    ];
+    if L1.contains(&name) {
+        format!("cn_{name}")
     } else {
-        out.push_str(&digits[..1]);
-        if k > 1 {
-            out.push('.');
-            out.push_str(&digits[1..]);
-        }
-        let _ = write!(
-            out,
-            "e{}{}",
-            if n > 0 { '+' } else { '-' },
-            (n - 1).unsigned_abs()
-        );
+        name.to_string()
     }
-    out
 }
 
-/// "d.ddde-7" as its digits, with no trailing zero, and its exponent.
-fn split_exp(text: &str) -> (String, i32) {
-    let (mantissa, exponent) = text
-        .split_once('e')
-        .expect("the form `{:e}` writes an exponent");
-    let mut digits: String = mantissa.chars().filter(|&c| c != '.').collect();
-    while digits.len() > 1 && digits.ends_with('0') {
-        digits.pop();
+/// L2 affects exported top-level names; members and private names retain their spelling.
+pub(crate) fn export_name(name: &str) -> String {
+    const L2: &[&str] = &[
+        "Android",
+        "ArraySlice",
+        "Darwin",
+        "Glibc",
+        "IteratorProtocol",
+        "Musl",
+        "ObjectIdentifier",
+        "Sequence",
+        "UTF8",
+        "UnsafeBufferPointer",
+        "UnsafeMutableBufferPointer",
+        "UnsafeMutablePointer",
+        "UnsafeMutableRawBufferPointer",
+        "UnsafeRawBufferPointer",
+        "UnsafeRawPointer",
+        "_Concurrency",
+        "fatalError",
+        "isKnownUniquelyReferenced",
+        "withUnsafeMutableBytes",
+    ];
+    if L2.contains(&name) {
+        format!("cn_{name}")
+    } else {
+        name.to_string()
     }
-    (
-        digits,
-        exponent
-            .parse()
-            .expect("the exponent of `{:e}` is a whole number"),
-    )
 }
 
 #[cfg(test)]
@@ -255,7 +253,11 @@ mod tests {
         assert!(KEYWORDS.is_sorted());
         assert_eq!(swift_name("in"), "`in`");
         assert_eq!(swift_name("Self"), "`Self`");
-        assert_eq!(swift_name("open"), "open");
+        assert_eq!(swift_name("open"), "`open`");
+        assert_eq!(swift_name("String"), "cn_String");
+        assert_eq!(swift_name("Swift"), "cn_Swift");
+        assert_eq!(export_name("Glibc"), "cn_Glibc");
+        assert_eq!(swift_name("write"), "write");
         assert_eq!(swift_name("total"), "total");
     }
 

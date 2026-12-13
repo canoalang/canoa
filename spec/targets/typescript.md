@@ -50,7 +50,7 @@ The chapter covers stage [0.1]. TypeScript is the first target (ROAD): every pro
 
 ### 2.1 The language version
 
-Generated code and the runtime use ECMAScript 2025 (TGT2). They use only erasable TypeScript syntax: type annotations, type declarations, `import type`, `export type`, `as`, `satisfies` and the non-null `!`. A file with its type text replaced by spaces is a valid ECMAScript 2025 module (section 15.1).
+Generated code and the runtime use ECMAScript 2025 (TGT2). They use only erasable TypeScript syntax: type annotations, type declarations, `import type`, `export type`, `as`, `satisfies`, the non-null `!` and the `?` of an optional parameter. A file with its type text replaced by spaces is a valid ECMAScript 2025 module (section 15.1).
 
 ### 2.2 The floors
 
@@ -161,7 +161,7 @@ A foreign import `ts:./x` or `ts:../x` is relative to the folder of the Canoa so
 
 The host file `<src>/host.ts` of host-form `extern fn`s is imported in the same way, except as step 6 says (`../language/interop.md`, section 3.2).
 
-TGT2 calls the `.ts` extension of an import "configurable". The layout is that setting: the disk and check layouts write the extension, and the Vite layout, the Bun layout and the mirror drop it (step 5). No key of `canoa.json` changes a specifier (problem P21). (CD-ts-4)
+Each layout has one form of specifier (TGT2, **Imports**). The disk and check layouts write the extension `.ts` of a generated module file `<name>.cn.ts`. The Vite layout, the Bun layout and the mirror leave it out (step 5). The runtime has the fixed specifier of the table in each layout. The scratch host of `canoa run` and `canoa test` and the native project of the conformance runner use the disk form (`../toolchain/cli-and-projects.md`, section 11.2; `../toolchain/testing.md`, section 6.3). No key of `canoa.json` and no flag chooses the form. (CD-ts-4)
 
 ### 3.3 The header line and the files of step 7
 
@@ -186,7 +186,7 @@ The TypeScript name of a Canoa name (MOD5; `../toolchain/ir.md`, section 12.5):
 | --- | --- |
 | a user name of a type, function, field, variable, parameter or variant | the name itself, by the name table below |
 | a method `m` of a type `T` | `T_m`, where each `_` inside `T` or `m` is written `_0` (CD-ts-6) |
-| a made name of `../toolchain/ir.md`, section 12.5 | its canonical spelling, with its number: `cn_t3`, `cn_l1`, `cn_copy_Item`, `cn_show_4`, `cn_default_greet_1`, `cn_holder_take`, `cn_get_total`, `cn_set_counter`, `cn_p0_copy`, `cn_main`, `cn_check`, `cn_b_shift`, `cn_x_readSetting` (CD-ts-7) |
+| a made name of `../toolchain/ir.md`, section 12.5 | its canonical spelling, with its number: `cn_t3`, `cn_l1`, `cn_copy_Item`, `cn_show_4`, `cn_default_greet_1`, `cn_holder_take`, `cn_get_total`, `cn_set_counter`, `cn_p0_copy`, `cn_main`, `cn_check`, `cn_b_shift`, `cn_x_readSetting`, `cn_in1` (CD-ts-7) |
 | a name that a printed form adds in its own scope | one of `cn_v`, `cn_o`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>`, `cn_f<i>`, `CnV` (`../toolchain/ir.md`, section 12.5); this chapter uses `cn_v` for the subject of a `match` statement (section 7.5) and for the value of an entry conversion, `cn_e` for the caught value of `cn_main`, of a native entry and of the ERR5 catch (sections 5.7 and 5.10), `cn_a<i>` for the parameters of a boundary wrapper (section 5.10); it adds `cn_n`, the name argument of the access function of a pattern cell (section 5.6), and `cn_e<d>` and `cn_k<d>`, the loop variables of the entry checks (section 5.10). All of them carry the reserved prefix (ID3), so they meet no user name |
 
 Visibility (MOD2):
@@ -235,17 +235,21 @@ A method has the visibility of its type (SYN12: a function in an `impl` is visib
 2. The imports of section 3.5.
 3. The re-exports.
 4. The top-level raw blocks of the module, in source order (`../language/interop.md`, section 4.2).
-5. The items of `FileIr::items` in IR order: the items of the source with the items made for them, then the structural derived items in the order of their numbers, then the JSON items of named types of other modules, then the `cn_from<n>` conversion functions (`../toolchain/ir.md`, section 8.2). A `public` function is its native entry followed by its body `cn_b_<name>` (section 5.10); a host-form `extern fn` with `Result<T, Error>` is its wrapper `cn_x_<name>` (section 5.7, rule 7); a holder type follows its function (section 9.4).
+5. The items of `FileIr::items` in IR order: the items of the source with the items made for them, then the structural derived items in the order of their numbers, then the JSON items of named types of other modules, then the `cn_from<n>` conversion functions, then the `cn_in<n>` check functions (`../toolchain/ir.md`, section 8.2). A `public` function is its native entry followed by its body `cn_b_<name>` (section 5.10); a host-form `extern fn` with `Result<T, Error>` is its wrapper `cn_x_<name>` (section 5.7, rule 7); a holder type follows its function (section 9.4).
 6. The function `cn_check` with the check lines, when the module has a host-form `extern fn` (section 5.7).
 7. The export lines of section 3.4 for names of the name table, and the line `export { cn_x_<name> as <name> };` of each `export` or `public` host-form `extern fn` with `Result<T, Error>` (section 5.7, rule 7), in the order of their declarations in `FileIr::items`.
 
 Part 1 follows PRJ6, part 4 `../language/interop.md`, section 4.2, and part 5 `../toolchain/ir.md`, section 8.2; part 2 is section 3.5. The places of the re-exports, of `cn_check` and of the export lines are this chapter's choice: each one is a fixed place that does not depend on the items. (CD-ts-58)
 
-Each item and each line group is separated by one empty line. Before each top-level item stands its position comment `// <source path>:<line>` (TOOL11; `../toolchain/architecture.md`, section 14.2). A made item takes the line of the start of its origin, the span of its `Origin::Made` (`../toolchain/ir.md`, section 4.1, rule 6): a derived item of a named type the line of the type; a structural derived item the line of the node that first needed it, so the type for an item that a derived item of a named type needs (`cn_copy_1` of the shared sample: line 7) and the call for one that a function body needs (`cn_show_5`: line 79, the line of `print(byTag)`); `cn_main` the line of `main`; `cn_check` the line of the first host-form `extern fn`. The text of one `State` item (the value variable, the state variable `cn_cell_<x>`, the access function and the write function, section 11.4) is one group after one comment, with no empty line inside it. The native entry and the body of a `public` function, a wrapper `cn_x_<name>` and a holder type are items of their own, each with its comment and the line of its function. (CD-ts-10)
+Each item and each line group is separated by one empty line. Before each top-level item stands its position comment `// <source path>:<line>` (TOOL11; `../toolchain/architecture.md`, section 14.2). A made item takes the line of the start of its origin, the span of its `Origin::Made` (`../toolchain/ir.md`, section 4.1, rule 6): a derived item of a named type the line of the type; a structural derived item the line of the node that first needed it, so the type for an item that a derived item of a named type needs (`cn_copy_1` of the shared sample: line 7) and the call for one that a function body needs (`cn_show_8`: line 79, the line of `print(byTag)`); a JSON item of a named type of another module the line of the node that first needed it (`json.encode(x)` or `json.decode<T>(text)`), and so do the structural items that it needs first; `cn_from<n>` the line of the first conversion to its type; `cn_main` the line of `main`; `cn_check` the line of the first host-form `extern fn`. The text of one `State` item (the value variable, the state variable `cn_cell_<x>`, the access function and the write function, section 11.4) is one group after one comment, with no empty line inside it. The native entry and the body of a `public` function, a wrapper `cn_x_<name>` and a holder type are items of their own, each with its comment and the line of its function. (CD-ts-10)
 
 **Parentheses.** The tables of this chapter and of `../language/numbers-and-text.md` write an expression form in parentheses, so that the form stands alone: `(items[0] ?? cn_indexTrap())`. The printer writes a pair of parentheses around a printed expression exactly where the text without that pair parses as another expression, or not at all. The grammar is that of ECMAScript 2025 with the TypeScript operators `as` and `satisfies`, which `tsc` parses with the precedence of `<` (measured: `n < 2 as boolean` is `(n < 2) as boolean`). A pair is needed, for example, around an operand that binds less tightly than its operator (`(a[i] ?? cn_indexTrap()) === b`, `cn_t1 !== (cn_t1 | 0)`), around the right operand of a left-associative operator of the same precedence (`a - (b - c)`), around a unary operand on the left of `**` (`(-a) ** b`), around a unary `-` under a unary `-` (`-(-a)`, because `--` is another token), around a sequence expression that is an argument, an element, a field value, an initializer or an operand (`byTag.set(tag, (cn_t1 = ..., cn_t1))`), around a `??` next to `||` or `&&`, around an arrow, a conditional, an assignment, an `await` or an `as` that is a callee or the object of a member access (`(e as Extract<Shape, { kind: "Circle" }>).radius`), and around an object literal at the start of an expression statement or as the body of an arrow. No pair is written where the text parses the same without it: `rename(items[0] ?? cn_indexTrap(), "wheel");`, `return b.kind === "Circle" && x1 === b.radius;`, the whole condition of `if` and `while` (CD-ts-45), and a sequence expression that is a whole expression statement, a `return` value, an index inside `[ ]` or a hole of a template. One pair always stays: the parentheses around the text of an inline `extern` (`return (text);`, `const cn_v = (text);`, `value: (text)`), because TGT2 and FFI2 fix them and the printer does not parse foreign text. The IR has no node for parentheses (`ExprKind`, `../toolchain/ir.md`, section 4.8), so the parentheses of the source never reach the printer. The fixed text of the runtime (section 12) is not printed by this rule. Checked: each of the 7 pairs of parentheses in the printed module of section 19.2 is needed by this rule, and no needed pair is missing (a script removed each pair and parsed the text again with the parser of TypeScript 6.0.3); a sequence expression as a `return` value and as an index without a pair passes `tsc` 7.0.2 and 6.0.3 and runs on Bun 1.4.5, Node 26.14.0 and Node 24.22.1. (CD-ts-54)
 
 Indentation is two spaces. Each statement ends with `;`. Strings use double quotes. A line is never broken inside an expression, with one exception: an array literal or a record literal whose source text spans more than one line (its `Origin::Source` span holds a line start of `FileIr::source`) puts each element or field on its own line, one level deeper, each followed by `,`, and its closing `]` or `}` on its own line at the level where the literal started; its elements keep the rule. A union type of an enum puts each variant on its own line, and a record type of the source puts each field on its own line (section 4, rule 4). (CD-ts-11)
+
+### 3.7 The name space of a conformance case
+
+With `EmitOptions::namespace` set (TEST1; `../toolchain/testing.md`, section 6.3), every file of the case stands under `cases/<id>/`, including its host files and the modules of its `ts:./` imports. Every import of the runtime names `cn_rt.ts` at the root of the native project by a relative path. The runtime already holds every item (CD-ts-40); its text depends only on the platform (CD-ts-39), which the runner fixes to `node`.
 
 ## 4. Type mapping
 
@@ -487,8 +491,11 @@ export function maxOf<T>(xs: T[], cn_p0_copy: (v: T) => T, cn_p0_cmp: (a: T, b: 
 | `string` | `cn_id` | `cn_eqPlain` | `cn_strCompare` | `cn_id` | `cn_quote` | `cn_jsonw_string`, `cn_jsonr_string` |
 | a shared or plain type with derived items | `cn_id` | its item | its item | its item | its `cn_inner_<T>` when it has one, else its text item | its items |
 | an owned type | its `cn_copy_<T>` | its item | its item | its item | its `cn_inner_<T>` when it has one, else its text item | its items |
+| a type of `../toolchain/ir.md`, section 8.1, rule 4 | `cn_id` for a shared type (VAL3), else its runtime copy function | its runtime function | its runtime function | its runtime function | its runtime function | its runtime pair |
 
-   A type argument whose text function is in the runtime (`Error`, `Headers`; section 6.1, rule 4) passes that function in both text columns. `maxOf<int>([3, 9, 4])` prints `maxOf<number>([3, 9, 4], cn_id, cn_cmpNumber)`. (CD-ts-16) The inner text function of `string` is `cn_quote`, so a `string` part of a value of a type parameter is in quotes, as it is outside generic code (STR7).
+   A type argument whose text function is in the runtime (`Error`, `Headers`, `Bytes`; section 6.1, rule 4) passes that function in both text columns. `maxOf<int>([3, 9, 4])` prints `maxOf<number>([3, 9, 4], cn_id, cn_cmpNumber)`. (CD-ts-16) The inner text function of `string` is `cn_quote`, so a `string` part of a value of a type parameter is in quotes, as it is outside generic code (STR7).
+
+A type argument whose function has hidden parameters of its own (a generic named type such as `Box<int>`, a `Result`) passes an arrow that passes them (`../toolchain/ir.md`, section 8.5, rule 4): `json.decode<Box<int>>(text)` prints `cn_jsonDecode(text, (cn_v: CnJsonReader): Box<number> => cn_jsonr_Box(cn_v, cn_jsonr_int), false)`. The arrow uses `cn_v` for one parameter, and `cn_a0` and `cn_a1` for two.
 
 ### 5.6 Top-level `const` and `let`
 
@@ -582,7 +589,7 @@ export function cn_check(): void {
    }
    ```
 
-   The caught value is named `cn_e`, not `e` as in the interop text, because a parameter of the `extern fn` may be named `e` (ID3; problem P3). For the **inline form** the `try` holds the body of rule 2 with the `Ok` literal: `return { kind: "Ok", value: (text) };`, or `const cn_v = (text);`, the checks and `return { kind: "Ok", value: conv(T, cn_v) };`. For the **host form** the printer writes the wrapper `cn_x_<name>` at the place of the `extern fn`, with the visibility of the `extern fn` (`export` for `export` and `public`), and every call of the `extern fn` calls the wrapper; the check line names the host function with its native type, `readSetting satisfies (key: string) => string;`. The `try` of the wrapper holds `return { kind: "Ok", value: name(args) };`, or `const cn_v: T' = name(args);`, the checks and `return { kind: "Ok", value: conv(T, cn_v) };` when `T` needs work. With `extern async fn` the wrapper and the inline function are `async`, return `Promise<CnResult<T, CnError>>`, and the call inside the `try` is `await name(args)` or `await (text)`, so that a rejection reaches the catch. (CD-ts-50) An `export` or `public` host-form `extern fn` with `Result<T, Error>` also gets the line `export { cn_x_<name> as <name> };` in part 7 of section 3.6, so a TypeScript file and a re-export find the wrapper by the Canoa name (`../language/interop.md`, section 3.2, rule 6).
+   The caught value is `cn_e` (ERR5): a name that a printed form adds in its own scope carries the reserved prefix (TGT7, ID3). For the **inline form** the `try` holds the body of rule 2 with the `Ok` literal: `return { kind: "Ok", value: (text) };`, or `const cn_v = (text);`, the checks and `return { kind: "Ok", value: conv(T, cn_v) };`. For the **host form** the printer writes the wrapper `cn_x_<name>` at the place of the `extern fn`, with the visibility of the `extern fn` (`export` for `export` and `public`), and every call of the `extern fn` calls the wrapper; the check line names the host function with its native type, `readSetting satisfies (key: string) => string;`. The `try` of the wrapper holds `return { kind: "Ok", value: name(args) };`, or `const cn_v: T' = name(args);`, the checks and `return { kind: "Ok", value: conv(T, cn_v) };` when `T` needs work. With `extern async fn` the wrapper and the inline function are `async`, return `Promise<CnResult<T, CnError>>`, and the call inside the `try` is `await name(args)` or `await (text)`, so that a rejection reaches the catch. (CD-ts-50) An `export` or `public` host-form `extern fn` with `Result<T, Error>` also gets the line `export { cn_x_<name> as <name> };` in part 7 of section 3.6, so a TypeScript file and a re-export find the wrapper by the Canoa name (`../language/interop.md`, section 3.2, rule 6).
 8. A host function that throws in an `extern fn` whose result is not `Result<T, Error>` is not caught there: the exception reaches the next boundary or native entry, where it is the trap `foreign exception` (`../language/interop.md`, section 3.7, rule 6).
 9. **Other modules.** A module that calls a host-form `extern fn` of another module (an entry `OtherKind::Extern`) imports the host function from the host file itself, with the specifier of section 3.2 from its own generated file: `import { deviceName } from "./host.ts";`. A host-form `extern fn` that is `export` or `public` and has no `Result` is also re-exported by its declaring module with `export { deviceName } from "./host.ts";` after its imports (section 3.6), so that a TypeScript host, the mirror (section 15.4) and the recorded API (section 15.5) find it by its Canoa name; with `Result` the exports are the wrapper of rule 7 and its line `export { cn_x_readSetting as readSetting };` in part 7 of section 3.6, and other modules import the wrapper from the declaring module. An inline `extern fn` is a function of its module, imported as every function. The host file is one module, so both paths give the same function. Verified: an import from the host file and the re-export of the same name in one generated file, and an import from the host file in a second module, pass `tsc` 7.0.2 and 6.0.3 under the settings of section 2.3 and print the same value on Bun 1.4.5, Node 26.14.0 and Node 24.22.1. Checked for ruling R5-041: a third module that re-exports both names, and a TypeScript file that imports them from it, pass `tsc` 7.0.2 and 6.0.3 under the settings of section 2.3 and run on Node 26.14.0, Node 24.22.1 and Bun 1.4.5. (CD-ts-55)
 
@@ -622,6 +629,24 @@ export function cn_check(): void {
 ```
 
 With a `host.ts` whose `readSetting` throws `new Error("no such key")` for an unknown key, ``match (readSetting("port")) { .Ok(v) => print(v), .Err(e) => print(`failed: ${e.message}`) }`` prints `failed: no such key` (`../language/execution.md`, section 6.5); `parseCount("4x")` gives an `Err` whose `name` is `SyntaxError`, and `parseCount("1.5")` traps with `canoa: trap: conversion out of range`, because a trap passes the catch. Verified (section 19.5).
+
+**An import alias of a host-form extern.** The alias changes the local name, while the resolved item keeps its native name (CD-ts-59):
+
+```canoa
+// device.cn
+export extern fn deviceName(): string
+
+// use.cn
+import { deviceName as name } from "./device"
+export fn label(): string { return name() }
+```
+
+```ts
+// host.ts
+export function deviceName(): string { return "device"; }
+```
+
+`device.cn.ts` prints `import { deviceName } from "./host.ts";` and `export { deviceName } from "./host.ts";`. `use.cn.ts` prints `import { deviceName as name } from "./host.ts";` and its call is `name()`. A host-form extern with `Result<T, Error>` instead imports its wrapper from the declaring module (rule 9), for example `import { cn_x_readSetting as name } from "./device.cn.ts";`.
 
 ### 5.8 A top-level raw block
 
@@ -689,7 +714,7 @@ A wrapper reads `v` at each of its calls, so in the two rows of function values 
 
 `out(A, x)` is the row of a Canoa function value given to native code, for `x`, when `A` is a function type whose wrapper is not empty, and `x` otherwise (`../language/interop.md`, section 9.4, "The wrappers compose"). When `x` is not a name, the arrow called in place of the paragraph above binds it first.
 
-`checks(T, v)` visits the parts below the top, one statement on each line, in the order of the table. `part(P, x)` is the check of a part `x` of type `P`: the statement of the first four rows for a number or a `char`; `if (x != null) { part(U, x) }` for `U?` when `part(U, x)` is not empty; and `checks(P, x)` for every other `P`. A row whose text would be empty prints nothing. `<d>` is the depth of the loop, from 1.
+`checks(T, v)` visits the parts below the top, one statement on each line, in the order of the table. Type arguments are put in before the visit (`../language/interop.md`, section 9.4, rule 6): `checks(Box<int>, b)` checks `Number.isSafeInteger(b.value) || cn_convTrap();`. A part whose type is a type parameter of the boundary function gets no work. `part(P, x)` is the check of a part `x` of type `P`: the statement of the first four rows for a number or a `char`; `if (x != null) { part(U, x) }` for `U?` when `part(U, x)` is not empty; and `checks(P, x)` for every other `P`. A row whose text would be empty prints nothing. `<d>` is the depth of the loop, from 1.
 
 | `T` | `checks(T, v)` |
 | --- | --- |
@@ -697,13 +722,35 @@ A wrapper reads `v` at each of its calls, so in the two rows of function values 
 | a part `x` of type `i8` to `u32` | `(Number.isInteger(x) && x >= MIN && x <= MAX) \|\| cn_convTrap();` |
 | a part `x` of type `i64`, `u64` | `BigInt.asIntN(64, x) === x \|\| cn_convTrap();` (`asUintN` for `u64`) |
 | a part `x` of type `char` | `(Number.isInteger(x) && x >= 0 && x <= 1114111 && (x < 55296 \|\| x > 57343)) \|\| cn_charTrap();` |
-| a record | `part(F, v.f)` for each field `f`, in declaration order |
+| a record or an enum that holds itself (`../toolchain/ir.md`, section 4.3, rule 11) | `cn_in<n>(v, <one arrow for each type parameter>);` |
+| a part `x` whose type is the type parameter `i` of a check function | `cn_f<i>(x);` |
+| a record | `part(F, v.f)` for each field `f`, in declaration order, with the type arguments put in |
 | a tuple | `part(A, v[0])`, `part(B, v[1])`, ... |
 | `U[]`, `Set<U>` | `for (const cn_e<d> of v) { part(U, cn_e<d>) }` |
 | `Map<K, V>` | `for (const [cn_k<d>, cn_e<d>] of v) { part(K, cn_k<d>) part(V, cn_e<d>) }` |
 | an enum with payload, `Result<T, E>` | `if (v.kind === "A") { <the parts of A> } else if (v.kind === "B") { ... }`, for the variants that have checks, in declaration order |
 | `U?` | `if (v != null) { checks(U, v) }` |
-| a number, `char`, `f32`, `string`, `bool`, `Bytes`, an `extern type`, a function value, or a type with no part that needs a check | nothing |
+| a number, `char`, `f32`, `string`, `bool`, `Bytes`, an `extern type`, a function value, a part whose type is a type parameter of the boundary function, or a type with no part that needs a check | nothing |
+
+The check function is written on several lines, as every function. Without a type parameter:
+
+```ts
+function cn_in1(cn_v: Node): void {
+  Number.isSafeInteger(cn_v.id) || cn_convTrap();
+  for (const cn_e1 of cn_v.kids) {
+    cn_in1(cn_e1);
+  }
+}
+
+function cn_in2<T>(cn_v: Tree<T>, cn_f0: (cn_v: T) => void): void {
+  cn_f0(cn_v.value);
+  for (const cn_e1 of cn_v.kids) {
+    cn_in2(cn_e1, cn_f0);
+  }
+}
+```
+
+Its body visits the fields of the record or the variants of the enum with `cn_v` as the value. The arrow for a type argument `A` is `(cn_v: A'): void => { part(A, cn_v) }`; it is `(): void => {}` when the part needs no work or is a type parameter of the boundary function. Inside a check function, its own `cn_f<i>` is passed on. The call for `Tree<int>` is `cn_in2(t, (cn_v: number): void => { Number.isSafeInteger(cn_v) || cn_convTrap(); });`. The boundary tests include `Box<int>` with `value` equal to 2^60, `Node` with a child whose `id` is 2^60, and `Tree<int>` with that value two levels down. Each gives `canoa: trap: conversion out of range` (R5-043).
 
 1. Below the top the conversion only checks and writes nothing: a read-only parameter is a view, and an `&` parameter belongs to the caller (`../language/interop.md`, section 9.4, rule 1). So a `-0` element of an `int[]`, an `f32` element that is not a `float32` value and a `null` field stay as they are, and a native function value inside a collection or a record gets no wrapper (FFI9, rule 5). `../language/interop.md`, section 9.5, may-nots 5 and 11 forbid these values to native code. (CD-ts-51)
 2. A test of absence below the top is `!= null`, because the value comes from native code; inside Canoa values every test is `=== undefined` (section 16).
@@ -822,7 +869,7 @@ The derived functions are IR items (`../toolchain/ir.md`, section 8). The TypeSc
 1. `<T>` is the name of a named type, or the number of a structural type (`cn_show_4`), as `../toolchain/ir.md`, section 8.2 gives.
 2. A derived item of an `export` or `public` type is exported and kept when no code uses it. A derived item of a private type, and every structural item, is private and is in the output only when the module uses it (R2-046; TGT7, row 22).
 3. The JSON items are private items of each module that uses them, also for a type of another module (TOOL2; `../toolchain/ir.md`, section 8.1, rule 3). Two modules that encode one type each write their own writer.
-4. The items of `Bytes`, `Error`, `Headers`, `json.Value` and the types of `std:http`, and the copy of `TextWriter`, are runtime functions (sections 12.8, 12.10 and 12.11).
+4. The derived functions of every type of `../toolchain/ir.md`, section 8.1, rule 4 are runtime functions: `Result`, `Bytes`, `Error`, `TextWriter`, `json.JsonError`, `json.Value` and the types of `std:http` (TGT6) (sections 12.8, 12.10 and 12.11).
 5. A generic item takes the hidden parameters of section 5.5 after its written parameters.
 6. A body prints by the rules of section 7, as every function. The names of its locals are those of the text form of `../toolchain/ir.md`, section 8.3 (`x1`, `y1`, `c1`, `i`, `j`, `s`, `n`, `k`, `v`, `e`, `xs`, `v1`, `e1`), and its temporaries are numbered as in every function.
 7. A template whose only part is one hole prints by section 7.9, rule 1: `s += cn_quote(e);`, not ``s += `${cn_quote(e)}`;``. (CD-ts-18)
@@ -1007,24 +1054,65 @@ export function cn_show_Shape(x: Shape): string {
 
 The JSON operations of `../toolchain/ir.md`, section 7.4 print as calls of the runtime functions of section 12.10: `$WriteNull(w)` is `cn_jWriteNull(w)`, `$Key(w, "id")` is `cn_jKey(w, "id")`, and so on for every operation, with one exception: `$IsNull(x)` prints `x === undefined` inline (R4-002). (CD-ts-20)
 
-The writer and the reader of `Item` and of `Shape`, as a module that encodes and decodes `Item` prints them (compiled, verified):
+The module `catalog.cn` imports `Item` from `shapes.cn` (section 19.1), encodes a `Map<string, Item>` and decodes an `Item`:
+
+```canoa
+// catalog.cn
+import * as json from "std:json"
+import { Item } from "./shapes"
+
+export fn save(items: Map<string, Item>): string {
+  return json.encode(items)
+}
+
+export fn load(text: string): Result<Item, json.JsonError> {
+  return json.decode<Item>(text)
+}
+```
+
+`Map<string, Item>` takes the path `Text`, so the module prints the writers that it needs (section 6.1). The structural items come first, in the order of their numbers, and the JSON items of `Item` and `Shape` follow them, in the order of the first need (`../toolchain/ir.md`, section 4.2, rule 2, and section 8.2). The functions of the printed file, without its header line, its import lines and its position comments (compiled, verified):
 
 ```ts
-function cn_jsonw_Item(w: CnJsonWriter, x: Item): void {
+export function save(items: Map<string, Item>): string {
+  return cn_jsonText(items, cn_jsonw_1);
+}
+
+export function load(text: string): CnResult<Item, CnJsonError> {
+  return cn_jsonDecode(text, cn_jsonr_Item, false);
+}
+
+function cn_jsonw_1(w: CnJsonWriter, x: Map<string, Item>): void {
   cn_jBeginObject(w);
-  cn_jKey(w, "id");
-  cn_jWriteWhole(w, x.id);
-  cn_jKey(w, "name");
-  cn_jWriteString(w, x.name);
-  cn_jKey(w, "shape");
-  cn_jsonw_Shape(w, x.shape);
-  cn_jKey(w, "tags");
-  cn_jsonw_1(w, x.tags);
-  if (x.note !== undefined) {
-    cn_jKey(w, "note");
-    cn_jWriteString(w, x.note!);
+  for (const [k, v] of x) {
+    cn_jKey(w, k);
+    cn_jsonw_Item(w, v);
   }
   cn_jEndObject(w);
+}
+
+function cn_jsonr_2(r: CnJsonReader): string[] {
+  let xs: string[] = [];
+  if (cn_jReadArray(r)) {
+    while (cn_jNextElem(r)) {
+      xs.push(cn_jReadString(r)) > 2147483647 && cn_sizeLimit();
+    }
+  }
+  return xs;
+}
+
+function cn_jsonr_3(r: CnJsonReader): string | undefined {
+  if (cn_jReadNull(r)) {
+    return undefined;
+  }
+  return cn_jReadString(r);
+}
+
+function cn_jsonw_4(w: CnJsonWriter, x: string[]): void {
+  cn_jBeginArray(w);
+  for (const e of x) {
+    cn_jWriteString(w, e);
+  }
+  cn_jEndArray(w);
 }
 
 function cn_jsonr_Item(r: CnJsonReader): Item {
@@ -1059,7 +1147,7 @@ function cn_jsonr_Item(r: CnJsonReader): Item {
       v4 = cn_jsonr_2(r);
       e4 = cn_jTakeError(r);
     } else if (k! === "note") {
-      v5 = cn_jReadString(r);
+      v5 = cn_jsonr_3(r);
       e5 = cn_jTakeError(r);
     } else {
       cn_jSkip(r);
@@ -1070,7 +1158,7 @@ function cn_jsonr_Item(r: CnJsonReader): Item {
     return { id: 0, name: "", shape: { kind: "Circle", radius: 0 }, tags: [], note: undefined };
   }
   if (v1 === undefined) {
-    cn_jFail(r, "missing field");
+    cn_jFailMember(r, "id", "missing field");
     return { id: 0, name: "", shape: { kind: "Circle", radius: 0 }, tags: [], note: undefined };
   }
   if (e2 !== undefined) {
@@ -1078,7 +1166,7 @@ function cn_jsonr_Item(r: CnJsonReader): Item {
     return { id: 0, name: "", shape: { kind: "Circle", radius: 0 }, tags: [], note: undefined };
   }
   if (v2 === undefined) {
-    cn_jFail(r, "missing field");
+    cn_jFailMember(r, "name", "missing field");
     return { id: 0, name: "", shape: { kind: "Circle", radius: 0 }, tags: [], note: undefined };
   }
   if (e3 !== undefined) {
@@ -1086,7 +1174,7 @@ function cn_jsonr_Item(r: CnJsonReader): Item {
     return { id: 0, name: "", shape: { kind: "Circle", radius: 0 }, tags: [], note: undefined };
   }
   if (v3 === undefined) {
-    cn_jFail(r, "missing field");
+    cn_jFailMember(r, "shape", "missing field");
     return { id: 0, name: "", shape: { kind: "Circle", radius: 0 }, tags: [], note: undefined };
   }
   if (e4 !== undefined) {
@@ -1094,7 +1182,7 @@ function cn_jsonr_Item(r: CnJsonReader): Item {
     return { id: 0, name: "", shape: { kind: "Circle", radius: 0 }, tags: [], note: undefined };
   }
   if (v4 === undefined) {
-    cn_jFail(r, "missing field");
+    cn_jFailMember(r, "tags", "missing field");
     return { id: 0, name: "", shape: { kind: "Circle", radius: 0 }, tags: [], note: undefined };
   }
   if (e5 !== undefined) {
@@ -1104,54 +1192,26 @@ function cn_jsonr_Item(r: CnJsonReader): Item {
   return { id: v1!, name: v2!, shape: v3!, tags: v4!, note: v5 };
 }
 
-function cn_jsonw_1(w: CnJsonWriter, x: string[]): void {
-  cn_jBeginArray(w);
-  for (const e of x) {
-    cn_jWriteString(w, e);
+function cn_jsonw_Item(w: CnJsonWriter, x: Item): void {
+  cn_jBeginObject(w);
+  cn_jKey(w, "id");
+  cn_jWriteWhole(w, x.id);
+  cn_jKey(w, "name");
+  cn_jWriteString(w, x.name);
+  cn_jKey(w, "shape");
+  cn_jsonw_Shape(w, x.shape);
+  cn_jKey(w, "tags");
+  cn_jsonw_4(w, x.tags);
+  if (x.note !== undefined) {
+    cn_jKey(w, "note");
+    cn_jWriteString(w, x.note!);
   }
-  cn_jEndArray(w);
-}
-
-function cn_jsonr_2(r: CnJsonReader): string[] {
-  let xs: string[] = [];
-  if (cn_jReadArray(r)) {
-    while (cn_jNextElem(r)) {
-      xs.push(cn_jReadString(r)) > 2147483647 && cn_sizeLimit();
-    }
-  }
-  return xs;
-}
-
-function cn_jsonw_Shape(w: CnJsonWriter, x: Shape): void {
-  if (x.kind === "Circle") {
-    const a1: number = x.radius;
-    cn_jBeginObject(w);
-    cn_jKey(w, "kind");
-    cn_jWriteString(w, "Circle");
-    cn_jKey(w, "radius");
-    cn_jWriteFloat(w, a1);
-    cn_jEndObject(w);
-  } else if (x.kind === "Rect") {
-    const a1: number = x.width;
-    const a2: number = x.height;
-    cn_jBeginObject(w);
-    cn_jKey(w, "kind");
-    cn_jWriteString(w, "Rect");
-    cn_jKey(w, "width");
-    cn_jWriteFloat(w, a1);
-    cn_jKey(w, "height");
-    cn_jWriteFloat(w, a2);
-    cn_jEndObject(w);
-  } else {
-    cn_jBeginObject(w);
-    cn_jKey(w, "kind");
-    cn_jWriteString(w, "Empty");
-    cn_jEndObject(w);
-  }
+  cn_jEndObject(w);
 }
 
 function cn_jsonr_Shape(r: CnJsonReader): Shape {
   const k: string | undefined = cn_jFindKind(r);
+  if (k === undefined) { return { kind: "Circle", radius: 0 }; }
   if (k === "Circle") {
     let v1: number | undefined = undefined;
     let e1: CnJsonError | undefined = undefined;
@@ -1175,7 +1235,7 @@ function cn_jsonr_Shape(r: CnJsonReader): Shape {
       return { kind: "Circle", radius: 0 };
     }
     if (v1 === undefined) {
-      cn_jFail(r, "missing field");
+      cn_jFailMember(r, "radius", "missing field");
       return { kind: "Circle", radius: 0 };
     }
     return { kind: "Circle", radius: v1! };
@@ -1207,7 +1267,7 @@ function cn_jsonr_Shape(r: CnJsonReader): Shape {
       return { kind: "Circle", radius: 0 };
     }
     if (v1 === undefined) {
-      cn_jFail(r, "missing field");
+      cn_jFailMember(r, "width", "missing field");
       return { kind: "Circle", radius: 0 };
     }
     if (e2 !== undefined) {
@@ -1215,7 +1275,7 @@ function cn_jsonr_Shape(r: CnJsonReader): Shape {
       return { kind: "Circle", radius: 0 };
     }
     if (v2 === undefined) {
-      cn_jFail(r, "missing field");
+      cn_jFailMember(r, "height", "missing field");
       return { kind: "Circle", radius: 0 };
     }
     return { kind: "Rect", width: v1!, height: v2! };
@@ -1232,21 +1292,51 @@ function cn_jsonr_Shape(r: CnJsonReader): Shape {
     }
     return { kind: "Empty" };
   } else {
-    cn_jFail(r, k === undefined ? "missing field" : "unknown variant " + k!);
+    cn_jFailMember(r, "kind", cn_jUnknown(k!));
+    cn_jSkip(r);
     return { kind: "Circle", radius: 0 };
+  }
+}
+
+function cn_jsonw_Shape(w: CnJsonWriter, x: Shape): void {
+  if (x.kind === "Circle") {
+    const a1: number = x.radius;
+    cn_jBeginObject(w);
+    cn_jKey(w, "kind");
+    cn_jWriteString(w, "Circle");
+    cn_jKey(w, "radius");
+    cn_jWriteFloat(w, a1);
+    cn_jEndObject(w);
+  } else if (x.kind === "Rect") {
+    const a1: number = x.width;
+    const a2: number = x.height;
+    cn_jBeginObject(w);
+    cn_jKey(w, "kind");
+    cn_jWriteString(w, "Rect");
+    cn_jKey(w, "width");
+    cn_jWriteFloat(w, a1);
+    cn_jKey(w, "height");
+    cn_jWriteFloat(w, a2);
+    cn_jEndObject(w);
+  } else {
+    cn_jBeginObject(w);
+    cn_jKey(w, "kind");
+    cn_jWriteString(w, "Empty");
+    cn_jEndObject(w);
   }
 }
 ```
 
 1. The reader of a record follows the five steps of `../toolchain/ir.md`, section 8.3.4: one `v<i>` and one `e<i>` for each field, the key loop as an `if` chain on the key (section 7.5), then the fields in declaration order, then the new value.
 2. The plain value of `Item` is `{ id: 0, name: "", shape: { kind: "Circle", radius: 0 }, tags: [], note: undefined }`; the plain value of `Shape` is its first variant with plain payload values.
-3. `cn_jsonr_2` is the structural reader of `string[]`; its growth has the size test of section 7.12.
+3. `cn_jsonw_1` is the structural writer of `Map<string, Item>`: one key for each entry, in the order of the map (`../toolchain/ir.md`, section 8.3.4). `cn_jsonr_2` is the structural reader of `string[]`; its growth has the size test of section 7.12. `cn_jsonr_3` is the structural reader of `string?`: JSON `null` gives `undefined` (STD3, the row `T?`; TGT2, `null` rule 1). A missing key leaves `v5` as `undefined` (`../toolchain/ir.md`, section 8.3.4, step 4). `cn_jsonw_4` is the structural writer of `string[]`.
 4. A field whose type is a type parameter writes `if (!(x.f === undefined)) { ... }` by `$IsNull` and reads through `cn_jAbsent(r, "f")` when the key is absent (R4-002; `../toolchain/ir.md`, section 8.3.4, step 4). So `Box<int?>` with `{ value: null }` encodes as `{}` and decodes back to `{ value: null }` (case `run/json/generic-optional/`).
 5. A field of an optional type with a default other than `null` (`x: int? = 5`) takes the first form of the record row of `../toolchain/ir.md`, section 8.3.4: its key is always written, so a `null` value is written as `null`, and its reader keeps the flag `k<i>` (CD-ir-45), so `{"x":null}` decodes to `null` and a missing key to the default `5` (STD3, rule 1; lead decision L11). A type with such a field never takes the `Stringify` path of `json.encode`, because `JSON.stringify` drops the key of an `undefined` value.
+6. A module that encodes a type only on the path `Stringify` prints no writer for it (section 6.1). `JSON.stringify(x)` names none, so `legalize` removes the hidden argument of the call and then every writer that nothing else names (`../toolchain/ir.md`, section 11.3, step 12). The module `store.cn` of `kotlin.md`, section 6.5, encodes an `Item`, so its `save` prints `return JSON.stringify(item);`, and its file holds `save`, `load`, `cn_jsonr_2`, `cn_jsonr_3`, `cn_jsonr_Item` and `cn_jsonr_Shape`. The readers keep the numbers of `kotlin.md`, so the file has no item 1 (TOOL12).
 
 ## 7. Statements and expressions
 
-The printer prints the IR after `legalize` (TGT7). The capability table of TypeScript (`../toolchain/ir.md`, section 11.1) has `match_value: Nowhere`, `exit_in_expr: false`, `nested_patterns: false`, `fields_in_written_order: false`, `native_try: false`, `mut_value: StoreBack`, `default_params: NotOptional`, `string_patterns: true`, `copy: Function`, `derives: None`, `template_value: true` and `append_forms: false`. So the IR that reaches the printer holds no `match` value, no exit inside an expression, no nested pattern and no `try`: `legalize` rewrote them (rows 1, 2, 3, 5 and 6), and this section shows the result.
+The printer prints the IR after `legalize` (TGT7). The capability table of TypeScript (`../toolchain/ir.md`, section 11.1) has `match_value: Nowhere`, `exit_in_expr: false`, `nested_patterns: false`, `fields_in_written_order: false`, `native_try: false`, `mut_value: StoreBack`, `default_params: NotOptional`, `string_patterns: true`, `copy: Function`, `derives: None`, `template_value: true`, `append_forms: false` and `bound_guards: false`. So the IR that reaches the printer holds no `match` value, no exit inside an expression, no nested pattern, no guard in an arm whose pattern binds a name and no `try`: `legalize` rewrote them (rows 1, 2, 3, 5, 6 and 24), and this section shows the result.
 
 In the tables, `e`, `a` and `b` stand for printed expressions, `T` for a printed type, and `body` for a printed block.
 
@@ -1262,7 +1352,7 @@ In the tables, `e`, `a` and `b` stand for printed expressions, `T` for a printed
 | a pattern parameter `fn f([a, b]: [int, int])` | the parameter `cn_arg0: readonly [number, number]`, then the bindings as for `const [a, b] = cn_arg0` |
 
 1. Every local declaration carries its type. A `for ... of` variable and a lambda parameter of a direct callback carry it as section 7.4 and section 7.6 say. A local that holds a foreign value has no Canoa type, so it carries no type text: `const ready = isReady();` (section 14.2). (CD-ts-21)
-2. A scratch local is declared at the start of its function or lambda as `let cn_t<n>: number = 0;` (or `let cn_b<n>: bigint = 0n;`), one declaration for each, in the order of the numbers: `legalize` inserts one `Let` for each (`../toolchain/ir.md`, section 9.4, rule 2), and rule 1 gives it its type. `../language/numbers-and-text.md`, section 1.1 writes them as one declaration without types; this chapter follows the IR chapter (problem P16).
+2. A scratch local is declared at the start of its function or lambda as `let cn_t<n>: number = 0;` (or `let cn_b<n>: bigint = 0n;`), one declaration for each, in the order of the numbers: `legalize` inserts one `Let` for each (`../toolchain/ir.md`, section 9.4, rule 2), and rule 1 gives it its type. `../language/numbers-and-text.md`, section 1.1 shows the same form.
 
 ### 7.2 Assignments
 
@@ -1335,7 +1425,7 @@ A `match` statement prints as an `if` chain, never as a `switch` (section 2.4). 
 1. When the subject is not simple, the chain stands in a block that starts with `const cn_v: T = <subject>;`, and the tests read `cn_v` (CD-ts-23).
 2. Each arm prints `if (<test>) { <bindings> <body> }`, joined by `else`. The last arm has no `if`: its test is always true, because the match is exhaustive and an arm with a guard is never the last arm here. An arm whose test is always true ends the chain; later arms are not printed (`../toolchain/ir.md`, section 11.4, rows 3 and 9, point 4).
 3. The bindings of an arm are `const` declarations at the start of its block, in pattern order.
-4. A guard `if (g)` that reads no binding of its arm prints `<test> && g`, with the parentheses of section 3.6, or `g` when the pattern has no test. A guard that reads a binding of its arm needs the rewrite of rows 3 and 9 (`../toolchain/ir.md`, section 11.4): the whole `match` becomes a labeled block, and the guard reads the parts in place of the bindings. `legalize` for TypeScript applies that rewrite to such a guard as it applies it to a nested pattern, so the printer never meets a guard that reads a binding of its arm; the IR chapter names only the nested pattern (problem P1 of section 21). (CD-ts-57)
+4. A guard `if (g)` in an arm whose pattern binds no name prints `<test> && g`, with the parentheses of section 3.6, or `g` when the pattern has no test. A guard in an arm whose pattern binds a name never reaches this chain. Row 24 of `legalize` rewrites the whole `match` into the labeled block of `../toolchain/ir.md`, section 11.4. There the bindings of the arm come first, and the guard is the condition of an inner `if` (rule 3 there). In the test of the chain, such a guard would run before the bindings exist. A guard that reads a binding would read a name of the scope around the `match`: `tsc` 7.0.2 gives TS2304 when there is none, and with a parameter of that name the output compiles and takes the wrong arm. A guard that changes the matched value would change a binding that Canoa copies before the guard (`../language/values-and-ownership.md`, section 9.9). Both are verified. (CD-ts-57)
 5. When the subject has an optional type and the test of its pattern reads a member or an element of `v` (a variant of an enum with payload, a tuple pattern, a record pattern), the test starts with `v !== undefined && `. For a tuple or record pattern whose parts are `_` or names, the test is `v !== undefined` alone. `tsc` narrows `v` by it, in the rest of the test and in the arm. Without it `tsc` 7.0.2 gives TS18048 ("'s' is possibly 'undefined'"; verified). (CD-ts-48)
 
 | Pattern | Test of the subject `v` | Bindings |
@@ -1370,20 +1460,22 @@ if (self.kind === "Circle") {
 return cn_t1;
 ```
 
-A nested pattern after rows 3 and 9, for `match (pair) { [.Circle(r), true] if (r > 1.0) => grow(r), _ => reset() }` with the parameter `pair: [Shape, bool]`. The subject is simple and the guard is quiet, so there is no `t`. The guard reads `pair[0].radius` in place of `r`, and the binding follows the guard (verified):
+A nested pattern after rows 3 and 24, for `match (pair) { [.Circle(r), true] if (r > 1.0) => grow(r), _ => reset() }` with the parameter `pair: [Shape, bool]`. The subject is simple and the guard is quiet, so there is no `t`. The arm binds `r` and has a guard, so the binding comes first and the guard is an inner `if` (rule 3 of the rewrite; verified with `tsc` 7.0.2 and 6.0.3, Node 26.14.0 and Bun 1.4.5):
 
 ```ts
 cn_l1: {
-  if (pair[0].kind === "Circle" && pair[1] === true && pair[0].radius > 1) {
+  if (pair[0].kind === "Circle" && pair[1] === true) {
     const r: number = pair[0].radius;
-    grow(r);
-    break cn_l1;
+    if (r > 1) {
+      grow(r);
+      break cn_l1;
+    }
   }
   reset();
 }
 ```
 
-The `break cn_l1;` is left out when the arm does not complete. A labeled block that no `break` names becomes its body, or a plain block when a user name is declared directly in it (rule 6 of the rewrite).
+The `break cn_l1;` is left out when the arm does not complete. A labeled block that no `break` names becomes its body, or a plain block when a user name is declared directly in it (rule 6 of the rewrite). An arm whose test is always true, with a guard and a binding, puts its bindings and the inner `if` in a plain block (rule 3 of the rewrite).
 
 ### 7.6 Lambdas
 
@@ -1407,7 +1499,7 @@ The `break cn_l1;` is left out when the arm does not complete. A labeled block t
 | `x.m(a)` | `T_m(x, a)` |
 | `T.m(a)` | `T_m(a)` |
 | a call of a function value `g(a)` | `g(a)` |
-| a left-out argument whose default runs natively | nothing: the argument is left out |
+| a left-out argument whose default runs natively, in the trailing run that `legalize` dropped | nothing: the argument is left out (`../toolchain/ir.md`, section 10.2.6, rule 5) |
 | a left-out argument of another parameter with a default | `cn_default_f_<i>()` (`cn_default_T_m_<i>()` for a method) |
 | a rest parameter `...xs: int[]` | the parameter `xs: number[]` |
 | a call with rest arguments `f(1, 2, 3)`, `f(...ys, 4)` | `f([1, 2, 3])`, `f(cn_sized([...ys, 4]))` (section 7.12) |
@@ -1416,7 +1508,7 @@ The `break cn_l1;` is left out when the arm does not complete. A labeled block t
 
 1. A parameter with a default prints `name: T = <lit>` or `name: T = cn_default_f_<i>()` when its type is not optional and not a type parameter (TGT2, rule 4; `../toolchain/ir.md`, section 11.4, row 8). Any other parameter has no native default, and every call passes the value.
 2. A rest parameter is one array parameter, also inside the project, and the call builds the array. So a call never uses the native rest and spread of arguments, and the size test of the array is the one of section 7.12. (CD-ts-24)
-3. The hidden arguments follow the written arguments (section 5.5).
+3. The hidden arguments follow the written arguments by position (section 5.5). So `legalize` drops no left-out argument of a call that has hidden arguments, and it passes each default. For `fn pad<T extends Display>(x: T, n: int = 2): string`, the call `pad(1)` prints `pad<number>(1, cn_default_pad_1(), cn_showPlain, cn_showPlain)`. Leaving the default out would bind the first hidden argument to the default parameter (R5-065; the two text arguments follow R5-015).
 4. A call of a runtime function writes type arguments only where a row of this chapter shows them (`new Map<K, V>()`, `new Set<T>()`); `tsc` infers the others from the typed arguments. A named function as a value (`FnRef`) prints its name; lowering gives a generic function as a value an adapter lambda (`../toolchain/ir.md`, section 10.2.8), so its type arguments stand in the call inside that lambda. (CD-ts-21)
 
 ### 7.8 Optional values and errors
@@ -1450,7 +1542,7 @@ The `break cn_l1;` is left out when the arm does not complete. A labeled block t
 | `TextWriter()` | `{ s: "" }` |
 | `w.write(e)` | `w.s += <the text of e>;` |
 | `w.toString()` | `w.s` |
-| `print(e)` | `cn_print(<the text of e>)` (section 12.3), where the text of `e` is the template `` `${e}` `` (`../language/numbers-and-text.md`, section 13.2) printed by rule 1: `cn_print(s)`, ``cn_print(`${n}`)``, `cn_print(cn_show_5(byTag))` |
+| `print(e)` | `cn_print(<the text of e>)` (section 12.3), where the text of `e` is the template `` `${e}` `` (`../language/numbers-and-text.md`, section 13.2) printed by rule 1: `cn_print(s)`, ``cn_print(`${n}`)``, `cn_print(cn_show_8(byTag))` |
 
 1. **One hole and no text.** A template whose only part is one hole prints as the expression of that hole, with no template literal, when that expression has the TypeScript type `string`: `e` for a `string`, `String.fromCodePoint(e)` for a `char`, `e ?? "null"` for the optional of a `string`, `e === undefined ? "null" : String.fromCodePoint(e)` for the optional of a `char`, and the call itself for a call that returns `string` (a Canoa function, `x.toFixed(d)`, `xs.join(sep)`, `cn_show_T(e)`, `cn_inner_T(e)`, the hidden text functions `cn_p<i>_show(e)` and `cn_p<i>_inner(e)`, and the inner texts `cn_quote(e)` and `cn_quoteChar(e)` of a derived item). A hole of a number or a `bool`, or of the optional of a number or a `bool`, keeps the template literal (`` `${n}` ``, `` `${o ?? "null"}` ``), because the expression itself is not a `string` and `tsc` rejects it where a `string` is needed (TS2322). So `string(x)` (row 115 of section 13), the text of `print` and the templates that row 19 of `legalize` leaves with one hole (`out += item(name)`) print alike (`../toolchain/ir.md`, section 11.4, row 19; ruling R5-016). (CD-ts-18)
 
@@ -1523,7 +1615,7 @@ The number forms are those of `../language/numbers-and-text.md`: the operator ta
 | float division | `x / y` | `(x / y)` |
 
 1. A literal `2.0` of type `float` prints `2`, and `4.5` prints `4.5` (NUM5; `../language/numbers-and-text.md`, section 2.4). A `float` or `f32` literal whose value is -0 prints `-0`. An `f32` literal prints the `D` of its binary32 value: `0.10000000149011612` for `0.1` (`../language/numbers-and-text.md`, section 2.4). An `i64` literal prints with the suffix `n`. A `char` literal prints its code.
-2. The form `xs[i] as T` adds `as T` to the form of `../language/numbers-and-text.md`, section 6.6: without it `tsc` 7.0.2 gives error TS2322 ("Type 'T | undefined' is not assignable to type 'T'"; verified). See problem P6.
+2. The form `xs[i] as T` is the form of `../language/numbers-and-text.md`, section 6.6: without `as T`, `tsc` 7.0.2 gives error TS2322 ("Type 'T | undefined' is not assignable to type 'T'"; verified).
 3. A form that reads an operand two times needs simple operands. `legalize` gives each operand that is not simple a scratch local of the role `x` or `y` (`../toolchain/ir.md`, section 9.4, and section 11.4, row 20). The form then starts by storing these operands, left to right: `(cn_t2 = A, cn_t3 = B, <form>)`, where the tables write `cn_x` and `cn_y` (`../language/numbers-and-text.md`, section 1.1).
 
 ## 9. Ownership marks
@@ -1641,7 +1733,7 @@ The printer writes the function on several lines, as every function (section 19.
 | 1, the mark and the terminal test | `cn_start`: `cn_underMain = true`; on a server platform `cn_tty = isatty(1)` of `node:tty`, one time |
 | 2, the handlers | `cn_start`: on a server platform `exit` runs `cn_flush`, and `uncaughtException` and `unhandledRejection` run `cn_mainTrap`; in a browser the `error` and `unhandledrejection` events of `globalThis` run `cn_mainTrap` |
 | 3, the isolate | the realm of the module: nothing to print |
-| 4, the arguments | `cn_args()`: `process.argv.slice(2)` on a server platform, `[]` in a browser, a library and a test program |
+| 4, the arguments | `cn_args()`: `process.argv.slice(2)`, each element with `toWellFormed()`, on a server platform, `[]` in a browser, a library and a test program |
 | 5, the timer | `cn_start(true)` for an async `main`; `cn_spawn` when `live` goes from 0 to 1 (section 12.6) |
 | 6, the call of `main` | the text of the table |
 | 7, a trap | `cn_mainTrap` (section 11.5) |
@@ -1787,7 +1879,7 @@ The runtime is one module, `cn_rt.ts`, for each build unit (TGT6). Its place and
 3. The runtime has no class, no `#private` field and no `instanceof` on a type of its own (TGT2). It needs no npm package and no type package (section 2.3).
 4. TypeScript needs no map and no set of its own: the keys of `Map` and `Set` are hashable simple types, whose native equality is Canoa equality (TYP5). The runtime declares no `CnMap`, `CnSet` and `CnTuple2` to `CnTuple6`; these names of `../language/interop.md`, section 9.5 belong to other targets.
 
-The core of the runtime follows in full, in the order of the file (sections 12.2 to 12.8). It is verified: these 391 lines are the runtime that the shared sample and the prototypes of section 19 ran with. Sections 12.9 to 12.13 list the other items with their signatures; their bodies follow the algorithms of the chapters that each row names.
+The core of the runtime follows in full, in the order of the file (sections 12.2 to 12.8). The shared sample and the prototypes of section 19 were verified with this runtime; rulings R5-015 and R5-044 update the hidden text functions and environment conversion below. Sections 12.9 to 12.13 list the other items with their signatures; their bodies follow the algorithms of the chapters that each row names.
 
 ### 12.2 Host access
 
@@ -1996,7 +2088,7 @@ export function cn_start(keepAlive: boolean): void {
   }
 }
 export function cn_args(): string[] {
-  return cn_server && cn_underMain && !cn_testing ? cn_g.process.argv.slice(2) : [];
+  return cn_server && cn_underMain && !cn_testing ? cn_g.process.argv.slice(2).map((a: string): string => a.toWellFormed()) : [];
 }
 export function cn_end(status: number): void {
   if (status < 0 || status > 255) cn_convTrap();
@@ -2127,7 +2219,14 @@ export function cn_known<CnV>(cn_v: CnV & CnKnown<CnV>): CnV {
 }
 export function cn_envGet(name: string): string | undefined {
   if (name === "" || name.includes("=") || name.includes("\u0000")) return undefined;
-  return cn_g.process.env[name];
+  let v: string | undefined;
+  try {
+    v = cn_g.process.env[name];
+  } catch (e) {
+    if (e instanceof Error && e.name === "InvalidData") return undefined;
+    throw e;
+  }
+  return typeof v === "string" ? v.toWellFormed() : undefined;
 }
 export function cn_monotonic(): number {
   return cn_g.performance.now();
@@ -2226,6 +2325,10 @@ export function cn_probe(func: string, line: number, name: string, text: string)
 
 The functions `cn_id` to `cn_quoteChar`, with `cn_quote` of section 12.3, are the hidden arguments of section 5.5 for type arguments that have no derived item. A `char` is a `number`, so its text needs `String.fromCodePoint` and not `String` (STR7). `$Quote(c)` of a `char` prints `cn_quoteChar(c)`, and `$Quote(s)` of a `string` prints `cn_quote(s)`. `cn_assertEqual` takes `_inner` after `_show`. Its body calls neither, because the trap line `assertion failed` holds no value (section 11.5). `cn_sized` is the size test of section 7.12. `cn_intPow` is the `**` of `int` (`../language/numbers-and-text.md`, section 6.1). The `Range` functions are those of section 12.9. `cn_probe` prints `RtOp::Probe` (`../toolchain/ir.md`, section 7.4).
 
+The runtime also exports `cn_copy_CnResult`, `cn_eq_CnResult`, `cn_cmp_CnResult`, `cn_show_CnResult`, `cn_jsonw_CnResult` and `cn_jsonr_CnResult`. Each takes the hidden parameters of `T` and `E` after its arguments, with the names and types of section 5.5. Their results follow the enum bodies of `../toolchain/ir.md`, section 8.3: `Ok` precedes `Err`, payloads follow their variant, and the text is `Ok(<inner>)` or `Err(<inner>)` (STR7). The reader uses `cn_jFindKind` (R5-045).
+
+The name test of `cn_envGet` comes first: `process.env["A=B"]` may find a value when variable `A` contains `B=x`. The `typeof` test rejects inherited members of `Object.prototype` such as an unset `constructor`, `toString` or `__proto__`. Node and Bun already decode invalid environment bytes with U+FFFD; `toWellFormed()` also keeps STR1 if a host supplies an unpaired surrogate. Deno may throw `InvalidData`, which gives `undefined`; every other exception goes on as `foreign exception`, including `NotCapable` without environment permission (STD4; CD-prelude-33; R5-044).
+
 ### 12.9 Ranges
 
 | Item | Signature | Rule |
@@ -2244,13 +2347,16 @@ The functions `cn_id` to `cn_quoteChar`, with `cn_quote` of section 12.3, are th
 | `CnJsonWriter` | `type CnJsonWriter = { text: boolean; s: string; sep: boolean; stack: unknown[]; key: string \| undefined }`: the text writer (`text` true) appends to `s`; the value writer builds a plain value on `stack` |
 | `CnJsonReader` | `type CnJsonReader = { readonly root: unknown; path: string[]; error: CnJsonError \| undefined; failed: boolean }`: the walk reader over the value of `JSON.parse` |
 | writer operations | `cn_jWriteNull(w)`, `cn_jWriteBool(w, x: boolean)`, `cn_jWriteWhole(w, x: number)`, `cn_jWriteWholeText(w, x: bigint)`, `cn_jWriteFloat(w, x: number)`, `cn_jWriteChar(w, x: number)`, `cn_jWriteString(w, x: string)`, `cn_jBeginObject(w)`, `cn_jKey(w, name: string)`, `cn_jEndObject(w)`, `cn_jBeginArray(w)`, `cn_jEndArray(w)`, each `: void` |
-| reader operations | `cn_jReadNull(r): boolean`, `cn_jReadBool(r): boolean`, `cn_jReadWhole(r, lo: number, hi: number): number`, `cn_jReadWholeText(r, unsigned: boolean): bigint`, `cn_jReadFloat(r): number`, `cn_jReadChar(r): number`, `cn_jReadString(r): string`, `cn_jReadObject(r): boolean`, `cn_jNextKey(r): string \| undefined`, `cn_jSkip(r): void`, `cn_jReadArray(r): boolean`, `cn_jNextElem(r): boolean`, `cn_jFindKind(r): string \| undefined`, `cn_jFail(r, message: string): void`, `cn_jTakeError(r): CnJsonError \| undefined`, `cn_jPutError(r, error: CnJsonError): void`, `cn_jAbsent(r, name: string): CnJsonReader` |
+| reader operations | `cn_jReadNull(r): boolean`, `cn_jReadBool(r): boolean`, `cn_jReadWhole(r, lo: number, hi: number): number`, `cn_jReadWholeText(r, unsigned: boolean): bigint`, `cn_jReadFloat(r): number`, `cn_jReadChar(r): number`, `cn_jReadString(r): string`, `cn_jReadObject(r): boolean`, `cn_jNextKey(r): string \| undefined`, `cn_jNextMapKey(r): string \| undefined`, `cn_jSkip(r): void`, `cn_jReadArray(r): boolean`, `cn_jNextElem(r): boolean`, `cn_jFindKind(r): string \| undefined`, `cn_jFail(r, message: string): void`, `cn_jFailMember(r, name: string, message: string): void`, `cn_jTakeError(r): CnJsonError \| undefined`, `cn_jPutError(r, error: CnJsonError): void`, `cn_jAbsent(r, name: string): CnJsonReader` |
+| `Unknown` | `cn_jUnknown(t: string \| number): string`: `"unknown variant " + JSON.stringify(t)` |
 | `IsNull` | no function: `x === undefined` inline (R4-002) |
 | encode | `cn_jsonText<T>(x: T, write: (w: CnJsonWriter, v: T) => void): string`, `cn_jsonValue<T>(x: T, write: (w: CnJsonWriter, v: T) => void): string` |
-| decode | `cn_jsonDecode<T>(text: string, read: (r: CnJsonReader) => T, deep: boolean): CnResult<T, CnJsonError>`: `JSON.parse` in a `try`, the `isWellFormed` test of the text when it holds `\u` followed by `d` or `D`, the depth test when `deep`, then `read` and the kept error (STD3; `../language/prelude-and-std.md`, section 17.8) |
+| decode | `cn_jsonDecode<T>(text: string, read: (r: CnJsonReader) => T, deep: boolean): CnResult<T, CnJsonError>`: `JSON.parse` in a `try`, then `read` and the kept error (STD3; `../language/prelude-and-std.md`, section 17.8). When the text holds `\u` followed by `d` or `D`, the walk tests each string that it reads with `isWellFormed()`: a string value, the last member `kind`, and a key that `cn_jNextMapKey` reads. When `deep` is `true`, `cn_jReadObject`, `cn_jReadArray` and `cn_jFindKind` test the depth of the value that they read. No test covers a value that the walk does not read (STD3, rules 5 and 6; R1-058). |
 | builtin items | `cn_jsonw_int`, `cn_jsonr_int`, and the pair for `float`, `f32`, `bool`, `char`, `string`, `i8` to `u32`, `i64`, `u64` (section 5.5); `cn_jsonw_CnBytes`, `cn_jsonr_CnBytes`, `cn_jsonw_CnError`, `cn_jsonr_CnError`, `cn_jsonw_CnHeaders`, `cn_jsonr_CnHeaders`, `cn_jsonw_CnJsonValue`, `cn_jsonr_CnJsonValue` |
-| other builtin items | `cn_bytesEq(a: Uint8Array, b: Uint8Array): boolean`; `cn_eq_CnError(a: CnError, b: CnError): boolean`; `cn_show_CnError(x: CnError): string`; `cn_copy_CnHeaders`, `cn_eq_CnHeaders`, `cn_show_CnHeaders`; `cn_eq_CnJsonValue`, `cn_show_CnJsonValue` |
+| other builtin items | `cn_bytesEq(a: Uint8Array, b: Uint8Array): boolean`; `cn_eq_CnError(a: CnError, b: CnError): boolean`; `cn_show_CnError(x: CnError): string`; `cn_copy_CnHeaders`, `cn_eq_CnHeaders`, `cn_show_CnHeaders`; `cn_copy_CnJsonValue`, `cn_eq_CnJsonValue`, `cn_show_CnJsonValue`; `cn_copy_CnJsonError`, `cn_eq_CnJsonError`, `cn_cmp_CnJsonError`, `cn_show_CnJsonError`, `cn_jsonw_CnJsonError`, `cn_jsonr_CnJsonError` |
 | Base64 | `cn_base64Encode(b: Uint8Array): string`; `cn_base64Decode(s: string): Uint8Array \| undefined` |
+
+`cn_jFindKind` has the meaning of `FindKind` of `../toolchain/ir.md`, section 7.4, on the walk. For a value that is not an object, a depth above 512, a missing `kind`, a `kind` that is not a string, and a `kind` with half of a surrogate pair, it keeps its error with the path of that section, passes the value and gives `undefined`. `cn_jNextMapKey` writes the step `["key"]` as `"[" + JSON.stringify(key) + "]"`, and keeps a key with half of a pair as the error of its object. A printed `Map<string, V>` reader reads every key with `cn_jNextMapKey`. `cn_jPutError` does not replace an error that the reader already has.
 
 The JSON operations follow the table of `../toolchain/ir.md`, section 7.4: a reader operation never throws; a grammar error keeps `invalid JSON` and later reads give plain values. A `Bytes` value is a Base64 string on the wire (STD3).
 
@@ -2266,14 +2372,14 @@ The JSON operations follow the table of `../toolchain/ir.md`, section 7.4: a rea
 | `CnFetchOptions`, `CnServeOptions` | `{ url: string; method: string \| undefined; headers: CnHeaders \| undefined; body: Uint8Array \| undefined; timeoutMs: number \| undefined }`, `{ port: number; host: string \| undefined }` |
 | headers | `cn_headers(entries: (readonly [string, string])[]): CnHeaders`, `cn_headersGet(h: CnHeaders, name: string): string \| undefined`, `cn_headersSet(h: CnHeaders, name: string, value: string): void`, `cn_headersEntries(h: CnHeaders): (readonly [string, string])[]` |
 | bodies | `cn_requestJson<T>(r: CnRequest, read: (r: CnJsonReader) => T, deep: boolean): CnResult<T, CnJsonError>`, `cn_responseText(status: number, text: string): CnResponse`, `cn_responseHtml(status: number, text: string): CnResponse`, `cn_responseJson(status: number, json: string): CnResponse`, `cn_responseJsonRead<T>(r: CnResponse, read: (r: CnJsonReader) => T, deep: boolean): CnResult<T, CnJsonError>`; the two `text()` members are `cn_utf8Decode(r.body)` inline; a body that is not UTF-8 gives the error `invalid UTF-8` with the path `$` in the two `json` functions (CD-prelude-39) |
-| derived items | the items of section 6.1 that TYP7 gives these types, with the names of that section: `cn_copy_CnRequest`, `cn_copy_CnResponse`, `cn_copy_CnFetchOptions`, `cn_eq_CnRequest`, `cn_eq_CnResponse`, `cn_eq_CnHttpError`, `cn_show_CnHttpError`, and the pairs `cn_jsonw_`, `cn_jsonr_` of `CnRequest`, `CnResponse` and `CnHttpError` |
+| derived items | Every kind of section 6.1 that TYP7 and VAL3 give each type, with the names of that section (`cn_cmp_CnHttpErrorKind`). `CnRequest`, `CnResponse` and `CnFetchOptions`: copy, equality and the JSON pair. `CnHttpErrorKind`: equality, order, text and the JSON pair. `CnHttpError`: copy, equality, order, text and the JSON pair. `CnServeOptions`: copy, equality, text and the JSON pair. |
 | fetch | `cn_fetch(options: CnFetchOptions): Promise<CnResult<CnResponse, CnHttpError>>`, with the steps of `../language/prelude-and-std.md`, section 19 (`invalid URL`, `timeout`) over the global `fetch` of the host view |
 
 The texts, statuses and content types are those of `../language/prelude-and-std.md`, section 19. `http.serve` has no TypeScript form (section 13).
 
 ### 12.12 Numbers and strings
 
-Every function of `../language/numbers-and-text.md`, sections 14.1 and 14.2 that has a TypeScript column is a runtime function with that signature, with `| undefined` in place of `| null` (TGT2, rule 1; problem P5):
+Every function of `../language/numbers-and-text.md`, sections 14.1 and 14.2 that has a TypeScript column is a runtime function with that signature (TGT2, `null` rule 1):
 
 | Group | Functions |
 | --- | --- |
@@ -2535,7 +2641,7 @@ Rules for every row:
 | 208 | `set.forEach` | `s.forEach(f)` | none |
 | 209 | `json.encode` | by the path of section 6.4: `JSON.stringify(x)`, `cn_jsonText(x, cn_jsonw_T)` or `cn_jsonValue(x, cn_jsonw_T)` | `cn_jsonText`, `cn_jsonValue` and the writer operations, by the path |
 | 210 | `json.decode` | `cn_jsonDecode(text, cn_jsonr_T, deep)` (section 6.4) | `cn_jsonDecode` and the reader operations |
-| 211 | `json.Value` | the type `CnJsonValue` (section 12.10) | `CnJsonValue`, `cn_eq_CnJsonValue`, `cn_show_CnJsonValue`, `cn_jsonw_CnJsonValue`, `cn_jsonr_CnJsonValue` |
+| 211 | `json.Value` | the type `CnJsonValue` (section 12.10) | `CnJsonValue`, `cn_copy_CnJsonValue`, `cn_eq_CnJsonValue`, `cn_show_CnJsonValue`, `cn_jsonw_CnJsonValue`, `cn_jsonr_CnJsonValue` |
 | 212 | `time.now` | `Date.now()` | none |
 | 213 | `time.monotonic` | `cn_monotonic()` | `cn_monotonic` |
 | 214 | `time.sleep` | `cn_sleep(ms)`, with the `await` of the source | `cn_sleep` |
@@ -2565,7 +2671,7 @@ Notes on the rows:
 - `math.floor`, `math.ceil`, `math.trunc` and `math.round` return an `int` (`../language/numbers-and-text.md`, section 4.3), so they always take the tested form. The native `Math.round` is the rounding of NUM2.
 - `string.split` and `string.replaceAll` use the native member only when the emitter sees a non-empty literal: an empty separator at run time traps with `invalid argument` in `cn_strSplit` (`../language/numbers-and-text.md`, section 10.4).
 - `time.now` is `Date.now()`, a whole number of milliseconds, so it needs no conversion.
-- `env.get` on Node and Bun: both hosts decode the environment as UTF-8 and replace an invalid sequence with U+FFFD before the runtime sees the value (verified: the bytes `61 ED A0 80 62` give `"a\u{FFFD}\u{FFFD}\u{FFFD}b"` on Node 26.14.0 and on Bun 1.4). So `cn_envGet` cannot give `null` for a value that is not valid Unicode, as CD-prelude-33 asks. See problem P15.
+- `env.get` on Node and Bun: both hosts decode the environment as UTF-8 and replace an invalid sequence with U+FFFD before the runtime sees the value (verified: the bytes `61 ED A0 80 62` give `"a\u{FFFD}\u{FFFD}\u{FFFD}b"` on Node 26.14.0 and on Bun 1.4). This is the rule of STD4, so `cn_envGet` gives the decoded string.
 
 ## 14. Foreign values (FFI5a)
 
@@ -2670,13 +2776,13 @@ Vite and the Bun loader take JavaScript. The JavaScript text of a generated file
 
 1. each type annotation, from its `:` to the end of the type: `: number`, `): T | undefined`;
 2. each type parameter list and each type argument list, with `<` and `>`: `<T>`, `<number>`;
-3. each type declaration, from `export` (or `type` when it is not exported) to its `;`: the types of sections 4 and 5, the holder types of section 9.4, and the types of the runtime;
+3. each type declaration, from `export` (or `type` when it is not exported) to the `;` that ends it: the types of sections 4 and 5, the holder types of section 9.4, and the types of the runtime;
 4. each `import type` and `export type` declaration, from `import` or `export` to its `;`;
 5. `as` and its type, and `satisfies` and its type;
 6. the `!` of a non-null assertion: `x!` becomes `x` and a space;
 7. the `?` of an optional parameter with its annotation: `b?: number` in `cn_strSlice` becomes `b` and spaces.
 
-Rules 3, 6 and 7 add to the list of `../toolchain/architecture.md`, section 14.2, rule 3, which does not name them: without them the JavaScript text holds `export ;`, `x!` or `b?`, which are not JavaScript (problem P9).
+This is the list of `../toolchain/architecture.md`, section 14.2, rule 3. Without rules 3, 6 and 7 the JavaScript text would hold an `export` with no declaration after it, `x!` or `b?`, and Node 26.14.0 rejects each one ("Unexpected token 'export'", "Unexpected token '!'", "Unexpected token '?'"). Raw text (FFI3) is copied as it stands.
 
 A sample, the function `largest` of the shared sample (section 19.2) and its JavaScript text:
 
@@ -2780,6 +2886,8 @@ type Todo: export type Todo = { id: number; title: string; done: boolean; note?:
 fn addTodo: export function addTodo(list: Todo[], title: string): Todo [free]
 fn summary: export function summary(list: readonly Todo[]): string [free]
 ```
+
+An `extern` declaration that is not `public` has no line in the recorded API. The hover prints its entry with `ApiDecls::One`, using the native text of `../language/interop.md`, section 10.2, rule 6: for an inline `extern fn`, the head of its generated function as the module file holds it; for a host-form `extern fn`, the head of its host function; for an `extern type`, its alias. For the host forms `extern fn deviceName(): string` and `extern fn readSetting(key: string): Result<string, Error>`, the heads are `export function deviceName(): string` and `export function readSetting(key: string): string`.
 
 ## 16. The eight `null` rules
 
@@ -3215,7 +3323,7 @@ export function main(): void {
   if (big !== undefined) {
     cn_print(describe(big!));
   }
-  cn_print(cn_show_5(byTag));
+  cn_print(cn_show_8(byTag));
   {
     const cn_v: CnResult<string, CnError> = firstValid(items);
     if (cn_v.kind === "Ok") {
@@ -3294,7 +3402,7 @@ function cn_show_4(x: string[]): string {
 }
 
 // src/shapes.cn:79
-function cn_show_5(x: Map<string, number>): string {
+function cn_show_8(x: Map<string, number>): string {
   let s: string = "Map {";
   let n: number = 0;
   for (const [k, v] of x) {
@@ -3309,7 +3417,7 @@ function cn_show_5(x: Map<string, number>): string {
 
 Notes on the file:
 
-1. The structural items are numbered in the order of first need: `cn_copy_1` copies `string[]`, `cn_eq_2` and `cn_eq_3` compare `string[]` and `string?`, `cn_show_4` writes `string[]`, and `cn_show_5` writes `Map<string, int>` (`../toolchain/ir.md`, section 8.2).
+1. Lowering numbers the structural items in the order of the first need (`../toolchain/ir.md`, section 8.2): `cn_copy_1` copies `string[]`, `cn_eq_2` and `cn_eq_3` compare `string[]` and `string?`, `cn_show_4` writes `string[]`, the JSON writer and reader of `Item` need the items 5 to 7 (the writer of `string[]` and the readers of `string[]` and `string?`), and `cn_show_8` writes `Map<string, int>`. `legalize` removes the JSON items of `Shape` and `Item` and the items 5 to 7, because no item that stays names them (`../toolchain/ir.md`, section 11.3, step 12), and it keeps the other numbers (TOOL12). So this file skips 5 to 7, and `rust.md`, `swift.md` and `kotlin.md` print `cn_show_8` too.
 2. `largest` takes the hidden copy parameter `cn_p0_copy`, and the call passes `cn_copy_Item` (section 5.5).
 3. `rename` changes its record in place (`MutRepr::Native`), so `rename(&items[0], "wheel")` passes the element itself after the index check (section 9.4).
 4. `firstValid` shows rows 2 and 6 of `legalize`: `?? return` and `try` become statements (section 7.8).
@@ -3383,7 +3491,7 @@ These prototypes ran with the same runtime and the same settings. Each one is a 
 | the mirror of the sample (section 15.4) | `tsc` reads the types of `./shapes.cn` | passes `tsc` 7.0.2 and 6.0.3; a wrong use gives TS2322 |
 | a mirror `.canoa/types/src/dev.d.cn.ts` with `export { deviceName } from "../../../src/host.ts";`, and `src/use.ts` that imports `deviceName` from `./dev.cn` | the re-export of a host function in the mirror (section 15.4) | passes `tsc` 7.0.2 and 6.0.3; a wrong use of the result gives TS2322 |
 | a check folder with a copy of `src/host.ts` and a generated `src/todos.cn.ts` that imports `./host.ts` and `../lib/x.ts`, under the `tsconfig.json` of `../language/interop.md`, section 12.2, folder rule 3, which extends a project `tsconfig.json` with the settings of section 2.3 | the `ts:` specifiers in the check folder (section 3.2) | passes `tsc` 7.0.2 and 6.0.3; `./host.ts` resolves to the copy, and `../lib/x.ts` to `lib/x.ts` of the package folder |
-| `env X=$'a\xed\xa0\x80b'` and `process.env.X` | how the hosts decode the environment | `"a\u{FFFD}\u{FFFD}\u{FFFD}b"` on Node and Bun (problem P15) |
+| `env X=$'a\xed\xa0\x80b'` and `process.env.X` | how the hosts decode the environment | `"a\u{FFFD}\u{FFFD}\u{FFFD}b"` on Node and Bun (STD4; ruling R5-044) |
 | the second sample of section 5.7 (`ext.cn.ts`, with a `host.ts` whose `readSetting` throws `new Error("no such key")` except for `"host"`) and a `main` that matches `readSetting("port")`, `readSetting("host")`, `parseCount("4x")`, `parseCount("12")` and `parseCount("1.5")` | the ERR5 wrapper `cn_x_readSetting`, the inline catch, and a trap that passes the catch | passes `tsc` 7.0.2 and 6.0.3; on Bun and Node `failed: no such key`, `localhost`, `SyntaxError`, `12`, then `canoa: trap: conversion out of range` on standard error and status 70 |
 | the sample of section 5.10 (`geo.cn.ts`) with the hand-written `use.ts` described there | the native entry, the body `cn_b_<name>`, the checks below the top, the wrapper of a native function value, the catch | passes `tsc` 7.0.2 and 6.0.3; the six lines of section 5.10 on Bun and Node |
 | the `try` conversion with `RtOp::ErrorFrom` (section 7.8), the arrow called in place for a host-form `int` result and `(await loadNote(id) ?? undefined)` (section 5.7, rules 5 and 6) | the forms compile and keep one evaluation of the call | passes `tsc` 7.0.2 and 6.0.3; `{"kind":"Err","error":{"name":"ParseError","message":"at 0"}}`, `{"kind":"Ok","value":3}`, `42`, `first`, `undefined` on Bun and Node |
@@ -3392,7 +3500,7 @@ These prototypes ran with the same runtime and the same settings. Each one is a 
 | `a.cn.ts` that exports `cn_delete as delete`, `b.cn.ts` with `export { delete } from "./a.cn.ts";`, and `c.cn.ts` that imports `delete as cn_delete` from `b` | the re-export of a name of the name table (section 3.5, rule 4) | passes `tsc` 7.0.2 and 6.0.3; runs on Bun and Node with status 0 |
 | the list of section 19.3 against the text of section 12 | the closure of the imported items | equal: no item is missing and none is extra |
 
-The `EAGAIN` prototype counted the waits in a copy of `cn_write` with a counter; the runtime of section 12.3 has no counter. The shared sample (section 19.4), the samples of sections 5.7 and 5.10, the conversion of section 14.2, the JavaScript flavour (types blanked with `stripTypeScriptTypes` of `node:module` in the mode `strip`, run with `node --no-experimental-strip-types` and with Bun), the mirror, the forms of section 7.8 and of section 5.7, rules 5 and 6, `tasks.cn.ts`, `pairs.cn.ts` and the closure of section 19.3 were run again after the last change of the runtime and of the printed forms (the `if` chain of `cn_escape`, which makes the runtime 391 lines).
+The `EAGAIN` prototype counted the waits in a copy of `cn_write` with a counter; the runtime of section 12.3 has no counter. The shared sample (section 19.4), the samples of sections 5.7 and 5.10, the conversion of section 14.2, the JavaScript flavour (types blanked with `stripTypeScriptTypes` of `node:module` in the mode `strip`, run with `node --no-experimental-strip-types` and with Bun), the mirror, the forms of section 7.8 and of section 5.7, rules 5 and 6, `tasks.cn.ts`, `pairs.cn.ts` and the closure of section 19.3 were run again after the last change of the runtime and of the printed forms (the `if` chain of `cn_escape`); the R5 updates are recorded in sections 12.8 and 12.10.
 
 ## 20. Index of the chapter decisions
 
@@ -3403,13 +3511,13 @@ Each row is a point that the decisions and the foundation chapters leave open, w
 | CD-ts-1 | `lib` is `es2025` alone; the runtime reaches the host only through `cn_g`, a typed view of `globalThis`, and `process.getBuiltinModule` for `node:fs` and `node:tty`. | The output compiles with no `@types/node` and no DOM library, and a browser never loads a Node module. | 2.3, 12.2 |
 | CD-ts-2 | The closed table of forms that the printer and the runtime never write. | TGT2 asks for erasable syntax, and TEST3 for a check that sees every type; a closed list can be checked. | 2.4 |
 | CD-ts-3 | A dependency module is `cn_deps/<name>/<path in the package>.ts` below the root of every layout. | One place for every layout keeps the specifiers equal; the disk and check layouts differ only in their root. | 3.1 |
-| CD-ts-4 | The relative specifier algorithm: drop the common folders, `../` for each folder left, `./` when none; no final `.ts` of a generated module file in the Vite and Bun layouts, and the mirror file `<name>.d.cn.ts` written as `<name>.cn` in the mirror; the host file keeps `.ts`. The Vite and Bun layouts use workspace paths, and, by TGT2, the fixed id `virtual:canoa/host` for the host file seen from a module of a dependency package. The layout is the setting that TGT2 calls "configurable"; no key of `canoa.json` changes a specifier. | L12 and FFI8 fix the two forms of a specifier but not how a path becomes one; TGT2 names no setting (problem P21); Vite and Bun resolve a specifier from the real folder of the importing module, so a relative path from a dependency module to the host file would name folders that no workspace path holds (R5-041). | 3.2 |
+| CD-ts-4 | The relative specifier algorithm: drop the common folders, `../` for each folder left, `./` when none; no final `.ts` of a generated module file in the Vite and Bun layouts, and the mirror file `<name>.d.cn.ts` written as `<name>.cn` in the mirror; the host file keeps `.ts`. The Vite and Bun layouts use workspace paths, and, by TGT2, the fixed id `virtual:canoa/host` for the host file seen from a module of a dependency package. Each layout has one form; no key of `canoa.json` and no flag chooses it (TGT2). | L12 and FFI8 fix the two forms of a specifier but not how a path becomes one; Vite and Bun resolve a specifier from the real folder of the importing module, so a relative path from a dependency module to the host file would name folders that no workspace path holds (R5-041). | 3.2 |
 | CD-ts-5 | A `ts:./x` specifier is the relative path from the generated file to the same file; in the check folder it reaches the copy of the file, or the file itself through `rootDirs`, so it is the written one. | A foreign import is relative to the source file (interop.md, section 5.1), and the check folder holds a copy of each hand-written TypeScript file of the source folder at its own path (interop.md, section 12.2). | 3.2 |
 | CD-ts-6 | A method `m` of `T` is the function `T_m`, with each `_` inside `T` or `m` written `_0`. | TGT2 writes methods as functions; the escape keeps `A_b.c` and `A.b_c` apart. | 3.4 |
 | CD-ts-7 | A made name is its canonical spelling of `../toolchain/ir.md`, section 12.5, with its number. | The printer decides no name (TGT7). | 3.4 |
 | CD-ts-8 | A name of the name table is `cn_<name>`, exported with `export { cn_<name> as <name> };` and imported with `import { <name> as cn_<name> }`; the table holds the reserved words, `arguments` and `eval`, the type keywords and the library types `Extract`, `ReadonlyMap` and `ReadonlySet` (for a type name), and the globals that generated code names. | MOD5 escapes reserved words; a module export can carry any name, a binding cannot; a user type `Extract` would break the form of CD-ts-14. | 3.4 |
 | CD-ts-9 | One value import line and one `import type` line for each specifier, names sorted by the UTF-16 code units of the imported name (the name before `as`); the runtime import first, then the generated modules in `FileIr::imports` order, then the foreign imports in `FileIr::foreign_imports` order, then the host file. | TGT2 splits the kinds; a fixed order makes the output byte-stable (TOOL12). | 3.5 |
-| CD-ts-10 | A made item takes the line of the start of its `Origin::Made` span for its position comment: the type for a derived item of a named type, the node that first needed it for a structural item (the type when a derived item of a named type needs it), `main` for `cn_main`, the first host-form `extern fn` for `cn_check`; the parts of one `State` item are one group after one comment. | TOOL11 asks for a comment before every top-level item; made items need a line, and `../toolchain/ir.md`, section 4.1, rule 6 gives each one a span. | 3.6 |
+| CD-ts-10 | A made item takes the line of the start of its `Origin::Made` span for its position comment: the type for a derived item of a named type, the node that first needed it for a structural item (the type when a derived item of a named type needs it), the node that first needed a JSON item of another module's named type and its structural dependencies, the first conversion to the type for `cn_from<n>`, `main` for `cn_main`, the first host-form `extern fn` for `cn_check`; the parts of one `State` item are one group after one comment. | TOOL11 asks for a comment before every top-level item; made items need a line, and `../toolchain/ir.md`, section 4.1, rule 6 gives each one a span. | 3.6 |
 | CD-ts-11 | Two-space indent, `;`, double quotes, no line break inside an expression except a multi-line array or record literal of the source; one variant or field on each line in an enum union and a record type of the source. | One layout keeps the output byte-stable and readable. | 3.6, 4 |
 | CD-ts-12 | A prelude or `std` type that is not a TypeScript built-in type is a runtime type with the prefix `Cn`. | A user type named `Error` or `Request` must not meet it (ID3). | 4 |
 | CD-ts-13 | Inside the project, arrays, maps and sets are mutable types; the native entry, the mirror and the recorded API write `readonly T[]`, `ReadonlyMap` and `ReadonlySet` for a read-only parameter, and the entry passes it with `as T[]`. | interop.md 9.2 asks for the read-only forms at the boundary only; inside, views and owned values share one type. | 4, 5.10, 15.5 |
@@ -3426,7 +3534,7 @@ Each row is a point that the decisions and the foundation chapters leave open, w
 | CD-ts-24 | A rest parameter is one array parameter, also inside the project; a call never uses the native spread of arguments. | The native spread has an engine limit (Node), and the size test of TYP5 needs the array. | 7.7, 13 |
 | CD-ts-25 | A part of an optional chain that is not simple is a temporary of the chain node. | The chain reads it twice. | 7.8 |
 | CD-ts-26 | The size limit `2^31 - 1` is tested on the path that grows a value. | TYP5 fixes the limit; a test on growth costs nothing elsewhere. | 7.12 |
-| CD-ts-27 | An index read of a type-parameter element is `xs[i] as T` after the length test. | Under `noUncheckedIndexedAccess`, `xs[i]` is `T \| undefined` (TS2322, problem P6). | 8, 16 |
+| CD-ts-27 | An index read of a type-parameter element is `xs[i] as T` after the length test. | Under `noUncheckedIndexedAccess`, `xs[i]` is `T \| undefined` (TS2322). | 8, 16 |
 | CD-ts-28 | Copied captures, except a frozen capture, are made by an arrow called in place: `((cn_f1: T): F => ...)(cn_copy_T(x))`. | The copy must be made when the lambda value is made, with no statement around the expression. | 9.2 |
 | CD-ts-29 | Lowering hoists the stored parts of a `Spawn` into temporaries `cn_t<n>` (ir.md 9.5). | execution.md 7.3 stores the arguments at the `spawn`, and 7.9 prints a numbered temporary; an arrow reads a variable only when it runs, and a numbered temporary cannot clash with a second `spawn` (ruling R5-027). | 10 |
 | CD-ts-30 | The texts of `cn_main` for the eight forms of `main`. | MOD3 fixes the signature, not the body. | 11.1 |
@@ -3443,46 +3551,41 @@ Each row is a point that the decisions and the foundation chapters leave open, w
 | CD-ts-41 | The strict Base64 decoder, with no `atob`. | CD-prelude-28 asks for strict input; `atob` accepts white space and missing padding. | 12.10 |
 | CD-ts-42 | `cn_pushAll`, `cn_spliceAll` and `cn_concatAll` for spread parts of `push`, `unshift`, `splice` and `concat`. | The native spread has an engine limit, and the size test must run first. | 7.12, 12.13, 13 |
 | CD-ts-43 | A record conversion reads each field that it reads two times into a typed local `cn_f<n>` first, in field order. | Getters of a foreign value run once and in declaration order. | 14.2 |
-| CD-ts-44 | The list of the type ranges that the JavaScript flavour blanks. | Every byte keeps its offset; `../toolchain/architecture.md`, section 14.2 names only part of the list (problem P9). | 15.1 |
+| CD-ts-44 | The list of the type ranges that the JavaScript flavour blanks; it is the list of `../toolchain/architecture.md`, section 14.2, rule 3. | Every byte keeps its offset, and the text parses as JavaScript. | 15.1 |
 | CD-ts-45 | A form that is the whole condition of `if` or `while` has no outer parentheses of its own; this is a case of CD-ts-54. | The `if` already has them; one form keeps the output stable. | 3.6, 14.1 |
 | CD-ts-46 | The head of each kind of entry in `.canoa/api/ts.txt`. | interop.md 10.2 leaves the exact head to the target chapter. | 15.5 |
 | CD-ts-47 | `includes`, `indexOf` and `lastIndexOf` take the native member, and `float` and `f32` elements take `indexOf`. | Canoa `==` finds no `NaN`; native `includes` uses SameValueZero. | 13 |
 | CD-ts-48 | The test of an optional match subject starts with `v !== undefined && `. | Without it `tsc` gives TS18048. | 7.5 |
 | CD-ts-49 | A host-form call whose result needs the entry conversion is an arrow called in place: `((cn_v: T'): T => conv(T, cn_v))(c)`; a `T?` with no other work is `(c ?? undefined)`. | The call runs once and the printer makes no temporary; the IR has no node for this conversion; the printer writes it (`../toolchain/ir.md`, section 12.3; R5-039). | 5.7 |
-| CD-ts-50 | The ERR5 forms: the caught value `cn_e`; the wrapper `cn_x_<name>` at the place of the `extern fn` with its visibility; the `Ok` and `Err` literals; `await` inside the `try` for `extern async fn`. | interop.md 3.7 gives the shape; the caught name must not meet a parameter `e` (problem P3), and a rejection must reach the catch. | 5.7 |
+| CD-ts-50 | The ERR5 forms: the caught value `cn_e`; the wrapper `cn_x_<name>` at the place of the `extern fn` with its visibility; the `Ok` and `Err` literals; `await` inside the `try` for `extern async fn`. | ERR5 and interop.md 3.7 give the shape and the name `cn_e` (TGT7, ID3); a rejection must reach the catch. | 5.7 |
 | CD-ts-51 | Below the top of a value the entry conversion only checks and writes nothing: `-0`, an `f32` value and a `null` stay, and a nested native function value gets no wrapper; the test of absence there is `!= null`. | interop.md 9.4, rule 1: the conversion copies nothing, and a view cannot be written (FFI9, rule 5; R5-037). | 5.10 |
 | CD-ts-52 | The native entry of a `public` function: the checks and the call inside one `try`; the catch passes a trap and a limit on and throws the trap `foreign exception` for anything else; `return await` for an `async` entry. | interop.md 10.1, rule 4 fixes what the entry does, not its text; TypeScript relies on no native failure (section 11.5). | 5.10 |
 | CD-ts-53 | The body `cn_b_<name>` is `export`; every Canoa call and value use of a `public` function names it; a method body is `cn_b_T_m`. | Other modules call the body (`../toolchain/ir.md`, section 12.3), so it must be importable (ruling R5-038). | 5.10 |
 | CD-ts-54 | Parentheses stand exactly where the text without them parses as another expression or not at all (ECMAScript 2025, with `as` and `satisfies` at the precedence of `<`); the parentheses around the text of an inline `extern` always stay. | The tables write each form in parentheses; one exact rule keeps the output byte-stable, and the shared sample follows it. | 3.6, 8 |
 | CD-ts-55 | A module that calls a host-form `extern fn` of another module imports the host function from the host file; an exported host-form `extern fn` without `Result` is also re-exported by its module, in the module and in the mirror, with `export { name } from` the specifier of the host file (`"./host.ts"` from `src/`, `"../../../src/host.ts"` from `.canoa/types/src/`); with `Result<T, Error>` the module exports its wrapper by the Canoa name, `export { cn_x_<name> as <name> };`. | interop.md 3.2 imports host functions from the host file; a TypeScript host and the mirror need the Canoa name on the module (FFI2, FFI8; ruling R5-041). | 3.5, 5.7, 15.4, 15.5 |
 | CD-ts-56 | `Drop(e)` prints `e;`, and `(e);` when the printed `e` starts with `{` or is a string literal. | An object literal at the start of a statement is a block, and a string literal there is a directive (`"use strict"` in a function with a default parameter is a syntax error on Node 26.14.0). | 7.3 |
-| CD-ts-57 | `legalize` for TypeScript applies the rewrite of rows 3 and 9 to a `match` whose guard reads a binding of its arm. | A guard is part of the `if` test, before the bindings of its arm exist (problem P1). | 7.5 |
+| CD-ts-57 | A `match` with a guard in an arm whose pattern binds a name reaches the printer as the labeled block of `../toolchain/ir.md`, section 11.4 (row 24): the bindings of the arm, then the guard as the condition of an inner `if`. | In the test of an `if` chain the guard runs before the bindings exist: it reads an outer name (TS2304, or a wrong arm), and a guard that changes the matched value changes a binding. In the inner `if` the guard reads the bindings as written, also inside a lambda. | 7.5 |
 | CD-ts-58 | The order of a generated file: the header line, the imports, the re-exports, the raw blocks, the items, `cn_check`, the export lines of the name table and of the ERR5 wrappers (`export { cn_x_<name> as <name> };`). | A fixed place for each part keeps the output byte-stable (TOOL12). | 3.6 |
+
+| CD-ts-59 | An import alias of another module's host-form extern keeps the native export name on the left and the local alias on the right; a Result wrapper is imported from the declaring module. | Import aliases name resolved items; the native host export keeps its own spelling (FFI2). | 5.7 |
 
 ## 21. Problems in the decisions and chapters
 
 Each problem names the place, what is wrong or missing, what this chapter does, and a proposal.
 
-1. **P1. A guard that reads an arm binding.** `../toolchain/ir.md`, section 11.4, rows 3 and 9 rewrite a `match` into a labeled block only for a nested pattern. On TypeScript a guard is part of the `if` test, before the bindings of its arm exist, so a guard that reads a binding needs the same rewrite. This chapter applies it (section 7.5, rule 4). Proposal: rows 3 and 9 also cover a guard that reads a binding of its arm when `match_value` is `Nowhere`.
-2. **P2. The inner text of a type parameter.** Closed by ruling R5-015: `Display` now names two text functions, the text at the top level and the text inside another value (TYP13). A part of a type parameter calls the hidden `cn_p<i>_inner`, and the caller passes `cn_quote` for a `string` and `cn_quoteChar` for a `char` (section 5.5).
-3. **P3. The caught name of the ERR5 catch.** `../language/interop.md`, section 3.7 writes the TypeScript catch with the name `e`, which meets a parameter `e` of the `extern fn` inside the inline form. This chapter writes `cn_e` (CD-ts-50). Proposal: interop.md writes `cn_e`.
-4. **P4. Two names for two traps.** Closed by ruling R5-026: one pair stays, `cn_convTrap` and `cn_charTrap`, in every chapter. The runtime holds no `cn_trapConversion` and no `cn_trapChar` (section 12.4).
-5. **P5. `null` in the TypeScript signatures of the number and string functions.** `../language/numbers-and-text.md`, sections 14.1 and 14.2 write `| null` in the TypeScript column, while TGT2, rule 1 makes a Canoa `null` the value `undefined`. This chapter writes `| undefined` (section 12.12). Proposal: numbers-and-text.md writes `| undefined`.
-6. **P6. The index read of a type-parameter element.** `../language/numbers-and-text.md`, section 6.6 prints `xs[i]` after the length test. With `noUncheckedIndexedAccess` its type is `T | undefined`, and `tsc` 7.0.2 gives TS2322 where a `T` is needed. This chapter writes `xs[i] as T` (CD-ts-27). Proposal: section 6.6 adds `as T` for a type-parameter element.
-7. **P7. The entry conversion below the top of a value.** Closed by rulings R5-037 and R5-040: FFI9, rule 5 now changes only the top of a value and only checks below it, and `../language/interop.md`, section 9.5 forbids native code the four cases below the top (section 5.10, rule 1; CD-ts-51).
-8. **P8. A stale problem in the Rust chapter.** `targets/rust.md`, problem 17 says that this chapter names `.canoa/api/ts/<path>.api`. This chapter names `.canoa/api/ts.txt`, as MOD2 and `../language/interop.md`, section 10.2 do (sections 3.3 and 15.5). Proposal: drop that problem from the Rust chapter.
-9. **P9. The blanked ranges of the JavaScript flavour.** `../toolchain/architecture.md`, section 14.2, rule 3 names each type declaration but not the `export` in front of it, nor the `!` of a non-null assertion, nor the `?` of an optional parameter. Without them the JavaScript text holds `export ;`, `x!` or `b?`. This chapter blanks them (section 15.1, CD-ts-44). Proposal: rule 3 names the three ranges.
-10. **P10. The visibility of the body of a `public` function.** Closed by ruling R5-038: the body `cn_b_<name>` has the visibility `export` on every target (`pub(crate)` in Rust), and CD-ts-53 stands.
-11. **P11. The copy of a task result.** Closed by ruling R5-023: VAL4 now says that TypeScript and Kotlin print no copy for a result of a shared type, and the generated copy function for a result of every other type.
-12. **P12. No IR node for the conversion of a host-form result.** Closed by ruling R5-039: no node is added. The conversion is a fixed form of the boundary, which the printer writes from the head of the `Extern` item, as `../toolchain/ir.md`, section 12.3 and TGT7 now say (section 5.7, rule 5; CD-ts-49).
-13. **P13. `null` for an optional parameter of a native entry.** Closed by ruling R5-040: a native caller passes the absent value of the row `T?` of the FFI9 table, `undefined` on TypeScript. The native entry still turns a `null` at the top into `undefined` (section 5.10, rule 3).
-14. **P14. No made name for a test.** Closed by rulings R5-028 and R5-032: `../toolchain/ir.md`, section 12.5 gives the function of a `Test` item the made name `Test { index }`, with the canonical spelling `cn_test_<index>`, which this chapter prints (section 5.9, rule 1; CD-ts-17).
-15. **P15. `env.get` and an environment value that is not Unicode.** CD-prelude-33 asks `env.get` to give `null` for a value that is not valid Unicode. Node 26.14.0 and Bun 1.4 replace each invalid sequence with U+FFFD before the runtime reads the value (section 13, notes; section 19.5), so `cn_envGet` cannot see it. This chapter returns the replaced text. Proposal: CD-prelude-33 names this case a difference of G10 on TypeScript.
-16. **P16. The declaration of the scratch locals.** `../language/numbers-and-text.md`, section 1.1 writes the scratch locals as one declaration without types; `../toolchain/ir.md`, section 9.4, rule 2 inserts one `Let` for each, and CD-ts-21 gives each one its type. This chapter writes `let cn_t1: number = 0;` for each (section 7.1, rule 2). Proposal: numbers-and-text.md 1.1 shows the form of the IR chapter.
-17. **P17. No row for the stored arguments of `spawn`.** Closed by ruling R5-027: lowering hoists the stored parts of each `Spawn` into numbered temporaries on every target, by a row of `../toolchain/ir.md`, section 9.5, and the ownership pass decides each store (section 10, rule 1; CD-ts-29).
+1. **P1. The inner text of a type parameter.** Closed by ruling R5-015: `Display` now names two text functions, the text at the top level and the text inside another value (TYP13). A part of a type parameter calls the hidden `cn_p<i>_inner`, and the caller passes `cn_quote` for a `string` and `cn_quoteChar` for a `char` (section 5.5).
+2. **P2. Two names for two traps.** Closed by ruling R5-026: one pair stays, `cn_convTrap` and `cn_charTrap`, in every chapter. The runtime holds no `cn_trapConversion` and no `cn_trapChar` (section 12.4).
+3. **P3. The entry conversion below the top of a value.** Closed by rulings R5-037 and R5-040: FFI9, rule 5 now changes only the top of a value and only checks below it, and `../language/interop.md`, section 9.5 forbids native code the four cases below the top (section 5.10, rule 1; CD-ts-51).
+4. **P4. The visibility of the body of a `public` function.** Closed by ruling R5-038: the body `cn_b_<name>` has the visibility `export` on every target (`pub(crate)` in Rust), and CD-ts-53 stands.
+5. **P5. The copy of a task result.** Closed by ruling R5-023: VAL4 now says that TypeScript and Kotlin print no copy for a result of a shared type, and the generated copy function for a result of every other type.
+6. **P6. No IR node for the conversion of a host-form result.** Closed by ruling R5-039: no node is added. The conversion is a fixed form of the boundary, which the printer writes from the head of the `Extern` item, as `../toolchain/ir.md`, section 12.3 and TGT7 now say (section 5.7, rule 5; CD-ts-49).
+7. **P7. `null` for an optional parameter of a native entry.** Closed by ruling R5-040: a native caller passes the absent value of the row `T?` of the FFI9 table, `undefined` on TypeScript. The native entry still turns a `null` at the top into `undefined` (section 5.10, rule 3).
+8. **P8. `env.get` and an environment value that is not Unicode.** Settled by ruling R5-044: STD4 gives such a value with U+FFFD, the text that Node and Bun give; Deno gives `null`.
+9. **P9. The declaration of the scratch locals.** `../language/numbers-and-text.md`, section 1.1 writes the scratch locals as one declaration without types; `../toolchain/ir.md`, section 9.4, rule 2 inserts one `Let` for each, and CD-ts-21 gives each one its type. This chapter writes `let cn_t1: number = 0;` for each (section 7.1, rule 2). Proposal: numbers-and-text.md 1.1 shows the form of the IR chapter.
+10. **P10. No row for the stored arguments of `spawn`.** Closed by ruling R5-027: lowering hoists the stored parts of each `Spawn` into numbered temporaries on every target, by a row of `../toolchain/ir.md`, section 9.5, and the ownership pass decides each store (section 10, rule 1; CD-ts-29).
 
-18. **P18. Row 19 and a template with one hole.** Closed by ruling R5-016: the rule of section 7.9, rule 1 (CD-ts-18) stands. `../toolchain/ir.md`, section 11.4, row 19 says the same: the hole prints alone only when its expression has the TypeScript type `string`.
-19. **P19. The IR does not say whether a program uses async.** Closed by ruling R5-028: ASY6 defines "uses async", and `build` passes the fact as `EmitOptions::uses_async` to the start function on Rust, Swift and Kotlin. On TypeScript `cn_spawn` arms the timer when `main` is not `async`, as ASY6 says, so the option is false there (section 11.1, rule 1; CD-ts-31).
-20. **P20. The import of a host function of another module.** Closed by ruling R5-041: FFI2, `../language/interop.md`, section 3.2 and `../toolchain/ir.md`, section 4.2 now say that each module that calls a host function imports it from the host file. The declaring module exports an `export` or `public` host-form `extern fn` by its Canoa name: the re-export from the host file, or with `Result<T, Error>` the line `export { cn_x_<name> as <name> };` (section 5.7, rules 7 and 9; CD-ts-55).
-21. **P21. The configurable `.ts` extension.** TGT2 writes "`.ts` import extensions (configurable)" but names no setting, and `../toolchain/cli-and-projects.md`, section 5.5 has no key for it. This chapter takes the layout as that setting: disk and check write `.ts`, Vite, Bun and the mirror drop it (section 3.2; CD-ts-4). Proposal: TGT2 says "`.ts` import extensions on disk; none in the Vite and Bun layouts and in the mirror (L12, FFI8)".
-22. **P22. The host file seen from a dependency module under Vite and Bun.** Closed by ruling R5-041: in the Vite and Bun layouts a module of a dependency package names the host file by the fixed id `virtual:canoa/host`, which the Vite plugin and the Bun loader resolve to `<src>/host.ts` of the root package (TGT2; section 3.2, step 6). The `EmitOptions` field that this problem proposed is not added (`../toolchain/architecture.md`, section 11.3 stays).
+11. **P11. Row 19 and a template with one hole.** Closed by ruling R5-016: the rule of section 7.9, rule 1 (CD-ts-18) stands. `../toolchain/ir.md`, section 11.4, row 19 says the same: the hole prints alone only when its expression has the TypeScript type `string`.
+12. **P12. The IR does not say whether a program uses async.** Closed by ruling R5-028: ASY6 defines "uses async", and `build` passes the fact as `EmitOptions::uses_async` to the start function on Rust, Swift and Kotlin. On TypeScript `cn_spawn` arms the timer when `main` is not `async`, as ASY6 says, so the option is false there (section 11.1, rule 1; CD-ts-31).
+13. **P13. The import of a host function of another module.** Closed by ruling R5-041: FFI2, `../language/interop.md`, section 3.2 and `../toolchain/ir.md`, section 4.2 now say that each module that calls a host function imports it from the host file. The declaring module exports an `export` or `public` host-form `extern fn` by its Canoa name: the re-export from the host file, or with `Result<T, Error>` the line `export { cn_x_<name> as <name> };` (section 5.7, rules 7 and 9; CD-ts-55).
+14. **P14. The configurable `.ts` extension.** **Settled** (R5-053): TGT2 names the form of each place, and no key and no flag chooses it.
+15. **P15. The host file seen from a dependency module under Vite and Bun.** Closed by ruling R5-041: in the Vite and Bun layouts a module of a dependency package names the host file by the fixed id `virtual:canoa/host`, which the Vite plugin and the Bun loader resolve to `<src>/host.ts` of the root package (TGT2; section 3.2, step 6). The `EmitOptions` field that this problem proposed is not added (`../toolchain/architecture.md`, section 11.3 stays).

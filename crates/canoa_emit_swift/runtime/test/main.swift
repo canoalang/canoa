@@ -68,7 +68,7 @@ func printLine(_ text: String) { cnPrint { cn_o in cn_o.write(text) } }
 let args = CommandLine.arguments
 switch args.count > 1 ? args[1] : "" {
 case "floats":
-    cnStart()
+    cnStart(args)
     while let line = readLine() {
         let bits = line.prefix(16)
         let x = Double(bitPattern: UInt64(bits, radix: 16)!)
@@ -87,23 +87,23 @@ case "edges":
         printLine(left + " => " + eval(op, a))
     }
 case "trap":
-    cnStart()
+    cnStart(args)
     printLine("before")
     let (op, a) = parse(Substring(args.dropFirst(2).joined(separator: " ")))
     printLine("after " + eval(op, a))
     exit(cnEnd(0))
 case "message":
-    cnStart()
+    cnStart(args)
     printLine("before")
     cnTrap("the message")
 case "assert":
-    cnStart()
+    cnStart(args)
     cnAssert(true)
     printLine("before")
     cnAssert(false, "this text is not written")
     exit(cnEnd(0))
 case "int-in":
-    cnStart()
+    cnStart(args)
     printLine("before")
     printLine(String(cnIntIn(9_007_199_254_740_991)))
     printLine(String(cnIntIn(-9_007_199_254_740_992)))
@@ -113,18 +113,18 @@ case "no-start":
     cnTrap("outside the start function")
 case "native":
     // A failure of Swift itself under the start function: the handler of SIGILL and SIGTRAP flushes and ends with 70.
-    cnStart()
+    cnStart(args)
     printLine("before")
     let xs = [1, 2, 3]
     printLine(String(xs[args.count + 5]))
     exit(cnEnd(0))
 case "end":
-    cnStart()
+    cnStart(args)
     printLine("before")
-    exit(cnEnd(Int(args[2])!))
+    exit(cnEnd(cnStatus(Int(args[2])!)))
 case "big":
     // More than the 65,536 bytes of the buffer, then one line longer than the buffer: the order stays.
-    cnStart()
+    cnStart(args)
     for i in 0..<2_000 { cnPrint { cn_o in cn_o.write(i); cn_o.write(String(repeating: "-", count: 95)) } }
     printLine(String(repeating: "x", count: 70_000))
     printLine("end")

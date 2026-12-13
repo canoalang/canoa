@@ -27,13 +27,21 @@ impl LineIndex {
         }
         LineIndex { starts }
     }
+    /// The source line starts copied into IR source information.
+    pub fn starts(&self) -> &[u32] {
+        &self.starts
+    }
     /// The line of an offset, from 0.
     pub fn line(&self, offset: u32) -> u32 {
         (self.starts.partition_point(|&start| start <= offset) - 1) as u32
     }
     pub fn line_col(&self, text: &str, offset: u32, encoding: Encoding) -> LineCol {
-        let line = self.line(offset) as usize;
-        let before = &text[self.starts[line] as usize..offset as usize];
+        let mut offset = (offset as usize).min(text.len());
+        while !text.is_char_boundary(offset) {
+            offset += 1;
+        }
+        let line = self.line(offset as u32) as usize;
+        let before = &text[self.starts[line] as usize..offset];
         let col = match encoding {
             Encoding::Utf8 => before.len(),
             Encoding::Utf16 => before.encode_utf16().count(),
@@ -146,6 +154,28 @@ mod tests {
         assert_eq!(
             index.offset(TEXT, LineCol { line: 9, col: 0 }, Encoding::Utf8),
             TEXT.len() as u32
+        );
+    }
+    #[test]
+    fn byte_offsets_at_a_native_border_are_clamped_to_scalar_boundaries() {
+        let text = "é😀";
+        let index = LineIndex::new(text);
+        assert_eq!(index.starts(), [0]);
+        assert_eq!(
+            index.line_col(text, 1, Encoding::Utf16),
+            LineCol { line: 0, col: 1 }
+        );
+        assert_eq!(
+            index.line_col(text, 3, Encoding::Utf16),
+            LineCol { line: 0, col: 3 }
+        );
+        assert_eq!(
+            index.line_col(text, u32::MAX, Encoding::Utf8),
+            LineCol { line: 0, col: 6 }
+        );
+        assert_eq!(
+            index.offset(text, LineCol { line: 0, col: 2 }, Encoding::Utf16),
+            6
         );
     }
 }

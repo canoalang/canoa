@@ -20,7 +20,7 @@ pub(crate) struct Sample {
     pub(crate) end: End,
 }
 
-pub(crate) const SAMPLES: [Sample; 16] = [
+pub(crate) const SAMPLES: [Sample; 17] = [
     Sample {
         name: "hello",
         modules: hello,
@@ -116,6 +116,12 @@ pub(crate) const SAMPLES: [Sample; 16] = [
         modules: trap_cycle,
         stdout: "before\n",
         end: End::Trap("canoa: trap: a is used while it is being initialized"),
+    },
+    Sample {
+        name: "new_m1_forms",
+        modules: new_m1_forms,
+        stdout: "3\nright\n",
+        end: End::Status(0),
     },
 ];
 
@@ -773,4 +779,31 @@ fn trap_cycle() -> Vec<FileIr> {
             main_item(2, false),
         ],
     )]
+}
+
+fn new_m1_forms() -> Vec<FileIr> {
+    let conditional = canoa_ir::Expr {
+        kind: canoa_ir::ExprKind::Cond {
+            cond: Box::new(boolean(false)),
+            then: Box::new(text("wrong")),
+            els: Box::new(text("right")),
+        },
+        ..text("")
+    };
+    let scope = canoa_ir::Stmt {
+        split: false,
+        origin: at(),
+        kind: canoa_ir::StmtKind::Scope(canoa_ir::Block {
+            stmts: vec![
+                canoa_ir::Stmt {
+                    split: false,
+                    origin: at(),
+                    kind: canoa_ir::StmtKind::Drop(text("ignored")),
+                },
+                print(intrinsic(Intrinsic::StringCount, vec![text("a😀é")])),
+                print(conditional),
+            ],
+        }),
+    };
+    program(Body::default(), false, vec![scope])
 }

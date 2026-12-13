@@ -7,13 +7,15 @@ mod internal;
 mod json;
 mod memo;
 mod project;
+mod tool;
 mod workspace;
 mod write;
 
 pub use build::{BuildOptions, Built, FileResult, Files, Goal, Request};
-pub use json::diagnostics_json;
+pub use json::{CliMessage, diagnostics_json, target_key_span};
 pub use memo::{MEMO_SET_LEN, Memo, MemoSet};
 pub use project::{target_by_name, target_name};
+pub use tool::{Tool, ToolFile, ToolPlace, map_tool_errors};
 pub use workspace::{Package, Project, Slot, Snapshot, TargetConfig, Workspace};
 pub use write::{Manifest, WritePlan, fnv1a64, plan_writes};
 

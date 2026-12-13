@@ -1,5 +1,5 @@
 // The programs of the trap tests of cn_rt.test.ts: `child.ts <scene> [args]` runs one scene under the start function.
-import { cn_assert, cn_convTrap, cn_divTrap, cn_intPow, cn_overflowTrap, cn_print, cn_start, cn_trap } from "../cn_rt.ts";
+import { cn_assert, cn_convTrap, cn_divTrap, cn_intPow, cn_overflowTrap, cn_print, cn_start, cn_end, cn_args, cn_mainTrap, cn_trap } from "../cn_rt.ts";
 
 let cn_t1 = 0;
 const add = (a: number, b: number): number =>
@@ -40,4 +40,5 @@ function main(args: string[]): number | void {
   if (scene === "limit") cn_print(String(deeper(0)));
 }
 
-cn_start(main);
+cn_start(false);
+try { cn_end(main(cn_args()) ?? 0); } catch (cn_e) { cn_mainTrap(cn_e); }

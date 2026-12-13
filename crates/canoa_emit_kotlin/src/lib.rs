@@ -16,14 +16,9 @@ use canoa_ir::{
     header_line,
 };
 
-// spec gap: the target chapters that list the runtime files do not exist yet; the one file is
-// `runtime/cn_rt.kt`, named like the generated helpers (`cn_`, ID3).
 /// The runtime of TGT6, which `project_files` writes (architecture, section 18.3, rule 3).
 const RUNTIME: &str = include_str!("../runtime/cn_rt.kt");
 
-// spec gap: TGT6 writes the parts of the runtime that `needs` names, and no chapter lists the parts of the Kotlin
-// runtime. A part is a region `// region <name>` ... `// endregion` of `runtime/cn_rt.kt`. The part `core` (print,
-// the traps, the start function and `cnDiscard`) is always written.
 pub(crate) const ENTRY: u64 = 1;
 pub(crate) const INT: u64 = 1 << 1;
 pub(crate) const FLOAT: u64 = 1 << 2;
@@ -48,6 +43,9 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
     );
     let (file, needs) = printer::print_module(ir, options);
     let meta = ModuleMeta {
+        json_shapes: Vec::new(),
+        spawns: ir.spawns,
+        primitive_lists: false,
         module: ir.module.clone(),
         source: ir.source.file.clone(),
         needs: RuntimeNeeds(needs),
@@ -68,14 +66,23 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
 
 /// Step 7: the project files of PRJ7 from the records of all modules. The runtime text is embedded with `include_str!`.
 ///
-/// Kotlin has one project file in M1: the runtime `cn_rt.kt` in the package `<base>.cn_rt`, with the parts that the
+/// Kotlin has one project file in M1: the runtime `cn_rt.kt` in the package `<base>`, with the parts that the
 /// modules need. Canoa writes no entry file (MOD3), and `cn_rec.kt` waits for the inline record types.
 pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<OutputFile> {
-    let needs = modules.iter().fold(0, |all, module| all | module.needs.0);
+    let needs = if options.namespace.is_some() {
+        u64::MAX
+    } else {
+        modules.iter().fold(0, |all, module| all | module.needs.0)
+    };
     let mut w = CodeWriter::new(printer::INDENT);
     w.text(&header_line("canoa.json"));
     w.newline();
-    w.text(&format!("package {}.cn_rt", names::base(options)));
+    w.text("@file:JvmName(\"CnRt\")");
+    w.newline();
+    w.text(printer::SUPPRESS);
+    w.newline();
+    w.newline();
+    w.text(&format!("package {}", names::base(options)));
     w.newline();
     w.newline();
     w.text(&runtime(needs));
@@ -104,8 +111,6 @@ fn runtime(needs: u64) -> String {
     out
 }
 
-// spec gap: the IR of M1 has no mark `free` (FFI10), so no line carries `[free]`; a `public` binding of module state
-// has no native form on Kotlin yet (see `printer::visibility`), so it has no line.
 /// The lines of the recorded API (MOD2) for the declarations of `lower_api`, after `legalize` (section 11.5): one
 /// empty line, `module <path>`, then `fn <name>: <head>` for each `public` function in the byte order of the name.
 /// Empty for a module with no `public` function.

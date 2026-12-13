@@ -159,7 +159,8 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
     let ty = match key {
         Intrinsic::CorePrint | Intrinsic::CoreAssert => VOID,
         Intrinsic::CoreTrap => NEVER,
-        Intrinsic::IntConstruct
+        Intrinsic::StringCount
+        | Intrinsic::IntConstruct
         | Intrinsic::IntMIN
         | Intrinsic::IntMAX
         | Intrinsic::IntDiv
@@ -224,7 +225,11 @@ pub(crate) fn state(item: ItemRef, ty: TypeId) -> Expr {
 // ----- Statements -----
 
 fn stmt(kind: StmtKind) -> Stmt {
-    Stmt { kind, origin: at() }
+    Stmt {
+        kind,
+        origin: at(),
+        split: false,
+    }
 }
 
 pub(crate) fn block(stmts: Vec<Stmt>) -> Block {
@@ -473,6 +478,7 @@ pub(crate) fn other_fn(
         body.param(param, ty);
     }
     OtherItem {
+        source: "".into(),
         module: module.into(),
         kind: OtherKind::Fn(body.func(name, vis, result, Vec::new())),
     }
@@ -486,6 +492,7 @@ pub(crate) fn other_state(
     constant: bool,
 ) -> OtherItem {
     OtherItem {
+        source: "".into(),
         module: module.into(),
         kind: OtherKind::State {
             name: Name::User(name.into()),
@@ -525,6 +532,7 @@ pub(crate) fn module_with(path: &str, others: Vec<OtherItem>, items: Vec<ItemKin
         match imports.last_mut() {
             Some(import) if import.module == module => import.names.push(ImportName::Item(id)),
             _ => imports.push(Import {
+                source: format!("{module}.cn").into(),
                 module,
                 names: vec![ImportName::Item(id)],
             }),
@@ -542,6 +550,7 @@ pub(crate) fn module_with(path: &str, others: Vec<OtherItem>, items: Vec<ItemKin
         })
         .collect();
     FileIr {
+        spawns: false,
         module: path.into(),
         source: SourceInfo {
             file: format!("src/{path}.cn").into(),

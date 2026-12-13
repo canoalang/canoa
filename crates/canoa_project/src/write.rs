@@ -17,38 +17,50 @@ pub struct Manifest {
 pub struct WritePlan<'a> {
     pub write: Vec<&'a OutputFile>,
     pub remove: Vec<Box<str>>,
+    pub fresh: Vec<Box<str>>,
+    pub tool_folder: bool,
     pub manifest: Manifest,
 }
 
 /// The plan of PRJ6 for one output folder. `owner` is the path of the root `canoa.json` relative to
 /// the folder of the manifest, with `/`. Pure: the same outputs and manifest give the same plan.
-pub fn plan_writes<'a>(outputs: &'a [OutputFile], before: &Manifest, owner: &str) -> WritePlan<'a> {
+pub fn plan_writes<'a>(
+    outputs: &'a [OutputFile],
+    before: &Manifest,
+    owner: &str,
+    tool_folder: bool,
+) -> Result<WritePlan<'a>, Box<str>> {
+    if !before.owner.is_empty() && *before.owner != *owner {
+        return Err(before.owner.clone());
+    }
     let mut write: Vec<&OutputFile> = outputs.iter().collect();
     write.sort_by(|a, b| a.path.cmp(&b.path));
     let files = write
         .iter()
         .map(|file| (file.path.clone(), fnv1a64(file.text.as_bytes())))
         .collect();
-    // A build never removes a file that another project wrote.
-    let remove = if !before.owner.is_empty() && *before.owner != *owner {
-        Vec::new()
-    } else {
-        before
-            .files
-            .iter()
-            .filter(|(path, _)| write.binary_search_by(|file| file.path.cmp(path)).is_err())
-            .map(|(path, _)| path.clone())
-            .collect()
-    };
-    WritePlan {
+    let remove = before
+        .files
+        .iter()
+        .filter(|(path, _)| write.binary_search_by(|file| file.path.cmp(path)).is_err())
+        .map(|(path, _)| path.clone())
+        .collect();
+    let fresh = write
+        .iter()
+        .filter(|file| !before.files.iter().any(|(path, _)| path == &file.path))
+        .map(|file| file.path.clone())
+        .collect();
+    Ok(WritePlan {
         write,
+        fresh,
+        tool_folder,
         remove,
         manifest: Manifest {
             owner: owner.into(),
             version: VERSION.into(),
             files,
         },
-    }
+    })
 }
 
 /// FNV-1a, 64 bits: the hash of a file in the manifest.
@@ -99,7 +111,7 @@ mod tests {
             "../canoa.json",
             &["api/old.cn.ts", "main.cn.ts", "zz.cn.ts"],
         );
-        let plan = plan_writes(&outputs, &before, "../canoa.json");
+        let plan = plan_writes(&outputs, &before, "../canoa.json", false).unwrap();
         let written: Vec<&str> = plan.write.iter().map(|file| &*file.path).collect();
         assert_eq!(written, ["api/user.cn.ts", "main.cn.ts"]);
         assert_eq!(
@@ -119,7 +131,9 @@ mod tests {
         .assert_eq(&plan.manifest.to_json().replace(VERSION, "0.1.0"));
         // The same inputs give the same plan.
         assert_eq!(
-            plan_writes(&outputs, &before, "../canoa.json").manifest,
+            plan_writes(&outputs, &before, "../canoa.json", false)
+                .unwrap()
+                .manifest,
             plan.manifest
         );
     }
@@ -128,18 +142,20 @@ mod tests {
     fn a_plan_removes_nothing_of_another_project() {
         let outputs = [output("main.cn.ts", "b")];
         let other = manifest("../../other/canoa.json", &["old.cn.ts"]);
-        assert!(
-            plan_writes(&outputs, &other, "../canoa.json")
-                .remove
-                .is_empty()
+        assert_eq!(
+            plan_writes(&outputs, &other, "../canoa.json", false).err(),
+            Some(other.owner.clone())
         );
         let unowned = manifest("", &["old.cn.ts"]);
         assert_eq!(
-            plan_writes(&outputs, &unowned, "../canoa.json").remove,
+            plan_writes(&outputs, &unowned, "../canoa.json", false)
+                .unwrap()
+                .remove,
             [Box::from("old.cn.ts")]
         );
         assert!(
-            plan_writes(&outputs, &Manifest::default(), "../canoa.json")
+            plan_writes(&outputs, &Manifest::default(), "../canoa.json", false)
+                .unwrap()
                 .remove
                 .is_empty()
         );

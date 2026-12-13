@@ -7,7 +7,7 @@ use canoa_base::{
 };
 use canoa_check::{
     DeclKind, Facts, FactsMode, FactsView, FileHir, FileTypes, ImportTarget, LocalFacts,
-    ResolveInput, SigError, SigPlace, Signatures, declaration_files, resolve,
+    ResolveInput, Signatures, declaration_files, resolve,
 };
 use canoa_ir::{EmitOptions, FileIr, LowerOptions, Output};
 use canoa_lower::Branch;
@@ -32,6 +32,8 @@ pub struct Package {
     pub name: Box<str>,
     pub dir: Box<str>,
     pub source: Box<str>,
+    pub main: Option<(Box<str>, Span)>,
+    pub deps: Vec<(Box<str>, usize)>,
 }
 
 /// One target of the root `canoa.json`, in the order of the file (PRJ1).
@@ -43,10 +45,8 @@ pub struct TargetConfig {
     /// first is `platform` of `canoa.json`, then `serverPlatform` when it differs; on Swift and Rust the
     /// five systems of `language/interop.md`, section 7.2.
     pub platforms: Vec<Platform>,
-    // spec gap: PRJ1 gives the Kotlin target a `package`, MOD5 makes it the base of every package
-    // name, and the architecture gives it no field. `build` copies it into `EmitOptions::kotlin_package`.
-    /// Kotlin only: `package` of PRJ1; `None` on the other targets and when the file names none.
-    pub package: Option<Box<str>>,
+    /// Swift module or Kotlin base package from the root project.
+    pub native: Option<Box<str>>,
 }
 
 /// One slot for each source file (TOOL1). `set_text` makes `parse` and `hir`; the rest is made on demand.
@@ -84,6 +84,7 @@ pub struct Workspace {
     project: Arc<Project>,
     project_file: ProjectFile,
     project_gen: u64,
+    missing_folders: Vec<Box<str>>,
     next_gen: u64,
     signatures: Arc<Signatures>,
     keys: Arc<[Option<CheckKey>]>,
@@ -111,8 +112,6 @@ pub(crate) struct Unit {
     pub files: Vec<FileId>,
     /// The module path of each file of the unit (MOD5): its path in the source folder without the extension.
     pub modules: FxHashMap<FileId, Box<str>>,
-    /// `module-not-found` and `import-leaves-source` at their imports: only paths show them.
-    pub import_errors: Vec<SigError>,
     /// `bad-module-name` and `same-module-name` on the files, and the errors of `canoa.json` on `ROOT`.
     pub diagnostics: Vec<(FileId, Diagnostic)>,
     /// The CN0001 of step 2: `build` then ends after the diagnostics of step 1 (section 16).
@@ -135,6 +134,7 @@ impl Workspace {
             }),
             project_file: read_project(""),
             project_gen: 0,
+            missing_folders: Vec::new(),
             next_gen: 0,
             signatures: Arc::default(),
             keys: Arc::from([]),
@@ -203,6 +203,17 @@ impl Workspace {
         file
     }
 
+    /// Missing source folders reported by the host; a client that reads no folder leaves this empty.
+    pub fn set_missing_folders(&mut self, mut folders: Vec<Box<str>>) {
+        folders.sort();
+        folders.dedup();
+        if self.missing_folders != folders {
+            self.missing_folders = folders;
+            self.project_changed = true;
+            self.changed = true;
+        }
+    }
+
     /// The id stays reserved for the path; the slot becomes empty.
     pub fn remove(&mut self, path: &str) {
         let Some(&file) = self.ids.get(path) else {
@@ -243,6 +254,8 @@ impl Workspace {
                     name: file.name.clone(),
                     dir: "".into(),
                     source: file.source.clone(),
+                    main: file.main.clone(),
+                    deps: Vec::new(),
                 }],
                 configs: configs(&file.targets),
                 targets: file
@@ -252,7 +265,7 @@ impl Workspace {
                         target: config.target,
                         out: config.out.clone(),
                         platforms: config.platforms.clone(),
-                        package: config.package.clone(),
+                        native: config.native.clone(),
                     })
                     .collect(),
                 threads: self.project.threads,
@@ -351,27 +364,16 @@ impl Workspace {
             let path = &*self.paths[file.0 as usize];
             let module = module_path(path, &source);
             if let Some(message) = bad_module_name(&module, path) {
-                diagnostics.push((file, Diagnostic::new(Code(2011), Span::default(), message)));
+                diagnostics.push((file, Diagnostic::new(Code(2205), Span::default(), message)));
             }
-            if let Some(&other) = by_module.get(&module) {
-                let other_path = &self.paths[other.0 as usize];
-                let mut error = Diagnostic::new(
-                    Code(2200),
-                    Span::default(),
-                    format!("`{other_path}` and `{path}` name one module."),
-                );
-                error.labels.push(Label {
-                    file: other,
-                    span: Span::default(),
-                    message: format!("the module `{module}` is also here"),
-                });
-                diagnostics.push((file, error));
-            } else if let Some(&other) = by_native.get(&module.replace('-', "_")) {
+            if let Some(&other) = by_native.get(&module.replace('-', "_"))
+                && by_module.get(&module) != Some(&other)
+            {
                 let other_path = &self.paths[other.0 as usize];
                 diagnostics.push((
                     file,
                     Diagnostic::new(
-                        Code(2011),
+                        Code(2205),
                         Span::default(),
                         format!(
                             "`{other_path}` and `{path}` are one module after `-` becomes `_`."
@@ -386,7 +388,6 @@ impl Workspace {
 
         // Point 3.1: the import target of every import of the declaration files and the unit.
         let mut imports: Vec<Option<Arc<[ImportTarget]>>> = vec![None; self.slots.len()];
-        let mut import_errors = Vec::new();
         let resolved: Vec<FileId> = (0..FileId::DECLARATION_FILES)
             .map(FileId)
             .chain(files.iter().copied())
@@ -398,25 +399,28 @@ impl Workspace {
                 .summary
                 .imports
                 .iter()
-                .enumerate()
-                .map(|(i, import)| {
-                    let (target, error) =
-                        import_target(&slot.path, &import.spec, &source, &by_path);
-                    if let Some(diagnostic) = error {
-                        import_errors.push(SigError {
-                            diagnostic,
-                            at: SigPlace::Import(file, i as u32),
-                            label_at: Vec::new(),
-                            edit_at: Vec::new(),
-                        });
-                    }
-                    target
-                });
+                .map(|import| import_target(&slot.path, &import.spec, &source, &by_path));
             imports[file.0 as usize] = Some(targets.collect());
         }
 
+        let missing_source = self.missing_folders.contains(&source) && files.is_empty();
+        if missing_source {
+            diagnostics.push((
+                ROOT,
+                Diagnostic::new(
+                    Code(5103),
+                    self.project_file.source_span,
+                    format!(
+                        "The source folder `{}` does not exist.",
+                        if source.is_empty() { "." } else { &source }
+                    ),
+                ),
+            ));
+        }
         // The entry module of `main` (MOD3; `language/execution.md`, section 10).
-        if let Some((main, span)) = &self.project_file.main {
+        if let Some((main, span)) = &self.project_file.main
+            && !missing_source
+        {
             let found = candidates(main)
                 .into_iter()
                 .find_map(|path| Some((*by_path.get(path.as_str())?, path)));
@@ -424,9 +428,9 @@ impl Workspace {
                 None => diagnostics.push((
                     ROOT,
                     Diagnostic::new(
-                        Code(5006),
+                        Code(5102),
                         *span,
-                        format!("Cannot find the entry module `{main}`."),
+                        format!("`main` names `{main}`, and the source folder has no such file."),
                     ),
                 )),
                 Some((file, path)) => {
@@ -437,18 +441,23 @@ impl Workspace {
                                 && matches!(decl.kind, DeclKind::Fn(_))
                         })
                     });
-                    if !declares_main {
+                    if !declares_main
+                        && slot(file).is_some_and(|slot| slot.hir.syntax_errors.is_empty())
+                    {
                         // The message of MOD3 (`language/execution.md`, section 3.1).
-                        diagnostics.push((
-                            ROOT,
-                            Diagnostic::new(
-                                Code(5007),
-                                *span,
-                                format!(
-                                    "The entry module `{path}` has no `export fn main()`. Add one, or remove `\"main\"` from `canoa.json` to build a library."
-                                ),
+                        let mut diagnostic = Diagnostic::new(
+                            Code(5104),
+                            *span,
+                            format!(
+                                "The entry module `{path}` has no `export fn main()`. Add one, or remove `\"main\"` from `canoa.json` to build a library."
                             ),
-                        ));
+                        );
+                        diagnostic.labels.push(Label {
+                            file,
+                            span: Span::default(),
+                            message: String::new(),
+                        });
+                        diagnostics.push((ROOT, diagnostic));
                     }
                 }
             }
@@ -470,6 +479,7 @@ impl Workspace {
             reach.sort();
             keys[file.0 as usize] = Some(CheckKey {
                 project: self.project_gen,
+                entry: false,
                 imports: imports[file.0 as usize]
                     .clone()
                     .unwrap_or_else(|| Arc::from([])),
@@ -480,28 +490,55 @@ impl Workspace {
             });
         }
 
+        let entry_path = self
+            .project_file
+            .main
+            .as_ref()
+            .map(|(path, _)| path.as_ref().to_owned())
+            .or_else(|| {
+                [
+                    join(&source, "main.cn").unwrap(),
+                    join(&source, "main.canoa").unwrap(),
+                ]
+                .into_iter()
+                .find(|path| by_path.contains_key(path.as_str()))
+            });
         // Point 3.3: step 2, on the declaration files in id order, then the unit in path order.
         let inputs: Vec<ResolveInput<'_>> = resolved
             .iter()
             .filter_map(|&file| {
                 Some(ResolveInput {
                     file,
+                    path: &slot(file)?.path,
+                    entry: entry_path.as_deref() == Some(slot(file)?.path.as_ref()),
+                    twin: slot(file)?
+                        .path
+                        .strip_suffix(".cn")
+                        .and_then(|base| by_path.get(format!("{base}.canoa").as_str()).copied()),
                     summary: &slot(file)?.hir.summary,
                     imports: imports[file.0 as usize].as_deref().unwrap_or(&[]),
                 })
             })
             .collect();
-        let (signatures, resolve_panic) =
+        let (mut signatures, resolve_panic) =
             match catch("resolve", || resolve(&inputs, &self.project.configs)) {
                 Ok(signatures) => (signatures, None),
                 Err(panic) => (Signatures::default(), Some(panic)),
             };
+        signatures.modules = modules
+            .iter()
+            .map(|(&file, module)| (file, (module.clone(), self.paths[file.0 as usize].clone())))
+            .collect();
+        for &file in &files {
+            if let Some(key) = keys[file.0 as usize].as_mut() {
+                key.entry = signatures.entry == Some(file);
+            }
+        }
         self.signatures = Arc::new(signatures);
         self.keys = keys.into();
         self.unit = Arc::new(Unit {
             files,
             modules,
-            import_errors,
             diagnostics,
             resolve_panic,
         });
@@ -576,56 +613,45 @@ fn import_target(
     spec: &str,
     source: &str,
     files: &FxHashMap<&str, FileId>,
-) -> (ImportTarget, Option<Diagnostic>) {
-    let missing = |code, message: String| {
-        (
-            ImportTarget::Missing,
-            Some(Diagnostic::new(Code(code), Span::default(), message)),
-        )
-    };
-    let not_found = || missing(2007, format!("Cannot find the module `{spec}`."));
+) -> ImportTarget {
     if let Some(name) = spec.strip_prefix("std:") {
         let path = format!("canoa:std/{name}.canoa");
-        return match declaration_files()
+        return declaration_files()
             .iter()
             .position(|(file, _)| *file == path)
-        {
-            Some(i) => (ImportTarget::Module(FileId(i as u32)), None),
-            None => not_found(),
-        };
+            .map_or(ImportTarget::Missing, |i| {
+                ImportTarget::Module(FileId(i as u32))
+            });
     }
     for target in Target::ALL {
         if let Some(rest) = spec
             .strip_prefix(crate::target_name(target))
             .and_then(|rest| rest.strip_prefix(':'))
         {
-            return (
-                ImportTarget::Foreign {
-                    target,
-                    spec: rest.into(),
-                },
-                None,
-            );
+            return ImportTarget::Foreign {
+                target,
+                spec: rest.into(),
+            };
         }
     }
-    // spec gap: a specifier with no `./` and no prefix names a module of a dependency (PRJ4), which is
-    // step M4; in M1 it names no module.
+    // Packages are M4; M1 resolves named imports between modules of one package.
     if !(spec == "." || spec == ".." || spec.starts_with("./") || spec.starts_with("../")) {
-        return not_found();
+        return ImportTarget::Missing;
     }
     let Some(path) = join(parent(from), spec).filter(|path| inside(path, source)) else {
-        return missing(
-            2008,
-            format!("`{spec}` leaves the source folder of the package."),
-        );
+        return ImportTarget::LeavesSource;
     };
-    match candidates(&path)
+    if !crate::project::is_source(&path) {
+        let cn = files.get(format!("{path}.cn").as_str());
+        let canoa = files.get(format!("{path}.canoa").as_str());
+        if let (Some(&cn), Some(&canoa)) = (cn, canoa) {
+            return ImportTarget::Ambiguous { cn, canoa };
+        }
+    }
+    candidates(&path)
         .iter()
         .find_map(|path| files.get(path.as_str()))
-    {
-        Some(&file) => (ImportTarget::Module(file), None),
-        None => not_found(),
-    }
+        .map_or(ImportTarget::Missing, |&file| ImportTarget::Module(file))
 }
 
 /// Immutable for its readers: every value it gives is a function of the inputs it was made from.
@@ -647,6 +673,20 @@ pub struct Snapshot {
 impl Snapshot {
     pub fn project(&self) -> &Project {
         &self.project
+    }
+
+    pub fn signatures(&self) -> &Signatures {
+        &self.signatures
+    }
+
+    // spec gap: clients must stop on configuration errors before build, but the snapshot API names no accessor.
+    pub fn project_diagnostics(&self) -> Vec<(FileId, Diagnostic)> {
+        self.unit
+            .diagnostics
+            .iter()
+            .filter(|(_, diagnostic)| (5000..6000).contains(&diagnostic.code.0))
+            .cloned()
+            .collect()
     }
 
     pub fn file(&self, path: &str) -> Option<FileId> {
@@ -681,6 +721,7 @@ pub(crate) struct CheckKey {
     pub project: u64,
     pub imports: Arc<[ImportTarget]>,
     pub reach: Arc<[(FileId, u64)]>,
+    pub entry: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -706,6 +747,7 @@ pub(crate) struct FactsKey {
 
 #[cfg(test)]
 mod tests {
+    use canoa_check::SigPlace;
     use expect_test::expect;
 
     use super::*;
@@ -732,12 +774,19 @@ mod tests {
                 error.message
             );
         }
-        for error in &unit.import_errors {
-            let SigPlace::Import(file, i) = error.at else {
-                continue;
+        for error in &snapshot.signatures.errors {
+            let (file, place) = match error.at {
+                SigPlace::Import(file, index) | SigPlace::ImportName(file, index, _) => {
+                    (file, format!(" import {index}"))
+                }
+                SigPlace::File(file) | SigPlace::Test(file, _) => (file, String::new()),
+                SigPlace::Decl(def, _) => (def.file, String::new()),
             };
+            if file.is_declaration() {
+                continue;
+            }
             out += &format!(
-                "{} import {i} {}: {}\n",
+                "{}{place} {}: {}\n",
                 snapshot.path(file),
                 error.diagnostic.code,
                 error.diagnostic.message
@@ -785,7 +834,10 @@ mod tests {
     #[test]
     fn modules_imports_and_their_errors() {
         let snapshot = workspace(&[
-            ("canoa.json", r#"{"main": "app.cn", "targets": {}}"#),
+            (
+                "canoa.json",
+                r#"{"main": "app.cn", "targets": {"ts": {"platform": "node"}}}"#,
+            ),
             ("src/main.cn", "import { a } from \"./util\"\n"),
             ("src/util.cn", ""),
             ("src/util.canoa", ""),
@@ -806,12 +858,12 @@ mod tests {
             src/my_mod.cn = my_mod
             src/util.canoa = util
             src/util.cn = util
-            src/2fa/x.cn CN2011: `src/2fa/x.cn` is not a legal module name.
-            src/a.b.cn CN2011: `src/a.b.cn` is not a legal module name.
-            src/cn-rt/x.cn CN2011: `src/cn-rt/x.cn` starts with a reserved prefix: `cn_`, or `Cn` or `cn` and an upper-case letter.
-            src/my_mod.cn CN2011: `src/my-mod.cn` and `src/my_mod.cn` are one module after `-` becomes `_`.
-            src/util.cn CN2200: `src/util.canoa` and `src/util.cn` name one module.
-            canoa.json CN5006: Cannot find the entry module `src/app.cn`.
+            src/2fa/x.cn CN2205: `src/2fa/x.cn` is not a legal module name.
+            src/a.b.cn CN2205: `src/a.b.cn` is not a legal module name.
+            src/cn-rt/x.cn CN2205: `src/cn-rt/x.cn` starts with a reserved prefix: `cn_`, or `Cn` or `cn` and an upper-case letter.
+            src/my_mod.cn CN2205: `src/my-mod.cn` and `src/my_mod.cn` are one module after `-` becomes `_`.
+            canoa.json CN5102: `main` names `src/app.cn`, and the source folder has no such file.
+            src/util.cn CN2200: `src/util.cn` and `src/util.canoa` name one module.
         "#]]
         .assert_eq(&show(&snapshot));
     }
@@ -819,13 +871,16 @@ mod tests {
     #[test]
     fn an_entry_module_without_main_is_an_error() {
         let snapshot = workspace(&[
-            ("canoa.json", r#"{"main": "util", "targets": {}}"#),
+            (
+                "canoa.json",
+                r#"{"main": "util.cn", "targets": {"ts": {"platform": "node"}}}"#,
+            ),
             ("src/util.cn", "export fn f() {}\n"),
         ])
         .snapshot();
         expect![[r#"
             src/util.cn = util
-            canoa.json CN5007: The entry module `src/util.cn` has no `export fn main()`. Add one, or remove `"main"` from `canoa.json` to build a library.
+            canoa.json CN5104: The entry module `src/util.cn` has no `export fn main()`. Add one, or remove `"main"` from `canoa.json` to build a library.
         "#]]
         .assert_eq(&show(&snapshot));
     }
@@ -837,13 +892,8 @@ mod tests {
             ("src/api/user.canoa", FileId(12)),
         ];
         let files: FxHashMap<&str, FileId> = files.into_iter().collect();
-        let target = |from: &str, spec: &str| {
-            let (target, error) = import_target(from, spec, "src", &files);
-            format!(
-                "{target:?} {:?}",
-                error.map(|error| (error.code.0, error.message))
-            )
-        };
+        let target =
+            |from: &str, spec: &str| format!("{:?}", import_target(from, spec, "src", &files));
         let out = [
             target("src/main.cn", "./api/user"),
             target("src/api/user.canoa", "../main.cn"),
@@ -856,15 +906,15 @@ mod tests {
             target("src/main.cn", "shared/todo"),
         ];
         expect![[r#"
-            Module(FileId(12)) None
-            Module(FileId(11)) None
-            Missing Some((2007, "Cannot find the module `./api/user.cn`."))
-            Missing Some((2008, "`../outside` leaves the source folder of the package."))
-            Module(FileId(4)) None
-            Missing Some((2007, "Cannot find the module `std:yaml`."))
-            Foreign { target: Ts, spec: "node:fs" } None
-            Foreign { target: Swift, spec: "Foundation" } None
-            Missing Some((2007, "Cannot find the module `shared/todo`."))"#]]
+            Module(FileId(12))
+            Module(FileId(11))
+            Missing
+            LeavesSource
+            Module(FileId(4))
+            Missing
+            Foreign { target: Ts, spec: "node:fs" }
+            Foreign { target: Swift, spec: "Foundation" }
+            Missing"#]]
         .assert_eq(&out.join("\n"));
     }
 
@@ -875,5 +925,79 @@ mod tests {
         let bad = |module| bad_module_name(module, "x.cn").is_some();
         assert!(!bad("api/user_2") && !bad("Cnx") && !bad("cn"));
         assert!(bad("self") && bad("cnMain") && bad("api/CnFoo") && bad("a/") && bad("x y"));
+    }
+    #[test]
+    fn missing_source_folders_and_entry_checks_follow_each_snapshot() {
+        let mut workspace = Workspace::new(1);
+        workspace.set_text(
+            "canoa.json",
+            Arc::from(r#"{"src":"src","main":"main.cn","targets":{"ts":{"platform":"node"}}}"#),
+        );
+        workspace.set_missing_folders(vec!["src".into()]);
+        let missing = workspace.snapshot();
+        assert_eq!(
+            missing
+                .project_diagnostics()
+                .iter()
+                .map(|(_, d)| d.code)
+                .collect::<Vec<_>>(),
+            [Code(5103)]
+        );
+        workspace.set_missing_folders(Vec::new());
+        assert_eq!(
+            workspace
+                .snapshot()
+                .project_diagnostics()
+                .iter()
+                .map(|(_, d)| d.code)
+                .collect::<Vec<_>>(),
+            [Code(5102)]
+        );
+        let file = workspace.set_text("src/main.cn", Arc::from("export fn helper() {}"));
+        assert_eq!(
+            workspace
+                .snapshot()
+                .project_diagnostics()
+                .iter()
+                .map(|(_, d)| d.code)
+                .collect::<Vec<_>>(),
+            [Code(5104)]
+        );
+        workspace.set_text("src/main.cn", Arc::from("export fn main() {}"));
+        let present = workspace.snapshot();
+        assert!(present.project_diagnostics().is_empty());
+        assert_eq!(present.signatures().entry, Some(file));
+        workspace.remove("src/main.cn");
+        assert_eq!(
+            workspace
+                .snapshot()
+                .project_diagnostics()
+                .iter()
+                .map(|(_, d)| d.code)
+                .collect::<Vec<_>>(),
+            [Code(5102)]
+        );
+    }
+
+    #[test]
+    fn a_twin_is_ambiguous_only_for_an_extensionless_import() {
+        let files = [("src/util.cn", FileId(11)), ("src/util.canoa", FileId(12))]
+            .into_iter()
+            .collect();
+        assert!(matches!(
+            import_target("src/main.cn", "./util", "src", &files),
+            ImportTarget::Ambiguous {
+                cn: FileId(11),
+                canoa: FileId(12)
+            }
+        ));
+        assert_eq!(
+            import_target("src/main.cn", "./util.cn", "src", &files),
+            ImportTarget::Module(FileId(11))
+        );
+        assert_eq!(
+            import_target("src/main.cn", "./util.canoa", "src", &files),
+            ImportTarget::Module(FileId(12))
+        );
     }
 }

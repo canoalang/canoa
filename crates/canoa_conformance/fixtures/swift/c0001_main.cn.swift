@@ -5,6 +5,6 @@
     return Int32(args.count)
 }
 
-@MainActor public func cn_main_c0001(_ args: [String]) async -> Int32 {
+@MainActor public func c0001_cnMain(_ args: [String]) async -> Int32 {
     c0001_main(Array(args.dropFirst()))
 }

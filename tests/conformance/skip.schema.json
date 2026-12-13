@@ -6,36 +6,87 @@
   "type": "array",
   "items": {
     "type": "object",
-    "required": ["case", "target", "kind", "reason"],
+    "required": [
+      "case",
+      "target",
+      "kind",
+      "reason"
+    ],
     "additionalProperties": false,
     "properties": {
       "case": {
         "description": "The folder of the case below `run/`, with `/`: `numbers/forms`.",
         "type": "string",
-        "pattern": "^[^/]+(/[^/]+)+$"
+        "pattern": "^conformance/run/[a-z]+/[A-Za-z0-9_-]+$"
       },
-      "target": { "enum": ["ts", "rust", "swift", "kotlin"] },
-      "kind": { "enum": ["unsupported", "xfail"] },
+      "target": {
+        "enum": [
+          "ts",
+          "rust",
+          "swift",
+          "kotlin"
+        ]
+      },
+      "kind": {
+        "enum": [
+          "unsupported",
+          "xfail"
+        ]
+      },
       "decision": {
         "description": "For `unsupported`: the decision that allows it, such as `ERR3`.",
         "type": "string",
-        "pattern": "^[A-Z]+[0-9]+[a-z]?$"
+        "pattern": "^[A-Z]+[0-9]+[a-z]?(, point [0-9]+)?$"
       },
       "issue": {
         "description": "For `xfail`: the issue that tracks the failure.",
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "pattern": "^https://"
       },
-      "reason": { "type": "string", "minLength": 1 }
+      "reason": {
+        "type": "string",
+        "minLength": 1
+      }
     },
     "allOf": [
       {
-        "if": { "properties": { "kind": { "const": "unsupported" } } },
-        "then": { "required": ["decision"], "not": { "required": ["issue"] } }
+        "if": {
+          "properties": {
+            "kind": {
+              "const": "unsupported"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "decision"
+          ],
+          "not": {
+            "required": [
+              "issue"
+            ]
+          }
+        }
       },
       {
-        "if": { "properties": { "kind": { "const": "xfail" } } },
-        "then": { "required": ["issue"], "not": { "required": ["decision"] } }
+        "if": {
+          "properties": {
+            "kind": {
+              "const": "xfail"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "issue"
+          ],
+          "not": {
+            "required": [
+              "decision"
+            ]
+          }
+        }
       }
     ]
   }

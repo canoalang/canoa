@@ -1,0 +1,16 @@
+fn compare(a: bool, b: bool) {
+  print(`${a < b} ${a <= b} ${a > b} ${a >= b} ${a == b} ${a != b}`)
+}
+
+export fn main() {
+  compare(false, false)
+  compare(false, true)
+  compare(true, false)
+  compare(true, true)
+  let value = false
+  print(value)
+  value = true
+  print(value)
+  value = false
+  print(value)
+}

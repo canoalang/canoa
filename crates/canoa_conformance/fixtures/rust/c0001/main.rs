@@ -7,6 +7,6 @@ fn main(args: Vec<String>) -> i32 {
     args.len() as i32
 }
 
-pub fn cn_main_c0001(args: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {
+pub fn cn_main(args: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {
     cn_rt::start(args, main)
 }

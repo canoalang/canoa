@@ -1,3 +1,0 @@
-export fn half(n: int): int { //~ CN2200
-  return n.div(2)
-}

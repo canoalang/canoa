@@ -58,7 +58,7 @@ pub enum TempPrefix {
 
 // ----- The file (section 4.2) -----
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FileIr {
     /// The module path (MOD5), for example `app/todo`.
     pub module: Box<str>,
@@ -72,6 +72,8 @@ pub struct FileIr {
     /// The items of other modules that the nodes name, in the order of their first occurrence (rule 6).
     pub others: IdVec<OtherId, OtherItem>,
     pub imports: Vec<Import>,
+    /// Whether this module starts a task (ASY6).
+    pub spawns: bool,
     /// Items in source order; a made item follows the item that caused it.
     pub items: Vec<Item>,
     /// Every copy that step 5 left, with its reason (VAL9).
@@ -82,7 +84,7 @@ pub struct FileIr {
     pub legal_for: Option<Target>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct SourceInfo {
     /// The workspace path of the source file.
     pub file: Box<str>,
@@ -126,9 +128,11 @@ pub enum TypeClass {
 }
 
 /// The names that the file uses from one Canoa module (section 11.3, step 12).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Import {
     pub module: Box<str>,
+    /// Source path, including .cn or .canoa, for target import specifiers.
+    pub source: Box<str>,
     pub names: Vec<ImportName>,
 }
 
@@ -138,14 +142,16 @@ pub enum ImportName {
 }
 
 /// An item of another module that a node of this file names (rule 6).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct OtherItem {
     /// The module that declares the item (MOD5).
     pub module: Box<str>,
+    /// Source path of the declaring module, including its source extension.
+    pub source: Box<str>,
     pub kind: OtherKind,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum OtherKind {
     /// A function, a method or a hidden default function: its head. `Func::locals` holds the parameters
     /// only, and the body is empty.
@@ -162,13 +168,13 @@ pub enum OtherKind {
 
 // ----- Items (section 4.3) -----
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Item {
     pub kind: ItemKind,
     pub origin: Origin,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum ItemKind {
     Fn(Func),
     State(StateCell),
@@ -183,7 +189,7 @@ pub enum Vis {
     Public,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct MainFn {
     pub main: ItemId,
     pub takes_args: bool,
@@ -192,7 +198,7 @@ pub struct MainFn {
 }
 
 /// A top-level `const` or `let` (VAL8).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct StateCell {
     pub name: Name,
     pub vis: Vis,
@@ -203,7 +209,7 @@ pub struct StateCell {
     pub locals: IdVec<LocalId, Local>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum StateInit {
     /// A constant initializer: a plain binding with no state and no guard (VAL8).
     Constant(Expr),
@@ -213,7 +219,7 @@ pub enum StateInit {
 
 // ----- Functions (section 4.5) -----
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Func {
     pub name: Name,
     pub vis: Vis,
@@ -229,7 +235,7 @@ pub struct Func {
     pub body: Block,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Param {
     pub local: LocalId,
     pub mode: ParamMode,
@@ -251,7 +257,7 @@ pub enum Isolation {
 
 // ----- Locals (section 4.6) -----
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Local {
     pub name: Name,
     pub ty: TypeId,
@@ -280,6 +286,8 @@ pub enum LocalKind {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LocalRepr {
     Plain,
+    /// The writer of a legalized Swift template value (IR row 18).
+    Builder,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -290,18 +298,19 @@ pub enum CounterMark {
 
 // ----- Statements (section 4.7) -----
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Block {
     pub stmts: Vec<Stmt>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Stmt {
     pub kind: StmtKind,
+    pub split: bool,
     pub origin: Origin,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum StmtKind {
     /// `init` is `None` only for a temporary that every path assigns before a read.
     Let {
@@ -318,6 +327,10 @@ pub enum StmtKind {
     },
     /// A call used as a statement.
     Expr(Expr),
+    /// Explicitly discard a value (SYN16).
+    Drop(Expr),
+    /// A block that preserves lexical scope.
+    Scope(Block),
     If {
         cond: Expr,
         then: Block,
@@ -352,14 +365,14 @@ pub enum AssignOp {
 
 // ----- Expressions (section 4.8) -----
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Expr {
     pub kind: ExprKind,
     pub ty: TypeId,
     pub origin: Origin,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum ExprKind {
     Lit(Lit),
     /// The only read of a place. `how` is the context and the store decision.
@@ -383,6 +396,11 @@ pub enum ExprKind {
     },
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
+    Cond {
+        cond: Box<Expr>,
+        then: Box<Expr>,
+        els: Box<Expr>,
+    },
     Template(Template),
 }
 
@@ -451,7 +469,7 @@ pub struct Scratch {
     pub i: Option<LocalId>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Call {
     pub callee: Callee,
     pub type_args: Vec<TypeId>,
@@ -464,7 +482,7 @@ pub struct Call {
     pub scratch: Scratch,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Callee {
     Fn(ItemRef),
     Intrinsic(Intrinsic),
@@ -477,25 +495,25 @@ pub enum ItemRef {
     Other(OtherId),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Arg {
     Value(Expr),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RangeExpr {
     pub from: Box<Expr>,
     pub to: Box<Expr>,
     pub closed: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Template {
     pub parts: Vec<TemplatePart>,
     pub scratch: Scratch,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum TemplatePart {
     Text(Box<str>),
     Hole(Expr),
@@ -503,7 +521,7 @@ pub enum TemplatePart {
 
 // ----- Places (section 4.9) -----
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Place {
     pub root: Root,
 }
@@ -547,7 +565,7 @@ pub enum CopyReason {
     Boundary,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CopySite {
     pub origin: Origin,
     pub ty: TypeId,

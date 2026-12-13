@@ -1,0 +1,1 @@
+{"private":true,"type":"module","devDependencies":{"@types/node":"26.2.0","tsc-oldest":"npm:typescript@6.0.3","tsc-newest":"npm:typescript@7.0.2"}}

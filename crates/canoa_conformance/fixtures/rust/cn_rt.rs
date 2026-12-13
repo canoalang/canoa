@@ -59,3 +59,5 @@ pub fn start(args: impl IntoIterator<Item = OsString>, main: fn(Vec<String>) -> 
         }
     }
 }
+
+pub fn isolate() {}

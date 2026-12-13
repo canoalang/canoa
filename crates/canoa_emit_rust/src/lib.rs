@@ -21,26 +21,17 @@ mod target_tests;
 #[cfg(test)]
 mod tests;
 
-// spec gap: the target chapters that list the runtime files do not exist yet; the one file is
-// `runtime/cn_rt.rs`, named like the generated helpers (`cn_`, ID3).
-/// The runtime of TGT6, which `project_files` writes (architecture, section 18.3, rule 3).
+/// The M1 runtime of TGT6.
 const RUNTIME: &str = include_str!("../runtime/cn_rt.rs");
 
-// The printer writes a `float` literal with the text routine of the runtime (section 2.4 of
-// `language/numbers-and-text.md`), so a literal and a printed value never differ.
-#[allow(
-    dead_code,
-    reason = "the printer calls `write_float`; the tests call the rest"
-)]
+#[cfg(test)]
+#[allow(dead_code)]
 #[path = "../runtime/cn_rt.rs"]
 mod cn_rt;
 
 /// The source path that the header line of a project file names (architecture, section 11.4).
 const PROJECT_SOURCE: &str = "canoa.json";
 
-// spec gap: no chapter names the root file of TGT3; `cn_root.rs` carries the reserved prefix (ID3), so
-// no module file can have its name (a module `canoa.cn` prints `canoa.rs`).
-/// The root file that `src/lib.rs` of the template includes (TGT3, PRJ2).
 const ROOT_FILE: &str = "cn_root.rs";
 
 /// Step 6, the second part: prints one legalized module. Cannot fail.
@@ -50,18 +41,18 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         Some(Target::Rust),
         "the printer takes the IR that `legalize` prepared for Rust"
     );
-    // spec gap: with a name space the module stands at `<name space>/<module>` in the tree (MOD5, the
-    // conformance build), so the record names that path and the root file of `project_files` finds it.
-    let module = match &options.namespace {
-        Some(namespace) => format!("{namespace}/{}", ir.module).into(),
-        None => ir.module.clone(),
-    };
-    let (file, uses_runtime) = printer::print_module(ir, options, module_file(&module));
+    let path = options.namespace.as_ref().map_or_else(
+        || module_file(&ir.module),
+        |ns| format!("{ns}/{}", module_file(&ir.module)),
+    );
+    let (file, uses_runtime) = printer::print_module(ir, options, path);
     let meta = ModuleMeta {
-        module,
+        json_shapes: Vec::new(),
+        spawns: ir.spawns,
+        primitive_lists: false,
+        module: ir.module.clone(),
         source: ir.source.file.clone(),
-        // spec gap: TGT6 does not number the parts of the runtime. Bit 0: the module names `cn_rt`;
-        // `project_files` writes the one runtime file for every build unit.
+        // M1 embeds the complete runtime; bit 0 records a runtime use.
         needs: RuntimeNeeds(u64::from(uses_runtime)),
         shapes: Vec::new(),
         has_main: ir
@@ -79,18 +70,22 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
 }
 
 /// Step 7: the project files of PRJ7 from the records of all modules: the root file of TGT3, the
-/// runtime and the declarations of the inline record types. With a name space the conformance
-/// build writes the root file itself, so only the runtime and `cn_rec.rs` are written; the cases
-/// share them.
+/// runtime and the declarations of the inline record types. A case gets its own root and record
+/// file under its namespace; all cases share the runtime.
 pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<OutputFile> {
-    let mut files = Vec::new();
-    if options.namespace.is_none() {
-        files.push(root_file(modules));
+    let mut root = root_file(modules, options.namespace.is_some());
+    let rec = options
+        .namespace
+        .as_ref()
+        .map_or_else(|| "cn_rec.rs".to_owned(), |ns| format!("{ns}/cn_rec.rs"));
+    if let Some(ns) = &options.namespace {
+        root.path = format!("{ns}/{ROOT_FILE}").into();
     }
-    files.push(project_file("cn_rt.rs", RUNTIME));
-    // M1 has no inline record type, so `cn_rec.rs` holds only its header line.
-    files.push(project_file("cn_rec.rs", ""));
-    files
+    vec![
+        root,
+        project_file("cn_rt.rs", RUNTIME),
+        project_file(&rec, ""),
+    ]
 }
 
 /// The lines of the recorded API (MOD2) for the declarations of `lower_api`, after `legalize` (section 11.5).
@@ -101,7 +96,7 @@ pub fn print_api(api: &FileIr) -> String {
 
 /// The path of the file of a module: `-` becomes `_` (MOD5).
 fn module_file(module: &str) -> String {
-    format!("{}.rs", module.replace('-', "_"))
+    format!("{}.cn.rs", module.replace('-', "_"))
 }
 
 fn project_file(path: &str, body: &str) -> OutputFile {
@@ -121,7 +116,7 @@ struct ModNode<'a> {
 
 /// `pub mod canoa { ... }` with one inline `mod` for each module and each folder, each module holding
 /// one `include!` of its file (architecture, section 11.4).
-fn root_file(modules: &[ModuleMeta]) -> OutputFile {
+fn root_file(modules: &[ModuleMeta], case: bool) -> OutputFile {
     let mut tree = ModNode::default();
     for meta in modules {
         let node = meta.module.split('/').fold(&mut tree, |node, part| {
@@ -132,24 +127,30 @@ fn root_file(modules: &[ModuleMeta]) -> OutputFile {
     let mut w = CodeWriter::new(printer::UNIT);
     w.text(&header_line(PROJECT_SOURCE));
     w.newline();
-    w.text("#[allow(dead_code, unused_variables, unused_assignments, non_snake_case, non_camel_case_types, non_upper_case_globals)]");
-    w.newline();
-    w.text("#[forbid(unsafe_code)]");
-    w.newline();
-    w.text("pub mod canoa {");
-    w.indented(|w| {
-        // spec gap: the root file of section 11.4 shows no `cn_isolate`; `language/interop.md`, section 11,
-        // puts it at `crate::canoa::cn_isolate`, so the root file exports the function of the runtime.
-        w.newline();
-        w.text("pub use self::cn_rt::cn_isolate;");
-        w.newline();
-        w.text("pub mod cn_rt { include!(\"cn_rt.rs\"); }");
-        w.newline();
+    if case {
         w.text("pub mod cn_rec { include!(\"cn_rec.rs\"); }");
-        write_tree(&mut *w, &tree);
-    });
-    w.newline();
-    w.text("}");
+        write_tree(&mut w, &tree);
+    } else {
+        w.text("#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]");
+        w.newline();
+        w.text("#[forbid(unsafe_code)]");
+        w.newline();
+        w.text("pub mod canoa {");
+        w.indented(|w| {
+            w.newline();
+            w.text("pub mod cn_rt { include!(\"cn_rt.rs\"); }");
+            w.newline();
+            w.text("pub mod cn_rec { include!(\"cn_rec.rs\"); }");
+            write_tree(w, &tree);
+            w.text("\n");
+            w.newline();
+            w.text("// canoa.json");
+            w.newline();
+            w.text("pub fn cn_isolate() { cn_rt::isolate() }");
+        });
+        w.newline();
+        w.text("}");
+    }
     w.newline();
     w.finish(ROOT_FILE.into())
 }

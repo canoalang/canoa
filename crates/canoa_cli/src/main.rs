@@ -16,11 +16,11 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use canoa_base::{Diagnostic, FileId, Severity, Target};
+use canoa_base::{Code, Diagnostic, FileId, Platform, Severity, Target};
 use canoa_host::{HostError, MANIFEST, Stopwatch};
 use canoa_project::{
-    BuildOptions, EmitOptions, FactsMode, Files, Goal, Manifest, OutputFile, Project, Request,
-    Snapshot, Workspace, diagnostics_json, plan_writes, target_name,
+    BuildOptions, CliMessage, EmitOptions, Files, Goal, Manifest, OutputFile, Project, Request,
+    Snapshot, Workspace, diagnostics_json, plan_writes, target_key_span, target_name,
 };
 
 use crate::args::{Args, Command};
@@ -54,67 +54,277 @@ struct Report {
     snapshot: Option<Arc<Snapshot>>,
     diagnostics: Vec<(FileId, Diagnostic)>,
     timings: Vec<(String, Duration)>,
+    inputs: Vec<String>,
+    notes: Vec<(Option<Target>, String)>,
+    written: usize,
+    removed: usize,
+    failures: Vec<Failure>,
 }
 
-// spec gap: TOOL5 does not say where each form goes. The human form goes to standard error, as the
-// messages of `rustc` do; the JSON form goes to standard output, as `cargo --message-format json`
-// does, so a build hook reads it alone. A failure that ends a command and the timings go to standard error.
-fn run(args: Vec<OsString>, cwd: &Path) -> Out {
-    let args = match args::parse(args) {
+struct Failure {
+    kind: &'static str,
+    message: String,
+}
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self {
+            kind: "host",
+            message,
+        }
+    }
+}
+
+fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
+    if raw.is_empty() {
+        return Out {
+            code: 2,
+            stdout: args::USAGE.into(),
+            stderr: String::new(),
+        };
+    }
+    if raw.len() == 1 && raw[0] == "--version" {
+        return Out {
+            code: 0,
+            stdout: format!("canoa {}\n", env!("CARGO_PKG_VERSION")),
+            stderr: String::new(),
+        };
+    }
+    if raw.len() == 1 && raw[0] == "--exe-path" {
+        return match canoa_host::exe_path() {
+            Ok(path) => Out {
+                code: 0,
+                stdout: format!("{}\n", path.display()),
+                stderr: String::new(),
+            },
+            Err(e) => failure_output(
+                "",
+                false,
+                Failure {
+                    kind: "host",
+                    message: e.to_string(),
+                },
+            ),
+        };
+    }
+    let requested_json = raw.iter().enumerate().any(|(i, s)| {
+        s == "--message-format=json"
+            || (s == "--message-format" && raw.get(i + 1).is_some_and(|s| s == "json"))
+    });
+    let command = raw
+        .first()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_string();
+    let args = match args::parse(raw) {
         Ok(Some(args)) => args,
         Ok(None) => {
             return Out {
-                code: 0,
+                code: if command.is_empty() { 2 } else { 0 },
                 stdout: args::USAGE.into(),
                 stderr: String::new(),
             };
         }
-        Err(error) => {
-            return Out {
-                code: 2,
-                stdout: String::new(),
-                stderr: format!("error: {error}\n\n{}", args::USAGE),
+        Err(reason) => {
+            let help = if command.starts_with("--") || command.is_empty() {
+                "canoa --help".to_string()
+            } else {
+                format!("canoa {command} --help")
             };
+            return failure_output(
+                &command,
+                requested_json,
+                Failure {
+                    kind: "usage",
+                    message: format!(
+                        "canoa {command}: {}. See {help}.",
+                        reason.to_string().trim_end_matches('.')
+                    ),
+                },
+            );
         }
+    };
+    let command = match args.command {
+        Command::Check => "check",
+        Command::Build { .. } => "build",
     };
     let mut report = Report::default();
     let failure = execute(&args, cwd, &mut report).err();
+    report.failures.extend(failure);
+    let internal = report.failures.iter().any(|f| f.kind == "internal");
+    if let Some(snapshot) = &report.snapshot {
+        snapshot.sort_diagnostics(&mut report.diagnostics);
+    }
+    let code = if internal {
+        3
+    } else {
+        exit_code(&report.diagnostics, !report.failures.is_empty())
+    };
     let mut out = Out {
-        code: exit_code(&report.diagnostics, failure.is_some()),
+        code,
         stdout: String::new(),
         stderr: String::new(),
     };
-    if let Some(snapshot) = &report.snapshot {
-        snapshot.sort_diagnostics(&mut report.diagnostics);
-        if args.json {
-            out.stdout = diagnostics_json(snapshot, &report.diagnostics);
-        } else {
-            out.stderr = render::human(snapshot, &report.diagnostics);
+    let errors = report
+        .diagnostics
+        .iter()
+        .filter(|(_, d)| d.severity == Severity::Error)
+        .count();
+    let warnings = report
+        .diagnostics
+        .iter()
+        .filter(|(_, d)| d.severity == Severity::Warning)
+        .count();
+    let hints = report
+        .diagnostics
+        .iter()
+        .filter(|(_, d)| d.severity == Severity::Hint)
+        .count();
+    if args.json && command == "build" {
+        for path in &report.inputs {
+            out.stdout.push_str(&CliMessage::Input { path }.to_json());
         }
-    }
-    if let Some(failure) = failure {
-        let _ = writeln!(out.stderr, "error: {failure}");
     }
     if args.timings {
-        for (phase, time) in &report.timings {
-            let _ = writeln!(
-                out.stderr,
-                "timing: {phase} {:.1} ms",
-                time.as_secs_f64() * 1000.0
-            );
+        for (phase, duration) in &report.timings {
+            let ms = duration.as_secs_f64() * 1000.0;
+            if args.json {
+                out.stdout
+                    .push_str(&CliMessage::Timing { phase, ms }.to_json());
+            } else {
+                let _ = writeln!(out.stderr, "timing: {phase} {ms:.3} ms");
+            }
         }
+    }
+    if let Some(snapshot) = &report.snapshot {
+        if args.json {
+            out.stdout.push_str(&diagnostics_json(
+                snapshot,
+                &report.diagnostics,
+                |file, d| render::diagnostic(snapshot, file, d),
+            ));
+        } else {
+            let colored = canoa_host::stderr_is_terminal()
+                && canoa_host::env_var("NO_COLOR").is_none_or(|s| s.is_empty());
+            out.stderr.push_str(&if colored {
+                render::human_colored(snapshot, &report.diagnostics, true)
+            } else {
+                render::human(snapshot, &report.diagnostics)
+            });
+        }
+    }
+    for (target, message) in &report.notes {
+        let rendered = format!("note: {message}\n");
+        if args.json {
+            out.stdout.push_str(
+                &CliMessage::Note {
+                    target: target.map(target_name),
+                    message,
+                    rendered: &rendered,
+                }
+                .to_json(),
+            );
+        } else {
+            out.stderr.push_str(&rendered);
+        }
+    }
+    for failure in &report.failures {
+        let rendered = format!("canoa: {}\n", failure.message);
+        if args.json {
+            out.stdout.push_str(
+                &CliMessage::Failure {
+                    kind: failure.kind,
+                    message: &failure.message,
+                    rendered: &rendered,
+                }
+                .to_json(),
+            );
+        } else {
+            out.stderr.push_str(&rendered);
+        }
+    }
+    if args.json {
+        out.stdout.push_str(
+            &CliMessage::Summary {
+                command,
+                exit: code,
+                errors,
+                warnings,
+                hints,
+                written: report.written,
+                removed: report.removed,
+            }
+            .to_json(),
+        );
+    } else if errors + warnings + hints > 0 || report.written + report.removed > 0 {
+        let mut summary = format!(
+            "{} {}, {} {}",
+            errors,
+            if errors == 1 { "error" } else { "errors" },
+            warnings,
+            if warnings == 1 { "warning" } else { "warnings" }
+        );
+        if command == "build" {
+            summary.push_str(&format!(
+                ", {} {} written, {} removed",
+                report.written,
+                if report.written == 1 { "file" } else { "files" },
+                report.removed
+            ));
+        }
+        let _ = writeln!(out.stderr, "{summary}");
+    } else if command == "check" && code == 0 {
+        out.stderr.push_str("no errors\n");
     }
     out
 }
 
+fn failure_output(command: &str, json: bool, f: Failure) -> Out {
+    let rendered = format!("canoa: {}\n", f.message);
+    if json {
+        Out {
+            code: if f.kind == "internal" { 3 } else { 2 },
+            stdout: CliMessage::Failure {
+                kind: f.kind,
+                message: &f.message,
+                rendered: &rendered,
+            }
+            .to_json()
+                + &CliMessage::Summary {
+                    command,
+                    exit: if f.kind == "internal" { 3 } else { 2 },
+                    errors: 0,
+                    warnings: 0,
+                    hints: 0,
+                    written: 0,
+                    removed: 0,
+                }
+                .to_json(),
+            stderr: String::new(),
+        }
+    } else {
+        Out {
+            code: if f.kind == "internal" { 3 } else { 2 },
+            stdout: String::new(),
+            stderr: rendered,
+        }
+    }
+}
+
 /// Runs the command. `Err` is a failure that ends it with exit code 2: a failure of the host layer,
 /// no project, or a target that cannot be built (section 3.3).
-fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), String> {
+fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> {
     let clock = Stopwatch::start();
     let (root, text) = find_root(cwd)?;
-    let snapshot = load(&root, text)?;
+    let snapshot = load(&root, text, report, clock)?;
     report.snapshot = Some(snapshot.clone());
-    report.timings.push(("load".into(), clock.elapsed()));
+    report.diagnostics.extend(snapshot.project_diagnostics());
+    if report
+        .diagnostics
+        .iter()
+        .any(|(_, d)| d.severity == Severity::Error)
+    {
+        return Ok(());
+    }
     let (targets, debug) = match &args.command {
         Command::Check => (Vec::new(), true),
         Command::Build {
@@ -122,14 +332,18 @@ fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), String> {
             out_dir,
             debug,
         } => {
-            let targets = out_folders(snapshot.project(), &root, cwd, *target, out_dir.as_deref())?;
+            let targets = out_folders(snapshot.project(), &root, cwd, *target, out_dir.as_deref())
+                .map_err(|message| Failure {
+                    kind: "usage",
+                    message,
+                })?;
             (targets, *debug)
         }
     };
     let options = BuildOptions {
         debug,
-        ownership: true,
-        facts: FactsMode::Inferred,
+        ownership: args.ownership,
+        facts: args.facts,
         probe: false,
     };
     // M4: stage A, the API comparison, comes with the recorded API; M5: stage B (section 3.2).
@@ -148,12 +362,21 @@ fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), String> {
     }
     for (target, out) in targets {
         let name = target_name(target);
+        if out.is_none() {
+            report.notes.push((Some(target),format!("Target `{name}` has no output folder. Set `\"out\"` in `canoa.json`, or pass `--out-dir`.")));
+        }
         let clock = Stopwatch::start();
         let request = Request {
             files: Files::All,
             goal: Goal::Emit {
                 target,
-                platform: None,
+                platform: snapshot
+                    .project()
+                    .targets
+                    .iter()
+                    .find(|c| c.target == target)
+                    .and_then(|c| c.platforms.first().copied())
+                    .filter(|_| matches!(target, Target::Ts | Target::Kotlin)),
                 emit: EmitOptions::default(),
             },
             options,
@@ -161,7 +384,7 @@ fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), String> {
         let built = snapshot.build(&request);
         report
             .timings
-            .push((format!("build {name}"), clock.elapsed()));
+            .push((format!("emit {name}"), clock.elapsed()));
         let failed = built
             .diagnostics
             .iter()
@@ -173,7 +396,29 @@ fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), String> {
         }
         let clock = Stopwatch::start();
         let owner = root.join("canoa.json");
-        write_folder(&out, &owner, &built.outputs)?;
+        let Some(out) = out else {
+            continue;
+        };
+        match write_folder(&out, &owner, &built.outputs, false) {
+            Ok(stats) => {
+                report.written += stats.written;
+                report.removed += stats.removed;
+                report
+                    .failures
+                    .extend(stats.errors.into_iter().map(|message| Failure {
+                        kind: "host",
+                        message,
+                    }));
+            }
+            Err(WriteFailure::Owner(owner)) => {
+                let file = snapshot.file("canoa.json").expect("root configuration");
+                let text = snapshot.text(file);
+                let path = out.display();
+                report.diagnostics.push((file,Diagnostic::new(Code(5111),target_key_span(&text,target),format!("The output folder `{path}` of the target `{name}` belongs to `{owner}`. One native module holds one Canoa output (TGT6). When `{owner}` no longer writes there, delete `{path}/.canoa-manifest.json`."))));
+                continue;
+            }
+            Err(WriteFailure::Host(message)) => return Err(message.into()),
+        }
         // The span maps of Rust and Kotlin go to `.canoa/maps/<target>/` (section 14.4). M4: the
         // recorded API and the declaration mirror, the other tool files, come with `canoa sync`.
         let prefix = format!("maps/{name}/");
@@ -189,66 +434,148 @@ fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), String> {
             })
             .collect();
         if !maps.is_empty() {
-            write_folder(&root.join(".canoa").join("maps").join(name), &owner, &maps)?;
+            let stats = write_folder(
+                &root.join(".canoa").join("maps").join(name),
+                &owner,
+                &maps,
+                true,
+            )
+            .map_err(|e| match e {
+                WriteFailure::Host(s) => s,
+                WriteFailure::Owner(s) => format!("Tool folder belongs to {s}."),
+            })?;
+            report
+                .failures
+                .extend(stats.errors.into_iter().map(|message| Failure {
+                    kind: "host",
+                    message,
+                }));
         }
-        report
-            .timings
-            .push((format!("write {name}"), clock.elapsed()));
+        report.timings.push(("write".into(), clock.elapsed()));
     }
     Ok(())
 }
 
-// spec gap: no rule says how the CLI finds the project. It takes the nearest `canoa.json` at or
-// above the folder that it runs in, as Cargo finds `Cargo.toml`.
 /// The folder of the root `canoa.json`, and its text.
-fn find_root(cwd: &Path) -> Result<(PathBuf, Arc<str>), String> {
+fn find_root(cwd: &Path) -> Result<(PathBuf, Arc<str>), Failure> {
     for dir in cwd.ancestors() {
         if let Some(text) =
-            canoa_host::read_text(&dir.join("canoa.json")).map_err(|error| error.to_string())?
+            canoa_host::read_text(&dir.join("canoa.json")).map_err(|error| Failure {
+                kind: "host",
+                message: error.to_string(),
+            })?
         {
             return Ok((dir.to_path_buf(), text));
         }
     }
-    Err(format!(
-        "no `canoa.json` in {} or a folder above it",
-        cwd.display()
-    ))
+    Err(Failure {
+        kind: "no-project",
+        message: format!(
+            "No canoa.json was found in `{}` or a folder above it. Run `canoa init` here, or `canoa new <dir> --template <name>`.",
+            cwd.display()
+        ),
+    })
 }
 
 /// One workspace with the root `canoa.json` and every source file of its source folder (section 12.8).
-fn load(root: &Path, text: Arc<str>) -> Result<Arc<Snapshot>, String> {
+fn load(
+    root: &Path,
+    text: Arc<str>,
+    report: &mut Report,
+    project_clock: Stopwatch,
+) -> Result<Arc<Snapshot>, String> {
     let mut workspace = Workspace::new(canoa_host::threads());
     workspace.set_text("canoa.json", text);
-    let project = workspace.snapshot();
-    let source = project
+    let mut project = workspace.snapshot();
+    let mut loaded = vec!["canoa.json".to_string()];
+    loop {
+        let paths: Vec<_> = project
+            .project()
+            .packages
+            .iter()
+            .map(|p| workspace_path(Path::new(""), &Path::new(&*p.dir).join("canoa.json")))
+            .filter(|p| !loaded.contains(p))
+            .collect();
+        if paths.is_empty() {
+            break;
+        }
+        let mut changed = false;
+        for path in paths {
+            loaded.push(path.clone());
+            if let Some(text) =
+                canoa_host::read_text(&root.join(&path)).map_err(|e| e.to_string())?
+            {
+                workspace.set_text(&path, text);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+        project = workspace.snapshot();
+    }
+    report
+        .inputs
+        .extend(project.project().packages.iter().filter_map(|package| {
+            let path = Path::new(&*package.dir).join("canoa.json");
+            project
+                .file(&workspace_path(Path::new(""), &path))
+                .map(|_| normalize(&root.join(path)).to_string_lossy().into_owned())
+        }));
+    report
+        .timings
+        .push(("project".into(), project_clock.elapsed()));
+    if project
+        .project_diagnostics()
+        .iter()
+        .any(|(_, d)| d.severity == Severity::Error && (5000..5100).contains(&d.code.0))
+    {
+        return Ok(project);
+    }
+    let clock = Stopwatch::start();
+    let dirs: Vec<_> = project
         .project()
         .packages
-        .first()
-        .map_or("", |package| &package.source);
-    let files =
-        canoa_host::find_sources(&[root.join(source)]).map_err(|error| error.to_string())?;
-    for path in files {
+        .iter()
+        .map(|p| normalize(&root.join(&*p.source)))
+        .collect();
+    let files = canoa_host::find_sources(&dirs).map_err(|e| e.to_string())?;
+    report.inputs.extend(
+        dirs.iter()
+            .filter(|dir| !files.missing.contains(dir))
+            .map(|dir| dir.to_string_lossy().into_owned()),
+    );
+    let mut texts = Vec::new();
+    for path in files.files {
         let name = workspace_path(root, &path);
         match canoa_host::read_text(&path) {
-            Ok(Some(text)) => {
-                workspace.set_text(&name, text);
-            }
-            // Removed since the walk: the file is not in the project.
+            Ok(Some(text)) => texts.push((name, text, false)),
             Ok(None) => {}
-            // A source file that is not UTF-8 is the diagnostic `invalid-utf8` (section 12.2).
-            Err(HostError::NotUtf8 { prefix, .. }) => {
-                workspace.set_not_utf8(&name, prefix);
-            }
-            Err(error) => return Err(error.to_string()),
+            Err(HostError::NotUtf8 { prefix, .. }) => texts.push((name, prefix, true)),
+            Err(e) => return Err(e.to_string()),
         }
     }
-    Ok(workspace.snapshot())
+    report.timings.push(("read".into(), clock.elapsed()));
+    let clock = Stopwatch::start();
+    workspace.set_missing_folders(
+        files
+            .missing
+            .iter()
+            .map(|path| workspace_path(root, path).into())
+            .collect(),
+    );
+    for (name, text, invalid) in texts {
+        if invalid {
+            workspace.set_not_utf8(&name, text);
+        } else {
+            workspace.set_text(&name, text);
+        }
+    }
+    let snapshot = workspace.snapshot();
+    report.timings.push(("snapshot".into(), clock.elapsed()));
+    Ok(snapshot)
 }
 
-// spec gap: PRJ2 gives the place of the generated sources by ecosystem, and M1 knows no ecosystem.
-// Without `--out-dir` and `out`, TypeScript writes next to the sources (the Node row of PRJ2), Swift
-// into the folder `Generated` beside the source folder (the SwiftPM row), and Rust and Kotlin, whose
-// hooks always give `--out-dir`, have no folder: a configuration error.
 /// The targets to build, each with its output folder: `--target` or every target of `canoa.json`,
 /// in the order of the file (TOOL5). `--out-dir` is relative to the folder of the command, `out` to
 /// the folder of `canoa.json` (PRJ1).
@@ -258,8 +585,8 @@ fn out_folders(
     cwd: &Path,
     target: Option<Target>,
     out_dir: Option<&Path>,
-) -> Result<Vec<(Target, PathBuf)>, String> {
-    let configs: Vec<_> = match target {
+) -> Result<Vec<(Target, Option<PathBuf>)>, String> {
+    let mut configs: Vec<_> = match target {
         Some(target) => {
             let config = project
                 .targets
@@ -275,6 +602,7 @@ fn out_folders(
         }
         None => project.targets.iter().collect(),
     };
+    configs.sort_by_key(|c| c.target.index());
     let source = project
         .packages
         .first()
@@ -282,36 +610,69 @@ fn out_folders(
     let mut out = Vec::new();
     for config in configs {
         let folder = match (out_dir, &config.out) {
-            (Some(dir), _) => cwd.join(dir),
-            (None, Some(path)) => root.join(&**path),
+            (Some(dir), _) => Some(cwd.join(dir)),
+            (None, Some(path)) => Some(root.join(&**path)),
             (None, None) => match config.target {
-                Target::Ts => root.join(source),
-                Target::Swift => root
-                    .join(source.rsplit_once('/').map_or("", |(parent, _)| parent))
-                    .join("Generated"),
-                Target::Rust | Target::Kotlin => {
-                    let name = target_name(config.target);
-                    return Err(format!(
-                        "the target `{name}` has no output folder: give it `out` in `canoa.json`, or build it with `--target {name} --out-dir <dir>`"
-                    ));
+                Target::Ts if config.platforms.first() != Some(&Platform::Browser) => {
+                    Some(root.to_path_buf())
                 }
+                Target::Swift if source.ends_with("/canoa") => Some(
+                    root.join(source.trim_end_matches("/canoa"))
+                        .join("Generated"),
+                ),
+                _ => None,
             },
-        };
-        out.push((config.target, normalize(&folder)));
+        }
+        .map(|p| normalize(&p));
+        if folder
+            .as_ref()
+            .is_some_and(|path| path.starts_with(root.join(".canoa")))
+        {
+            return Err("`--out-dir` cannot be inside `.canoa/`.".into());
+        }
+        out.push((config.target, folder));
     }
     Ok(out)
 }
 
 /// Writes the files of one output folder with its manifest (PRJ6; architecture, section 12.7).
-fn write_folder(dir: &Path, owner: &Path, outputs: &[OutputFile]) -> Result<(), String> {
+enum WriteFailure {
+    Owner(Box<str>),
+    Host(String),
+}
+struct WriteStats {
+    written: usize,
+    removed: usize,
+    errors: Vec<String>,
+}
+fn write_folder(
+    dir: &Path,
+    owner: &Path,
+    outputs: &[OutputFile],
+    tool_folder: bool,
+) -> Result<WriteStats, WriteFailure> {
     let before = match canoa_host::read_text(&dir.join(MANIFEST)) {
         Ok(Some(text)) => Manifest::from_json(&text),
         Ok(None) | Err(HostError::NotUtf8 { .. }) => Manifest::default(),
-        Err(error) => return Err(error.to_string()),
+        Err(e) => return Err(WriteFailure::Host(e.to_string())),
     };
-    let plan = plan_writes(outputs, &before, &relative(dir, owner));
-    canoa_host::apply(dir, &plan).map_err(|error| error.to_string())?;
-    Ok(())
+    let plan = plan_writes(outputs, &before, &relative(dir, owner), tool_folder)
+        .map_err(WriteFailure::Owner)?;
+    let result = canoa_host::apply(dir, &plan);
+    let done = result.paths;
+    let removed = done
+        .iter()
+        .filter(|path| plan.remove.iter().any(|p| dir.join(&**p) == **path))
+        .count();
+    let written = done
+        .iter()
+        .filter(|path| outputs.iter().any(|p| dir.join(&*p.path) == **path))
+        .count();
+    Ok(WriteStats {
+        written,
+        removed,
+        errors: result.errors.into_iter().map(|e| e.to_string()).collect(),
+    })
 }
 
 /// The workspace path of a file below the root: relative, with `/` (section 1).
@@ -407,7 +768,7 @@ mod tests {
         };
         let codes = [
             exit_code(&[], false),
-            exit_code(&[warning(2902)], false),
+            exit_code(&[warning(9004)], false),
             exit_code(&[warning(5002)], false),
             exit_code(&[error(2001)], false),
             exit_code(&[error(2001), error(5002)], false),
@@ -416,7 +777,7 @@ mod tests {
             exit_code(&[error(3)], false),
             exit_code(&[error(2)], false),
             exit_code(&[error(2), error(1001)], false),
-            exit_code(&[warning(2902)], true),
+            exit_code(&[warning(9004)], true),
         ];
         assert_eq!(codes, [0, 0, 0, 1, 2, 2, 3, 3, 3, 1, 2]);
     }
@@ -479,11 +840,11 @@ mod tests {
             show(None, None),
         ];
         expect![[r#"
-            [(Ts, "/p/Sources/App/canoa")]
-            [(Swift, "/p/Sources/App/Generated")]
-            [(Kotlin, "/gen/kt")]
-            [(Rust, "/p/target/out/canoa")]
-            error: the target `rust` has no output folder: give it `out` in `canoa.json`, or build it with `--target rust --out-dir <dir>`"#]]
+            [(Ts, Some("/p"))]
+            [(Swift, Some("/p/Sources/App/Generated"))]
+            [(Kotlin, Some("/gen/kt"))]
+            [(Rust, Some("/p/target/out/canoa"))]
+            [(Ts, Some("/p")), (Rust, None), (Swift, Some("/p/Sources/App/Generated")), (Kotlin, Some("/gen/kt"))]"#]]
         .assert_eq(&out.join("\n"));
         let mut workspace = Workspace::new(1);
         workspace.set_text(

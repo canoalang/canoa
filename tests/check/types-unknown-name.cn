@@ -1,0 +1,3 @@
+export fn main() {
+  print(missing) //~ unknown-name
+}

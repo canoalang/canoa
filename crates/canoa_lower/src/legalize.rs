@@ -1,0 +1,315 @@
+use crate::Caps;
+use canoa_base::{IdVec, Span, Target};
+use canoa_ir::*;
+
+pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
+    let mut ir = input.clone();
+    let types = ir.types.clone();
+    for item in &mut ir.items {
+        match &mut item.kind {
+            ItemKind::Fn(func) => {
+                let mut pass = Pass {
+                    target: caps.target,
+                    types: &types,
+                    locals: &mut func.locals,
+                    next: 0,
+                };
+                pass.next = pass
+                    .locals
+                    .iter()
+                    .filter_map(|(_, l)| {
+                        if let Name::Temp { n, .. } = l.name {
+                            Some(n)
+                        } else {
+                            None
+                        }
+                    })
+                    .max()
+                    .unwrap_or(0);
+                pass.block(&mut func.body);
+                pass.finish(&mut func.body);
+            }
+            ItemKind::State(state) => match &mut state.init {
+                StateInit::Constant(expr) => {
+                    let mut pass = Pass {
+                        target: caps.target,
+                        types: &types,
+                        locals: &mut state.locals,
+                        next: 0,
+                    };
+                    let mut prefix = Vec::new();
+                    pass.expr(expr, &mut prefix);
+                    assert!(
+                        prefix.is_empty(),
+                        "a plain constant needs no runtime statements"
+                    );
+                }
+                StateInit::Lazy(body) => {
+                    let mut pass = Pass {
+                        target: caps.target,
+                        types: &types,
+                        locals: &mut state.locals,
+                        next: 0,
+                    };
+                    pass.block(body);
+                    pass.finish(body);
+                }
+            },
+            ItemKind::Main(_) => {}
+        }
+    }
+    ir.legal_for = Some(caps.target);
+    ir
+}
+struct Pass<'a> {
+    target: Target,
+    types: &'a IdVec<TypeId, Type>,
+    locals: &'a mut IdVec<LocalId, Local>,
+    next: u32,
+}
+impl Pass<'_> {
+    fn scratch(&mut self, ty: TypeId, prefix: TempPrefix, origin: Origin) -> LocalId {
+        self.next += 1;
+        self.locals.push(Local {
+            name: Name::Temp {
+                prefix,
+                n: self.next,
+            },
+            ty,
+            kind: LocalKind::Scratch,
+            repr: LocalRepr::Plain,
+            changed: true,
+            unused: false,
+            counter: None,
+            origin: Origin::Made(span(origin)),
+        })
+    }
+    fn block(&mut self, block: &mut Block) {
+        let mut result = Vec::new();
+        for mut statement in std::mem::take(&mut block.stmts) {
+            let mut prefix = Vec::new();
+            match &mut statement.kind {
+                StmtKind::Let {
+                    init: Some(expr), ..
+                }
+                | StmtKind::Expr(expr)
+                | StmtKind::Drop(expr)
+                | StmtKind::Return(Some(expr)) => self.expr(expr, &mut prefix),
+                StmtKind::Assign { value, .. } => self.expr(value, &mut prefix),
+                StmtKind::If { cond, then, els } => {
+                    self.expr(cond, &mut prefix);
+                    self.block(then);
+                    self.block(els);
+                }
+                StmtKind::While { cond, body, .. } => {
+                    self.expr(cond, &mut prefix);
+                    self.block(body);
+                }
+                StmtKind::ForRange { range, body, .. } => {
+                    self.expr(&mut range.from, &mut prefix);
+                    self.expr(&mut range.to, &mut prefix);
+                    self.block(body);
+                }
+                StmtKind::Scope(body) => self.block(body),
+                _ => {}
+            }
+            // An unused declaration still evaluates its initializer, in its original order.
+
+            result.extend(prefix);
+            result.push(statement);
+        }
+        block.stmts = result;
+    }
+    fn finish(&mut self, body: &mut Block) {
+        let mut declarations: Vec<_> = self
+            .locals
+            .iter()
+            .filter(|(_, l)| l.kind == LocalKind::Scratch)
+            .map(|(local, l)| statement(StmtKind::Let { local, init: None }, l.origin))
+            .collect();
+        declarations.append(&mut body.stmts);
+        body.stmts = declarations;
+        let mut next = 0;
+        fn numbers(block: &Block, locals: &mut IdVec<LocalId, Local>, next: &mut u32) {
+            for st in &block.stmts {
+                match &st.kind {
+                    StmtKind::Let { local, .. } => {
+                        if let Name::Temp { n, .. } = &mut locals[*local].name {
+                            *next += 1;
+                            *n = *next;
+                        }
+                    }
+                    StmtKind::If { then, els, .. } => {
+                        numbers(then, locals, next);
+                        numbers(els, locals, next);
+                    }
+                    StmtKind::While { body, .. }
+                    | StmtKind::ForRange { body, .. }
+                    | StmtKind::Scope(body) => numbers(body, locals, next),
+                    _ => {}
+                }
+            }
+        }
+        numbers(body, self.locals, &mut next);
+    }
+    fn expr(&mut self, expr: &mut Expr, prefix: &mut Vec<Stmt>) {
+        if self.target == Target::Rust
+            && let ExprKind::Binary {
+                op: BinOp::Add,
+                lhs,
+                rhs,
+                ..
+            } = &expr.kind
+            && self.types[lhs.ty] == Type::String
+        {
+            expr.kind = ExprKind::Template(Template {
+                parts: vec![
+                    TemplatePart::Hole((**lhs).clone()),
+                    TemplatePart::Hole((**rhs).clone()),
+                ],
+                scratch: Scratch::default(),
+            });
+        }
+        match &mut expr.kind {
+            ExprKind::Call(call) => {
+                for Arg::Value(arg) in &mut call.args {
+                    self.expr(arg, prefix);
+                }
+                if self.target == Target::Ts
+                    && matches!(call.callee, Callee::Intrinsic(Intrinsic::IntDiv))
+                {
+                    let a = call.args.first().map(|Arg::Value(e)| e.ty);
+                    let b = call.args.get(1).map(|Arg::Value(e)| e.ty);
+                    if let Some(ty) = a {
+                        call.scratch.x = Some(self.scratch(ty, TempPrefix::T, expr.origin));
+                    }
+                    if let Some(ty) = b {
+                        call.scratch.y = Some(self.scratch(ty, TempPrefix::T, expr.origin));
+                    }
+                }
+            }
+            ExprKind::Unary { operand, .. } => self.expr(operand, prefix),
+            ExprKind::Binary {
+                op,
+                lhs,
+                rhs,
+                mark,
+                scratch,
+            } => {
+                self.expr(lhs, prefix);
+                self.expr(rhs, prefix);
+                if self.target == Target::Ts && self.types[lhs.ty] == Type::Int {
+                    if mark.proof == Proof::Checked
+                        && matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul)
+                    {
+                        scratch.t = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
+                    }
+                    if *op == BinOp::Mul {
+                        scratch.p = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
+                    }
+                    if matches!(op, BinOp::Mul | BinOp::Rem | BinOp::Pow) {
+                        scratch.x = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
+                        scratch.y = Some(self.scratch(rhs.ty, TempPrefix::T, expr.origin));
+                    }
+                }
+            }
+            ExprKind::And(left, right) | ExprKind::Or(left, right) => {
+                self.expr(left, prefix);
+                let mut later = Vec::new();
+                self.expr(right, &mut later);
+                assert!(
+                    later.is_empty(),
+                    "lowering hoists effects inside lazy branches"
+                );
+            }
+            ExprKind::Cond { cond, then, els } => {
+                self.expr(cond, prefix);
+                let mut a = Vec::new();
+                let mut b = Vec::new();
+                self.expr(then, &mut a);
+                self.expr(els, &mut b);
+                assert!(
+                    a.is_empty() && b.is_empty(),
+                    "lowering hoists nontrivial branch expressions"
+                );
+            }
+            ExprKind::Template(template) => {
+                for part in &mut template.parts {
+                    if let TemplatePart::Hole(hole) = part {
+                        self.expr(hole, prefix);
+                    }
+                }
+                if self.target == Target::Rust {
+                    template.scratch.s = Some(self.scratch(expr.ty, TempPrefix::S, expr.origin));
+                }
+                if self.target == Target::Swift {
+                    self.next += 1;
+                    let origin = Origin::Made(span(expr.origin));
+                    let writer = self.locals.push(Local {
+                        name: Name::Temp {
+                            prefix: TempPrefix::W,
+                            n: self.next,
+                        },
+                        ty: expr.ty,
+                        kind: LocalKind::Temp,
+                        repr: LocalRepr::Builder,
+                        changed: true,
+                        unused: false,
+                        counter: None,
+                        origin,
+                    });
+                    prefix.push(statement(
+                        StmtKind::Let {
+                            local: writer,
+                            init: Some(Expr {
+                                kind: ExprKind::Lit(Lit::Str("".into())),
+                                ty: expr.ty,
+                                origin,
+                            }),
+                        },
+                        origin,
+                    ));
+                    prefix.push(statement(
+                        StmtKind::Assign {
+                            place: Place {
+                                root: Root::Local(writer),
+                            },
+                            op: Some(AssignOp::Add),
+                            value: expr.clone(),
+                            mark: plain(),
+                            scratch: Scratch::default(),
+                        },
+                        origin,
+                    ));
+                    expr.kind = ExprKind::Use {
+                        place: Place {
+                            root: Root::Local(writer),
+                        },
+                        how: Use::Store(StoreMark::Move),
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+}
+fn statement(kind: StmtKind, origin: Origin) -> Stmt {
+    Stmt {
+        kind,
+        origin,
+        split: false,
+    }
+}
+fn plain() -> OpMark {
+    OpMark {
+        proof: Proof::NoCheck,
+        zero_test: false,
+        non_negative: false,
+        in_index: false,
+    }
+}
+fn span(origin: Origin) -> Span {
+    match origin {
+        Origin::Source(s) | Origin::Made(s) | Origin::Raw(s) | Origin::Host(s) => s,
+    }
+}

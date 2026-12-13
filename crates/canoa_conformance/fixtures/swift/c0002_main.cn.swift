@@ -8,6 +8,6 @@
     cnTrap(n == 1 ? "integer overflow" : "unreachable")
 }
 
-@MainActor public func cn_main_c0002(_ args: [String]) async -> Int32 {
+@MainActor public func c0002_cnMain(_ args: [String]) async -> Int32 {
     c0002_main(Array(args.dropFirst()))
 }

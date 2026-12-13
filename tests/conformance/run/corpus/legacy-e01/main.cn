@@ -1,0 +1,15 @@
+// The M1 number forms ported from legacy e01 (TEST11). Division uses .div
+// for truncating int division; / yields float. The int range is symmetric53.
+fn average(a: int, b: int): int {
+  return (a + b).div(2)
+}
+
+export fn main() {
+  print(`${average(7, 2)}`)
+  print(`${(-7).div(2)} ${-7 % 2}`)
+  const big = 3000000000
+  print(`${big * 2}`)
+  print(`${7.0 / 2.0} ${1.0} ${0.1 + 0.2} ${1e21}`)
+  print(`${-7 / 2}`)
+  print(`${average(2147483647, 1)}`)
+}

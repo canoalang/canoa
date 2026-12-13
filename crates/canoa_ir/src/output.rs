@@ -1,6 +1,7 @@
 //! What a printer gives back and the options of printing (architecture, section 11.3).
 
 use crate::OutputFile;
+use canoa_base::Platform;
 
 /// One bit for each part of the runtime that a module uses (TGT6). The printer sets the bits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -22,8 +23,11 @@ pub struct ModuleMeta {
     /// The field names of each inline record type that the module uses, in the order written (PRJ7).
     pub shapes: Vec<Box<[Box<str>]>>,
     pub has_main: bool,
+    pub json_shapes: Vec<Box<[Box<str>]>>,
+    pub spawns: bool,
+    pub primitive_lists: bool,
     /// The names of the `test` blocks in source order (MOD4).
-    pub tests: Vec<Box<str>>,
+    pub tests: Vec<TestMeta>,
     /// The module holds a `native_if`; Rust puts `#[allow(unused_mut, unused_imports)]` of TGT3 on its `mod`.
     pub native_if: bool,
     /// TypeScript only: the declaration form of the module for the mirror of FFI8; empty for the other targets.
@@ -32,17 +36,10 @@ pub struct ModuleMeta {
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct EmitOptions {
-    // spec gap: TEST1 does not say who writes the one entry that chooses a case by its first argument,
-    // nor how the cases share one runtime copy. The runner does both, from the outputs of each case.
     /// The name space of a conformance case (TEST1): a module, a package, a folder or a prefix.
     /// With a name space, `project_files` writes no native entry: the conformance build writes one
     /// entry for all its cases.
     pub namespace: Option<Box<str>>,
-    // spec gap: TEST1 builds every case into one native project, and its entry calls the start
-    // function of each case; MOD3 fixes one name for that function. The caller names it here.
-    /// The name of the start function of MOD3 as printed; `None` gives `cn_main` (`cnMain` on Swift
-    /// and Kotlin). The conformance build gives each case its own name.
-    pub entry: Option<Box<str>>,
     pub tests: bool,
     /// TypeScript in Vite: imports keep the id `./util.cn`; else they name the file `./util.cn.ts` (TGT2).
     pub vite: bool,
@@ -51,9 +48,17 @@ pub struct EmitOptions {
     pub check_layout: bool,
     /// The build mode. Only the Kotlin printer reads it, for the debug check of FFI10 (TOOL2).
     pub debug: bool,
-    // spec gap: MOD5 maps a module to the Kotlin package `<base>.<path>` with `<base>` from
-    // `canoa.json`, and no value carries `<base>` to the printer. `build` sets it like `debug`.
-    /// Kotlin only: the base package of MOD5, `targets.kotlin.package` of `canoa.json`, or `canoa`
-    /// when the file names none. Empty for the other targets, so their outputs do not split by it.
-    pub kotlin_package: Box<str>,
+    /// Platform of TypeScript/Kotlin output; None on Rust and Swift.
+    pub platform: Option<Platform>,
+    /// Swift module or Kotlin base package from the root project.
+    pub native: Option<Box<str>>,
+    /// Entry-module output of an asynchronous program (ASY6).
+    pub uses_async: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TestMeta {
+    pub name: Box<str>,
+    pub line: u32,
+    pub is_async: bool,
 }

@@ -11,6 +11,7 @@ pub(crate) struct ProjectFile {
     pub name: Box<str>,
     /// The source folder, as a workspace path.
     pub source: Box<str>,
+    pub source_span: Span,
     /// The workspace path of the entry module (MOD3) and the span of the value `main`.
     pub main: Option<(Box<str>, Span)>,
     pub targets: Vec<TargetConfig>,
@@ -48,6 +49,7 @@ pub(crate) fn read_project(text: &str) -> ProjectFile {
     let mut file = ProjectFile {
         name: "".into(),
         source: DEFAULT_SOURCE.into(),
+        source_span: Span::default(),
         main: None,
         targets: Vec::new(),
         diagnostics: Vec::new(),
@@ -61,29 +63,29 @@ pub(crate) fn read_project(text: &str) -> ProjectFile {
     };
     let errors = &mut file.diagnostics;
     let Value::Object(entries) = &root.value else {
-        errors.push(bad_value(&root, "The project file must hold one object."));
+        errors.push(value_error(&root, "canoa.json", "an object", false));
         return file;
     };
-    // spec gap: PRJ1 does not say whether `targets` is required. A package without it builds and
-    // promises nothing and has no configuration to check against, so it is required.
+    duplicate_keys(&root, "canoa.json", errors);
     let mut has_targets = false;
     let mut main = None;
     for entry in entries {
         match entry.key.as_str() {
             "name" => {
                 if let Some(name) = string(entry, errors) {
-                    file.name = name.into();
+                    if is_package_name(name) {
+                        file.name = name.into();
+                    } else {
+                        errors.push(named_value(&entry.value, "name", "a package name", "A package name matches `[A-Za-z_][A-Za-z0-9_-]*`, has at most 64 characters, and is not a reserved name or prefix."));
+                    }
                 }
             }
             "src" => {
-                if let Some(path) = string(entry, errors) {
-                    match join("", path).filter(|path| inside(path, "")) {
-                        Some(path) => file.source = path.into(),
-                        None => errors.push(bad_value(
-                            &entry.value,
-                            "`src` must be a folder inside the folder of `canoa.json`.",
-                        )),
-                    }
+                file.source_span = entry.value.span;
+                if let Some(path) = string(entry, errors)
+                    && let Some(path) = checked_path(entry, path, true, errors)
+                {
+                    file.source = path.into();
                 }
             }
             "main" => {
@@ -99,20 +101,45 @@ pub(crate) fn read_project(text: &str) -> ProjectFile {
             }
             _ => errors.push(unknown_key(
                 entry,
-                "`name`, `src`, `main`, `dependencies` and `targets`",
+                "canoa.json",
+                "`name`, `src`, `main`, `dependencies`, `targets`",
             )),
         }
     }
     if !has_targets {
-        errors.push(missing_key(&root, "The key `targets` is missing."));
+        errors.push(missing_key(
+            Span::default(),
+            "canoa.json",
+            "targets",
+            "an object",
+        ));
     }
     if let Some((path, span)) = main {
+        if join("", path).is_none() {
+            errors.push(Diagnostic::new(
+                Code(5006),
+                span,
+                "`main` must be a relative path with `/`.",
+            ));
+            return file;
+        }
+        if !is_source(path) {
+            errors.push(Diagnostic::new(
+                Code(5004),
+                span,
+                format!("`main` takes a file name that ends in `.cn` or `.canoa`, and `{path}` is given."),
+            ));
+            return file;
+        }
         match join(&file.source, path).filter(|path| inside(path, &file.source)) {
             Some(path) => file.main = Some((path.into(), span)),
             None => errors.push(Diagnostic::new(
-                Code(5005),
+                Code(5101),
                 span,
-                "`main` leaves the source folder.",
+                format!(
+                    "`main` names a file outside the source folder `{}`.",
+                    file.source
+                ),
             )),
         }
     }
@@ -121,22 +148,22 @@ pub(crate) fn read_project(text: &str) -> ProjectFile {
 
 fn read_targets(json: &Json, targets: &mut Vec<TargetConfig>, errors: &mut Vec<Diagnostic>) {
     let Value::Object(entries) = &json.value else {
-        errors.push(bad_value(json, "`targets` must be an object."));
+        errors.push(value_error(json, "targets", "an object", false));
         return;
     };
+    if entries.is_empty() {
+        errors.push(value_error(json, "targets", "at least one target", true));
+    }
     for entry in entries {
         let Some(target) = target_by_name(&entry.key) else {
-            errors.push(Diagnostic {
-                notes: vec!["The targets are `ts`, `rust`, `swift` and `kotlin`.".into()],
-                ..Diagnostic::new(
-                    Code(5002),
-                    entry.key_span,
-                    format!("Unknown target `{}`.", entry.key),
-                )
-            });
+            errors.push(unknown_key(
+                entry,
+                "targets",
+                "`ts`, `rust`, `swift`, `kotlin`",
+            ));
             continue;
         };
-        if let Some(config) = read_target(target, &entry.value, errors) {
+        if let Some(config) = read_target(target, &entry.value, entry.key_span, errors) {
             // A repeated target: the last one counts, at the place of the first.
             match targets.iter_mut().find(|config| config.target == target) {
                 Some(old) => *old = config,
@@ -147,12 +174,19 @@ fn read_targets(json: &Json, targets: &mut Vec<TargetConfig>, errors: &mut Vec<D
 }
 
 /// `None` when a required key is missing or wrong: such a target has no configuration.
-fn read_target(target: Target, json: &Json, errors: &mut Vec<Diagnostic>) -> Option<TargetConfig> {
+fn read_target(
+    target: Target,
+    json: &Json,
+    object_span: Span,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<TargetConfig> {
     let name = target_name(target);
     let Value::Object(entries) = &json.value else {
-        errors.push(bad_value(
+        errors.push(value_error(
             json,
-            &format!("`targets.{name}` must be an object."),
+            &format!("targets.{name}"),
+            "an object",
+            false,
         ));
         return None;
     };
@@ -160,11 +194,11 @@ fn read_target(target: Target, json: &Json, errors: &mut Vec<Diagnostic>) -> Opt
         target,
         out: None,
         platforms: Vec::new(),
-        package: None,
+        native: None,
     };
     let (keys, platforms): (&str, &[(&str, Platform)]) = match target {
         Target::Ts => (
-            "`platform`, `serverPlatform` and `out`",
+            "`platform`, `serverPlatform`, `out`",
             &[
                 ("browser", Platform::Browser),
                 ("node", Platform::Node),
@@ -173,9 +207,9 @@ fn read_target(target: Target, json: &Json, errors: &mut Vec<Diagnostic>) -> Opt
             ],
         ),
         Target::Rust => ("`out`", &[]),
-        Target::Swift => ("`module` and `out`", &[]),
+        Target::Swift => ("`module`, `out`", &[]),
         Target::Kotlin => (
-            "`package`, `platform` and `out`",
+            "`package`, `platform`, `out`",
             &[("android", Platform::Android), ("jvm", Platform::Jvm)],
         ),
     };
@@ -185,61 +219,90 @@ fn read_target(target: Target, json: &Json, errors: &mut Vec<Diagnostic>) -> Opt
     for entry in entries {
         match (target, entry.key.as_str()) {
             (_, "out") => {
-                if let Some(path) = string(entry, errors) {
-                    match join("", path) {
-                        Some(path) => config.out = Some(path.into()),
-                        None => {
-                            errors.push(bad_value(&entry.value, "`out` must be a relative path."))
-                        }
-                    }
+                if let Some(path) = string(entry, errors)
+                    && let Some(path) = checked_path(entry, path, false, errors)
+                {
+                    config.out = Some(path.into());
                 }
             }
             (Target::Ts | Target::Kotlin, "platform") => {
                 platform_ok = false;
-                if let Some(value) = string(entry, errors) {
+                if let Some(value) =
+                    string_as(entry, &format!("one of {}", choices(platforms)), errors)
+                {
                     match platforms.iter().find(|(name, _)| *name == value) {
                         Some(&(_, p)) => (platform, platform_ok) = (Some(p), true),
-                        None => errors.push(bad_value(
+                        None => errors.push(value_error(
                             &entry.value,
-                            &format!("`platform` of `{name}` must be {}.", choices(platforms)),
+                            "platform",
+                            &format!("one of {}", choices(platforms)),
+                            true,
                         )),
                     }
                 }
             }
             (Target::Ts, "serverPlatform") => {
-                if let Some(value) = string(entry, errors) {
+                if let Some(value) = string_as(
+                    entry,
+                    &format!("one of {}", choices(&platforms[1..])),
+                    errors,
+                ) {
                     match platforms[1..].iter().find(|(name, _)| *name == value) {
                         Some(&(_, p)) => server = Some(p),
-                        None => errors.push(bad_value(
+                        None => errors.push(value_error(
                             &entry.value,
-                            &format!("`serverPlatform` must be {}.", choices(&platforms[1..])),
+                            "serverPlatform",
+                            &format!("one of {}", choices(&platforms[1..])),
+                            true,
                         )),
                     }
                 }
             }
             (Target::Swift, "module") => {
-                if let Some(value) = string(entry, errors)
-                    && !is_identifier(value)
-                {
-                    errors.push(bad_value(
-                        &entry.value,
-                        "`module` must be a Swift module name.",
-                    ));
-                }
-            }
-            (Target::Kotlin, "package") => {
                 if let Some(value) = string(entry, errors) {
-                    if value.split('.').all(is_identifier) {
-                        config.package = Some(value.into());
+                    if is_identifier(value) {
+                        config.native = Some(value.into());
                     } else {
-                        errors.push(bad_value(
+                        errors.push(named_value(
                             &entry.value,
-                            "`package` must be a Kotlin package name.",
+                            "module",
+                            "a Swift identifier",
+                            "A Swift identifier matches `[A-Za-z_][A-Za-z0-9_]*`.",
                         ));
                     }
                 }
             }
-            _ => errors.push(unknown_key(entry, keys)),
+            (Target::Kotlin, "package") => {
+                if let Some(value) = string(entry, errors) {
+                    let mut parts = value.split('.');
+                    let first = parts.next().unwrap_or("");
+                    if !matches!(first, "java" | "kotlin")
+                        && value
+                            .split('.')
+                            .all(|part| is_identifier(part) && !kotlin_keyword(part))
+                    {
+                        config.native = Some(value.into());
+                    } else {
+                        errors.push(named_value(&entry.value, "package", "a Kotlin package name", "A Kotlin package name is parts that match `[A-Za-z_][A-Za-z0-9_]*`, joined by `.`; no part is a hard keyword of Kotlin, and the first part is not `java` or `kotlin`."));
+                    }
+                }
+            }
+            _ => errors.push(unknown_key(entry, &format!("targets.{name}"), keys)),
+        }
+    }
+    if matches!(target, Target::Swift | Target::Kotlin) && config.native.is_none() {
+        let key = if target == Target::Swift {
+            "module"
+        } else {
+            "package"
+        };
+        if !entries.iter().any(|entry| entry.key == key) {
+            errors.push(missing_key(
+                object_span,
+                &format!("targets.{name}"),
+                key,
+                "a string",
+            ));
         }
     }
     config.platforms = match target {
@@ -248,8 +311,10 @@ fn read_target(target: Target, json: &Json, errors: &mut Vec<Diagnostic>) -> Opt
             let Some(platform) = platform else {
                 if platform_ok {
                     errors.push(missing_key(
-                        json,
-                        &format!("The target `{name}` needs the key `platform`."),
+                        object_span,
+                        &format!("targets.{name}"),
+                        "platform",
+                        &format!("one of {}", choices(platforms)),
                     ));
                 }
                 return None;
@@ -291,46 +356,173 @@ pub(crate) fn configs(targets: &[TargetConfig]) -> Configs {
     Configs { list }
 }
 
+fn checked_path(
+    entry: &Entry,
+    path: &str,
+    source: bool,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<String> {
+    let normalized = join("", path);
+    let message = match &normalized {
+        None => Some(format!("`{}` must be a relative path with `/`.", entry.key)),
+        Some(path) if source && !inside(path, "") => {
+            Some("`src` must stay inside the package folder.".into())
+        }
+        Some(path) if tool_path(path) => {
+            Some(format!("`{}` cannot be inside `.canoa/`.", entry.key))
+        }
+        Some(path) if source && path.split('/').any(|part| part == "node_modules") => {
+            Some("`src` cannot be inside `node_modules`.".into())
+        }
+        _ => None,
+    };
+    if let Some(message) = message {
+        errors.push(Diagnostic::new(Code(5006), entry.value.span, message));
+        None
+    } else {
+        normalized
+    }
+}
+
 fn string<'a>(entry: &'a Entry, errors: &mut Vec<Diagnostic>) -> Option<&'a str> {
+    let expected = if matches!(entry.key.as_str(), "src" | "out" | "main") {
+        "a path string"
+    } else {
+        "a string"
+    };
+    string_as(entry, expected, errors)
+}
+
+fn string_as<'a>(
+    entry: &'a Entry,
+    expected: &str,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<&'a str> {
     match &entry.value.value {
         Value::String(value) => Some(value),
         _ => {
-            errors.push(bad_value(
-                &entry.value,
-                &format!("`{}` must be a string.", entry.key),
-            ));
+            errors.push(value_error(&entry.value, &entry.key, expected, false));
             None
         }
     }
 }
 
-fn unknown_key(entry: &Entry, keys: &str) -> Diagnostic {
-    Diagnostic {
-        notes: vec![format!("The keys here are {keys}.")],
-        ..Diagnostic::new(
-            Code(5002),
-            entry.key_span,
-            format!("Unknown key `{}`.", entry.key),
-        )
-    }
+fn unknown_key(entry: &Entry, object: &str, keys: &str) -> Diagnostic {
+    Diagnostic::new(
+        Code(5003),
+        entry.key_span,
+        format!(
+            "`{object}` has no key `{}`. Its keys are {keys}.",
+            entry.key
+        ),
+    )
 }
 
-fn bad_value(json: &Json, message: &str) -> Diagnostic {
-    Diagnostic::new(Code(5003), json.span, message)
+fn value_error(json: &Json, key: &str, expected: &str, literal: bool) -> Diagnostic {
+    let found = match &json.value {
+        Value::String(value) if literal => format!("`{value}`"),
+        Value::Object(entries) if literal && entries.is_empty() => "`{}`".into(),
+        Value::String(_) => "a string".into(),
+        Value::Object(_) => "an object".into(),
+        Value::Other(kind) => (*kind).into(),
+    };
+    Diagnostic::new(
+        Code(5004),
+        json.span,
+        format!("`{key}` takes {expected}, and {found} is given."),
+    )
 }
 
-/// At the `{` of the object that lacks the key.
-fn missing_key(object: &Json, message: &str) -> Diagnostic {
-    let at = object.span.start;
-    Diagnostic::new(Code(5004), Span::new(at, at + 1), message)
+fn named_value(json: &Json, key: &str, expected: &str, rule: &str) -> Diagnostic {
+    let mut diagnostic = value_error(json, key, expected, true);
+    diagnostic.notes.push(rule.into());
+    diagnostic
+}
+
+fn missing_key(span: Span, object: &str, key: &str, values: &str) -> Diagnostic {
+    Diagnostic::new(
+        Code(5005),
+        span,
+        format!("`{object}` needs the key `{key}`: {values}."),
+    )
 }
 
 fn choices(list: &[(&str, Platform)]) -> String {
-    let names: Vec<String> = list.iter().map(|(name, _)| format!("`{name}`")).collect();
-    match names.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
-        _ => names.concat(),
+    list.iter()
+        .map(|(name, _)| format!("`{name}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn duplicate_keys(json: &Json, object: &str, errors: &mut Vec<Diagnostic>) {
+    if let Value::Object(entries) = &json.value {
+        let mut seen = std::collections::HashSet::new();
+        for entry in entries {
+            if !seen.insert(&entry.key) {
+                errors.push(Diagnostic::new(
+                    Code(5004),
+                    entry.key_span,
+                    format!("`{object}` has the key `{}` two times.", entry.key),
+                ));
+            }
+            let child = if object == "canoa.json" {
+                entry.key.clone()
+            } else {
+                format!("{object}.{}", entry.key)
+            };
+            duplicate_keys(&entry.value, &child, errors);
+        }
     }
+}
+
+fn tool_path(path: &str) -> bool {
+    path == ".canoa" || path.starts_with(".canoa/")
+}
+
+fn is_package_name(name: &str) -> bool {
+    let normalized = name.replace('-', "_");
+    let bytes = normalized.as_bytes();
+    !name.is_empty()
+        && name.len() <= 64
+        && is_identifier(&normalized)
+        && !matches!(name, "std" | "self" | "super" | "crate" | "Self")
+        && !normalized.starts_with("cn_")
+        && !normalized.starts_with("Cn")
+        && !(matches!(bytes.get(..2), Some(b"cn"))
+            && bytes.get(2).is_some_and(u8::is_ascii_uppercase))
+}
+
+fn kotlin_keyword(word: &str) -> bool {
+    matches!(
+        word,
+        "as" | "break"
+            | "class"
+            | "continue"
+            | "do"
+            | "else"
+            | "false"
+            | "for"
+            | "fun"
+            | "if"
+            | "in"
+            | "interface"
+            | "is"
+            | "null"
+            | "object"
+            | "package"
+            | "return"
+            | "super"
+            | "this"
+            | "throw"
+            | "true"
+            | "try"
+            | "typealias"
+            | "typeof"
+            | "val"
+            | "var"
+            | "when"
+            | "while"
+    )
 }
 
 fn is_identifier(name: &str) -> bool {
@@ -344,11 +536,16 @@ fn is_identifier(name: &str) -> bool {
 /// `base` joined with the relative path `path`, with `/`, without `.` and empty parts, and with each
 /// `..` taken against the part before it. A `..` that goes above the root stays. `None` for an absolute path.
 pub(crate) fn join(base: &str, path: &str) -> Option<String> {
-    if path.starts_with(['/', '\\']) || path.as_bytes().get(1) == Some(&b':') {
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.contains('\\')
+        || (path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            && path.as_bytes().get(1) == Some(&b':'))
+    {
         return None;
     }
     let mut parts: Vec<&str> = base.split('/').filter(|part| !part.is_empty()).collect();
-    for part in path.split(['/', '\\']) {
+    for part in path.split('/') {
         match part {
             "" | "." => {}
             ".." if parts.last().is_some_and(|last| *last != "..") => {
@@ -408,7 +605,7 @@ mod tests {
                 target_name(config.target),
                 config.out,
                 config.platforms,
-                config.package
+                config.native
             );
         }
         for error in &file.diagnostics {
@@ -445,7 +642,7 @@ mod tests {
                 name "web", source "src", main Some(("src/main.cn", Span { start: 168, end: 177 }))
                 ts: out Some("src"), platforms [Browser, Node], package None
                 rust: out Some("gen/rust"), platforms [Ios, Macos, Linux, Windows, OtherSystem], package None
-                swift: out None, platforms [Ios, Macos, Linux, Windows, OtherSystem], package None
+                swift: out None, platforms [Ios, Macos, Linux, Windows, OtherSystem], package Some("AppCore")
                 kotlin: out None, platforms [Android], package Some("dev.example.app")
             "#]],
         );
@@ -469,21 +666,20 @@ mod tests {
             expect![[r#"
                 name "", source "src", main None
                 swift: out None, platforms [Ios, Macos, Linux, Windows, OtherSystem], package None
-                CN5003 at "1": `name` must be a string.
-                CN5002 at "\"sources\"": Unknown key `sources`.
-                  note: The keys here are `name`, `src`, `main`, `dependencies` and `targets`.
-                CN5003 at "\"../elsewhere\"": `src` must be a folder inside the folder of `canoa.json`.
-                CN5003 at "\"web\"": `platform` of `ts` must be `browser`, `node`, `bun` or `deno`.
-                CN5003 at "\"browser\"": `serverPlatform` must be `node`, `bun` or `deno`.
-                CN5002 at "\"strict\"": Unknown key `strict`.
-                  note: The keys here are `platform`, `serverPlatform` and `out`.
-                CN5002 at "\"go\"": Unknown target `go`.
-                  note: The targets are `ts`, `rust`, `swift` and `kotlin`.
-                CN5003 at "\"App Core\"": `module` must be a Swift module name.
-                CN5003 at "\"/abs\"": `out` must be a relative path.
-                CN5003 at "\"dev.1x\"": `package` must be a Kotlin package name.
-                CN5004 at "{": The target `kotlin` needs the key `platform`.
-                CN5005 at "\"../main.cn\"": `main` leaves the source folder.
+                CN5004 at "1": `name` takes a string, and a number is given.
+                CN5003 at "\"sources\"": `canoa.json` has no key `sources`. Its keys are `name`, `src`, `main`, `dependencies`, `targets`.
+                CN5006 at "\"../elsewhere\"": `src` must stay inside the package folder.
+                CN5004 at "\"web\"": `platform` takes one of `browser`, `node`, `bun`, `deno`, and `web` is given.
+                CN5004 at "\"browser\"": `serverPlatform` takes one of `node`, `bun`, `deno`, and `browser` is given.
+                CN5003 at "\"strict\"": `targets.ts` has no key `strict`. Its keys are `platform`, `serverPlatform`, `out`.
+                CN5003 at "\"go\"": `targets` has no key `go`. Its keys are `ts`, `rust`, `swift`, `kotlin`.
+                CN5004 at "\"App Core\"": `module` takes a Swift identifier, and `App Core` is given.
+                  note: A Swift identifier matches `[A-Za-z_][A-Za-z0-9_]*`.
+                CN5006 at "\"/abs\"": `out` must be a relative path with `/`.
+                CN5004 at "\"dev.1x\"": `package` takes a Kotlin package name, and `dev.1x` is given.
+                  note: A Kotlin package name is parts that match `[A-Za-z_][A-Za-z0-9_]*`, joined by `.`; no part is a hard keyword of Kotlin, and the first part is not `java` or `kotlin`.
+                CN5005 at "\"kotlin\"": `targets.kotlin` needs the key `platform`: one of `android`, `jvm`.
+                CN5101 at "\"../main.cn\"": `main` names a file outside the source folder `src`.
             "#]],
         );
     }
@@ -494,14 +690,14 @@ mod tests {
             "// nothing\n{}",
             expect![[r#"
                 name "", source "src", main None
-                CN5004 at "{": The key `targets` is missing.
+                CN5005 at "": `canoa.json` needs the key `targets`: an object.
             "#]],
         );
         check(
             "[1]",
             expect![[r#"
                 name "", source "src", main None
-                CN5003 at "[1]": The project file must hold one object.
+                CN5004 at "[1]": `canoa.json` takes an object, and an array is given.
             "#]],
         );
         check(
@@ -509,7 +705,8 @@ mod tests {
             expect![[r#"
                 name "", source "src", main None
                 ts: out None, platforms [Deno, Node], package None
-                CN5003 at "3": `targets.rust` must be an object.
+                CN5004 at "\"ts\"": `targets` has the key `ts` two times.
+                CN5004 at "3": `targets.rust` takes an object, and a number is given.
             "#]],
         );
     }
@@ -562,5 +759,55 @@ mod tests {
         assert_eq!(candidates("src/util.canoa"), ["src/util.canoa"]);
         assert_eq!(target_by_name("kotlin"), Some(Target::Kotlin));
         assert_eq!(target_by_name("go"), None);
+    }
+    #[test]
+    fn configuration_boundaries_use_the_final_diagnostic_rows() {
+        for (text, code) in [
+            (r#"{"targets":{}}"#, 5004),
+            (r#"{"name":"bad.name","targets":{"rust":{}}}"#, 5004),
+            (r#"{"name":"Cncore","targets":{"rust":{}}}"#, 5004),
+            (r#"{"main":"","targets":{"rust":{}}}"#, 5006),
+            (r#"{"targets":{"ts":{"platform":true}}}"#, 5004),
+            (
+                r#"{"src":"../elsewhere","targets":{"ts":{"platform":"node"}}}"#,
+                5006,
+            ),
+            (
+                r#"{"src":".canoa/src","targets":{"ts":{"platform":"node"}}}"#,
+                5006,
+            ),
+            (
+                r#"{"src":"src\\part","targets":{"ts":{"platform":"node"}}}"#,
+                5006,
+            ),
+            (
+                r#"{"main":"main","targets":{"ts":{"platform":"node"}}}"#,
+                5004,
+            ),
+            (
+                r#"{"main":"C:main.cn","targets":{"ts":{"platform":"node"}}}"#,
+                5006,
+            ),
+            (r#"{"targets":{"swift":{}}}"#, 5005),
+            (
+                r#"{"targets":{"kotlin":{"platform":"jvm","package":"dev.in"}}}"#,
+                5004,
+            ),
+            (
+                r#"{"targets":{"ts":{"platform":"node","platform":"bun"}}}"#,
+                5004,
+            ),
+            (
+                r#"{"targets":{"ts":{"platform":"node","out":"a/../.canoa/out"}}}"#,
+                5006,
+            ),
+        ] {
+            let file = read_project(text);
+            assert_eq!(file.diagnostics.len(), 1, "{text}: {:?}", file.diagnostics);
+            assert_eq!(file.diagnostics[0].code, Code(code), "{text}");
+        }
+        let valid = read_project("\u{feff}{\"targets\":{\"swift\":{\"module\":\"AppCore\"}}}");
+        assert!(valid.diagnostics.is_empty(), "{:?}", valid.diagnostics);
+        assert_eq!(valid.targets[0].native.as_deref(), Some("AppCore"));
     }
 }

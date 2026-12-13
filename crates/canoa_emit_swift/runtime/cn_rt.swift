@@ -10,6 +10,18 @@ import Darwin
 import Glibc
 #elseif canImport(Musl)
 import Musl
+#elseif canImport(Android)
+import Android
+#endif
+
+#if canImport(Darwin)
+@inline(__always) nonisolated private func cnCPow(_ a: Double, _ b: Double) -> Double { Darwin.pow(a, b) }
+#elseif canImport(Glibc)
+@inline(__always) nonisolated private func cnCPow(_ a: Double, _ b: Double) -> Double { Glibc.pow(a, b) }
+#elseif canImport(Musl)
+@inline(__always) nonisolated private func cnCPow(_ a: Double, _ b: Double) -> Double { Musl.pow(a, b) }
+#elseif canImport(Android)
+@inline(__always) nonisolated private func cnCPow(_ a: Double, _ b: Double) -> Double { Android.pow(a, b) }
 #endif
 
 // An `int` is an `Int` (NUM1), which needs 64 bits (TGT4).
@@ -19,105 +31,191 @@ import Musl
 
 // MARK: - Standard output, the trap and the start function (`language/execution.md`, sections 3.6, 3.7, 5.5, 5.9)
 
-// The state of the process under the start function. `cnStart` sets the first three. The buffer of `print`
-// belongs to the thread of the isolate: every use tests that thread first (CD-execution-11).
-nonisolated(unsafe) private var cnUnderMain = false
-nonisolated(unsafe) private var cnTerminal = false
-nonisolated(unsafe) private var cnIsolate = pthread_self()
-nonisolated(unsafe) private var cnOut = UnsafeMutablePointer<UInt8>.allocate(capacity: 65_536)
-nonisolated(unsafe) private var cnOutCount = 0
+#if canImport(Darwin)
+private typealias CnCThread = Darwin.pthread_t
+@inline(__always) nonisolated private func cnCExit(_ status: Int32) -> Never { Darwin.exit(status) }
+@inline(__always) nonisolated private func cnCExitNow(_ status: Int32) -> Never { Darwin._exit(status) }
+@inline(__always) nonisolated private func cnCIsatty(_ fd: Int32) -> Int32 { Darwin.isatty(fd) }
+@inline(__always) nonisolated private func cnCWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { Darwin.write(fd, p, n) }
+@inline(__always) nonisolated private func cnCInterrupted() -> Bool { Darwin.errno == Darwin.EINTR }
+@inline(__always) nonisolated private func cnCMemcmp(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int32 { Darwin.memcmp(a, b, n) }
+@inline(__always) nonisolated private func cnCThread() -> CnCThread { Darwin.pthread_self() }
+@inline(__always) nonisolated private func cnCSameThread(_ a: CnCThread, _ b: CnCThread) -> Bool { Darwin.pthread_equal(a, b) != 0 }
+nonisolated private func cnCHandleSignals() {
+    _ = Darwin.signal(Darwin.SIGILL, { (s: Int32) in cnOnSignal(s) })
+    _ = Darwin.signal(Darwin.SIGTRAP, { (s: Int32) in cnOnSignal(s) })
+    _ = Darwin.signal(Darwin.SIGABRT, { (s: Int32) in cnOnSignal(s) })
+    _ = Darwin.signal(Darwin.SIGPIPE, Darwin.SIG_IGN)
+}
+#elseif canImport(Glibc)
+private typealias CnCThread = Glibc.pthread_t
+@inline(__always) nonisolated private func cnCExit(_ status: Int32) -> Never { Glibc.exit(status) }
+@inline(__always) nonisolated private func cnCExitNow(_ status: Int32) -> Never { Glibc._exit(status) }
+@inline(__always) nonisolated private func cnCIsatty(_ fd: Int32) -> Int32 { Glibc.isatty(fd) }
+@inline(__always) nonisolated private func cnCWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { Glibc.write(fd, p, n) }
+@inline(__always) nonisolated private func cnCInterrupted() -> Bool { Glibc.errno == Glibc.EINTR }
+@inline(__always) nonisolated private func cnCMemcmp(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int32 { Glibc.memcmp(a, b, n) }
+@inline(__always) nonisolated private func cnCThread() -> CnCThread { Glibc.pthread_self() }
+@inline(__always) nonisolated private func cnCSameThread(_ a: CnCThread, _ b: CnCThread) -> Bool { Glibc.pthread_equal(a, b) != 0 }
+nonisolated private func cnCHandleSignals() {
+    _ = Glibc.signal(Glibc.SIGILL, { (s: Int32) in cnOnSignal(s) })
+    _ = Glibc.signal(Glibc.SIGTRAP, { (s: Int32) in cnOnSignal(s) })
+    _ = Glibc.signal(Glibc.SIGABRT, { (s: Int32) in cnOnSignal(s) })
+    _ = Glibc.signal(Glibc.SIGPIPE, Glibc.SIG_IGN)
+}
+#elseif canImport(Musl)
+private typealias CnCThread = Musl.pthread_t
+@inline(__always) nonisolated private func cnCExit(_ status: Int32) -> Never { Musl.exit(status) }
+@inline(__always) nonisolated private func cnCExitNow(_ status: Int32) -> Never { Musl._exit(status) }
+@inline(__always) nonisolated private func cnCIsatty(_ fd: Int32) -> Int32 { Musl.isatty(fd) }
+@inline(__always) nonisolated private func cnCWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { Musl.write(fd, p, n) }
+@inline(__always) nonisolated private func cnCInterrupted() -> Bool { Musl.errno == Musl.EINTR }
+@inline(__always) nonisolated private func cnCMemcmp(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int32 { Musl.memcmp(a, b, n) }
+@inline(__always) nonisolated private func cnCThread() -> CnCThread { Musl.pthread_self() }
+@inline(__always) nonisolated private func cnCSameThread(_ a: CnCThread, _ b: CnCThread) -> Bool { Musl.pthread_equal(a, b) != 0 }
+nonisolated private func cnCHandleSignals() {
+    _ = Musl.signal(Musl.SIGILL, { (s: Int32) in cnOnSignal(s) })
+    _ = Musl.signal(Musl.SIGTRAP, { (s: Int32) in cnOnSignal(s) })
+    _ = Musl.signal(Musl.SIGABRT, { (s: Int32) in cnOnSignal(s) })
+    _ = Musl.signal(Musl.SIGPIPE, Musl.SIG_IGN)
+}
+#elseif canImport(Android)
+private typealias CnCThread = Android.pthread_t
+@inline(__always) nonisolated private func cnCExit(_ status: Int32) -> Never { Android.exit(status) }
+@inline(__always) nonisolated private func cnCExitNow(_ status: Int32) -> Never { Android._exit(status) }
+@inline(__always) nonisolated private func cnCIsatty(_ fd: Int32) -> Int32 { Android.isatty(fd) }
+@inline(__always) nonisolated private func cnCWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { Android.write(fd, p, n) }
+@inline(__always) nonisolated private func cnCInterrupted() -> Bool { Android.errno == Android.EINTR }
+@inline(__always) nonisolated private func cnCMemcmp(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int32 { Android.memcmp(a, b, n) }
+@inline(__always) nonisolated private func cnCThread() -> CnCThread { Android.pthread_self() }
+@inline(__always) nonisolated private func cnCSameThread(_ a: CnCThread, _ b: CnCThread) -> Bool { Android.pthread_equal(a, b) != 0 }
+nonisolated private func cnCHandleSignals() {
+    _ = Android.signal(Android.SIGILL, { (s: Int32) in cnOnSignal(s) })
+    _ = Android.signal(Android.SIGTRAP, { (s: Int32) in cnOnSignal(s) })
+    _ = Android.signal(Android.SIGABRT, { (s: Int32) in cnOnSignal(s) })
+    _ = Android.signal(Android.SIGPIPE, Android.SIG_IGN)
+}
+#endif
 
-/// Whether the buffer of `print` exists here: under the start function, on the thread of the isolate.
-@inline(__always)
-nonisolated private func cnOnIsolate() -> Bool {
-    cnUnderMain && pthread_equal(pthread_self(), cnIsolate) != 0
+nonisolated(unsafe) var cnUnderMain: Bool = false
+nonisolated(unsafe) var cnTerminal: Bool = false
+nonisolated(unsafe) private var cnMainThread: CnCThread? = nil
+nonisolated(unsafe) var cnOut: CnWriter = CnWriter(capacity: 65536)
+nonisolated(unsafe) var cnArgs: [String] = []
+nonisolated let cnOutMax: Int = 65536
+
+@inline(__always) nonisolated func cnOnMainThread() -> Bool {
+    if let t = cnMainThread {
+        return cnCSameThread(cnCThread(), t)
+    }
+    return false
 }
 
-/// The native write of section 3.7: `write` again until every byte is written, and again after `EINTR`.
-/// Another error of the write is ignored (STR7).
-nonisolated private func cnWriteAll(_ fd: Int32, _ bytes: UnsafeRawPointer, _ count: Int) {
-    var done = 0
-    while done < count {
-        let n = write(fd, bytes + done, count - done)
-        if n > 0 {
-            done += n
-        } else if n < 0 && errno == EINTR {
-            continue
-        } else {
-            return
+nonisolated func cnWriteFd(_ fd: Int32, _ w: borrowing CnWriter) {
+    w.withBytes { (p: UnsafeRawBufferPointer) in
+        var done: Int = 0
+        while done < p.count {
+            let n: Int = cnCWrite(fd, p.baseAddress! + done, p.count - done)
+            if n > 0 {
+                done += n
+            } else if n < 0 && cnCInterrupted() {
+                continue
+            } else {
+                return
+            }
         }
     }
 }
 
-/// Empties the buffer of `print`. It does nothing on another thread than the one of the isolate.
-nonisolated private func cnFlush() {
-    if cnOutCount > 0 && cnOnIsolate() {
-        cnWriteAll(1, cnOut, cnOutCount)
-        cnOutCount = 0
+nonisolated public func cnFlush() {
+    if cnOut.count > 0 {
+        cnWriteFd(1, cnOut)
+        cnOut.clear()
     }
 }
 
-/// Passes on one complete line of `print`: into the buffer under the start function, else to the native write.
-nonisolated private func cnPutLine(_ line: UnsafePointer<UInt8>, _ count: Int) {
-    if !cnOnIsolate() || cnTerminal {
-        // No buffer without the start function; on a terminal each `print` is a flush point.
-        return cnWriteAll(1, line, count)
-    }
-    if cnOutCount + count > 65_536 { cnFlush() }
-    if count > 65_536 { return cnWriteAll(1, line, count) }
-    if cnOutCount == 0 {
-        // The buffer is empty whenever the isolate waits (CD-execution-60).
-        Task { @MainActor in cnFlush() }
-    }
-    (cnOut + cnOutCount).update(from: line, count: count)
-    cnOutCount += count
-}
-
-/// `print(x)` (`language/numbers-and-text.md`, section 13.2): `text` writes the text of `x`, and the line goes
-/// on only when it is complete, so a `print` inside `x` comes first and a trap inside `x` leaves no part of it.
-nonisolated func cnPrint(_ text: (inout CnWriter) -> Void) {
-    var w = CnWriter(capacity: 64)
-    text(&w)
-    w.write(byte: 10)
-    w.withBytes { cnPutLine($0, $1) }
-}
-
-/// The trap function (ERR2, ERR3). Under the start function: the flush, the trap line in one write to file
-/// descriptor 2, and `exit(70)`. Without it (a library): `fatalError` with the trap line.
-@inline(never)
-nonisolated func cnTrap(_ text: String) -> Never {
-    var line = "canoa: trap: " + text + "\n"
-    if cnUnderMain {
+@inline(__always) nonisolated public func cnFlushOut() {
+    if cnOut.count > 0 {
         cnFlush()
-        line.withUTF8 { cnWriteAll(2, $0.baseAddress!, $0.count) }
-        exit(70)
     }
-    fatalError(String(line.dropLast()))
 }
 
-/// Steps 1 and 2 of the start function: the mark that the trap function reads, the test for a terminal, the
-/// handlers of `SIGILL`, `SIGTRAP` and `SIGABRT`, which flush and end with 70 (the Swift runtime has written its
-/// own text before the signal), and `SIGPIPE` ignored, so a closed pipe is an error that `print` ignores.
-nonisolated func cnStart() {
-    cnUnderMain = true
-    cnIsolate = pthread_self()
-    cnTerminal = isatty(1) != 0
-    for s in [SIGILL, SIGTRAP, SIGABRT] {
-        signal(s) { _ in
+nonisolated public func cnPrint(_ body: (inout CnWriter) -> Void) {
+    var w = CnWriter(capacity: 64)
+    body(&w)
+    w.writeByte(10)
+    if cnUnderMain && cnOnMainThread() {
+        if cnOut.count + w.count > cnOutMax { cnFlush() }
+        if w.count > cnOutMax { cnWriteFd(1, w) }
+        else {
+            let wasEmpty = cnOut.count == 0
+            cnOut.append(w)
+            if cnTerminal { cnFlush() }
+            else if wasEmpty { Task { @MainActor in cnFlush() } }
+        }
+    } else {
+        cnWriteFd(1, w)
+    }
+}
+
+nonisolated public func cnTrap(_ text: String) -> Never {
+    let line: String = "canoa: trap: " + text
+    if cnUnderMain {
+        if cnOnMainThread() {
             cnFlush()
-            _exit(70)
+        }
+        var w = CnWriter()
+        w.write(line)
+        w.writeByte(10)
+        cnWriteFd(2, w)
+        cnCExit(70)
+    }
+    fatalError(line)
+}
+
+nonisolated public func cnWriteProtocolText(_ w: inout CnWriter, _ text: String) {
+    for c in text.unicodeScalars {
+        if c == "\n" {
+            w.write("\\n")
+        } else {
+            w.write(c)
         }
     }
-    signal(SIGPIPE, SIG_IGN)
 }
 
-/// Steps 8 to 12 of the start function, after `main` returned `status`: a status outside 0 to 255 is the trap
-/// `conversion out of range` (MOD3); then the flush and the status. A program of M1 starts no task.
-nonisolated func cnEnd(_ status: Int) -> Int32 {
-    if status < 0 || status > 255 { cnTrap("conversion out of range") }
-    cnFlush()
-    return Int32(status)
+nonisolated public func cnUnreachable() -> Never {
+    fatalError("canoa: internal error: unreachable code")
 }
+
+nonisolated public func cnLimit(_ text: String) -> Never {
+    fatalError("canoa: limit: " + text)
+}
+
+nonisolated private func cnOnSignal(_ signal: Int32) {
+    cnWriteFd(1, cnOut)
+    cnCExitNow(70)
+}
+
+@MainActor public func cnStart(_ args: [String]) {
+    cnUnderMain = true
+    cnMainThread = cnCThread()
+    cnTerminal = cnCIsatty(1) != 0
+    cnArgs = args.count > 0 ? Array(args.dropFirst()) : []
+    cnCHandleSignals()
+}
+
+@MainActor public func cnEnd(_ status: Int32) -> Int32 {
+    cnFlush()
+    return status
+}
+
+nonisolated public func cnStatus(_ n: Int) -> Int32 {
+    if n < 0 || n > 255 {
+        cnTrap("conversion out of range")
+    }
+    return Int32(n)
+}
+
 
 /// `assert(condition, message)` outside a `test` block: the trap `assertion failed`. The caller evaluates the
 /// message, which is not written (ERR2).
@@ -237,7 +335,7 @@ nonisolated func cnRoundHalfUp(_ x: Double) -> Double {
 @inline(__always)
 nonisolated func cnFloatPow(_ a: Double, _ b: Double) -> Double {
     if b.isNaN || (b.isInfinite && a.magnitude == 1) { return .nan }
-    return pow(a, b)
+    return cnCPow(a, b)
 }
 
 /// The text of a `float` (NUM5): the shortest digits from `description`, laid out by the rules of ECMAScript
@@ -309,7 +407,7 @@ nonisolated func cnStrEq(_ a: String, _ b: String) -> Bool {
     if a != b { return false }
     var a = a, b = b // `withUTF8` makes a bridged string native on these copies
     return a.withUTF8 { x in
-        b.withUTF8 { y in x.count == y.count && (x.isEmpty || memcmp(x.baseAddress!, y.baseAddress!, x.count) == 0) }
+        b.withUTF8 { y in x.count == y.count && (x.isEmpty || cnCMemcmp(x.baseAddress!, y.baseAddress!, x.count) == 0) }
     }
 }
 
@@ -319,7 +417,7 @@ nonisolated func cnStrCompare(_ a: String, _ b: String) -> Int {
     return a.withUTF8 { x in
         b.withUTF8 { y in
             let n = x.count < y.count ? x.count : y.count
-            let c = n == 0 ? 0 : memcmp(x.baseAddress!, y.baseAddress!, n)
+            let c = n == 0 ? 0 : cnCMemcmp(x.baseAddress!, y.baseAddress!, n)
             if c != 0 { return c < 0 ? -1 : 1 }
             return x.count < y.count ? -1 : x.count > y.count ? 1 : 0
         }
@@ -344,13 +442,13 @@ nonisolated private final class CnWriterBytes {
 
 /// The byte writer of templates and `print` (STR4): UTF-8 bytes in raw memory, copied on write when the writer
 /// is shared. Every write writes whole scalars, so the bytes are valid UTF-8.
-nonisolated struct CnWriter {
+nonisolated public struct CnWriter: @unchecked Sendable {
     private var b: CnWriterBytes
 
-    init() { b = CnWriterBytes(capacity: 16) }
+    public init() { b = CnWriterBytes(capacity: 16) }
 
     /// `capacity` is a hint in bytes.
-    init(capacity: Int) { b = CnWriterBytes(capacity: capacity < 16 ? 16 : capacity) }
+    public init(capacity: Int) { b = CnWriterBytes(capacity: capacity < 16 ? 16 : capacity) }
 
     /// Where `n` more bytes go, in bytes that only this writer holds.
     @inline(__always)
@@ -380,26 +478,26 @@ nonisolated struct CnWriter {
         b.count &+= bytes.count
     }
 
-    mutating func write(_ s: String) {
+    public mutating func write(_ s: String) {
         var s = s
         s.withUTF8 { write($0) }
     }
 
-    mutating func write(_ s: Substring) {
+    public mutating func write(_ s: Substring) {
         var s = s
         s.withUTF8 { write($0) }
     }
 
-    mutating func write(_ c: Unicode.Scalar) {
+    public mutating func write(_ c: Unicode.Scalar) {
         UTF8.encode(c) { write(byte: $0) }
     }
 
     /// The decimal digits of NUM5 (section 7.1), with no `String` in between.
-    mutating func write(_ n: Int) { writeDigits(UInt64(n.magnitude), negative: n < 0) }
+    public mutating func write(_ n: Int) { writeDigits(UInt64(n.magnitude), negative: n < 0) }
 
-    mutating func write(_ n: Int64) { writeDigits(n.magnitude, negative: n < 0) }
+    public mutating func write(_ n: Int64) { writeDigits(n.magnitude, negative: n < 0) }
 
-    mutating func write(_ n: UInt64) { writeDigits(n, negative: false) }
+    public mutating func write(_ n: UInt64) { writeDigits(n, negative: false) }
 
     private mutating func writeDigits(_ m: UInt64, negative: Bool) {
         var count = negative ? 2 : 1
@@ -420,10 +518,10 @@ nonisolated struct CnWriter {
     }
 
     /// The text; ends the writer. A template as a value calls it one time, at its end.
-    consuming func finish() -> String { toString() }
+    public consuming func finish() -> String { toString() }
 
     /// The text; the writer stays as it was.
-    func toString() -> String {
+    public func toString() -> String {
         let count = b.count, bytes = b.bytes
         if count == 0 { return "" }
         return String(unsafeUninitializedCapacity: count) { out in
@@ -432,7 +530,21 @@ nonisolated struct CnWriter {
         }
     }
 
-    fileprivate func withBytes<R>(_ body: (UnsafePointer<UInt8>, Int) -> R) -> R {
-        withExtendedLifetime(b) { body(b.bytes, b.count) }
+    public var count: Int { b.count }
+    public mutating func writeByte(_ byte: UInt8) { write(byte: byte) }
+    public mutating func clear() { if !isKnownUniquelyReferenced(&b) { b = CnWriterBytes(capacity: b.capacity) } else { b.count = 0 } }
+    public mutating func append(_ other: borrowing CnWriter) { other.withBytes { p in
+        guard let start = p.baseAddress, !p.isEmpty else { return }
+        room(p.count).initialize(from: start.assumingMemoryBound(to: UInt8.self), count: p.count)
+        b.count += p.count
+    } }
+    public func withBytes<R>(_ body: (UnsafeRawBufferPointer) -> R) -> R {
+        withExtendedLifetime(b) { body(UnsafeRawBufferPointer(start: b.bytes, count: b.count)) }
     }
+}
+
+// spec gap: the chapter gives Bool an order but no scalar comparison form for its native Bool.
+// A helper evaluates each operand once, including operands with effects.
+@inline(__always) nonisolated public func cnBoolCompare(_ a: Bool, _ b: Bool) -> Int {
+    a == b ? 0 : a ? 1 : -1
 }

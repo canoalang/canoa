@@ -3,6 +3,9 @@
 // appendix A.3 of `language/prelude-and-std.md`.
 
 impl string {
+  @intrinsic("string.count")
+  fn count(self): int
+
   @intrinsic("string.construct")
   fn construct<T extends Display>(value: T): string
 }

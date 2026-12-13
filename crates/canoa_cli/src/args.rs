@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use canoa_base::Target;
-use canoa_project::target_by_name;
+use canoa_project::{FactsMode, target_by_name};
 
 pub(crate) const USAGE: &str = "\
 Usage: canoa <command> [options]
@@ -16,7 +16,7 @@ Commands:
 Options:
   --message-format human|json   The form of the diagnostics (default: human)
   --timings                     Print the time of each phase
-  -h, --help                    Print this text
+  --help                        Print this text
 
 Options of build:
   --target <t>       Build one target of canoa.json: ts, rust, swift or kotlin
@@ -40,61 +40,121 @@ pub(crate) struct Args {
     pub command: Command,
     pub json: bool,
     pub timings: bool,
+    pub ownership: bool,
+    pub facts: FactsMode,
 }
 
 /// `None` for `--help`.
 pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> {
     use lexopt::prelude::*;
 
+    let mut args = args.into_iter();
+    let first = args
+        .next()
+        .ok_or("no command: use `canoa check` or `canoa build`")?;
+    if first == "--help" {
+        if args.next().is_some() {
+            return Err("`canoa --help` takes no other argument".into());
+        }
+        return Ok(None);
+    }
+    let mut command = match first.to_str() {
+        Some("check") => Command::Check,
+        Some("build") => Command::Build {
+            target: None,
+            out_dir: None,
+            debug: true,
+        },
+        _ => return Err(format!("unknown command `{}`", first.to_string_lossy()).into()),
+    };
     let mut parser = lexopt::Parser::from_args(args);
-    let mut command = None;
     let mut json = false;
     let mut timings = false;
+    let mut ownership = true;
+    let mut facts = FactsMode::Inferred;
+    let mut seen = std::collections::HashSet::new();
+    let mut mode = None;
+    let mut operand = None;
     while let Some(arg) = parser.next()? {
-        match (&arg, &mut command) {
-            (Short('h') | Long("help"), _) => return Ok(None),
-            (Long("message-format"), _) => {
-                json = match parser.value()?.string()?.as_str() {
-                    "human" => false,
-                    "json" => true,
-                    other => {
-                        return Err(format!(
-                            "unknown message format `{other}`: use `human` or `json`"
-                        )
-                        .into());
+        match arg {
+            Long("help") => {
+                if parser.optional_value().is_some() {
+                    return Err("`--help` takes no value".into());
+                }
+                return Ok(None);
+            }
+            Long(name) => {
+                let name = name.to_owned();
+                if !seen.insert(name.clone()) {
+                    return Err(format!("`--{name}` stands more than once").into());
+                }
+                match (name.as_str(), &mut command) {
+                    ("message-format", _) => {
+                        json = match parser.value()?.string()?.as_str() {
+                            "human" => false,
+                            "json" => true,
+                            other => {
+                                return Err(format!(
+                                    "unknown message format `{other}`: use `human` or `json`"
+                                )
+                                .into());
+                            }
+                        };
                     }
+                    ("timings", _) => timings = true,
+                    ("ownership", Command::Build { .. }) => {
+                        ownership = match parser.value()?.string()?.as_str() {
+                            "on" => true,
+                            "off" => false,
+                            other => {
+                                return Err(format!(
+                                    "unknown ownership mode `{other}`: use `on` or `off`"
+                                )
+                                .into());
+                            }
+                        };
+                    }
+                    ("facts", Command::Build { .. }) => {
+                        facts =
+                            match parser.value()?.string()?.as_str() {
+                                "normal" => FactsMode::Inferred,
+                                "conservative" => FactsMode::Conservative,
+                                other => return Err(format!(
+                                    "unknown facts mode `{other}`: use `normal` or `conservative`"
+                                )
+                                .into()),
+                            };
+                    }
+                    ("target", Command::Build { target, .. }) => {
+                        let value = parser.value()?.string()?;
+                        *target = Some(target_by_name(&value).ok_or_else(|| {
+                            format!(
+                                "unknown target `{value}`: use `ts`, `rust`, `swift` or `kotlin`"
+                            )
+                        })?);
+                    }
+                    ("out-dir", Command::Build { out_dir, .. }) => {
+                        *out_dir = Some(parser.value()?.into());
+                    }
+                    ("debug" | "release", Command::Build { debug, .. }) => {
+                        if let Some(previous) = mode {
+                            return Err(format!("`--{name}` excludes `--{previous}`").into());
+                        }
+                        *debug = name == "debug";
+                        mode = Some(name);
+                    }
+                    _ => return Err(format!("unknown flag `--{name}`").into()),
                 }
             }
-            (Long("timings"), _) => timings = true,
-            (Long("target"), Some(Command::Build { target, .. })) => {
-                let name = parser.value()?.string()?;
-                *target = Some(target_by_name(&name).ok_or_else(|| {
-                    format!("unknown target `{name}`: use `ts`, `rust`, `swift` or `kotlin`")
-                })?);
-            }
-            (Long("out-dir"), Some(Command::Build { out_dir, .. })) => {
-                *out_dir = Some(parser.value()?.into())
-            }
-            (Long("debug"), Some(Command::Build { debug, .. })) => *debug = true,
-            (Long("release"), Some(Command::Build { debug, .. })) => *debug = false,
-            (Value(value), None) => {
-                command = Some(match value.to_str() {
-                    Some("check") => Command::Check,
-                    Some("build") => Command::Build {
-                        target: None,
-                        out_dir: None,
-                        debug: true,
-                    },
-                    _ => {
-                        return Err(format!("unknown command `{}`", value.to_string_lossy()).into());
-                    }
-                });
+            Value(value) => {
+                operand.get_or_insert(value);
             }
             _ => return Err(arg.unexpected()),
         }
     }
-    let command = command.ok_or("no command: use `canoa check` or `canoa build`")?;
-    // spec gap: TOOL5 says that `--out-dir` replaces the `out` of "that target", so it needs `--target`.
+    if let Some(value) = operand {
+        return Err(Value(value).unexpected());
+    }
     if let Command::Build {
         target: None,
         out_dir: Some(_),
@@ -107,6 +167,8 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
         command,
         json,
         timings,
+        ownership,
+        facts,
     }))
 }
 
@@ -129,16 +191,16 @@ mod tests {
     fn commands_and_options() {
         let out = [
             args("check"),
-            args("--message-format json check --timings"),
+            args("check --message-format json --timings"),
             args("build --target rust --out-dir gen --release"),
             args("build --target=kotlin --debug"),
             args("check --help"),
         ];
         expect![[r#"
-            Args { command: Check, json: false, timings: false }
-            Args { command: Check, json: true, timings: true }
-            Args { command: Build { target: Some(Rust), out_dir: Some("gen"), debug: false }, json: false, timings: false }
-            Args { command: Build { target: Some(Kotlin), out_dir: None, debug: true }, json: false, timings: false }
+            Args { command: Check, json: false, timings: false, ownership: true, facts: Inferred }
+            Args { command: Check, json: true, timings: true, ownership: true, facts: Inferred }
+            Args { command: Build { target: Some(Rust), out_dir: Some("gen"), debug: false }, json: false, timings: false, ownership: true, facts: Inferred }
+            Args { command: Build { target: Some(Kotlin), out_dir: None, debug: true }, json: false, timings: false, ownership: true, facts: Inferred }
             help"#]]
         .assert_eq(&out.join("\n"));
     }
@@ -158,12 +220,84 @@ mod tests {
         expect![[r#"
             error: no command: use `canoa check` or `canoa build`
             error: unknown command `run`
-            error: invalid option '--target'
+            error: unknown flag `--target`
             error: unknown target `go`: use `ts`, `rust`, `swift` or `kotlin`
             error: unknown message format `xml`: use `human` or `json`
             error: unexpected argument "extra"
             error: missing argument for option '--out-dir'
             error: `--out-dir` needs `--target`: it replaces the `out` of one target"#]]
         .assert_eq(&out.join("\n"));
+    }
+
+    #[test]
+    fn help_respects_argument_order_and_option_values() {
+        for line in [
+            "build --help --unknown",
+            "build --out-dir gen --help",
+            "build extra --help",
+        ] {
+            assert_eq!(args(line), "help", "{line}");
+        }
+        for line in [
+            "build --unknown --help",
+            "build --timings --timings --help",
+            "build --debug --release --help",
+            "build --target",
+            "build --help=yes",
+            "--help extra",
+            "--timings check",
+            "check -h",
+            "build -- extra --help",
+        ] {
+            assert!(args(line).starts_with("error:"), "{line}");
+        }
+        let parsed = parse(
+            ["build", "--target", "rust", "--out-dir", "--help"]
+                .map(OsString::from)
+                .to_vec(),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            matches!(parsed.command, Command::Build { out_dir: Some(path), .. }
+            if path == std::path::Path::new("--help"))
+        );
+    }
+
+    #[test]
+    fn flags_stand_once_and_build_modes_exclude_each_other() {
+        for line in [
+            "check --message-format json --message-format human",
+            "check --timings --timings",
+            "build --target rust --target ts",
+            "build --out-dir x --out-dir y --target rust",
+            "build --debug --debug",
+            "build --release --debug",
+            "build --debug --release",
+            "check --timings=true",
+        ] {
+            assert!(args(line).starts_with("error:"), "{line}");
+        }
+    }
+    #[test]
+    fn build_modes_are_forwarded_without_changing_argument_precedence() {
+        let parsed = parse(
+            ["build", "--ownership=off", "--facts", "conservative"]
+                .into_iter()
+                .map(OsString::from)
+                .collect(),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(!parsed.ownership);
+        assert_eq!(parsed.facts, FactsMode::Conservative);
+        for line in [
+            "build --ownership bad",
+            "build --facts bad",
+            "build --facts normal --facts conservative",
+            "check --ownership off",
+        ] {
+            assert!(args(line).starts_with("error:"), "{line}");
+        }
     }
 }

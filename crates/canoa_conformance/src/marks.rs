@@ -23,7 +23,10 @@ pub fn marks(path: &str, text: &str) -> Result<Vec<Place>, String> {
             return Err(format!("{path}:{}: a mark names no code", i + 1));
         }
         for code in codes {
-            if !is_code(code) {
+            let resolved = canoa_base::CODES
+                .iter()
+                .find(|row| row.name == code || row.code.to_string() == code);
+            if resolved.is_none() {
                 return Err(format!(
                     "{path}:{}: `{code}` is not a code such as CN2001",
                     i + 1
@@ -32,15 +35,11 @@ pub fn marks(path: &str, text: &str) -> Result<Vec<Place>, String> {
             found.push(Place {
                 path: path.to_string(),
                 line: i as u32 + 1,
-                code: code.to_string(),
+                code: resolved.map_or_else(|| code.to_string(), |row| row.code.to_string()),
             });
         }
     }
     Ok(found)
-}
-
-fn is_code(word: &str) -> bool {
-    word.len() == 6 && word.starts_with("CN") && word[2..].bytes().all(|b| b.is_ascii_digit())
 }
 
 /// `None` when every mark gets its diagnostic and no other diagnostic exists; else the lines that
@@ -112,8 +111,8 @@ mod tests {
             Err("a.cn:1: a mark names no code".to_string())
         );
         assert_eq!(
-            marks("a.cn", "\nx //~ W3\n"),
-            Err("a.cn:2: `W3` is not a code such as CN2001".to_string())
+            marks("a.cn", "\nx //~ BAD\n"),
+            Err("a.cn:2: `BAD` is not a code such as CN2001".to_string())
         );
     }
 

@@ -2775,10 +2775,8 @@ const o = function named(): int { return named() }
                 `const`
                 BindPattern id
                 `=`
-                AsExpr
-                  `<`
-                  PathType T
-                  `>`
+                TsForm
+                  `<` T `>`
                   LambdaExpr
                     ParamList
                       `(`
@@ -2909,12 +2907,12 @@ const o = function named(): int { return named() }
               safe fix Write `(x)`: 17..17 "(", 18..18 ")"
             ts-lambda-record 56..76: `{` after `=>` starts a block. A record result takes parentheses: `=> ({ ... })`.
               safe fix Put the record in parentheses: 56..56 "(", 76..76 ")"
-            ts-tagged-template 88..92: Canoa has no tagged template. Call a function with the values.
+            ts-tagged-template 88..105: Canoa has no tagged template. Call a function with the values.
             ts-ternary-dot 121..123: `?.` is the optional access. Put a space between `?` and `.`: `dark ? .Dark : ...`.
               safe fix Write `? .`: 122..122 " "
             ts-as 147..160: A type assertion is written `node as Element`, and is for TypeScript values only.
               fix Write `node as Element`: 147..160 "node as Element"
-            ts-as 172..186: Canoa has no generic lambda. Write a generic `fn`: `fn id<T>(x: T): T { ... }`.
+            ts-generic-lambda 172..186: Canoa has no generic lambda. Write a generic `fn`: `fn id<T>(x: T) { ... }`.
             ts-as 211..219: Canoa has no `as const`: a `const` binding is read-only as a whole, and a literal keeps its own type.
               fix Remove `as const`: 210..219 ""
             ts-typeof 230..236: Every type is known when compiling, so Canoa has no `typeof`. For an enum write `x is .Variant`, or `match`.
@@ -3020,4 +3018,68 @@ fn line_continuation_and_contextual_words() {
                   `}`
         "#]],
     );
+}
+
+#[test]
+fn generic_lambdas_are_one_opaque_row() {
+    for text in [
+        "const id = <T>(x: T) => x",
+        "const id = <T,>(x: T) => x",
+        "const id = <K, V>(k: K, v: V) => v",
+        "const id = <T extends Comparable>(a: T) => a",
+        "const id = <T = int>(x: T) => x",
+        "const id = <const T>(x: T) => x",
+        "const id = async <T>(x: T) => x",
+        "const id = <T>(x: T): T => x",
+        "const id = <T>(x = 0) => x",
+        "const id = <T>(class: T) => class",
+        "const id = <T>() => 1",
+    ] {
+        let parsed = parse(text);
+        assert_eq!(parsed.errors.len(), 1, "{text}: {:?}", parsed.errors);
+        let error = &parsed.errors[0];
+        assert_eq!(
+            crate::diag::name_of(error.code),
+            "ts-generic-lambda",
+            "{text}"
+        );
+        assert!(error.fixes.is_empty());
+        assert_eq!(error.span.end as usize, text.len());
+        assert!(parsed.tree.nodes.iter().any(|node| node.kind == K::TsForm));
+        if text == "const id = <T>(x: T) => x" {
+            assert_eq!(
+                error.message,
+                "Canoa has no generic lambda. Write a generic `fn`: `fn id<T>(x: T) { ... }`."
+            );
+        }
+        if text == "const id = <T>() => 1" {
+            assert!(error.message.contains("id<T>()"));
+        }
+    }
+    let assertion = parse("const item = <Element>node");
+    assert_eq!(assertion.errors.len(), 1);
+    assert_eq!(crate::diag::name_of(assertion.errors[0].code), "ts-as");
+}
+
+#[test]
+fn tagged_member_templates_are_opaque_and_have_their_own_message() {
+    for (text, message) in [
+        (
+            "const x = String.raw`C:\\dir`",
+            "Canoa 0.1 has no raw strings. Write the escapes.",
+        ),
+        (
+            "const x = styled.div`color: red`",
+            "Canoa has no tagged template. Call a function with the values.",
+        ),
+    ] {
+        let parsed = parse(text);
+        assert_eq!(parsed.errors.len(), 1, "{text}: {:?}", parsed.errors);
+        let error = &parsed.errors[0];
+        assert_eq!(crate::diag::name_of(error.code), "ts-tagged-template");
+        assert_eq!(error.message, message);
+        assert_eq!(error.span.start, 10);
+        assert_eq!(error.span.end as usize, text.len());
+        assert!(error.fixes.is_empty());
+    }
 }

@@ -31,7 +31,7 @@ The order of authority is the one of the spec: the decisions in `../decisions/` 
 - **Build unit.** The one Swift module that holds every generated file of a program or a library, with the runtime (MOD5, TGT6). In a SwiftPM project it is the target that holds the output folder.
 - **Runtime.** The file `cn_rt.swift` that the tool writes into the build unit (TGT6). Section 12 lists it.
 - **Module file.** The Swift file of one Canoa module.
-- **Native API.** The `public` declarations of the build unit that native Swift code can call (MOD2, FFI7).
+- **Native API.** What native Swift code may rely on (MOD2, FFI7). It holds the `public` declarations of the source, with the members that their recorded lines imply: the written `init` of a record (section 5.1) and `init?(rawValue:)` of an enum with raw values (section 5.2). It also holds the runtime types that their signatures name (section 3.9). Another `public` word that the printer writes does not add to it: a member that satisfies a protocol requirement in a `public` type (section 3.3), an accessor of a `public` enum (section 5.2), and a runtime declaration outside section 3.9.
 - **Main-actor function.** A function printed with `@MainActor`. **Free function.** A function printed with `nonisolated` (or `nonisolated(nonsending)` when it is `async`): it runs on any actor (ASY3; `../language/interop.md`, section 11).
 - **Proved.** An IR node with a proof: an unwrap with `proved` (`Unwrap { proved: true }`, written `!#proved` in the text form; `../toolchain/ir.md`, sections 4 and 5), or a proof mark of the interval analysis that removes the range test (`NoCheck`, `In32`, `In53`, `Index`; `../language/numbers-and-text.md`, section 3.4). A proved node needs no run-time test.
 - **Written type.** A type that the printer writes on a binding, a closure parameter or a closure result, where Swift would infer one (TGT4).
@@ -64,9 +64,9 @@ The output compiles with no warning under these flags (TGT1, TEST3):
 swiftc -swift-version 6 -warnings-as-errors -parse-as-library [-O]
 ```
 
-1. **Both isolation modes.** Every file compiles with `-default-isolation MainActor` and without it (the default is `nonisolated`). So the printer writes the isolation of every declaration and never depends on the default (ASY3, TGT4). A type, an extension member and a protocol of the runtime get `nonisolated`; a function gets `@MainActor`, `nonisolated` or `nonisolated(nonsending)` by section 10.1. (CD-swift-1)
+1. **Both isolation modes.** Every file compiles with `-default-isolation MainActor` and without it (the default is `nonisolated`). So the printer writes an isolation word on every declaration whose isolation would otherwise come from the default isolation, and never depends on the default (ASY3, TGT4). These declarations are a top-level function, type, protocol and binding, and each member of an `extension`. A member in the body of a type or a protocol takes the isolation of its type or protocol, so a field, a case and a protocol requirement carry no word. The written `init` in the body of a type also carries `nonisolated` (sections 5.1 and 5.2), which changes nothing. An `extension` carries no word, and a `typealias` has none. Measured: under `-default-isolation MainActor` a method with no word in an `extension` was `@MainActor`, and swiftc rejects `nonisolated` on a `typealias` and on a `case` (section 16). A type, an extension member and a protocol of the runtime get `nonisolated`; a function gets `@MainActor`, `nonisolated` or `nonisolated(nonsending)` by section 10.1. (CD-swift-1)
 2. **Build modes.** Debug is `-Onone`; release is `-O`. `swift build -c release` passes `-O -whole-module-optimization`. `-Ounchecked` is not a supported mode [later].
-3. **Exclusivity.** The run-time exclusivity check stays on (the default `-enforce-exclusivity=checked`), in both build modes (TGT4; C-18). Only the stored fields of the runtime classes, which are not `public` (`CnWriter` storage, `CnJsonWriter`, `CnJsonReader`, `CnTask`), are `@exclusivity(unchecked)`: no generated code reaches them, and with the check a template of five parts cost about 195 ns in place of about 41 ns (section 14). (CD-swift-17)
+3. **Exclusivity.** The run-time exclusivity check stays on (the default `-enforce-exclusivity=checked`), in both build modes (TGT4; C-18). Only the stored fields of the runtime classes, which are not `public` (`CnWriter` storage, `CnJsonWriter`, `CnJsonReader`, `CnTask`), are `@exclusivity(unchecked)`: no generated code reaches them, and with the check a template of five parts cost about 195 ns in place of about 41 ns (section 14). No generated code runs while the runtime holds a write access to such a field: a method of these classes calls only runtime code during a write access (`cnJsonQuote(&out, k)`), and `cnSpawn` stores `result` after `await body()` returns (TGT4; R5-068). (CD-swift-17)
 4. **SwiftPM.** The tools version is 6.2 (`../toolchain/cli-and-projects.md`). The output folder is part of a normal target; it needs no flag of its own.
 
 ### 2.3 What generated code never uses
@@ -99,7 +99,7 @@ import Android
 #endif
 ```
 
-The runtime uses the C library only through private wrappers, one `#if` branch per module, and each wrapper names the module: `Glibc.write(fd, p, n)`, `Glibc.errno == Glibc.EINTR`, `Glibc.signal(Glibc.SIGPIPE, Glibc.SIG_IGN)`. So no user name hides a C name, and no C name is reserved (section 3.4, rule 5). The part `core` uses `exit`, `_exit`, `isatty`, `write`, `errno`, `EINTR`, `pthread_t`, `pthread_self`, `pthread_equal`, `signal`, `SIGILL`, `SIGTRAP`, `SIGABRT`, `SIGPIPE` and `SIG_IGN`; the part `text` `memcmp`; the part `num` the math functions of section 8.2; the part `std` `clock_gettime`, `CLOCK_REALTIME`, `CLOCK_MONOTONIC`, `timespec` and `getenv`. The exact text of the branches is in section 15.4. Linux with Glibc was verified here; Darwin, Musl and Android are not verified here.
+The runtime uses the C library only through private wrappers, one `#if` branch per module, and each wrapper names the module: `Glibc.write(fd, p, n)`, `Glibc.errno == Glibc.EINTR`, `Glibc.signal(Glibc.SIGPIPE, Glibc.SIG_IGN)`. So no user name hides a C name, and no C name is reserved (section 3.4, rule 5). The part `core` uses `exit`, `_exit`, `isatty`, `write`, `errno`, `EINTR`, `pthread_t`, `pthread_self`, `pthread_equal`, `signal`, `SIGILL`, `SIGTRAP`, `SIGABRT`, `SIGPIPE` and `SIG_IGN`; the part `text` `memcmp`; the part `num` the math functions of section 8.2, `pow` through the wrapper `cnCPow` and `vsnprintf` through the wrapper `cnCFormatFixed` (`../language/numbers-and-text.md`, sections 6.2 and 7.3); the part `std` `clock_gettime`, `CLOCK_REALTIME`, `CLOCK_MONOTONIC`, `timespec` and `getenv`. The exact text of the branches is in section 15.4. Linux with Glibc was verified here; Darwin, Musl and Android are not verified here.
 
 ## 3. Files, modules and names
 
@@ -138,7 +138,7 @@ Items are separated by one empty line. The indent is four spaces. A file ends wi
 
 - A function or a constant of an `impl` takes the word of its type.
 - A derived function of a named type (`cn_show_Item`) is `private` when the type is private, and internal otherwise. A structural derived item (`cn_show_4`) is `private` (`../toolchain/ir.md`, section 8.1).
-- A member that satisfies a protocol requirement (`==`, `cnEq`, `cnCmp`, `cnShow`, `cnJsonW`, `cnJsonR`) has no word, except in a `public` type, where Swift requires `public`. Such a member is not part of the recorded API (section 3.8). (CD-swift-30)
+- A member that satisfies a protocol requirement (`==`, `cnCmp`, `cnShow`, `cnJsonW`, `cnJsonR`) has no word, except in a `public` type, where Swift requires `public`. Measured: swiftc 6.4.2 rejects an internal one ("must be declared public because it matches a requirement in public protocol"). Such a member is printed for a derived item, so it is not part of the native API and not part of the recorded API (MOD2; section 3.8). `cnEq`, `cnHashKey`, `cnShowInner` and `cnIsNull` come from the `nonisolated public` defaults in the runtime protocol extensions (section 12.2), so the printer writes no member for them. The free derived functions (`cn_cmp_T`, `cn_show_T`, `cn_show_T_into`) keep the word of the bullet above. (CD-swift-30)
 - The body `cn_b_<name>` of a `public` function is internal (section 11.4).
 
 ### 3.4 Names and reserved words
@@ -159,7 +159,7 @@ super throws true try _
 
 4. **A written `init`** (section 5.1). A parameter for a field whose Swift name is a keyword takes the label without backticks and the internal name `cn_f<i>`, where `i` is the position of the field from 0: ``nonisolated public init(self cn_f0: Int, default cn_f1: Bool)``, with the body ``self.`self` = cn_f0`` and ``self.`default` = cn_f1`` (note R1-033 measured `init(self p0: Int)`; `cn_f<i>` is a made name of `../toolchain/ir.md`, section 12.5, so it never meets a field name). (CD-swift-26)
 5. **Standard names.** A user declaration with the name of a standard declaration hides it in its scope, because generated code, the entry file and the runtime live in one Swift module and use these names without a module prefix. Two lists fix what is reserved (CD-swift-5):
-   - **L1**, the names that printed text and the entry file use. A user name in L1 is written `cn_<name>` everywhere (a local, a parameter, a type parameter, a field, a method, a variant, a top-level name), by the mangling with the reserved prefix that MOD5 allows for private and export names. A `public` declaration, or a field or variant of a `public` type, with a name in L1 is the error `swift-reserved-name`. A type parameter is no `public` declaration: no native call writes its name, so it is written `cn_<name>` in every visibility and is no error (MOD5). Measured: a type parameter `String` broke `let s: String = "a"` ("cannot convert value of type 'Swift.String' to specified type 'String'").
+   - **L1**, the names that printed text and the entry file use. A user name in L1 is written `cn_<name>` everywhere (a local, a parameter, a type parameter, a label, a field, a method, a variant, a top-level name), by the mangling with the reserved prefix that MOD5 allows for private and export names. A `public` declaration, or a field or variant of a `public` type, with a name in L1 is the error `swift-reserved-name`. A type parameter and a label are none of the declarations of `swift-reserved-name`; no native caller writes their names. Both are written `cn_<name>` even in a `public` declaration. A type parameter is no `public` declaration: no native call writes its name, so it is written `cn_<name>` in every visibility and is no error (MOD5). Measured: a type parameter `String` broke `let s: String = "a"` ("cannot convert value of type 'Swift.String' to specified type 'String'").
    - **L2**, the names that only the runtime uses. Only a top-level declaration of another file can hide them, so only `export` and `public` top-level names are checked: an `export` top-level name in L2 is written `cn_<name>`, and a `public` top-level name in L2 is the error `swift-reserved-name`. A local, a member or a private top-level name in L2 keeps its spelling.
 
 ```text
@@ -244,13 +244,19 @@ extension CnRec_x_y: Sendable where A: Sendable, B: Sendable {}
 | `type` (alias) | `public typealias Ids = [Int]` |
 | `type` (`extern type`) | `public typealias Clock = ContinuousClock` (the native text of the declaration) |
 | `enum` | `nonisolated public enum Shape { case circle(radius: Double); case rect(width: Double, height: Double); case empty }`; with raw values: `nonisolated public enum Align: String { case left = "left"; case right = "right" }` |
-| `const` | `nonisolated public let limit: Int` |
+| `const` | `nonisolated public let limit: Int` (`nonisolated(unsafe)` when the type is not `Sendable`); a lazy cell: `@MainActor public func cn_get_table() -> [Int]`, the head of its access function (section 5.7) |
 
-The type line leaves out the conformances, the written `init`, the accessors and the hidden case, as section 10.2 asks for derived members. It keeps the word `nonisolated`, because ASY3 puts the isolation on every declaration (section 18, problem 9).
+The type line leaves out the conformances and the members that the printer adds: the written `init` of a record, the written `init?(rawValue:)` of an enum with raw values, the accessors and the members printed for derived items (`../language/interop.md`, section 10.2, rule 4). A `public` enum has no hidden case (section 5.2). It keeps the word `nonisolated` of the head (`../language/interop.md`, section 10.2, rule 4). An alias and an `extern type` are a `typealias`, which takes no isolation word (TGT4; measured: "
+
+An `extern` declaration that is not `public` has no line in the recorded API. The hover prints its entry with `ApiDecls::One`, using `../language/interop.md`, section 10.2, rule 6: the generated function head for an inline `extern fn`, the host function head for a host-form `extern fn`, and the alias for an `extern type`. The host forms `extern fn deviceName(): string` and `extern fn readSetting(key: string): Result<string, Error>` show `func deviceName() -> String` and `func readSetting(_ key: String) throws -> String`, with no isolation word: a host function compiles in both modes (section 5.8, rule 5). A non-public `extern type` shows its entry (`UIView`), because section 5.9 declares no alias for it.
 
 ### 3.9 Where the runtime goes (TGT6)
 
 The runtime is Swift source in the build unit, `cn_rt.swift`, written by the tool, never a package dependency (TGT6). Its declarations are `public` when the native API uses them (`CnMap`, `CnSet`, `CnTuple2` to `CnTuple6`, `CnError`, `CnResult`, `CnVoid`, `CnTask`, the protocols of section 4.4, `cnMain` support); the others are `public` too, so a host file of the same package can call them, but they are not part of the recorded API. The tool writes only the parts that the build unit uses (section 12.1).
+
+### 3.10 The name space of a conformance case
+
+With `EmitOptions::namespace` set (TEST1; `../toolchain/testing.md`, section 6.3), the prefix `<id>_` stands on every top-level name of the case, including `public` names and the names of `cn_rec` and `cn_test`, and on every file name. It never stands on a runtime name: ID3 keeps case names apart from runtime names. A case with host files is never built with a name space, because FFI2 reaches a host function by a fixed name.
 
 ## 4. Type mapping
 
@@ -296,7 +302,7 @@ Every Canoa type has one Swift form. A form in this table is the form of a value
 | an `extern type` | its native text for `swift` (FFI2) | Written as given. |
 | the foreign value type of TypeScript | none | It exists only in an IR that only TypeScript prints (`../toolchain/ir.md`, section 4.3, rule 10). |
 
-The names of the std types follow the rule of Appendix B of `../language/prelude-and-std.md`: a std type lives in the runtime, with the `Cn` prefix (CD-swift-21).
+A type that a declaration file declares lives in the runtime, with the `Cn` prefix, and the runtime holds all its derived functions (TGT6; `../toolchain/ir.md`, section 8.1, rule 4) (CD-swift-21).
 
 ### 4.2 An optional of an optional (R3-001)
 
@@ -491,6 +497,8 @@ nonisolated private enum Level: Int, CaseIterable, Hashable, Sendable {
 2. A `string` raw enum has a written `init?(rawValue:)` that compares with `cnStrEq`, because the native one compares with the native `==` (STR5). An `int` raw enum keeps the native one. (CD-swift-6)
 3. A variant called `AllCases` is the error of MOD5.
 
+A written initializer of a `public` string raw enum is `nonisolated public init?(rawValue: String)`, because it satisfies `RawRepresentable`. It is the native form of `from` (MOD5). The recorded head `nonisolated public enum Color: String` implies it, so no separate recorded line lists it (section 3.8; R5-062).
+
 ### 5.3 Aliases and generic types
 
 ```canoa
@@ -606,9 +614,9 @@ extension Counter {
 
 1. Every parameter has the label `_`, so a call prints no label (`../language/interop.md`, section 9.3).
 2. A `public` function and an `extern fn` print no native default, on the native entry or on the body `cn_b_<name>`: `ParamDefault::native` is false there, and lowering already replaced each left-out argument of a Canoa call by a call of `cn_default_<func>_<i>()` (`../toolchain/ir.md`, section 10.2.6, rule 3). A native caller passes every argument (`../language/interop.md`, section 10.1, point 10). A rest parameter is `_ xs: [T]` on every function, and a pattern parameter of a `public` function is an error of that section.
-3. **Defaults.** Swift keeps the `Arg::Default` nodes after `legalize`, because row 8 does not run for it (`default_params` is `All`, `../toolchain/ir.md`, section 11.2). (CD-swift-9)
-   - **Declaration.** Each parameter with `ParamDefault::native` prints `= <d>`, also when a parameter without a default follows it (Swift accepts a default on any parameter; measured, section 16). One exception: when `<d>` is a call of a `@MainActor` default function and the function itself is `nonisolated`, the parameter prints no `= <d>`, because swiftc rejects it ("main actor-isolated default value in a nonisolated context"; measured). The default function has its own isolation by section 10.1.
-   - **Call.** Every parameter has the label `_`, so Swift binds the arguments of a call by position and cannot skip a parameter in the middle. The printer writes nothing for an `Arg::Default` whose parameter prints `= <d>` when every later argument of the call is such an `Arg::Default` too: Swift evaluates the default at each call, as Canoa does. It writes `cn_default_<func>_<i>()` for every other `Arg::Default` (`../toolchain/ir.md`, section 10.2.6, rule 5). A rest parameter always gets an argument, `[]` when the call passes no value, so an `Arg::Default` before it is never dropped.
+3. **Defaults.** `legalize` decides every default (`../toolchain/ir.md`, section 10.2.6, rule 5, and section 11.4, row 8; `default_params` is `NotMainActor`). (CD-swift-9)
+   - **Declaration.** A parameter prints `= <d>` exactly when `ParamDefault::native` is true, also when a parameter without a default follows it (Swift accepts a default on any parameter; measured, section 16). `native` is false when the default function is `@MainActor` and the function is not, because swiftc rejects that native default. The message is "main actor-isolated default value in a nonisolated context" for `nonisolated` and `nonisolated static`, and "main actor-isolated default value in a caller isolation inheriting-isolated context" for `nonisolated(nonsending)` (measured). The default function has its own isolation by section 10.1.
+   - **Call.** No `Arg::Default` reaches the printer. `legalize` has dropped the trailing run of left-out arguments whose defaults are native, and has replaced every other one with the call `cn_default_<func>_<i>()`, which the printer writes as any call. Every parameter has the label `_`, so Swift binds by position. A rest parameter always gets an argument, `[]` when the call passes no value, so a left-out argument before it is always passed.
    - A left-out argument runs the default function at the call in both forms, and the caller counts it as a call (`../language/types-and-checking.md`, section 16, point 1), so a caller of a function whose default function is `@MainActor` is `@MainActor` too (section 10.1).
 
 ```canoa
@@ -643,7 +651,7 @@ nonisolated private func cn_default_tag_1() -> Int {
 }
 ```
 
-The calls `open("a.txt")` and `tag("x")` print `open("a.txt", cn_default_open_1(), [])` and `tag("x")`. The hidden default functions exist for every default (`../toolchain/ir.md`, section 10.2.6, rule 1) and follow their function (section 4.2, rule 2 of that chapter).
+After `legalize` the calls `open("a.txt")` and `tag("x")` print `open("a.txt", cn_default_open_1(), [])` and `tag("x")`. The hidden default functions exist for every default (`../toolchain/ir.md`, section 10.2.6, rule 1) and follow their function (section 4.2, rule 2 of that chapter).
 
 ### 5.6 Generic functions and bounds (TYP13)
 
@@ -781,7 +789,7 @@ The forms (`../language/execution.md`, section 4.7; CD-execution-21):
 | pattern over a plain cell (`StateInit::Part`, CD-ir-35) | the cell `nonisolated private let cn_state_a: CnTuple2<Int, Int> = CnTuple2(1, 2)`, then each name as a plain binding whose value is its part: `nonisolated let a: Int = cn_state_a.p0` (`@MainActor var` for `let`) |
 | pattern over a lazy cell | the cell as a lazy cell named `cn_state_<first>`, whose access function takes the name of the use, `_ cn_n: String`, and traps with `cnTrap(cn_n + " is used while it is being initialized")` (`../language/execution.md`, section 4.2, CD-execution-17); each name that is not private gets `cn_get_<name>()`, which passes its name and returns its part |
 
-1. **`CnCell<T>`** is a runtime `struct` with `state: UInt8` (0 not initialized, 1 running, 2 done) and `value: T?`. One `@MainActor var` holds both, so the storage has the one name `cn_cell_<x>` of `../toolchain/ir.md`, section 12.5 (section 18, problem 10). The state "failed" is never seen on Swift: every trap stops the process (`../language/execution.md`, section 5.9). `value!` is proved by the state 2. (CD-swift-23)
+1. **`CnCell<T>`** is a runtime `struct` with `state: UInt8` (0 not initialized, 1 running, 2 done) and `value: T?`. One `@MainActor var` holds both, so the storage has the one name `cn_cell_<x>` of `../toolchain/ir.md`, section 12.5 (R5-067). The state "failed" is never seen on Swift: every trap stops the process (`../language/execution.md`, section 5.9). `value!` is proved by the state 2. (CD-swift-23)
 2. **Visibility.** A plain binding and an access function take the word of the binding. A `public` binding is always a plain `const` with one literal or variant, `nonisolated public let limit: Int = 10`; every other `public` binding is the error `public-binding` (MOD2, R5-042). The storage `cn_cell_<x>` takes the word of the binding too, so that a write from another module can reach it; the storage of a private binding is `private`.
 3. **Uses** in any module:
 
@@ -958,7 +966,7 @@ For a named type `T`, the printer writes these items right after the declaration
 
 Only the `CnShow` conformance of a type with an `Inner` item overrides `cnShowInner`. Every other generated conformance keeps the default `cnShowInner`, which calls `cnShow` (section 12.2).
 
-The functions of its `impl` blocks stand in one extension at the place of the first `impl` (section 5.4). The structural derived items (`cn_eq_2`, `cn_show_4`, `cn_show_8`) stand after the last item of the module, in number order, `private` (`../toolchain/ir.md`, sections 4.2, rule 2, and 8.2). The position comment of a structural item gives the line of its `Origin::Made` span (`../toolchain/ir.md`, section 4.1, rule 6): the node that first needed it in the walk of section 8.2 of that chapter. A derived item of a named type has the span of the declaration of the type, so an item that it needs gets that line (`cn_eq_2` gets line 7, the declaration of `Item`); an item that a statement needs gets the line of the statement (`cn_show_8` gets line 79, `print(byTag)`; section 15).
+The functions of its `impl` blocks stand in one extension at the place of the first `impl` (section 5.4). The structural derived items (`cn_eq_2`, `cn_show_4`, `cn_show_8`) stand after the last item of the module, in number order, `private` (`../toolchain/ir.md`, sections 4.2, rule 2, and 8.2). The position comment of a structural item gives the line of its `Origin::Made` span (`../toolchain/ir.md`, section 4.1, rule 6): the node that first needed it in the walk of section 8.2 of that chapter. The numbered JSON items `cn_jsonw_<n>` and `cn_jsonr_<n>` of a named type with its type arguments put in (`../toolchain/ir.md`, section 8.4, rule 5) follow this rule too, also when the type is declared in this file. A derived item of a named type has the span of the declaration of the type, so an item that it needs gets that line (`cn_eq_2` gets line 7, the declaration of `Item`); an item that a statement needs gets the line of the statement (`cn_show_8` gets line 79, `print(byTag)`; section 15).
 
 The parameter of a derived function is read-only: `_ x: Item`. A function that writes text has its append form; the value form makes one `CnWriter` with a capacity and returns `finish()` (STR5; the capacity is literal bytes plus 16 per hole, `../language/numbers-and-text.md`, section 11.1). Inside a derived item a field read is `x.f`; a payload read after a test is `cnGet_V_f`; the marks of `../toolchain/ir.md`, section 8.6, give no other text on Swift.
 
@@ -1465,7 +1473,7 @@ Notes on the text:
 - **Two Canoa types, one Swift type.** `Bytes` and `u8[]` are both `[UInt8]`, and the conformance of `Array` is the codec of `u8[]`. So:
   1. In a build unit with the Swift target, a type argument for a type parameter whose constraint holds `Json` is the error `json-type-argument` when it is `Bytes`, or when it is built from `Bytes` with arrays, `Set`, `Map`, tuples, optionals, inline record types and the type arguments of named types (`Bytes[]`, `Map<string, Bytes>`, `Bytes?`, `{ data: Bytes }`, `Box<Bytes>`): "`<type>` cannot be a `Json` type argument on target `swift`; use a record field." (TYP7; `../language/types-and-checking.md`, section 10.3).
   2. A JSON item whose type, with its type arguments put in, holds `Bytes` at a generic place is not native (`../toolchain/ir.md`, section 8.4, rule 5). The generic places are an element of an array or a `Set`, a key or a value of a `Map`, a part of a tuple, the type inside an optional, a field of an inline record type or a type argument of a named type, at any depth. The printer writes it as the numbered functions `cn_jsonw_<n>` and `cn_jsonr_<n>`, as section 6.1 writes `cn_show_<n>`, and each `Bytes` part calls `writeBytes` or `readBytes`. So a record field `parts: Bytes[]` whose value holds one `Bytes` with the byte 65 writes `["QQ=="]`, as on the other targets.
-  3. A field of a `Json` record, inline record or payload whose type holds `Bytes` inside a type argument of a named type (`b: Box<Bytes>`, `r: Result<Bytes, string>`) is legal. The exception is a type argument for a type parameter whose constraint holds `Json` (rule 1; TYP7). The one generic conformance of a named generic type gives `[UInt8]` the codec of `u8[]` (`../toolchain/ir.md`, sections 8.1 and 8.5), so the field does not use it. Step 11 of `../toolchain/ir.md`, section 11.3 writes the writer and the reader of the instance with its type arguments put in, as `cn_jsonw_<n>` and `cn_jsonr_<n>`. Each `Bytes` part calls `writeBytes` or `readBytes` (R5-011).
+  3. The JSON item of a named type whose type arguments hold `Bytes` at a generic place (`Box<Bytes>`, `Result<Bytes, string>`) is not native either: a named generic type has one generic conformance, and it gives `[UInt8]` the codec of `u8[]`. Step 11 of `../toolchain/ir.md`, section 11.3, gives the file that needs it a private writer and reader, with the type arguments put in (`../toolchain/ir.md`, section 8.4, rule 5; TGT6). So a field `b: Box<Bytes>` or `r: Result<Bytes, string>` of a `Json` record, inline record or payload is legal (CD-swift-41).
 
   Rules 2 and 3 are the Swift form of CD-rust-10 (`../targets/rust.md`, section 6.4, rule 7). (CD-swift-41)
 
@@ -1477,7 +1485,7 @@ Notes on the text:
 
 | IR statement | Swift text |
 | --- | --- |
-| `Let { local, init }` | `let x: T = e'`, or `var x: T = e'` when the local has the mark `changed`. With no `init`: `let x: T` (each path assigns it once). Every binding writes its type (TGT4), except a writer of a builder or a template, `var cn_w1 = CnWriter(capacity: 71)` and `var s = CnWriter()`, whose initializer names the type (`../toolchain/ir.md`, section 11.4, row 18). A literal is printed by section 7.2 with no written type of its own: in printed text a literal stands in a place of known type (a typed binding, a parameter, a field) or beside an operand of known type (`c1 != 0`, `3.141592653589793 * r * r`), and a literal with no such context gets the Swift default type `Int`, `Double`, `Bool` or `String`, which is the type of its Canoa literal (`../language/numbers-and-text.md`, section 2.4; section 18, problem 13). (CD-swift-10) |
+| `Let { local, init }` | `let x: T = e'`, or `var x: T = e'` when the local has the mark `changed`. With no `init`: `let x: T` (each path assigns it once). Every binding writes its type (TGT4), except a writer of a builder or a template, `var cn_w1 = CnWriter(capacity: 71)` and `var s = CnWriter()`, whose initializer names the type (`../toolchain/ir.md`, section 11.4, row 18). A literal is printed by section 7.2 with no written type of its own: in printed text a literal stands in a place of known type (a typed binding, a parameter, a field) or beside an operand of known type (`c1 != 0`, `3.141592653589793 * r * r`), and a literal with no such context gets the Swift default type `Int`, `Double`, `Bool` or `String`, which is the type of its Canoa literal (`../language/numbers-and-text.md`, section 2.4; TGT4; R5-069). (CD-swift-10) |
 | a pattern binding | `const [a, b] = t` prints `let a: A = t.p0` and `let b: B = t.p1`; `const { id, name } = item` prints `let id: Int = item.id` and `let name: String = item.name`. A subject that is not a local is first bound: `let cn_t1: CnTuple2<A, B> = e'`. |
 | `Assign`, no `op` | `p' = e'`. For `xs[i] = v` Swift evaluates `i`, then the test, then `v` (`xs[cnIndex(i, xs.count)] = v'`; `../toolchain/ir.md`, section 11.1, row 14, measured). |
 | `Assign`, with `op` | `p' = <the form of p op e>` (section 8): `n = cnIntAdd(n, 1)`; `n = (n &+ 1)` with `In53`; `x = x * 2.0`; `b = (b & 1)` on a whole-number type. On `string`, `s += t'` (the native append, which joins the UTF-8 bytes). An element place takes its index once: `let cn_i1: Int = cnIndex(i, xs.count)`, then `xs[cn_i1] = cnIntAdd(xs[cn_i1], v')`. (CD-swift-11) |
@@ -1492,7 +1500,7 @@ Notes on the text:
 | `Labeled` | `cn_l1: do { ... }` |
 | `Scope` | `do { ... }` |
 | `Return` | `return e'` or `return` |
-| `Break`, `Continue` | `break`, `continue`, `break cn_l1`, `continue cn_l1`. A `break` of a loop from inside a printed `switch` needs the label of the loop, because a Swift `break` there ends the `switch`; the printer writes `break cn_l<n>` with the label of the loop (section 18, problem 6) |
+| `Break`, `Continue` | `break`, `continue`, `break cn_l1`, `continue cn_l1`. A `break` that leaves a loop from an arm of a printed `switch` always names the label of the loop, because a Swift `break` there ends the `switch` (measured, section 16). `legalize` gave the loop its label and gave the `break` that label (`../toolchain/ir.md`, section 11.4, row 25). So the printer writes the label of the IR and makes none |
 | `FailTest { message, line }` | `cnFailTest(message', line)`, then `return` (section 5.11) |
 | `NativeIf` | `#if <cond>` / `#else` / `#endif` around the statements, with the conditions of SYN13 in Swift form: `os(Linux)`, `os(macOS)`, `os(iOS)`, `os(Android)`, `DEBUG` |
 | `Unreachable` | `cnUnreachable()` |
@@ -1528,7 +1536,7 @@ Notes on the text:
 | `Range` (a value) | `CnRange(start: a', end: b', closed: false)`, then `.reversed()` and `.step(n')` in the order written |
 | `Lambda` | section 7.6 |
 | `FnRef` | the function name `f` where a function value is expected; Swift converts it to the function type |
-| `Match` (a value) | `switch s' { case <p>: e' ... }` as an expression (`match_value` is `WholeValue`); an arm that needs statements was hoisted by row 1 |
+| `Match` (a value) | `switch s' { case <p>: e' ... }` as an expression (`match_value` is `WholeValue`); an arm that needs statements was hoisted by row 1, and a `match` value with a string literal pattern was hoisted and rewritten by row 9 (`../toolchain/ir.md`, section 11.3, step 5) |
 | `Template` | section 7.7 |
 | `Chain` | `xs'`, then each step as an eager native call with a parenthesized closure: `.filter({ (cn_v: T) -> Bool in ... })`, `.map({ (cn_v: T) -> U in ... })`, `.flatMap({ ... })`, `Entries` `.enumerated()`; the end `Collect` gives the array, `Reduce` the method of section 13 |
 | `Try(e)` | legalized (`native_try` is false): `let cn_t1: CnResult<T, E> = e'`, `if cn_t1.cnIs_Err { return .err(cn_t1.cnGet_Err_error) }`, and the node `cn_t1.cnGet_Ok_value` |
@@ -1559,6 +1567,8 @@ Notes on the text:
 | a loop variable that the body never reads | `_` in its place (`for _ in ...`; `../toolchain/ir.md`, section 12.4) |
 
 `Swift.stride` gives an empty loop when `a' >= b'`; the native `a'..<b'` would stop the process when `a' > b'`, so the printer never writes it for a loop (section 2.3, item 4). The module name keeps a user name `stride` from hiding it (section 2.3, item 9). A `ForRange` of a derived item prints the same form (`cn_eq_2`, section 15.2). (CD-swift-22) A `Chain` with the end `Iterate` prints `for x in <chain> { ... }` with the parenthesized closures of section 7.2, because a trailing closure is not allowed in the head of a `for`.
+
+A loop with a label prints the label and `: ` before `for` or `while`: `cn_l1: for x in xs' { ... }`. A made label is `cn_l<n>`. A source label follows section 3.4: a keyword is in backticks (`` `repeat`: for x in xs' { ... } ``), and a name in L1 is `cn_<name>`. A made label that no break names compiles with no warning (R5-064).
 
 ### 7.4 `match`
 
@@ -1620,14 +1630,14 @@ A value stored into an optional place needs no text: Swift wraps `T` into `T?`.
 | a lambda value (`value`, `keeping`) | the same closure, stored in a place of type `@MainActor (A') -> R'`; a capture with a copy mark is in the capture list: `{ [x] (a: Int) -> Int in cnIntAdd(a, x) }` (section 9) |
 | a call with a left-out default | section 5.5, rule 3 |
 | a call of a rest parameter | `f(a', [b', c'])`; a spread argument `f(a', xs')` |
-| an `&` argument | `f(&p')`. A step `[i]` of `p` whose index is not proved prints the runtime subscript `[cnPlace: i']`: `f(&xs[cnPlace: i'], g')`. The index `i'` is evaluated at its position; the `_modify` accessor tests it with `cnIndex` when the access starts, after the later arguments (VAL12, point 4; `mut_check_after_args` is true, TGT7; measured, section 16). A proved index prints the native `&xs[i']`. (CD-swift-40) |
-| a method, a `&self` method, a static function | `x'.m(a')`, `p'.m(a')`, `T.m(a')`; the place `p'` of a `&self` method follows the row above: `xs[cnPlace: i'].add(a')` |
+| an `&` argument | `f(&p')`. A step of `p` that is not proved prints a runtime accessor whose `_modify` tests it when the access starts, after the later arguments (VAL12, point 4; `mut_check_after_args` is true, TGT7; measured, section 16): an index prints `[cnPlace: i']` (`f(&xs[cnPlace: i'], g')`; traps `index out of range`), the key of `m.get(k)!` prints `m'[cnPlace: k']` (traps `null value`; the `_modify` accessor of `CnMap`, TYP5), and `p!` prints `p'.cnPlace` (traps `null value`). The index and the key are evaluated at their position. A proved index or `!` prints the native `&xs[i']` or `&p'!`. The receiver of an intrinsic that changes it is such an argument too: `cnPush(&m'[cnPlace: k'], x')`. (CD-swift-40) |
+| a method, a `&self` method, a static function | `x'.m(a')`, `p'.m(a')`, `T.m(a')`; the place `p'` of a `&self` method follows the row above: `xs[cnPlace: i'].add(a')`, `m'[cnPlace: k'].add(a')`, `o'.cnPlace.add(a')` |
 | a function value in a field | `x'.f(a')` |
 | `m.set(k, f(m.get(k) ?? d))` with one key | `m'.cnSetWith(k') { (cn_v: V?) -> V in f'(cn_v ?? d') }`: one hash lookup (TGT3; `../language/prelude-and-std.md`, section 9). With an optional `V`, `cn_v` is `cnFlat(cn_v)` (CD-swift-29) |
 
 A closure is a parenthesized argument, except the last argument of `cnPrint`, `cnSetWith`, `cnModify` and `cnSpawn`, which is a trailing closure.
 
-The subscript `[cnPlace:]` is an item of the runtime part `array` (section 12.2), with this text:
+The three accessors are runtime items: `[cnPlace:]` of `Array` in part `array`, `[cnPlace:]` of `CnMap` in part `map`, and `cnPlace` of `Optional` in part `core` (section 12.2). Their text:
 
 ```swift
 extension Array {
@@ -1641,18 +1651,52 @@ extension Array {
         }
     }
 }
+
+extension CnMap {
+    @inline(__always) nonisolated public subscript(cnPlace key: K) -> V {
+        get {
+            guard let i = index[key.cnHashKey] else {
+                cnTrap("null value")
+            }
+            return slots[i]!.value
+        }
+        _modify {
+            guard let i = index[key.cnHashKey] else {
+                cnTrap("null value")
+            }
+            yield &slots[i]!.value
+        }
+    }
+}
+
+extension Optional {
+    @inline(__always) nonisolated public var cnPlace: Wrapped {
+        get {
+            if let v = self {
+                return v
+            }
+            cnTrap("null value")
+        }
+        _modify {
+            if self == nil {
+                cnTrap("null value")
+            }
+            yield &self!
+        }
+    }
+}
 ```
 
-`&xs[cnIndex(i', xs.count)]` would test the index at its position, before the later arguments. The native `&xs[i']` tests it when the access starts, but it stops with the message of Swift, not with the trap of ERR2 (section 2.3, item 4). A subscript with `get` and `set` would copy the place: a change of an inner array then copies that array each time (section 16). `_modify` gives the place itself.
+`&xs[cnIndex(i', xs.count)]` would test the index at its position, before the later arguments. The native `&xs[i']` tests it when the access starts, but it stops with the message of Swift, not with the trap of ERR2 (section 2.3, item 4). A subscript with `get` and `set` would copy the place: a change of an inner array then copies that array each time (section 16). `_modify` gives the place itself. The same holds for a key and for `!`: `cnUnwrap(p')` is not a place, the native `&p'!` stops with the message of Swift, and a closure such as `m'.cnModify(k') { ... }` would evaluate the earlier arguments inside it, after the check. `yielding mutate` (SE-0474) needs the experimental feature `CoroutineAccessors` in Swift 6.4.2, so the accessors use `_modify` (R5-070).
 
 ### 7.7 Templates, builders, `print` and `TextWriter`
 
 - **A template value.** `template_value` is false, so a template in a value place is a builder (row 18): `var cn_w1 = CnWriter(capacity: c)`, its parts, and `cn_w1.finish()`. A template with no hole is a string literal.
 - **Parts.** Each hole writes into the writer by `../language/numbers-and-text.md`, section 11.1: `cn_w1.write("text")`; `string` and `char` `cn_w1.write(e')`; `bool` `cn_w1.write(e' ? "true" : "false")`; `int` `cn_w1.write(e')`; `i8` to `u32` `cn_w1.write(Int(e'))`; `i64`, `u64` `cn_w1.write(e')`; `float` `cnWriteFloat(&cn_w1, e')`; `f32` `cnWriteFloat(&cn_w1, Double(e'))`; an optional `if let cn_v = e' { <the part of cn_v> } else { cn_w1.write("null") }`; a named type `cn_show_T_into(&cn_w1, e')`; a structural type `cn_show_<n>_into(&cn_w1, e')`; a type parameter (kind `Show`) `e'.cnShow(&cn_w1)`; the inner text of a type parameter (kind `Inner`) `e'.cnShowInner(&cn_w1)`; a call of a function with an append form `cn_f_into(&cn_w1, args')`; `x.toFixed(d)` `cnWriteFixed(&cn_w1, x', d')`.
-- **Builders.** A local with the mark `#builder` is `var s = CnWriter()`; `s += e` writes the parts of `e` into `s`; a read is `s.toString()`; the last read with `consuming` is `s.finish()` (`../language/numbers-and-text.md`, section 11.2).
+- **Builders.** A local with the mark `#builder` is `var s = CnWriter()`; `s += e` writes the parts of `e` into `s`; a read is `s.toString()`; a read with the store mark `move` (the last use of `s`) is `s.finish()`, which copies the bytes too (STR4) (`../language/numbers-and-text.md`, section 11.2).
 - **Append forms.** Every function that returns `string`, methods included, has the append form `cn_<name>_into(_ cn_out: inout CnWriter, args)` (the `AppendForm` item, `../toolchain/ir.md`, section 4.3, rule 7), with the isolation word of the function and its visibility, except that a `public` function has an internal append form (`../language/numbers-and-text.md`, section 11.3). Its body is form A or form B of that section (`cn_describe_into`, section 15.2). A call in append position uses it: `cn_describe_into(&cn_o, big!)`.
 - **`print(e)`** prints `cnPrint { (cn_o: inout CnWriter) in <the parts of e into cn_o> }` (`../language/numbers-and-text.md`, section 13.2); section 11.3 gives the buffer. With one part, the closure stands on one line: `cnPrint { (cn_o: inout CnWriter) in cn_o.write(text) }`. With more parts, each part is one statement on its own line inside the closure, and `}` stands on its own line (section 15.2). (CD-swift-39)
-- **`TextWriter`.** `TextWriter()` prints `CnWriter()`; `w.write(x)` writes the parts of `x` into `w`; `w.toString()` prints `w.toString()` (a copy) or, with `consuming`, `w.finish()` (`../language/numbers-and-text.md`, section 11.4).
+- **`TextWriter`.** `TextWriter()` prints `CnWriter()`; `w.write(x)` writes the parts of `x` into `w`; `w.toString()` prints `w.toString()` (a copy) or, with `consuming`, `w.finish()` (the last use of `w`; it copies the bytes too, STR4) (`../language/numbers-and-text.md`, section 11.4).
 
 ## 8. Numbers
 
@@ -1686,12 +1730,12 @@ nonisolated private func pick(_ xs: [Int], _ i: Int, _ x: Double) -> Int {
 
 ### 8.2 The changes for Swift
 
-Two Swift rules break four kinds of rows of `../language/numbers-and-text.md`, sections 6.1 to 6.4 (measured, section 16):
+The Swift columns of `../language/numbers-and-text.md`, sections 6.1 to 6.4, print four kinds of rows in a qualified form or through the runtime, because of two Swift rules (measured, section 16):
 
 1. Inside a type, a member with the same base name hides a global function: in a `struct` with a method `min()`, the call `min(a, b)` fails ("use of 'min' refers to instance method rather than global function 'min' in module 'Swift'"), and the same for `sin`.
-2. A top-level function of the build unit with the same signature hides the function of the standard library or of the C library: with a user `func log(_ x: Double) -> Double`, `log(x)` calls the user function. And a file that calls `sin` must import the C library itself; a module file imports nothing (section 2.4).
+2. A top-level function of the build unit with the same signature hides the function of the standard library or of the C library: with a user `func log(_ x: Double) -> Double`, `log(x)` calls the user function. And a file that calls `sin` must import the C library itself, and no printed form imports it (section 2.4).
 
-So the printer writes (CD-swift-22):
+So these rows print, as the tables of that chapter show (CD-swift-22):
 
 | Row of `../language/numbers-and-text.md` | Swift text |
 | --- | --- |
@@ -1702,6 +1746,8 @@ So the printer writes (CD-swift-22):
 | `Math.atan2(y, x)`, `Math.hypot(a, b)` | `cnAtan2(y, x)`, `cnHypot(a, b)` |
 
 The runtime functions are `@inline(__always)` and call the C function with the module name, in the branches of section 2.4: `Glibc.sin(x)`. A user name never starts with `cn` and a capital letter (section 3.4), so nothing hides them. `x.squareRoot()`, `x.rounded(...)`, `x.isNaN`, `x.isFinite` and the other members of `Double` are unchanged: a member call is not hidden.
+
+A user name `Swift` is in L1, so it is written `cn_Swift`, also as a type parameter or a label (section 3.4), and it never hides the module name. A type parameter `Swift` made `Swift.max(a, b)` fail ("type 'Swift' has no member 'max'"). A label hides no name, but it follows the same rule. Where `../language/numbers-and-text.md` names a C function inside a runtime routine, the runtime calls it in the same way. `cnFloatPow` calls `pow` through `cnCPow` (section 6.2 of that chapter). `cnWriteFixed` and `cnToFixed` call `vsnprintf` through `cnCFormatFixed`, inside `Swift.withVaList` (section 7.3 of that chapter).
 
 ### 8.3 Literals and the text of a number
 
@@ -1730,7 +1776,7 @@ The runtime functions are `@inline(__always)` and call the C function with the m
 | a `match`: `consumed` | `switch consume s'`. Inside an arm, each use of the old value of the subject prints the variant built again from the payload of the arm (`.v(f0: x0, f1: x1)`); a use of the name of a name pattern is such a use. In such an arm, the pattern binds with `let cn_f<i>` each payload field that it leaves out, and a `_` or name pattern prints one `case` for each variant that it covers, each with the statements of the arm. The other bindings follow section 7.4 (`../language/values-and-ownership.md`, section 9.9; TGT4) |
 | a lambda: `direct`, `value`, `borrowing`, `keeping` | section 4.4 and 7.6 |
 | a capture of a keeping lambda: none, `share`, `shared` | the plain name; Swift captures a `var` by reference, which is the shared cell |
-| a capture: `moved`, `copied(param-stored)`, `copied(capture)`, `copied(frozen-capture)` | the name in the capture list `[x]`: Swift binds the value when it makes the closure (CD-swift-35) |
+| a capture: `moved`, `copied(param-stored)`, `copied(capture)`, `copied(frozen-capture)` | the name in the capture list `[x]`: Swift binds the value when it makes the closure (CD-swift-35; TGT4; R5-071) |
 | a binding: `owner` | `let` or `var` |
 | a binding: `view(place)` | `let x: T = p'` |
 | a binding: `cell` | `var x: T`; a keeping closure that captures it makes Swift box it |
@@ -1786,7 +1832,7 @@ fn save(doc: Doc): Doc {
       draft.lines.push("saved")
       return .Saved(draft)
     },
-    .Saved(draft) => return .Saved(draft),
+    .Saved(draft) => { return .Saved(draft) },
   }
 }
 ```
@@ -2000,7 +2046,7 @@ Every trap of the closed list (ERR2; `../language/execution.md`, section 5.2) is
 | Kind | Raised by (Swift) |
 | --- | --- |
 | index | `cnIndex`, `cnIdxAdd`, `cnIdxMul`, `cnIdxCheckedAdd`, `cnIdxCheckedMul`, `cnSwap` |
-| null | `cnUnwrap`, `CnMap.cnModify` |
+| null | `cnUnwrap`, `CnMap.cnModify`, the subscript `[cnPlace:]` of `CnMap`, the property `cnPlace` of `Optional` |
 | overflow | `cnIntAdd`, `cnIntSub`, `cnIntMul`, `cnIntPow` |
 | division | `cnIntDiv`, `cnIntRem`, `cnWrapDiv`, `cnWrapRem` |
 | conversion | `cnIntFromFloat`, `cnFit`, `cnIntFromI64`, `cnIntFromU64`, `cnIntIn`, `cnStatus`, `cnExit` |
@@ -2116,7 +2162,9 @@ The runtime is one file, `cn_rt.swift`, with the header of a project file (secti
 | `test` | the test runner (section 12.3), `cnAssert`, `cnAssertEqual` |
 | `std` | `cnNow`, `cnMonotonic`, `cnEnvGet`, the `http` types |
 
-Every runtime declaration is `public`, so a host file of the same package can use it; only the types of section 3.9 are part of the native API. Each declaration has its isolation word (section 10.1).
+Every runtime declaration is `public`, so a host file of the same package can use it; only the types of section 3.9 are part of the native API. Each declaration follows the isolation-word rules of sections 2.2 and 10.1; fields, cases and protocol requirements inherit their owner's isolation, and an extension or typealias has no word.
+
+With `EmitOptions::namespace` set (TEST1), step 7 writes every item of every part, in the order of the parts: the one exception to CD-swift-15. So the runtime has the same bytes for every case.
 
 ### 12.2 The items and their signatures
 
@@ -2129,13 +2177,14 @@ Every runtime declaration is `public`, so a host file of the same package can us
 | output | `func cnOnMainThread() -> Bool`; `func cnWriteFd(_ fd: Int32, _ w: borrowing CnWriter)`; `public func cnFlush()`; `public func cnFlushOut()`; `public func cnPrint(_ body: (inout CnWriter) -> Void)` |
 | traps | `public func cnTrap(_ text: String) -> Never`; `public func cnWriteProtocolText(_ w: inout CnWriter, _ text: String)`; `public func cnUnreachable() -> Never`; `public func cnLimit(_ text: String) -> Never`; `private func cnOnSignal(_ signal: Int32)` |
 | start | `@MainActor public func cnStart(_ args: [String])`; `@MainActor public func cnEnd(_ status: Int32) -> Int32`; `public func cnStatus(_ n: Int) -> Int32`; `public func cnExit(_ code: Int) -> Never` |
-| checks | `public func cnIndex(_ i: Int, _ n: Int) -> Int`; `public func cnUnwrap<T>(_ x: T?) -> T`; `public func cnPush<T>(_ xs: inout [T], _ v: T)`; `public func cnFlat<T>(_ x: T??) -> T?` |
+| checks | `public func cnIndex(_ i: Int, _ n: Int) -> Int`; `public func cnUnwrap<T>(_ x: T?) -> T`; `extension Optional { nonisolated public var cnPlace: Wrapped }`, whose `get` and `_modify` accessors trap `null value` on `nil` when the access starts (section 7.6; CD-swift-40); `public func cnPush<T>(_ xs: inout [T], _ v: T)`; `public func cnFlat<T>(_ x: T??) -> T?` |
 
 **Part `num`.** The signatures of `../language/numbers-and-text.md`, section 14.1, Swift column: `cnIntAdd`, `cnIntSub`, `cnIntMul`, `cnIntDiv`, `cnIntRem`, `cnIntPow`, `cnIdxAdd`, `cnIdxMul`, `cnIdxCheckedAdd`, `cnIdxCheckedMul` (all `(_ a: Int, _ b: Int) -> Int`), `cnIntFromFloat(_ x: Double) -> Int`, `cnRoundHalfUp(_ x: Double) -> Double`, `cnFloatPow`, `cnFloatMin`, `cnFloatMax` (`(_ a: Double, _ b: Double) -> Double`), `cnFloatSign(_ x: Double) -> Double`, `cnWrapAbs<T: FixedWidthInteger & SignedInteger>(_ a: T) -> T`, `cnFloatCompare(_ a: Double, _ b: Double) -> Int`, `cnWrapDiv<T: FixedWidthInteger>(_ a: T, _ b: T) -> T`, `cnWrapRem`, `cnFit<T: FixedWidthInteger, S: BinaryInteger>(_ x: S, _ type: T.Type) -> T`, `cnIntFromI64(_ x: Int64) -> Int`, `cnIntFromU64(_ x: UInt64) -> Int`, `cnCharFrom(_ n: Int) -> Unicode.Scalar`, `cnWriteFloat(_ w: inout CnWriter, _ x: Double)`, `cnFloatText(_ x: Double) -> String`, `cnWriteFixed(_ w: inout CnWriter, _ x: Double, _ d: Int)`, `cnToFixed(_ x: Double, _ d: Int) -> String`, `cnParseInt(_ text: String) -> Int?`, `cnParseFloat(_ text: String) -> Double?`. Added by this chapter:
 
 | Item | Signature |
 | --- | --- |
 | math wrappers | `@inline(__always) public func cnSin(_ x: Double) -> Double`, and `cnCos`, `cnTan`, `cnAsin`, `cnAcos`, `cnAtan`, `cnExp`, `cnLog`, `cnLog2`, `cnLog10`, `cnCbrt` with the same type; `cnAtan2(_ y: Double, _ x: Double) -> Double`; `cnHypot(_ a: Double, _ b: Double) -> Double` |
+| C wrappers of `num` | one branch for each module of section 2.4: `@inline(__always) nonisolated private func cnCPow(_ a: Double, _ b: Double) -> Double`, whose body is `<module>.pow(a, b)`, and `nonisolated private func cnCFormatFixed(_ p: UnsafeMutablePointer<Swift.CChar>, _ n: Int, _ a: Swift.CVaListPointer) -> Int32`, whose body is `<module>.vsnprintf(p, n, "%.*f", a)`; `cnFloatPow` calls `cnCPow`, and `cnWriteFixed` and `cnToFixed` call `cnCFormatFixed` |
 | boundary | `@inline(__always) public func cnIntIn(_ x: Int) -> Int` (traps `conversion out of range` outside -(2^53 - 1) to 2^53 - 1) |
 
 **Part `text`.**
@@ -2151,16 +2200,16 @@ Every runtime declaration is `public`, so a host file of the same package can us
 
 | Item | Signature |
 | --- | --- |
-| `CnResult` | `nonisolated public enum CnResult<T, E> { case ok(T); case err(E) }`; `extension CnResult: Sendable where T: Sendable, E: Sendable`; accessors `cnIs_Ok`, `cnIs_Err`, `cnGet_Ok_value: T`, `cnGet_Err_error: E`; `func map<U>(_ f: (T) -> U) -> CnResult<U, E>`, `func mapErr<F>(_ f: (E) -> F) -> CnResult<T, F>`, `func ok() -> T?`, `func err() -> E?`; conditional `CnEq`, `CnShow` (text `Ok(<inner>)`, `Err(<inner>)`), `CnJson` (`{"kind":"Ok","value":...}`) |
+| `CnResult` | `nonisolated public enum CnResult<T, E> { case ok(T); case err(E) }`; `extension CnResult: Sendable where T: Sendable, E: Sendable`; accessors `cnIs_Ok`, `cnIs_Err`, `cnGet_Ok_value: T`, `cnGet_Err_error: E`; `func map<U>(_ f: (T) -> U) -> CnResult<U, E>`, `func mapErr<F>(_ f: (E) -> F) -> CnResult<T, F>`, `func ok() -> T?`, `func err() -> E?`; conditional `CnEq`, `CnCompare` (variant order, then payload), `CnShow` (text `Ok(<inner>)`, `Err(<inner>)`), `CnJson` (`{"kind":"Ok","value":...}`) |
 | `CnError` | `nonisolated public struct CnError: Sendable` with `public let name: String`, `public let message: String`; `init(_ message: String)` (name `"Error"`), `init(name: String, message: String)`, `init(_ error: any Swift.Error)`; `CnEq` by name and message with `cnStrEq`; `CnShow` (`<name>: <message>`); `CnJson` (name, then message) |
-| `CnError(error)` | the name is `String(describing: Swift.type(of: error))` cut before the first `<` and after the last `.`; the message is `String(describing: error)` (the `description` of a `CustomStringConvertible` error). `Foundation` is not imported, so `LocalizedError` is not read (section 18, problem 5) |
+| `CnError(error)` | the name is `String(describing: Swift.type(of: error))` cut before the first `<` and after the last `.`; the message is `String(describing: error)` (the `description` of a `CustomStringConvertible` error). The runtime never imports `Foundation` (section 2.3, item 1), so `LocalizedError` is not read. A host error that wants its own message conforms to `CustomStringConvertible` (`../language/interop.md`, section 3.7, rule 5) |
 | `CnVoid` | `nonisolated public struct CnVoid: Sendable, Equatable` with `init()`; `CnEq`, `CnJson` (L11) |
 
 **Part `array`.**
 
 | Item | Signature |
 | --- | --- |
-| access | `cnAt<T>(_ xs: [T], _ i: Int) -> T?` (a negative `i` counts from the end); `cnSwap<T>(_ xs: inout [T], _ i: Int, _ j: Int)` (traps `index out of range`); `extension Array { public subscript(cnPlace i: Int) -> Element }`, whose `get` and `_modify` accessors call `cnIndex(i, count)` when the access starts (the text of section 7.6; CD-swift-40) |
+| access | `cnAt<T>(_ xs: [T], _ i: Int) -> T?` (a negative `i` counts from the end); `cnSwap<T>(_ xs: inout [T], _ i: Int, _ j: Int)` (traps `index out of range`); `extension Array { nonisolated public subscript(cnPlace i: Int) -> Element }`, whose `get` and `_modify` accessors call `cnIndex(i, count)` when the access starts (the text of section 7.6; CD-swift-40) |
 | growth | `cnPushAll<T>(_ xs: inout [T], _ ys: [T])`; `cnUnshift<T>(_ xs: inout [T], _ ys: [T])`; `cnSpread<T>(_ parts: [[T]]) -> [T]`; `cnFilled<T>(_ n: Int, _ x: T) -> [T]` (traps `invalid argument` for `n < 0`). Each tests the new length against 2^31 - 1 first and calls `cnLimit` above it (TYP5; note 7) |
 | change | `cnShift<T>(_ xs: inout [T]) -> T?`; `cnSplice<T>(_ xs: inout [T], _ start: Int, _ count: Int, _ items: [T]) -> [T]`; `cnSlice<T>(_ xs: [T], _ a: Int, _ b: Int) -> [T]` (positions of `../language/prelude-and-std.md`, section 8.2) |
 | search | `cnIncludes<T: CnEq>(_ xs: [T], _ v: T) -> Bool`; `cnIndexOf<T: CnEq>(_ xs: [T], _ v: T) -> Int?`; `cnLastIndexOf<T: CnEq>(_ xs: [T], _ v: T) -> Int?`; `cnCount<T>(_ xs: [T], _ f: (T) -> Bool) -> Int` |
@@ -2174,7 +2223,7 @@ Every runtime declaration is `public`, so a host file of the same package can us
 
 | Item | Signature |
 | --- | --- |
-| `CnEq` | `nonisolated public protocol CnEq { func cnEq(_ other: Self) -> Bool }`; `extension CnEq where Self: Equatable { func cnEq(_ other: Self) -> Bool { self == other } }`; conformances: `Int`, `Bool`, `Double`, `Float`, `Unicode.Scalar`, the fixed types (by the default), `String` (`cnStrEq`), `Optional`, `Array`, `CnMap`, `CnSet` and the tuples (element by element with `cnEq`) |
+| `CnEq` | `nonisolated public protocol CnEq { func cnEq(_ other: Self) -> Bool }`; `extension CnEq where Self: Equatable { nonisolated public func cnEq(_ other: Self) -> Bool { self == other } }`; conformances: `Int`, `Bool`, `Double`, `Float`, `Unicode.Scalar`, the fixed types (by the default), `String` (`cnStrEq`), `Optional`, `Array`, `CnMap`, `CnSet` and the tuples (element by element with `cnEq`) |
 | `CnShow` | `nonisolated public protocol CnShow { func cnShow(_ out: inout CnWriter); func cnShowInner(_ out: inout CnWriter) }`; `cnShowInner` defaults to `cnShow`; `String`, `Unicode.Scalar` and `Optional` override it (quotes, `null`), and so does the generated conformance of a type with an `Inner` item (section 6.1); conformances for the numbers, `Bool`, `String`, `Unicode.Scalar`, `Optional`, `Array` (`[a, b]`), `CnMap` (`Map { k: v }`), `CnSet` (`Set [a]`), the tuples, `CnResult`, `CnError` (STR7) |
 | `CnCompare` | `nonisolated public protocol CnCompare { func cnCmp(_ other: Self) -> Int }`; conformances for `Int`, `Double` (`cnFloatCompare`), `String` (`cnStrCompare`), `Unicode.Scalar`, the fixed types, the tuples (part by part) |
 
@@ -2182,23 +2231,23 @@ Every runtime declaration is `public`, so a host file of the same package can us
 
 | Item | Signature |
 | --- | --- |
-| `CnKey` | `nonisolated public protocol CnKey: CnEq { associatedtype CnHashKey: Hashable & Sendable; var cnHashKey: CnHashKey { get } }`; `extension CnKey where Self: Hashable & Sendable { var cnHashKey: Self { self } }`; conformances: `Int`, `Bool`, `Unicode.Scalar`, the fixed types, an enum without payload (generated), `String` (key `CnStr`) |
+| `CnKey` | `nonisolated public protocol CnKey: CnEq { associatedtype CnHashKey: Hashable & Sendable; var cnHashKey: CnHashKey { get } }`; `extension CnKey where Self: Hashable & Sendable { nonisolated public var cnHashKey: Self { self } }`; conformances: `Int`, `Bool`, `Unicode.Scalar`, the fixed types, an enum without payload (generated), `String` (key `CnStr`) |
 | `CnStr` | `nonisolated public struct CnStr: Hashable, Sendable` that holds a `String`; `==` is `cnStrEq` and `hash(into:)` hashes the UTF-8 bytes (`../language/numbers-and-text.md`, section 8.5) |
-| `CnMap` | `nonisolated public struct CnMap<K: CnKey, V>`: an index `[K.CnHashKey: Int]` into an array of slots `[(key: K, value: V)?]` in insertion order, with holes after `delete` and a live count. API: `init()`, `init(entries: [CnTuple2<K, V>])`, `count: Int`, `get(_ k: K) -> V?`, `has(_ k: K) -> Bool`, `set(_ k: K, _ v: V)`, `delete(_ k: K) -> Bool`, `clear()`, `keys() -> [K]`, `values() -> [V]`, `entries() -> [CnTuple2<K, V>]`, `cnSetWith(_ k: K, _ f: (V?) -> V)` (one hash lookup with `index[k, default: -1]`), `cnModify(_ k: K, _ f: (inout V) -> Void)` (traps `null value` when absent); `Sequence` of `(key: K, value: V)`; conditional `Sendable`, `CnEq`, `CnShow`, `CnJson` (a JSON object for `string` keys). `delete` compacts the slots when more than half are holes |
+| `CnMap` | `nonisolated public struct CnMap<K: CnKey, V>`: an index `[K.CnHashKey: Int]` into an array of slots `[(key: K, value: V)?]` in insertion order, with holes after `delete` and a live count. API: `init()`, `init(entries: [CnTuple2<K, V>])`, `count: Int`, `get(_ k: K) -> V?`, `has(_ k: K) -> Bool`, `set(_ k: K, _ v: V)`, `delete(_ k: K) -> Bool`, `clear()`, `keys() -> [K]`, `values() -> [V]`, `entries() -> [CnTuple2<K, V>]`, `cnSetWith(_ k: K, _ f: (V?) -> V)` (one hash lookup with `index[k, default: -1]`), `cnModify(_ k: K, _ f: (inout V) -> Void)` (traps `null value` when absent); as an item of its own, written only when a printed form names it, `extension CnMap { nonisolated public subscript(cnPlace k: K) -> V }`, whose `get` and `_modify` trap `null value` for an absent key when the access starts (TYP5; section 7.6; CD-swift-40); `Sequence` of `(key: K, value: V)`; conditional `Sendable`, `CnEq`, `CnShow`, `CnJson` (a JSON object for `string` keys). `delete` compacts the slots when more than half are holes |
 | `CnSet` | `nonisolated public struct CnSet<T: CnKey>` over `CnMap<T, CnVoid>`: `init()`, `init(values: [T])`, `count`, `has`, `add`, `delete`, `clear`, `values() -> [T]`, `Sequence` of `T` |
 
 **Part `json`.** (CD-swift-21)
 
 | Item | Signature |
 | --- | --- |
-| `CnJsonError` | `nonisolated public struct CnJsonError: Sendable { public var message: String; public var path: String }` (`json.JsonError`) |
+| `CnJsonError` | `nonisolated public struct CnJsonError: Sendable { public var message: String; public var path: String }` (`json.JsonError`), with `CnEq`, `CnCompare`, `CnShow` and `CnJson` |
 | `CnJsonWriter` | `nonisolated public final class CnJsonWriter`: `beginObject()`, `endObject()`, `beginArray()`, `endArray()`, `key(_: String)`, `writeNull()`, `writeBool(_: Bool)`, `writeWhole(_: Int)`, `writeWholeText(_: Int64)` and `writeWholeText(_: UInt64)` (the string of decimal digits of STD3), `writeFloat(_: Double)` (`null` for a value that is not finite), `writeString(_: String)`, `writeBytes(_: [UInt8])` (Base64 of RFC 4648, section 4, with padding), `finish() -> String` |
-| `CnJsonReader` | `nonisolated public final class CnJsonReader`: `init(_ text: String)`, `readNull() -> Bool`, `readBool() -> Bool`, `readWhole(_ lo: Int, _ hi: Int) -> Int`, `readI64() -> Int64` and `readU64() -> UInt64` (the string form or the number form of rule 2 of STD3), `readFloat() -> Double`, `readString() -> String`, `readBytes() -> [UInt8]` (the strict rules of `../language/prelude-and-std.md`, section 17, CD-prelude-28; else `invalid Base64`), `readObject() -> Bool`, `nextKey() -> String?`, `readArray() -> Bool`, `nextElem() -> Bool`, `skip()`, `findKind() -> String?`, `fail(_ message: String)`, `failMember(_ name: String, _ message: String)`, `takeError() -> CnJsonError?`, `putError(_: CnJsonError)`, `absent(_ name: String) -> CnJsonReader`, `finish<T>(_ v: T) -> CnResult<T, CnJsonError>`; the messages and paths of `../language/prelude-and-std.md`, section 17 |
-| `CnJson` | `nonisolated public protocol CnJson { func cnJsonW(_ w: CnJsonWriter); static func cnJsonR(_ r: CnJsonReader) -> Self; var cnIsNull: Bool { get } }`, `cnIsNull` `false` by default (R4-002); conformances: `Bool`, `Int`, `Double`, the fixed types (`Int64` and `UInt64` by `writeWholeText`, `readI64` and `readU64`), `String`, `Unicode.Scalar`, `Optional` (`cnIsNull` is `self == nil`), `Array`, `CnMap` with `string` keys, `CnSet`, the tuples, `CnVoid`, `CnError`, `CnResult`, `CnHeaders` (an object: one key for each name, as stored, in insertion order; each value a string), `CnJsonValue` (L11) |
+| `CnJsonReader` | `nonisolated public final class CnJsonReader`: `init(_ text: String)`, `readNull() -> Bool`, `readBool() -> Bool`, `readWhole(_ lo: Int, _ hi: Int) -> Int`, `readI64() -> Int64` and `readU64() -> UInt64` (the string form or the number form of rule 2 of STD3), `readFloat() -> Double`, `readString() -> String`, `readBytes() -> [UInt8]` (the strict rules of `../language/prelude-and-std.md`, section 17, CD-prelude-28; else `invalid Base64`), `readObject() -> Bool`, `nextKey() -> String?`, `nextMapKey() -> String?`, `readArray() -> Bool`, `nextElem() -> Bool`, `skip()`, `findKind() -> String?`, `fail(_ message: String)`, `failMember(_ name: String, _ message: String)`, `takeError() -> CnJsonError?`, `putError(_: CnJsonError)`, `absent(_ name: String) -> CnJsonReader`, `finish<T>(_ v: T) -> CnResult<T, CnJsonError>`; the messages and paths of `../language/prelude-and-std.md`, section 17 |
+| `CnJson` | `nonisolated public protocol CnJson { func cnJsonW(_ w: CnJsonWriter); static func cnJsonR(_ r: CnJsonReader) -> Self; var cnIsNull: Bool { get } }`, `cnIsNull` `false` by default (R4-002); conformances: `Bool`, `Int`, `Double`, the fixed types (`Int64` and `UInt64` by `writeWholeText`, `readI64` and `readU64`), `String`, `Unicode.Scalar`, `Optional` (`cnIsNull` is `self == nil`), `Array`, `CnMap` with `string` keys, `CnSet`, the tuples, `CnVoid`, `CnError`, `CnResult`, `CnHeaders` (an object: one key for each name, as stored, in insertion order; each value a string), `CnJsonValue`, `CnJsonError`, `CnHttpRequest`, `CnHttpResponse`, `CnHttpErrorKind`, `CnHttpError`, `CnFetchOptions` and `CnServeOptions` (L11) |
 | helpers | `cnJsonQuote(_ w: inout CnWriter, _ s: String)`; `cnJsonRangeName(_ lo: Int, _ hi: Int) -> String`; `cnJsonUnknown(_ kind: String) -> String`; `cnJsonEncode<T: CnJson>(_ x: T) -> String`; `cnJsonDecode<T: CnJson>(_ text: String, _ type: T.Type) -> CnResult<T, CnJsonError>` |
 | `CnJsonValue` | `nonisolated public indirect enum CnJsonValue: Sendable { case null; case bool(Bool); case number(Double); case string(String); case array([CnJsonValue]); case object(CnMap<String, CnJsonValue>) }` with its own codec (`../language/prelude-and-std.md`, section 17) |
 
-`WriteWholeText` and `ReadWholeText` of `../toolchain/ir.md`, section 7.4, print `w.writeWholeText(x)`, and `r.readI64()` when `unsigned` is false or `r.readU64()` when it is true. `RtOp::Builtin(JsonWrite)` and `RtOp::Builtin(JsonRead)` print `w.writeBytes(x)` and `r.readBytes()` for `Bytes`, and `x.cnJsonW(w)` and `CnError.cnJsonR(r)`, `CnHeaders.cnJsonR(r)` or `CnJsonValue.cnJsonR(r)` for `Error`, `Headers` and `json.Value` (`../toolchain/ir.md`, section 8.3.4).
+`WriteWholeText` and `ReadWholeText` of `../toolchain/ir.md`, section 7.4, print `w.writeWholeText(x)`, and `r.readI64()` when `unsigned` is false or `r.readU64()` when it is true. `RtOp::Builtin(JsonWrite)` and `RtOp::Builtin(JsonRead)` print `w.writeBytes(x)` and `r.readBytes()` for `Bytes`. For every other type of `../toolchain/ir.md`, section 8.1, rule 4 they print `x.cnJsonW(w)` and `<T>.cnJsonR(r)`, with the runtime type for `<T>` (`CnError.cnJsonR(r)`, `CnHeaders.cnJsonR(r)`, `CnResult<Int, String>.cnJsonR(r)`) (`../toolchain/ir.md`, section 8.3.4). `RtOp::Builtin` of the other kinds prints the protocol call of section 5.6, and copy is the value itself. A `CnResult` whose type arguments hold `Bytes` at a generic place keeps private JSON items in the file that uses it (`../toolchain/ir.md`, sections 8.1, rule 4, and 8.4, rule 5).
 
 **Parts `cell`, `task`, `test`, `std`.**
 
@@ -2209,7 +2258,9 @@ Every runtime declaration is `public`, so a host file of the same package can us
 | test | `CnTestCase`, `cnTestFailure`, `cnFailTest`, `cnTestRun` (section 12.3); `public func cnAssert(_ c: Bool)`; `public func cnAssertEqual<T: CnEq & CnShow>(_ a: T, _ e: T)` (trap `assertion failed`) |
 | time | `public func cnNow() -> Int` (ms since 1970 from `clock_gettime(CLOCK_REALTIME)`); `public func cnMonotonic() -> Double` (ms from `CLOCK_MONOTONIC`) |
 | env | `public func cnEnvGet(_ name: String) -> String?` (`nil` for an empty name, a name with `=` or U+0000, and a variable that is not set; else `getenv` with `String(cString:)`, which puts U+FFFD in place of each invalid sequence; STD4; `../language/prelude-and-std.md`, section 18.2). The runtime does not use `String(validatingCString:)`, which gives `nil` for such a value. The test of the name comes first and is needed: with the variable `A` set to `B=x`, `getenv("A=B")` gives `x` (Swift 6.4.2, glibc) |
-| http | `CnHeaders` (case-insensitive names, insertion order), `CnHttpRequest`, `CnHttpResponse`, `CnHttpError`, `CnHttpErrorKind`, `CnFetchOptions`, `CnServeOptions`, with the members of `../language/prelude-and-std.md`, section 19 |
+| http | `CnHeaders` (case-insensitive names, insertion order), and the members of `../language/prelude-and-std.md`, section 19. `CnHttpRequest`, `CnHttpResponse` and `CnFetchOptions`: `CnEq` and `CnJson`. `CnHttpErrorKind`: `Hashable`, `CnKey` (part `map`), `CnEq`, `CnCompare`, `CnShow`, `CnJson`. `CnHttpError`: `CnEq`, `CnCompare`, `CnShow`, `CnJson`. `CnServeOptions`: `CnEq`, `CnShow`, `CnJson`. Copy is the native value copy; `CnHttpErrorKind` gets `CnEq` from `Equatable`. |
+
+`FailMember`, `NextMapKey` and `Unknown` of `../toolchain/ir.md`, section 7.4 print `r.failMember(name, m)`, `r.nextMapKey()` and `cnJsonUnknown(t)`. `cnJsonUnknown(_ t: Int) -> String` writes `unknown variant ` followed by the digits. The `CnMap` conformance for string keys, `CnHeaders` and `CnJsonValue` read keys with `nextMapKey()`. The reader checks surrogate halves only on strings the typed walk reads; `readChar()` follows `readString()` for that check.
 
 ### 12.3 The part `test`
 
@@ -3639,6 +3690,23 @@ nonisolated public func cnExit(_ code: Int) -> Never {
     cnTrap("null value")
 }
 
+extension Optional {
+    @inline(__always) nonisolated public var cnPlace: Wrapped {
+        get {
+            if let v = self {
+                return v
+            }
+            cnTrap("null value")
+        }
+        _modify {
+            if self == nil {
+                cnTrap("null value")
+            }
+            yield &self!
+        }
+    }
+}
+
 @inline(__always) nonisolated public func cnPush<T>(_ xs: inout [T], _ v: T) {
     if xs.count == 2147483647 {
         cnLimit("an array cannot hold more than 2147483647 elements")
@@ -4203,6 +4271,8 @@ nonisolated public final class CnJsonReader {
     @exclusivity(unchecked) @usableFromInline var member: [String] = []
     @exclusivity(unchecked) @usableFromInline var first: [Bool] = []
     @exclusivity(unchecked) @usableFromInline var missing: String? = nil
+    @exclusivity(unchecked) @usableFromInline var half: Bool = false
+    @exclusivity(unchecked) @usableFromInline var mapHalf: [Bool] = []
 
     public init(_ text: String) {
         b = Array(text.utf8)
@@ -4335,6 +4405,7 @@ nonisolated public final class CnJsonReader {
         ws()
         if i < b.count && b[i] == 34 {
             let d: [UInt8] = Array((string() ?? "").utf8)
+            if half { fail("half of a surrogate pair"); return nil }
             let minus: Bool = d.first == 45
             var k: Int = minus ? 1 : 0
             guard k < d.count, (d[k] == 48 && k + 1 == d.count) || (d[k] >= 49 && d[k] <= 57) else {
@@ -4377,6 +4448,7 @@ nonisolated public final class CnJsonReader {
     }
 
     @usableFromInline func string() -> String? {
+        half = false
         ws()
         guard i < b.count, b[i] == 34 else { return nil }
         i += 1
@@ -4410,7 +4482,7 @@ nonisolated public final class CnJsonReader {
                     }
                 }
                 if scalar >= 0xD800 && scalar <= 0xDFFF {
-                    fail("half of a surrogate pair")
+                    half = true
                     scalar = 0xFFFD
                 }
                 out.append(contentsOf: UTF8.encode(Unicode.Scalar(scalar)!)!)
@@ -4440,13 +4512,17 @@ nonisolated public final class CnJsonReader {
     }
 
     public func readString() -> String {
-        if let s = string() { return s }
+        if let s = string() {
+            if half { fail("half of a surrogate pair") }
+            return s
+        }
         expected("a string")
         return ""
     }
 
     public func readBytes() -> [UInt8] {
         guard let s = string() else { expected("a string"); return [] }
+        if half { fail("half of a surrogate pair"); return [] }
         let d: [UInt8] = Array(s.utf8)
         if d.count % 4 != 0 { fail("invalid Base64"); return [] }
         var pad: Int = 0
@@ -4487,14 +4563,19 @@ nonisolated public final class CnJsonReader {
     public func readObject() -> Bool {
         ws()
         guard i < b.count, b[i] == 123, missing == nil else { expected("an object"); return false }
+        if first.count >= 512 { fail("nesting deeper than 512"); skip(); return false }
         i += 1
         first.append(true)
         member.append("")
-        if first.count > 512 { fail("nesting deeper than 512") }
+        mapHalf.append(false)
         return true
     }
 
-    public func nextKey() -> String? {
+    public func nextKey() -> String? { return nextKey(mapKey: false) }
+
+    public func nextMapKey() -> String? { return nextKey(mapKey: true) }
+
+    @usableFromInline func nextKey(mapKey: Bool) -> String? {
         ws()
         if member.last != "" { path.removeLast() }
         guard i < b.count else { bad(); return nil }
@@ -4502,6 +4583,7 @@ nonisolated public final class CnJsonReader {
             i += 1
             first.removeLast()
             member.removeLast()
+            if mapHalf.removeLast() { fail("half of a surrogate pair") }
             return nil
         }
         if !first[first.count - 1] {
@@ -4513,17 +4595,26 @@ nonisolated public final class CnJsonReader {
         ws()
         guard i < b.count, b[i] == 58 else { bad(); return nil }
         i += 1
-        member[member.count - 1] = k
-        path.append("." + k)
+        member[member.count - 1] = "member"
+        if mapKey {
+            if half { mapHalf[mapHalf.count - 1] = true }
+            var out = CnWriter()
+            cnJsonQuote(&out, k)
+            path.append("[" + out.finish() + "]")
+        } else {
+            path.append("." + k)
+        }
         return k
     }
 
     public func readArray() -> Bool {
         ws()
         guard i < b.count, b[i] == 91, missing == nil else { expected("an array"); return false }
+        if first.count >= 512 { fail("nesting deeper than 512"); skip(); return false }
         i += 1
         first.append(true)
         member.append("")
+        mapHalf.append(false)
         return true
     }
 
@@ -4534,6 +4625,7 @@ nonisolated public final class CnJsonReader {
             i += 1
             first.removeLast()
             member.removeLast()
+            _ = mapHalf.removeLast()
             return false
         }
         if !first[first.count - 1] {
@@ -4545,52 +4637,64 @@ nonisolated public final class CnJsonReader {
     }
 
     public func skip() {
-        ws()
-        guard i < b.count else { bad(); return }
-        switch b[i] {
-        case 34: _ = string()
-        case 123:
-            i += 1
+        var closes: [UInt8] = []
+        while true {
             ws()
-            if i < b.count && b[i] == 125 { i += 1; return }
-            while i < b.count {
-                guard string() != nil else { bad(); return }
-                ws()
-                guard i < b.count, b[i] == 58 else { bad(); return }
+            guard i < b.count else { bad(); return }
+            switch b[i] {
+            case 123, 91:
+                let close: UInt8 = b[i] == 123 ? 125 : 93
                 i += 1
-                skip()
                 ws()
-                if i < b.count && b[i] == 44 { i += 1; continue }
-                if i < b.count && b[i] == 125 { i += 1; return }
-                bad()
-                return
+                if i < b.count && b[i] == close {
+                    i += 1
+                } else {
+                    closes.append(close)
+                    if close == 125 {
+                        guard string() != nil else { bad(); return }
+                        ws()
+                        guard i < b.count, b[i] == 58 else { bad(); return }
+                        i += 1
+                    }
+                    continue
+                }
+            case 34: _ = string()
+            case 116: if !word("true") { bad(); return }
+            case 102: if !word("false") { bad(); return }
+            case 110: if !word("null") { bad(); return }
+            default: if number() == nil { bad(); return }
             }
-        case 91:
-            i += 1
-            ws()
-            if i < b.count && b[i] == 93 { i += 1; return }
-            while i < b.count {
-                skip()
+            if invalid { return }
+            while let close = closes.last {
                 ws()
-                if i < b.count && b[i] == 44 { i += 1; continue }
-                if i < b.count && b[i] == 93 { i += 1; return }
-                bad()
-                return
+                guard i < b.count else { bad(); return }
+                if b[i] == close {
+                    i += 1
+                    closes.removeLast()
+                    continue
+                }
+                guard b[i] == 44 else { bad(); return }
+                i += 1
+                if close == 125 {
+                    guard string() != nil else { bad(); return }
+                    ws()
+                    guard i < b.count, b[i] == 58 else { bad(); return }
+                    i += 1
+                }
+                break
             }
-        case 116: if !word("true") { bad() }
-        case 102: if !word("false") { bad() }
-        case 110: if !word("null") { bad() }
-        default: if number() == nil { bad() }
+            if closes.isEmpty { return }
         }
     }
 
     public func findKind() -> String? {
         ws()
         guard i < b.count, b[i] == 123, missing == nil else { expected("an object"); return nil }
+        if first.count >= 512 { fail("nesting deeper than 512"); skip(); return nil }
         let start: Int = i
         i += 1
-        var kind: String? = nil
-        var kindIsString: Bool = true
+        var result: String? = nil
+        var problem: String = "missing field"
         ws()
         if i < b.count && b[i] == 125 { i += 1 } else {
             while i < b.count {
@@ -4600,7 +4704,14 @@ nonisolated public final class CnJsonReader {
                 i += 1
                 ws()
                 if cnStrEq(k, "kind") {
-                    if let v = string() { kind = v; kindIsString = true } else { kind = nil; kindIsString = false; skip() }
+                    if let v = string() {
+                        result = v
+                        problem = half ? "half of a surrogate pair" : ""
+                    } else {
+                        result = nil
+                        problem = "expected a string, found " + kind()
+                        skip()
+                    }
                 } else {
                     skip()
                 }
@@ -4612,12 +4723,12 @@ nonisolated public final class CnJsonReader {
             }
         }
         if invalid { return nil }
-        i = start
-        if kind == nil {
-            if kindIsString { failMember("kind", "missing field") } else { failMember("kind", "expected a string, found another value") }
-            skip()
+        if !problem.isEmpty {
+            failMember("kind", problem)
+            return nil
         }
-        return kind
+        i = start
+        return result
     }
 
     public func finish<T>(_ v: T) -> CnResult<T, CnJsonError> {
@@ -4645,6 +4756,10 @@ nonisolated public func cnJsonUnknown(_ t: String) -> String {
     w.write("unknown variant ")
     cnJsonQuote(&w, t)
     return w.finish()
+}
+
+nonisolated public func cnJsonUnknown(_ t: Int) -> String {
+    return "unknown variant " + String(t)
 }
 
 nonisolated public protocol CnJson {
@@ -4782,11 +4897,24 @@ Each check below was run with Swift 6.4.2 on Linux x86_64. The files are under `
 
 Not verified here: Darwin, Musl and Android builds, the Apple floors, Xcode, the forms of sections 7 and 8 that are not in the sample, the parts `num`, `text`, `array` and `std` beyond the items that the sample uses, and the full JSON reader against the messages of `../language/prelude-and-std.md`, section 17, beyond the members `readI64`, `readU64` and `readBytes`.
 
+The R5 checks below extend the table above; the rulings record the complete source and measured results. Every Swift form was checked in both default-isolation modes.
+
+| Check | Result |
+| --- | --- |
+| A type parameter `Swift`, a type parameter `Int`, and a label `Swift` (R5-061) | The type parameters hide `Swift.max` and the standard `Int`; `cn_Swift` and `cn_Int` compile. The label compiles and runs. |
+| User declarations `CChar`, `CVaListPointer`, `UnsafePointer`, `withVaList` and `vsnprintf` beside `toFixed`; a user `pow` (R5-061) | Unqualified C types and `withVaList` fail; unqualified `pow` calls the user function. `[Swift.CChar]`, `Swift.withVaList`, `cnCFormatFixed` and `cnCPow` compile; formatting prints `2 1.00 123.4560000000`, and `cnCPow(2, 10)` gives 1024.0. |
+| Internal `==`, `cnShow`, `init?(rawValue:)` in a public type, and an internal default `cnEq` used by a public type (R5-062) | Each must be public to satisfy its public protocol requirement; with public visibility the forms compile and run. |
+| A loop break and a continue in a switch case, a labeled do, and a keyword loop label (R5-064) | An unlabeled case break ends the switch (102 over `[.a, .b, .c, .a]`); `break cn_l1` ends the loop (1). Continue continues the loop. An unlabeled break in a do leaves the loop but inside a case ends the switch. The keyword label works; `-Onone` and `-O`. |
+| A MainActor default on `nonisolated`, `nonisolated static`, `nonisolated(nonsending)` and MainActor functions; a nonisolated default on a nonsending function (R5-065) | The first two fail with a nonisolated-context default error; the third fails with a caller-isolation error. The MainActor and nonisolated defaults compile, as does `tag("box", cn_default_tag_1(), cn_default_tag_2())` from a MainActor caller (`id-1: box`). |
+| `nonisolated` on a typealias, case, stored field, extension and protocol requirement; extension and body methods with no word (R5-066) | The typealias and case reject the modifier; the other three compile. Under default MainActor isolation, an extension method with no word becomes MainActor, while a body method inherits its nonisolated type. |
+| An inout argument and a mutating receiver through a map key or optional that is not proved, composed with indices and another argument (R5-070) | All index, key and value arguments run first in source order, then the first place check traps: absent key and nil optional give null value; an earlier absent index gives index out of range. Present values change in place; a nonsending async call compiles and runs. A million pushes: map accessor 28.6 ms, cnModify 28.3 ms (`-O`). |
+| The updated runtime reader excerpt (R5-045) | Strict compilation passes. Eight focused checks pass: unknown-member surrogate skip, typed surrogate rejection, last-kind handling, map error paths, 100,000 skipped array levels, and the 512-level typed-walk limit. |
+
 ## 17. Chapter decisions
 
 | ID | Rule | Section |
 | --- | --- | --- |
-| CD-swift-1 | The output compiles with and without `-default-isolation MainActor`; every declaration has its isolation word; types, extension members and runtime protocols are `nonisolated`. | 2.2 |
+| CD-swift-1 | The output compiles with and without `-default-isolation MainActor`; every declaration whose isolation would otherwise come from the default isolation has its isolation word (a top-level declaration and each member of an `extension`); a field, a case and a protocol requirement take the isolation of their type or protocol; an `extension` and a `typealias` have none; types, extension members and runtime protocols are `nonisolated`. | 2.2 |
 | CD-swift-2 | Only the runtime imports the C library (Darwin, Glibc, Musl, Android branches) and uses it only through private wrappers that name the module; the printed text of a module file imports nothing (a raw block of the user may). | 2.4 |
 | CD-swift-3 | A variant name starts with a small letter in every enum; two variants equal after the conversion are the error `swift-variant-collision` (`public-name-collision` in a `public` enum; MOD5). | 3.4 |
 | CD-swift-4 | In a build unit with the Swift target, two `export` or `public` top-level names with one Swift name, or a private top-level name equal to an `export` or `public` top-level name of another module, are the error `swift-name-collision` (two `public` names: `public-name-collision`; MOD5). | 3.5 |
@@ -4794,7 +4922,7 @@ Not verified here: Darwin, Musl and Android builds, the Apple floors, Xcode, the
 | CD-swift-6 | A `string` raw enum has a written `init?(rawValue:)` that compares with `cnStrEq`; an `int` raw enum keeps the native one. | 5.2 |
 | CD-swift-7 | The items right after a named type: accessors, `cn_cmp_T`, `cn_show_T` and its append form, `cn_inner_T` and its append form, the `Equatable`, `CnEq`, `CnKey`, `CnCompare`, `CnShow` and `CnJson` conformances. The `impl` functions of the type stand in one extension at the place of the first `impl`. Structural items stand after the last item, `private`, in number order, each with the line of the node that first needed it. | 5.4, 6.1 |
 | CD-swift-8 | An enum with payload has the accessors `cnIs_V` and `cnGet_V_f`; a legalized variant test and a narrowed payload read use them. | 5.2 |
-| CD-swift-9 | Each parameter with `ParamDefault::native` prints its native default (`lit` or `cn_default_<func>_<i>()`), except a call of a `@MainActor` default function on a `nonisolated` function. At a call, an `Arg::Default` of the trailing run of such parameters prints nothing; every other `Arg::Default` prints `cn_default_<func>_<i>()`. | 5.5 |
+| CD-swift-9 | A parameter prints `= <d>` exactly when `ParamDefault::native` holds. `legalize` sets it false for a `@MainActor` default function on a function that is not `@MainActor`, and it resolves every left-out argument by rule 5 of ir.md 10.2.6, so no `Arg::Default` reaches the printer. | 5.5 |
 | CD-swift-10 | Every binding writes its type, except a writer whose initializer names its type; a literal gets no written type of its own. | 7.1 |
 | CD-swift-11 | A compound assignment prints `p = <op form>`, `+=` on `string` the native append; an unused result of a call prints `_ = e'`. | 7.1 |
 | CD-swift-12 | Every growth of an array or a map tests the length against 2^31 - 1 and calls `cnLimit` (`fatalError` with `canoa: limit: ...`). | 11.2 |
@@ -4815,7 +4943,7 @@ Not verified here: Darwin, Musl and Android builds, the Apple floors, Xcode, the
 | CD-swift-27 | A task is a `@MainActor` final class with the value and the handle; the runtime keeps the live tasks in a dictionary that `cnWaitAll` drains. | 10.2 |
 | CD-swift-28 | A tuple or record pattern matches on a native tuple of the parts in the head of the `switch`; a subject that is neither a `Tuple` nor stable is read once through a closure; a legalized arm tests with the accessors. | 7.4 |
 | CD-swift-29 | `m.set(k, f(m.get(k) ?? d))` prints `m.cnSetWith(k) { ... }` with one hash lookup. | 7.6 |
-| CD-swift-30 | A protocol witness of a `public` type is `public`; it is not part of the recorded API. | 3.3 |
+| CD-swift-30 | A member that satisfies a protocol requirement (`==`, `cnCmp`, `cnShow`, `cnJsonW`, `cnJsonR`) in a `public` type is `public`, because Swift requires it. It is printed for a derived item and stays outside the native API and the recorded API (MOD2). The written `init?(rawValue:)` of a `public` `string` raw enum is `public` for the same reason; it is the native form of `from`, not a derived item. | 3.3, 5.2 |
 | CD-swift-31 | A position comment stands also before each `extension`. | 3.2 |
 | CD-swift-32 | The printer prints `Func::isolation`: `@MainActor` by the causes of ASY3 in section 10.1, else `nonisolated`, or `nonisolated(nonsending)` when it is `async`; made functions follow the same rule. | 10.1 |
 | CD-swift-33 | A payload changes in place by `if case` with `var cn_f<i>`, empty, change, store back. | 9.3 |
@@ -4825,23 +4953,22 @@ Not verified here: Darwin, Musl and Android builds, the Apple floors, Xcode, the
 | CD-swift-37 | A variant writes its type where the expected type is an optional of its enum; a pattern on an optional subject has `?` after it, and a variant named `none` or `some` there writes its type. | 7.2, 7.4 |
 | CD-swift-38 | The entry conversion loops over a collection with `cn_e` (and `cn_k` for a key), also in an inner loop; a wrapper names its parameters `cn_a0`, `cn_a1`, ... | 11.4 |
 | CD-swift-39 | `cnPrint` with one part stands on one line; with more parts each part is one line and `}` stands on its own line. | 7.7 |
-| CD-swift-40 | An `&` argument or a `&self` receiver whose place has an index step that is not proved prints that step as the runtime subscript `[cnPlace: i]`; its `_modify` accessor tests the index with `cnIndex` when the access starts, after the later arguments. | 7.6, 12.2 |
-| CD-swift-41 | A JSON item whose type holds `Bytes` at a generic place is not native: the printer writes `cn_jsonw_<n>` and `cn_jsonr_<n>`, also for an instance such as `Box<Bytes>` (`../toolchain/ir.md`, section 8.4, rule 5; section 11.3, step 11). A type argument of a `Json` constraint that is or holds `Bytes` is the error `json-type-argument`, also when the type of a field writes it. A field is not that error in any other way. | 6.4 |
+| CD-swift-40 | An `&` argument or a `&self` receiver whose place has an `Index`, an `Entry` or an `Unwrap` step that is not proved prints that step through a runtime accessor: `[cnPlace: i]` of `Array`, `[cnPlace: k]` of `CnMap`, `.cnPlace` of `Optional`. Its `_modify` accessor runs the check when the access starts, after the later arguments. | 7.6, 12.2 |
+| CD-swift-41 | The JSON item of a structural type that holds `Bytes`, and of a named type whose type arguments hold `Bytes` at a generic place (`Box<Bytes>`, `Result<Bytes, string>`), is not native: the printer writes private functions `cn_jsonw_<n>` and `cn_jsonr_<n>` in the file that uses it. | 6.4 |
 
 ## 18. Problems found in decisions and chapters
 
 1. Answered by MOD5 (R5-033).
-2. **`../language/numbers-and-text.md`, sections 6.1 to 6.4, Swift columns.** `abs(a)`, `min(a, b)`, `max(a, b)`, `sin(x)` and the other C functions are unqualified. A member with the same base name hides them inside a type, a top-level user function with the same signature hides them everywhere, and `sin` needs an import of the C library in each file (all measured). Proposal: the forms of section 8.2 (CD-swift-22).
+2. Closed (R5-061): `../language/numbers-and-text.md`, sections 6.1 to 6.4 and 14.1, print the forms of section 8.2. The runtime calls `pow` through `cnCPow` and `vsnprintf` through `cnCFormatFixed` (sections 6.2 and 7.3 of that chapter).
 3. Answered by MOD5 (R5-033).
-4. **`../toolchain/ir.md`, section 8.1, rule 7, and MOD2.** "A derived item is never part of the native API." On Swift the members that satisfy a protocol requirement in a `public` type (`==`, `cnEq`, `cnShow`, `cnJsonW`, `cnJsonR`, `cnCmp`) must be `public`, or the conformance does not compile. Proposal: say that these members are `public` on Swift but not part of the recorded API (CD-swift-30).
-5. **Note 8 of the lead decisions and `../language/interop.md`, section 3.7, rule 5.** The message of `CnError(error)` was to be `LocalizedError.errorDescription` when given. `LocalizedError` is declared in `Foundation`, which the runtime never imports (TGT4, section 2.3). Proposal: the message is `String(describing: error)` (the `description` of a `CustomStringConvertible` error); a `Foundation` branch is [next].
-6. **`../toolchain/ir.md`, section 11.1.** No row says that a Swift `break` inside a `switch` ends the `switch`. A Canoa `break` of a loop inside a `match` that prints as a `switch` needs the label of the loop, and the printer makes no name (TGT7). Proposal: a capability row "break in a native match needs a label", true for Swift, so that `legalize` gives the loop a `Label(n)`; the printer then writes `break cn_l<n>` (section 7.1).
-7. **`../toolchain/ir.md`, sections 10.2.6 (rules 4 and 5), 11.2 and 11.4 (row 8): defaults on Swift.** `default_params` is `All` for Swift, so row 8 does not run and every `Arg::Default` stays in the legalized IR; but rule 5, the drop of a trailing run and the call of `func` for every other left-out argument, is written as a step of `legalize`. Every Swift parameter has the label `_`, so a call cannot leave out a parameter that a parameter without a default follows (a rest parameter, for example). And `ParamDefault::native` is true on a parameter whose default function is `MainActor` while its function is `Nonisolated`, where swiftc rejects the native default ("main actor-isolated default value in a nonisolated context"; measured). Proposal: rule 5 holds for every target, with Swift doing it in the printer or in a Swift form of row 8, and rule 4 sets `native` to false on Swift for such a parameter (CD-swift-9).
-8. **The numbers of the structural items of the shared sample.** `../targets/rust.md` prints the text of `Map<string, int>` as `cn_show_8`; `../targets/typescript.md` and `../targets/kotlin.md` print `cn_show_5`, though one IR serves every target and `../toolchain/ir.md`, section 8.2 numbers the items in the order of first need. The walk of section 8.2 gives 1 the copy of `string[]`, 2 the equality of `string[]`, 3 the equality of `string?`, 4 the text of `string[]`, 5 and 6 the JSON writer and reader of `string[]`, 7 the JSON reader of `string?`, and 8 the text of `Map<string, int>`; this chapter and the Rust chapter follow it (2, 3, 4 and 8). Proposal: align the TypeScript and Kotlin chapters.
-9. **`../language/interop.md`, section 10.2.** The Swift sample line `type Todo: public struct Todo { ... }` has no isolation word, but ASY3 puts the isolation on every declaration and the printed head is `nonisolated public struct Todo`, and section 10.2 says that a recorded line equals the printed head. Proposal: `type Todo: nonisolated public struct Todo { public var id: Int; ... }` (section 3.8).
-10. **`../language/execution.md`, section 4.7, against `../toolchain/ir.md`, section 12.5.** Execution.md asks for two `@MainActor var` (state and value) for a lazy cell; ir.md gives the cell one storage name, `cn_cell_<x>`. Proposal: one `@MainActor var` of the runtime type `CnCell<T>` with the two fields (CD-swift-23).
-11. **The made name of a test function, answered (rulings R5-028 and R5-032).** `../toolchain/ir.md`, section 12.5 gives the made name `Test { index }`, spelled `cn_test_<index>`. Swift adds the module path, because all its files share one namespace: `cn_test_<module>_<index>` (section 5.11, rule 1; CD-swift-24).
-12. **TGT4 and C-18, "the run-time exclusivity check stays on".** The check on the fields of the runtime writer made a template almost five times slower (about 195 ns against about 41 ns, measured). Proposal: say that the check stays on for generated code and module state, and that the stored fields of runtime classes that are not `public` may be `@exclusivity(unchecked)` (CD-swift-17).
-13. **TGT4, "every binding, closure parameter and literal that Swift would have to infer through an operator or a closure has a written type".** `../language/numbers-and-text.md`, section 2.4 prints an `int` or `float` literal as bare digits, and every chapter sample prints `c1 != 0` and `3.141592653589793 * r * r`. Read word for word, TGT4 asks for `(0 as Int)` beside every operator. In printed text a literal always has a typed operand or a typed place beside it, so Swift infers nothing through the operator alone. Proposal: TGT4 says "every binding and closure parameter has a written type; a literal is printed by NUM5 and section 2.4 of numbers-and-text" (CD-swift-10).
+4. Closed (R5-062): MOD2 says that a derived function is never part of the native API, also where Swift requires `public`. `../toolchain/ir.md`, section 8.1, rule 7 says it for Swift.
+5. Closed (R5-063): no decision and no ruling names `LocalizedError`. `../language/interop.md`, section 3.7, rule 5 leaves the rule to this chapter (CD-interop-7). The message is `String(describing: error)`. No `Foundation` branch is planned, because no part of the runtime imports `Foundation` (section 2.3, item 1).
+6. Closed (R5-064): row 25 of `../toolchain/ir.md`, section 11.1.
+7. Closed (R5-065): TGT7 and the Swift cell of row 8; rule 5 of `../toolchain/ir.md`, section 10.2.6 runs on every target.
+8. **The numbers of the structural items of the shared sample.** **Settled** (R5-054). TOOL12 and `../toolchain/ir.md`, section 8.2, say that lowering numbers the structural items on the IR that every target shares, JSON items included, and that `legalize` keeps every number. The four target chapters print `cn_show_8`.
+9. Closed (R5-066): `../language/interop.md`, section 10.2, rule 4 and its Swift sample keep the isolation word of a type. TGT4 names the declarations that carry a word.
+10. Ruled (R5-067): one `@MainActor var` of the runtime type `CnCell<T>` with the state and the value (CD-swift-23); `../language/execution.md`, section 4.7 and CD-execution-21 say the same.
+12. Ruled (R5-068): TGT4 permits unchecked exclusivity only for stored fields of runtime classes and forbids calling generated code while a write access to one is live.
+13. Ruled (R5-069): TGT4 gives every binding and closure parameter its written type; literals follow NUM5 and section 2.4 of `../language/numbers-and-text.md`.
 14. **`cn_out`, answered (ruling R5-020).** `cn_out` is the made name `Out` of the IR (`../toolchain/ir.md`, section 4.1), and the table of section 12.5 spells it `cn_out`. It is a `Name` of the IR (point 1 of section 12.5), so the list of point 2, which holds only the names that no node holds, does not name it.
-15. **`../toolchain/ir.md`, section 8.4, Swift row, against STD3 and TYP7.** Settled by R5-011. `../toolchain/ir.md`, section 8.4, rule 5 and section 11.3, step 11 give `parts: Bytes[]` and `b: Box<Bytes>` codecs that are not native. TYP7 states the rule of such a field (section 6.4).
+15. **`../toolchain/ir.md`, section 8.4, Swift row, against STD3 and TYP7.** Settled: `../toolchain/ir.md`, section 8.4, rule 5 makes the JSON item of a type that holds `Bytes` at a generic place not native, and step 11 of section 11.3 gives `Box<Bytes>` and `Result<Bytes, string>` a private writer and reader in the file that uses them (CD-swift-41; ruling R5-046 for `Result`).

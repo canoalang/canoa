@@ -8,7 +8,7 @@
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::fmt::{NumBuffer, Write as _};
+use std::fmt::Write as _;
 use std::io::{IsTerminal, Write};
 use std::panic::{self, AssertUnwindSafe, PanicHookInfo};
 
@@ -190,7 +190,7 @@ pub fn float_pow(a: f64, b: f64) -> f64 {
 
 /// Appends the decimal digits of `x`, with `-` in front of a negative value. No allocation.
 pub fn write_int(out: &mut String, x: i64) {
-    out.push_str(x.format_into(&mut NumBuffer::new()));
+    let _ = write!(out, "{x}");
 }
 
 /// Appends the ECMAScript `Number::toString` text of `x`.
@@ -213,7 +213,7 @@ pub fn write_float(out: &mut String, x: f64) {
     }
     if a < 9_007_199_254_740_992.0 && a.fract() == 0.0 {
         // A whole value below 2^53: rule 6 gives its digits.
-        out.push_str((a as u64).format_into(&mut NumBuffer::new()));
+        let _ = write!(out, "{}", a as u64);
         return;
     }
     // `{:e}` gives the shortest digits that read back as `a` (`d.ddde-7`), but on a tie it takes
@@ -256,7 +256,7 @@ pub fn write_float(out: &mut String, x: f64) {
             push_ascii(out, &digits[1..]);
         }
         out.push_str(if n > 0 { "e+" } else { "e-" });
-        out.push_str((n - 1).unsigned_abs().format_into(&mut NumBuffer::new()));
+        let _ = write!(out, "{}", (n - 1).unsigned_abs());
     }
 }
 
@@ -321,138 +321,152 @@ pub fn str_compare(a: &str, b: &str) -> i64 {
 
 // ----- `print` and the start function (MOD3, STR7; `execution.md`, sections 3.6 and 3.7) -----
 
-/// The most bytes that the buffer of `print` holds.
-const LIMIT: usize = 65_536;
-
-/// The buffer of standard output under the start function.
-struct Out {
-    bytes: Vec<u8>,
-    /// Standard output is a terminal: flush point 5.
-    terminal: bool,
+const OUT_MAX: usize = 65_536;
+struct CnState {
+    under_main: Cell<bool>,
+    terminal: Cell<bool>,
+    isolate: Cell<bool>,
+    unobserved: Cell<bool>,
+    out: RefCell<Vec<u8>>,
+    args: RefCell<Vec<String>>,
 }
-
-impl Out {
-    fn push(&mut self, line: &[u8]) {
-        if self.bytes.len() + line.len() > LIMIT {
-            self.flush();
-        }
-        if line.len() > LIMIT {
-            write_stdout(line);
-        } else {
-            self.bytes.extend_from_slice(line);
-        }
-        if self.terminal {
-            self.flush();
-        }
-    }
-
-    fn flush(&mut self) {
-        if !self.bytes.is_empty() {
-            write_stdout(&self.bytes);
-            self.bytes.clear();
-        }
-    }
-}
-
 thread_local! {
-    /// `Some` on the thread of the isolate under the start function; elsewhere `print` writes through.
-    static OUT: RefCell<Option<Out>> = const { RefCell::new(None) };
-    /// The current thread is the thread of the isolate.
-    static ISOLATE: Cell<bool> = const { Cell::new(false) };
+    static CN: CnState = const { CnState {
+        under_main: Cell::new(false), terminal: Cell::new(false), isolate: Cell::new(false),
+        unobserved: Cell::new(false), out: RefCell::new(Vec::new()), args: RefCell::new(Vec::new()),
+    } };
 }
+static ISOLATE: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
 
-/// The native write of standard output. An error of the write is ignored (STR7).
 fn write_stdout(bytes: &[u8]) {
     let mut stdout = std::io::stdout().lock();
     let _ = stdout.write_all(bytes);
     let _ = stdout.flush();
 }
 
-/// Writes what the buffer holds: the flush points of section 3.7.
-fn flush() {
-    OUT.with_borrow_mut(|out| {
-        if let Some(out) = out {
-            out.flush();
+pub fn cn_flush() {
+    CN.with(|s| {
+        let mut out = s.out.borrow_mut();
+        if !out.is_empty() {
+            write_stdout(&out);
+            out.clear();
         }
     });
 }
 
-/// `print(x)`: `text` writes the text of `x` into a buffer of this call. The line goes on only when
-/// it is complete, so a `print` inside `x` writes its line first, and a trap in `x` writes nothing.
 pub fn print(text: impl FnOnce(&mut String)) {
     let mut line = String::new();
     text(&mut line);
     line.push('\n');
-    OUT.with_borrow_mut(|out| match out {
-        Some(out) => out.push(line.as_bytes()),
-        None => write_stdout(line.as_bytes()),
+    CN.with(|s| {
+        if !s.under_main.get() || !s.isolate.get() || s.terminal.get() {
+            write_stdout(line.as_bytes());
+            return;
+        }
+        if s.out.borrow().len() + line.len() > OUT_MAX {
+            cn_flush();
+        }
+        if line.len() > OUT_MAX {
+            write_stdout(line.as_bytes());
+        } else {
+            s.out.borrow_mut().extend_from_slice(line.as_bytes());
+        }
     });
 }
 
-/// Makes the current thread the thread of the isolate (FFI10). The root file exports it as
-/// `crate::canoa::cn_isolate` (`language/interop.md`, section 11).
-pub fn cn_isolate() {
-    ISOLATE.set(true);
+pub fn isolate() {
+    let here = std::thread::current().id();
+    let first = ISOLATE.get_or_init(|| here);
+    if cfg!(debug_assertions) && *first != here {
+        trap("wrong thread");
+    }
+    CN.with(|s| s.isolate.set(true));
 }
 
-/// The first line of the trap that `payload` carries: a `CnTrap`; the native panic of `/` or `%` by
-/// zero, which a form without `zeroTest` meets, as the line of its trap (ERR2, "Native failures");
-/// or a foreign exception (ERR5; `execution.md`, section 5.6).
-pub(crate) fn trap_line(payload: &(dyn Any + Send)) -> &str {
+#[inline(always)]
+pub fn check_thread() {
+    if cfg!(debug_assertions) && !CN.with(|s| s.isolate.get()) {
+        trap("wrong thread");
+    }
+}
+
+pub fn trap_line(payload: &(dyn Any + Send)) -> String {
     if let Some(trap) = payload.downcast_ref::<CnTrap>() {
-        return &trap.line;
+        return trap.line.clone();
     }
-    match payload.downcast_ref::<&str>() {
-        Some(
-            &("attempt to divide by zero"
-            | "attempt to calculate the remainder with a divisor of zero"),
-        ) => "canoa: trap: division by zero",
-        _ => "canoa: trap: foreign exception",
+    let message = payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied());
+    if message.is_some_and(|s| s.starts_with("index out of bounds: ")) {
+        "canoa: trap: index out of range".into()
+    } else {
+        "canoa: trap: foreign exception".into()
     }
 }
 
-/// Step 7 of section 3.6: flushes standard output, writes the trap line and its line feed to
-/// standard error in one write, and ends the process with 70.
-fn stop(line: &str) -> ! {
-    flush();
+pub fn cn_trap_exit(line: &str) -> ! {
+    cn_flush();
     let _ = std::io::stderr()
         .lock()
         .write_all(format!("{line}\n").as_bytes());
     std::process::exit(70)
 }
 
-/// The panic hook of section 5.5 (CD-execution-27).
 fn hook(info: &PanicHookInfo<'_>, previous: &(dyn Fn(&PanicHookInfo<'_>) + Sync + Send)) {
-    if !ISOLATE.get() {
+    if !CN.with(|s| s.isolate.get()) {
         previous(info);
     } else if cfg!(panic = "abort") {
-        stop(trap_line(info.payload()));
+        cn_trap_exit(&trap_line(info.payload()));
     }
 }
 
-/// The work of the start function of a program around `main`, which gives the status
-/// (section 3.6). Async (step 5) and the arguments (step 4) come after M1.
-pub fn start(main: impl FnOnce() -> i64) -> i32 {
-    // 1. Mark: the buffer of `print`, with the one test whether standard output is a terminal.
-    let terminal = std::io::stdout().is_terminal();
-    OUT.set(Some(Out {
-        bytes: Vec::new(),
-        terminal,
-    }));
-    // 2. Handlers.
+pub fn cn_start() {
+    CN.with(|s| {
+        s.under_main.set(true);
+        s.terminal.set(std::io::stdout().is_terminal());
+    });
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |info| hook(info, &previous)));
-    // 3. Isolate.
-    cn_isolate();
-    // 6 to 8. The main task; a trap, or a status outside 0 to 255, ends the program with 70.
-    let status = match panic::catch_unwind(AssertUnwindSafe(main)) {
-        Ok(status) => status,
-        Err(payload) => stop(trap_line(payload.as_ref())),
-    };
-    let Ok(status) = u8::try_from(status) else {
-        stop("canoa: trap: conversion out of range")
-    };
-    // 11 and 12. Flush, and return the status.
-    flush();
-    i32::from(status)
+}
+
+pub fn cn_set_args(args: impl IntoIterator<Item = std::ffi::OsString>) {
+    CN.with(|s| {
+        *s.args.borrow_mut() = args
+            .into_iter()
+            .skip(1)
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    });
+}
+
+pub fn args() -> Vec<String> {
+    CN.with(|s| s.args.borrow().clone())
+}
+
+pub fn cn_main_task<R>(f: impl FnOnce() -> R) -> R {
+    match panic::catch_unwind(AssertUnwindSafe(f)) {
+        Ok(value) => value,
+        Err(payload) => cn_trap_exit(&trap_line(payload.as_ref())),
+    }
+}
+
+pub fn cn_status(value: i64) -> i32 {
+    if !(0..=255).contains(&value) {
+        cn_trap_exit("canoa: trap: conversion out of range");
+    }
+    value as i32
+}
+
+pub fn cn_end(status: i32) -> i32 {
+    cn_flush();
+    if CN.with(|s| s.unobserved.get()) {
+        70
+    } else {
+        status
+    }
+}
+
+pub fn str_count(s: &str) -> i64 {
+    s.chars().count() as i64
 }

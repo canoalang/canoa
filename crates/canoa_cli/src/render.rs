@@ -8,13 +8,21 @@ use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
 use canoa_base::{Diagnostic, FileId, Severity, Span};
 use canoa_project::Snapshot;
 
-// spec gap: no chapter gives the human form beyond its columns (section 5.7). It is the form of
-// `annotate-snippets` without colors: the title with the level and the code, the file with the
-// primary span and the labels, a snippet for each other file that a label names, the notes, and
-// one `help` line for each fix. An empty line ends each diagnostic.
 /// The diagnostics in the human form. The snapshot gives each file its path and text.
 pub(crate) fn human(snapshot: &Snapshot, diagnostics: &[(FileId, Diagnostic)]) -> String {
-    let renderer = Renderer::plain();
+    human_colored(snapshot, diagnostics, false)
+}
+
+pub(crate) fn human_colored(
+    snapshot: &Snapshot,
+    diagnostics: &[(FileId, Diagnostic)],
+    colored: bool,
+) -> String {
+    let renderer = if colored {
+        Renderer::styled()
+    } else {
+        Renderer::plain()
+    };
     let mut out = String::new();
     for (file, diagnostic) in diagnostics {
         out.push_str(&one(&renderer, snapshot, *file, diagnostic));
@@ -53,16 +61,32 @@ fn one(renderer: &Renderer, snapshot: &Snapshot, file: FileId, diagnostic: &Diag
         .notes
         .iter()
         .map(|note| Level::NOTE.message(&**note));
-    let fixes = diagnostic
+    let fix_titles: Vec<_> = diagnostic
         .fixes
         .iter()
-        .map(|fix| Level::HELP.message(&*fix.title));
+        .map(|f| {
+            format!(
+                "{}{}",
+                f.title,
+                if f.safe {
+                    " (canoa fix applies it)"
+                } else {
+                    ""
+                }
+            )
+        })
+        .collect();
+    let fixes = fix_titles.iter().map(|title| Level::HELP.message(&**title));
     let group = level
         .primary_title(&*diagnostic.message)
         .id(diagnostic.code.to_string())
         .elements(snippets)
         .elements(notes.chain(fixes));
     renderer.render(&[group])
+}
+
+pub(crate) fn diagnostic(snapshot: &Snapshot, file: FileId, d: &Diagnostic) -> String {
+    one(&Renderer::plain(), snapshot, file, d) + "\n"
 }
 
 /// The span inside the text and on `char` boundaries, so no span makes the renderer panic.
@@ -97,9 +121,9 @@ mod tests {
             notes: vec![
                 "The keys here are `name`, `src`, `main`, `dependencies` and `targets`.".into(),
             ],
-            ..Diagnostic::new(Code(5002), Span::new(21, 24), "Unknown key `x`.")
+            ..Diagnostic::new(Code(5003), Span::new(21, 24), "Unknown key `x`.")
         };
-        let mut unused = Diagnostic::new(Code(2902), Span::new(18, 20), "`é` is never read.");
+        let mut unused = Diagnostic::new(Code(9004), Span::new(18, 20), "`é` is never read.");
         unused.labels.push(Label {
             file: main,
             span: Span::new(27, 29),
@@ -123,7 +147,7 @@ mod tests {
         );
         let out = human(&snapshot, &[(root, unknown), (main, unused), (main, panic)]);
         expect![[r#"
-            error[CN5002]: Unknown key `x`.
+            error[CN5003]: Unknown key `x`.
              --> canoa.json:3:3
               |
             3 |   "x": 1
@@ -131,7 +155,7 @@ mod tests {
               |
               = note: The keys here are `name`, `src`, `main`, `dependencies` and `targets`.
 
-            warning[CN2902]: `é` is never read.
+            warning[CN9004]: `é` is never read.
              --> src/main.cn:2:7
               |
             2 |   let é = 1
@@ -144,7 +168,7 @@ mod tests {
             1 | export fn f() {}
               |           - see `f`
               |
-              = help: Remove the variable
+              = help: Remove the variable (canoa fix applies it)
 
             error[CN0001]: The compiler panicked in `check`: boom
              --> src/main.cn:2:7
@@ -166,10 +190,10 @@ mod tests {
         let snapshot = workspace.snapshot();
         let hint = Diagnostic {
             severity: Severity::Hint,
-            ..Diagnostic::new(Code(2902), Span::new(0, 0), "A hint.")
+            ..Diagnostic::new(Code(3103), Span::new(0, 0), "A hint.")
         };
         expect![[r#"
-            hint[CN2902]: A hint.
+            hint[CN3103]: A hint.
              --> src/empty.cn:1:1
               |
             1 |
@@ -177,5 +201,26 @@ mod tests {
 
         "#]]
         .assert_eq(&human(&snapshot, &[(empty, hint)]));
+    }
+    #[test]
+    fn human_columns_count_scalars_after_an_astral_character() {
+        let text = "const s = \"😀\"; missing\n";
+        let start = text.find("missing").unwrap();
+        let column = text[..start].chars().count() + 1;
+        let mut workspace = Workspace::new(1);
+        let file = workspace.set_text("src/main.cn", Arc::from(text));
+        let snapshot = workspace.snapshot();
+        let d = Diagnostic::new(
+            Code(2003),
+            Span::new(start as u32, start as u32 + 7),
+            "Cannot find `missing`.",
+        );
+        let rendered = diagnostic(&snapshot, file, &d);
+        assert!(
+            rendered.contains(&format!("src/main.cn:1:{column}")),
+            "{rendered}"
+        );
+        assert!(rendered.ends_with('\n'));
+        assert!(!rendered.contains('\u{1b}'));
     }
 }

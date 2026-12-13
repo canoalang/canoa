@@ -85,7 +85,7 @@ private fun cnStdoutIsTerminal(): Boolean {
  * The start function of MOD3 (execution, sections 3.6 and 5.5). It runs `main` inside the boundary of the main
  * task and gives the exit status; after a trap it flushes, writes the trap line and exits with 70.
  */
-fun cnRunMain(main: () -> Long): Int {
+fun cnStart(args: Array<String>, main: () -> Long): Int {
     cnIsolate.set(Thread.currentThread())
     cnTerminal = cnStdoutIsTerminal()
     cnOut = ByteArray(CN_OUT_MAX)
@@ -362,6 +362,10 @@ fun cnStrCompare(a: String, b: String): Long {
     }
     return if (x < y) -1L else 1L
 }
+
+
+/** Counts Unicode scalar values, not UTF-16 units (STR2). */
+fun cnStrCount(s: String): Long = s.codePointCount(0, s.length).toLong()
 
 // endregion
 // region cell

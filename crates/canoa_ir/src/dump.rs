@@ -1,0 +1,494 @@
+//! The human-readable IR of section 5, restricted to the M1 node set.
+
+use crate::*;
+
+pub fn dump(ir: &FileIr) -> String {
+    let mut out = String::new();
+    for (i, item) in ir.items.iter().enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        let locals = match &item.kind {
+            ItemKind::Fn(f) => &f.locals,
+            ItemKind::State(s) => &s.locals,
+            ItemKind::Main(_) => {
+                let ItemKind::Main(main) = &item.kind else {
+                    unreachable!()
+                };
+                out.push_str(&format!(
+                    "main cn_main -> {}{}{}{}\n",
+                    item_name(ir, ItemRef::Own(main.main)),
+                    flag(main.takes_args, "args"),
+                    flag(main.returns_int, "int"),
+                    flag(main.is_async, "async")
+                ));
+                continue;
+            }
+        };
+        let labels = match &item.kind {
+            ItemKind::Fn(f) => Some(&f.labels),
+            _ => None,
+        };
+        let d = Dump { ir, locals, labels };
+        match &item.kind {
+            ItemKind::Fn(f) => {
+                out.push_str(vis(f.vis));
+                out.push_str("fn ");
+                out.push_str(&name(&f.name));
+                out.push('(');
+                out.push_str(
+                    &f.params
+                        .iter()
+                        .map(|p| {
+                            format!(
+                                "{} {}",
+                                match p.mode {
+                                    ParamMode::Read => "read",
+                                    ParamMode::Owned => "owned",
+                                },
+                                d.local(p.local)
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+                out.push_str(&format!(
+                    "): {}{}{}{} {{\n",
+                    ty(ir, f.result),
+                    flag(f.is_async, "async"),
+                    flag(f.isolation == Isolation::MainActor, "MainActor"),
+                    flag(f.kotlin_inline, "inline")
+                ));
+                d.block(&f.body, 1, &mut out);
+                out.push_str("}\n");
+            }
+            ItemKind::State(s) => {
+                out.push_str(&format!(
+                    "{}state {} {}: {} = ",
+                    vis(s.vis),
+                    if s.is_let { "let" } else { "const" },
+                    name(&s.name),
+                    ty(ir, s.ty)
+                ));
+                match &s.init {
+                    StateInit::Constant(e) => {
+                        out.push_str(&d.expr(e, 0));
+                        out.push('\n');
+                    }
+                    StateInit::Lazy(b) => {
+                        out.push_str("lazy {\n");
+                        d.block(b, 1, &mut out);
+                        out.push_str("}\n");
+                    }
+                }
+            }
+            ItemKind::Main(_) => unreachable!(),
+        }
+    }
+    out
+}
+
+fn flag(on: bool, text: &str) -> String {
+    if on {
+        format!(" #{text}")
+    } else {
+        String::new()
+    }
+}
+fn vis(v: Vis) -> &'static str {
+    match v {
+        Vis::Private => "",
+        Vis::Export => "export ",
+        Vis::Public => "public ",
+    }
+}
+fn name(n: &Name) -> String {
+    match n {
+        Name::User(s) => s.to_string(),
+        Name::Label(n) => format!("cn_l{n}"),
+        Name::Temp { prefix, n } => format!(
+            "cn_{}{n}",
+            match prefix {
+                TempPrefix::T => "t",
+                TempPrefix::B => "b",
+                TempPrefix::S => "s",
+                TempPrefix::I => "i",
+                TempPrefix::W => "w",
+            }
+        ),
+    }
+}
+fn ty(ir: &FileIr, id: TypeId) -> &'static str {
+    match ir.types[id] {
+        Type::Void => "void",
+        Type::Never => "never",
+        Type::Bool => "bool",
+        Type::Int => "int",
+        Type::Float => "float",
+        Type::String => "string",
+    }
+}
+fn item_name(ir: &FileIr, r: ItemRef) -> String {
+    match r {
+        ItemRef::Own(i) => match &ir.items[i.0 as usize].kind {
+            ItemKind::Fn(f) => name(&f.name),
+            ItemKind::State(s) => name(&s.name),
+            ItemKind::Main(_) => "cn_main".into(),
+        },
+        ItemRef::Other(i) => {
+            let other = &ir.others[i];
+            format!(
+                "{}::{}",
+                other.module,
+                match &other.kind {
+                    OtherKind::Fn(f) => name(&f.name),
+                    OtherKind::State { name: n, .. } => name(n),
+                }
+            )
+        }
+    }
+}
+fn reason(r: CopyReason) -> &'static str {
+    match r {
+        CopyReason::Unproved => "unproved",
+        CopyReason::UsedLater => "used-later",
+        CopyReason::ChangesWhileViewed => "changes-while-viewed",
+        CopyReason::ParamStored => "param-stored",
+        CopyReason::SharedAcrossCall => "shared-across-call",
+        CopyReason::CopyInOut => "copy-in-out",
+        CopyReason::Capture => "capture",
+        CopyReason::FrozenCapture => "frozen-capture",
+        CopyReason::SwiftPayload => "swift-payload",
+        CopyReason::Boundary => "boundary",
+    }
+}
+fn bin(op: BinOp) -> (&'static str, u8) {
+    match op {
+        BinOp::Add => ("+", 7),
+        BinOp::Sub => ("-", 7),
+        BinOp::Mul => ("*", 8),
+        BinOp::Div => ("/", 8),
+        BinOp::Rem => ("%", 8),
+        BinOp::Pow => ("**", 9),
+        BinOp::Eq => ("==", 5),
+        BinOp::Ne => ("!=", 5),
+        BinOp::Lt => ("<", 6),
+        BinOp::Le => ("<=", 6),
+        BinOp::Gt => (">", 6),
+        BinOp::Ge => (">=", 6),
+    }
+}
+struct Dump<'a> {
+    ir: &'a FileIr,
+    locals: &'a canoa_base::IdVec<LocalId, Local>,
+    labels: Option<&'a canoa_base::IdVec<LabelId, Name>>,
+}
+impl Dump<'_> {
+    fn label(&self, id: LabelId) -> String {
+        name(&self.labels.expect("labels belong to a function")[id])
+    }
+    fn local(&self, id: LocalId) -> String {
+        let l = &self.locals[id];
+        format!(
+            "{}: {}{}{}{}",
+            name(&l.name),
+            ty(self.ir, l.ty),
+            flag(l.repr == LocalRepr::Builder, "builder"),
+            flag(l.unused, "unused"),
+            match l.counter {
+                None => "",
+                Some(CounterMark::Counter32) => " #counter32",
+                Some(CounterMark::Counter64) => " #counter64",
+            }
+        )
+    }
+    fn place(&self, p: &Place) -> String {
+        match p.root {
+            Root::Local(l) => name(&self.locals[l].name),
+            Root::State(i) => item_name(self.ir, i),
+        }
+    }
+    fn scratch(&self, s: Scratch) -> String {
+        let roles = [
+            ("t", s.t),
+            ("p", s.p),
+            ("x", s.x),
+            ("y", s.y),
+            ("s", s.s),
+            ("i", s.i),
+        ]
+        .into_iter()
+        .filter_map(|(r, l)| l.map(|l| format!("{r}: {}", name(&self.locals[l].name))))
+        .collect::<Vec<_>>();
+        if roles.is_empty() {
+            String::new()
+        } else {
+            format!(" #scratch({})", roles.join(", "))
+        }
+    }
+    fn marks(&self, m: OpMark, s: Scratch, checked: bool) -> String {
+        format!(
+            "{}{}{}{}{}",
+            if checked && m.proof != Proof::Checked {
+                format!(" #{:?}", m.proof)
+            } else {
+                String::new()
+            },
+            flag(m.zero_test, "zero-test"),
+            flag(m.non_negative, "non-negative"),
+            flag(m.in_index, "in-index"),
+            self.scratch(s)
+        )
+    }
+    fn expr(&self, e: &Expr, parent: u8) -> String {
+        let (text, prec) = match &e.kind {
+            ExprKind::Lit(l) => (
+                match l {
+                    Lit::Bool(v) => v.to_string(),
+                    Lit::Int(v) => v.to_string(),
+                    Lit::Float(v) => {
+                        let mut t = float_literal(*v);
+                        if v.is_finite() && !t.contains(['.', 'e']) {
+                            t.push_str(".0")
+                        }
+                        t
+                    }
+                    Lit::Str(s) => format!("{s:?}"),
+                },
+                12,
+            ),
+            ExprKind::Use { place, how } => (
+                format!(
+                    "{}{}",
+                    match how {
+                        Use::Read | Use::Store(StoreMark::Plain) => String::new(),
+                        Use::Store(StoreMark::Move) => "move ".into(),
+                        Use::Store(StoreMark::Alias) => "alias ".into(),
+                        Use::Store(StoreMark::Share) => "share ".into(),
+                        Use::Store(StoreMark::Copy(r)) => format!("copy({}) ", reason(*r)),
+                    },
+                    self.place(place)
+                ),
+                12,
+            ),
+            ExprKind::Call(c) => {
+                let callee = match c.callee {
+                    Callee::Fn(i) => item_name(self.ir, i),
+                    Callee::Intrinsic(i) => format!("@{}", info(i).key),
+                };
+                let args = c
+                    .args
+                    .iter()
+                    .map(|Arg::Value(a)| self.expr(a, 0))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let type_args = if c.type_args.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "<{}>",
+                        c.type_args
+                            .iter()
+                            .map(|&t| ty(self.ir, t))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
+                (
+                    format!(
+                        "{callee}{type_args}({args}){}{}",
+                        flag(c.fit_test, "fit"),
+                        self.marks(
+                            c.mark,
+                            c.scratch,
+                            matches!(
+                                c.callee,
+                                Callee::Intrinsic(Intrinsic::IntDiv | Intrinsic::IntConstruct)
+                            )
+                        )
+                    ),
+                    11,
+                )
+            }
+            ExprKind::Unary {
+                op,
+                operand,
+                mark,
+                scratch,
+            } => (
+                format!(
+                    "{}{}{}",
+                    if *op == UnOp::Neg { "-" } else { "!" },
+                    self.expr(operand, 10),
+                    self.marks(
+                        *mark,
+                        *scratch,
+                        *op == UnOp::Neg && self.ir.types[e.ty] == Type::Int
+                    )
+                ),
+                10,
+            ),
+            ExprKind::Binary {
+                op,
+                lhs,
+                rhs,
+                mark,
+                scratch,
+            } => {
+                let (op_text, p) = bin(*op);
+                (
+                    format!(
+                        "{} {op_text} {}{}",
+                        self.expr(lhs, if *op == BinOp::Pow { p + 1 } else { p }),
+                        self.expr(rhs, if *op == BinOp::Pow { p } else { p + 1 }),
+                        self.marks(
+                            *mark,
+                            *scratch,
+                            self.ir.types[lhs.ty] == Type::Int
+                                && matches!(
+                                    op,
+                                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Rem | BinOp::Pow
+                                )
+                        )
+                    ),
+                    p,
+                )
+            }
+            ExprKind::And(a, b) => (format!("{} && {}", self.expr(a, 4), self.expr(b, 5)), 4),
+            ExprKind::Or(a, b) => (format!("{} || {}", self.expr(a, 3), self.expr(b, 4)), 3),
+            ExprKind::Cond { cond, then, els } => (
+                format!(
+                    "{} ? {} : {}",
+                    self.expr(cond, 3),
+                    self.expr(then, 0),
+                    self.expr(els, 2)
+                ),
+                2,
+            ),
+            ExprKind::Template(t) => {
+                let mut out = "`".to_string();
+                for part in &t.parts {
+                    match part {
+                        TemplatePart::Text(s) => out.push_str(
+                            &s.replace('\\', "\\\\")
+                                .replace('`', "\\`")
+                                .replace("${", "\\${"),
+                        ),
+                        TemplatePart::Hole(e) => out.push_str(&format!("${{{}}}", self.expr(e, 0))),
+                    }
+                }
+                out.push('`');
+                out.push_str(&self.scratch(t.scratch));
+                (out, 12)
+            }
+        };
+        if prec < parent {
+            format!("({text})")
+        } else {
+            text
+        }
+    }
+    fn block(&self, b: &Block, depth: usize, out: &mut String) {
+        for st in &b.stmts {
+            out.push_str(&"  ".repeat(depth));
+            match &st.kind {
+                StmtKind::Let { local, init } => {
+                    out.push_str(if init.is_none() || self.locals[*local].changed {
+                        "let "
+                    } else {
+                        "const "
+                    });
+                    out.push_str(&self.local(*local));
+                    if let Some(e) = init {
+                        out.push_str(" = ");
+                        out.push_str(&self.expr(e, 0));
+                    }
+                }
+                StmtKind::Assign {
+                    place,
+                    op,
+                    value,
+                    mark,
+                    scratch,
+                } => out.push_str(&format!(
+                    "{} {}= {}{}",
+                    self.place(place),
+                    match op {
+                        None => "",
+                        Some(AssignOp::Add) => "+",
+                        Some(AssignOp::Sub) => "-",
+                        Some(AssignOp::Mul) => "*",
+                        Some(AssignOp::Div) => "/",
+                        Some(AssignOp::Rem) => "%",
+                    },
+                    self.expr(value, 0),
+                    self.marks(*mark, *scratch, op.is_some())
+                )),
+                StmtKind::Expr(e) => out.push_str(&self.expr(e, 0)),
+                StmtKind::Drop(e) => out.push_str(&format!("_ = {}", self.expr(e, 0))),
+                StmtKind::Scope(b) => {
+                    out.push_str("scope {\n");
+                    self.block(b, depth + 1, out);
+                    out.push_str(&format!("{}}}", "  ".repeat(depth)));
+                }
+                StmtKind::If { cond, then, els } => {
+                    out.push_str(&format!("if {} {{\n", self.expr(cond, 0)));
+                    self.block(then, depth + 1, out);
+                    out.push_str(&format!("{}}}", "  ".repeat(depth)));
+                    if !els.stmts.is_empty() {
+                        out.push_str(" else {\n");
+                        self.block(els, depth + 1, out);
+                        out.push_str(&format!("{}}}", "  ".repeat(depth)));
+                    }
+                }
+                StmtKind::While { label, cond, body } => {
+                    if let Some(l) = label {
+                        out.push_str(&format!("{}: ", self.label(*l)));
+                    }
+                    out.push_str(&format!("while {} {{\n", self.expr(cond, 0)));
+                    self.block(body, depth + 1, out);
+                    out.push_str(&format!("{}}}", "  ".repeat(depth)));
+                }
+                StmtKind::ForRange {
+                    label,
+                    counter,
+                    range,
+                    body,
+                } => {
+                    if let Some(l) = label {
+                        out.push_str(&format!("{}: ", self.label(*l)));
+                    }
+                    out.push_str(&format!(
+                        "for {} in {}{}{} {{\n",
+                        name(&self.locals[*counter].name),
+                        self.expr(&range.from, 0),
+                        if range.closed { "..=" } else { "..<" },
+                        self.expr(&range.to, 0)
+                    ));
+                    self.block(body, depth + 1, out);
+                    out.push_str(&format!("{}}}", "  ".repeat(depth)));
+                }
+                StmtKind::Return(e) => {
+                    out.push_str("return");
+                    if let Some(e) = e {
+                        out.push(' ');
+                        out.push_str(&self.expr(e, 0));
+                    }
+                }
+                StmtKind::Break(l) | StmtKind::Continue(l) => {
+                    out.push_str(if matches!(st.kind, StmtKind::Break(_)) {
+                        "break"
+                    } else {
+                        "continue"
+                    });
+                    if let Some(l) = l {
+                        out.push_str(&format!(" {}", self.label(*l)));
+                    }
+                }
+                StmtKind::Unreachable => out.push_str("unreachable"),
+            }
+            out.push_str(&flag(st.split, "split"));
+            out.push('\n');
+        }
+    }
+}

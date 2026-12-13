@@ -14,6 +14,7 @@ type CnProcess = {
   exit(code: number): never;
   on(event: string, listener: (error: unknown) => void): unknown;
   getBuiltinModule(id: "node:fs"): CnFs;
+  getBuiltinModule(id: "node:tty"): { isatty(fd: number): boolean };
 };
 declare const console: { log(text: string): void; error(text: string): void };
 declare const TextEncoder: new () => { encode(text: string): Uint8Array };
@@ -200,31 +201,39 @@ function cn_fail(e: unknown): never {
   return (cn_process as CnProcess).exit(70);
 }
 
-// spec gap: the start function `cn_main` of each program calls this function; its name and its form wait for the
-// target chapter. `main` is the function `main` of the entry module, which takes `args: string[]` or nothing.
-/** Runs `main` under the start function: steps 1, 2, 4, 6, 7, 8 and 12 of section 3.6 for a synchronous `main`. */
-export function cn_start(main: (args: string[]) => number | void): void {
-  const p = cn_process;
+/** MOD3 startup for the synchronous M1 language. */
+export function cn_start(_keepAlive: boolean): void {
   cn_underMain = true;
-  if (p === undefined) {
-    try {
-      main([]);
-    } catch (e) {
-      if (cn_isLimit(e)) throw e;
-      console.error(cn_line(e));
-    }
-    return;
+  const p = cn_process;
+  if (p !== undefined) {
+    cn_tty = p.getBuiltinModule("node:tty").isatty(1);
+    p.on("exit", cn_flush);
+    p.on("uncaughtException", cn_mainTrap);
+    p.on("unhandledRejection", cn_mainTrap);
   }
-  cn_tty = p.stdout.isTTY === true;
-  p.on("exit", cn_flush);
-  p.on("uncaughtException", cn_fail);
-  p.on("unhandledRejection", cn_fail);
-  let status = 0;
-  try {
-    const result = main(p.argv.slice(2));
-    if (typeof result === "number") status = result >= 0 && result <= 255 ? result : cn_convTrap();
-  } catch (e) {
-    cn_fail(e);
-  }
-  p.exitCode = status;
+}
+
+export function cn_args(): string[] {
+  return cn_underMain && cn_process !== undefined ? cn_process.argv.slice(2).map((a) => a.toWellFormed()) : [];
+}
+
+export function cn_end(status: number): void {
+  if (status < 0 || status > 255) cn_convTrap();
+  if (cn_process !== undefined) cn_process.exitCode = status;
+}
+
+export function cn_mainTrap(e: unknown): void {
+  if (cn_process !== undefined) cn_fail(e);
+  if (cn_isLimit(e)) throw e;
+  console.error(cn_line(e));
+}
+
+export function cn_unreachable(): never {
+  throw new Error("canoa: unreachable");
+}
+
+export function cn_strCount(s: string): number {
+  let n = 0;
+  for (const _scalar of s) n++;
+  return n;
 }

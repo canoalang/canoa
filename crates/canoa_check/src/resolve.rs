@@ -14,10 +14,15 @@ pub enum ImportTarget {
     Module(FileId),
     Foreign { target: Target, spec: Box<str> },
     Missing,
+    LeavesSource,
+    Ambiguous { cn: FileId, canoa: FileId },
 }
 
 pub struct ResolveInput<'a> {
     pub file: FileId,
+    pub path: &'a str,
+    pub entry: bool,
+    pub twin: Option<FileId>,
     pub summary: &'a Summary,
     /// One entry for each import of `summary`, in order.
     pub imports: &'a [ImportTarget],
@@ -77,6 +82,10 @@ pub struct Signatures {
     pub scopes: FxHashMap<FileId, FxHashMap<Box<str>, Vec<Binding>>>,
     /// The errors of step 2, in input order (CD-types-1 of `language/types-and-checking.md`).
     pub errors: Vec<SigError>,
+    pub entry: Option<FileId>,
+    // spec gap: lowering needs imported module paths and source extensions, absent from DefSig.
+    /// File id to (module path, source path), filled by the project driver.
+    pub modules: FxHashMap<FileId, (Box<str>, Box<str>)>,
 }
 
 /// An error of step 2. The summary holds no span, so the spans of `diagnostic` are empty and its files unset:
@@ -93,7 +102,9 @@ pub struct SigError {
 /// A place that a summary can name: an import or a test of a file by its index, or a part of a declaration.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SigPlace {
+    File(FileId),
     Import(FileId, u32),
+    ImportName(FileId, u32, u32),
     Test(FileId, u32),
     Decl(DefId, DeclPart),
 }
@@ -132,12 +143,21 @@ pub fn sig_diagnostic<'a>(error: &SigError, hir_of: impl Fn(FileId) -> &'a FileH
             };
         }
     }
+    if diagnostic.code == canoa_base::Code(2001)
+        && let Some(label) = diagnostic.labels.first()
+    {
+        let line = hir_of(label.file).lines.line(label.span.start) + 1;
+        diagnostic.message = diagnostic.message.replace("<line>", &line.to_string());
+    }
     diagnostic
 }
 
 fn place_file(at: SigPlace) -> FileId {
     match at {
-        SigPlace::Import(file, _) | SigPlace::Test(file, _) => file,
+        SigPlace::Import(file, _)
+        | SigPlace::ImportName(file, _, _)
+        | SigPlace::Test(file, _)
+        | SigPlace::File(file) => file,
         SigPlace::Decl(def, _) => def.file,
     }
 }
@@ -145,7 +165,20 @@ fn place_file(at: SigPlace) -> FileId {
 fn place_span<'a>(at: SigPlace, hir_of: &impl Fn(FileId) -> &'a FileHir) -> Span {
     let hir = hir_of(place_file(at));
     match at {
-        SigPlace::Import(_, i) => import_span(hir, i as usize),
+        SigPlace::File(_) => Span::default(),
+        SigPlace::Import(_, i) => hir
+            .index
+            .imports
+            .get(i as usize)
+            .map(|site| site.specifier)
+            .unwrap_or_default(),
+        SigPlace::ImportName(_, i, n) => hir
+            .index
+            .imports
+            .get(i as usize)
+            .and_then(|site| site.names.get(n as usize))
+            .copied()
+            .unwrap_or_default(),
         SigPlace::Test(_, i) => hir
             .items
             .iter()
@@ -154,38 +187,6 @@ fn place_span<'a>(at: SigPlace, hir_of: &impl Fn(FileId) -> &'a FileHir) -> Span
             .map_or(Span::default(), |(id, _)| hir.index.items[id]),
         SigPlace::Decl(def, part) => decl_span(hir, def.decl, part),
     }
-}
-
-/// The span of import `i`: the cover of its names. The summary keeps no span, so the names of the
-/// imports before it count the occurrences to skip.
-// spec gap: `SourceIndex` holds no span of an import and no span of its module specifier, so an import
-// with no name has the empty span, and an error of one name of an import covers all its names.
-fn import_span(hir: &FileHir, i: usize) -> Span {
-    let count = |names: &ImportNames| match names {
-        ImportNames::Names(names) => names
-            .iter()
-            .map(|(name, local)| if name == local { 1 } else { 2 })
-            .sum(),
-        ImportNames::ReExport(names) => names.len(),
-        ImportNames::All(_) | ImportNames::Default(_) | ImportNames::ReExportAll(Some(_)) => 1,
-        ImportNames::Bare | ImportNames::ReExportAll(None) => 0,
-    };
-    let Some(import) = hir.summary.imports.get(i) else {
-        return Span::default();
-    };
-    let skip: usize = hir.summary.imports[..i]
-        .iter()
-        .map(|import| count(&import.names))
-        .sum();
-    hir.index
-        .occurrences
-        .iter()
-        .filter(|o| matches!(o.role, Role::ImportName | Role::ImportAlias))
-        .skip(skip)
-        .take(count(&import.names))
-        .map(|o| o.span)
-        .reduce(Span::cover)
-        .unwrap_or_default()
 }
 
 /// The span of a part of a declaration in the HIR of its file.
@@ -227,6 +228,7 @@ pub(crate) fn name_span(hir: &FileHir, whole: Span) -> Span {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Binding {
+    Error,
     Def(DefId),
     Module(FileId),
     Foreign {
@@ -349,8 +351,90 @@ const PRELUDE_FILES: u32 = 4;
 pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
     let by_file: FxHashMap<FileId, &ResolveInput<'_>> =
         files.iter().map(|input| (input.file, input)).collect();
-    let mut sigs = Signatures::default();
+    let mut sigs = Signatures {
+        entry: files
+            .iter()
+            .find(|input| {
+                input.entry
+                    && input.summary.decls.iter().any(|d| {
+                        d.name.as_ref() == "main"
+                            && d.owner.is_none()
+                            && matches!(d.kind, DeclKind::Fn(_))
+                    })
+            })
+            .map(|input| input.file),
+        ..Signatures::default()
+    };
     for input in files {
+        if let Some(twin) = input.twin {
+            let other = by_file.get(&twin).map(|i| i.path).unwrap_or("module.canoa");
+            let mut diagnostic = diag(
+                "same-module-name",
+                Span::default(),
+                format!("`{}` and `{other}` name one module.", input.path),
+            );
+            diagnostic.labels.push(crate::diag::label(
+                twin,
+                Span::default(),
+                "The other source file.",
+            ));
+            sigs.errors.push(SigError {
+                diagnostic,
+                at: SigPlace::File(input.file),
+                label_at: vec![SigPlace::File(twin)],
+                edit_at: Vec::new(),
+            });
+        }
+        for (n, (import, target)) in input.summary.imports.iter().zip(input.imports).enumerate() {
+            let (key, message) = match target {
+                ImportTarget::Missing => (
+                    "module-not-found",
+                    format!("Cannot find the module `{}`.", import.spec),
+                ),
+                ImportTarget::LeavesSource => (
+                    "import-leaves-source",
+                    format!("`{}` leaves the source folder of the package.", import.spec),
+                ),
+                _ => continue,
+            };
+            sigs.errors.push(SigError {
+                diagnostic: diag(key, Span::default(), message),
+                at: SigPlace::Import(input.file, n as u32),
+                label_at: Vec::new(),
+                edit_at: Vec::new(),
+            });
+        }
+        let mut names: FxHashMap<&str, DefId> = FxHashMap::default();
+        for (n, decl) in input.summary.decls.iter().enumerate() {
+            if !names_a_decl(decl) {
+                continue;
+            }
+            let def = DefId {
+                file: input.file,
+                decl: DeclIndex(n as u32),
+            };
+            if let Some(first) = names.insert(&decl.name, def) {
+                let mut diagnostic = diag(
+                    "duplicate-name",
+                    Span::default(),
+                    format!(
+                        "`{}` is declared two times in this scope; the first is on line `<line>`.",
+                        decl.name
+                    ),
+                );
+                diagnostic.labels.push(crate::diag::label(
+                    input.file,
+                    Span::default(),
+                    "First declaration.",
+                ));
+                sigs.errors.push(SigError {
+                    diagnostic,
+                    at: SigPlace::Decl(def, DeclPart::Name),
+                    label_at: vec![SigPlace::Decl(first, DeclPart::Name)],
+                    edit_at: Vec::new(),
+                });
+            }
+        }
         let scope = scope(input, &by_file, &mut sigs.errors);
         sigs.scopes.insert(input.file, scope);
     }
@@ -380,6 +464,33 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 }),
                 kind,
             };
+            if sigs.entry == Some(input.file)
+                && decl.name.as_ref() == "main"
+                && decl.owner.is_none()
+            {
+                let valid = match &sig.kind {
+                    DefKind::Fn {
+                        type_params,
+                        params,
+                        result,
+                        ..
+                    } => {
+                        decl.vis == Vis::Export
+                            && type_params.is_empty()
+                            && matches!(result, Ty::Void | Ty::Int)
+                            && (params.is_empty()
+                                || (params.len() == 1
+                                    && params[0].ty == Ty::Array(Box::new(Ty::String))
+                                    && params[0].written == Written::Plain
+                                    && !params[0].has_default
+                                    && !params[0].rest))
+                    }
+                    _ => false,
+                };
+                if !valid {
+                    sigs.errors.push(SigError{diagnostic:diag("main-form",Span::default(),"`main` of the entry module has one of eight forms: `export fn main()`, with `async` or not, with the parameter `args: string[]` or not, and with the result type `int` or none."),at:SigPlace::Decl(def,DeclPart::Name),label_at:Vec::new(),edit_at:Vec::new()});
+                }
+            }
             sigs.defs.insert(def, sig);
         }
     }
@@ -399,8 +510,9 @@ fn scope(
     errors: &mut Vec<SigError>,
 ) -> FxHashMap<Box<str>, Vec<Binding>> {
     let mut scope: FxHashMap<Box<str>, Vec<Binding>> = FxHashMap::default();
-    let mut add = |name: &str, binding: Binding| scope.entry(name.into()).or_default().push(binding);
-    let defs = |file: FileId, summary: &Summary| {
+    let mut add =
+        |name: &str, binding: Binding| scope.entry(name.into()).or_default().push(binding);
+    fn defs(file: FileId, summary: &Summary) -> Vec<(DefId, &DeclSig)> {
         let decls = summary.decls.iter().enumerate();
         decls
             .map(move |(i, decl)| {
@@ -411,7 +523,7 @@ fn scope(
                 (def, decl)
             })
             .collect::<Vec<_>>()
-    };
+    }
     for (def, decl) in defs(input.file, input.summary) {
         if names_a_decl(decl) {
             add(&decl.name, Binding::Def(def));
@@ -427,7 +539,7 @@ fn scope(
                 let Some(other) = by_file.get(other) else {
                     continue;
                 };
-                for (name, local) in names {
+                for (n, (name, local)) in names.iter().enumerate() {
                     let found = defs(other.file, other.summary)
                         .into_iter()
                         .find(|(_, decl)| names_a_decl(decl) && decl.name == *name);
@@ -435,13 +547,17 @@ fn scope(
                         Some((def, decl)) if decl.vis != Vis::Private => {
                             add(local, Binding::Def(def));
                         }
-                        found => errors.push(not_exported(
-                            input.file,
-                            i,
-                            &import.spec,
-                            name,
-                            found.map(|(def, _)| def),
-                        )),
+                        found => {
+                            errors.push(not_exported(
+                                input.file,
+                                i,
+                                n,
+                                &import.spec,
+                                name,
+                                found.map(|(def, _)| def),
+                            ));
+                            add(local, Binding::Error);
+                        }
                     }
                 }
             }
@@ -455,7 +571,11 @@ fn scope(
                     add(local, binding);
                 }
             }
-            ImportTarget::Missing => {}
+            ImportTarget::Missing | ImportTarget::LeavesSource | ImportTarget::Ambiguous { .. } => {
+                for (_, local) in names {
+                    add(local, Binding::Error);
+                }
+            }
         }
     }
     for file in (0..PRELUDE_FILES).map(FileId) {
@@ -474,6 +594,7 @@ fn scope(
 fn not_exported(
     file: FileId,
     import: usize,
+    name_index: usize,
     spec: &str,
     name: &str,
     private: Option<DefId>,
@@ -495,7 +616,7 @@ fn not_exported(
     }
     SigError {
         diagnostic,
-        at: SigPlace::Import(file, import as u32),
+        at: SigPlace::ImportName(file, import as u32, name_index as u32),
         label_at: Vec::new(),
         edit_at,
     }
@@ -525,7 +646,12 @@ impl Types<'_> {
                     owner_params.iter().chain(&sig.type_params).collect();
                 let params = sig.params.iter().enumerate().map(|(i, param)| ParamTy {
                     name: param.name.clone().unwrap_or_default(),
-                    ty: self.ty(&param.ty, &names, (def, DeclPart::ParamType(i as u32)), errors),
+                    ty: self.ty(
+                        &param.ty,
+                        &names,
+                        (def, DeclPart::ParamType(i as u32)),
+                        errors,
+                    ),
                     written: param.written,
                     has_default: param.has_default,
                     rest: param.rest,
@@ -597,9 +723,7 @@ impl Types<'_> {
     ) -> Ty {
         match text {
             TypeText::Missing => Ty::Error,
-            TypeText::Optional(inner) => {
-                Ty::Optional(Box::new(self.ty(inner, params, at, errors)))
-            }
+            TypeText::Optional(inner) => Ty::Optional(Box::new(self.ty(inner, params, at, errors))),
             TypeText::Array(inner) => Ty::Array(Box::new(self.ty(inner, params, at, errors))),
             TypeText::Named { path, args } => {
                 let args: Vec<Ty> = args
@@ -631,25 +755,28 @@ impl Types<'_> {
     /// The declaration of a type that the file sees by `name`.
     fn type_decl(&self, name: &str) -> Option<DefId> {
         let _ = self.file;
-        self.scope.get(name)?.iter().find_map(|binding| match binding {
-            Binding::Def(def) => {
-                let summary = self.by_file.get(&def.file)?.summary;
-                let decl = summary.decls.get(def.decl.0 as usize)?;
-                matches!(
-                    decl.kind,
-                    DeclKind::Record { .. }
-                        | DeclKind::Enum { .. }
-                        | DeclKind::Alias { .. }
-                        | DeclKind::ExternType { .. }
-                )
-                .then_some(*def)
-            }
-            _ => None,
-        })
+        self.scope
+            .get(name)?
+            .iter()
+            .find_map(|binding| match binding {
+                Binding::Def(def) => {
+                    let summary = self.by_file.get(&def.file)?.summary;
+                    let decl = summary.decls.get(def.decl.0 as usize)?;
+                    matches!(
+                        decl.kind,
+                        DeclKind::Record { .. }
+                            | DeclKind::Enum { .. }
+                            | DeclKind::Alias { .. }
+                            | DeclKind::ExternType { .. }
+                    )
+                    .then_some(*def)
+                }
+                _ => None,
+            })
     }
 }
 
-fn type_param(param: &&TypeParamText) -> TypeParamTy {
+fn type_param(param: &TypeParamText) -> TypeParamTy {
     TypeParamTy {
         name: param.name.clone(),
         bounds: capabilities(&param.bounds),
@@ -731,5 +858,144 @@ fn unknown_type(name: &str, (def, part): (DefId, DeclPart)) -> SigError {
         at,
         label_at: Vec::new(),
         edit_at,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{check, declaration_files, lower_hir};
+    fn sources(texts: &[&str]) -> Vec<FileHir> {
+        declaration_files()
+            .iter()
+            .map(|(_, text)| *text)
+            .chain(texts.iter().copied())
+            .enumerate()
+            .map(|(n, text)| {
+                let parsed = canoa_syntax::parse(text);
+                assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+                lower_hir(FileId(n as u32), text, &parsed)
+            })
+            .collect()
+    }
+    #[test]
+    fn missing_and_escaping_imports_bind_error_without_cascades() {
+        let hirs =
+            sources(&["import { value } from \"./other\"; export fn main() { print(value) }"]);
+        for (target, code) in [
+            (ImportTarget::Missing, 2201),
+            (ImportTarget::LeavesSource, 2202),
+        ] {
+            let targets = [target];
+            let inputs: Vec<_> = hirs
+                .iter()
+                .map(|hir| ResolveInput {
+                    file: hir.file,
+                    path: "main.cn",
+                    summary: &hir.summary,
+                    imports: if hir.file == FileId(10) {
+                        &targets
+                    } else {
+                        &[]
+                    },
+                    entry: hir.file == FileId(10),
+                    twin: None,
+                })
+                .collect();
+            let signatures = resolve(&inputs, &Configs::default());
+            assert_eq!(signatures.errors.len(), 1);
+            assert_eq!(signatures.errors[0].diagnostic.code, canoa_base::Code(code));
+            let diagnostic = sig_diagnostic(&signatures.errors[0], |file| &hirs[file.0 as usize]);
+            assert_eq!(
+                diagnostic.span,
+                Span::new(22, 31),
+                "span includes the quoted module specifier"
+            );
+            let types = check(FileId(10), &hirs[10], &signatures, &Configs::default());
+            assert!(types.diagnostics.is_empty(), "{:?}", types.diagnostics);
+        }
+    }
+    #[test]
+    fn missing_export_points_to_its_name_in_an_aliased_import() {
+        let hirs = sources(&[
+            "export fn okay() {}",
+            "import { okay, absent as alias } from \"./helper\"; export fn main() { print(alias) }",
+        ]);
+        let targets = [ImportTarget::Module(FileId(10))];
+        let inputs: Vec<_> = hirs
+            .iter()
+            .map(|hir| ResolveInput {
+                file: hir.file,
+                path: "main.cn",
+                summary: &hir.summary,
+                imports: if hir.file == FileId(11) {
+                    &targets
+                } else {
+                    &[]
+                },
+                entry: hir.file == FileId(11),
+                twin: None,
+            })
+            .collect();
+        let signatures = resolve(&inputs, &Configs::default());
+        assert_eq!(signatures.errors.len(), 1);
+        let diagnostic = sig_diagnostic(&signatures.errors[0], |file| &hirs[file.0 as usize]);
+        assert_eq!(diagnostic.span, Span::new(15, 21));
+        let types = check(FileId(11), &hirs[11], &signatures, &Configs::default());
+        assert!(types.diagnostics.is_empty(), "{:?}", types.diagnostics);
+    }
+    #[test]
+    fn source_twins_report_once_at_second_path() {
+        let hirs = sources(&["export fn main() {}", "export fn helper() {}"]);
+        let inputs: Vec<_> = hirs
+            .iter()
+            .map(|hir| ResolveInput {
+                file: hir.file,
+                path: if hir.file == FileId(10) {
+                    "main.cn"
+                } else {
+                    "main.canoa"
+                },
+                summary: &hir.summary,
+                imports: &[],
+                entry: hir.file == FileId(10),
+                twin: if hir.file == FileId(10) {
+                    Some(FileId(11))
+                } else {
+                    None
+                },
+            })
+            .collect();
+        let signatures = resolve(&inputs, &Configs::default());
+        assert_eq!(signatures.errors.len(), 1);
+        let error = &signatures.errors[0];
+        assert_eq!(error.diagnostic.code, canoa_base::Code(2200));
+        assert_eq!(error.at, SigPlace::File(FileId(10)));
+        assert_eq!(error.label_at, [SigPlace::File(FileId(11))]);
+    }
+    #[test]
+    fn only_the_entry_main_has_the_entry_signature_rule() {
+        let hirs = sources(&["export fn main(n: int): int { return n }"]);
+        for entry in [false, true] {
+            let inputs: Vec<_> = hirs
+                .iter()
+                .map(|hir| ResolveInput {
+                    file: hir.file,
+                    path: "main.cn",
+                    summary: &hir.summary,
+                    imports: &[],
+                    entry: entry && hir.file == FileId(10),
+                    twin: None,
+                })
+                .collect();
+            let signatures = resolve(&inputs, &Configs::default());
+            assert_eq!(signatures.errors.len(), usize::from(entry));
+            if entry {
+                assert_eq!(
+                    signatures.errors[0].diagnostic.code,
+                    crate::diag::row("main-form").0
+                );
+            }
+        }
     }
 }

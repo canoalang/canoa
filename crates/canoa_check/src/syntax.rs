@@ -18,6 +18,7 @@ pub(crate) struct Syntax<'a> {
     bad_nodes: Vec<u32>,
     /// The number of `ErrorToken` tokens before each token.
     bad_tokens: Vec<u32>,
+    error_starts: Vec<u32>,
 }
 
 fn is_trivia(kind: K) -> bool {
@@ -40,11 +41,19 @@ impl<'a> Syntax<'a> {
         let nodes = parse.tree.nodes.iter();
         let bad_nodes = prefix(nodes.map(|node| matches!(node.kind, K::ErrorNode | K::TsForm)));
         let bad_tokens = prefix(parse.tokens.kinds.iter().map(|&kind| kind == K::ErrorToken));
+        let mut error_starts: Vec<_> = parse
+            .errors
+            .iter()
+            .filter(|d| d.severity == canoa_base::Severity::Error)
+            .map(|d| d.span.start)
+            .collect();
+        error_starts.sort_unstable();
         Syntax {
             text,
             parse,
             bad_nodes,
             bad_tokens,
+            error_starts,
         }
     }
 
@@ -127,8 +136,19 @@ impl<'a> Syntax<'a> {
         let n = tree.node(node);
         let first = (node.0 + 1 - n.subtree_len) as usize;
         let last = node.0 as usize + 1;
+        let start = self.parse.tokens.starts[n.token_start as usize];
+        let mut end_token = n.token_end;
+        while (end_token as usize) < self.parse.tokens.kinds.len() && is_trivia(self.tok(end_token))
+        {
+            end_token += 1;
+        }
+        let end = self.parse.tokens.starts[end_token as usize];
+        let error = self.error_starts.partition_point(|offset| *offset < start);
         self.bad_nodes[last] > self.bad_nodes[first]
             || self.bad_tokens[n.token_end as usize] > self.bad_tokens[n.token_start as usize]
+            || self.error_starts.get(error).is_some_and(|offset| {
+                *offset < end || (*offset == end && end as usize == self.text.len())
+            })
     }
 }
 

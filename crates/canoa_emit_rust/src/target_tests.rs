@@ -97,15 +97,17 @@ fn every_case_compiles_and_runs() {
          let case = if args.len() > 1 { args.remove(1) } else { std::ffi::OsString::new() };\n    \
          let status = match case.to_str() {\n",
     );
-    let mut metas = Vec::new();
+    let mut root = String::from(
+        "#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]\n#[forbid(unsafe_code)]\npub mod canoa {\n    pub mod cn_rt { include!(\"cn_rt.rs\"); }\n    pub fn cn_isolate() { cn_rt::isolate() }\n",
+    );
     for (i, (name, modules)) in programs.iter().enumerate() {
         let namespace = format!("c{i:02}");
-        let start = format!("cn_main_{namespace}");
+        let start = "cn_main";
         let options = EmitOptions {
             namespace: Some(namespace.clone().into()),
-            entry: Some(start.clone().into()),
             ..EmitOptions::default()
         };
+        let mut metas = Vec::new();
         for ir in modules {
             let output = emit(ir, &options);
             for file in &output.files {
@@ -113,15 +115,18 @@ fn every_case_compiles_and_runs() {
             }
             metas.push(output.meta);
         }
+        for file in project_files(&metas, &options) {
+            write(&src, &file.path, &file.text);
+        }
+        root += &format!("    pub mod {namespace} {{ include!(\"{namespace}/cn_root.rs\"); }}\n");
         let module = modules[0].module.replace('-', "_").replace('/', "::");
         entry +=
             &format!("        Some(\"{name}\") => canoa::{namespace}::{module}::{start}(args),\n");
     }
     entry += "        _ => 2,\n    };\n    std::process::exit(status)\n}\n";
     write(&src, "main.rs", &entry);
-    for file in project_files(&metas, &EmitOptions::default()) {
-        write(&src, &file.path, &file.text);
-    }
+    root += "}\n";
+    write(&src, "cn_root.rs", &root);
 
     let builds = [
         (

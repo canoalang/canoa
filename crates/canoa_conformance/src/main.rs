@@ -2,7 +2,7 @@
 //! `cargo run --release -p canoa_conformance` (architecture, section 4.4).
 //!
 //! A `run` case: one workspace for each case (section 12.8). For each target, `Snapshot::build` with
-//! `Goal::Emit` and `EmitOptions { namespace, entry, .. }` prints the case inside its own name space with
+//! `Goal::Emit` and `EmitOptions { namespace, .. }` prints the case inside its own name space with
 //! its own start function. The runner writes one native project for each target that holds all cases,
 //! one runtime copy and one entry that chooses the case by its first argument, with the settings of
 //! TEST3; builds each target one time; and runs each case as one process with a time limit

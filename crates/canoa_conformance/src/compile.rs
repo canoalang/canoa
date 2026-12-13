@@ -64,8 +64,6 @@ fn guarded<T>(run: impl FnOnce() -> T) -> Result<T, String> {
     })
 }
 
-// spec gap: TEST1 does not say whether a warning of the checker fails a `run` case. The checker is
-// the gate (TEST2), and a case is a clean program, so an error or a warning fails it; hints do not.
 /// Prints a `run` case for each target, inside its name space and with its own start function
 /// (TEST1). One result for each target, in the order of `targets`.
 pub fn print_case(
@@ -73,13 +71,11 @@ pub fn print_case(
     targets: &[Target],
     options: BuildOptions,
 ) -> Vec<Result<Printed, String>> {
-    let entry = entry_name(&case.id);
     let printed = guarded(|| {
         let snapshot = snapshot(&case.files);
         let print = |target| {
             let emit = EmitOptions {
                 namespace: Some(case.id.as_str().into()),
-                entry: Some(entry.as_str().into()),
                 ..EmitOptions::default()
             };
             // The native projects run TypeScript on Node and Kotlin on the JVM (TEST1).
@@ -101,7 +97,7 @@ pub fn print_case(
             let blocking: Vec<String> = built
                 .diagnostics
                 .iter()
-                .filter(|(_, diagnostic)| diagnostic.severity != Severity::Hint)
+                .filter(|(_, diagnostic)| diagnostic.severity == Severity::Error)
                 .map(|(file, diagnostic)| {
                     let (place, message) = place(&snapshot, *file, diagnostic);
                     format!("{}:{}: {} {message}", place.path, place.line, place.code)
@@ -115,7 +111,7 @@ pub fn print_case(
             }
             Ok(Printed {
                 id: case.id.clone(),
-                entry: entry.clone(),
+                entry: entry_name(target, &case.id),
                 files: built.outputs,
             })
         };

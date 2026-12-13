@@ -5,7 +5,7 @@ use canoa_syntax::Parse;
 
 use crate::{BodyId, DeclIndex, ExprId, ItemId, LocalId, PatId, StmtId, Summary, TypeExprId};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FileHir {
     pub file: FileId,
     pub names: Interner,
@@ -17,9 +17,10 @@ pub struct FileHir {
     /// The line starts of the text: for the position comments of TOOL11 and for the clients.
     pub lines: LineIndex,
     pub diagnostics: Vec<Diagnostic>,
+    pub syntax_errors: Vec<Span>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Item {
     pub name: Symbol,
     pub vis: Vis,
@@ -41,7 +42,7 @@ pub enum Vis {
     Public,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum ItemKind {
     Fn {
         sig: FnSig,
@@ -96,7 +97,7 @@ pub struct RawText {
     pub span: Span,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FnSig {
     pub type_params: Vec<TypeParam>,
     /// `self` or `&self` (SYN12).
@@ -107,13 +108,13 @@ pub struct FnSig {
     pub is_async: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct TypeParam {
     pub name: Symbol,
     pub bounds: Vec<TypeExprId>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ParamDecl {
     /// `None` when the parameter is a pattern; the pattern is in `Body::params`.
     pub name: Option<Symbol>,
@@ -130,7 +131,7 @@ pub enum Written {
     Mut,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Field {
     pub name: Symbol,
     pub ty: TypeExprId,
@@ -138,7 +139,7 @@ pub struct Field {
     pub default: Option<BodyId>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Variant {
     pub name: Symbol,
     pub fields: Vec<Field>,
@@ -146,7 +147,7 @@ pub struct Variant {
 }
 
 /// A type as written. Names are not resolved yet.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum TypeExpr {
     Missing,
     Named {
@@ -165,7 +166,7 @@ pub enum TypeExpr {
 }
 
 /// One body: a function, an initializer, a default value or a test. Ids are local to the body.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Body {
     pub params: Vec<PatId>,
     pub exprs: IdVec<ExprId, Expr>,
@@ -175,7 +176,7 @@ pub struct Body {
     pub root: ExprId,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Local {
     pub name: Symbol,
     pub kind: LocalKind,
@@ -191,7 +192,7 @@ pub enum LocalKind {
 }
 
 /// The source forms, sugar included. `language/grammar.md` gives the forms.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Expr {
     Missing,
     Lit(Lit),
@@ -263,34 +264,34 @@ pub enum Expr {
     Block(Vec<StmtId>),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Arg {
     Value(ExprId),
     Mut(ExprId),
     Spread(ExprId),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum RecordPart {
     Field { name: Symbol, value: ExprId },
     Shorthand(Symbol),
     Spread(ExprId),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum ArrayPart {
     Item(ExprId),
     Spread(ExprId),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Arm {
     pub pat: PatId,
     pub guard: Option<ExprId>,
     pub body: ExprId,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum TemplatePart {
     Text(Box<str>),
     Value(ExprId),
@@ -338,7 +339,7 @@ pub enum BinOp {
     Shr,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Stmt {
     Bind {
         pat: PatId,
@@ -383,7 +384,7 @@ pub enum Stmt {
     },
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Pat {
     Missing,
     Wild,
@@ -401,8 +402,10 @@ pub enum Pat {
 }
 
 /// Spans live here, beside the HIR, so that HIR values hold no position.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct SourceIndex {
+    /// One source record for each summary import, in the same order.
+    pub imports: Vec<ImportSite>,
     pub items: IdVec<ItemId, Span>,
     pub types: IdVec<TypeExprId, Span>,
     pub bodies: IdVec<BodyId, BodySpans>,
@@ -410,15 +413,24 @@ pub struct SourceIndex {
     pub occurrences: Vec<Occurrence>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+pub struct ImportSite {
+    pub whole: Span,
+    pub specifier: Span,
+    pub names: Vec<Span>,
+}
+
+#[derive(Clone, Debug)]
 pub struct BodySpans {
     pub exprs: IdVec<ExprId, Span>,
     pub stmts: IdVec<StmtId, Span>,
     pub pats: IdVec<PatId, Span>,
     pub locals: IdVec<LocalId, Span>,
+    /// The actual declaration token for a local binding; parameters and loop variables have none.
+    pub local_keywords: IdVec<LocalId, Option<Span>>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Occurrence {
     pub span: Span,
     pub role: Role,

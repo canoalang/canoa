@@ -1,11 +1,10 @@
 //! The text of a `float` (NUM5; numbers-and-text, section 7.2) and the Kotlin literal of section 2.4.
 
-use std::fmt::Write;
+use canoa_ir::float_text;
 
 /// The literal of a finite `float`: the text `D` of NUM5, with `.0` when `D` has no `.` and no `e`
 /// (numbers-and-text, section 2.4).
 pub(crate) fn float_literal(x: f64) -> String {
-    // spec problem: the text of NUM5 writes `-0.0` as `0`, which reads back as `+0.0`; the literal keeps the sign.
     if x == 0.0 && x.is_sign_negative() {
         return "-0.0".into();
     }
@@ -14,85 +13,6 @@ pub(crate) fn float_literal(x: f64) -> String {
         text.push_str(".0");
     }
     text
-}
-
-/// The text of NUM5: ECMAScript `Number::toString(x)`, by the Rust routine of section 7.2.
-pub(crate) fn float_text(x: f64) -> String {
-    if x.is_nan() {
-        return "NaN".into();
-    }
-    if x == 0.0 {
-        return "0".into();
-    }
-    if x < 0.0 {
-        return format!("-{}", float_text(-x));
-    }
-    if x.is_infinite() {
-        return "Infinity".into();
-    }
-    if x < 9_007_199_254_740_992.0 && x.fract() == 0.0 {
-        // Exact: a whole value below 2^53.
-        return format!("{}", x as u64);
-    }
-    let (digits, n) = shortest(x);
-    layout(&digits, n)
-}
-
-/// The digits `s` and the exponent `n` of rule 5 for a finite `x > 0`: `x` reads back from `0.s * 10^n`.
-fn shortest(x: f64) -> (String, i32) {
-    let (digits, n) = split(&format!("{x:e}"));
-    // The tie fix: `{:e}` takes the upper of two candidates that are equally close.
-    let bits = x.to_bits();
-    let field = ((bits >> 52) & 0x7ff) as i32;
-    let significand = (bits & ((1 << 52) - 1)) | if field == 0 { 0 } else { 1 << 52 };
-    let odd = digits.bytes().last().is_some_and(|digit| digit % 2 == 1);
-    if odd && field.max(1) - 1075 + significand.trailing_zeros() as i32 >= -25 {
-        let again = format!("{:.*e}", digits.len() - 1, x);
-        if again.parse::<f64>() == Ok(x) {
-            return split(&again);
-        }
-    }
-    (digits, n)
-}
-
-/// The digits and `n` of a text in the `{:e}` form: `1.25e-7` gives `125` and -6.
-fn split(scientific: &str) -> (String, i32) {
-    let (mantissa, exponent) = scientific
-        .split_once('e')
-        .expect("the `e` form has an exponent");
-    let digits = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let exponent: i32 = exponent
-        .parse()
-        .expect("the exponent of the `e` form is a number");
-    (digits, exponent + 1)
-}
-
-/// Rules 6 to 9 of section 7.2.
-fn layout(digits: &str, n: i32) -> String {
-    let k = digits.len() as i32;
-    let mut out = String::with_capacity(digits.len() + 8);
-    if k <= n && n <= 21 {
-        out.push_str(digits);
-        out.extend(std::iter::repeat_n('0', (n - k) as usize));
-    } else if 0 < n && n <= 21 {
-        let (whole, fraction) = digits.split_at(n as usize);
-        write!(out, "{whole}.{fraction}").expect("a write into a String");
-    } else if -6 < n && n <= 0 {
-        out.push_str("0.");
-        out.extend(std::iter::repeat_n('0', (-n) as usize));
-        out.push_str(digits);
-    } else {
-        let (first, rest) = digits.split_at(1);
-        out.push_str(first);
-        if !rest.is_empty() {
-            out.push('.');
-            out.push_str(rest);
-        }
-        let e = n - 1;
-        write!(out, "e{}{}", if e < 0 { '-' } else { '+' }, e.abs())
-            .expect("a write into a String");
-    }
-    out
 }
 
 #[cfg(test)]

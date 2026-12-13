@@ -1,0 +1,6 @@
+export fn main() {
+  print(true)
+  print(false)
+  print("hello 😀")
+  print("")
+}

@@ -1,0 +1,62 @@
+name: M1
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4'
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: '6.4.2'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: ./ci/install.sh linux
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: ./ci/gate.sh m1
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4'
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: '6.4.2'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: ./ci/install.sh macos
+      - run: cargo test --workspace
+      - run: ./ci/gate.sh m1
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4'
+      - run: ./ci/install.ps1
+      - run: cargo test --workspace
+      - run: cargo run --release -p canoa_conformance -- --list tests/gates/m1.txt --mode normal --target ts --target rust

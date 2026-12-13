@@ -1136,9 +1136,9 @@ r"\d" b"x" r"open"#,
                 StringLit "b\"x\""
                 Whitespace " "
                 StringLit "r\"open"
-                CN1345 15..19 A string takes double quotes. `'c'` is one `char`.
+                CN1501 15..19 A string takes double quotes. `'c'` is one `char`.
                   fix (safe) Write the string in double quotes: 15..19 "\"ab\""
-                CN1345 20..22 A string takes double quotes. `'c'` is one `char`.
+                CN1501 20..22 A string takes double quotes. `'c'` is one `char`.
                   fix (safe) Write the string in double quotes: 20..22 "\"\""
                 CN1014 33..36 `\x` takes two hex digits, `\u` takes four or a value in braces up to `10FFFF`.
                 CN1013 39..41 Canoa has no octal escape. Write `\x07` or `\u{7}`.
@@ -1148,8 +1148,8 @@ r"\d" b"x" r"open"#,
                 CN1015 62..68 A string holds whole scalars, and U+D83D is half of one. Write the whole scalar as `\u{...}`.
                 CN1014 71..81 `\x` takes two hex digits, `\u` takes four or a value in braces up to `10FFFF`.
                 CN1016 83..84 This string has no closing quote on its line.
-                CN1022 89..94 Canoa has no raw string. Write the escapes, or a template.
-                CN1022 95..99 Canoa has no byte string. Write `"...".bytes()`, which gives `Bytes`.
+                CN1017 89..94 Canoa has no raw string. Write the escapes, or a template.
+                CN1017 95..99 Canoa has no byte string. Write `"...".bytes()`, which gives `Bytes`.
                 CN1016 101..102 This string has no closing quote on its line.
             "#]],
         );
@@ -1191,14 +1191,14 @@ r"\d" b"x" r"open"#,
         );
         check(
             "`a ${`b",
-            expect![[r##"
+            expect![[r#"
                 Backtick "`"
                 TemplateText "a "
                 HoleStart "${"
                 Backtick "`"
                 TemplateText "b"
-                CN1017 0..1 This template has no closing backtick.
-            "##]],
+                CN1018 0..1 This template has no closing backtick.
+            "#]],
         );
     }
 
@@ -1206,7 +1206,7 @@ r"\d" b"x" r"open"#,
     fn raw_text_and_attributes() {
         check(
             "ts`a`` b` rust ```x``` swift  `y` kotlin\n`z` @ts(f(1)) @rust(#[inline]) @x(1)",
-            expect![[r##"
+            expect![[r#"
                 RawText "ts`a`` b`"
                 Whitespace " "
                 RawText "rust ```x```"
@@ -1228,20 +1228,20 @@ r"\d" b"x" r"open"#,
                 LParen "("
                 IntLit "1"
                 RParen ")"
-                CN1019 14..15 No space stands between the tag and the fence.
+                CN1020 14..15 No space stands between the tag and the fence.
                   fix (safe) Remove the space: 14..15 ""
-                CN1019 28..30 No space stands between the tag and the fence.
+                CN1020 28..30 No space stands between the tag and the fence.
                   fix (safe) Remove the space: 28..30 ""
-            "##]],
+            "#]],
         );
         check(
             "ts```\nlet x\n``` ts``\nopen\n@ts(open\nnext",
-            expect![[r##"
+            expect![[r#"
                 RawText "ts```\nlet x\n```"
                 Whitespace " "
                 RawText "ts``\nopen\n@ts(open\nnext"
-                CN1018 18..20 This raw text has no closing fence of 2 backticks.
-            "##]],
+                CN1019 18..20 This raw text has no closing fence of 2 backticks.
+            "#]],
         );
         check(
             "ts`a\nb` @ts(open\nnext",
@@ -1252,7 +1252,7 @@ r"\d" b"x" r"open"#,
                 Newline "\n"
                 Ident "next"
                 CN9001 2..3 Put the opening fence at the end of its line and the closing fence at the start of its line, so that the editors color the text.
-                CN1020 8..9 This attribute has no closing `)`.
+                CN1021 8..9 This attribute has no closing `)`.
             "#]],
         );
     }
@@ -1307,10 +1307,10 @@ r"\d" b"x" r"open"#,
                 Minus2 "--"
                 Whitespace " "
                 At "@"
-                CN1021 10..16 The directives are `#if` and `#else`. A branch ends with `}`.
-                CN1021 17..22 The directives are `#if` and `#else`. A chain of `#if` nests: `#else { #if (...) { ... } }`.
-                CN1021 23..29 The directives are `#if` and `#else`.
-                CN1021 30..31 The directives are `#if` and `#else`.
+                CN1022 10..16 The directives are `#if` and `#else`. A branch ends with `}`.
+                CN1022 17..22 The directives are `#if` and `#else`. A chain of `#if` nests: `#else { #if (...) { ... } }`.
+                CN1022 23..29 The directives are `#if` and `#else`.
+                CN1022 30..31 The directives are `#if` and `#else`.
             "##]],
         );
     }

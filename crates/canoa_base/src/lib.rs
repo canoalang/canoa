@@ -10,6 +10,7 @@ mod interner;
 mod line_index;
 mod par;
 mod span;
+pub mod ts_forms;
 
 pub use codes::{CODES, CodeInfo, code_info};
 pub use config::{CfgExpr, CfgName, CfgSet, Configs, Configuration, Platform, Target};

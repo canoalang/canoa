@@ -15,8 +15,6 @@ use canoa_ir::{
     header_line,
 };
 
-use crate::cn_rt;
-
 /// One level of indentation.
 pub(crate) const UNIT: &str = "    ";
 
@@ -49,9 +47,8 @@ enum At {
     Operand,
 }
 
-// spec gap: no chapter spells a `string` value in Rust beyond the parameters of TGT3. A read-only
-// parameter is a `&str` (VAL5) and a literal a `&'static str`; every other value and local is a
-// `String`. The context decides the text around the value (`Body::around`).
+// Read-only strings and constant strings are views; owned strings use String.
+// The context decides the conversion at their boundary.
 /// What the context of a `string` value takes. A value of another type is printed as it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Want {
@@ -204,13 +201,7 @@ fn float_literal(x: f64) -> String {
         }
         .into();
     }
-    let mut text = String::new();
-    // spec gap: `D` of `-0.0` is `0`, which reads back as `0.0`; the literal keeps the sign.
-    if x.is_sign_negative() {
-        text.push('-');
-    }
-    cn_rt::write_float(&mut text, x.abs());
-    text + "f64"
+    canoa_ir::float_literal(x) + "f64"
 }
 
 /// A string literal from its scalars (section 8.3). `rustc` rejects a bidirectional control as
@@ -258,7 +249,12 @@ impl Module<'_> {
         if self.uses_runtime.get() {
             uses.push("use crate::canoa::cn_rt;".to_owned());
         }
-        uses.extend(self.ir.imports.iter().map(|import| self.import(import)));
+        uses.extend(
+            self.ir
+                .imports
+                .iter()
+                .filter_map(|import| self.import(import)),
+        );
         if !uses.is_empty() {
             w.newline();
             for line in uses {
@@ -277,7 +273,7 @@ impl Module<'_> {
 
     /// `use crate::canoa::<path>::{a, b};`: a module is `canoa::<path>` (MOD5), inside the name space
     /// of a conformance case.
-    fn import(&self, import: &Import) -> String {
+    fn import(&self, import: &Import) -> Option<String> {
         let mut path = String::from("crate::canoa");
         let parts = self
             .options
@@ -291,14 +287,15 @@ impl Module<'_> {
         let names: Vec<String> = import
             .names
             .iter()
-            .map(|&ImportName::Item(id)| match &self.ir.others[id].kind {
-                OtherKind::Fn(head) => spell(&head.name),
-                OtherKind::State { name, .. } => spell(name),
+            .filter_map(|&ImportName::Item(id)| match &self.ir.others[id].kind {
+                OtherKind::Fn(head) => Some(spell(&head.name)),
+                OtherKind::State { .. } => None,
             })
             .collect();
         match names.as_slice() {
-            [name] => format!("use {path}::{name};"),
-            _ => format!("use {path}::{{{}}};", names.join(", ")),
+            [] => None,
+            [name] => Some(format!("use {path}::{name};")),
+            _ => Some(format!("use {path}::{{{}}};", names.join(", "))),
         }
     }
 
@@ -317,43 +314,78 @@ impl Module<'_> {
     fn item(&self, w: &mut CodeWriter, item: &Item) {
         match &item.kind {
             ItemKind::Fn(func) => Body { m: self, func }.func(w),
-            ItemKind::State(_) => {
-                panic!("module state comes in M2 (ROAD); the IR of M1 holds none")
+            ItemKind::State(cell) => {
+                let canoa_ir::StateInit::Constant(init) = &cell.init else {
+                    panic!("lazy module state is outside M1")
+                };
+                assert!(!cell.is_let, "mutable module state is outside M1");
+                let func = Func {
+                    name: cell.name.clone(),
+                    vis: cell.vis,
+                    params: Vec::new(),
+                    result: cell.ty,
+                    is_async: false,
+                    isolation: canoa_ir::Isolation::Nonisolated,
+                    kotlin_inline: false,
+                    locals: cell.locals.clone(),
+                    labels: Default::default(),
+                    body: Block::default(),
+                };
+                let body = Body {
+                    m: self,
+                    func: &func,
+                };
+                w.text(match cell.vis {
+                    Vis::Private => "",
+                    Vis::Export => "pub(crate) ",
+                    Vis::Public => "pub ",
+                });
+                w.text(&format!(
+                    "const {}: {} = ",
+                    spell(&cell.name),
+                    if self.ir.types[cell.ty] == Type::String {
+                        "&'static str"
+                    } else {
+                        body.type_text(cell.ty, false)
+                    }
+                ));
+                body.expr(w, init, At::Any, Want::View);
+                w.text(";");
             }
             ItemKind::Main(main) => self.start(w, main),
         }
     }
 
-    /// The start function of MOD3 (`execution.md`, section 3.5): `cn_rt::start` runs the steps of
-    /// section 3.6 around `main`.
+    /// The explicit MOD3 sequence of the native start function.
     fn start(&self, w: &mut CodeWriter, main: &MainFn) {
         assert!(
-            !main.takes_args && !main.is_async,
-            "`main(args)` and `async fn main` come after M1"
+            !main.takes_args && !main.is_async && !self.options.uses_async,
+            "async and argument arrays are outside M1"
         );
         let ItemKind::Fn(func) = &self.ir.items[main.main.index()].kind else {
-            panic!("`MainFn::main` names a function item");
+            panic!("Main names a function");
         };
-        let entry = self.options.entry.as_deref().unwrap_or("cn_main");
         let main_name = spell(&func.name);
-        let start = self.rt("start");
-        w.text(&format!(
-            "pub fn {entry}(args: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {{"
-        ));
+        self.uses_runtime.set(true);
+        w.text("pub fn cn_main(args: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {");
         w.indented(|w| {
             w.newline();
+            w.text("cn_rt::cn_start();");
+            w.newline();
+            w.text("crate::canoa::cn_isolate();");
+            w.newline();
+            w.text("cn_rt::cn_set_args(args);");
+            w.newline();
             if main.returns_int {
-                w.text(&format!("{start}({main_name})"));
-            } else {
-                w.text(&format!("{start}(|| {{"));
-                w.indented(|w| {
-                    w.newline();
-                    w.text(&format!("{main_name}();"));
-                    w.newline();
-                    w.text("0");
-                });
+                w.text(&format!(
+                    "let cn_v: i64 = cn_rt::cn_main_task(|| {main_name}());"
+                ));
                 w.newline();
-                w.text("})");
+                w.text("cn_rt::cn_end(cn_rt::cn_status(cn_v))");
+            } else {
+                w.text(&format!("cn_rt::cn_main_task(|| {main_name}());"));
+                w.newline();
+                w.text("cn_rt::cn_end(0)");
             }
         });
         w.newline();
@@ -388,7 +420,7 @@ impl Body<'_> {
     fn type_text(&self, ty: TypeId, view: bool) -> &'static str {
         match self.ty(ty) {
             Type::Void => "()",
-            Type::Never => "!",
+            Type::Never => "std::convert::Infallible",
             Type::Bool => "bool",
             Type::Int => "i64",
             Type::Float => "f64",
@@ -400,8 +432,7 @@ impl Body<'_> {
     fn func(&self, w: &mut CodeWriter) {
         let func = self.func;
         assert!(!func.is_async, "`async fn` comes after M1");
-        // spec gap: the native entry and the body `cn_b_<name>` of a `public` function (section 12.3)
-        // come in M4 with `public`; until then a `public` function is printed as `pub fn`.
+        // Public boundary wrappers belong to M4.
         w.text(match func.vis {
             Vis::Private => "",
             Vis::Export => "pub(crate) ",
@@ -475,8 +506,7 @@ impl Body<'_> {
                 scratch: _,
             } => self.assign(w, place, *op, value, *mark, stmt.origin),
             StmtKind::Expr(e) => {
-                // spec gap: a value that a statement drops is `let _ = e;`, because rustc warns about an
-                // unused result of `#[must_use]` functions such as `f64::sqrt` (TEST3).
+                // Discard results explicitly to satisfy native must_use checks.
                 if !matches!(self.ty(e.ty), Type::Void | Type::Never) {
                     w.text("let _ = ");
                 }
@@ -486,7 +516,7 @@ impl Body<'_> {
             StmtKind::If { cond, then, els } => self.if_stmt(w, cond, then, els),
             StmtKind::While { label, cond, body } => {
                 self.label(w, *label);
-                // spec gap: `while true` is `loop`, because rustc warns about `while true` (`while_true`).
+                // The native unconditional loop avoids the while_true lint.
                 if matches!(cond.kind, ExprKind::Lit(Lit::Bool(true))) {
                     w.text("loop ");
                 } else {
@@ -523,8 +553,13 @@ impl Body<'_> {
             }
             StmtKind::Break(label) => self.jump(w, "break", *label),
             StmtKind::Continue(label) => self.jump(w, "continue", *label),
-            // spec gap: no chapter spells `Unreachable` in Rust; the macro tells rustc that no path goes on.
             StmtKind::Unreachable => w.text("unreachable!();"),
+            StmtKind::Drop(e) => {
+                w.text("let _ = ");
+                self.expr(w, e, At::Any, Want::Natural);
+                w.text(";");
+            }
+            StmtKind::Scope(block) => self.block(w, block),
         }
     }
 
@@ -537,6 +572,7 @@ impl Body<'_> {
             [] => {}
             [
                 stmt @ Stmt {
+                    split: false,
                     kind: StmtKind::If { cond, then, els },
                     ..
                 },
@@ -587,8 +623,7 @@ impl Body<'_> {
                 w.text(";");
                 return;
             }
-            // spec gap: rule 5 of section 6 covers the operators on numbers; `s += e` on a `string`
-            // appends with the native `+=` of `String`.
+            // String compound addition uses native append.
             Some(AssignOp::Add) if matches!(self.ty(ty), Type::String) => {
                 w.text(" += ");
                 self.expr(w, value, At::Any, Want::View);
@@ -620,7 +655,33 @@ impl Body<'_> {
     fn place(&self, place: &Place) -> String {
         match place.root {
             Root::Local(id) => spell(&self.local(id).name),
-            Root::State(_) => panic!("module state comes in M2 (ROAD); the IR of M1 holds none"),
+            Root::State(item) => match item {
+                ItemRef::Own(id) => {
+                    let ItemKind::State(s) = &self.m.ir.items[id.index()].kind else {
+                        panic!("a state place names a binding")
+                    };
+                    spell(&s.name)
+                }
+                ItemRef::Other(id) => {
+                    let other = &self.m.ir.others[id];
+                    let OtherKind::State { name, .. } = &other.kind else {
+                        panic!("a state place names a binding")
+                    };
+                    let namespace = self
+                        .m
+                        .options
+                        .namespace
+                        .as_ref()
+                        .map_or(String::new(), |ns| format!("::{}", ns.replace('/', "::")));
+                    let module = other
+                        .module
+                        .split('/')
+                        .map(|p| ident(&p.replace('-', "_")))
+                        .collect::<Vec<_>>()
+                        .join("::");
+                    format!("crate::canoa{namespace}::{module}::{}", spell(name))
+                }
+            },
         }
     }
 
@@ -638,6 +699,12 @@ impl Body<'_> {
                 .params
                 .iter()
                 .any(|param| param.local == *id && param.mode == ParamMode::Read),
+            ExprKind::Use {
+                place: Place {
+                    root: Root::State(_),
+                },
+                ..
+            } => true,
             _ => false,
         }
     }
@@ -649,9 +716,7 @@ impl Body<'_> {
             return ("", "");
         }
         if self.is_view(e) {
-            // spec gap: `.clone()` of a `&str` copies only the reference (rustc lint `noop_method_call`),
-            // and a view that is only read cannot change; so a copy of a view is `.to_string()` where it
-            // is stored, and the view itself elsewhere.
+            // Materialize a view at an owned boundary; cloning &str only copies its reference.
             return if want == Want::Owned {
                 ("", ".to_string()")
             } else {
@@ -688,7 +753,22 @@ impl Body<'_> {
                 w.text("(");
             }
             w.text(before);
+            let never_match = self.ty(e.ty) == &Type::Never
+                && matches!(
+                    e.kind,
+                    ExprKind::Use { .. }
+                        | ExprKind::Call(Call {
+                            callee: Callee::Fn(_),
+                            ..
+                        })
+                );
+            if never_match {
+                w.text("match ");
+            }
             self.form(w, e);
+            if never_match {
+                w.text(" {}");
+            }
             w.text(after);
             if paren {
                 w.text(")");
@@ -721,6 +801,7 @@ impl Body<'_> {
                 | BinOp::Gt
                 | BinOp::Ge => false,
             },
+            ExprKind::Cond { .. } => true,
         }
     }
 
@@ -743,6 +824,7 @@ impl Body<'_> {
             | Intrinsic::MathRound
             | Intrinsic::MathSqrt
             | Intrinsic::StringConstruct => true,
+            Intrinsic::StringCount => true,
         }
     }
 
@@ -765,6 +847,15 @@ impl Body<'_> {
             ExprKind::Or(lhs, rhs) => self.infix(w, lhs, " || ", rhs),
             ExprKind::Template(template) => {
                 self.template_value(w, &parts_of(template), template.scratch.s)
+            }
+            ExprKind::Cond { cond, then, els } => {
+                w.text("if ");
+                self.expr(w, cond, At::Any, Want::Natural);
+                w.text(" { ");
+                self.expr(w, then, At::Any, Want::Natural);
+                w.text(" } else { ");
+                self.expr(w, els, At::Any, Want::Natural);
+                w.text(" }");
             }
         }
     }
@@ -972,6 +1063,11 @@ impl Body<'_> {
             // when it stays, is printed as that template.
             Intrinsic::StringConstruct => {
                 self.template_value(w, &[Part::Hole(arg(call, 0))], call.scratch.s)
+            }
+            Intrinsic::StringCount => {
+                w.text(&self.rt("str_count("));
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(")");
             }
         }
     }

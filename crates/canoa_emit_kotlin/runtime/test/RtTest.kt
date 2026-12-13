@@ -8,7 +8,7 @@
 //   trap <name>                          runs a trap under the start function; the test reads its output
 package cnrttest
 
-import canoa.cn_rt.*
+import canoa.*
 import java.io.File
 
 private var failures = 0
@@ -193,7 +193,7 @@ private fun check(floatPath: String, edgePath: String) {
 
 /** Each run prints `before` and then traps or ends; the target test compares the output, the first line of standard error and the status. */
 private fun trap(name: String): Int =
-    cnRunMain {
+    cnStart(emptyArray()) {
         cnPrint { cn_o -> cn_o.append("before") }
         when (name) {
             "overflow" -> cnIntAdd(CN_MAX_INT, 1L)

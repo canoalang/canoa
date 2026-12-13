@@ -167,7 +167,7 @@ export fn main() {
 
 ### 4.1 Layout
 
-`tests/check/` holds the check cases (TEST2). A case is one file `<name>.cn` or `<name>.canoa`, or one folder `<name>/` with several files and an optional `canoa.json`. A case folder holds `.cn` and `.canoa` files and folders of modules. It may also hold `canoa.json`, folders `host/<target>/` and a `package.json` as section 5.3 describes them, and, in a row case of SYN14, the files of section 4.5. Any other file is an error of the case (CD-testing-9). The name starts with the area of section 5.4 and a `-`: `ownership-c09b.cn`, `modules-same-name/`. A corpus case is `corpus-<name>` (section 10). (CD-testing-5)
+`tests/check/` holds the check cases (TEST2). A case is one file `<name>.cn` or `<name>.canoa`, or one folder `<name>/` with several files and an optional `canoa.json`. A case folder can also hold `host/<target>/` with the host files of that target and a `package.json` of npm packages, as a run case does (section 5.3). A case with a mark `target-text-error` or `target-text-warning` has its own `canoa.json`, which configures one target (section 10.5). A case folder holds `.cn` and `.canoa` files and folders of modules. It may also hold `canoa.json`, folders `host/<target>/` and a `package.json` as section 5.3 describes them, and, in a row case of SYN14, the files of section 4.5. The client cases of section 4.6 may also hold the fixtures that section names. Any other file is an error of the case (CD-testing-9). The name starts with the area of section 5.4 and a `-`: `ownership-c09b.cn`, `modules-same-name/`. A corpus case is `corpus-<name>` (section 10). (CD-testing-5)
 
 The runner gives every case a root `canoa.json` when the case has none (CD-architecture-29). That text is a package with the four targets, no dependency, and the case folder as its source folder (PRJ1; `cli-and-projects.md`, section 5.2):
 
@@ -206,7 +206,7 @@ name      = the name of a row of the code table
 
 ### 4.3 The comparison
 
-The runner builds the case with `Goal::Copies` for the targets of its root `canoa.json` (`architecture.md`, section 12.4), so the diagnostics of steps 1 to 5 are there, also the warnings and hints of the ownership pass (TEST2). Then (CD-testing-7):
+The runner builds the case with `Goal::Copies` for the targets of its root `canoa.json` (`architecture.md`, section 12.4), so the diagnostics of steps 1 to 5 are there, also the warnings and hints of the ownership pass (TEST2). A case with a mark `target-text-error` or `target-text-warning` is also checked by the tool of its target, and `A` also holds the mapped diagnostics of the tool (section 10.5). Then (CD-testing-7):
 
 1. Let `E` be the multiset of the pairs (file, line, code) that the marks give.
 2. Let `A` be the multiset of the pairs (file, line, code) of the diagnostics of the build. The file is the path of the file of the primary span relative to the case folder, with `/` (the file name alone for a one-file case), and the line is the line of the start of the primary span. Every diagnostic has a primary span in a file (`../language/diagnostics.md`, section 2.3). For a diagnostic of `ToolPlace::Native` (stage B of a case of CD-testing-35), the file is the path of the place relative to the case folder, and the line comes from the text of the place. A mark in that file of the case names it (TEST2: a mark can stand in every file of a case folder).
@@ -254,6 +254,24 @@ A **row case** is a check case of a row of SYN14 (TEST2). `../language/typescrip
    - `node: no <kind> node holds the primary span` (step 5);
    - `sample: <file> does not hold the code of the sample` (step 6).
 6. **`--bless`** never writes a file of a row case (section 5.8).
+
+### 4.6 Cases of client diagnostics
+
+A diagnostic whose producer is `H`, `A`, `B` or `C` in the code table needs a client operation, not only `Goal::Copies` (`../language/diagnostics.md`, section 8.1; TEST2). Its check case is a folder with its own `canoa.json` and `command.txt`. The one line of `command.txt` is `check`, `check --compile` or `build`, followed by a line feed. It selects the CLI command and no other arguments. The runner adds `--message-format json`. The case can hold the native manifests, host files, `tsconfig.json`, recorded API files and output manifests that its operation reads, at their real project paths. These files are fixtures, not source modules. These are the only additional files of a client case. (CD-testing-58)
+
+Step 4 of section 6.2 copies the case to a fresh folder under `target/conformance/check/<case>/` and runs the binary `canoa` of the same workspace build there with `canoa_host::run`, with no time limit. CI builds `canoa_cli` in the same profile as the runner before it starts the suite. The runner finds that binary beside itself. It parses the JSON `diagnostic` messages of `cli-and-projects.md`, section 3.8, and compares their file, line and code with the marks by section 4.3. It does not also run `Goal::Copies` or the separate tool check of section 10.5: the command already performs those steps. Diagnostic paths are resolved from the scratch root and then made relative to the case folder. The command never changes the fixture in the repository. A failure message, malformed JSON or an unexpected diagnostic fails the case. The command's exit status follows TOOL5 from its reported diagnostics; a different status fails the case. A case of `target-not-checked` uses a target whose required native project file is absent (`../language/interop.md`, section 12.1, rule 2), so it does not depend on a missing tool in CI.
+
+The suite holds these client cases:
+
+| Producer | Command and fixtures | Marks |
+| --- | --- | --- |
+| `H` | `check` with Cargo profiles, or a native manifest missing one required dependency | `rust-panic-abort` or `native-dependency-missing` at the configured target in `canoa.json` |
+| `H` | `build` with an output manifest owned by another root, or another manifest below a Swift or Kotlin source root | `two-output-roots` at the target key |
+| `A` | `check` with a missing `.canoa/api/<target>.txt`, or a recorded API whose entry differs | `api-file-missing` or `api-changed` at the place specified by the code table |
+| `B` | `check` with TypeScript target text or an unavailable or unsupported TypeScript installation | `target-text-error`, `target-text-warning`, `typescript-not-checked` or `typescript-version-unsupported` |
+| `C` | `check --compile` for one target, with host files or without its required native project file | `target-text-error`, `target-text-warning` or `target-not-checked` |
+
+A mark can stand in a native file as section 4.2 permits; a warning about a project or a missing tool is marked in `canoa.json`. Test 8 of section 3.4 counts these marks too. A client case with a one-target command is selected only when that target is selected. All three hosts run the cases for their supported targets (TEST6).
 
 ## 5. The conformance suite
 
@@ -337,7 +355,7 @@ trap: index out of range
 | `engines.txt` | one engine for each line: `node`, `bun`. With no file the case runs on `node` only (TEST1). (CD-testing-8) | no |
 | `copies.txt` | the first line of each entry of `canoa check --copies` and its summary line, in its order (`../language/values-and-ownership.md`, section 11.4, CD-ownership-30). Required from M2 | from M2 |
 | `canoa.json` | the root `canoa.json` of the case (PRJ1), with `"src": "."`. With no file the runner gives the text of section 6.3 | no |
-| `host/<target>/` | the host files of a host-form `extern` on that target and the modules of `ts:./` imports (TEST1) | no |
+| `host/<target>/` | the host files of a host-form `extern` on that target and the modules of `ts:./` imports (TEST1); a Rust, Swift or Kotlin case uses the project of one case (section 6.3) | no |
 | `main.ts` | a hand-written TypeScript file that imports Canoa modules of the case by their output names (`./todos.cn.ts`; FFI8). It is the entry of the case: the entry file of section 6.3 imports it, and its top-level code runs. A case with `main.ts` has no `main.cn` or `main.canoa`, and its `canoa.json` configures the target `ts` only. (CD-testing-50) | no |
 | `package.json` | the npm packages of a foreign-value case (TEST1): `{ "private": true, "type": "module", "dependencies": { ... } }` with exact versions. Each of its dependencies stands with the same version in the `devDependencies` of `tests/conformance/package.json`, which the runner installs one time for the suite (section 6.4); step 1 of section 6.2 checks this, and a difference is an error of the case. (CD-testing-51) | no |
 
@@ -378,6 +396,7 @@ The area of a case is the subject that it tests. The list is closed; a new area 
 2. A case that needs a caught trap in a task is `unsupported` on Swift by ERR3, point 5 (TEST1).
 3. Every case runs on the four targets unless `skip.json` or its `canoa.json` says otherwise. A case whose `canoa.json` configures fewer targets runs on those targets; it needs no entry in `skip.json`.
 4. A case never prints a value that comes from outside (G10, point 11): no clock, no environment value, no network.
+5. No Canoa file of a run case holds `Rc<` or `Arc<` at the start of a line or after a character that is not a letter, a digit or `_`. This holds in a name, a string, a comment and raw text. So the `Rc` check of the gate of M2 (section 15) meets only text that a printer or the runtime writes. A host file may hold them, and that check does not read host files. A case that needs a native type such as `Rc<T>` for an `extern type` (TYP12) names a type of a host file in the entry. Step 1 of section 6.2 checks this rule, and a file that breaks it is an error of the case (TGT3, ROAD).
 
 ### 5.6 `skip.json`
 
@@ -452,7 +471,7 @@ The three results must be equal, and equal to the golden files. The probe modes 
    - from M2, write `copies.txt` with the copies text of section 6.6, item 4.
 3. Else write nothing for that case, and report each target with its result.
 
-`--bless` never writes a file of a `check` case and never writes `skip.json`. A blessed golden file is reviewed as code. For the cases of the ownership lab the reviewer compares `copies.txt` with the tables of `../language/values-and-ownership.md`, section 12 (section 13.5 there).
+`--bless` never writes a file of a `check` case and never writes `skip.json`. A blessed golden file is reviewed as code. A copy in, copy out is listed only for a place whose type is neither plain nor a handle (`../language/values-and-ownership.md`, section 11.1; lead decision L15). Case C09c (`bumpTwice(&counter)` with an `int`) has the mark and W1 but no copy entry. For the cases of the ownership lab the reviewer compares `copies.txt` with the tables of `../language/values-and-ownership.md`, section 12 (section 13.5 there).
 
 ### 5.9 The case of `canoa test`
 
@@ -524,11 +543,14 @@ These run cases come from the number lab (`canoa/labs/number-tower/cases/`):
 | --- | --- | --- |
 | `run/numbers/float-text-1000/` | the text of 1,000 `float` values: the 285 float texts of the lab and 715 values from SplitMix64 with seed 1 over all bit patterns that are finite (ROAD, gate of M1) | M1 |
 | `run/numbers/edges/` | the 2,945 edge cases of `edges.in` with the results of `edges.expected` | M2 |
-| `run/numbers/parse/` | the 109 texts of `parse.in` through `int.parse` and `float.parse` | M3 |
+| `run/numbers/int-parse/` | the 109 texts of `parse.in` through `int.parse` | M2 |
+| `run/numbers/float-parse/` | the 109 texts of `parse.in` through `float.parse` | M3 |
 | `run/numbers/fixed-width-table/` | each fixed-width type, each operator, 200 pairs from SplitMix64 with seed 1 for each pair of type and operator (ROAD, gate of M3) | M3 |
 | `run/numbers/random-26273/` | the 26,273 random cases of the lab | M3 |
 
 Each case holds its inputs as array literals in helper modules made by `canoa/labs/number-tower/gen.ts`, and its `expected.txt` is the lab output, checked against the lab results of five runtimes. An array literal has at most 500 elements and is the result of a function of its own (for example `fn part12(): int[] { return [3, 7, 11] }`), so no generated function passes the 64 KB limit of a JVM method. A row of the NUM tables that the lab never ran lands with a case of its own (R1-053). (CD-testing-17)
+
+The case `float-text-1000/` is the exception: the language of M1 has no array (ROAD), so the case holds no array literal. Its `main.cn` has ten functions `part0` to `part9` of 100 `print` calls each, one value for each call. A value is a `float` literal with 17 significant digits, `-0.0`, `float.NaN`, `float.Infinity` or `-float.Infinity`. `main` calls the ten functions in order.
 
 ### 5.13 Other cases that the suite must hold
 
@@ -561,17 +583,17 @@ The runner reads the repository from the working folder, which must be the root 
 
 The runner runs these steps (CD-testing-19):
 
-1. **Read the suite.** Read `tests/conformance/skip.json`, `tests/conformance/package.json`, every run case folder and every check case. Check each run case by section 5.3 (its files, its name and its `package.json`), each check case by section 4.1 (its files) and by section 5.3 (its name and its `package.json`), the row cases of SYN14 by section 4.5, the `canoa.json` of each case by section 6.3, `skip.json` by section 5.6, and each mark by section 4.2. Any error ends the run with exit code 2.
-2. **Select.** Take the cases that the filters and `--list` select. Sort the run cases by case path, as UTF-8 bytes, and give each its case id (section 1).
+1. **Read the suite.** Read `tests/conformance/skip.json`, `tests/conformance/package.json`, every run case folder and every check case. Check each run case by section 5.3 (its files, its name and its `package.json`) and its Canoa files by section 5.5, rule 5, each check case by section 4.1 (its files) and by section 5.3 (its name and its `package.json`), the row cases of SYN14 by section 4.5, the `canoa.json` of each case by section 6.3, `skip.json` by section 5.6, and each mark by section 4.2. Any error ends the run with exit code 2. The check of section 6.3 includes the platforms `node` and `jvm`; another platform is an error of the case. A check case with a mark `target-text-error` or `target-text-warning` configures exactly one target; another number is an error of the case (exit code 2).
+2. **Select.** Take the cases that the filters and `--list` select. Sort the run cases by case path, as UTF-8 bytes, and give each its case id (section 1). A check case with a mark `target-text-error` or `target-text-warning` is selected only when its target is selected.
 3. **Find the tools.** For each selected target, find the tools of section 6.4 with `canoa_host` (`architecture.md`, section 13.2). A missing tool ends the run with exit code 2 and names the tool (TEST1, TEST6).
-4. **Check cases.** For each selected check case, in parallel: make one workspace, give it the files of the case and its root `canoa.json` (section 4.1), call `set_missing_folders` as section 4.1 says, build with `Goal::Copies`, and compare by section 4.3. A row case of SYN14 gets the plain text of its `case.cn` in place of that file, and then runs the steps of section 4.5, item 3.
-5. **Compile the run cases.** For each selected run case and each selected mode, in parallel: make one workspace for the case (`architecture.md`, section 12.8), give it the files of the case and its root `canoa.json`, and build with `Goal::Emit` for each configured target where the case is not `unsupported`. `EmitOptions::namespace` is the case id (`Some("c0042")`), and each printer turns it into the name space of section 6.3. `EmitOptions::tests` is on for a case of the area `tests` (section 5.9). `BuildOptions` come from the mode (sections 5.7 and 8.2). When the Kotlin variant `android` runs (section 6.4), Kotlin is built one more time with the platform `android` in place of the platform of the root `canoa.json`. From M2, in the mode `normal`, the runner also builds with `Goal::Copies`. A case whose build has an error fails with its diagnostics and is left out of the native projects of that mode. A warning or a hint does not fail a run case: the marks of check cases test them (section 4).
-6. **Write the native projects.** For each pair of mode and target, write one native project under `target/conformance/<mode>/<target>/`, and for the Kotlin variant `android` under `target/conformance/<mode>/kotlin-android/`, by section 6.3: the files of every case of step 5 that has that target, each in its name space, one copy of the runtime, the entry file, and the files of section 7. The files are written with `canoa_host::apply`, so an unchanged file keeps its time and the native tool does not build it again (`architecture.md`, section 13.1).
+4. **Check cases.** For a client case, run section 4.6. For every other selected check case, in parallel: make one workspace, give it the files of the case and its root `canoa.json` (section 4.1), call `set_missing_folders` as section 4.1 says, build with `Goal::Copies`, for a case of section 10.5 whose build has no error, run the tool check of that section, and compare by section 4.3. A row case of SYN14 gets the plain text of its `case.cn` in place of that file, and then runs the steps of section 4.5, item 3.
+5. **Compile the run cases.** For each selected run case and each selected mode, in parallel: make one workspace for the case (`architecture.md`, section 12.8), give it the files of the case and its root `canoa.json`, and build with `Goal::Emit` for each configured target where the case is not `unsupported`. `EmitOptions::namespace` is the case id (`Some("c0042")`), except for a case with host files on Rust, Swift or Kotlin, where it is `None` (section 6.3), and each printer turns it into the name space of section 6.3. `EmitOptions::tests` is on for a case of the area `tests` (section 5.9). `BuildOptions` come from the mode (sections 5.7 and 8.2). When the Kotlin variant `android` runs (section 6.4), Kotlin is built one more time with the platform `android` in place of the platform of the root `canoa.json`. From M2, in the mode `normal`, the runner also builds with `Goal::Copies`. A case whose build has an error fails with its diagnostics and is left out of the native projects of that mode. A warning or a hint does not fail a run case: the marks of check cases test them (section 4).
+6. **Write the native projects.** For each pair of mode and target, write one native project under `target/conformance/<mode>/<target>/`, and for the Kotlin variant `android` under `target/conformance/<mode>/kotlin-android/`, by section 6.3: the files of every case of step 5 that has that target, each in its name space, one copy of the runtime, the entry file, and the files of section 7. The files are written with `canoa_host::apply`, so an unchanged file keeps its time and the native tool does not build it again (`architecture.md`, section 13.1). A case with host files on Rust, Swift or Kotlin is left out of the shared project and gets the project of one case (section 6.3), built by step 7.
 7. **Build.** Build every variant of every native project (section 6.4), up to `--jobs` at one time. When a build fails:
    1. Map each error of the native tool to a case by its file path: the folder or the prefix of the name space (section 6.3).
    2. When every error maps to a case, mark each such case failed with the first five lines of its errors, remove it from the project, and build again.
    3. When an error maps to no case (an error in the runtime or in the entry file), every case of that project fails with that error.
-8. **Run.** For each case, mode, target, variant and engine, start one run: the program of the variant, with the case id as the first argument and the lines of `args.txt` after it (for a case of the area `tests`, the arguments of section 5.9), in the folder of the native project, with empty standard input and the time limit of section 6.5 (`canoa_host::run`). Up to `--jobs` runs at one time.
+8. **Run.** For each case, mode, target, variant and engine, start one run: the program of the variant, with the case id as the first argument and the lines of `args.txt` after it (for a case of the area `tests`, the arguments of section 5.9), in the folder of the native project, with empty standard input and the time limit of section 6.5 (`canoa_host::run`). Up to `--jobs` runs at one time. A case in the project of one case runs its program in that project with the lines of `args.txt` and no case id (section 6.3).
 9. **Compare** each case by section 6.6.
 10. **Report** by section 6.7, and end with the exit code of section 6.7.
 
@@ -593,9 +615,11 @@ The root `canoa.json` that the runner gives a run case with no `canoa.json` (CD-
 }
 ```
 
-The case folder is the source folder. When it holds a `main.cn` or `main.canoa` that declares `main`, the package is a program with that entry module; otherwise it is a library (MOD3). `Conformance` is the Swift module of the native project, and `conformance` is the Kotlin base package of every case. A case with its own `canoa.json` uses these two values for the targets that it configures; step 1 of section 6.2 checks them. (CD-testing-53)
+The case folder is the source folder. When it holds a `main.cn` or `main.canoa` that declares `main`, the package is a program with that entry module; otherwise it is a library (MOD3). `Conformance` is the Swift module of the native project, and `conformance` is the Kotlin base package of every case. A case with its own `canoa.json` uses these two values and the platforms `node` of `ts` and `jvm` of `kotlin` for the targets that it configures, because the runtime text depends on them (CD-ts-39; `../targets/kotlin.md`, section 12.1, rule 4); step 1 of section 6.2 checks them. (CD-testing-53)
 
-**The name space.** `EmitOptions::namespace` is the case id. With it set, each printer prints every module of the case inside the name space of the table below, and step 7 writes the project files of the case inside it too: `cn_rec`, the test entry `cn_test` (with `EmitOptions::tests`) and, on Rust, the module tree of the case. The runtime stays outside every name space. Step 7 then writes the file `cn_rt` with every runtime part that needs no native dependency, so the file has the same bytes for every case, and each part that needs a native dependency in a file of its own when the case uses it (TGT6; `cli-and-projects.md`, section 8.2). The runner writes each runtime file one time. When two cases give two texts for one runtime file, the run ends with exit code 2, because a printer is wrong. (CD-testing-20)
+**The name space.** `EmitOptions::namespace` is the case id. With it set, each printer prints every module of the case inside the name space of the table below, and step 7 writes the project files of the case inside it too: `cn_rec`, the test entry `cn_test` (with `EmitOptions::tests`) and, on Rust, the module tree of the case. The runtime stays outside every name space. Step 7 then writes the whole runtime of the target: every part, also each part with a native dependency, with the text of a test build (TEST1; TGT6, the exception of the runner). So each runtime file has the same bytes for every case, and the native project lists the native dependencies of the runtime (section 7). The runner writes each runtime file one time. When two cases give two texts for one runtime file, the run ends with exit code 2, because a printer is wrong. (CD-testing-20)
+
+**The project of one case.** Three builds use a native project that holds one case and no name space: a run case with host files on `rust`, `swift` and `kotlin`; a workload of the benchmark harness (section 12.2); and the tool check of a check case (section 10.5). FFI2 reaches a host function by a fixed name on these three targets (`crate::host`, a top-level name of the one Swift module, the Kotlin package of `canoa.json`), so two cases with host files cannot share a project. The build sets no `EmitOptions::namespace`, so step 7 writes the files of a user build, with the runtime parts that the case uses (TGT6). The project holds the files of section 7, the outputs, the host files at the places of `../language/interop.md`, section 3.2 (on Rust `src/host.rs`, and `mod host;` in the crate root), and an entry file that calls the start function or the test start function of the case with every argument and no case id. The tool check of section 10.5 writes no entry file and uses the library forms of that section. The project of a run case is `target/conformance/<mode>/<target>-<id>/`. It is built by section 6.4, and its program runs with the lines of `args.txt` and no case id. On `ts` a case with host files stays in the shared project: its host files and the modules of its `ts:./` imports stand in `cases/<id>/`, beside its module files. (R5-131)
 
 For the case `c0042`:
 
@@ -738,7 +762,7 @@ For one run case (CD-testing-25):
 1. **Expected result.** The expected output is `expected.txt`. The expected end is the line of `expected.end`, or `exit: 0`. A case with no `expected.txt` fails with "no expected.txt; run --bless".
 2. **End of a run.** When the status is 70 and standard error has a first line that starts with `canoa: trap: `, the end is `trap: <rest of that line>`. Else the end is `exit: <status>`; a run that a signal ended has the end `signal: <n>`. In a probe mode, the lines of standard error that start with `canoa: probe: ` are left out before the first line is taken.
 3. **Each run.** A run is right when its output is `expected.txt` byte for byte and its end is the expected end.
-4. **Copies.** From M2, the copies text must be `copies.txt` byte for byte (TEST7, point 6). The copies text is the text of `../language/values-and-ownership.md`, section 11.4, made from the build with `Goal::Copies` in the mode `normal`: the first line of each entry of `canoa check --copies`, in the order of the list, with `<path>` relative to the case folder, then the summary line; each line ends with a line feed.
+4. **Copies.** From M2, the copies text must be `copies.txt` byte for byte (TEST7, point 6). The copies text is the text of `../language/values-and-ownership.md`, section 11.4, made from the build with `Goal::Copies` in the mode `normal` (lead decision L13); with `--ownership=off`, `FileIr::copies` holds only the boundary and Swift payload copies that lowering writes (`ir.md`, section 6.2, point 3). The normal-build text is: the first line of each entry of `canoa check --copies`, in the order of the list, with `<path>` relative to the case folder, then the summary line; each line ends with a line feed.
 5. **Probe.** For each target with probe modes, the lines of standard error that start with `canoa: probe: ` of the run in `probe` and of the run in `probe-off` must be equal, line for line (section 8.2).
 6. The case **passes** when every run on a target without an entry in `skip.json` is right and items 4 and 5 hold. So every configured target gives the same output and the same end in every mode (TEST1, G9, G11). A case of the area `tests` is compared by section 5.9 in place of items 1 to 3.
 7. An `xfail` case on a target passes when at least one run of that target is not right, and fails with "xfail passed" when every run of that target is right (TEST1).
@@ -769,6 +793,104 @@ conformance: 2 passed, 2 failed, 1 skipped, 1 xfail; 4 targets, 5 modes; 38.2 s
 - A failed run case lists each failure on its own line, indented by two spaces: a run that is not right as `<run>: line <n>: expected "<line>", got "<line>"` (section 6.6; `none` stands without quotes) or `<run>: end "<end>", expected "<end>"`; a run that passed the time limit as `<run>: timeout`; the failures of items 4 and 5 of section 6.6; the diagnostics or the first five lines of the native errors of a build that failed (section 6.2, steps 5 and 7); the runs of a `tests` case that differ (section 5.9).
 - When exactly one run case is selected, the report also prints, for each run, its command line and its whole standard error.
 - The JSON report at `--json` holds the same facts: for each case its path, its result and each run with target, variant, mode, engine, end, time in milliseconds and the reason of a failure.
+
+The file written by the runner's `--json <path>` follows this schema (CD-testing-57). It is an array in report order. `runs` is empty for a check case. `reason` is present for a failed, skipped or expected-failure case when that case has an explanation; `failure` is present only for a failed run, and `engine` only for a TypeScript run. The `end` text uses section 6.6, or `timeout`. The schema describes the runner report. `canoa test` uses `--message-format json`, not `--json`; its newline-delimited `test` and `summary` messages keep the fields of `cli-and-projects.md`, section 3.8.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://canoalang.org/schemas/conformance-report.schema.json",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "path",
+      "result",
+      "runs"
+    ],
+    "properties": {
+      "path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "result": {
+        "enum": [
+          "ok",
+          "FAILED",
+          "skip",
+          "xfail"
+        ]
+      },
+      "reason": {
+        "type": "string"
+      },
+      "runs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "target",
+            "variant",
+            "mode",
+            "end",
+            "time_ms"
+          ],
+          "properties": {
+            "target": {
+              "enum": [
+                "ts",
+                "rust",
+                "swift",
+                "kotlin"
+              ]
+            },
+            "variant": {
+              "enum": [
+                "oldest",
+                "newest",
+                "1.98",
+                "stable",
+                "default",
+                "mainactor",
+                "jvm",
+                "android"
+              ]
+            },
+            "mode": {
+              "enum": [
+                "normal",
+                "ownership-off",
+                "facts-conservative",
+                "probe",
+                "probe-off"
+              ]
+            },
+            "engine": {
+              "enum": [
+                "node",
+                "bun"
+              ]
+            },
+            "end": {
+              "type": "string"
+            },
+            "time_ms": {
+              "type": "number",
+              "minimum": 0
+            },
+            "failure": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
 
 Exit codes:
 
@@ -838,7 +960,7 @@ Every run case and every example is compiled with these settings (TEST3, TGT1). 
 }
 ```
 
-The versions follow the table of TOOL9; the proposal of TOOL9 ends at 7.1, so `tsc-newest` moves to 7.1 when lab L4 fixes the table.
+The two aliases follow TEST3. `tsc-oldest` is the first row of the table of TOOL9 that has a stable release, and `tsc-newest` is the last such row. Each is pinned to one exact stable version, never a `-beta`, `-rc` or `-dev` version. Until lab L4 the table is the proposal 6.0, 7.0 and 7.1 (TOOL9). 7.1 has no stable release yet (npm on 2026-12-13: `latest` 7.0.2, `rc` 7.1.1-rc), so `tsc-newest` is 7.0.2. When 7.1 has a stable release, a change of this chapter moves `tsc-newest` to it without waiting for lab L4, and the same change updates the row `tsc` of section 14.3. When lab L4 or a later release of Canoa changes the first or the last row, the aliases follow in the same change. A newer patch release of a pinned minor version comes in by a change of this chapter (section 14.3).
 
 **Rust**, `Cargo.toml` of the native project:
 
@@ -851,7 +973,7 @@ rust-version = "1.98"
 publish = false
 ```
 
-`src/main.rs` starts with `#![forbid(unsafe_code)]` (section 6.3). Both variants build with `RUSTFLAGS="-D warnings"`: `cargo +1.98 build` and `cargo +stable build` (TEST3, TGT3). When a case of the project uses a runtime part that needs a native dependency (tokio, hyper; TGT6), the runner adds a `[dependencies]` table with the line of each such dependency that `canoa check` reports in `native-dependency-missing` (`cli-and-projects.md`, section 5.6) [M5]. Cases are built with the debug profile (TEST1), so the file has no `[profile]` table.
+`src/main.rs` starts with `#![forbid(unsafe_code)]` (section 6.3). Both variants build with `RUSTFLAGS="-D warnings"`: `cargo +1.98 build` and `cargo +stable build` (TEST3, TGT3). The runtime of the project holds every part (section 6.3). So from M5, when the parts `task` and `http` exist, the runner writes the `[dependencies]` table of `../targets/rust.md`, section 2.4, with its four lines and the feature `net` of tokio [M5]. The project of one case has the same table.
 
 **Swift**, `Package.swift` of the native project:
 
@@ -1005,9 +1127,9 @@ The first cases of the suite are the 175 programs of the POC corpus that have ex
 
 | Class | Meaning | Golden file |
 | --- | --- | --- |
-| unchanged | the survey found no edit for the program (`canoa-specs/survey/critique-scope-roadmap.md`, section 4.1, band V). The rules of 0.1 that came after the survey can still need a row of the guide of section 10.2; the note names it | kept |
+| unchanged | the survey found no edit for the program (`canoa-specs/survey/critique-scope-roadmap.md`, section 4.1, band V). Its port applies each row of the guide of section 10.2 whose form it holds, because rules of 0.1 came after the survey; the note names these rows. It gets no edit by hand (TEST1; R5-127) | kept |
 | respelled | mechanical edits by the guide of section 10.2 (band M) | kept |
-| rewritten | edits by hand, because a rule of 0.1 changes the meaning or removes a form (band R) | kept, unless the note says "new" |
+| rewritten | edits by hand, because a rule of 0.1 changes the meaning or removes a form (band R) | kept, unless the note says "the golden file is new" (TEST1; R5-127) |
 | check | the program shows a form that Canoa rejects; it becomes a `check` case whose marks name the errors (band N) | none: the marks |
 | parked | the program waits for a feature that is not in 0.1; it is not a case, and the note names the feature (band X) | none |
 
@@ -1038,7 +1160,7 @@ Each row turns one form of NucloScript into its Canoa form. The decisions and `.
 | S15 | `byte`; `b"..."` | `u8`; `"...".bytes()` | NUM3, STR6 |
 | S16 | statements at the top level of a file | the same statements inside `export fn main()` | MOD3 |
 | S17 | `spawn(() => f(x))`, `task.join()` | `spawn f(x)`, `await task` | ASY1 |
-| S18 | a named argument `button("Save", bold: true)` | an options record: `button("Save", { bold: true })` | SYN11 |
+| S18 | a named argument `button("Save", bold: true)` | an options record: `button("Save", { bold: true })`. A named argument that only skips parameters with defaults becomes the arguments in order, with the default of each skipped parameter written out: `make(id: 10)` becomes `make(label(), 10)`. | SYN11; R5-127 |
 | S19 | `@rust(inline)` | `@rust(#[inline])`: the text is the whole native attribute | FFI3 |
 | S20 | `#if ts { ... }` | `#if (ts) { ... }` | SYN13 |
 | S21 | `'text'` | `"text"`; single quotes hold one `char` | SYN10 |
@@ -1047,6 +1169,8 @@ Each row turns one form of NucloScript into its Canoa form. The decisions and `.
 | S24 | `NAN`, `INFINITY` | `float.NaN`, `float.Infinity` | NUM6 |
 | S25 | `for (let i = 0; i < n; i++)`, `do { } while (c)`, `loop { }` | `for (const i of 0..<n)`, `while (true) { ... if (!c) { break } }`, `while (true) { }` | SYN7 |
 | S26 | `nameof(x)`; `Partial<T>`, `Pick`, `Omit`, `Record` | the text `"x"`; a declared record type | SYN15 |
+| S27 | a word reserved for later (`class`, `defer`, `interface`, `readonly`, `worker`) or a TypeScript word of `../language/grammar.md`, section 3.4 (`with`, `case`, `default`, ...) as a declared name: `const class = ...`, `fn with(...)` | the name with `_` appended, at the declaration and at each use: the fix of `reserved-later` and of `typescript-word` | SYN4; grammar 3.4 |
+| S28 | a lambda whose body is an assignment, `x++` or `x--`: `() => count += 2`, `() => count--`, `(to: int) => count = to` | the same statement in a block body: `() => { count += 2 }`, `() => { count-- }`, `(to: int) => { count = to }` | SYN3 |
 
 ### 10.3 The table of the 175 programs
 
@@ -1060,7 +1184,7 @@ The column "POC path" is relative to `nuclo-specs/nns-poc/` (`test/` is `vscode-
 | 4 | `examples/legacy/e04/main.ns` | respelled | `conformance/run/corpus/legacy-e04/` | M2 | golden file kept; rows S3 |
 | 5 | `examples/legacy/e05/main.ns` | rewritten | `conformance/run/corpus/legacy-e05/` | M2 | cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept; also rows S2, S4 |
 | 6 | `examples/legacy/e06/main.ns` | rewritten | `conformance/run/corpus/legacy-e06/` | M2 | cause: SYN or TYP |
-| 7 | `examples/legacy/e07/main.ns` | unchanged | `conformance/run/corpus/legacy-e07/` | M2 | golden file kept; rows S5 |
+| 7 | `examples/legacy/e07/main.ns` | unchanged | `conformance/run/corpus/legacy-e07/` | golden file kept | golden file kept; rows S5 |
 | 8 | `examples/legacy/e08/main.ns` | rewritten | `conformance/run/corpus/legacy-e08/` | M2 | moved from "respelled": a record type as a key of a `Set` (TYP5: [next]); the key becomes a `string` made from the fields; also rows S8, S9 |
 | 9 | `examples/legacy/e09/main.ns` | rewritten | `conformance/run/corpus/legacy-e09/` | M2 | cause: SYN or TYP; `defer` ([next]): the work moves before each `return` |
 | 10 | `examples/legacy/e10/main.ns` | parked | none | — | waits for task cancellation, `defer` and `extern async fn` with native files ([next]) |
@@ -1078,7 +1202,7 @@ The column "POC path" is relative to `nuclo-specs/nns-poc/` (`test/` is `vscode-
 | 22 | `examples/legacy/l11/main.ns` | respelled | `conformance/run/corpus/legacy-l11/` | M2 | golden file kept; rows S3 |
 | 23 | `examples/legacy/l12/main.ns` | rewritten | `conformance/run/corpus/legacy-l12/` | M2 | cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept; also rows S3 |
 | 24 | `examples/legacy/l13/main.ns` | respelled | `conformance/run/corpus/legacy-l13/` | M2 | golden file kept; rows S8 |
-| 25 | `examples/legacy/l14/main.ns` | unchanged | `conformance/run/corpus/legacy-l14/` | M2 | golden file kept |
+| 25 | `examples/legacy/l14/main.ns` | unchanged | `conformance/run/corpus/legacy-l14/` | golden file kept; rows S6, S27 | golden file kept |
 | 26 | `examples/legacy/l15/main.ns` | rewritten | `conformance/run/corpus/legacy-l15/` | M2 | cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept; also rows S1 |
 | 27 | `examples/legacy/l16/main.ns` | respelled | `conformance/run/corpus/legacy-l16/` | M2 | golden file kept; rows S1 |
 | 28 | `examples/legacy/l17/main.ns` | respelled | `conformance/run/corpus/legacy-l17/` | M2 | golden file kept; rows S1, S3 |
@@ -1086,7 +1210,7 @@ The column "POC path" is relative to `nuclo-specs/nns-poc/` (`test/` is `vscode-
 | 30 | `examples/legacy/l19/main.ns` | respelled | `conformance/run/corpus/legacy-l19/` | M2 | golden file kept; rows S2, S3 |
 | 31 | `examples/legacy/l20/main.ns` | respelled | `conformance/run/corpus/legacy-l20/` | M2 | golden file kept; rows S3, S10 |
 | 32 | `examples/legacy/l21/main.ns` | respelled | `conformance/run/corpus/legacy-l21/` | M2 | golden file kept; rows S8, S9 |
-| 33 | `examples/legacy/l22/main.ns` | unchanged | `conformance/run/corpus/legacy-l22/` | M2 | golden file kept; rows S5, S9 |
+| 33 | `examples/legacy/l22/main.ns` | unchanged | `conformance/run/corpus/legacy-l22/` | golden file kept; rows S9 | golden file kept; rows S5, S9 |
 | 34 | `examples/legacy/l23/main.ns` | respelled | `conformance/run/corpus/legacy-l23/` | M2 | golden file kept; rows S1, S3 |
 | 35 | `examples/legacy/l24/main.ns` | respelled | `conformance/run/corpus/legacy-l24/` | M2 | golden file kept; rows S1 |
 | 36 | `examples/legacy/l25/main.ns` | unchanged | `conformance/run/corpus/legacy-l25/` | M2 | golden file kept |
@@ -1107,7 +1231,7 @@ The column "POC path" is relative to `nuclo-specs/nns-poc/` (`test/` is `vscode-
 | 51 | `examples/legacy/l40/main.ns` | respelled | `conformance/run/corpus/legacy-l40/` | M2 | golden file kept; rows S1, S14 |
 | 52 | `examples/legacy/l41/main.ns` | respelled | `conformance/run/corpus/legacy-l41/` | M2 | golden file kept; rows S2, S4, S5 |
 | 53 | `examples/legacy/l42/main.ns` | respelled | `conformance/run/corpus/legacy-l42/` | M2 | golden file kept; rows S1, S2, S4, S9 |
-| 54 | `examples/legacy/l43/main.ns` | unchanged | `conformance/run/corpus/legacy-l43/` | M2 | golden file kept; rows S5 |
+| 54 | `examples/legacy/l43/main.ns` | unchanged | `conformance/run/corpus/legacy-l43/` | golden file kept; rows S6 | golden file kept; rows S5 |
 | 55 | `examples/legacy/l44/main.ns` | unchanged | `conformance/run/corpus/legacy-l44/` | M2 | golden file kept |
 | 56 | `examples/legacy/l45/main.ns` | respelled | `conformance/run/corpus/legacy-l45/` | M2 | golden file kept; rows S2, S8 |
 | 57 | `examples/legacy/l46/main.ns` | respelled | `conformance/run/corpus/legacy-l46/` | M2 | golden file kept; rows S1 |
@@ -1154,15 +1278,15 @@ The column "POC path" is relative to `nuclo-specs/nns-poc/` (`test/` is `vscode-
 | 98 | `test/ts/match-optional.ns` | respelled | `conformance/run/corpus/ts-match-optional/` | M2 | golden file kept; rows S2, S5 |
 | 99 | `test/ts/mod-names.ns` | respelled | `conformance/run/corpus/ts-mod-names/` | M2 | golden file kept; rows S2, S5, S12; 2 helper module(s) from `-dep` files |
 | 100 | `test/ts/narrow-flow.ns` | unchanged | `conformance/run/corpus/ts-narrow-flow/` | M2 | golden file kept |
-| 101 | `test/ts/narrow-let.ns` | unchanged | `conformance/run/corpus/ts-narrow-let/` | M2 | golden file kept |
+| 101 | `test/ts/narrow-let.ns` | unchanged | `conformance/run/corpus/ts-narrow-let/` | golden file kept; rows S6 | golden file kept |
 | 102 | `test/ts/narrow-merge.ns` | rewritten | `conformance/run/corpus/ts-narrow-merge/` | M3 | cause: SYN or TYP |
-| 103 | `test/ts/narrow-path.ns` | unchanged | `conformance/run/corpus/ts-narrow-path/` | M2 | golden file kept |
+| 103 | `test/ts/narrow-path.ns` | unchanged | `conformance/run/corpus/ts-narrow-path/` | golden file kept; rows S6, S28 | golden file kept |
 | 104 | `test/ts/narrow-top.ns` | rewritten | `conformance/run/corpus/ts-narrow-top/` | M3 | cause: SYN or TYP; also rows S5 |
 | 105 | `test/ts/never-nameof.ns` | rewritten | `conformance/run/corpus/ts-never-nameof/` | M3 | cause: SYN or TYP; `nameof` is gone: the text is written; also rows S5, S26 |
 | 106 | `test/ts/optional-calls.ns` | respelled | `conformance/run/corpus/ts-optional-calls/` | M2 | golden file kept; rows S5, S11 |
 | 107 | `test/ts/optional-chain.ns` | rewritten | `conformance/run/corpus/ts-optional-chain/` | M3 | cause: SYN or TYP; an assignment through `?.` is rewritten with `if (x != null)`; also rows S9 |
 | 108 | `test/ts/range-ops.ns` | rewritten | `conformance/run/corpus/ts-range-ops/` | M3 | cause: NUM; also rows S1, S2, S5, S12 |
-| 109 | `test/ts/record-order.ns` | unchanged | `conformance/run/corpus/ts-record-order/` | M2 | golden file kept; rows S5 |
+| 109 | `test/ts/record-order.ns` | unchanged | `conformance/run/corpus/ts-record-order/` | golden file kept; rows S5, S8 | golden file kept; rows S5 |
 | 110 | `test/ts/recursive-record.ns` | respelled | `conformance/run/corpus/ts-recursive-record/` | M2 | golden file kept; rows S5 |
 | 111 | `test/ts/recursive-record2.ns` | rewritten | `conformance/run/corpus/ts-recursive-record2/` | M2 | moved from "unchanged": a record type as a key of a `Set` (TYP5: [next]); the set becomes an array with `includes`; also rows S5 |
 | 112 | `test/ts/recursive-union.ns` | respelled | `conformance/run/corpus/ts-recursive-union/` | M2 | golden file kept |
@@ -1178,7 +1302,7 @@ The column "POC path" is relative to `nuclo-specs/nns-poc/` (`test/` is `vscode-
 | 122 | `test/ts/sugar-bytes.ns` | rewritten | `conformance/run/corpus/ts-sugar-bytes/` | M3 | cause: STR |
 | 123 | `test/ts/sugar-enums.ns` | rewritten | `conformance/run/corpus/ts-sugar-enums/` | M3 | cause: SYN or TYP; also rows S2 |
 | 124 | `test/ts/sugar-is.ns` | rewritten | `conformance/run/corpus/ts-sugar-is/` | M3 | cause: SYN or TYP; also rows S1, S2, S5 |
-| 125 | `test/ts/sugar-late-defaults.ns` | unchanged | `conformance/run/corpus/ts-sugar-late-defaults/` | M2 | golden file kept; rows S5 |
+| 125 | `test/ts/sugar-late-defaults.ns` | unchanged | `conformance/run/corpus/ts-sugar-late-defaults/` | golden file kept; rows S5, S18 | golden file kept; rows S5 |
 | 126 | `test/ts/sugar-lib.ns` | rewritten | `conformance/run/corpus/ts-sugar-lib/` | M3 | cause: NUM, STR, SYN; also rows S4, S5, S9, S12 |
 | 127 | `test/ts/sugar-literal-types.ns` | check | `check/corpus-sugar-literal-types.cn` | M3 | marks: `literal-type` |
 | 128 | `test/ts/sugar-loops2.ns` | rewritten | `conformance/run/corpus/ts-sugar-loops2/` | M3 | cause: NUM, SYN; C-style `for` and `do while` become `while`; also rows S1, S12, S25 |
@@ -1199,7 +1323,7 @@ The column "POC path" is relative to `nuclo-specs/nns-poc/` (`test/` is `vscode-
 | 143 | `test/ts/tuples-generic.ns` | rewritten | `conformance/run/corpus/ts-tuples-generic/` | M2 | moved from "respelled": a tuple as a key of a `Set` (TYP5: [next]); the key becomes a `string`; also rows S5, S9 |
 | 144 | `test/ts/tuples.ns` | rewritten | `conformance/run/corpus/ts-tuples/` | M3 | cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept; also rows S5, S9 |
 | 145 | `test/ts/type-pattern.ns` | check | `check/corpus-type-pattern.cn` | M3 | marks: `union-type`; a type as a pattern |
-| 146 | `test/ts/value-aliasing.ns` | rewritten | `conformance/run/corpus/ts-value-aliasing/` | M2 | moved from "respelled": records as keys of `Set` and `Map` (TYP5: [next]); the keys become `string` values, and the golden file changes; also rows S9, S11 |
+| 146 | `test/ts/value-aliasing.ns` | rewritten | `conformance/run/corpus/ts-value-aliasing/` | M2 | moved from "respelled": records as keys of `Set` and `Map` (TYP5: [next]); the keys become `string` values, and the golden file is new; also rows S9, S11 |
 | 147 | `test/ts/visibility.ns` | unchanged | `conformance/run/corpus/ts-visibility/` | M2 | golden file kept; rows S2, S5 |
 | 148 | `test/ts/worker-foreign.ns` | parked | none | — | waits for workers ([next]) |
 | 149 | `test/ts/worker-nested.ns` | parked | none | — | waits for workers ([next]) |
@@ -1217,7 +1341,7 @@ The column "POC path" is relative to `nuclo-specs/nns-poc/` (`test/` is `vscode-
 | 161 | `test/std/fs.ns` | parked | none | — | waits for the module `std:fs`, which is not in 0.1 (STD4) |
 | 162 | `test/std/http.ns` | rewritten | `conformance/run/corpus/std-http/` | M5 | cause: STD; only the types of `std:http` (`Request`, `Response`, `Headers`), no network (G10, point 11); `fetch` and `serve` are covered by the contract test of TEST5; also rows S4, S17 |
 | 163 | `test/std/io.ns` | parked | none | — | waits for the module `std:io`, which is not in 0.1 (STD4) |
-| 164 | `test/std/json-errors.ns` | rewritten | `conformance/run/corpus/std-json-errors/` | M5 | cause: STD; the errors of STD3; the golden file is new; also rows S2, S4, S12, S15 |
+| 164 | `test/std/json-errors.ns` | rewritten | `conformance/run/corpus/std-json-errors/` | M5 | cause: STD; the errors of STD3; the golden file is new; also rows S2, S4, S12, S15, S27 |
 | 165 | `test/std/json-text.ns` | rewritten | `conformance/run/corpus/std-json-text/` | M5 | cause: STD; the wire format of STD3; the golden file is new; also rows S2, S9, S12, S15 |
 | 166 | `test/std/json.ns` | rewritten | `conformance/run/corpus/std-json/` | M5 | cause: STD; the wire format of STD3; the golden file is new; also rows S4 |
 | 167 | `test/std/log.ns` | parked | none | — | waits for the module `std:log`, which is not in 0.1 (STD4) |
@@ -1232,18 +1356,19 @@ The column "POC path" is relative to `nuclo-specs/nns-poc/` (`test/` is `vscode-
 
 ### 10.4 The counts
 
-| Class | Count | TEST1 says | Steps |
-| --- | --- | --- | --- |
-| unchanged | 18 | 21 | M1: 1 (e02); M2: 17 |
-| respelled | 62 | 68 | M2: 58; M5: 4 (async-lambda, gaps2, import-forms, sugar-attrs) |
-| rewritten | 60 | 51 | M1: 1 (e01); M2: 22; M3: 25; M5: 12 |
-| check | 13 | 13 | M3: 13 |
-| parked | 22 | 22 | none |
-| total | 175 | 175 | |
+| Class | Count | Steps |
+| --- | --- | --- |
+| unchanged | 18 | M1: 1 (e02); M2: 17 |
+| respelled | 62 | M2: 58; M5: 4 (async-lambda, gaps2, import-forms, sugar-attrs) |
+| rewritten | 60 | M1: 1 (e01); M2: 22; M3: 25; M5: 12 |
+| check | 13 | M3: 13 |
+| parked | 22 | none |
+| total | 175 | |
 
-The gates of ROAD hold: M2 needs 99 corpus cases (2 of M1, 17 + 58 + 22 of M2), M3 the 25 rewritten programs with no async and the 13 check cases, and M5 the 16 cases with async, foreign forms and `std` rewrites (4 respelled and 12 rewritten).
 
-Nine programs move from "unchanged" or "respelled" to "rewritten". The survey sorted the corpus under draft 1; two later decisions remove forms that these programs use (CD-testing-33):
+The gates of ROAD hold: M2 needs 99 corpus cases (2 of M1, 17 + 58 + 22 of M2), M3 the 25 rewritten programs whose step is M3 (23 of `test/ts`, 2 of `test/rs`) and the 13 check cases, and M5 the 16 cases with async, foreign forms and `std` rewrites (4 respelled and 12 rewritten).
+
+Nine programs move from "unchanged" or "respelled" to "rewritten". The survey sorted the corpus under draft 1; two later decisions remove forms that these programs use (TEST1; R5-127; CD-testing-33):
 
 - TYP5 allows only `bool`, `int`, the fixed-width types, `char`, `string` and an enum without payload as the key of a `Map` or the element of a `Set` in 0.1; a record or tuple key is [next]. This moves `e08`, `l30`, `generic-record`, `recursive-record2`, `tuples-generic` and `value-aliasing`.
 - SYN1 gives an array no pattern, and SYN14 rejects a rest pattern (`ts-pattern-rest`). This moves `destructure-deep`, `guards-destructure` and `destructure-rest`.
@@ -1283,7 +1408,7 @@ The corpus has no case for a trap ending, a `test` block, an `extern`, raw text,
 - `conformance/run/ffi/extern-async/`: an `extern async fn` awaited in `main`.
 - `conformance/run/ffi/extern-type/`: an `extern type` passed through Canoa code.
 - `check/ffi-extern-outside-configuration.cn`: the use of an `extern` outside its configurations.
-- `check/ffi-wrong-host-function/`: a host file whose function does not match its `extern fn`; the error stands at the `extern` line (FFI11).
+- `check/ffi-wrong-host-function-ts/`, `check/ffi-wrong-host-function-rust/`, `check/ffi-wrong-host-function-swift/` and `check/ffi-wrong-host-function-kotlin/`: each configures one target, and its host file under `host/<target>/` has a function that does not match its `extern fn`; the mark `target-text-error` stands at the `extern` line (FFI11).
 - `conformance/run/ffi/foreign-failure/`: a foreign failure that arrives as `.Err`.
 - `conformance/run/ffi/foreign-exception/`: a foreign exception that ends with the trap `foreign exception`.
 - `conformance/run/ffi/raw-block/`: a top-level raw block on each target.
@@ -1296,12 +1421,12 @@ The corpus has no case for a trap ending, a `test` block, an `extern`, raw text,
 - `conformance/run/foreign/new/`: `new Name(...)` on a foreign class.
 - `conformance/run/foreign/callback/`: a Canoa lambda as a callback of a library.
 - `conformance/run/foreign/typed-binding/`: the conversion of a foreign value at a typed binding.
-- `check/foreign-any-rejected/`: a foreign value of type `any` where a Canoa type is written (dropped if lab L4 drops the rule).
-- `check/foreign-wrong-argument/`: a wrong argument to a foreign function, reported at the Canoa position.
+- `check/foreign-any-rejected/`: a foreign value of type `any` where a Canoa type is written (dropped if lab L4 drops the rule). It configures `ts` only, by its `canoa.json`.
+- `check/foreign-wrong-argument/`: a wrong argument to a foreign function, reported at the Canoa position. It configures `ts` only, by its `canoa.json`.
 - `conformance/run/foreign/getter-view/`: a library getter calls a Canoa lambda that changes a top-level `let` while a view of it is live (FFI5a, point 11).
 - `check/foreign-narrowing-ends/`: a narrowing fact of a top-level `let` ends at the read of a foreign member (TYP9, point 4).
 
-The runner checks every check case whose name starts with `ffi-` or `foreign-` also with stage B (`canoa check --compile`) for each configured target, so a mark can name an error of target text at its Canoa line (FFI11). The marks of such a case are compared with the diagnostics of `Goal::Copies` and of stage B together, by section 4.3. A foreign-value case folder holds the `package.json` of its npm packages (section 5.3). (CD-testing-35)
+A check case with a mark `target-text-error` or `target-text-warning` (CN4601, CN4602) is also checked by the tool of its target (FFI11, TEST2). Such a case has its own `canoa.json`, which configures one target; step 1 of section 6.2 checks this. When its build with `Goal::Copies` has no error, the runner does four things. First, it builds the case with `Goal::Emit` for its target, with `BuildOptions::debug`, no name space and, for `ts`, `EmitOptions::check_layout`. Second, it writes the outputs, the runtime and the files of `host/<target>/` into the project of one case (section 6.3), `target/conformance/check/<case>/<target>/`, with `plan_writes` and `canoa_host::apply`. For `ts` this is the check folder of `../language/interop.md`, section 12.2, folder rules 1 to 3, for a package with no `tsconfig.json`; `rootDirs` is left out, because the folder holds every file. The host files stand in the source folder, beside the module files, and `node_modules` is linked to `<suite>/node_modules` (section 6.4). For `rust` it is a library crate: the `Cargo.toml` of section 7 with its `[dependencies]` table, and `src/lib.rs` with the line `#![forbid(unsafe_code)]`, the `include!` line of `../targets/rust.md`, section 3.2, for the output folder `src/canoa`, and `mod host;` when the case has host files; the host file is `src/host.rs`. For `swift` it is the `Package.swift` of section 7 with a library target (`.target`) in place of the executable target, because an executable target with no `main.swift` fails to link (Swift 6.4.2, measured). The target is named after the Swift module of the `canoa.json` of the case, and its path is `Sources/<module>`; the outputs, the runtime and the host files stand in that folder. For `kotlin` the outputs, the runtime and the host files stand under `src/`. Third, it runs one command in that folder with `canoa_host::run` and no time limit, with the settings of TEST3 but without the flags that make a warning an error: `node <suite>/node_modules/tsc-newest/bin/tsc --noEmit --pretty false -p tsconfig.json`; `cargo +stable check --message-format=json` with no `RUSTFLAGS`; `swift build -c debug --build-system native` with the environment variable `NO_COLOR=1`; or the `kotlinc` command of the variant `jvm` of section 6.4 without `-Werror`. With `-Werror`, kotlinc adds the line `error: warnings found and -Werror specified`, which has no position (kotlinc 2.4.10, measured). `swift build` writes color codes into its machine form unless `NO_COLOR=1` is set, and its default build system reports the errors of one failed file only, a different file from run to run; `--build-system native` reports every failed file (Swift 6.4.2, measured). Fourth, it maps the output with `canoa_project::map_tool_errors` (`Tool::Tsc`, `Tool::Cargo`, `Tool::Swift`, `Tool::Kotlinc`). Only a line in the machine form of the tool is a diagnostic; a line with no position (`error: Build failed`, a rustc message `failure-note`) is not. Two equal native diagnostics of one run (the same file, line, column, severity and message) count one time, because `swift build --build-system native` prints an error in a declaration two times (measured). The marks are compared by section 4.3 with the diagnostics of `Goal::Copies` and the mapped diagnostics together, so a warning that no mark names fails the case. A tool that cannot check the case gives `target-not-checked` (CN5201) on line 1 of `canoa.json`, an unexpected pair. A foreign-value check case holds the `package.json` of its npm packages, as a run case does (section 5.3, CD-testing-51). (CD-testing-35)
 
 **Async** (`run/async/`; M5):
 
@@ -1413,7 +1538,7 @@ export fn main() {
 Hi, Ana! Ana
 ```
 
-The language of M1 that ROAD lists has no method call, and the prelude text of M1 declares only `print`, `assert`, `trap` and the operators (`architecture.md`, section 20.1, item 5). These two cases need two methods: `int.div` (NUM2) and `string.count` (STR2). So the prelude text of M1 also declares these two intrinsics, and step 3 of M1 checks a call of a method on an `int` or a `string`. (CD-testing-37)
+The language of M1 holds five members of the prelude (ROAD). `int.div` (NUM2) and `string.count` (STR2) are called by these two cases. `int.MAX` (NUM1) is read by `traps/integer-overflow/`. `float.NaN` and `float.Infinity` (NUM6) are printed by `numbers/float-text-1000/`. The prelude text of M1 declares them, and step 3 of M1 checks a call of a method on an `int` or a `string` value and the use of a constant of `int` or `float`. No conversion is in the language of M1, so the port of `e01` drops the line of `toInt`. (CD-testing-37)
 
 The check case `check/numbers-division-gives-float.cn`:
 
@@ -1455,7 +1580,7 @@ size = 10000       # the argument of a timed run
 step = "M2"        # the step whose gate holds the budget; "none" for a workload with no budget
 ```
 
-Each program takes one argument, the size `n`, does the work for `n`, and prints one line: a digest of the result (a sum, a length, a hash of the text). The generated program and the hand-written programs must print the same line. A program with `n = 0` does no work; its run measures the start of the process.
+Each program takes one argument, the size `n`, does the work for `n`, and prints one line: a digest of the result (a sum, a length, a hash of the text). The Canoa program reads the size with `int.parse(args[0])!` in `export fn main(args: string[])` (MOD3, NUM5; ROAD, content of M2). The generated program and the hand-written programs must print the same line. A program with `n = 0` does no work; its run measures the start of the process.
 
 The workloads (TEST4):
 
@@ -1465,26 +1590,27 @@ The workloads (TEST4):
 | `reducer-immutable` | the same reducer in the immutable style, against hand-written code in the same style | M2 |
 | `recount` | a loop over one field, a change of another | M2 |
 | `state-machine` | a state machine with a large payload | M2 |
-| `numeric-loop-i32`, `numeric-loop-i64`, `numeric-loop-float`, `numeric-loop-int` | the numeric loop with each number type | M2 |
+| `numeric-loop-int`, `numeric-loop-float` | the numeric loop with `int` and with `float` | M2 |
+| `numeric-loop-i32`, `numeric-loop-i64` | the numeric loop with `i32` and with `i64` | M3 |
 | `matmul` | the matrix product of `../language/numbers-and-text.md`, section 3.3.7, 160 × 160, `float[]` with `int` indices: the benchmark of the index rule (R1-044) | M2 |
 | `map-cache` | get, set, word count on a `Map<string, int>` | M2 |
 | `render` | a page rendered from components with `html.escape`, against hand-written code with the same escape algorithm | M5 |
 | `json-encode`, `json-decode` | JSON of a list of records, against the usual library of the target | M5 |
 | `text-scan` | a text of 50 kB cut into fields | M5 |
 | `module-state` | a counter and a list read by three functions | M5 |
-| `derived-list` | `filter`, then a reducer | M5 |
-| `tree-leaves` | a tree walk that stores only the leaves (the guard of VAL5) | M5 |
+| `derived-list` | `filter`, then a reducer | M2 |
+| `tree-leaves` | a tree walk that stores only the leaves (the guard of VAL5) | M2 |
 | `reducer-history` | a reducer with a history; measured, no budget (C-10) | none |
 | `cache-hit-part` | a cache hit that returns a part of state; measured, no budget (C-9) | none |
 | `view-model` | a view model built from parts of state; measured, no budget (C-9) | none |
 
-TEST4 gives no step for `derived-list` and `tree-leaves`; they are measured from M2 and are gates of M5 with rendering. (CD-testing-39)
+`derived-list` and `tree-leaves` are gates of M2 (TEST4): the chain nodes of STD1 land in M2 (`../language/values-and-ownership.md`, stage S6), and the tree walk guards VAL5, which lab L6 settles at the start of M2. `numeric-loop-i32` and `numeric-loop-i64` are gates of M3, where the fixed-width types land (R5-130). (CD-testing-39)
 
 ### 12.2 The harness
 
 `canoa_conformance --bench [<workload>...]` runs the harness (CD-testing-40). For each workload and target:
 
-1. **Build.** The harness writes the Canoa program into a native project of its own, `target/bench/<workload>/<target>/`, by section 6.3 with the workload as the one case `c0001`, and builds it with `BuildOptions::debug` false (`--release`) and the release flags of TGT6. Rust: the profile `[profile.release]` with `opt-level = 3`, `lto = "fat"` and `codegen-units = 1`, and `cargo +stable build --release`. Swift: `swift build -c release`, which compiles the whole module with `-O`. Kotlin: the `kotlinc` line of section 7. TypeScript: no build. Each hand-written program is built with the same command in its folder; its Rust `Cargo.toml` has the same profile. A generated program runs as `<program> c0001 <n>`, and a hand-written program as `<program> <n>`.
+1. **Build.** The harness writes the Canoa program into the project of one case of section 6.3, `target/bench/<workload>/<target>/`, with no name space, so that its runtime holds only the parts that the workload uses, as in a user build (TGT6, G8), and builds it with `BuildOptions::debug` false (`--release`) and the release flags of TGT6. Rust: the profile `[profile.release]` with `opt-level = 3`, `lto = "fat"` and `codegen-units = 1`, and `cargo +stable build --release`. Swift: `swift build -c release`, which compiles the whole module with `-O`. Kotlin: the `kotlinc` line of section 7. TypeScript: no build. Each hand-written program is built with the same command in its folder; its Rust `Cargo.toml` has the same profile. A generated program and a hand-written program both run as `<program> <n>` (R5-131).
 2. **Check** the output: run both programs with `n = size / 100`. The two lines must be equal; otherwise the workload fails with "the outputs differ".
 3. **Time.** Run eleven pairs with `n = size`: the hand-written program, then the generated program. Drop the first pair. Then run eleven pairs with `n = 0` and drop the first pair. Each run is timed by the wall clock of the harness (`canoa_host::Stopwatch`), and its peak memory is the maximum resident set size that GNU time reports with `-f %M` (`/usr/bin/time` on Linux, `gtime` on macOS; section 14.3).
 4. **Compute.** The time of a program is the median of its ten runs with `size` minus the median of its ten runs with 0. The time ratio is the time of the generated program divided by the time of the hand-written program. The memory ratio is the median peak memory of the generated program with `size` divided by that of the hand-written program. A time of 0 or less fails the workload with "the size is too small".
@@ -1573,7 +1699,7 @@ kotlin = 2.2
 ts = 2.0
 rust = 2.0
 swift = 2.0
-kotlin = 2.2
+kotlin = 4.0
 
 [map-cache]
 ts = 1.5
@@ -1613,7 +1739,7 @@ facts-s = 0.01
 peak-memory-mb = 500
 ```
 
-`matmul` takes the values of the numeric loop with `int`, because it is a numeric loop with `int` indices (CD-testing-42). The section `[compiler]` holds absolute budgets, not ratios (section 12.6); its key `transform-s` is added with the first measurement of a `transform` (TEST4, step M5). A lab can change a start value one time, in writing (TEST4).
+`matmul` has the start values of TEST4: those of the numeric loop with `int` on TypeScript, Rust and Swift, and 4.0 on Kotlin, where 64-bit index arithmetic alone costs 2.2 times `Int` code and the index rule gains nothing (CD-testing-42).
 
 ### 12.4 The machine rule
 
@@ -1621,7 +1747,7 @@ The benchmarks run on one fixed class of machine (TEST4). (CD-testing-43)
 
 - **Linux x64**, a self-hosted CI machine with the label `canoa-bench`: 8 cores or more, the CPU frequency governor `performance`, no other job at the same time. It runs every workload on every target and the compiler benchmark.
 - **macOS arm64**, a self-hosted CI machine with the label `canoa-bench-mac`, under the same rules. It runs the Swift workloads only (TEST4: Swift on Linux and macOS).
-- Each result file records the CPU model, the core count, the kernel, the version of each tool, and the release flags of each target (TGT6: the benchmark report names them). For each workload, target and engine it holds the two medians of each program (milliseconds and kilobytes) and the two ratios; the `[compiler]` values have their own entries. A result is compared only with results of the same CPU model; a new model starts a new base line.
+- Each result file records the CPU model, the core count, the kernel, the version of each tool, and the release flags of each target (TGT6: the benchmark report names them). For each workload, target and engine it holds the two medians of each program (milliseconds and kilobytes) and the two ratios; the `[compiler]` values have their own entries. For each kind of request of the load test (section 13), it also holds the two median throughputs and their ratio (hand-written / `api/`). A result is compared only with results of the same CPU model; a new model starts a new base line.
 - The raw results are stored in the repository (TEST4): the benchmark job on the branch `main` adds one JSON file for each run to the branch `bench-results`, as `<machine>/<date>-<commit>.json`, where `<machine>` is the label of the machine, `<date>` the UTC time of the run as `YYYYMMDDTHHMMSSZ`, and `<commit>` the first 12 hex digits of the commit. The last file is the one with the latest `<date>`. Other branches compare with the last file of `main` and store nothing.
 
 ### 12.5 The benchmark of each fast form
@@ -1662,11 +1788,11 @@ CI fails when a value is above its budget, and when a value grew by more than 10
 
 ### 12.7 The linear-time contract and the four hard inputs
 
-For each of the four hard inputs, twice the size takes at most twice the time (TEST4). `compiler.rs` runs the contract with the argument `--linear` (CD-testing-45):
+For each of the four hard inputs, the time grows at most as the size, by the measure of TEST4 that the steps below give. `compiler.rs` runs the contract with the argument `--linear` (R5-129; CD-testing-45):
 
 1. For each input and each series, build the input at each size.
 2. Time `Snapshot::build` from a new workspace, one time with `Goal::Check` and one time with `Goal::Emit` for each target. The time is the best of five runs.
-3. For each pair of next sizes `s1 < s2` of a series, where the size of an input is the number of its significant tokens (the tokens that are not trivia, `../language/grammar.md`, section 1): `T(s2) / T(s1) <= (s2 / s1) × 1.10`. The factor 1.10 allows the noise of a timer. For a doubling the bound is 2.2; a step that is quadratic gives about 4 and fails.
+3. For each pair of next sizes `s1 < s2` of a series, where the size of an input is the number of its significant tokens (the tokens that are not trivia, `../language/grammar.md`, section 1.1): `T(s2) / T(s1) <= (s2 / s1) × 1.10`. The factor 1.10 allows the noise of a timer. For a doubling the bound is 2.2; a step that is quadratic gives about 4 and fails.
 
 The depth of an input is the highest level of a node of its tree (`../language/grammar.md`, section 9.5; TOOL6). The enclosing declarations count: a statement directly in the body of a function has the level 3 (`Root` 0, `FnDecl` 1, `Block` 2). Each link of a chain counts one level. A nested call counts two levels: `CallExpr` and `ArgList`. No input has a node above the level 256, because a deeper input is the syntax error `nesting-too-deep` (TOOL6, CD-grammar-38). So the three inputs that grow in depth also grow in count, side by side (TEST4, R2-038).
 
@@ -1761,7 +1887,7 @@ In the depth series one more level adds a fixed number of tokens to each functio
 | `hosts/swiftpm/` | `swift build` | M4 |
 | `hosts/gradle/` | `./gradlew build` | M4 |
 | `web/` | `npm install`, `canoa test`, `npx vite build`, `npx tsc --noEmit` | M5 |
-| `api/` | `canoa test`, `cargo build`, `cargo test`, then the contract test and the load test | M5 |
+| `api/` | `canoa test`, `cargo build`, `cargo test`, then the contract test (the load test runs in the job `bench`) | M5 |
 | `swift/` | `canoa test`, `swift build`, `swift test` on Linux and macOS | M6 |
 | `kotlin/` | `canoa test`, `./gradlew build test`, and the build of the Android module | M6 |
 
@@ -1769,7 +1895,7 @@ Each host project is built from a fresh clone: CI runs it in a new checkout with
 
 **The contract test** (TEST5). The job starts `api/` on a free local port and waits until it answers. Then each client target (TypeScript from M5; Swift and Kotlin from M6) runs the same list of requests of `shared/` and prints each response as text. The outputs of the clients must be equal byte for byte. The job stops `api/` at the end.
 
-**The load test** (ROAD, gate of M5). On the benchmark machine, the load test of lab L3 (its tool, its requests and its number of connections) runs against `api/` and against the hand-written hyper handler of lab L3 on the same runtime. The throughput is the number of answered requests per second over the run. The test passes when the throughput of the hand-written handler divided by the throughput of `api/` is at most 1.2.
+**The load test** (ROAD, the gates of L3 and M5). It runs in the job `bench` on `canoa-bench` (section 12.4), not in `ci/examples.sh`. Both servers are built with `cargo build --release` and the profile of TGT6: `api/` from its folder, and the hand-written hyper handler from the folder of lab L3 in `canoa/labs/`, with the tokio and hyper versions of the runtime part `http`. Each server starts on a free local port. Check: one request of each kind of the lab goes to both servers. The statuses and the bodies must be equal byte for byte; otherwise the test fails with "the answers differ". Time: each kind of request runs alone. The load tool of the lab, with its version, its number of connections and its run length from the written result of L3, runs eleven pairs of runs, first the hand-written handler and then `api/`, and the first pair is dropped. The throughput of a run is the number of requests with the expected status divided by the seconds of the run. A request with no answer or with another status fails the test. Judge: for each kind, the median throughput of the handler divided by the median throughput of `api/` is at most 1.2. Peak memory has no bound, and the 10% rule of section 12.2 does not apply. From the change that adds `m5` to `tests/gates/met.txt`, a miss fails the job `bench`; before that change, the step prints its result and passes (CD-testing-48).
 
 ## 14. CI
 
@@ -1828,6 +1954,7 @@ jobs:
       - run: cargo bench -p canoa_project --bench compiler
       - run: cargo bench -p canoa_project --bench compiler -- --linear
       - run: cargo run --release -p canoa_conformance -- --bench
+      - run: ./ci/load-test.sh                 # section 13
   bench-mac:
     runs-on: [self-hosted, macos, arm64, canoa-bench-mac]
     steps:
@@ -1867,6 +1994,8 @@ jobs:
 
 The versions of this table are the ones that CI installs; a change of a version is a change of this chapter. `ci/install.sh` checks each version and fails when a tool is missing or has another version (TEST6). (CD-testing-55)
 
+`ci/gate.sh m5` leaves the load test to the job `bench`; that job enforces the M5 load gate as section 13 says.
+
 ## 15. The gate of each step
 
 Each gate is a checklist. A step is done when every item holds on the hosts that the item names (ROAD). The cases of a gate are listed in `tests/gates/<step>.txt`, one case path for each line; `canoa_conformance --list` runs them. A case of a gate list has no `xfail` entry: `--list` reports such an entry as an error of the suite, with exit code 2. (CD-testing-49)
@@ -1892,8 +2021,12 @@ M0 holds labs L1 and L2, and both are done (ROAD).
 - [ ] Every run case has a reviewed `copies.txt`.
 - [ ] The random programs of `tests/random/seeds.txt` pass.
 - [ ] The cases of the ownership lab (section 10.5) and the index-rule cases (section 5.10) pass.
-- [ ] No generated Rust file holds `Rc` in a value (ROAD): `ci/gate.sh m2` searches the module files of the Rust output of every case, not the runtime, for `Rc<`, and the text after each hit must start with `dyn `, `Cell<`, `RefCell<`, `std::cell::Cell<` or `std::cell::RefCell<`: the forms of a function value and of a cell (VAL7, TGT3; `../targets/rust.md` writes the paths in full).
-- [ ] `reducer-in-place`, `reducer-immutable`, `recount`, `state-machine`, `numeric-loop-*`, `matmul` and `map-cache` are inside their budgets.
+- [ ] The generated Rust, its runtime included, holds an `Rc` only in the forms of TGT3 ("Reference counts") and holds no `Arc` (ROAD). `ci/gate.sh m2` reads every file that the runner writes under `src/canoa/` of the Rust project of each mode (`target/conformance/<mode>/rust/`, section 6.2, step 6), except the host files of a case. These are the files of each case (`cn_root.rs`, `cn_rec.rs`, `cn_test.rs` and the module files), the runtime files and the root `cn_root.rs`. Each `Rc<` and each `Arc<` at the start of a line or after a character that is not a letter, a digit or `_` is a hit. No hit of `Arc<` passes. A hit of `Rc<` passes in three cases, and in no other:
+  1. A function value: the text after `Rc<` is `dyn `, then `for<'a> ` or nothing, then `Fn(`, `std::ops::Fn(` or `::std::ops::Fn(` (`../targets/rust.md`, sections 3.5 and 4.1).
+  2. A cell: the hit is the whole written type of a `let`. On its line, the text right before `Rc<` is the word `let`, a space, `mut ` or nothing, a Rust name (with `r#` before a raw name such as `r#loop`, `../targets/rust.md`, section 3.5), and `: std::rc::` or `: ::std::rc::`. The text after `Rc<` is `std::cell::Cell<` or `std::cell::RefCell<`, with or without `::` before `std` (`../targets/rust.md`, sections 7.1, 7.5 and 9).
+  3. The state of a `Task`: the hit stands in a runtime file, and the text after `Rc<` is `CnTaskData<` (`../targets/rust.md`, section 10.2).
+  A hit that does not pass fails the gate and names its file and its line. The check reads the runtime, because the POC kept its `Rc` inside runtime types (TGT3, Why). It reads every mode, because `facts-conservative` prints the most function values and cells. A change that adds a form to the list of TGT3 adds its case to this check in the same change.
+- [ ] `reducer-in-place`, `reducer-immutable`, `recount`, `state-machine`, `numeric-loop-int`, `numeric-loop-float`, `matmul`, `map-cache`, `derived-list` and `tree-leaves` are inside their budgets.
 - [ ] The facts step is inside 10 ms, and the four hard inputs keep the linear-time contract.
 - [ ] C-12 and C-13 are measured.
 
@@ -1904,6 +2037,7 @@ M0 holds labs L1 and L2, and both are done (ROAD).
 - [ ] The row cases of every key of SYN14 pass (section 4.5; section 3.4, test 9). The case of `ts-unary-power` marks its sample `-x ** 2` on its first marked line, and `-2 ** 2` on a later line (NUM4; issue 31).
 - [ ] One check case for each row of SYN15 and for each error of VAL13 passes.
 - [ ] `conformance/run/numbers/fixed-width-table/` passes on four targets.
+- [ ] `numeric-loop-i32` and `numeric-loop-i64` are inside their budgets.
 - [ ] The six cases of `canoa test` (section 10.5: `pass`, `fail-message`, `trap-in-test`, `compare-targets`, `module-state`, `canoa-extension`) pass.
 - [ ] The formatter cases pass, the formatter is idempotent, and it keeps every golden file (section 3.4, test 3).
 - [ ] After this gate the syntax is frozen (ROAD).
@@ -1921,9 +2055,9 @@ M0 holds labs L1 and L2, and both are done (ROAD).
 - [ ] The 16 corpus cases of step M5 pass.
 - [ ] The new cases of section 10.5 for async (8), `test` with `await` (1), target code (9), foreign values (8), a TypeScript file that imports a Canoa module (1), and the JSON wire table and decode rules pass.
 - [ ] `web/` and `api/` build and run in CI; the contract test passes from the TypeScript client.
-- [ ] A wrong host function is an error at the `extern` line (FFI11): the check case `check/ffi-wrong-host-function/` passes.
-- [ ] `render`, `json-encode`, `json-decode`, `text-scan`, `module-state`, `derived-list` and `tree-leaves` are inside their budgets.
-- [ ] The load test of `api/` is within 1.2 of the hand-written host of lab L3.
+- [ ] A wrong host function is an error at the `extern` line (FFI11): the four check cases `check/ffi-wrong-host-function-<target>/` pass.
+- [ ] `render`, `json-encode`, `json-decode`, `text-scan` and `module-state` are inside their budgets.
+- [ ] The load test of section 13 passes: for each kind of request of lab L3, the throughput of the hand-written handler divided by the throughput of `api/` is at most 1.2 (ROAD).
 - [ ] The Swift render loop has no actor hop (C-11): the Swift output of `render` holds no `await` inside its loop.
 
 ### M6 — Swift, Kotlin, release
@@ -1963,10 +2097,10 @@ M7 is not a gate of 0.1. If lab L4 fails, the step moves to [next] (ROAD).
 | CD-testing-14 | `--bless` writes `expected.txt`, `expected.end` and `copies.txt` only when every run agrees on every target without a `skip.json` entry, in every mode; it removes `expected.end` for `exit: 0`, and an `expected.end` that holds `exit: 0` is an error. | 5.3, 5.8 |
 | CD-testing-15 | A case of the area `tests` has no `main.cn`; the runner runs its test program by execution 8.6 on every variant, engine and mode; all runs of one target must agree; `expected.txt` holds the text of `canoa test` (section 9), and `expected.end` its exit code. | 5.9 |
 | CD-testing-16 | The equivalence test of a key is the run case `run/prelude/<key>/` or `run/std/<key>/` with `reference.cn`; each row prints the result of the intrinsic and compares its text with the text of the result of the reference with `assertEqual`; trapping inputs are in `<key>-traps` cases. | 5.11 |
-| CD-testing-17 | The tables of the number lab become five run cases, with inputs made by the lab generator, in array literals of at most 500 elements, each returned by its own function. | 5.12 |
+| CD-testing-17 | The tables of the number lab become six run cases; `float-text-1000` uses ten functions of 100 print calls without arrays in M1, and the other tables use array literals of at most 500 elements. | 5.12 |
 | CD-testing-18 | The arguments of `canoa_conformance`. | 6.1 |
 | CD-testing-19 | The ten steps of the runner, with the `EmitOptions` and `BuildOptions` of each build; a native build error that maps to a case removes that case and builds again; an error that maps to no case fails every case of the project; a warning of Canoa does not fail a run case. | 6.2 |
-| CD-testing-20 | A native project holds the files of each case in its name space, one copy of the runtime outside every name space (with the name space set, `cn_rt` holds every runtime part that needs no native dependency, and a part with one is its own file), and one entry file that dispatches on the case id; on Rust the runner writes `src/canoa/cn_root.rs`, which `src/main.rs` includes at the root of the crate. | 6.3 |
+| CD-testing-20 | A shared native project namespaces each case and holds the whole test-build runtime outside every name space; Rust, Swift and Kotlin cases with host files, benchmarks and tool checks use a project of one case without a name space (R5-131). | 6.3 |
 | CD-testing-21 | The build and run commands of each target and variant. | 6.4 |
 | CD-testing-22 | `npm ci` runs once in `tests/conformance/`; each TypeScript project links its `node_modules` there. | 6.4 |
 | CD-testing-23 | The modes other than `normal` build one variant of each target. | 6.4 |
@@ -1978,28 +2112,31 @@ M7 is not a gate of 0.1. If lab L4 fails, the step moves to [next] (ROAD).
 | CD-testing-29 | The layout of the output of `canoa test`: the order of execution 8.3, point 2, over every module of the root package; the `FAILED` lines with the `<rest>` of each target; the outputs; the G10 list. | 9 |
 | CD-testing-30 | The five classes of a corpus program; a golden file is kept only when `--bless` agrees on four targets. | 10.1 |
 | CD-testing-31 | Corpus run cases are `run/corpus/<source>-<name>/`; corpus check cases are `check/corpus-<name>`. | 10.1 |
-| CD-testing-32 | The respelling guide S1 to S26; S14 turns `toInt` of a `float` into `Math.trunc`. | 10.2 |
-| CD-testing-33 | Nine programs move to "rewritten" because of TYP5 and SYN1; the gates keep their counts. | 10.4 |
+| CD-testing-32 | The respelling guide S1 to S28; S14 turns `toInt` of a `float` into `Math.trunc`, S27 renames reserved words and S28 writes assignment lambda bodies as blocks. | 10.2 |
+| CD-testing-33 | Nine programs move to "rewritten" because of TYP5 and SYN1; the gates keep their counts (TEST1; R5-127). | 10.4 |
 | CD-testing-34 | The list and the paths of the new cases. | 10.5 |
-| CD-testing-35 | A check case named `ffi-*` or `foreign-*` is also checked with stage B for each configured target; its marks are compared with the diagnostics of both. | 10.5 |
+| CD-testing-35 | A check case with a mark `target-text-error` or `target-text-warning` configures one target; its error-free `Goal::Copies` build is followed by emission, a native tool check without warning-as-error flags and `map_tool_errors`, and all diagnostics are compared with its marks. | 10.5 |
 | CD-testing-36 | The 12 run cases and 5 check cases of the gate of M1, the gate list `tests/gates/m1.txt`, and how the 60 s of the suite are measured. | 11 |
-| CD-testing-37 | The prelude of M1 also declares `int.div` and `string.count`, for the two corpus cases of the gate. | 11 |
+| CD-testing-37 | M1 declares `int.div`, `string.count`, `int.MAX`, `float.NaN` and `float.Infinity`; its checker accepts the methods and constants, and the port of `e01` drops `toInt`. | 11 |
 | CD-testing-38 | `workload.toml` holds `size` and `step`; each benchmark program takes `n` and prints one digest line; `n = 0` measures the start. | 12.1 |
-| CD-testing-39 | `derived-list` and `tree-leaves` are gates of M5. | 12.1 |
+| CD-testing-39 | `derived-list` and `tree-leaves` are gates of M2; `numeric-loop-i32` and `numeric-loop-i64` are gates of M3 (TEST4; R5-130). | 12.1 |
 | CD-testing-40 | The harness: release builds under `target/bench/` with the release flags of TGT6, an output check, eleven pairs of runs with `size` and with 0, GNU time for peak memory, medians, ratios of time and peak memory, a failure for a time of 0 or less, and the comparison with the last result of `main` on the same CPU model. | 12.2 |
 | CD-testing-41 | `budgets.toml` uses a subset of TOML that the runner reads itself (sections, `key = number`, comments): one section for each workload, and a `[compiler]` section. | 12.3 |
-| CD-testing-42 | `matmul` takes the budgets of the numeric loop with `int`. | 12.3 |
+| CD-testing-42 | `matmul` takes the budgets of the numeric loop with `int` on TypeScript, Rust and Swift, and 4.0 on Kotlin (TEST4). | 12.3 |
 | CD-testing-43 | The benchmark machines, the comparison by CPU model, the content and the name of a result file, and the branch `bench-results` for raw results. | 12.4 |
 | CD-testing-44 | The generated project of exactly 100,000 lines: seed 1, one module of 2,000 lines, 499 modules of 196 lines of which 196 end with one more comment line, an import graph with no cycle. | 12.6 |
-| CD-testing-45 | The linear-time test: best of five, sizes in significant tokens, `T(s2) / T(s1) <= (s2 / s1) × 1.10`, and the generators and sizes of the four hard inputs. | 12.7 |
-| CD-testing-46 | The CI commands of each example, the contract test, and the load test against the hand-written handler of lab L3 (the ratio of the throughputs is at most 1.2). | 13 |
+| CD-testing-45 | The linear-time test, ratified by R5-129: best of five, sizes in significant tokens, `T(s2) / T(s1) <= (s2 / s1) × 1.10`, and the generators and sizes of the four hard inputs. | 12.7 |
+| CD-testing-46 | The CI commands of each example, the contract test, and the load test in the job `bench`: the answers are checked first, each kind of request runs alone, eleven pairs of runs with the first pair dropped, and the ratio of the median throughputs (hand-written / `api/`) is at most 1.2; ROAD, lab L3, holds the measure. | 13 |
 | CD-testing-47 | The runner images of the hosts (`ubuntu-24.04`, `macos-15`, `windows-2025`) and three workflow files: `ci.yml` with the jobs of the three hosts, the benchmark machines and the gates; `nightly.yml`; `release.yml`, which is the release job of `npm-and-vite.md`, section 4.4. | 14.1, 14.2 |
 | CD-testing-48 | A gate job blocks pull requests from the change that adds its step to `tests/gates/met.txt`; before that `ci/gate.sh` ends with 0. | 14.2 |
 | CD-testing-49 | A gate is a checklist with a gate list `tests/gates/<step>.txt`; a case of a gate list has no `xfail` entry, and `--list` reports one with exit code 2. | 15 |
 | CD-testing-50 | A case with `main.ts` has no Canoa entry module and configures `ts` only; the entry file imports its `main.ts`. | 5.3, 6.3 |
 | CD-testing-51 | A foreign-value case holds a `package.json` whose dependencies stand, with the same versions, in `tests/conformance/package.json`. | 5.3 |
 | CD-testing-52 | A case name matches `[A-Za-z0-9_-]+`, and two names of one area never differ only in the case of their letters. | 5.3 |
-| CD-testing-53 | The `canoa.json` of a run case uses the Swift module `Conformance` and the Kotlin package `conformance`; with no file the runner gives the text of section 6.3. | 6.3 |
+| CD-testing-53 | The `canoa.json` of a run case uses Swift module `Conformance`, Kotlin package `conformance` and the platforms `node` and `jvm`; with no file the runner gives the text of section 6.3. | 6.3 |
 | CD-testing-54 | The mark of `same-module-name` in `check/modules-same-name/` stands on line 1 of `util.cn`, the second file in path order. | 11 |
 | CD-testing-55 | The versions of section 14.3 are the versions that CI installs. | 14.3 |
 | CD-testing-56 | A row case of SYN14 is a check case `syntax-<key>` or `syntax-<key>-<n>` of a key of `TS_LINES`, and it is the only check case with files `expected.*`. The runner builds it from the plain text of `case.cn`, runs the steps of `../language/typescript-forms.md`, section 2.8 after section 4.3, checks from the gate of M3 that each key has its row cases, and reports each failed step on its own line; `--bless` never writes these files. | 4.5 |
+
+| CD-testing-57 | The runner JSON report is an array of case records and their runs, with the draft 2020-12 schema of section 6.7; the CLI test command keeps its JSON-lines messages. | 6.7 |
+| CD-testing-58 | A client check case uses `command.txt` and native fixtures; the runner executes the matching CLI binary in a scratch copy and compares its JSON diagnostics with TEST2 marks. | 4.6 |

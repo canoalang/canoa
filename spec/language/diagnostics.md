@@ -53,7 +53,7 @@ Other chapters hold the details of some parts:
 - **Step.** One of the seven steps of TOOL2, or one of the other producers of section 8.1.
 - **Defining chapter.** The chapter that gives the rule, the message and the fix of a diagnostic.
 - **Row of SYN14.** A row of the table of TypeScript forms in `typescript-forms.md` (SYN14).
-- **Template.** A message with named holes. A hole is written `<name>`; the compiler fills it in (section 5.2). A template stands in double quotes, and `\"` inside it stands for `"`. Everything else is printed as written, backticks included: "Cannot find `<name>`." prints "Cannot find `price`." A hole outside backticks has a backslash before it in the Markdown text of this chapter, so that a rendered page shows it: "on \<target>" prints "on swift"; the backslash is not printed. (CD-diagnostics-34)
+- **Template.** A message with named holes. A hole is written `<name>`; the compiler fills it in (section 5.2). A template stands in double quotes, and `\"` inside it stands for `"`. Everything else is printed as written, backticks included: "Cannot find `<name>`." prints "Cannot find `price`." A hole outside backticks has a backslash before it in the Markdown text of this chapter, so that a rendered page shows it: "`canoa.json` is not JSON: \<reason>." prints "`canoa.json` is not JSON: trailing comma."; the backslash is not printed. (CD-diagnostics-34)
 
 ## 2. The diagnostic value
 
@@ -81,12 +81,12 @@ A diagnostic is always about the file of the step output that holds it. A projec
 1. The severity of a diagnostic is the severity of the row of its code. `Diagnostic::new` takes it from the table (`../toolchain/architecture.md`, section 5.5). One code has one severity. No option and no flag changes a severity in 0.1. (TOOL5, CD-diagnostics-1)
 2. An error of a program comes only from steps 1 to 3, except an error of target text (G6, TOOL2, FFI11). A test asserts that no diagnostic of the step `4+`, of step 5, of stage A, of step 6 or of step 7 has the severity `error` (`../toolchain/architecture.md`, section 3.4).
 3. A warning and a hint never change the exit code of a command (TOOL5; `../toolchain/architecture.md`, section 3.3).
-4. The exit code of a command is the first that applies, in the order of TOOL5 (`../toolchain/architecture.md`, section 3.3, CD-architecture-4): 3 when a diagnostic has the code CN0001 or CN0003; 2 when an error has a CN5xxx code, or when the host layer failed; 1 when an error has any other code except CN0002; 3 when the only errors have the code CN0002; else 0.
+4. The exit code of a command is the first that applies, in the order of TOOL5 (`../toolchain/architecture.md`, section 3.3, CD-architecture-4): 3 when a diagnostic has the code CN0001 or CN0003, or the command printed the failure `internal` (a panic outside the steps); 2 when an error has a CN5xxx code, or when the host layer failed; 1 when an error has any other code except CN0002; 3 when the only errors have the code CN0002; else 0.
 5. A target compiler gives errors and warnings. Its diagnostic takes the code `target-text-error` or `target-text-warning` by the severity that the target compiler gives (`interop.md`, section 12.3, step 5). So rule 1 holds for them too. (TOOL5, CD-diagnostics-1)
 
 ### 2.3 Spans and labels
 
-A span is a pair of UTF-8 byte offsets in the text of one file (TOOL5; `../toolchain/architecture.md`, section 5.1). The host converts a span into the line and column of each client.
+A span is a pair of UTF-8 byte offsets in the text of one file (TOOL5; `../toolchain/architecture.md`, section 5.1). Each client converts a span into its line and column at its border (TOOL5; `../toolchain/architecture.md`, section 5.7).
 
 The defining chapter says where the primary span of each diagnostic stands. Where it does not say, these rules hold, in this order (CD-diagnostics-2):
 
@@ -129,7 +129,7 @@ The mark "unnecessary" says that the primary span covers code that the program d
 
 ## 3. One mistake, one diagnostic
 
-One mistake gives one diagnostic (TOOL5). These rules make that exact. Rules 1 to 6 restate the rules of the foundation chapters; rules 7 to 10 close the gaps.
+One mistake gives one diagnostic (TOOL5). These rules make that exact. Rules 1 to 6 and rule 11 restate the rules of the foundation chapters; rules 7 to 10 close the gaps.
 
 1. **The error type.** The checker gives the expression of a mistake the type `{error}`. An operation, a call, a member access or a test with an operand of type `{error}` reports nothing (`types-and-checking.md`, section 2.2).
 2. **Declarations.** A declaration with an error in its signature keeps its other parts. A use sees `{error}` in place of each part with an error (`types-and-checking.md`, section 2.2, rule 5). A type parameter of a head that holds an `ErrorNode` has every capability (`types-and-checking.md`, section 10.2, rule 1).
@@ -141,6 +141,8 @@ One mistake gives one diagnostic (TOOL5). These rules make that exact. Rules 1 t
 8. **A row of SYN14 and its finder.** A checker row of SYN14 is found by a rule of the checker, its finder, for example `unknown-name`, `unknown-type`, `unknown-member`, `this-keyword` or `argument-count`; `typescript-forms.md`, section 2.4, points 2 and 3 and the column "Found by" of its tables name the finder of each row. The finder reports one diagnostic with its own name, code and step, and with the message, the fixes and the marks "safe" of the row in place of its general message and fixes. The row can widen the span to the whole form that its fix replaces (`typescript-forms.md`, sections 2.4 and 2.9; SYN14, rule 6). The row has no code of its own. A lexer row, a parser row and an own checker row of SYN14 have their own codes (section 6.5). (CD-diagnostics-5)
 9. **One place, two rules.** When two rules of one step would report at one primary span, the step reports only the first: in the order that the defining chapter gives (`types-and-checking.md`, section 3.6, rule 2: `inline-record-in-public`, then `boundary-type`, then `non-public-type-in-public`), else in the order of the code table. When an error of step 2 and a diagnostic of step 3 have one primary span, `Snapshot::build` keeps the error of step 2 when it joins them (`../toolchain/architecture.md`, section 12.4, point 3). (CD-diagnostics-6)
 10. **Several configurations.** The checker checks each `#if` branch one time, with its configuration set (`types-and-checking.md`, section 2.4; `interop.md`, section 7.3). So a mistake of steps 1 to 3 gives one diagnostic, and a message that depends on the configurations names them (`missing-in-configuration`, `duplicate-name`). Step 5 runs once for each lowering configuration of a file; a diagnostic equal to one that the file already has is added one time, and a client shows two equal diagnostics of one file one time (`../toolchain/architecture.md`, section 12.4, points 9 and 10, CD-architecture-33). (CD-diagnostics-6)
+
+11. **Broken imports.** A name that binds to no declaration, because its import or a re-export on the way meets `module-not-found`, `import-leaves-source`, `same-module-name`, `name-not-exported` or `reexport-cycle`, has the type `{error}` as a value and as a type. So has the alias of `import * as m` of an import whose module is missing, outside the source folder, or one of two files of one module. Its uses report nothing. Only that import, that re-export or the file reports the mistake, and an importer further on gets no `name-not-exported` (`types-and-checking.md`, section 3.5, rule 10; `../toolchain/architecture.md`, section 8).
 
 ```canoa
 export fn main() {
@@ -211,8 +213,10 @@ The compiler fills each hole by these rules, unless the defining chapter gives a
 3. **Source text.** A hole for a part of the program (`<expr>`, `<q>`, `<x>`, `<call>`, `<pattern>`) holds the text of that part, with each run of white space and line ends replaced by one space. A row of SYN14 also shortens a long part (`typescript-forms.md`, section 2.5, rule 3).
 4. **Lines.** `<line>` is the line of the place, counted from 1, by the line index of its file (`FileHir::lines`; `../toolchain/architecture.md`, sections 5.7 and 7.2). A summary has no span, so step 2 leaves `<line>` in its message, and `sig_diagnostic` fills it with the line of the place of the first label (`../toolchain/architecture.md`, section 8).
 5. **A suggested binding.** In `const <name>: <T> = <expr>` of `foreign-needs-type`, `<name>` is the last name of `<expr>` (the variable, or the member after the last `.`), else `value`, and `<T>` is the expected type when the context gives one, else `T`: "`input.value` is a TypeScript value with no Canoa type. Give it one first: `const value: string = input.value`." (`interop.md`, section 13)
-6. **Targets.** `<target>`, `<platform>` and `<system>` hold the target, platform and system names as `canoa.json` and `#if` write them: `ts`, `browser`, `ios`.
+6. **Targets.** `<target>`, `<platform>` and `<system>` hold the target, platform and system names as `canoa.json` and `#if` write them: `ts`, `browser`, `ios`. Each stands in a code span, as every name that the reader writes (section 5.1, rule 3): "does not exist on target `rust`". `<language>` holds the name of the language of a target, without a code span: TypeScript for `ts`, Rust for `rust`, Swift for `swift`, Kotlin for `kotlin`. The name of a language or of a product (Node, Gradle) is a word of the message, not a name that the reader writes, and stands without a code span: "`HashMap` is a Rust name".
 7. **Lists.** A hole that holds a list joins its items with a comma and one space, in the order that the defining chapter gives, else in source order.
+8. **Holes outside code spans.** A hole that holds prose, or a list whose items stand in code spans of their own, stands outside code spans. In section 7.12 these holes are `<reason>`, `<expected>`, `<found>`, `<values>`, `<keys>` and `<versions>`. Each name inside the prose stands in its own code span: "TypeScript target code was not checked: the project has no `typescript` package." (FFI11)
+
 
 ### 5.3 What the compiler prints
 
@@ -297,7 +301,7 @@ A new diagnostic gets its code in these steps (CD-diagnostics-8):
 2. Take the code after the highest code of the block. A code that was removed from the table is never given again; section 11.1 lists such codes.
 3. Give the row its name (section 6.3), its severity, its step (section 8.1) and its defining section.
 4. Write the rule, the template, the notes and the fix in the defining chapter.
-5. Add the documentation page and at least one case in `tests/check/` (TOOL5, TEST2). The page is the file `website/errors/<code>.md`, named by the code: `website/errors/CN2003.md`. A CN0xxx code has neither.
+5. Add the documentation page and at least one case in `tests/check/` (TOOL5, TEST2). The page is the file `website/errors/<code>.md`, named by the code: `website/errors/CN2003.md`.The site serves it at `https://canoalang.org/errors/CN2003` (TOOL5). A CN0xxx code has neither.
 6. Add the row to `CODES` in `canoa_base`, in the order of the codes (`../toolchain/architecture.md`, section 5.6). The test of the table checks that the rows are sorted and unique, and that each code except a CN0xxx code has a page and a case.
 
 A change of the severity of a code is a change of a decision. A diagnostic that is split into two keeps its code for the first part and takes a new code for the second. (CD-diagnostics-8)
@@ -403,9 +407,9 @@ export fn main() {
 | `as-operand` | 6.2 | "`as` takes a TypeScript type name. To make a Canoa value, write `const <name>: <T> = ...`." `<T>` is the operand of `as` as written; `<name>` follows section 5.2, rule 5, with the left operand of `as`. | — |
 | `foreign-task` | 6.4 | "A `Task` cannot be made from a TypeScript value." | — |
 | `foreign-unwrapped-function` | 6.5, rule 6 | "TypeScript code would call a function of type `<F>` here without the conversion of its arguments." A note names the place: "It stands below the top of a value of type `<T>`.", "The conversion to `<T>` passes it to a TypeScript function as it is.", "It is a part of the operand of a spread." or "Its parameter type `<P>` holds a type parameter." After one of the first three notes comes "Give it at the top of a value given to TypeScript code, for example as a field of an object literal in the call." `<F>` is the first such function type in the order of the parts. | — |
-| `unknown-condition` | 7.1 | "`<word>` is not a condition name. The names are ts, rust, swift, kotlin, browser, node, bun, deno, android, jvm, ios, macos, linux, windows, debug." | — |
+| `unknown-condition` | 7.1 | "`<word>` is not a condition name. The names are `ts`, `rust`, `swift`, `kotlin`, `browser`, `node`, `bun`, `deno`, `android`, `jvm`, `ios`, `macos`, `linux`, `windows`, `debug`." | — |
 | `branch-signature-mismatch` | 7.3 | "The two declarations of `<name>` in `#if` branches have different signatures." A note names the first part that differs, in the order of CD-types-3: "They differ first in \<part>." | — |
-| `attribute-host-form` | 8 | "An attribute needs a generated declaration; `extern fn <name>` uses the host form on \<target>." | — |
+| `attribute-host-form` | 8 | "An attribute needs a generated declaration; `extern fn <name>` uses the host form on target `<target>`." | — |
 | `public-pattern-parameter` | 10.1 | "A parameter of a `public` function is a name, not a pattern. Take it by name and destructure it in the body." For `_`: "A parameter of a `public` function is a name, not `_`." | for a record or tuple pattern: take the parameter by name and add `const <pattern> = <name>` as the first statement; not safe. When the written type of the parameter is a name, with or without type arguments, `<name>` is that name with a lower-case first letter (`Size` gives `size`, `Box<int>` gives `box`). Otherwise it is `value`. When that name is a word that `grammar.md`, section 3.4 reserves, or the parameters or the body already use it, the fix adds the smallest number from 2 that is free (`size2`). For `_`: none |
 | `api-changed` | 10.2 | section 7.11 | — |
 
@@ -435,11 +439,11 @@ An attribute before an item outside the places of SYN13 (an `import`, a re-expor
 | `test-name` | 8.1 | "A test name is a plain, unique string literal." (CD-execution-44) | — |
 | `initializer-spawn` | 4.5 | "A top-level initializer cannot start a task. Start it in `main`." | — |
 | `initializer-effect` | 4.5 | "This runs at the first use of `<name>`, not at import; do it in `main`." (VAL8) | — |
-| `rust-panic-abort` | 5.10 | "Profile `<profile>` sets `panic = \"abort\"`: a trap in a task, a request handler or a test will stop the process (ERR3)." (CD-execution-29) | — |
+| `rust-panic-abort` | 5.10 | "Profile `<profile>` sets `panic = \"abort\"`: a trap in a task or a request handler will stop the process (ERR3)." (CD-execution-29) | — |
 
 `<expr>` in the template of `try-error-type` is the operand with the parentheses that the fix writes (`(await f())`); the `...` is a hole for the reader, not inserted text.
 
-`rust-panic-abort` is a warning of plain `canoa check` only, when the build unit has the target `rust`. It reads the profiles after steps 1 to 3, in the host layer. The Cargo manifest is not a file of the workspace and has no file id (`../toolchain/architecture.md`, section 5.1, rule 4), so the primary span is the key `rust` in `"targets"` of the root `canoa.json`, and a note names the manifest: "Set in `<manifest>`.", with its workspace path. Each profile that sets `panic = "abort"` gives one warning. Its step is `H` (section 8.1). (CD-diagnostics-23)
+`rust-panic-abort` is a warning of `canoa check` only, plain and with `--compile`, when the build unit has the target `rust`. After steps 1 to 3, whatever they gave, `canoa_host::read_text` reads the Cargo manifests, and `canoa_project` tests their lines (`execution.md`, section 5.10, rule 3; TOOL4). The Cargo manifest is not a file of the workspace and has no file id (`../toolchain/architecture.md`, section 5.1, rule 4), so the primary span is the key `rust` in `"targets"` of the root `canoa.json`, and a note names the manifest: "Set in `<manifest>`.", with its workspace path. Each profile that sets `panic = "abort"` gives one warning. Its step is `H` (section 8.1). (CD-diagnostics-23)
 
 The row "The module that `"main"` of `canoa.json` names declares no function `main`" is `entry-without-main` (section 7.12).
 
@@ -470,10 +474,10 @@ Stage A compares the API text of each configured target with `.canoa/api/<target
 
 | Name | Case (`interop.md`, section 10.2) | Template | Span |
 | --- | --- | --- | --- |
-| `api-changed` | an entry that differs (point 4) | "The native API of `<name>` changed on \<target>: it was `<old>` and is now `<new>`." | the name of the `public` declaration |
-| `api-changed` | an entry that is new (point 6) | "The native API of `<name>` is new on \<target>: `<new>`." | the name of the `public` declaration |
-| `api-changed` | an entry that is gone (point 6) | "The native API of `<name>` is gone on \<target>: it was `<old>`." | the empty span at offset 0 of the file of the module of the entry, else of the root `canoa.json` |
-| `api-file-missing` | the file `.canoa/api/<target>.txt` does not exist (point 7) | "No recorded API for \<target>. Run `canoa sync`." | the empty span at offset 0 of the root `canoa.json` |
+| `api-changed` | an entry that differs (point 4) | "The native API of `<name>` changed on target `<target>`: it was `<old>` and is now `<new>`." | the name of the `public` declaration |
+| `api-changed` | an entry that is new (point 6) | "The native API of `<name>` is new on target `<target>`: `<new>`." | the name of the `public` declaration |
+| `api-changed` | an entry that is gone (point 6) | "The native API of `<name>` is gone on target `<target>`: it was `<old>`." | the empty span at offset 0 of the file of the module of the entry, else of the root `canoa.json` |
+| `api-file-missing` | the file `.canoa/api/<target>.txt` does not exist (point 7) | "No recorded API for target `<target>`. Run `canoa sync`." | the empty span at offset 0 of the root `canoa.json` |
 
 Rules:
 
@@ -483,6 +487,30 @@ Rules:
 4. The action of point 8 there is not a text edit, so it is a note (section 4.1, rule 1): each warning of `api-changed`, in each of its three cases, ends with the note "Run `canoa sync` to record the new API."
 5. A file is read by `interop.md`, section 10.2, point 1: a file that is not UTF-8, or whose first line is not `canoa-api 1 <target>` with its own target, counts as missing, and a line that is not empty, not a `module` line and not an entry line is skipped.
 6. Both codes are warnings. They are not in the editor (`../toolchain/architecture.md`, section 3.4).
+
+**Worked samples.** These are the exact message and note texts, with no client-specific file, range or severity prefix (section 5.3). Each sample starts from a recorded `module counts` with `fn count: export function count(): number` on target `ts`:
+
+| Current source or record change | Message | Notes, in order |
+| --- | --- | --- |
+| `public fn count(): float { return 1.0 }`, with the recorded head `export function count(): string` | "The native API of `count` changed on target `ts`: it was `export function count(): string` and is now `export function count(): number`." | "Run `canoa sync` to record the new API." |
+| `public fn size(): int { return 1 }`, with no old `size` entry | "The native API of `size` is new on target `ts`: `export function size(): number`." | "Run `canoa sync` to record the new API." |
+| The old `count` declaration is removed | "The native API of `count` is gone on target `ts`: it was `export function count(): number`." | "Run `canoa sync` to record the new API." |
+| `public fn count(): int { return 1 }`, with no `.canoa/api/ts.txt` | "No recorded API for target `ts`. Run `canoa sync`." | none |
+
+For a change from a body on Swift, start with `fn count: nonisolated public func count() -> Int [free]`. The new source `let total = 0; public fn count(): int { return total }` gives this exact message and its two notes:
+
+```text
+The native API of `count` changed on target `swift`: it was `nonisolated public func count() -> Int [free]` and is now `@MainActor public func count() -> Int`. The change comes from the body of `count`.
+`count` reads the module state `total`.
+Run `canoa sync` to record the new API.
+```
+
+Removing that read, so the source is `public fn count(): int { return 0 }` and the record holds the `@MainActor` head, gives:
+
+```text
+The native API of `count` changed on target `swift`: it was `@MainActor public func count() -> Int` and is now `nonisolated public func count() -> Int [free]`. The change comes from a body: `count` can now be called from any thread.
+Run `canoa sync` to record the new API.
+```
 
 ### 7.12 Project errors
 
@@ -497,25 +525,25 @@ Rules:
 | `project-missing-key` | a required key is absent: `targets`; `platform` of `ts` and of `kotlin`; `module` of `swift`; `package` of `kotlin` (PRJ1; `../toolchain/cli-and-projects.md`, section 5.2) | "`<object>` needs the key `<key>`: \<values>." `<values>` is the type or the closed list of the key. | the key of the object that lacks it; for `targets`, the empty span at offset 0 |
 | `main-path-outside` | the path of `"main"` leaves the source folder (PRJ1, MOD3; `execution.md`, section 3.1, rule 1) | "`main` names a file outside the source folder `<src>`." | the value of `"main"` |
 | `main-file-missing` | the file that `"main"` names does not exist (`execution.md`, section 3.1, rule 1) | "`main` names `<path>`, and the source folder has no such file." | the value of `"main"` |
-| `source-folder-missing` | the source folder of a package does not exist; the project model checks it, not the JSON Schema (`../toolchain/cli-and-projects.md`, sections 5.5 and 6.5, rule 5) (CD-diagnostics-28) | "The source folder `<path>` does not exist." | the value of `"src"`, else the empty span at offset 0 of the `canoa.json` of the package |
+| `source-folder-missing` | the source folder of a package does not exist (PRJ1). The project model checks it, not the JSON Schema: the client passes the source folders that `find_sources` did not find, and the model reports the error when no source file of the workspace lies under such a folder (`../toolchain/architecture.md`, section 12.2, `set_missing_folders`; `../toolchain/cli-and-projects.md`, sections 5.10 and 6.5, rule 5) (CD-diagnostics-28) | "The source folder `<path>` does not exist." | the value of `"src"`, else the empty span at offset 0 of the `canoa.json` of the package |
 | `entry-without-main` | the module that `"main"` names declares no function `main` (PRJ1, MOD3) | "The entry module `<file>` has no `export fn main()`. Add one, or remove `\"main\"` from `canoa.json` to build a library." (`execution.md`, section 3.1) | the value of `"main"`; a label at offset 0 of the module |
 | `dependency-not-found` | a path of `"dependencies"` names a folder with no `canoa.json` (PRJ4) | "The dependency `<key>` names `<path>`, which holds no `canoa.json`." | the value |
 | `dependency-cycle` | the dependencies form a cycle (PRJ4); one error for each cycle, by the search of `../toolchain/cli-and-projects.md`, section 6.4 | "The dependencies form a cycle: `<a>` -> `<b>` -> `<a>`." The list holds the package names of the cycle from the root side, as section 7.5 writes a list of modules. | the entry of the root package that starts the cycle, else the empty span at offset 0 of the root `canoa.json` |
 | `dependency-without-name` | a package that is a dependency has no `"name"` (PRJ1, PRJ4) | "The package at `<path>` is a dependency, so its `canoa.json` needs `\"name\"`." | the value of the dependency entry |
-| `dependency-name-mismatch` | the key of a dependency entry differs from the `"name"` of that package (CD-diagnostics-25) | "The dependency `<key>` names the package `<name>`. Write `\"<name>\": \"<path>\"`." | the key; the fix renames the key; safe |
-| `package-name-collision` | two packages of one build unit have one `"name"`, or two names that are equal after `-` becomes `_` (MOD5); a top-level module or folder of a source folder has the name of a dependency of its package (CD-diagnostics-27; `../toolchain/cli-and-projects.md`, sections 6.2 and 6.3, rule 4) | "Two packages have the name `<name>`: `<path>` and `<path>`." For a module or a folder: "The dependency `<name>` and the module path `<path>` of this package are one module path." | the second dependency entry in the order of the workspace paths; for a module or a folder, the dependency entry, with a label at offset 0 of the module, or of the first module of the folder in path order |
-| `dependency-target-missing` | a dependency does not list a target that the package that uses it builds (CD-diagnostics-26) | "`<name>` does not list the target `<target>`, which this package builds." | the dependency entry |
-| `target-not-checked` | `canoa check --compile` could not check a configured target (FFI11; `interop.md`, section 12.1, rule 2) | "Target `<target>` was not checked: `<reason>`." `<reason>` is one of the reasons of `interop.md`, section 12.1, rule 2. | the key of the target in `"targets"` |
-| `typescript-not-checked` | plain `canoa check` could not run the project's `tsc`; it found no `tsconfig.json` that the check can extend; `tsc` gave an error that names no file; or `tsc` ended with an error status and printed no error line (FFI11; `interop.md`, section 12.2, rule 3) | "TypeScript target code was not checked: `<reason>`." with the reasons of `interop.md`, section 12.2, rule 3 | the key `ts` in `"targets"` |
-| `typescript-version-unsupported` | the project's `typescript` is outside the table of supported versions of TOOL9 (`interop.md`, section 12.1, rule 1) | "`typescript` `<version>` is not in the table of supported versions: `<versions>`." | the key `ts` in `"targets"` |
+| `dependency-name-mismatch` | the key of a dependency entry differs from the `"name"` of that package (CD-diagnostics-25) | "The dependency `<key>` names the package `<name>`. Write `\"<name>\": \"<path>\"`." | the key; the fix renames the key to `<name>` and is not safe (rule 3) |
+| `package-name-collision` | two packages of one build unit have one `"name"`, or two names that are equal after `-` becomes `_` (PRJ4, MOD5); a top-level module or folder of a source folder has the name of a package that its package depends on, directly or through other packages, when `-` becomes `_` in both names (MOD5; CD-diagnostics-27; `../toolchain/cli-and-projects.md`, sections 6.2 and 6.3, rule 4) | "Two packages have the name `<name>`: `<path>` and `<path>`." For a module or a folder: "The package `<name>` and the module path `<path>` of this package are one module path." | the second dependency entry in the order of the workspace paths; for a module or a folder, the entry of the package's own `canoa.json` through which it reaches that package, the first in the order of its keys, with a label at offset 0 of the first module, in path order, whose first path part is that name |
+| `dependency-target-missing` | a package of the build unit does not list a target of the root package (PRJ4) (CD-diagnostics-26) | "`<name>` does not list the target `<target>`, which the root package `<root>` builds." | the first entry that names the package in the load order of `../toolchain/cli-and-projects.md`, section 6.2 |
+| `target-not-checked` | `canoa check --compile` could not check a configured target (FFI11; `interop.md`, section 12.1, rule 2) | "Target `<target>` was not checked: \<reason>." `<reason>` is one of the reasons of `interop.md`, section 12.1, rule 2. | the key of the target in `"targets"` |
+| `typescript-not-checked` | plain `canoa check` could not run the project's `tsc`; it found no `tsconfig.json` that the check can extend; `tsc` gave an error that names no file; or `tsc` ended with an error status and printed no error line (FFI11; `interop.md`, section 12.2, rule 3) | "TypeScript target code was not checked: \<reason>." with the reasons of `interop.md`, section 12.2, rule 3 | the key `ts` in `"targets"` |
+| `typescript-version-unsupported` | the project's `typescript` is outside the table of supported versions of TOOL9 (`interop.md`, section 12.1, rule 1) | "`typescript` `<version>` is not in the table of supported versions: \<versions>." `<versions>` lists the versions of the table of TOOL9, each in a code span (section 5.2, rules 7 and 8). | the key `ts` in `"targets"` |
 
 Rules:
 
 1. `typescript-not-checked` and `typescript-version-unsupported` are warnings. TOOL5 has no severity "note", and FFI11 calls the first one a warning. Plain `canoa check` does not exit with 2 for it (`interop.md`, section 12.2, rule 3). Under `--compile` the same cause is `target-not-checked`, an error with the exit code 2. (CD-diagnostics-29)
-2. Every row of this section except the last three has the step `P` (section 8.1, CD-diagnostics-35). That holds for `entry-without-main` too: a `SigPlace` of step 2 cannot name a place in `canoa.json` (`../toolchain/architecture.md`, section 8), so `Workspace::snapshot` finds it from the summary of the entry module, which lists every top-level declaration (`../toolchain/architecture.md`, section 7.3).
-3. A dependency key names the package: `import { Todo } from "shared/todo"` uses the key, and the key is the `"name"` of the package (PRJ1, PRJ4). So a key that differs from the name is an error, and the fix writes the name. (CD-diagnostics-25)
-4. A dependency is compiled into the build unit of each package that uses it (PRJ4). It promises its targets in `"targets"` (PRJ4). A package that builds a target that a dependency does not promise gets `dependency-target-missing`, at the dependency entry. (CD-diagnostics-26)
-5. The name space of packages in one build unit is one (PRJ4), so two packages with one name are an error. (CD-diagnostics-27)
+2. Every row of this section except the last three has the step `P` (section 8.1, CD-diagnostics-35). That holds for `entry-without-main` too: a `SigPlace` of step 2 cannot name a place in `canoa.json` (`../toolchain/architecture.md`, section 8), so `Workspace::snapshot` finds it from the summary of the entry module, which lists every top-level declaration (`../toolchain/architecture.md`, section 7.3). The check runs with `main-file-missing` in every new snapshot, before step 2 (`../toolchain/architecture.md`, section 12.2, the checks of the key `"main"`). Neither check runs when point 2 of `Workspace::snapshot` reported an error at the value of `"main"` (`project-value`, `project-path`, `main-path-outside`), or `source-folder-missing` for the root package. A module whose step 1 gave an error gets no `entry-without-main` (section 3): a syntax error can hide `main`, and `top-level-statement` is the same mistake.
+3. A dependency key names the package: `import { Todo } from "shared/todo"` uses the key, and the key is the `"name"` of the package (PRJ1, PRJ4). So a key that differs from the name is an error, and the fix writes the name. The fix is not safe: an import that uses the old key no longer resolves, and the mistake can also be the `"name"` of the package (section 4.1, points 5.3 and 5.6). (CD-diagnostics-25)
+4. A dependency is compiled into the build unit of each package that uses it, for the targets of the root package (PRJ4). So each package of the build unit lists every target of the root package. A package that lacks one gets one `dependency-target-missing` for each missing target, at the first entry that names it in the load order of `../toolchain/cli-and-projects.md`, section 6.2. A package that two packages list still gives one diagnostic for each missing target (TOOL5). (CD-diagnostics-26)
+5. The packages of one build unit share one name space (PRJ4). So two packages with one name, or with two names that are equal after `-` becomes `_`, are an error. A top-level module or folder whose name equals the name of a package that its package depends on, directly or not, when `-` becomes `_` in both names, is the same error (MOD5). (CD-diagnostics-27)
 6. A failure of the machine (a file that cannot be read, a process that cannot start) is a `HostError`, not a diagnostic (`../toolchain/architecture.md`, section 13, CD-architecture-36). A source file that is not UTF-8 is the exception: it is `invalid-utf8`.
 7. `../toolchain/cli-and-projects.md`, sections 5.6 and 14.1 define three more project diagnostics with their cases, templates and spans: `project-path` (step `P`), `two-output-roots` and `native-dependency-missing` (step `H`; TGT6). Their codes are in section 8.7.
 8. **The fills of `project-value`.** `<key>` is the key as written. By case (`../toolchain/cli-and-projects.md`, sections 5.2 and 5.4):
@@ -523,6 +551,35 @@ Rules:
    - a value outside a closed list: `<expected>` is "one of" and the values of the list, each in a code span and joined as section 5.2, rule 7 says ("one of `browser`, `node`, `bun`, `deno`"), and `<found>` is the value in a code span;
    - an empty `targets`: `<expected>` is "at least one target", and `<found>` is "`{}`";
    - a value of the right JSON type that breaks the rule of its key: `<expected>` is "a package name" for `name`, "a Swift identifier" for `module`, "a Kotlin package name" for `package`, and "a file name that ends in `.cn` or `.canoa`" for `main`, and `<found>` is the value in a code span. One note gives the rule: "A package name matches `[A-Za-z_][A-Za-z0-9_-]*`, has at most 64 characters, and is not a reserved name or prefix.", "A Swift identifier matches `[A-Za-z_][A-Za-z0-9_]*`.", "A Kotlin package name is parts that match `[A-Za-z_][A-Za-z0-9_]*`, joined by `.`; no part is a hard keyword of Kotlin, and the first part is not `java` or `kotlin`." There is no note for `main`.
+9. When the source folder of a package is missing, `source-folder-missing` is the one diagnostic of that mistake: the model gives no `main-file-missing` and no `entry-without-main` for that package (TOOL5).
+
+**Worked samples.** Each source below is a `canoa.json` fragment; other required keys have valid values. Paths in messages are workspace paths. The last column is the exact rendered message (section 5.3), without the client-specific prefix. The samples of JSON syntax assume that the parser supplies the reason `trailing comma`; a different parser reason is printed as given by the rule above.
+
+| Diagnostic | Source and setup | Message |
+| --- | --- | --- |
+| `project-json-syntax` | `{"targets": {"rust": {}},}` | "`canoa.json` is not JSON: trailing comma." |
+| `project-comment-unterminated` | `/* unfinished` | "This comment has no `*/`." |
+| `project-unknown-key` | `"targets": {"rust": {"speed": true}}` | "`targets.rust` has no key `speed`. Its keys are `out`." |
+| `project-value`, wrong type | `"src": 3` | "`src` takes a path string, and a number is given." |
+| `project-value`, closed list | `"targets": {"ts": {"platform": "web"}}` | "`platform` takes one of `browser`, `node`, `bun`, `deno`, and `web` is given." |
+| `project-value`, empty targets | `"targets": {}` | "`targets` takes at least one target, and `{}` is given." |
+| `project-value`, invalid name | `"name": "bad.name"` | "`name` takes a package name, and `bad.name` is given." The note is "A package name matches `[A-Za-z_][A-Za-z0-9_-]*`, has at most 64 characters, and is not a reserved name or prefix." |
+| `project-value`, repeated key | `"src": "src", "src": "lib"` | "`canoa.json` has the key `src` two times." |
+| `project-missing-key` | `"targets": {"ts": {}}` | "`targets.ts` needs the key `platform`: one of `browser`, `node`, `bun`, `deno`." |
+| `main-path-outside` | `"src": "src", "main": "../main.cn"` | "`main` names a file outside the source folder `src`." |
+| `main-file-missing` | `"main": "main.cn"`, with `src/` present and no `src/main.cn` | "`main` names `src/main.cn`, and the source folder has no such file." |
+| `source-folder-missing` | `"src": "missing"`, with no such folder | "The source folder `missing` does not exist." |
+| `entry-without-main` | `"main": "main.cn"`, with `src/main.cn` holding `export fn helper() {}` | "The entry module `src/main.cn` has no `export fn main()`. Add one, or remove `\"main\"` from `canoa.json` to build a library." |
+| `dependency-not-found` | `"dependencies": {"shared": "../shared"}`, with no `../shared/canoa.json` | "The dependency `shared` names `../shared`, which holds no `canoa.json`." |
+| `dependency-cycle` | Package `a` depends on `b`, which depends on `a` | "The dependencies form a cycle: `a` -> `b` -> `a`." |
+| `dependency-without-name` | `"dependencies": {"shared": "../shared"}`, and that manifest has no `name` | "The package at `../shared` is a dependency, so its `canoa.json` needs `\"name\"`." |
+| `dependency-name-mismatch` | `"dependencies": {"common": "../shared"}`, whose `name` is `shared` | "The dependency `common` names the package `shared`. Write `\"shared\": \"../shared\"`." |
+| `package-name-collision`, packages | The packages at `../a` and `../b` both have `"name": "shared"` | "Two packages have the name `shared`: `../a` and `../b`." |
+| `package-name-collision`, module path | `"dependencies": {"shared": "../shared"}`, with a module `src/shared.cn` | "The package `shared` and the module path `shared` of this package are one module path." |
+| `dependency-target-missing` | Root `app` targets `rust`; dependency `shared` targets only `ts` | "`shared` does not list the target `rust`, which the root package `app` builds." |
+| `target-not-checked` | `"targets": {"rust": {}}`, with `cargo` absent from `PATH`, under `--compile` | "Target `rust` was not checked: `cargo` is not on `PATH`." |
+| `typescript-not-checked` | `"targets": {"ts": {"platform": "node"}}`, with no `typescript` package | "TypeScript target code was not checked: the project has no `typescript` package." |
+| `typescript-version-unsupported` | Project version `8.0.0`, with the supported table `6.0`, `7.0`, `7.1` | "`typescript` `8.0.0` is not in the table of supported versions: `6.0`, `7.0`, `7.1`." |
 
 ## 8. The code table
 
@@ -545,11 +602,11 @@ Each row has the code, the name, the severity, the step and the defining section
 | `A` | stage A: the API comparison of `canoa check` | not in the editor |
 | `B` | stage B: the TypeScript check of `canoa check`, `canoa watch` and the language server on save | 2 |
 | `C` | `canoa check --compile` | not in the editor |
-| `H` | a check that a client makes with the host layer, outside the steps, because it reads a file that the workspace does not hold: the Cargo profiles of `rust-panic-abort` in `canoa check`, the native manifest of `native-dependency-missing` in `canoa check` and `canoa build` (`../toolchain/cli-and-projects.md`, section 14.1), the manifest of an output folder of `two-output-roots` when a command writes | not in the editor |
+| `H` | a check that a client makes with the host layer, outside the steps, because it reads a file that the workspace does not hold: the Cargo profiles of `rust-panic-abort` in `canoa check`, the native manifest of `native-dependency-missing` in `canoa check` and `canoa build` (`../toolchain/cli-and-projects.md`, section 14.1), the manifest of an output folder, and the other manifests below the source root of its native module, for `two-output-roots` when a command writes (`../toolchain/cli-and-projects.md`, section 8.5, rule 2) | not in the editor |
 | `P` | the project model, made by `Workspace::snapshot` before step 2 | 1 |
 | `any` | any step | the tier of that step |
 
-Step `P` covers the checks of the `canoa.json` files, their paths, the source folders, the dependencies, and the entry module: `entry-without-main` reads the summary of the entry module, which step 1 made in `set_text` (`../toolchain/architecture.md`, sections 7.3 and 12.2). Its diagnostics are about `canoa.json` files, and `Snapshot::build` returns them with `Files::All` (`../toolchain/architecture.md`, section 12.4, point 3). (CD-diagnostics-35)
+Step `P` covers the checks of the `canoa.json` files, their paths, the source folders, the dependencies, and the entry module: `main-file-missing` and `entry-without-main` read the slots and the summary of the file that `main` names, in point 3.1 of `Workspace::snapshot`, which runs again when a summary or the set of files changes (`../toolchain/architecture.md`, sections 7.3 and 12.2). Its diagnostics are about `canoa.json` files, and `Snapshot::build` returns them with `Files::All` (`../toolchain/architecture.md`, section 12.4, point 3). (CD-diagnostics-35)
 
 A diagnostic of `P` comes with tier 1 on the `canoa.json` file, because the project model is made before every request (`../toolchain/architecture.md`, section 12.2). A diagnostic of `H` has its primary span in the root `canoa.json`, because the file that it reads has no file id. (CD-diagnostics-32)
 
@@ -1209,7 +1266,7 @@ These outputs are not diagnostics and have no code:
 4. A failed test of `canoa test`, and the comparison of the runs of the four targets (`execution.md`, section 8).
 5. The list of copies of `canoa check --copies` and its reasons (`values-and-ownership.md`, section 11). The warnings that the command prints with the list are diagnostics.
 6. The message of the language server that its TypeScript engine is off (TOOL7).
-7. The `InternalError` answer of the language server for a panic outside the steps (`../toolchain/architecture.md`, section 16, rule 4).
+7. The `InternalError` answer of the language server and of the build service, and the failure `internal` of the command line, for a panic outside the steps (`../toolchain/architecture.md`, section 16, rule 4).
 
 ## 11. Stage notes and the count of rows
 
@@ -1271,17 +1328,17 @@ The decisions and the foundation chapters do not fix these points. This chapter 
 | CD-diagnostics-20 | The templates of the internal errors CN0001 to CN0003; the panic text, the native text and the old message stand with no code span; CN0002 has the note that names the tool and then the bug note. | 7.9 |
 | CD-diagnostics-21 | A target compiler diagnostic has the message "\<native code>: \<native message>", with no code span, or the native message alone when the tool gives no code. Its first note names the tool; a child of a rustc message is one more note. A warning of a target compiler is always `target-text-warning`, with the bug note when it stands in code that the compiler made (FFI11). | 7.10 |
 | CD-diagnostics-22 | `api-changed` and `api-file-missing` are warnings of stage A, not in the editor, with the messages of `interop.md`, section 10.2. This chapter adds the templates of a new and of a gone entry, the spans, the sentence of a change from a body and the note in the place of the fix. The matching, the test of a change from a body and the reading of a file are in `interop.md`, section 10.2 (R5-030). | 7.11 |
-| CD-diagnostics-23 | `rust-panic-abort` is a warning of step `H` of plain `canoa check` for the target `rust`, one for each profile, at the key `rust` in `"targets"` of the root `canoa.json`, with a note that names the manifest. | 7.8 |
+| CD-diagnostics-23 | `rust-panic-abort` is a warning of step `H` of `canoa check` for the target `rust`, one for each profile, at the key `rust` in `"targets"` of the root `canoa.json`, with a note that names the manifest. | 7.8 |
 | CD-diagnostics-24 | The diagnostics of the project model are about `canoa.json` files and have the step `P`; they and the three diagnostics of a target that was not checked take the templates, the fills and the spans of section 7.12. | 7.12 |
-| CD-diagnostics-25 | A dependency key that differs from the `"name"` of its package is the error `dependency-name-mismatch`; the safe fix renames the key. | 7.12 |
-| CD-diagnostics-26 | A package that builds a target that a dependency does not list gets `dependency-target-missing` at the dependency entry. | 7.12 |
-| CD-diagnostics-27 | Two packages of one build unit with one `"name"` are the error `package-name-collision`; with `../toolchain/cli-and-projects.md`, sections 6.2 and 6.3, also two names that are equal after `-` becomes `_`, and a module or a folder with the name of a dependency. | 7.12 |
-| CD-diagnostics-28 | A source folder that does not exist is the error `source-folder-missing` of the project model. | 7.12 |
+| CD-diagnostics-25 | A dependency key that differs from the `"name"` of its package is the error `dependency-name-mismatch`; its fix renames the key and is not safe. | 7.12 |
+| CD-diagnostics-26 | A package of the build unit that does not list a target of the root package gets `dependency-target-missing`, once for each missing target, at the first entry that names it. | 7.12 |
+| CD-diagnostics-27 | Two packages of one build unit with one `"name"` are the error `package-name-collision`; so are two names that are equal after `-` becomes `_`, and a top-level module or folder with the name of a package that its package depends on, directly or not. | 7.12 |
+| CD-diagnostics-28 | A source folder that does not exist is the error `source-folder-missing` of the project model; the client passes the missing folders, and a source file under such a folder ends the error. | 7.12 |
 | CD-diagnostics-29 | `typescript-not-checked` and `typescript-version-unsupported` are warnings, since the value has no severity "note"; under `--compile` the cause is the error `target-not-checked` (FFI11). | 7.12 |
 | CD-diagnostics-30 | `filter-length` is a warning, as every other lint. | 8.8 |
 | CD-diagnostics-31 | `text-index-loop` is reported by step 3. | 8.8 |
 | CD-diagnostics-32 | A diagnostic of the step `P` comes with tier 1. A diagnostic of the step `H` has its primary span in the root `canoa.json`. | 8.1 |
 | CD-diagnostics-33 | An attribute outside the places of SYN13 is `misplaced-attribute`; `attribute-host-form` is only for an `extern fn` with a body that has no entry for the target of the attribute (SYN13). | 7.7 |
 | CD-diagnostics-34 | A template stands in double quotes, `\"` in it is `"`, and it is printed as written, backticks included; in the Markdown text of this chapter a hole outside backticks has a backslash before it, which is not printed. The compiler prints the template of the defining chapter with an upper-case first letter when it starts with a letter, and with a full stop at its end when it ends with none of `.`, `?` and `!`. | 1, 5.3 |
-| CD-diagnostics-35 | Step `P` is the project model of `Workspace::snapshot`: the checks of the `canoa.json` files, their paths, the source folders, the dependencies and the entry module, `entry-without-main` included, before step 2; `Snapshot::build` returns its diagnostics with `Files::All`. | 8.1, 7.12 |
-| CD-diagnostics-36 | The default fills of holes: names as written; types in the notation of `types-and-checking.md`, section 1.2; source text with white space runs made one space; `<line>` from 1, filled by `sig_diagnostic` for step 2; the suggested binding of `foreign-needs-type`; target names as written; lists joined by a comma and a space. | 5.2 |
+| CD-diagnostics-35 | Step `P` is the project model of `Workspace::snapshot`: the checks of the `canoa.json` files, their paths, the source folders, the dependencies and the entry module, `entry-without-main` included, before step 2; `Snapshot::build` returns its diagnostics with `Files::All`. `main-file-missing` and `entry-without-main` run in every new snapshot, and a module with an error of step 1 gets no `entry-without-main`. | 8.1, 7.12 |
+| CD-diagnostics-36 | The default fills of holes: names as written; types in the notation of `types-and-checking.md`, section 1.2; source text with white space runs made one space; `<line>` from 1, filled by `sig_diagnostic` for step 2; the suggested binding of `foreign-needs-type`; target names as written; lists joined by a comma and a space. Target, platform and system names stand in code spans, and a language name (`<language>`) does not; a hole that holds prose or a list of code spans stands outside code spans. | 5.2 |

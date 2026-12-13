@@ -11,6 +11,7 @@ canoa_check.workspace = true
 canoa_ir.workspace = true
 
 [dev-dependencies]
+canoa_syntax.workspace = true
 expect-test.workspace = true
 
 [lints]

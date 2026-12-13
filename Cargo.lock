@@ -118,6 +118,7 @@ dependencies = [
  "canoa_base",
  "canoa_check",
  "canoa_ir",
+ "canoa_syntax",
  "expect-test",
 ]
 

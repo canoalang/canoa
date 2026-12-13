@@ -1,7 +1,7 @@
 //! The TypeScript printer: step 6, the second part, and step 7 of TOOL2 (architecture, section 11.3;
 //! `toolchain/ir.md`, section 12), the declaration mirror of FFI8 and the JavaScript flavour of TGT2.
 
-// M1: `todo!` marks a body that the work on the TypeScript printer fills. Remove this line with the last one.
+// Recorded public APIs and foreign declaration mirrors come after M1.
 #![allow(clippy::todo)]
 
 use canoa_base::Target;
@@ -13,8 +13,6 @@ use canoa_ir::{
 mod float_text;
 mod printer;
 
-// spec gap: the target chapters that list the runtime files do not exist yet; the one file is
-// `runtime/cn_rt.ts`, named like the generated helpers (`cn_`, ID3).
 /// The runtime of TGT6, which `project_files` writes (architecture, section 18.3, rule 3).
 const RUNTIME: &str = include_str!("../runtime/cn_rt.ts");
 
@@ -27,6 +25,9 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
     );
     let (file, used) = printer::print_module(ir, options);
     let meta = ModuleMeta {
+        json_shapes: Vec::new(),
+        spawns: ir.spawns,
+        primitive_lists: false,
         module: ir.module.clone(),
         source: ir.source.file.clone(),
         // spec gap: TGT6 does not number the parts of the runtime; bit `n` is the `n`-th runtime function in the
@@ -48,8 +49,6 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
 }
 
 /// Step 7: the project files of PRJ7 from the records of all modules. The runtime text is embedded with `include_str!`.
-// spec gap: the runtime file is written for every build unit, at the root of the output folder (also with a name
-// space, so the cases of a conformance build share it); its header names `canoa.json`, since it has no source file.
 pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<OutputFile> {
     let _ = (modules, options);
     vec![OutputFile {
@@ -62,8 +61,14 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
 
 /// The lines of the recorded API (MOD2) for the declarations of `lower_api`, after `legalize` (section 11.5).
 pub fn print_api(api: &FileIr) -> String {
-    let _ = api;
-    todo!("M1 canoa_emit_ts: the recorded API")
+    if !api.items.iter().any(|item| match &item.kind {
+        ItemKind::Fn(func) => func.vis == canoa_ir::Vis::Public,
+        ItemKind::State(cell) => cell.vis == canoa_ir::Vis::Public,
+        ItemKind::Main(_) => false,
+    }) {
+        return String::new();
+    }
+    todo!("recorded public API after M1")
 }
 
 /// The mirror of the given modules, with paths relative to the tool folder `.canoa/`:

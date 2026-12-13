@@ -26,35 +26,43 @@ const INDENT: &str = "  ";
 /// The functions of the runtime that printed text names, in the order of the import (TGT6).
 #[derive(Clone, Copy)]
 enum Rt {
+    Args,
     Assert,
     ConvTrap,
     DivTrap,
+    End,
     IndexTrap,
     IntPow,
+    MainTrap,
     OverflowTrap,
     Print,
     Start,
     StrCompare,
+    StrCount,
     Trap,
+    Unreachable,
 }
 
-const RT_NAMES: [&str; 10] = [
+const RT_NAMES: [&str; 15] = [
+    "cn_args",
     "cn_assert",
     "cn_convTrap",
     "cn_divTrap",
+    "cn_end",
     "cn_indexTrap",
     "cn_intPow",
+    "cn_mainTrap",
     "cn_overflowTrap",
     "cn_print",
     "cn_start",
     "cn_strCompare",
+    "cn_strCount",
     "cn_trap",
+    "cn_unreachable",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
 /// declared with the reserved prefix and exported as written (MOD5).
-// spec gap: MOD5 mangles the reserved words only; a user name `Math`, `String`, `NaN` or `Infinity` would hide
-// the global that a printed form names, so it is mangled too.
 const RESERVED: &[&str] = &[
     "Infinity",
     "Math",
@@ -149,34 +157,30 @@ fn ts_type(ty: &Type) -> &'static str {
     }
 }
 
-/// The file of a module, relative to the output folder: `[<name space>/]<module path>.cn.ts`.
-// spec gap: `language/interop.md`, section 10.4, names the file of `x.canoa` `x.canoa.ts`, but an import names the
-// module path only (ID2: `Import::module`, `OtherItem::module`), so a printer cannot tell `./util.canoa.ts` from
-// `./util.cn.ts`. Every module file is `<path>.cn.ts`, so the imports between generated files always resolve.
-fn module_file(module: &str, options: &EmitOptions) -> String {
+/// Workspace source path plus `.ts`; conformance cases live in `cases/<id>/` (TGT2, TEST1).
+fn module_file(source: &str, options: &EmitOptions) -> String {
     match &options.namespace {
-        Some(space) => format!("{space}/{module}.cn.ts"),
-        None => format!("{module}.cn.ts"),
+        Some(space) => format!("cases/{space}/{source}.ts"),
+        None => format!("{source}.ts"),
     }
 }
 
-/// The relative specifier from the module `from` to the module `to`: `../util.cn.ts`; `../util.cn` in Vite (TGT2).
+/// A relative import of a source path, keeping `.cn` or `.canoa` in every layout.
 fn module_specifier(from: &str, to: &str, options: &EmitOptions) -> String {
     let from: Vec<&str> = from.split('/').collect();
     let to: Vec<&str> = to.split('/').collect();
-    let (from_dirs, to_dirs) = (&from[..from.len() - 1], &to[..to.len() - 1]);
-    let common = from_dirs
+    let common = from[..from.len() - 1]
         .iter()
-        .zip(to_dirs)
+        .zip(&to[..to.len() - 1])
         .take_while(|(a, b)| a == b)
         .count();
-    let up = from_dirs.len() - common;
+    let up = from.len() - 1 - common;
     let start = if up == 0 {
         "./".to_string()
     } else {
         "../".repeat(up)
     };
-    let end = if options.vite { ".cn" } else { ".cn.ts" };
+    let end = if options.vite { "" } else { ".ts" };
     format!("{start}{}{end}", to[common..].join("/"))
 }
 
@@ -200,7 +204,7 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
     printer.items(&mut w);
     w.newline();
     (
-        w.finish(module_file(&ir.module, options).into()),
+        w.finish(module_file(&ir.source.file, options).into()),
         printer.used.get(),
     )
 }
@@ -281,12 +285,10 @@ impl<'a> Printer<'a> {
                 .filter(|bit| used & 1 << bit != 0)
                 .map(|bit| RT_NAMES[bit])
                 .collect();
-            // spec gap: no target chapter names the runtime module. It is `cn_rt.ts` at the root of the output folder
-            // (the sample of `language/execution.md`, section 5.8), and `virtual:canoa/runtime` in Vite (TGT6).
             let from = if self.options.vite {
                 "virtual:canoa/runtime".to_string()
             } else {
-                let depth = module_file(&self.ir.module, self.options)
+                let depth = module_file(&self.ir.source.file, self.options)
                     .matches('/')
                     .count();
                 let root = if depth == 0 {
@@ -315,7 +317,7 @@ impl<'a> Printer<'a> {
                     }
                 })
                 .collect();
-            let specifier = module_specifier(&self.ir.module, &import.module, self.options);
+            let specifier = module_specifier(&self.ir.source.file, &import.source, self.options);
             w.newline();
             w.text(&format!(
                 "import {{ {} }} from \"{specifier}\";",
@@ -444,8 +446,6 @@ impl<'a> Printer<'a> {
 
     /// A lazy cell (`language/execution.md`, sections 4.2 and 4.7): the state `cn_cell_<x>` (0 not initialized,
     /// 1 running, 2 done, 3 failed), the value, and the access function `cn_get_<x>` that runs the table.
-    // spec gap: section 4.7 asks for a `let` of the state, a `let` of the value and a function, and section 12.5
-    // names two of them; the value keeps the name of the binding, and the initializer runs in an arrow function.
     fn lazy(&self, w: &mut CodeWriter, fx: Fx, cell: &StateCell, block: &Block) {
         let x = canonical(&cell.name);
         let (state, value) = (format!("cn_cell_{x}"), spell(&cell.name));
@@ -511,22 +511,47 @@ impl<'a> Printer<'a> {
     /// The start function of MOD3 (`language/execution.md`, section 3.5): `export function cn_main(): void`, or the
     /// name that the caller chose (TEST1).
     fn main(&self, w: &mut CodeWriter, main: &MainFn) {
-        assert!(
-            !main.is_async,
-            "the TypeScript printer of M1 prints no `async` main"
-        );
+        assert!(!main.is_async, "M1 has no async main");
         let ItemKind::Fn(func) = self.item(main.main) else {
-            panic!("`MainFn::main` names a function");
+            panic!("main names a function")
         };
-        w.text("export function ");
-        w.text(self.options.entry.as_deref().unwrap_or("cn_main"));
-        w.text("()");
+        w.text("export function cn_main()");
         w.type_text(|w| w.text(": void"));
         w.text(" {");
         w.indented(|w| {
             w.newline();
             self.rt(w, Rt::Start);
-            w.text(&format!("({});", spell(&func.name)));
+            w.text("(false);");
+            w.newline();
+            w.text("try {");
+            w.indented(|w| {
+                w.newline();
+                if main.returns_int {
+                    self.rt(w, Rt::End);
+                    w.text("(");
+                }
+                w.text(&spell(&func.name));
+                w.text("(");
+                if main.takes_args {
+                    self.rt(w, Rt::Args);
+                    w.text("()");
+                }
+                w.text(if main.returns_int { "));" } else { ");" });
+                if !main.returns_int {
+                    w.newline();
+                    self.rt(w, Rt::End);
+                    w.text("(0);");
+                }
+            });
+            w.newline();
+            w.text("} catch (cn_e) {");
+            w.indented(|w| {
+                w.newline();
+                self.rt(w, Rt::MainTrap);
+                w.text("(cn_e);");
+            });
+            w.newline();
+            w.text("}");
         });
         w.newline();
         w.text("}");
@@ -535,13 +560,7 @@ impl<'a> Printer<'a> {
     // ----- Statements -----
 
     fn block(&self, w: &mut CodeWriter, fx: Fx, block: &Block) {
-        // spec gap: no chapter spells `Unreachable` in TypeScript. The flow analysis of tsc already ends the paths
-        // that M1 marks (after a `return`, or a call of a function whose result is `never`), so it prints nothing.
-        let stmts: Vec<&Stmt> = block
-            .stmts
-            .iter()
-            .filter(|stmt| !matches!(stmt.kind, StmtKind::Unreachable))
-            .collect();
+        let stmts: Vec<&Stmt> = block.stmts.iter().collect();
         if stmts.is_empty() {
             w.text("{}");
             return;
@@ -658,7 +677,22 @@ impl<'a> Printer<'a> {
             }
             StmtKind::Break(label) => self.jump(w, fx, "break", *label),
             StmtKind::Continue(label) => self.jump(w, fx, "continue", *label),
-            StmtKind::Unreachable => {}
+            StmtKind::Unreachable => {
+                self.rt(w, Rt::Unreachable);
+                w.text("();");
+            }
+            StmtKind::Drop(expr) => {
+                let parens = matches!(expr.kind, ExprKind::Lit(Lit::Str(_)));
+                if parens {
+                    w.text("(");
+                }
+                self.expr(w, fx, expr);
+                if parens {
+                    w.text(")");
+                }
+                w.text(";");
+            }
+            StmtKind::Scope(block) => self.block(w, fx, block),
         });
     }
 
@@ -671,6 +705,7 @@ impl<'a> Printer<'a> {
             [] => {}
             [
                 chained @ Stmt {
+                    split: false,
                     kind: StmtKind::If { cond, then, els },
                     ..
                 },
@@ -874,6 +909,15 @@ impl<'a> Printer<'a> {
                 self.seq(w, fx, Opd::Expr(lhs), Opd::Expr(rhs), &[A, T(" || "), B])
             }
             ExprKind::Template(template) => self.template(w, fx, template),
+            ExprKind::Cond { cond, then, els } => {
+                w.text("(");
+                self.expr(w, fx, cond);
+                w.text(" ? ");
+                self.expr(w, fx, then);
+                w.text(" : ");
+                self.expr(w, fx, els);
+                w.text(")");
+            }
         }
     }
 
@@ -927,8 +971,10 @@ impl<'a> Printer<'a> {
                     | Intrinsic::MathTrunc
                     | Intrinsic::MathRound
                     | Intrinsic::MathSqrt => true,
+                    Intrinsic::StringCount => true,
                 },
             },
+            ExprKind::Cond { .. } => true,
         }
     }
 
@@ -1101,6 +1147,21 @@ impl<'a> Printer<'a> {
                 (Type::Float, BinOp::Rem | BinOp::Pow, _) => {
                     seq(w, &[T("("), A, T(operator(op)), B, T(")")])
                 }
+                (Type::Bool, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, _) => {
+                    // spec gap: the target table has no bool ordering row; unary plus maps false/true to 0/1.
+                    seq(
+                        w,
+                        &[
+                            T("(+"),
+                            ArgA,
+                            T(")"),
+                            T(operator(op)),
+                            T("(+"),
+                            ArgB,
+                            T(")"),
+                        ],
+                    );
+                }
                 (Type::String, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, _) => {
                     let end = format!("){}0)", operator(op));
                     seq(
@@ -1117,7 +1178,17 @@ impl<'a> Printer<'a> {
                     );
                 }
                 (Type::String, BinOp::Add, _) => seq(w, &[A, T(" + "), B]),
-                (_, BinOp::Eq | BinOp::Ne, _) => seq(w, &[T("("), A, T(operator(op)), B, T(")")]),
+                (_, BinOp::Eq | BinOp::Ne, _) => {
+                    // spec gap: tsc reports TS2367 for disjoint literal refinements of valid Canoa operands.
+                    // Widen only the type, leaving the equality and its evaluation unchanged.
+                    w.text("((");
+                    self.operand(w, fx, a, false);
+                    w.type_text(|w| w.text(&format!(" as {}", ts_type(ty))));
+                    w.text(")");
+                    w.text(operator(op));
+                    self.operand(w, fx, b, true);
+                    w.text(")");
+                }
                 (Type::Int | Type::Float, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, _) => {
                     seq(w, &[A, T(operator(op)), B]);
                 }
@@ -1141,8 +1212,6 @@ impl<'a> Printer<'a> {
                 self.text_of(w, fx, arg(call, 0));
                 w.text(")");
             }
-            // spec gap: no chapter spells `assert` in TypeScript; the call of the runtime keeps the order of
-            // evaluation of the two arguments.
             Intrinsic::CoreAssert => {
                 self.rt(w, Rt::Assert);
                 self.args(w, fx, call);
@@ -1189,6 +1258,10 @@ impl<'a> Printer<'a> {
                 self.seq(w, fx, x, x, &[T("Math.sqrt("), ArgA, T(")")]);
             }
             Intrinsic::StringConstruct => self.text_of(w, fx, arg(call, 0)),
+            Intrinsic::StringCount => {
+                self.rt(w, Rt::StrCount);
+                self.args(w, fx, call);
+            }
         }
     }
 

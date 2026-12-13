@@ -2,10 +2,8 @@
 //! signatures of the build unit, the check of one file, and the facts of the build unit. The crate also
 //! holds the ten declaration files of the prelude and `std`.
 
-// M1: `todo!` marks a body that the work on steps 1 to 4 fills. Remove this line with the last one.
-#![allow(clippy::todo)]
-
 mod build;
+mod cfg;
 mod check;
 mod diag;
 mod facts;

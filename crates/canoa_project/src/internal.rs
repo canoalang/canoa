@@ -80,12 +80,14 @@ fn empty_hir(file: FileId, text: &str, panic: Diagnostic) -> FileHir {
             tests: Vec::new(),
         },
         index: SourceIndex {
+            imports: Vec::new(),
             items: IdVec::new(),
             types: IdVec::new(),
             bodies: IdVec::new(),
             occurrences: Vec::new(),
         },
         lines: LineIndex::new(text),
+        syntax_errors: Vec::new(),
         diagnostics: vec![panic],
     }
 }

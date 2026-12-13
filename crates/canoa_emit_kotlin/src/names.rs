@@ -45,8 +45,6 @@ pub(crate) fn ident(name: &str) -> String {
     }
 }
 
-// spec gap: the target chapter that spells the made names on Kotlin does not exist yet; Kotlin keeps the canonical
-// spellings of `toolchain/ir.md`, section 12.5 (`cn_t3`, `cn_l1`).
 /// The canonical spelling of a name, without backticks: the part of a made name (`cn_b_<name>`,
 /// `cn_get_<x>`) and the name in the trap lines of a lazy cell.
 pub(crate) fn raw(name: &Name) -> String {
@@ -68,7 +66,56 @@ pub(crate) fn raw(name: &Name) -> String {
 
 /// A name of the IR as Kotlin writes it.
 pub(crate) fn spell(name: &Name) -> String {
-    ident(&raw(name))
+    let name = raw(name);
+    const FIXED: &[&str] = &[
+        "Any",
+        "Array",
+        "ArrayList",
+        "Boolean",
+        "Byte",
+        "ByteArray",
+        "Character",
+        "Double",
+        "Exception",
+        "Float",
+        "Int",
+        "Integer",
+        "JvmField",
+        "JvmName",
+        "LinkedHashMap",
+        "LinkedHashSet",
+        "List",
+        "Long",
+        "LongProgression",
+        "Map",
+        "Math",
+        "MutableList",
+        "MutableMap",
+        "MutableSet",
+        "Nothing",
+        "Result",
+        "Set",
+        "Short",
+        "String",
+        "StringBuilder",
+        "Suppress",
+        "UByte",
+        "UInt",
+        "ULong",
+        "Unit",
+        "UShort",
+        "java",
+        "kotlin",
+        "maxOf",
+        "minOf",
+        "mutableListOf",
+        "run",
+    ];
+    if FIXED.contains(&name.as_str()) {
+        format!("cn_{name}")
+    } else {
+        ident(&name)
+    }
 }
 
 // spec gap: MOD5 says that a `public` function is `camelCase` on Kotlin and gives no rule for the conversion. The
@@ -95,10 +142,10 @@ pub(crate) fn camel(name: &str) -> String {
 
 /// The base package of MOD5; `canoa` when the options name none.
 pub(crate) fn base(options: &EmitOptions) -> &str {
-    if options.kotlin_package.is_empty() {
+    if options.native.as_deref().is_none_or(str::is_empty) {
         "canoa"
     } else {
-        &options.kotlin_package
+        options.native.as_deref().unwrap_or("canoa")
     }
 }
 
@@ -123,12 +170,10 @@ pub(crate) fn package(module: &str, options: &EmitOptions) -> String {
     out
 }
 
-// spec gap: the target chapter that gives the path of an output file does not exist yet (PRJ7). The path of a
-// module is its path with `-` as `_` and the extension `.cn.kt`, in the folder of the name space of a case.
-/// The path of the output file of a module, relative to the output folder.
+/// The path `<module>.kt`, relative to the output folder (TGT5).
 pub(crate) fn file_path(module: &str, options: &EmitOptions) -> String {
     let parts: Vec<String> = path_parts(module, options).collect();
-    format!("{}.cn.kt", parts.join("/"))
+    format!("{}.kt", parts.join("/"))
 }
 
 /// A Kotlin string literal of `text` (numbers-and-text, section 8.3).
@@ -203,12 +248,12 @@ mod tests {
     fn a_module_maps_to_a_package_and_a_file() {
         let mut options = EmitOptions::default();
         assert_eq!(package("app/todo-list", &options), "canoa.app.todo_list");
-        assert_eq!(file_path("app/todo-list", &options), "app/todo_list.cn.kt");
+        assert_eq!(file_path("app/todo-list", &options), "app/todo_list.kt");
         assert_eq!(package("in/fun", &options), "canoa.`in`.`fun`");
-        options.kotlin_package = "org.example".into();
+        options.native = Some("org.example".into());
         options.namespace = Some("c0042".into());
         assert_eq!(package("main", &options), "org.example.c0042.main");
-        assert_eq!(file_path("main", &options), "c0042/main.cn.kt");
+        assert_eq!(file_path("main", &options), "c0042/main.kt");
         assert_eq!(base(&options), "org.example");
     }
 
@@ -226,5 +271,18 @@ mod tests {
         .concat();
         assert_eq!(string_literal(text), expected);
         assert_eq!(string_literal(""), "\"\"");
+    }
+}
+
+#[cfg(test)]
+mod fixed_name_tests {
+    #[test]
+    fn user_names_cannot_hide_native_helpers() {
+        for name in ["Math", "String", "run", "List", "java"] {
+            assert_eq!(
+                super::spell(&canoa_ir::Name::User(name.into())),
+                format!("cn_{name}")
+            );
+        }
     }
 }

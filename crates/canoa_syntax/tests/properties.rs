@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 
 use canoa_base::{CODES, Code, Span};
 use canoa_syntax::{MAX_DEPTH, NodeId, Parse, SyntaxKind, lex, parse};
-use expect_test::expect;
 
 const SPEC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec");
 const DECLARATIONS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../canoa_check/prelude");
@@ -108,22 +107,17 @@ fn trivia(kind: SyntaxKind) -> bool {
 
 /// The name of a code of the syntax layer, as a sample marks it.
 fn name(code: Code) -> &'static str {
-    match code.0 {
-        1022 => "string-prefix",
-        1139 => "where-clause",
-        1140 => "for-where",
-        _ => CODES
-            .iter()
-            .find(|row| row.code == code)
-            .map_or("?", |row| row.name),
-    }
+    CODES
+        .iter()
+        .find(|row| row.code == code)
+        .map_or("?", |row| row.name)
 }
 
 /// A name of an error of the lexer or the parser (grammar, sections 11.1, 11.2 and 11.4), or of its
 /// style warning (section 11.5).
 fn is_syntax_name(word: &str) -> bool {
     let syntax =
-        |code: u16| (1000..1200).contains(&code) || (1300..1400).contains(&code) || code == 9001;
+        |code: u16| (1000..1200).contains(&code) || (1500..1600).contains(&code) || code == 9001;
     ["string-prefix", "where-clause", "for-where"].contains(&word)
         || CODES
             .iter()
@@ -252,13 +246,10 @@ fn every_sample_of_the_spec_keeps_the_properties() {
             writeln!(report, "{line}").expect("a write to a string");
         }
     }
-    // The samples whose syntax errors differ from their marks. Each one is a problem of the
-    // specification: the sample of `execution.md` declares a function `worker`, a word reserved
-    // for later (grammar, section 3.4).
-    expect![[r#"
-        language/execution.md:162: line 14: reserved-later: `worker` is reserved for a later form of Canoa.
-    "#]]
-    .assert_eq(&report);
+    assert!(
+        report.is_empty(),
+        "Unexpected sample diagnostics:\n{report}"
+    );
 }
 
 #[test]

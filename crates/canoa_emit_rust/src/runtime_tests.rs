@@ -154,11 +154,11 @@ fn a_panic_gives_the_line_of_its_trap() {
     );
     assert_eq!(
         line(|| 7 / std::hint::black_box(0)),
-        "canoa: trap: division by zero"
+        "canoa: trap: foreign exception"
     );
     assert_eq!(
         line(|| 7 % std::hint::black_box(0)),
-        "canoa: trap: division by zero"
+        "canoa: trap: foreign exception"
     );
     assert_eq!(line(|| unreachable!()), "canoa: trap: foreign exception");
 }

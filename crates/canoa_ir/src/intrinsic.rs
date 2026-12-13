@@ -24,6 +24,7 @@ pub enum Intrinsic {
     MathRound,
     MathSqrt,
     StringConstruct,
+    StringCount,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -115,6 +116,11 @@ static MATH_ROUND: IntrinsicInfo = global("math.round", &[PLAIN], Effect::MayTra
 static MATH_SQRT: IntrinsicInfo = global("math.sqrt", &[PLAIN], Effect::Pure);
 static STRING_CONSTRUCT: IntrinsicInfo = global("string.construct", &[PLAIN], Effect::Pure);
 
+static STRING_COUNT: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("string.count", &[], Effect::Pure)
+};
+
 /// One `match` with no `_` arm.
 pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
     match key {
@@ -134,6 +140,7 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::MathRound => &MATH_ROUND,
         Intrinsic::MathSqrt => &MATH_SQRT,
         Intrinsic::StringConstruct => &STRING_CONSTRUCT,
+        Intrinsic::StringCount => &STRING_COUNT,
     }
 }
 
@@ -142,7 +149,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 16] = [
+    const ALL: [Intrinsic; 17] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTrap,
@@ -159,6 +166,7 @@ mod tests {
         I::MathRound,
         I::MathSqrt,
         I::StringConstruct,
+        I::StringCount,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.
@@ -183,7 +191,7 @@ mod tests {
     #[test]
     fn only_a_method_has_a_receiver() {
         let methods: Vec<_> = ALL.into_iter().filter(|&key| info(key).receiver).collect();
-        assert_eq!(methods, [I::IntDiv]);
+        assert_eq!(methods, [I::IntDiv, I::StringCount]);
         assert!(ALL.into_iter().all(|key| !info(key).changes_receiver));
     }
 }
