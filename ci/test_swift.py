@@ -37,6 +37,8 @@ elif name == "curl" and len(args) == 5 and "kotlinx-coroutines-core-jvm" in args
 elif name in ("rustup", "npm"):
     pass
 elif name == "sudo":
+    if args[:2] == ["-n", "sh"]:
+        sys.exit(subprocess.call(args[1:]))
     assert args[:2] == ["xcode-select", "-s"]
     sys.exit(subprocess.call([str(root / "bin/xcode-select"), *args[1:]]))
 elif name == "xcode-select":
@@ -82,6 +84,7 @@ class SwiftInstallerTests(unittest.TestCase):
         self.developer = self.root / "Selected Xcode.app/Contents/Developer"
         self.versions = {str(self.bin / "swiftc"): "6.4.20"}
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
+        self.env.pop("RUNNER_ENVIRONMENT", None)
         self.env.update(SWIFT_TEST_ROOT=str(self.root), SWIFTLY_HOME_DIR=str(home),
                         SWIFT_TEST_DEVELOPER=str(self.developer),
                         SWIFT_TEST_POST=str(self.root / "post-install"),
@@ -139,10 +142,13 @@ class SwiftInstallerTests(unittest.TestCase):
         (kotlin / "lib/kotlin-compiler.jar").touch()
         (kotlin / "bin").mkdir()
         (kotlin / "bin/kotlinc").symlink_to(self.root / "stub")
+        self.env["RUNNER_ENVIRONMENT"] = "github-hosted"
         self.env["SWIFT_TEST_VERSIONS"] = json.dumps(self.versions)
         result = subprocess.run([str(install), "linux"], cwd=self.root, env=self.env,
                                 text=True, capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(any(call[:3] == ["sudo", "-n", "sh"] for call in self.calls()))
+        self.assertEqual((self.root / "post-install").read_text(), "executed")
         self.assertIn(["npm", "ci", "--prefix", "tests/conformance", "--ignore-scripts"], self.calls())
 
     def test_macos_prefers_selected_exact_xcode_and_uses_apple_sdk(self):
