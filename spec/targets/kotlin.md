@@ -29,7 +29,7 @@ The order of authority is the order of the README: the decisions in `../decision
 
 - **Base package.** The value `targets.kotlin.package` of `canoa.json` (PRJ1), for example `dev.example.app`. The chapter writes it `<base>`.
 - **Module file.** The one Kotlin file that the printer writes for one Canoa module.
-- **Runtime files.** The Kotlin files of the runtime (TGT6): `cn_rt.kt`, and `cn_rt_async.kt` when the program uses async (section 10).
+- **Runtime files.** The Kotlin files of the runtime (TGT6): `cn_rt.kt`, and `cn_rt_async.kt` when a printed file names one of its items (sections 10 and 12.1).
 - **Printed form.** The Kotlin text of one IR node. The printer writes it from the legalized IR alone (`../toolchain/ir.md`, section 12.1; TGT7).
 - **Plain form, speed form.** The two forms of a switch of `LowerOptions` (`../toolchain/ir.md`, section 3.3; ROAD, rule 4). The plain form lands first.
 - **Simple, quiet, stable.** The terms of `../toolchain/ir.md`, section 9.1.
@@ -54,7 +54,7 @@ The Kotlin printer is the crate `canoa_emit_kotlin` (`../toolchain/architecture.
 | Android floor | API 34 | TGT5, R1-046 |
 | Unicode tables | 15.0 (the oldest version of all floors) | G10, point 4 |
 | JVM bytecode | `-jvm-target 21` | CD-kotlin-1 |
-| kotlinx.coroutines | 1.10.2, only when the program uses async | TGT5, TGT6 |
+| kotlinx.coroutines | 1.10.2, only when step 7 writes `cn_rt_async.kt` (section 10) | TGT5, TGT6 |
 
 The bytecode target is the JVM floor, so a build on a newer JDK still runs on JDK 21. (CD-kotlin-1)
 
@@ -68,7 +68,7 @@ Generated code compiles with no warning under these flags (TEST3; `../toolchain/
 
 `-progressive` is not set: kotlinc warns when the language version is below its own, and `-Werror` makes that warning an error (TEST3). In Gradle the same settings are `languageVersion`, `apiVersion`, `allWarningsAsErrors` and `jvmTarget` of `compilerOptions`; the project sets them, and the compiler never edits a build file (G7).
 
-Each module file and each runtime file starts with the file-level `@Suppress` list of section 15.7. The list holds only diagnostic names that kotlinc 2.4.10 reports for a printed form, and the names that the decisions require.
+Each module file and each runtime file starts with the file-level `@Suppress` list of section 15.7. The list holds the diagnostic names that a printed form or the runtime can raise: kotlinc 2.4.10 reports three of them (`UNCHECKED_CAST`, `REDUNDANT_ELSE_IN_WHEN`, `DIVISION_BY_ZERO`), and section 15.7 gives the forms of the three others.
 
 ### 2.3 What generated code never uses
 
@@ -78,12 +78,12 @@ Generated code never uses:
 2. a Kotlin string template (`"$x"`, `"${x}"`) or `+` and `+=` on strings: text is built with `StringBuilder.append` (TGT5, STR4);
 3. `println`, `print`, `System.out.println` or any write that chooses an encoding or a line end of the platform (`../language/numbers-and-text.md`, section 13.2);
 4. `kotlin.Result`, `runCatching`, `Any.toString()` of a Canoa value, `equals` or `compareTo` of a value that can hold a `Double` (VAL10; section 15.3);
-5. `lateinit`, `lazy { }`, `by` delegation, `object` declarations of user types, `@JvmInline value class`, `Sequence`, `Regex`, reflection (the runtime uses reflection only in the terminal test of section 11.2);
+5. `lateinit`, `lazy { }`, `by` delegation, `@JvmInline value class`, `Sequence`, `Regex`, reflection (the runtime uses reflection only in the terminal test of section 11.2); an `object` declaration is only a variant with no payload (section 5.2), a companion object (section 5.4), or one of the two objects of the runtime, `CnState` of the part `core` and `CnSup` of `cn_rt_async.kt` (section 12.2);
 6. an API that needs `@OptIn`, an experimental feature, or a feature above the language version 2.2;
 7. `Char` for a Canoa `char`: a `char` is an `Int` code point (section 4);
 8. the native `round` of `kotlin.math` (`../language/numbers-and-text.md`, section 6.1);
-9. `!!` on a value that is not proved present, and any `!!`, `?:` or `== null` on a value whose type is a type parameter (R4-001; section 7.7);
-10. kotlinx.coroutines when the program does not use async (TGT5);
+9. `!!` on a value that is not proved present; and, in code from a source body, any `!!`, `?:` or `== null` on a value whose type is a type parameter (R4-001; section 7.7). The derived JSON writer holds the one exception, `IsNull` (section 6.5, rule 1);
+10. a name of kotlinx.coroutines outside `cn_rt_async.kt`, which is written only when a printed file names one of its items (TGT5; section 10);
 11. a call of `kotlin.system.exitProcess` outside the runtime.
 
 ## 3. Files, packages and names
@@ -96,13 +96,14 @@ Generated code never uses:
 | --- | --- | --- | --- |
 | `<out>/<p>.kt` | `<base>.<q>` | the module file of the module with path `p` | always |
 | `<out>/cn_rt.kt` | `<base>` | the runtime (section 12) | always |
-| `<out>/cn_rt_async.kt` | `<base>` | the async part of the runtime (section 10) | when the program uses async |
+| `<out>/cn_rt_async.kt` | `<base>` | the async part of the runtime (section 10) | when a printed file names one of its items (section 12.1) |
 | `<out>/cn_rec.kt` | `<base>` | the inline record types of PRJ7 | when a module uses one |
+| `<out>/cn_tests.kt` | `<base>` | the start function of the test program (section 5.11) | when `options.tests` is on |
 | `<out>/.canoa-manifest.json` | | the list of written files (PRJ6) | always |
 
 The path rule (MOD5; CD-kotlin-2):
 
-1. The module path `p` is the path of the source file under `src/main/canoa/`, with `/` between parts and without `.cn`.
+1. The module path `p` is the path of the source file under the source folder of its package (`src` of `canoa.json`, by default `src/main/canoa/` in a Gradle project; PRJ1, PRJ2), with `/` between parts and without the extension `.cn` or `.canoa` (ID2). A module of a dependency has the package name as its first part (MOD5): `shared/todo.cn` of the dependency `shared` gives `<out>/shared/todo.kt` and the package `<base>.shared.todo`, with the `<base>` of the build unit.
 2. In each part of `p`, every `-` becomes `_`. Two modules whose paths are then equal are an error of MOD5, so the rule is injective.
 3. The file is `<out>/` followed by `p` and `.kt`. The file `todo/model-store.cn` gives `<out>/todo/model_store.kt`.
 4. The package `<base>.<q>` takes the parts of `p` in order, joined by `.`. A part that is a Kotlin keyword (section 3.4) is written in backticks: `todo/in.cn` gives the package ``<base>.todo.`in` ``. kotlinc 2.4.10 compiled and ran ``package dev.example.app.`in`.forms``.
@@ -117,7 +118,7 @@ A module file starts with exactly these lines, in this order:
 ```kotlin
 // Generated by canoa from src/main/canoa/shapes.cn. Do not edit.
 @file:JvmName("CnFile")
-@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN")
+@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN", "DIVISION_BY_ZERO")
 
 package dev.example.app.shapes
 
@@ -129,17 +130,19 @@ import dev.example.app.*
 3. The `@Suppress` list is the list of section 15.7.
 4. One empty line, the `package` line, one empty line.
 5. The import of the runtime: `import <base>.*`. A star import has a lower priority than a declaration of the package and than an explicit import, and a higher one than the default imports of Kotlin. So the runtime type `Result` hides `kotlin.Result`, and a user name of the module is never hidden by a runtime name. kotlinc 2.4.10 compiled the shared sample (section 16) with this import. (CD-kotlin-4)
-6. The imports of Canoa modules, one line `import <base>.<q>.<name>` for each `ImportName` of `FileIr::imports`, in the order of that list (`../toolchain/ir.md`, section 11.3, step 12). Section 3.7 lists the places where the printer writes a declaration name.
+6. The imports of Canoa modules, one line `import <base>.<q>.<name>` for each `ImportName` of `FileIr::imports`, in the order of that list (`../toolchain/ir.md`, section 11.3, step 12). Section 3.7 lists the places where the printer writes a declaration name. Then the imports of the host functions that the file calls, `import <base>.<name>`, in the byte order of the names (section 5.8, rule 1; CD-interop-2).
 7. The foreign imports of the module (FFI4): `import java.io.File`, or `import java.io.File as JFile` for `import { File as JFile } from "java.io"` (`../language/interop.md`, section 5).
 8. One empty line, then the items.
 
-The runtime files start in the same way, with `@file:JvmName("CnRt")` and `@file:JvmName("CnRtAsync")`, and with no import of `<base>.*`. `cn_rec.kt` has `@file:JvmName("CnRec")`.
+The runtime files, `cn_rec.kt` and `cn_tests.kt` start in the same way, with the header line `// Generated by canoa from canoa.json. Do not edit.`, with `@file:JvmName("CnRt")`, `@file:JvmName("CnRtAsync")`, `@file:JvmName("CnRec")` and `@file:JvmName("CnTests")`, and with no import of `<base>.*`: they are in the package `<base>` (sections 3.8, 5.11 and 12.1).
 
 Kotlin reports no unused import, so the star import is written in every module file.
 
 ### 3.3 The start of each item
 
-Before each top-level item, and before each function inside a type, the printer writes the position comment `// <path>:<line>` of `../toolchain/ir.md`, section 12.3 (CD-architecture-45). `<path>` is the path of the source file under `src/main/canoa/` (`shapes.cn`, `todo/model.cn`). A doc comment of the source follows the position comment as a KDoc `/** ... */`. The text of an attribute `@kotlin(...)` follows on its own line (`../language/interop.md`, section 8), then the modifiers.
+Before each top-level item, and before each function inside a type, the printer writes the position comment `// <path>:<line>` of `../toolchain/ir.md`, section 12.3 (CD-architecture-45). `<path>` is the path of the source file under the source folder, with the package name first for a module of a dependency (`shapes.cn`, `todo/model.cn`, `shared/todo.cn`; section 3.1). `<line>` is the line of the start of the span of the origin of the item (`../toolchain/ir.md`, section 4.1, rule 6). A doc comment of the source follows the position comment as a KDoc `/** ... */`. The text of an attribute `@kotlin(...)` follows on its own line (`../language/interop.md`, section 8), then the modifiers.
+
+In the samples of this chapter, a first line `// <name>.cn` names the file of the sample and is not part of the file: the lines of the file count from 1 at the line after it.
 
 The visibility modifier of a printed item (CD-kotlin-5):
 
@@ -167,17 +170,20 @@ These are the hard keywords of Kotlin 2.2. The soft keywords and the modifier ke
 The printer writes these Kotlin names with no package:
 
 ```text
-Any Array ArrayList Boolean Byte ByteArray Double Float Int LinkedHashMap
-LinkedHashSet List Long Map MutableList MutableMap MutableSet Nothing Set
-Short String StringBuilder UByte UInt ULong Unit UShort
+Any Array ArrayList Boolean Byte ByteArray Character Double Exception Float
+Int Integer JvmField JvmName LinkedHashMap LinkedHashSet List Long
+LongProgression Map Math MutableList MutableMap MutableSet Nothing Result
+Set Short String StringBuilder Suppress UByte UInt ULong Unit UShort
 java kotlin maxOf minOf mutableListOf run
 ```
+
+`JvmName` and `Suppress` are the annotations of the head (section 3.2), `JvmField` the annotation of the field `raw` (section 5.2), `Exception` the type of the `catch` of sections 5.8 and 5.10, `Character` the class of the code-point loop (section 7.4), `Math` the class of the forms of `Math` (section 13), `Integer` the class of `Integer.signum` in the form of `math.sign` (section 13), and `LongProgression` the type of a `Range` (section 4). `Result` is the sealed interface of the runtime (section 12.2), the one runtime name without the reserved prefix: a module may declare a type `Result`, because a module declaration hides a prelude name (CD-prelude-5). The test file of section 5.11 also writes `arrayOf`, but its package `<base>` declares no Canoa name.
 
 A declaration of the package, or an explicit import, hides a default import of Kotlin. A Canoa type `List` in a module would then turn every `List<...>` of the printed module into the user type. A function name is safe when its parameters do not fit the call: kotlinc 2.4.10 took the standard `run`, `mutableListOf` and `minOf` beside user functions `run()`, `mutableListOf()` and `minOf(x: String)` with other parameters. A user function with parameters that fit a printed call would take the call.
 
 So the name table of Kotlin writes a Canoa name that is equal to a fixed Kotlin name as `cn_` followed by the name: a type `List` is `cn_List`, a function `run` is `cn_run`, a local `minOf` is `cn_minOf`. A user name never starts with the reserved prefix, so `cn_List` meets no user name, and no fixed name holds `_`, so it meets no made name of section 3.6. This holds for top-level names and for locals. It does not hold for a field or a member name, which the printer writes only after a receiver. (CD-kotlin-6)
 
-A `public` declaration with such a name keeps the native name `cn_<name>` in its native API. Section 18 reports this as a problem of MOD5.
+A `public` declaration with such a name keeps the native name `cn_<name>` in its native API. Section 18, problem 3, reports this as a problem of MOD5.
 
 ### 3.6 Made names
 
@@ -225,7 +231,7 @@ A variant is written after its type (`Shape.Circle`), so only the type is import
 2. **`cn_rec.kt`** (PRJ7). Each inline record type of the build unit is one class `CnRec_<f>_<g><A, B>` in the package `<base>`, with one type parameter for each field, in the order of the fields written in the type. Every `_` of a field name is written `_0` (PRJ7). The class has the form of a record class (section 5.1), with the derived functions of each kind as generic functions that take the hidden parameters of section 6.6. On Kotlin the JSON codec of a shape is not in this file: it is a private item of each module that uses it (`../toolchain/ir.md`, section 12.3; TOOL2, L11).
 3. **The manifest** `.canoa-manifest.json` of PRJ6.
 4. **The Gradle wiring** (PRJ1). One Gradle task class runs `canoa build --target kotlin`. On the JVM its output folder is added with `kotlin.sourceSets.main.kotlin.srcDir(...)` from the task output (`generatedKotlin.srcDir` in PRJ1); on Android with `addGeneratedSourceDirectory` of the variant API. [next]: the Gradle plugin `org.canoalang.canoa` writes this wiring.
-5. **The coroutines line.** When the program uses async and the manifest of the module does not list kotlinx.coroutines, `canoa check` reports the line to add (TGT6):
+5. **The coroutines line.** When the build unit needs `cn_rt_async.kt` (section 10) and the manifest of the module does not list kotlinx.coroutines, `canoa check` reports the line to add (TGT6):
 
 ```text
 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
@@ -270,7 +276,7 @@ implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
 | `TextWriter` | `StringBuilder` | | STR4 |
 | `json.Value` | `CnJsonValue` | | runtime sealed interface with the variants of `../language/prelude-and-std.md`, section 17.7 |
 | `JsonError` | `CnJsonError` | | runtime; fields `message` and `path` |
-| `http.Headers`, `http.Request`, `http.Response`, `http.HttpError` | `CnHeaders`, `CnRequest`, `CnResponse`, `CnHttpError` | | runtime; the types and helpers only (STD4) |
+| `http.Headers`, `http.Request`, `http.Response`, `http.HttpErrorKind`, `http.HttpError`, `http.FetchOptions`, `http.ServeOptions` | `CnHeaders`, `CnRequest`, `CnResponse`, `CnHttpErrorKind`, `CnHttpError`, `CnFetchOptions`, `CnServeOptions` | | runtime; the types and helpers only (STD4); section 12.4 |
 | an `extern type` `View` | `View`, declared `typealias View = <the native type>` | | section 5.8 |
 | a foreign value (FFI5a) | none | | a foreign value comes only from a `ts:` import; it never reaches the Kotlin printer |
 
@@ -297,16 +303,16 @@ export type Todo = { id: int = nextId(), title: string, done: bool = false, note
 ```
 
 ```kotlin
-// todo.cn:2
+// todo.cn:1
 private var lastId: Long = 0L
 
-// todo.cn:4
+// todo.cn:3
 private fun nextId(): Long {
     lastId = cnIntAdd(lastId, 1L)
     return lastId
 }
 
-// todo.cn:9
+// todo.cn:8
 class Todo(var id: Long, var title: String, var done: Boolean, var note: String?) {
     override fun equals(other: Any?): Boolean = other is Todo && cn_eq_Todo(this, other)
 
@@ -324,12 +330,12 @@ class Todo(var id: Long, var title: String, var done: Boolean, var note: String?
     }
 }
 
-// todo.cn:9
+// todo.cn:8
 fun cn_default_Todo_id(): Long {
     return nextId()
 }
 
-// todo.cn:9
+// todo.cn:8
 fun cn_default_Todo_done(): Boolean {
     return false
 }
@@ -445,7 +451,7 @@ private sealed interface Tree<T> {
 
 An `object` keeps the identity `equals`, which is Canoa equality for a value with no field. A variant is constructed as `Shape.Circle(2.0)`, `Shape.Empty`, `Tree.Leaf(x)` and `Tree.Empty<Long>()`; the printer writes the type arguments of a variant with no property, and Kotlin infers the others. A variant name equal to a fixed Kotlin name is written `cn_<name>` (section 3.5): inside the body of the interface a nested class `String` would hide `kotlin.String`.
 
-`Result<T, E>` is the sealed interface of the runtime (section 12.2), so a module declares no `Result`. kotlinc 2.4.10 compiled `Result.Ok(item)` against the result type `Result<Item, CnError>`, and `is Result.Err` with no type arguments.
+`Result<T, E>` is the sealed interface of the runtime (section 12.2). A module type named `Result` is written `cn_Result` (section 3.5), so it never meets the runtime type. kotlinc 2.4.10 compiled `Result.Ok(item)` against the result type `Result<Item, CnError>`, and `is Result.Err` with no type arguments.
 
 ### 5.3 Type aliases and generic types
 
@@ -522,7 +528,7 @@ class Counter(var n: Long) {
 
 A record is a native `&` binding, so `&self` changes the object itself. A call `c.bump(2)` is `c.bump(2L)`.
 
-An `&self` method of a row 7 type (an enum, for example) has a store-back `self` (`../toolchain/ir.md`, section 11.4, row 7). Kotlin cannot assign `this`. When the body assigns `self`, the method starts with `var self = this`, and every use of `self` in the body is `self` (CD-kotlin-12). The method returns the new value, or a holder. The caller stores it back: `m.toggle()` is `val cn_t1 = m.toggle()` and `m = cn_t1` (row 7, points 2 to 4).
+An `&self` method of a row 7 type (an enum, for example) has a store-back `self` (`../toolchain/ir.md`, section 11.4, row 7). Kotlin cannot assign `this`. When the body assigns `self`, the method starts with `var self = this`, and every use of `self` in the body is `self` (CD-kotlin-12). The method returns the new value, or a holder. The caller stores it back: `m.toggle()` is `val cn_t1: Mode = m.toggle()` and `m = cn_t1` (row 7, points 2 to 4).
 
 ```canoa
 enum Mode {
@@ -572,19 +578,19 @@ A function is `fun`, with the modifier of section 3.3, the parameters, the resul
 | `...xs: T[]` | `xs: MutableList<T'>`; the call passes one list (section 7.11) |
 | a pattern parameter `{ a, b }: T` | `cn_arg<i>: T'`, then the bindings of section 7.2 at the start of the body |
 
-A Kotlin parameter is a `val`. A store-back parameter that the body assigns is copied into a local of the same name as the first statement of the body (note 17):
+A Kotlin parameter is a `val`. A store-back parameter that the body assigns is copied into a local of the same name as the first statement of the body (note 17). For `export fn bump(&n: int) { n += 1 }`, whose `+` has the mark `Checked`:
 
 ```kotlin
 fun bump(n: Long): Long {
     var n = n
-    n = n + 1L
+    n = cnIntAdd(n, 1L)
     return n
 }
 ```
 
-kotlinc 2.4.10 reports no warning for `var n = n`, also with no `@Suppress`; the name `NAME_SHADOWING` stays in the list of section 15.7 for the checkers that report it. The form needs no new name, so `../toolchain/ir.md`, row 7 needs no change for it (CD-ir-1).
+kotlinc 2.4.10 reports no warning for `var n = n`, also with no `@Suppress`; the name `NAME_SHADOWING` stays in the list of section 15.7 for the checkers that report it. The form needs no new name, so row 7 of `../toolchain/ir.md`, section 11.4, needs no change for it (CD-ir-1).
 
-A parameter of a function type whose `FnType` is only called is `crossinline` in an `inline fun` (section 15.6).
+In an `inline fun`, a parameter whose mode is `OnlyCalled` and whose Kotlin type is a function type that is not nullable is `crossinline`, and every other parameter of a function type or of a nullable function type, hidden parameters included, is `noinline` (section 15.6, CD-kotlin-33).
 
 ### 5.6 Generic functions and hidden parameters
 
@@ -595,7 +601,7 @@ A generic function keeps its type parameters with no bound (R3-001, R4-002). Eac
 | `cn_p<i>_copy` | `(T) -> T` | `::cn_copy_X`; `::cnSame` for a plain type, a shared type and an `extern type` (VAL3) |
 | `cn_p<i>_eq` | `(T, T) -> Boolean` | `::cn_eq_X`; for `float` `::cnEqFloat`, for `f32` `::cnEqF32`; for every other type of the prelude with `==` `::cnEqSame` |
 | `cn_p<i>_cmp` | `(T, T) -> Long` | `::cn_cmp_X`; `::cnFloatCompare`, `::cnF32Compare`, `::cnStrCompare`, and `::cnCmpSame` for `bool`, `char` and the whole-number types |
-| `cn_p<i>_show` | `(StringBuilder, T) -> Unit` | `::cn_show_X_into`; `::cnShowInt`, `::cnShowFloat`, `::cnShowBool`, `::cnShowChar`, `::cnShowString` and the functions of section 12.4 for the other prelude types |
+| `cn_p<i>_show` | `(StringBuilder, T) -> Unit` | `::cn_show_X_into`; `::cnShowInt`, `::cnShowFloat`, `::cnShowBool`, `::cnShowChar`, `::cnShowString` and the functions of sections 12.2 to 12.4 for the other prelude types |
 | `cn_p<i>_jsonw` | `(CnJsonWriter, T) -> Unit` | `::cn_jsonw_X`, or the runtime writer of the prelude type |
 | `cn_p<i>_jsonr` | `(CnJsonReader) -> T` | `::cn_jsonr_X`, or the runtime reader of the prelude type |
 | `cn_p<i>_list` | `() -> MutableList<T>` | `::ArrayList`; with the speed form, the list class of section 15.4 for a primitive element: `::CnLongList` |
@@ -641,12 +647,14 @@ A top-level binding is a plain binding or a lazy cell (VAL8; `../language/execut
 
 | Binding | Kotlin text |
 | --- | --- |
-| a plain `const` of `int`, `float`, `bool` or `string` | `const val limit: Long = 10L` |
-| a plain `const` of another type | `val origin: Point = Point(0L, 0L)` |
+| a plain `const` of `int`, `float`, `bool` or `string` whose initializer is a literal | `const val limit: Long = 10L` |
+| any other plain `const` | `val origin: Point = Point(0L, 0L)`, `val kib: Long = cnIntPow(2L, 10L)` |
 | a plain `let` | `var hits: Long = 0L` |
 | a lazy cell `x` (a `const` or a `let`) | `private val cn_cell_x: CnCell<T'> = CnCell { <init> }`, and the access property `cn_get_x` below |
 | a pattern binding over a plain cell | each name is a plain binding with its part of the value |
 | a pattern binding over a lazy cell | `private val cn_state_<first>: CnCell<T'> = CnCell { <init> }`, and one access property `cn_get_<x>` for each name `x` |
+
+**`const val`** (CD-kotlin-34). "A literal" is an initializer that is one `Lit` of `../toolchain/ir.md`, section 4.8, or the sign `-` before a number `Lit`; a template with no hole is a string `Lit`. Every other constant initializer (`../language/execution.md`, section 4.1), also one of these four types, gives a top-level `val`. A Kotlin `const val` needs an initializer that kotlinc can evaluate, and the Kotlin forms of the operators of SYN8 can call the runtime: `const n = 2 ** 10` is `cnIntPow(2L, 10L)`, a comparison of strings calls `cnStrCompare`, a `float` power is `Math.pow`. kotlinc 2.4.10 rejected `const val a: Long = cnIntPow(2L, 3L)` and `const val b: Double = Math.pow(2.0, 3.0)` with "const 'val' initializer must be a constant value". A `val` holds the same value, and another module reads it by the same name. Section 18, problem 17, reports the Kotlin column of `../language/execution.md`, section 4.7.
 
 The visibility modifier of section 3.3 is written before `const val`, `val` and `var`. A use inside the declaring module goes through the cell: a read is `cn_cell_x.get("x")`, a write is `cn_cell_x.set("x", v)`. `CnCell` runs the table of `../language/execution.md`, section 4.2 (section 11.6). `<name>` in a trap line is the name of the binding as written, so each use passes it.
 
@@ -661,13 +669,13 @@ export const [lo, hi] = bounds()
 ```
 
 ```kotlin
-// config.cn:2
+// config.cn:1
 const val limit: Long = 10L
 
-// config.cn:3
+// config.cn:2
 var hits: Long = 0L
 
-// config.cn:4
+// config.cn:3
 private val cn_cell_names: CnCell<MutableList<String>> = CnCell { loadNames() }
 
 var cn_get_names: MutableList<String>
@@ -676,7 +684,7 @@ var cn_get_names: MutableList<String>
         cn_cell_names.set("names", v)
     }
 
-// config.cn:5
+// config.cn:4
 private val cn_state_lo: CnCell<CnTuple2<Long, Long>> = CnCell { bounds() }
 
 val cn_get_lo: Long
@@ -816,7 +824,7 @@ Rules:
 2. **Async.** An `extern async fn` is `suspend`: the check line is `private val cn_check_<name>: suspend (<A'>) -> <R'> = ::<name>`, and the inline form is `private suspend fun <name>(...): R' = text`.
 3. **Generic.** A generic `extern fn` takes the copy function and the list factory of each type parameter, also in the plain form (FFI9; `../toolchain/ir.md`, section 8.5, rule 3). Kotlin has no generic function value, so the check is the private generic function `cn_check_<name>` that is never called (CD-interop-4). A call passes the hidden arguments: `first(names, ::cnSame, ::ArrayList)` for `string[]`.
 4. **Inline form.** The generated function is `fun <name>(<params>): R' = text`, with the visibility modifier of section 3.3. When the result needs the entry conversion of section 5.10, the text stands inside it: `= cnIntIn(text)` for `int`, `= cnCharIn(text)` for `char` (TGT5, FFI2). The text is printed byte for byte (FFI3).
-5. **`Result<T, Error>`** (ERR5). The host form gets the wrapper `cn_x_<name>` with the visibility of the `extern fn` (CD-interop-6); every call of the `extern fn` calls the wrapper. The inline form has the same `try` around the text inside its own function. `cnError(e)` throws `e` again when it is a `CnTrap` or a `CancellationException`, and otherwise makes the `CnError` of section 12.3; so the two tests of `../language/interop.md`, section 3.7, rules 3 and 4, stand in one place (CD-kotlin-16). The `catch` of `Exception` never takes a `VirtualMachineError`, so a limit passes (ERR3, point 3).
+5. **`Result<T, Error>`** (ERR5). The host form gets the wrapper `cn_x_<name>` with the visibility of the `extern fn` (CD-interop-6); every call of the `extern fn` calls the wrapper. The inline form has the same `try` around the text inside its own function. `cnError(e)` throws `e` again when it is a `CnTrap` or a `CancellationException`, and otherwise makes the `CnError` of section 12.2; so the two tests of `../language/interop.md`, section 3.7, rules 3 and 4, stand in one place (CD-kotlin-16). The `catch` of `Exception` never takes a `VirtualMachineError`, so a limit passes (ERR3, point 3).
 6. **The call.** A call of an `extern fn` is a plain call of the host function, the generated function or the wrapper. The entry conversion of a host-form result stands around the call: `cnIntIn(hostCount())` (FFI2; section 5.10).
 7. **The flush.** `$Flush()` of `../toolchain/ir.md`, section 10.2.6, is the statement `cnFlush()`. Lowering puts it before the statement that holds the call, after the hoists of CD-ir-43, so `deviceName()` is hoisted out of the argument list of `share`. `cnFlush()` is one length test when the buffer is empty, and on another thread than the isolate it does nothing (section 12.2).
 8. **`extern type`.** `typealias <Name> = <entry>`, at the top level of the file, with the visibility modifier of section 3.3 (CD-interop-9). A value of the type is a handle: a store prints the value itself (`../toolchain/ir.md`, section 8.1, rule 5).
@@ -902,7 +910,7 @@ fun cn_b_summary(list: MutableList<Todo>): String {
             done = cnIntAdd(done, 1L)
         }
     }
-    return StringBuilder(40).append(done).append(" of ").append(list.size.toLong()).append(" done").toString()
+    return StringBuilder(41).append(done).append(" of ").append(list.size.toLong()).append(" done").toString()
 }
 ```
 
@@ -931,7 +939,7 @@ fun cn_b_summary(list: MutableList<Todo>): String {
 
 A nested loop reuses the name `cn_e`: `for (cn_e in e) for (cn_e in cn_e) cnIntIn(cn_e)` checks an `int[][]`; kotlinc 2.4.10 gives no warning for it. The value of a parameter of the type `int` or `char` is passed on as it is, after the check.
 
-**The member `cnIn()`** (CD-kotlin-17). The class of each record, and each variant class of an enum, whose fields hold a part that needs work gets the member `fun cnIn()`, after `hashCode`. Its body checks each such field in field order, with the forms of the table. The sealed interface of such an enum declares `fun cnIn() {}`, and the variant classes that need work write `override fun cnIn()`. A field whose type is a type parameter gets no check in 0.1: the hidden check function that it needs is [next], and section 18 reports it. A record type that holds itself, through an array for example, is checked by the recursion of `cnIn()`.
+**The member `cnIn()`** (CD-kotlin-17). The class of each record, and each variant class of an enum, whose fields hold a part that needs work gets the member `fun cnIn()`, after `hashCode`. Its body checks each such field in field order, with the forms of the table. The sealed interface of such an enum declares `fun cnIn() {}`, and the variant classes that need work write `override fun cnIn()`. A field whose type is a type parameter gets no check in 0.1: the hidden check function that it needs is [next], and section 18, problem 4, reports it. A record type that holds itself, through an array for example, is checked by the recursion of `cnIn()`.
 
 **The recorded API** (MOD2; `../language/interop.md`, section 10.2). `print_api` writes each head with the function that writes it in the module file:
 
@@ -945,7 +953,7 @@ fn summary: fun summary(list: List<Todo>): String [free]
 
 The entries are in the byte order of the Canoa names, so `Todo` comes before `summary`.
 
-The head of a function is the native entry up to its body. The head of a record is its class line up to `{`. The head of an enum without payload is `enum class <Name> { <variants> }`, with a raw value `enum class <Name>(val raw: String) { A("a"), B("b") }`. The head of an enum with payload is `sealed interface <Name> { class V(var f: F'); object W }`, with the variant heads in declaration order and `;` between them. The head of an alias and of an `extern type` is its `typealias` line, and of a `const` or `let` its `const val`, `val` or `var` line without the value (`var hits: Long`). Runs of white space are one space (CD-interop-38).
+The head of a function is the native entry up to its body. The head of a record is its class line up to `{`. The head of an enum without payload is `enum class <Name> { <variants> }`, with a raw value `enum class <Name>(@JvmField val raw: String) { A("a"), B("b") }` (`Long` and `A(1L)` for raw values of `int`), the class line of section 5.2 with the constants and without the companion object. The head of an enum with payload is `sealed interface <Name> { class V(var f: F'); object W }`, with the variant heads in declaration order and `;` between them. The head of an alias and of an `extern type` is its `typealias` line, and of a `const` or `let` its `const val`, `val` or `var` line without the value (`var hits: Long`). Runs of white space are one space (CD-interop-38).
 
 **Types.** A `public` record is the class of section 5.1 with its `var` fields; a `public` enum is the `enum class` or the `sealed interface` of section 5.2. A host calls `Todo(1L, "a", false)`: every field is passed (CD-interop-47).
 
@@ -973,7 +981,7 @@ Step 7 writes the test file `<out>/cn_tests.kt` in the package `<base>` (`@file:
 ```kotlin
 // Generated by canoa from canoa.json. Do not edit.
 @file:JvmName("CnTests")
-@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN")
+@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN", "DIVISION_BY_ZERO")
 
 package dev.example.app
 
@@ -1045,7 +1053,7 @@ fun cn_copy_Item(x: Item): Item {
     return Item(x.id, x.name, x.shape, cn_copy_1(x.tags), x.note)
 }
 
-// shapes.cn:11
+// shapes.cn:7
 private fun cn_copy_1(x: MutableList<String>): MutableList<String> {
     return ArrayList<String>(x)
 }
@@ -1059,7 +1067,7 @@ private fun cn_copy_1(x: MutableList<String>): MutableList<String> {
 | enum with payload | `when (x) { is T.V -> { val a1: F1' = (x as T.V).f1; ...; return T.V(<part(copy, a1)>, ...) } ... is T.W -> { return T.W } }` |
 | tuple | `return CnTuple2<A', B'>(<part(copy, x.v0)>, <part(copy, x.v1)>)` |
 | `E[]`, `E` shared | `return ArrayList<E'>(x)`; with the speed form, the copy constructor of the list class: `CnLongList(x)` |
-| `E[]`, `E` not shared | `return x.mapTo(ArrayList<E'>(x.size)) { e: E' -> <part(copy, e)> }`, the form of `array.map` (section 13) |
+| `E[]`, `E` not shared | `return cnArrMap(x, { e: E', _: Long -> <part(copy, e)> })`, the form of `array.map` (section 13); the lambda leaves out the index, so its second parameter is `_: Long` (section 7.6) |
 | `Map<K, V>` | `var m: MutableMap<K', V'> = LinkedHashMap<K', V'>()`, `for ((k, v) in x) { m[k] = <part(copy, v)> }`, `return m` |
 | `Set<E>` | `var s: MutableSet<E'> = LinkedHashSet<E'>()`, `for (e in x) { s.add(e) }`, `return s` |
 | `E?` | `return if (x == null) null else <part(copy, x!!)>` |
@@ -1153,7 +1161,7 @@ fun cn_eq_Item(a: Item, b: Item): Boolean {
     return a.id == b.id && a.name == b.name && cn_eq_Shape(a.shape, b.shape) && cn_eq_2(a.tags, b.tags) && cn_eq_3(a.note, b.note)
 }
 
-// shapes.cn:11
+// shapes.cn:7
 private fun cn_eq_2(a: MutableList<String>, b: MutableList<String>): Boolean {
     if (a.size.toLong() != b.size.toLong()) {
         return false
@@ -1166,7 +1174,7 @@ private fun cn_eq_2(a: MutableList<String>, b: MutableList<String>): Boolean {
     return true
 }
 
-// shapes.cn:12
+// shapes.cn:7
 private fun cn_eq_3(a: String?, b: String?): Boolean {
     if (a == null) {
         return b == null
@@ -1260,7 +1268,7 @@ The rules (`../toolchain/ir.md`, section 8.3.3; `../language/numbers-and-text.md
 5. The items of an array, a set and a map write into a builder `s` (CD-numtext-29) and return `s.toString()`:
 
 ```kotlin
-// shapes.cn:11
+// shapes.cn:7
 private fun cn_show_4(x: MutableList<String>): String {
     val s: StringBuilder = StringBuilder()
     s.append("[")
@@ -1274,22 +1282,52 @@ private fun cn_show_4(x: MutableList<String>): String {
     return s.toString()
 }
 
+// shapes.cn:7
+private fun cn_show_4_into(cn_out: StringBuilder, x: MutableList<String>) {
+    cn_out.append("[")
+    for ((i, e) in x.withIndex()) {
+        if (i.toLong() > 0L) {
+            cn_out.append(", ")
+        }
+        cn_out.append(cnQuote(e))
+    }
+    cn_out.append("]")
+    return
+}
+
 // shapes.cn:79
-private fun cn_show_5(x: MutableMap<String, Long>): String {
+private fun cn_show_8(x: MutableMap<String, Long>): String {
     val s: StringBuilder = StringBuilder()
     s.append("Map {")
     var n: Long = 0L
     for ((k, v) in x) {
         s.append(if (n == 0L) " " else ", ")
-        n = cnIntAdd(n, 1L)
+        n += 1L
         s.append(cnQuote(k)).append(": ").append(v)
     }
     s.append(if (n == 0L) "}" else " }")
     return s.toString()
 }
+
+// shapes.cn:79
+private fun cn_show_8_into(cn_out: StringBuilder, x: MutableMap<String, Long>) {
+    cn_out.append("Map {")
+    var n: Long = 0L
+    for ((k, v) in x) {
+        cn_out.append(if (n == 0L) " " else ", ")
+        n += 1L
+        cn_out.append(cnQuote(k)).append(": ").append(v)
+    }
+    cn_out.append(if (n == 0L) "}" else " }")
+    return
+}
 ```
 
-`for i, e of x #entries` is `for ((i, e) in x.withIndex())`: `i` is the `Int` counter of a loop over a length (TGT5, indexes), and `i.toLong()` gives the `int` of the comparison. The position comment of a structural item names the first place that needed it (`../toolchain/ir.md`, section 4.1, rule 6).
+6. `for i, e of x #entries` is `for ((i, e) in x.withIndex())`: `i` is the `Int` counter of a loop over a length (TGT5, indexes), and `i.toLong()` gives the `int` of the comparison.
+7. The interval analysis proves the counter `n` of the map item: it starts at 0 and grows by 1 for each entry, and a collection never holds more than 2^31 - 1 elements (G10, point 8). So `n += 1` is an add without a check, printed `n += 1L` (section 8). Rust prints the same node `n = n.wrapping_add(1i64)`.
+8. The append form of a structural text item builds into `cn_out` in place of `s` and ends with `return` (`../toolchain/ir.md`, section 10.2.9, rule 6, form A, case 2; CD-ir-38). `cn_show_Item_into` calls `cn_show_4_into`, and `print(byTag)` calls `cn_show_8_into` (section 16). The plain items `cn_show_4` and `cn_show_8` stay, although no item of the sample calls them: on Kotlin row 22 removes only JSON items (`../toolchain/ir.md`, section 11.4).
+
+**Numbers and position comments of structural items.** Lowering numbers the structural items of a file in the order of the first need (`../toolchain/ir.md`, section 8.2; CD-ir-9), on the IR that all targets share. In `shapes.cn` the items of `Item` need `#1` (copy of `string[]`), `#2` (equality of `string[]`), `#3` (equality of `string?`), `#4` (text of `string[]`), and its JSON writer and reader need `#5` to `#7` (the JSON items of `string[]` and `string?`); `print(byTag)` needs `#8` (text of `Map<string, int>`). Kotlin removes the JSON items that no kept item names (row 22), so `cn_jsonw_Item`, `cn_jsonr_Item` and `#5` to `#7` are not printed, and the printed numbers are 1, 2, 3, 4 and 8. The position comment of a structural item gives the start of the span of the node that first needed it. A node inside a derived item has the span of the declaration of its type (`../toolchain/ir.md`, section 4.1, rule 6), so `#1` to `#4` name line 7, the line of `export type Item`, and `#8` names line 79. `typescript.md` numbers these items in another way (section 18, problem 15).
 
 ### 6.5 JSON writer and reader
 
@@ -1312,7 +1350,7 @@ export fn load(text: string): Result<Item, json.JsonError> {
 ```kotlin
 // Generated by canoa from src/main/canoa/store.cn. Do not edit.
 @file:JvmName("CnFile")
-@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN")
+@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN", "DIVISION_BY_ZERO")
 
 package dev.example.app.store
 
@@ -1330,7 +1368,7 @@ fun load(text: String): Result<Item, CnJsonError> {
     return cnJsonDecode(text, ::cn_jsonr_Item)
 }
 
-// shapes.cn:11
+// store.cn:5
 private fun cn_jsonw_1(w: CnJsonWriter, x: MutableList<String>) {
     w.beginArray()
     for (e in x) {
@@ -1339,7 +1377,7 @@ private fun cn_jsonw_1(w: CnJsonWriter, x: MutableList<String>) {
     w.endArray()
 }
 
-// shapes.cn:11
+// store.cn:9
 private fun cn_jsonr_2(r: CnJsonReader): MutableList<String> {
     var xs: MutableList<String> = ArrayList<String>()
     if (r.readArray()) {
@@ -1350,7 +1388,7 @@ private fun cn_jsonr_2(r: CnJsonReader): MutableList<String> {
     return xs
 }
 
-// shapes.cn:12
+// store.cn:9
 private fun cn_jsonr_3(r: CnJsonReader): String? {
     if (r.readNull()) {
         return null
@@ -1358,7 +1396,7 @@ private fun cn_jsonr_3(r: CnJsonReader): String? {
     return r.readString()
 }
 
-// shapes.cn:7
+// store.cn:5
 private fun cn_jsonw_Item(w: CnJsonWriter, x: Item) {
     w.beginObject()
     w.key("id")
@@ -1376,7 +1414,7 @@ private fun cn_jsonw_Item(w: CnJsonWriter, x: Item) {
     w.endObject()
 }
 
-// shapes.cn:7
+// store.cn:9
 private fun cn_jsonr_Item(r: CnJsonReader): Item {
     var v1: Long? = null
     var e1: CnJsonError? = null
@@ -1461,7 +1499,7 @@ private fun cn_jsonr_Item(r: CnJsonReader): Item {
     return Item(v1!!, v2!!, v3!!, v4!!, v5)
 }
 
-// shapes.cn:1
+// store.cn:5
 private fun cn_jsonw_Shape(w: CnJsonWriter, x: Shape) {
     when (x) {
         is Shape.Circle -> {
@@ -1494,7 +1532,7 @@ private fun cn_jsonw_Shape(w: CnJsonWriter, x: Shape) {
     }
 }
 
-// shapes.cn:1
+// store.cn:9
 private fun cn_jsonr_Shape(r: CnJsonReader): Shape {
     val kind: String? = r.findKind()
     if (kind == null) {
@@ -1605,6 +1643,8 @@ private fun cn_jsonr_Shape(r: CnJsonReader): Shape {
 }
 ```
 
+**Position comments.** `Item` and `Shape` are declared in another file, so the span of their declarations is not a span of `store.cn`: a span is a range of the text of one file (`../toolchain/ir.md`, section 4.1). A JSON item of a named type of another module therefore has the span of the node of this file that first needs it, and every node inside it has that span too. So the writers name line 5 (`json.encode(item)`) and the readers name line 9 (`json.decode<Item>(text)`), and so do the structural items that they need first. (CD-kotlin-28; section 18, problem 8, reports the gap in `../toolchain/ir.md`.)
+
 The spelling of each JSON operation of `../toolchain/ir.md`, section 7.4 (STD3; R4-002):
 
 | `JsonOp` | Kotlin | `JsonOp` | Kotlin |
@@ -1629,12 +1669,12 @@ Rules:
 
 1. **Generic fields** (R4-002). A field whose type is a type parameter is written only when `!(x.f == null)`: `IsNull(x)` is `x == null`, the one place where generated code tests a value of a type parameter against `null` (R4-001). The reader keeps `ki`, and for a missing key reads `val ai = r.absent("f")`, then `vi = cn_p<j>_jsonr(ai)` and `ei = ai.takeError()` (`../toolchain/ir.md`, section 8.3.4, step 4). The value of such a field in the result is `vi as T`, never `vi!!`, because the value can be `null` (`../toolchain/ir.md`, section 12.4).
 2. **The plain value** of a type is the value of `../toolchain/ir.md`, section 8.3.4: `0L`, `0.0`, `false`, `""`, `0` for a `char`, an empty list made with `ArrayList`, `null` for an optional, the first variant of an enum without payload, and for `Shape` its first variant `Shape.Circle(0.0)`.
-3. **The path of `missing field`.** `../language/prelude-and-std.md`, section 17.6, gives a missing field the path of the field (`$.name`). `Fail` of `../toolchain/ir.md`, section 7.4, keeps the current path, which after `}` is the path of the object. So the reader names the member: step 4 of the record reader prints `r.failMember("<field>", "missing field")`, and the enum reader prints `r.failMember("kind", ...)` for a missing or unknown `kind`, then `r.skip()` to pass over the object. `failMember(name, m)` keeps `m` with the path of the member `name` of the object that the reader read last. (CD-kotlin-18; section 18 reports the gap in `../toolchain/ir.md`.)
+3. **The path of `missing field`.** `../language/prelude-and-std.md`, section 17.6, gives a missing field the path of the field (`$.name`). `Fail` of `../toolchain/ir.md`, section 7.4, keeps the current path, which after `}` is the path of the object. So the reader names the member: step 4 of the record reader prints `r.failMember("<field>", "missing field")`, and the enum reader prints `r.failMember("kind", ...)` for a missing or unknown `kind`, then `r.skip()` to pass over the object. `failMember(name, m)` keeps `m` with the path of the member `name` of the object that the reader read last. (CD-kotlin-18; section 18, problem 5, reports the gap in `../toolchain/ir.md`.)
 4. **Unknown variant.** The message is `cnJsonUnknown(kind)`: `unknown variant ` and the kind as `encode` writes a string (`unknown variant "Squre"`; `../language/prelude-and-std.md`, section 17.6).
 5. **The entry points.** `json.encode(x)` is `cnJsonEncode(x, ::cn_jsonw_T)` and `json.decode<T>(text)` is `cnJsonDecode(text, ::cn_jsonr_T)`: the key passes its hidden argument like any generic function (TYP13). `cnJsonDecode` returns `Result.Err` with the kept error, or `Result.Ok` with the value.
 6. A `Map<string, V>` writes `w.key(k)` for each entry and reads each key into the map; a `Map<K, V>` with another key type writes an array of pairs (STD3).
 
-kotlinc 2.4.10 compiled `store.kt` with the shared sample and the declarations of the JSON part of the runtime (section 12.3) under the TEST3 flags, with no warning. The JSON runtime itself was not run for this chapter (section 18).
+kotlinc 2.4.10 compiled `store.kt` with the shared sample and the declarations of the JSON part of the runtime (section 12.3) under the TEST3 flags, with no warning. The writer of the part `json` ran in the checks of section 16.6; no body of the reader ran for this chapter (section 12.3).
 
 ### 6.6 Generic types
 
@@ -1653,9 +1693,11 @@ fun <T> cn_copy_Box(x: Box<T>, cn_p0_copy: (T) -> T): Box<T> {
 
 A `Box<T>` whose `T` is `Equatable` has `cn_eq_Box(a: Box<T>, b: Box<T>, cn_p0_eq: (T, T) -> Boolean)`, with the order of section 5.6 when it has more than one. The class `Box` has no `equals` (section 5.1, rule 1).
 
+The inner text of a field whose type is a type parameter is a call of the hidden `cn_p<i>_show`, which writes the text of the top level (`../toolchain/ir.md`, section 8.3.3). So a `Box<string>` with the value `"a"` has the text `{ value: a }`, with no quotes; section 18, problem 1, reports the difference from STR7.
+
 ### 6.7 Derived functions in the runtime
 
-`RtOp::Builtin(kind)` of `../toolchain/ir.md`, section 7.4, names a function of the runtime (section 12.4):
+`RtOp::Builtin(kind)` of `../toolchain/ir.md`, section 7.4, names a function of the runtime (sections 12.2 to 12.4):
 
 | Type | Copy | Eq | Compare | Show | JSON writer | JSON reader |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1667,14 +1709,16 @@ A `Box<T>` whose `T` is `Equatable` has `cn_eq_Box(a: Box<T>, b: Box<T>, cn_p0_e
 
 The capabilities of each type are those of TYP7. A function reference to one of them is a hidden argument: `::cnBytesEq`.
 
+**The record and enum types of `std`** (CD-kotlin-29). `json.JsonError`, `http.Request`, `http.Response`, `http.HttpErrorKind`, `http.HttpError`, `http.FetchOptions` and `http.ServeOptions` are ordinary declarations with derived functions (`../language/prelude-and-std.md`, section 2.1), but `std` has no module file (CD-architecture-53). So each is a class of the runtime with the form of section 5.1 or 5.2, named `Cn<Name>` (section 4). Its copy, equality, order and text items are functions of the runtime next to the class. They keep the names of section 6.1 for the Canoa name of the type, `cn_eq_JsonError`, because those are the names of `../toolchain/ir.md`, section 12.5, that a call of the item prints. Its JSON writer and reader are private items of the module that encodes or decodes it, as for a named type of another module (section 6.1, point 2). Sections 12.3 and 12.4 list the runtime functions, one for each kind that the type has by TYP7 and VAL3. `../toolchain/ir.md`, section 8.1, does not say where the items of a `std` type live; section 18, problem 9, reports it.
+
 ## 7. Statements and expressions
 
 The printer prints the legalized IR (`../toolchain/ir.md`, sections 4.7 to 4.10). After `legalize` for Kotlin, rows 3, 6, 7, 14, 15, 17 and 20 are already rewritten, and the printer prints rows 1, 2, 4, 5, 8, 9, 13, 16, 18, 19 and 21 natively (`../toolchain/ir.md`, section 11.1). The printer adds no temporary and evaluates every node in IR order (`../toolchain/ir.md`, section 12.2).
 
 Two rules hold for every form:
 
-1. **Parentheses.** An operand is written in parentheses when it is not a name, a literal, a call, a member access, an index access or a parenthesized expression, and Kotlin would bind it in another way (`../language/numbers-and-text.md`, section 6, printing rule 1).
-2. **Types.** Every local, parameter, result and type argument is written with its Kotlin type (section 4). The printer never leaves a type to inference, except in the parameters of a callable reference and in the lambdas of section 7.6, whose expected type gives it.
+1. **Parentheses.** An operand is written in parentheses when it is not a name, a literal, a call, a member access, an index access or a parenthesized expression, and Kotlin would bind it in another way (`../language/numbers-and-text.md`, section 6, printing rule 1). A form of that section is printed as written, with the parentheses that its row shows: `(a.toDouble() / b.toDouble())`, and `(a + b)` for `+` of `In53` or of `i32`. A row that says "the operator" (the `float` rows) has no parentheses of its own and gets them only where its context binds tighter: `3.141592653589793 * r * r`.
+2. **Types.** Every local that a `Let` of the IR declares (temporaries of `legalize` included), every parameter, result and type argument is written with its Kotlin type (section 4). The printer never leaves a type to inference, except in the parameters of a callable reference and in the lambdas of section 7.6, whose expected type gives it. The locals that a fixed form of this chapter declares are written as the form shows them, with or without a type: `var n = n` and `var self = this` (sections 5.4 and 5.5), `var h` of `hashCode` (section 5.1), the subject `val cn_v` of a `when` (section 7.5), `cn_v`, `cn_i<n>` and `cn_a` of sections 5.7, 7.3, 7.4 and 7.9, and the locals of the derived JSON reader (section 6.5).
 
 kotlinc 2.4.10 compiled and ran every form of this section under the TEST3 flags in one file of 40 functions. Its output matched the values written below.
 
@@ -1749,7 +1793,8 @@ A place is printed from its root and its steps (`../toolchain/ir.md`, section 4.
 | --- | --- |
 | `p = v` | `<place> = <v>` |
 | `p op= v`, `Checked` | `<place> = <the form of p op v>`: `n = cnIntAdd(n, 1L)`, `xs[cnIndex(i, xs.size)] = cnIntMul(xs[cnIndex(i, xs.size)], 2L)` (`../language/numbers-and-text.md`, section 6, rule 5) |
-| `p += v`, `p -= v` with `In32` or `In53` on `int` | `<place> += <v>`, `<place> -= <v>` |
+| `p += v`, `p -= v` with `In53` on `int` | `<place> += <v>`, `<place> -= <v>` (the exception of rule 5 of `../language/numbers-and-text.md`, section 6) |
+| `p += v`, `p -= v` with `In32` on `int` | `<place> = (<place> + <v>)`, `<place> = (<place> - <v>)`: rule 5 keeps the compound form only for `In53` |
 | `p op= v` on `float`, `f32` and the whole-number types | `<place> = <the form of p op v>`: `x = x * 2.0`, `k = cnDiv(k, d)` |
 | `s += t` on a builder | the parts of `t` into `s`: `s.append(t)` (section 7.9) |
 | `s += t` on a `string` that is not a builder | `s = StringBuilder(c).append(s).append(t).toString()`: the template `` `${s}${t}` `` (CD-numtext-27) |
@@ -1859,7 +1904,7 @@ After row 3, every pattern is flat (`../toolchain/ir.md`, section 4.10). A `matc
 | --- | --- | --- |
 | `_` | `else` | |
 | a name `x` | `else` | `val x: T' = <subject>` |
-| a literal | `1L`, `2.5`, `true`, `97` (a `char`), `"stop"` | |
+| a literal | the literal of section 8, rules 2 to 4: `1L`, `2.5`, `true`, `97` (a `char`), `"stop"`, `(-128).toByte()` (an `i8`) | |
 | `null` | `null` | |
 | `.V`, any payload | `is T.V` for a variant class or object; `T.V` for an `enum class` constant | |
 | `.V(p1, ..., pn)` | `is T.V` | `val xi: Fi' = (<subject> as T.V).fi` for each name, in order (the `Payload` step) |
@@ -1869,7 +1914,7 @@ After row 3, every pattern is flat (`../toolchain/ir.md`, section 4.10). A `matc
 
 3. An arm with a block body is `<condition> -> { <bindings> <body> }`. An expression arm of a `match` value is `<condition> -> <value>`, or `<condition> -> { <bindings> <value> }` when it has bindings. `ArmValue::Leave(b)` is `<condition> -> { <b> }`: the block ends in `return`, `break`, `continue` or a call of type `Nothing`, so it has the type `Nothing`.
 4. **Guards** (CD-kotlin-19). A guard is a Kotlin 2.2 guard condition. The names of the pattern are not declared before the guard, so `g'` is the guard with each name replaced by the expression of its binding: `.Num(n) if (n < 0)` is `is Tok.Num if ((t as Tok.Num).value < 0L)`, the rule of `../toolchain/ir.md`, section 11.4, rule 3 of rows 3 and 9. A binding is a view or a copy of a stable part, so the guard sees the same value. Kotlin allows no guard on an arm with more than one condition, so an arm `p1 | p2 if (g)` is printed as one arm for each alternative, each with the guard and the same body; only one alternative matches a value, so the guard runs at most one time.
-5. The `when` is exhaustive because the `match` is. Kotlin needs no `else` for a sealed interface, an `enum class` or `Boolean` subject, and needs one for any other subject; the arm `_` or a name gives it. An `else` that Kotlin finds redundant gives `REDUNDANT_ELSE_IN_WHEN`, and a guarded arm and an arm with the same condition give `DUPLICATE_BRANCH_CONDITION_IN_WHEN`. Both names are in the list of section 15.7.
+5. The `when` is exhaustive because the `match` is. Kotlin needs no `else` for a sealed interface, an `enum class` or `Boolean` subject, and needs one for any other subject; the arm `_` or a name gives it. An `else` that Kotlin finds redundant gives `REDUNDANT_ELSE_IN_WHEN` (kotlinc 2.4.10: "'when' is exhaustive so 'else' is redundant here"). A guarded arm before an arm with the same condition is the form of `DUPLICATE_BRANCH_CONDITION_IN_WHEN`, which kotlinc 2.4.10 does not report. Both names are in the list of section 15.7.
 6. A literal of `float` compares with the `==` of `Double`, IEEE equality: `when (x) { 0.0 -> }` takes `-0.0`, as the Canoa pattern does (VAL10). kotlinc 2.4.10 ran this.
 7. `consumed` and the marks `View` and `Moved` print nothing; `Copied(reason)` is the copy of section 9.
 
@@ -1931,7 +1976,7 @@ run cn_l1@{
 | a call of a function value | `f(args)` |
 
 1. **Labels** (CD-kotlin-25). `d` is the number of lambdas around the lambda inside its item: 0 for an outermost lambda, 1 for a lambda inside it. So a `return` inside a nested lambda names its own lambda. The label is printed only on a lambda whose body is not one `return`.
-2. A direct lambda and a lambda value have the same text. A direct lambda at a parameter of an inline function of the standard library (`mapTo`, `filterTo`, `forEach`) is inlined by kotlinc.
+2. A direct lambda and a lambda value have the same text. A direct lambda at a parameter of an `inline` function of the runtime (`cnArrMap`, `cnArrFilter`, `cnArrForEach` and the other callback functions of section 12.4) is inlined by kotlinc, so it makes no object.
 3. **Captures** (CD-kotlin-26). A Kotlin lambda captures variables. The modes `Ref`, `MutRef`, `Cell`, `Store(Plain)`, `Store(Share)`, `Store(Move)` and `Store(Alias)` print nothing: the variable itself gives the value of each mode, because no code changes it after the capture or it is a cell. A `Keeping` lambda with a capture of the mode `Store(Copy(reason))` is printed inside `run`, with one `val` of the same name for each such capture, in capture order, and the lambda as the value of `return@run`:
 
 ```kotlin
@@ -1990,7 +2035,7 @@ A template is printed by `../language/numbers-and-text.md`, section 11.1, with t
 
 1. As a value: `StringBuilder(c)`, one `.append` call for each part, `.toString()`. `c` is the count of the UTF-16 units of the literal parts plus 16 for each hole.
 2. In append position, into `out` (a builder, `cn_out`, `cn_o` or a `TextWriter`): the parts are statements on `out`, and a run of parts that are each one `.append` call stays one chain: `out.append("#").append(item.id).append(" ")`.
-3. A `float` hole is `.also { cn_o -> cnAppendFloat(cn_o, e) }` in a chain and `cnAppendFloat(out, e)` as a statement. An `f32` hole passes `e.toDouble()`. A `float` hole has no `.toDouble()`: kotlinc 2.4.10 reports "redundant call of conversion method" for it, and `-Werror` makes that an error. Section 18 reports the form of `../language/numbers-and-text.md`, section 11.1.
+3. A `float` hole is `.also { cn_o -> cnAppendFloat(cn_o, e) }` in a chain and `cnAppendFloat(out, e)` as a statement. An `f32` hole passes `e.toDouble()`. A `float` hole has no `.toDouble()`: kotlinc 2.4.10 reports "redundant call of conversion method" for it, and `-Werror` makes that an error. Section 18, problem 6, reports the form of `../language/numbers-and-text.md`, section 11.1.
 4. A `char` hole is `.appendCodePoint(e)`. A `UByte`, `UShort` or `UInt` hole is `.append(e.toLong())`, and a `ULong` hole `.append(e.toString())`.
 5. A hole of a function that returns `string` calls its append form: `.also { cn_o -> cn_describe_into(cn_o, item) }` in a chain, `cn_describe_into(out, item)` as a statement.
 6. A hole of an optional number, `bool`, `char` or `string` is `.also { cn_o -> val cn_v = e; if (cn_v == null) cn_o.append("null") else <the hole of cn_v into cn_o> }`.
@@ -2036,7 +2081,7 @@ A template is printed by `../language/numbers-and-text.md`, section 11.1, with t
 | a static function `T.f(a)` | `T.f(a)` |
 | a hidden function (`Callee::Hidden`) | `cn_p<i>_<k>(args)` |
 | an intrinsic | the form of section 13 |
-| an operation of the compiler (`Callee::Rt`) | section 12.4 and the tables of section 6 |
+| an operation of the compiler (`Callee::Rt`) | sections 12.2 to 12.4 and the tables of section 6 |
 | a call of a function value | `f(args)`; a field of function type `x.f` is `x.f(args)` |
 | hidden arguments | after the written arguments, in the order of FFI9: `largest(items, { ... }, ::cn_copy_Item)` |
 
@@ -2044,7 +2089,7 @@ A template is printed by `../language/numbers-and-text.md`, section 11.1, with t
 2. **Rest parameters.** The rest parameter is one `MutableList<T'>` (section 5.5). The call passes one list literal: `sum(1, 2, 3)` is `sum(mutableListOf<Long>(1L, 2L, 3L))`; a spread `sum(...xs)` passes `xs`, or the array literal of section 7.10 when it mixes elements and spreads. Kotlin `vararg` is never printed.
 3. **Generic calls.** A call of a generic function writes its type arguments only when a type parameter of the callee appears in no parameter type of its head: `emptyBox<Long>()`. Every other call leaves them to Kotlin, which infers them from the arguments: `largest(items, { ... }, ::cn_copy_Item)`. The prelude forms of section 13 write the type arguments that their table shows.
 4. An argument of a function type gets a lambda or a callable reference (section 7.6). After lowering, the argument of a `@called` parameter of the prelude is always a lambda.
-5. A call in a statement that leaves its value unused is printed as it is: Kotlin reports no unused result.
+5. A call that is the whole of an `Expr` statement and leaves its value unused is printed as it is: Kotlin reports no unused result. A `Drop` is printed by section 15.8, `cnDiscard(<e>)`, also when its value is a call.
 
 ### 7.12 `&` arguments
 
@@ -2093,7 +2138,7 @@ private class cn_holder_take(@JvmField val result: Boolean, @JvmField val p0: Lo
 
 ## 8. Numbers
 
-The operator tables of `../language/numbers-and-text.md`, section 6, are normative for Kotlin: section 6.1 for `int`, 6.2 for `float`, 6.3 for the whole-number types, 6.4 for `f32`, 6.5 for the conversions and 6.6 for the checks of an element access. The printer selects the row by the marks of the node (`OpMark`, `fit_test`; `../toolchain/ir.md`, section 6.4). This section shows the four forms that the task of a target chapter names, in one function.
+The operator tables of `../language/numbers-and-text.md`, section 6, are normative for Kotlin: section 6.1 for `int`, 6.2 for `float`, 6.3 for the whole-number types, 6.4 for `f32`, 6.5 for the conversions and 6.6 for the checks of an element access. The printer selects the row by the marks of the node (`OpMark`, `fit_test`; `../toolchain/ir.md`, section 6.4). This section shows the printed form of a checked add, an index, a conversion and a division, in one function.
 
 ```canoa
 export fn stats(xs: int[], i: int, d: int): string {
@@ -2113,7 +2158,7 @@ fun stats(xs: MutableList<Long>, i: Long, d: Long): String {
     val avg: Double = (total.toDouble() / d.toDouble())
     val q: Long = cnIntDiv(total, d)
     val small: Byte = cnToI8(total)
-    val w: Int = small.toInt() + 2147483647
+    val w: Int = (small.toInt() + 2147483647)
     return StringBuilder(67).also { cn_o -> cnAppendFloat(cn_o, avg) }.append(" ").append(q).append(" ").append(small).append(" ").append(w).toString()
 }
 ```
@@ -2126,7 +2171,7 @@ fun stats(xs: MutableList<Long>, i: Long, d: Long): String {
 | a conversion without `fit_test` | `fit_test` false | `small.toInt()`: exact |
 | a division of `int` | `/` | `(a.toDouble() / b.toDouble())`: the result is a `float` (NUM2) |
 | `.div` with `zero_test` | `zero_test` true | `cnIntDiv(a, b)`: traps with `division by zero` |
-| `+` of `i32` | (wraps) | `a + b` on `Int`: the native wrap (NUM3) |
+| `+` of `i32` | (wraps) | `(a + b)` on `Int`: the native wrap (NUM3) |
 
 With `stats([5, 8, 1], 0, 2)` the program prints `6.5 6 13 -2147483636`. With `stats([5, 8], 1, 2)` it traps with `canoa: trap: index out of range` and the status 70. kotlinc 2.4.10 compiled and ran both under the TEST3 flags.
 
@@ -2136,7 +2181,8 @@ Rules that only Kotlin needs:
 2. A literal is printed by the Kotlin column of `../language/numbers-and-text.md`, section 2.4: `42L` for `int`, `(-128).toByte()` for `i8`, `255u.toUByte()` for `u8`, `4294967295u` for `u32`, `Int.MIN_VALUE` and `Long.MIN_VALUE` for the least `i32` and `i64`, digits and `uL` for `u64`.
 3. A `float` literal is the text of NUM5 with `.0` added when it has no `.` and no `e`: `2.0`, `0.5`, `1e+21`. An `f32` literal is the text of its binary32 value with the suffix `f`.
 4. A `char` is an `Int` code point, so a `char` literal is its number: `'a'` is `97`.
-5. The runtime functions of `../language/numbers-and-text.md`, section 14.1, are top-level Kotlin functions; the JIT inlines them. Section 12.3 lists them.
+5. The runtime functions of `../language/numbers-and-text.md`, section 14.1, are top-level Kotlin functions; the JIT inlines them. Section 12.4 lists them.
+6. A division of `float` or `f32` by a literal zero (`x / 0.0`, `1.0 / 0.0`) gives the IEEE result, an infinity or a NaN (NUM2). kotlinc 2.4.10 reports "division by zero" for it, and `-Werror` would make that an error, so `DIVISION_BY_ZERO` is in the list of section 15.7 (section 18, problem 12). kotlinc 2.4.10 does not report `x % 0.0` and `x / -0.0`.
 
 ## 9. Ownership marks
 
@@ -2187,7 +2233,7 @@ A copy of a plain value, of a handle and of a shared heap value prints nothing, 
 
 ## 10. Async
 
-A program **uses async** when its `main` is `async` or a module of the build unit holds a `spawn` (CD-execution-59). Only then does step 7 write `cn_rt_async.kt`, and only then does the project need kotlinx.coroutines (TGT5, TGT6).
+A program **uses async** when its `main` is `async` or a module of the build unit holds a `spawn` (CD-execution-59). An `async fn` alone is a `suspend fun`, which needs only the Kotlin standard library. Step 7 writes `cn_rt_async.kt` when a printed file names one of its items (section 12.1, rule 2). A program or a test program that uses async always names one (`cnStartAsync`, `cnTestRunAsync`, `cnSpawn`), and so does a library that holds a `spawn` or a `public async fn`, whose native entry calls `cnLibEnter` (point 8; section 18, problem 13). Only when that file is written does the project need kotlinx.coroutines (TGT5, TGT6).
 
 | Canoa | Kotlin |
 | --- | --- |
@@ -2198,10 +2244,10 @@ A program **uses async** when its `main` is `async` or a module of the build uni
 | `await Task.all(ts)` | `cnAll(ts)` |
 | `const t = spawn load(id)` | `val cn_t1: Long = id`, then `val t: CnTask<String> = cnSpawn { load(cn_t1) }` |
 | `spawn tick()` as a statement | `cnSpawn { tick() }` |
-| `await time.sleep(ms)` | `cnSleep(ms)` |
+| `await time.sleep(ms)` | `cnSleep(ms)`: `delay(ms)`, and `yield()` for `ms <= 0`, which still suspends (CD-prelude-32) |
 | `Task<T>` | `CnTask<T'>` |
 
-**The arguments of a spawn** (`../language/execution.md`, sections 7.3 and 7.9). The task stores its callee, its receiver and its arguments at the `spawn`, but a Kotlin lambda reads a variable when its body runs. So `legalize` for Kotlin hoists (`../toolchain/ir.md`, section 9.2) the receiver, a callee value and each argument of the call of a `Spawn` that is not a literal, in order, into temporaries `cn_t<n>` before the statement; the store into each temporary carries the store mark of the argument (a move, a copy or a share). The lambda then reads only literals and temporaries that no code changes. (CD-kotlin-22) `../toolchain/ir.md`, section 9.5, has no row for this, although `../language/execution.md`, section 7.9, prints the temporary `a0`; section 18 reports it.
+**The arguments of a spawn** (`../language/execution.md`, sections 7.3 and 7.9). The task stores its callee, its receiver and its arguments at the `spawn`, but a Kotlin lambda reads a variable when its body runs. So `legalize` for Kotlin hoists (`../toolchain/ir.md`, section 9.2) the receiver, a callee value and each argument of the call of a `Spawn` that is not a literal, in order, into temporaries `cn_t<n>` before the statement; the store into each temporary carries the store mark of the argument (a move, a copy or a share). The lambda then reads only literals and temporaries that no code changes. (CD-kotlin-22) `../toolchain/ir.md`, section 9.5, has no row for this, although `../language/execution.md`, section 7.9, prints the temporary `a0`; section 18, problem 7, reports it.
 
 **The sample.**
 
@@ -2269,8 +2315,8 @@ Standard output is `item 1 2 9`, standard error is `canoa: trap: bad input` (the
 4. `cnFinish` stores the outcome, subtracts 1 from `live`, writes an unobserved trap (no waiter) to standard error after a flush and sets `CnState.unobserved`, wakes the waiters and wakes `cnWaitAll` when `live` is 0. In a test program an unobserved trap ends the test as `FAILED` (`../language/execution.md`, section 8.5).
 5. `cnAwait` and `cnAll` add their waiters first, wait for `done`, and raise the kept trap again as a `CnTrap` with the same line.
 6. `cnRunAsync(body)` runs `runBlocking`, makes the scope `CoroutineScope(coroutineContext + SupervisorJob(coroutineContext[Job]))`, sets the flush hook, runs the body, then completes and joins the supervisor job.
-7. **The flush hook** (`../language/execution.md`, section 3.7; note 9). Inside `cnRunAsync`, `CnState.flushHook` is `{ launch { cnFlush() } }`. `cnPrint` calls it when its bytes go into an empty buffer and standard output is not a terminal. The `launch` queues the flush in the scope of `runBlocking`, so the buffer is empty before the isolate waits. The supervisor does not count the flush.
-8. **The library case.** Without the start function, the native entry of each `public async fn` calls `cnLibEnter()` first. On its first call it makes the scope `CoroutineScope(SupervisorJob() + d)`, where `d` is the dispatcher of the caller, or `Dispatchers.Main` when the caller has none or runs on a `MainCoroutineDispatcher`; `Dispatchers.Main` queues, and `Dispatchers.Main.immediate` is never used (`../language/execution.md`, section 7.8). A `spawn` before any such call uses `Dispatchers.Main`: on Android that is the main thread, and on the JVM it needs a module that provides a main dispatcher (not verified here). A limit in a task of a library goes to the uncaught-exception handler of the thread and is thrown again (`cnLimit`; `../language/execution.md`, section 5.6).
+7. **The flush hook** (`../language/execution.md`, section 3.7; note 9). Inside `cnRunAsync`, `CnState.flushHook` is `{ launch { cnFlush() } }`. `cnPrint` calls it when its bytes go into an empty buffer and standard output is not a terminal. The `launch` queues the flush in the scope of `runBlocking`, so the buffer is empty before the isolate waits. The supervisor does not count the flush. A program that prints `a`, sleeps 1.5 s and prints `b`, with standard output into a pipe, gave `a` after 0.06 s and `b` after 1.56 s; with the hook set to `null`, both lines came after 1.56 s (kotlinc 2.4.10, kotlinx.coroutines 1.10.2).
+8. **The library case.** The native entry of each `public async fn` calls `cnLibEnter()` first. Under the start function the scope exists already, and the call returns at once. Without the start function, the first call makes the scope `CoroutineScope(SupervisorJob() + d)`, where `d` is the dispatcher of the caller, or `Dispatchers.Main` when the caller has none or runs on a `MainCoroutineDispatcher`; `Dispatchers.Main` queues, and `Dispatchers.Main.immediate` is never used (`../language/execution.md`, section 7.8). A `spawn` before any such call uses `Dispatchers.Main`: on Android that is the main thread, and on the JVM it needs a module that provides a main dispatcher (not verified here). A limit in a task of a library goes to the uncaught-exception handler of the thread and is thrown again (`cnLimit`; `../language/execution.md`, section 5.6).
 
 **What the project needs.** The dependency `org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2` (section 3.8, point 5), and on Android `kotlinx-coroutines-android` for `Dispatchers.Main`. No compiler flag is needed: coroutines are stable in Kotlin 2.2, and the runtime uses no API that needs `@OptIn`.
 
@@ -2286,7 +2332,7 @@ Standard output is `item 1 2 9`, standard error is `canoa: trap: bad input` (the
 | `export fn main(args: string[])` | the same with `main(cnArgs())` |
 | `export fn main(): int` | `fun cnMain(args: Array<String>): Int = cnStart(args) {`, `main()`, `}` |
 | `export fn main(args: string[]): int` | the same with `main(cnArgs())` |
-| `export async fn main()`, and the three other `async` forms | the same four forms with `cnStartAsync` in place of `cnStart` |
+| `export async fn main()` and the three other `async` forms; also each form above when a module of the build unit holds a `spawn` (CD-execution-59) | the same form with `cnStartAsync` in place of `cnStart` |
 
 ```kotlin
 // shapes.cn:61
@@ -2315,7 +2361,7 @@ fun main(args: Array<String>) {
 
 1. **The buffer.** `cnPrint(f)` builds the line with `f` and a line feed, encodes it as UTF-8 and puts the bytes into `CnState.buf`, 65536 bytes. When the bytes do not fit, it flushes first; when they are more than 65536 bytes, it writes them at once (`../language/execution.md`, section 3.7).
 2. **Without the start function**, and on a thread that is not the isolate, `cnPrint` writes through: `System.out.write`, then `System.out.flush()`.
-3. **The terminal test** (L2; note 6). `cnMark` runs `cnIsTerminal()` one time: `System.console()` is `null` when no terminal is attached; else the method `isTerminal` of `java.io.Console`, which JDK 22 added, gives the answer, and on JDK 21 its absence means a terminal, because the JDK 21 `System.console()` returns a console only for a terminal. The method is called by reflection, so the runtime compiles against the JDK 21 floor. When standard output is a terminal, `cnPrint` flushes after each line (flush point 5).
+3. **The terminal test** (L2; note 6). `cnMark` runs `cnIsTerminal()` one time: `System.console()` is `null` when no terminal is attached; else the method `isTerminal` of `java.io.Console`, which JDK 22 added, gives the answer, and on JDK 21 its absence means a terminal, because the JDK 21 `System.console()` returns a console only for a terminal. The method is called by reflection, so the runtime compiles against the JDK 21 floor. When standard output is a terminal, `cnPrint` flushes after each line (flush point 5 of `../language/execution.md`, section 3.7).
 4. **The flush before an `extern fn`** (note 23). `RtOp::Flush` is `cnFlush()`, a statement right before the statement of each call of an `extern fn` (CD-ir-43). `cnFlush` is one length test when the buffer is empty: `if (s.len == 0 || Thread.currentThread() !== s.isolate.get()) return`, and else one write of the bytes and a flush of `System.out`.
 5. **The flush hook** of section 10, point 7.
 6. **The native writes.** `cnWrite(out, bytes, n)` calls `out.write(bytes, 0, n)` and `out.flush()`. A trap line is one write to `System.err` (`cnErrLine`). The runtime never calls `println` (`../language/execution.md`, section 3.7).
@@ -2378,3 +2424,2241 @@ A lazy cell is a `CnCell<T>` (section 5.7). `get(name)` runs the table of `../la
 
 `StateInit::Part` (note 19): a name of a pattern over a lazy cell reads its part through the cell of the pattern, `cn_state_<first>.get("<name>").v0`, and a name over a plain cell is a plain binding of its part (section 5.7). Another module reads and writes a binding of this module as section 5.7 gives.
 
+## 12. The runtime
+
+### 12.1 Files, parts, and what is written only when used
+
+The runtime is the file `<out>/cn_rt.kt` and, when a printed file names one of its items (rule 2; section 10), the file `<out>/cn_rt_async.kt`, both in the package `<base>` (TGT6; section 3.1). Its text is fixed. The emitter holds each part as a text constant and writes it byte for byte. Three things depend on `canoa.json` and on the options of the build: the `package` line, the value of `CN_ANDROID` (rule 4), and the forms of three functions of the part `text` (rule 6). A file starts with the head of section 3.2: the header line `// Generated by canoa from canoa.json. Do not edit.`, `@file:JvmName("CnRt")` or `@file:JvmName("CnRtAsync")`, the `@Suppress` list of section 15.7, one empty line, the `package` line and one empty line. `cn_rt_async.kt` then holds the imports of kotlinx.coroutines of section 12.2. `cn_rt.kt` holds no import: a part names the Java library and the parts of the Kotlin library outside the default imports by their full names (`java.math.BigDecimal`, `kotlin.system.exitProcess`). Then come the parts, in the order of the table. Each part starts with the line `// ---- part <name> ----`, and one empty line separates two items. The runtime declares no map and no set type: a `Map` is a `LinkedHashMap` and a `Set` a `LinkedHashSet`, which keep the order of insertion (TGT5; section 4). The types `CnMap` and `CnSet` of `../language/interop.md`, section 9.2, point 2, exist only on Swift and Rust (section 18, problem 2).
+
+1. The parts `platform` and `core` are always written.
+2. Every other part is written only when the build unit uses it: when a printed file (a module file, `cn_rec.kt` or `cn_tests.kt`) names one of its items, or when a written part names one. The column "Part" of section 13 and the forms of sections 5 to 11 give the part of each runtime item that a printed form names. The emitter collects these parts while it prints, and then closes the set over the column "Needs".
+3. A written part is written whole.
+4. `targets.kotlin.platform` of `canoa.json` (PRJ1; `../toolchain/cli-and-projects.md`) chooses the text of `platform`: `const val CN_ANDROID: Boolean = true` for `"android"`, and `false` for `"jvm"` (section 12.6).
+5. The parts `async` and `asynctest` go into `cn_rt_async.kt`; every other part goes into `cn_rt.kt`. TGT6 asks for one runtime copy and keeps the parts that need a native dependency separate. The two files are one copy in one package, and only `cn_rt_async.kt` needs kotlinx.coroutines.
+6. With `options.primitive_lists` on (`../toolchain/ir.md`, section 3.3), the part `text` holds the speed forms of `cnStrChars`, `cnJoinChars` and `cnJoinCharsInto` in place of their plain forms: `CnIntList` in place of `MutableList<Int>` (section 12.4). The part `text` then needs the part `list` too. With the switch off, no part names a list class.
+
+| Part | Needs | Used when |
+| --- | --- | --- |
+| `platform` | | always |
+| `core` | `platform` | always |
+| `tuple` | `core` | a tuple type (section 4) |
+| `num` | `core` | an operation, a conversion or a text of a number of section 8; `int.parse`, `float.parse`, `toFixed`; an element access with `cnIndex` |
+| `text` | `num`, `tuple`; also `list` by rule 6 | the quoted text of a `string` or a `char` (`cnQuote`, `cnCharText`); a function of `string`, of `Bytes` or `join` of section 13 that is not native; the copy of a `TextWriter` |
+| `show` | `num` | a function of the plain types of section 5.6 as a hidden argument or in a form of section 13: `cnShowInt` to `cnShowString`, `cnEqFloat`, `cnEqF32`, `cnEqSame`, `cnCmpSame` |
+| `error` | `core` | the type `Error` |
+| `entry` | `num` | a `public` function or type, the member `cnIn()` (section 5.10), an `extern fn` with `Result` (section 5.8) |
+| `array` | `num`, `tuple` | an array function of section 13 that is not native |
+| `map` | `tuple` | `Map(entries)`, and `delete`, `entries` and `forEach` of `Map` |
+| `set` | `core` | `forEach` of `Set` |
+| `range` | `core` | `.step` of a `Range` |
+| `result` | `core` | `map`, `mapErr`, `ok` and `err` of `Result` |
+| `state` | `core` | a lazy cell (section 5.7) |
+| `json` | `text`, `error` | `std:json`; a JSON item of section 6.5 |
+| `sys` | `core` | `time.now`, `time.monotonic`, `env.get` |
+| `html` | `core` | `html.escape` |
+| `http` | `json`, `show` | a type or a helper of `std:http` |
+| `test` | `core` | a test build (`canoa test`) |
+| `probe` | `core` | `options.probe` on: the probe builds of TEST7, point 3 |
+| `list` | `num` | `options.primitive_lists` on, and a printed file or a written part names a list class (section 15.4) |
+| `async` | `core` | a printed file names one of its items: `cnStartAsync`, `cnSpawn`, `cnAwait`, `cnAll`, `cnSleep`, `cnLibEnter`, `CnTask` (section 10) |
+| `asynctest` | `async`, `test` | a test build whose test program uses async (CD-execution-59): `cnTestRunAsync` |
+
+`TextWriter` is a `StringBuilder` and needs no part. `print`, `process.exit`, `process.args`, `assert` and `trap` are in `core`. `time.sleep` and `Task.all` are in `async`. The shared sample uses `platform`, `core`, `tuple`, `num`, `text`, `error` and `entry` (section 16.4).
+
+Each part was compiled alone, with the closure of its column "Needs", under the TEST3 flags with kotlinc 2.4.10, and so were all parts together in both files: no warning (section 16.6).
+
+### 12.2 The text of `platform`, `core`, `error`, `entry`, `state`, `test` and `cn_rt_async.kt`
+
+These parts are written as below. The first block is `cn_rt.kt` with these six parts only. When other parts are written, each one stands at its place in the order of the table of section 12.1: `tuple`, `num`, `text` and `show` between `core` and `error`, `array` to `result` between `entry` and `state`, and so on.
+
+```kotlin
+// Generated by canoa from canoa.json. Do not edit.
+@file:JvmName("CnRt")
+@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN", "DIVISION_BY_ZERO")
+
+package dev.example.app
+
+// ---- part platform ----
+const val CN_ANDROID: Boolean = false
+
+// ---- part core ----
+class CnTrap(val line: String) : RuntimeException(line)
+
+object CnState {
+    @JvmField var underMain: Boolean = false
+    @JvmField var terminal: Boolean = false
+    @JvmField var testing: Boolean = false
+    @JvmField var unobserved: Boolean = false
+    @JvmField val isolate: java.util.concurrent.atomic.AtomicReference<Thread?> = java.util.concurrent.atomic.AtomicReference<Thread?>(null)
+    @JvmField val buf: ByteArray = ByteArray(65536)
+    @JvmField var len: Int = 0
+    @JvmField var args: Array<String> = arrayOf()
+    @JvmField var flushHook: (() -> Unit)? = null
+    @JvmField var trapHook: ((String) -> Unit)? = null
+}
+
+fun cnTrap(text: String): Nothing = throw CnTrap(StringBuilder("canoa: trap: ").append(text).toString())
+
+fun cnNullTrap(): Nothing = cnTrap("null value")
+
+fun cnUnreachable(): Nothing = throw IllegalStateException("canoa: unreachable")
+
+fun cnTrapLine(e: Throwable): String? = when (e) {
+    is CnTrap -> e.line
+    is VirtualMachineError -> null
+    else -> "canoa: trap: foreign exception"
+}
+
+fun cnWrite(out: java.io.PrintStream, b: ByteArray, n: Int) {
+    out.write(b, 0, n)
+    out.flush()
+}
+
+fun cnErrLine(line: String) {
+    val b = StringBuilder(line.length + 1).append(line).append('\n').toString().toByteArray(Charsets.UTF_8)
+    cnWrite(System.err, b, b.size)
+}
+
+fun cnIsTerminal(): Boolean {
+    val c = System.console() ?: return false
+    return try {
+        java.io.Console::class.java.getMethod("isTerminal").invoke(c) as Boolean
+    } catch (e: NoSuchMethodException) {
+        true
+    }
+}
+
+fun cnMark(args: Array<String>) {
+    val s = CnState
+    s.underMain = true
+    s.terminal = cnIsTerminal()
+    s.isolate.set(Thread.currentThread())
+    s.args = args.copyOf()
+}
+
+fun cnArgs(): MutableList<String> {
+    val s = CnState
+    return if (s.testing) ArrayList<String>() else ArrayList<String>(s.args.asList())
+}
+
+fun cnStatus(v: Long): Int {
+    if (v < 0L || v > 255L) cnTrap("conversion out of range")
+    return v.toInt()
+}
+
+fun cnDie(e: Throwable): Nothing {
+    if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+    val line = cnTrapLine(e)
+    if (line != null) CnState.trapHook?.invoke(line)
+    cnFlush()
+    cnErrLine(line ?: e.toString())
+    kotlin.system.exitProcess(70)
+}
+
+fun cnStart(args: Array<String>, body: () -> Long): Int {
+    cnMark(args)
+    val status = try {
+        cnStatus(body())
+    } catch (e: Throwable) {
+        cnDie(e)
+    }
+    cnFlush()
+    return status
+}
+
+fun cnExit(code: Long): Nothing {
+    if (code < 0L || code > 255L) cnTrap("conversion out of range")
+    cnFlush()
+    kotlin.system.exitProcess(code.toInt())
+}
+
+fun cnAssert(c: Boolean, message: String?) {
+    if (!c) cnTrap("assertion failed")
+}
+
+fun cnPos(p: Long, n: Long): Long = if (p < 0L) Math.max(n + p, 0L) else Math.min(p, n)
+
+inline fun cnPrint(f: (StringBuilder) -> Unit) {
+    val sb = StringBuilder()
+    f(sb)
+    sb.append('\n')
+    cnPut(sb.toString().toByteArray(Charsets.UTF_8))
+}
+
+fun cnPut(b: ByteArray) {
+    val s = CnState
+    if (!s.underMain || Thread.currentThread() !== s.isolate.get()) {
+        cnWrite(System.out, b, b.size)
+        return
+    }
+    if (s.len + b.size > s.buf.size) cnFlush()
+    if (b.size > s.buf.size) {
+        cnWrite(System.out, b, b.size)
+        return
+    }
+    val empty = s.len == 0
+    System.arraycopy(b, 0, s.buf, s.len, b.size)
+    s.len += b.size
+    if (s.terminal) {
+        cnFlush()
+    } else if (empty) {
+        s.flushHook?.invoke()
+    }
+}
+
+fun cnFlush() {
+    val s = CnState
+    if (s.len == 0 || Thread.currentThread() !== s.isolate.get()) return
+    val n = s.len
+    s.len = 0
+    cnWrite(System.out, s.buf, n)
+}
+
+fun cnThread() {
+    val t = Thread.currentThread()
+    val r = CnState.isolate
+    if (r.get() === t || r.compareAndSet(null, t)) return
+    cnTrap("wrong thread")
+}
+
+fun <T> cnDiscard(x: T) {}
+
+fun <T> cnSame(x: T): T = x
+
+sealed interface Result<T, E> {
+    class Ok<T, E>(@JvmField var value: T) : Result<T, E>
+
+    class Err<T, E>(@JvmField var error: E) : Result<T, E>
+}
+
+// ---- part error ----
+class CnError(@JvmField val name: String, @JvmField val message: String)
+
+fun cnError(e: Exception): CnError {
+    if (e is CnTrap || e is kotlin.coroutines.cancellation.CancellationException) throw e
+    val n = e.javaClass.simpleName
+    return CnError(if (n.isEmpty()) "Error" else n, e.message ?: "")
+}
+
+fun cnErrorEq(a: CnError, b: CnError): Boolean = a.name == b.name && a.message == b.message
+
+fun cnShowErrorInto(out: StringBuilder, x: CnError) {
+    if (x.name.isEmpty()) {
+        out.append(x.message)
+    } else if (x.message.isEmpty()) {
+        out.append(x.name)
+    } else {
+        out.append(x.name).append(": ").append(x.message)
+    }
+}
+
+fun cnShowError(x: CnError): String {
+    val sb = StringBuilder()
+    cnShowErrorInto(sb, x)
+    return sb.toString()
+}
+
+// ---- part entry ----
+fun cnIntIn(x: Long): Long {
+    if (x > CN_INT_MAX || x < -CN_INT_MAX) cnTrap("conversion out of range")
+    return x
+}
+
+fun cnCharIn(c: Int): Int {
+    if (c < 0 || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) cnTrap("invalid char")
+    return c
+}
+
+fun <T> cnListIn(x: List<T>): MutableList<T> = if (x is MutableList<*>) x as MutableList<T> else ArrayList<T>(x)
+
+fun <K, V> cnMapIn(x: Map<K, V>): MutableMap<K, V> = if (x is MutableMap<*, *>) x as MutableMap<K, V> else LinkedHashMap<K, V>(x)
+
+fun <T> cnSetIn(x: Set<T>): MutableSet<T> = if (x is MutableSet<*>) x as MutableSet<T> else LinkedHashSet<T>(x)
+
+fun cnEntryTrap(e: Exception): Exception = if (e is CnTrap || e is kotlin.coroutines.cancellation.CancellationException) e else CnTrap("canoa: trap: foreign exception")
+
+// ---- part state ----
+class CnCell<T>(private val check: Boolean, private val init: () -> T) {
+    constructor(init: () -> T) : this(false, init)
+
+    private var state: Int = 0
+    private var value: T? = null
+
+    fun get(name: String): T {
+        if (check) cnThread()
+        when (state) {
+            2 -> return value as T
+            1 -> cnTrap(StringBuilder(name).append(" is used while it is being initialized").toString())
+            3 -> cnTrap(StringBuilder("initializer of ").append(name).append(" failed").toString())
+        }
+        state = 1
+        var ok = false
+        try {
+            value = init()
+            ok = true
+        } finally {
+            state = if (ok) 2 else 3
+        }
+        return value as T
+    }
+
+    fun set(name: String, v: T) {
+        get(name)
+        value = v
+    }
+}
+
+// ---- part test ----
+class CnTest(@JvmField val name: String, @JvmField val file: String, @JvmField val line: Long)
+
+class CnFail(@JvmField val text: String, @JvmField val line: Long) : RuntimeException(text)
+
+fun cnFailTest(message: String, line: Long): Nothing = throw CnFail(message, line)
+
+fun cnTestLine(t: CnTest, message: String, line: Long) {
+    cnPrint { cn_o -> cn_o.append("FAILED ").append(t.name).append(": ").append(message.replace("\n", "\\n")).append(" at ").append(t.file).append(':').append(line) }
+}
+
+fun cnTestBegin(t: CnTest) {
+    CnState.trapHook = { line -> cnTestLine(t, line.removePrefix("canoa: "), t.line) }
+}
+
+fun cnTestStart(args: Array<String>, tests: Array<CnTest>): Int {
+    if (args.isEmpty()) return 0
+    for (k in tests.indices) {
+        if (tests[k].name == args[0]) return k
+    }
+    cnErrLine(StringBuilder("canoa: unknown test ").append(args[0]).toString())
+    return -1
+}
+
+fun cnTestRun(args: Array<String>, tests: Array<CnTest>, run: (Int) -> Unit): Int {
+    CnState.testing = true
+    cnMark(args)
+    val first = cnTestStart(args, tests)
+    if (first < 0) return 2
+    for (k in first until tests.size) {
+        val t = tests[k]
+        cnTestBegin(t)
+        try {
+            run(k)
+            cnPrint { cn_o -> cn_o.append("ok ").append(t.name) }
+        } catch (e: CnFail) {
+            cnTestLine(t, e.text, e.line)
+        } catch (e: Throwable) {
+            cnDie(e)
+        }
+    }
+    cnFlush()
+    return 0
+}
+```
+
+1. **Traps and limits.** `cnTrap(text)` throws `CnTrap` with the line `canoa: trap: <text>` (ERR2). `cnNullTrap()` is the trap `null value`. `cnUnreachable()` stands where lowering proved that no path arrives (`../toolchain/ir.md`, section 8.3.2); an `IllegalStateException` is not a `CnTrap`, so if it ever ran, `cnTrapLine` would make it `canoa: trap: foreign exception`. Section 11.3 gives `cnTrapLine`, `cnDie` and the limits.
+2. **Start and output.** `cnMark`, `cnStatus`, `cnStart` and `cnArgs` are the steps of section 11.1. `cnPrint`, `cnPut`, `cnFlush`, `cnWrite`, `cnErrLine` and `cnIsTerminal` are the output of section 11.2.
+3. **Positions.** `cnPos(p, n)` is rule 1 of `../language/prelude-and-std.md`, section 8.2, and `../language/numbers-and-text.md`, section 9.1: a negative `p` counts from the end, then the result is clamped to `0..n`. The parts `text` and `array` use it.
+4. **`assert` outside a test block.** `cnAssert(c, message)` traps with `assertion failed` when `c` is `false`. The message is evaluated by the call and not written (`../language/prelude-and-std.md`, section 3.2, case 2).
+5. **`process.exit`.** `cnExit(code)` traps with `conversion out of range` outside 0 to 255, flushes standard output, and ends the process with `exitProcess`, which abandons the live tasks (`../language/prelude-and-std.md`, section 18.3).
+6. **Small functions.** `cnDiscard(x)` is the dropped value of section 15.8. `cnSame(x)` is the copy function of a shared type (section 5.6). `cnThread()` is the thread check of FFI10 (sections 5.7 and 11.6).
+7. **`Result`.** The sealed interface of section 7.8. Its fields are `@JvmField var`, so a read is a field access.
+8. **`cnError(e)`** (CD-kotlin-16). The `name` is the simple name of the class of `e`, or `Error` when the class has none (an anonymous class). The `message` is `e.message`, or `""` when it is `null` (`../language/interop.md`, section 3.7).
+9. **The parts `entry`, `state` and `test`** are the forms of sections 5.10, 11.6 and 11.5.
+
+The whole file `cn_rt_async.kt`, with both of its parts:
+
+```kotlin
+// Generated by canoa from canoa.json. Do not edit.
+@file:JvmName("CnRtAsync")
+@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN", "DIVISION_BY_ZERO")
+
+package dev.example.app
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainCoroutineDispatcher
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.cancellation.CancellationException
+
+// ---- part async ----
+class CnTask<T> {
+    @JvmField var running: Boolean = true
+    @JvmField var value: T? = null
+    @JvmField var line: String? = null
+    @JvmField var waiters: Int = 0
+    @JvmField val done: CompletableDeferred<Unit> = CompletableDeferred<Unit>()
+}
+
+object CnSup {
+    @JvmField var scope: CoroutineScope? = null
+    @JvmField var live: Int = 0
+    @JvmField var idle: CompletableDeferred<Unit>? = null
+}
+
+fun <T> cnSpawn(start: suspend () -> T): CnTask<T> {
+    val t = CnTask<T>()
+    val scope = CnSup.scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main).also { CnSup.scope = it }
+    CnSup.live += 1
+    scope.async(start = CoroutineStart.DEFAULT) {
+        try {
+            val v = start()
+            cnFinish(t, v, null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: VirtualMachineError) {
+            cnLimit(e)
+        } catch (e: Throwable) {
+            cnFinish(t, null, cnTrapLine(e))
+        }
+    }
+    return t
+}
+
+fun <T> cnFinish(t: CnTask<T>, v: T?, line: String?) {
+    t.value = v
+    t.line = line
+    t.running = false
+    CnSup.live -= 1
+    if (line != null && t.waiters == 0) {
+        if (CnState.testing) cnDie(CnTrap(line))
+        cnFlush()
+        cnErrLine(line)
+        CnState.unobserved = true
+    }
+    t.done.complete(Unit)
+    if (CnSup.live == 0) CnSup.idle?.complete(Unit)
+}
+
+suspend fun <T> cnAwait(t: CnTask<T>): T {
+    t.waiters += 1
+    if (t.running) t.done.await()
+    val line = t.line
+    if (line != null) throw CnTrap(line)
+    return t.value as T
+}
+
+suspend fun <T> cnAll(ts: MutableList<CnTask<T>>): MutableList<T> {
+    for (t in ts) t.waiters += 1
+    for (t in ts) {
+        if (t.running) t.done.await()
+    }
+    for (t in ts) {
+        val line = t.line
+        if (line != null) throw CnTrap(line)
+    }
+    val out = ArrayList<T>(ts.size)
+    for (t in ts) out.add(t.value as T)
+    return out
+}
+
+suspend fun cnWaitAll() {
+    while (CnSup.live > 0) {
+        val d = CompletableDeferred<Unit>()
+        CnSup.idle = d
+        d.await()
+    }
+}
+
+suspend fun cnSleep(ms: Long) {
+    if (ms <= 0L) yield() else delay(ms)
+}
+
+fun cnLimit(e: Throwable): Nothing {
+    if (CnState.underMain) cnDie(e)
+    val t = Thread.currentThread()
+    t.uncaughtExceptionHandler?.uncaughtException(t, e)
+    throw e
+}
+
+fun <R> cnRunAsync(body: suspend () -> R): R = runBlocking {
+    val sup = SupervisorJob(coroutineContext[Job])
+    CnSup.scope = CoroutineScope(coroutineContext + sup)
+    val top: CoroutineScope = this
+    CnState.flushHook = { top.launch { cnFlush() } }
+    val r = body()
+    cnWaitAll()
+    sup.complete()
+    sup.join()
+    CnState.flushHook = null
+    r
+}
+
+fun cnStartAsync(args: Array<String>, body: suspend () -> Long): Int {
+    cnMark(args)
+    val status = cnRunAsync {
+        try {
+            cnStatus(body())
+        } catch (e: Throwable) {
+            cnDie(e)
+        }
+    }
+    cnFlush()
+    return if (CnState.unobserved) 70 else status
+}
+
+suspend fun cnLibEnter() {
+    if (CnSup.scope != null) return
+    val d = currentCoroutineContext()[ContinuationInterceptor]
+    val main = d == null || d is MainCoroutineDispatcher || d !is CoroutineDispatcher
+    CnSup.scope = CoroutineScope(SupervisorJob() + (if (main) Dispatchers.Main else d as CoroutineDispatcher))
+}
+
+// ---- part asynctest ----
+fun cnTestRunAsync(args: Array<String>, tests: Array<CnTest>, run: suspend (Int) -> Unit): Int {
+    CnState.testing = true
+    cnMark(args)
+    val first = cnTestStart(args, tests)
+    if (first < 0) return 2
+    cnRunAsync {
+        for (k in first until tests.size) {
+            val t = tests[k]
+            cnTestBegin(t)
+            var fail: CnFail? = null
+            try {
+                run(k)
+            } catch (e: CnFail) {
+                fail = e
+            } catch (e: Throwable) {
+                cnDie(e)
+            }
+            cnWaitAll()
+            if (fail == null) {
+                cnPrint { cn_o -> cn_o.append("ok ").append(t.name) }
+            } else {
+                cnTestLine(t, fail.text, fail.line)
+            }
+        }
+    }
+    cnFlush()
+    return 0
+}
+```
+
+Section 10 gives the rules of these items. `cnSpawn` before any start function or library entry makes the scope on `Dispatchers.Main` (section 10, point 8). `cnSleep(ms)` is `delay(ms)`, and `yield()` for `ms <= 0`: `delay` returns at once for such a value with no suspension, and `time.sleep(0)` is still an await (CD-prelude-32).
+
+### 12.3 The part `json`
+
+The JSON codec of the runtime (STD3; `../language/prelude-and-std.md`, section 17). Section 6.5 gives the operations that a JSON item prints, and `../toolchain/ir.md`, section 7.4, their meaning.
+
+| Item | Signature | Meaning |
+| --- | --- | --- |
+| `CnJsonError` | `class CnJsonError(var message: String, var path: String)` | `json.JsonError`, a record class of section 5.1 (CD-kotlin-29) |
+| its functions | `cn_copy_JsonError(x: CnJsonError): CnJsonError`, `cn_eq_JsonError(a: CnJsonError, b: CnJsonError): Boolean`, `cn_cmp_JsonError(a: CnJsonError, b: CnJsonError): Long`, `cn_show_JsonError(x: CnJsonError): String`, `cn_show_JsonError_into(cn_out: StringBuilder, x: CnJsonError)` | the derived functions of section 6.1; the text is `{ message: "missing field", path: "$.name" }` |
+| `CnJsonValue` | `sealed interface CnJsonValue` with `object Null`, `class Bool(var value: Boolean)`, `class Number(var value: Double)`, `class cn_String(var value: String)`, `class cn_Array(var items: MutableList<CnJsonValue>)`, `class Object(var fields: MutableMap<String, CnJsonValue>)` | `json.Value` (section 4); the variants `String` and `Array` take the prefix of section 3.5; `equals` and `hashCode` by section 5.1 |
+| its functions | `cnCopyJsonValue(x: CnJsonValue): CnJsonValue`, `cnJsonValueEq(a: CnJsonValue, b: CnJsonValue): Boolean`, `cnShowJsonValue(x: CnJsonValue): String`, `cnShowJsonValueInto(out: StringBuilder, x: CnJsonValue)`, `cnJsonwValue(w: CnJsonWriter, x: CnJsonValue)`, `cnJsonrValue(r: CnJsonReader): CnJsonValue` | section 6.7; the codec of `json.Value` (CD-prelude-31) |
+| `CnJsonWriter` | `class CnJsonWriter` with `writeNull()`, `writeBool(x: Boolean)`, `writeWhole(x: Long)` and its overloads for `Int`, `Short`, `Byte`, `UInt`, `UShort`, `UByte`, `writeWholeText(x: Long)`, `writeWholeText(x: ULong)`, `writeFloat(x: Double)`, `writeFloat(x: Float)`, `writeChar(x: Int)`, `writeString(x: String)`, `beginObject()`, `key(name: String)`, `endObject()`, `beginArray()`, `endArray()`, `finish(): String` | the writer operations of `../toolchain/ir.md`, section 7.4; the writer writes each `,`; `writeFloat` writes `null` for a NaN and the infinities and the text of section 8 otherwise (`-0.0` is `0`) |
+| `cnJsonQuote` | `fun cnJsonQuote(out: StringBuilder, s: String)` | a string with the escapes of `../language/prelude-and-std.md`, section 17.3 (CD-prelude-24) |
+| `CnJsonReader` | `class CnJsonReader(val text: String)` with `readNull(): Boolean`, `readBool(): Boolean`, `readWhole(lo: Long, hi: Long): Long`, `readI64(): Long`, `readU64(): ULong`, `readFloat(): Double`, `readChar(): Int`, `readString(): String`, `readObject(): Boolean`, `nextKey(): String?`, `readArray(): Boolean`, `nextElem(): Boolean`, `skip()`, `findKind(): String?`, `fail(message: String)`, `failMember(name: String, message: String)`, `takeError(): CnJsonError?`, `putError(e: CnJsonError)`, `absent(name: String): CnJsonReader`, `finish(): CnJsonError?` | the reader operations of `../toolchain/ir.md`, section 7.4, and `failMember` of section 6.5, rule 3 (CD-kotlin-18); `readI64` and `readU64` are `ReadWholeText` with `unsigned` false and true; `finish` checks that only white space follows the value and gives the kept error. No operation traps or leaves the function |
+| `cnJsonUnknown` | `fun cnJsonUnknown(kind: String): String` | `unknown variant ` and the kind as `encode` writes a string |
+| `cnJsonEncode` | `fun <T> cnJsonEncode(x: T, write: (CnJsonWriter, T) -> Unit): String` | `json.encode` |
+| `cnJsonDecode` | `fun <T> cnJsonDecode(text: String, read: (CnJsonReader) -> T): Result<T, CnJsonError>` | `json.decode`: `read`, then `finish`; `Result.Err` with the kept error, or `Result.Ok` with the value |
+| `Bytes` and `Error` | `cnJsonwBytes(w: CnJsonWriter, x: ByteArray)`, `cnJsonrBytes(r: CnJsonReader): ByteArray`, `cnJsonwError(w: CnJsonWriter, x: CnError)`, `cnJsonrError(r: CnJsonReader): CnError` | section 6.7: Base64 of RFC 4648, section 4, with padding (`java.util.Base64`); an object with `name`, then `message` |
+
+The writer ran in the checks of section 16.6. The reader is fixed by its signatures and by the meaning of each operation in `../toolchain/ir.md`, section 7.4, and `../language/prelude-and-std.md`, section 17: this chapter gives no text for its bodies. Its signatures compiled with the shared sample and `store.kt` of section 6.5; no body of the reader ran for this chapter (section 16.6).
+
+### 12.4 The items of the other parts
+
+**`tuple`.** `class CnTuple2<A, B>(@JvmField val v0: A, @JvmField val v1: B)`, and `CnTuple3` to `CnTuple6` with the fields `v0` to `v5` in the same form (TGT5, TYP3).
+
+**`num`.** The functions of `../language/numbers-and-text.md`, section 14.1, column Kotlin, with these signatures and these items besides them:
+
+| Item | Signature | Meaning |
+| --- | --- | --- |
+| `CN_INT_MAX` | `const val CN_INT_MAX: Long = 9007199254740991L` | 2^53 - 1 (NUM1) |
+| checked `int` operations | `cnIntAdd(a: Long, b: Long): Long`, `cnIntSub`, `cnIntMul`, `cnIntDiv`, `cnIntRem`, `cnIntPow` (the same signature) | section 8; `cnIntMul` tests `Math.multiplyHigh` and the range |
+| index operations | `cnIdxAdd(a: Long, b: Long): Long`, `cnIdxMul`, `cnIdxCheckedAdd`, `cnIdxCheckedMul` | `../language/numbers-and-text.md`, section 3.3.7 |
+| `cnIndex` | `cnIndex(i: Long, n: Int): Int`, `cnIndex(i: Int, n: Int): Int` | the index test: traps with `index out of range` unless `0 <= i < n` |
+| float to `int` | `cnIntFromFloat(x: Double): Long`, `cnRoundHalfUp(x: Double): Double` | traps with `conversion out of range` for a NaN, an infinity and a value outside the range of `int` |
+| order of floats | `cnFloatCompare(a: Double, b: Double): Long`, `cnF32Compare(a: Float, b: Float): Long` | VAL10: `-0.0` equals `0.0`, a NaN is above every number and equal to a NaN |
+| fixed `.div`, `%` | `cnDiv(a: T, b: T): T`, `cnRem(a: T, b: T): T`, for `T` of `Byte`, `Short`, `Int`, `Long`, `UByte`, `UShort`, `UInt`, `ULong` | traps with `division by zero`; `MIN.div(-1)` is `MIN` (NUM3) |
+| `T(x)` with a test | `cnToI8(x: Long): Byte`, `cnToI16(x: Long): Short`, `cnToI32(x: Long): Int`, `cnToI64(x: Long): Long`, `cnToU8(x: Long): UByte`, `cnToU16(x: Long): UShort`, `cnToU32(x: Long): UInt`, `cnToU64(x: Long): ULong`, and the same eight for `x: ULong` | trap with `conversion out of range` |
+| `int(x)` of 64 bits | `cnIntFromI64(x: Long): Long`, `cnIntFromU64(x: ULong): Long` | trap with `conversion out of range` |
+| `char(n)` | `cnCharFrom(n: Long): Int` | traps with `invalid char` |
+| text of a float | `cnAppendFloat(sb: StringBuilder, x: Double)`, `cnFloatText(x: Double): String`, `cnShortestDigits(a: Double): String`, `@JvmField val cnExactDigits: Boolean` | NUM5: the text of ECMAScript `String(x)`. `cnFloatText` takes the digits of `Double.toString`, or of `cnShortestDigits` when `cnExactDigits` is `true` (section 12.6), and lays them out again |
+| `toFixed` | `cnAppendFixed(sb: StringBuilder, x: Double, d: Long)`, `cnToFixed(x: Double, d: Long): String` | NUM6; traps with `invalid argument` outside 0 to 100 |
+| parsers | `cnParseInt(text: String): Long?`, `cnParseFloat(text: String): Double?` | NUM5; `null` for a text outside the grammar of `../language/prelude-and-std.md`, section 4 |
+
+**`text`.** The functions of `../language/numbers-and-text.md`, section 14.2, column Kotlin, with these signatures:
+
+| Item | Signature | Meaning |
+| --- | --- | --- |
+| `cnQuote` | `cnQuote(s: String): String` | `$Quote` of `../toolchain/ir.md`, section 7.4: the escapes of STR7 |
+| `cnCharText` | `cnCharText(c: Int): String` | a string of one scalar |
+| `cnStrCompare` | `cnStrCompare(a: String, b: String): Long` | the order of scalars (STR5) |
+| `cnCopyWriter` | `cnCopyWriter(w: StringBuilder): StringBuilder` | the copy of a `TextWriter` (section 6.7) |
+| `cnStrChars` | `cnStrChars(s: String): MutableList<Int>`; with the speed form `cnStrChars(s: String): CnIntList` | `s.chars()` |
+| `cnStrAt` | `cnStrAt(s: String, i: Long): Int?` | `s.at(i)` |
+| `cnStrSlice` | `cnStrSlice(s: String, a: Long): String`, `cnStrSlice(s: String, a: Long, b: Long): String` | `s.slice(a)`, `s.slice(a, b)`; an end of type `int?` is printed `(b ?: 9007199254740991L)` (CD-numtext-21) |
+| positions | `cnStrIndexOf(s: String, t: String): Long?`, `cnStrLastIndexOf` | in scalars |
+| cut functions | `cnStrBefore(s: String, t: String): String?`, `cnStrAfter`, `cnStrBeforeLast`, `cnStrAfterLast`, `cnStrStripPrefix`, `cnStrStripSuffix`; `cnStrSplitOnce(s: String, t: String): CnTuple2<String, String>?` | section 10.3 of that chapter |
+| `cnStrSplit`, `cnStrLines` | `cnStrSplit(s: String, t: String): MutableList<String>`, `cnStrLines(s: String): MutableList<String>` | `split` traps with `invalid argument` for an empty `t` |
+| trim | `cnStrTrim(s: String): String`, `cnStrTrimStart`, `cnStrTrimEnd` | the white space and line terminators of ECMAScript |
+| `cnStrReplaceAll` | `cnStrReplaceAll(s: String, t: String, r: String): String` | reads `$$`, `$&`, `` $` `` and `$'` from left to right |
+| padding | `cnStrPadStart(s: String, n: Long, f: String): String`, `cnStrPadEnd` | `n` counts scalars |
+| `cnStrRepeat` | `cnStrRepeat(s: String, n: Long): String` | traps with `invalid argument` for `n < 0` |
+| `join` | `cnJoin(xs: MutableList<E>, sep: String): String` and `cnJoinInto(sb: StringBuilder, xs: MutableList<E>, sep: String)`, one overload of each for `E` of `Boolean`, `Long`, `Double`, `Float`, `Byte`, `Short`, `Int`, `UByte`, `UShort`, `UInt`, `ULong`, with the JVM names `cnJoin<E>` and `cnJoinInto<E>` (`@JvmName`); `cnJoinChars(xs: MutableList<Int>, sep: String): String` and `cnJoinCharsInto(sb: StringBuilder, xs: MutableList<Int>, sep: String)`, with `CnIntList` in place of `MutableList<Int>` in the speed form | the text of each element by section 8; the `Into` forms are the native append forms of `join` (CD-prelude-6; CD-kotlin-30) |
+| UTF-8 | `cnUtf8Decode(b: ByteArray): String?` | `null` for bytes that are not UTF-8 |
+| `Bytes` | `cnBytesFrom(xs: MutableList<UByte>): ByteArray`, `cnBytesToArray(b: ByteArray): MutableList<UByte>`, `cnBytesSlice(b: ByteArray, a: Long, e: Long): ByteArray`, `cnBytesEq(a: ByteArray, b: ByteArray): Boolean` | `Bytes.from`, `toArray`, `slice`, `==` (section 6.7) |
+
+A result that would hold more than 2^31 - 1 UTF-16 units throws `OutOfMemoryError`: a limit, not a trap (G10, point 8).
+
+**`show`.** The functions of the plain types that a caller passes as hidden arguments (section 5.6):
+
+| Item | Signature |
+| --- | --- |
+| text | `cnShowInt(out: StringBuilder, x: Long)`, `cnShowFloat(out: StringBuilder, x: Double)`, `cnShowBool(out: StringBuilder, x: Boolean)`, `cnShowChar(out: StringBuilder, x: Int)`, `cnShowString(out: StringBuilder, x: String)` |
+| equality | `cnEqFloat(a: Double, b: Double): Boolean`, `cnEqF32(a: Float, b: Float): Boolean`, `fun <T> cnEqSame(a: T, b: T): Boolean` |
+| order | `cnCmpSame(a: T, b: T): Long`, one overload for each `T` of `Long`, `Int`, `Short`, `Byte`, `Boolean`, `ULong`, `UInt`, `UShort`, `UByte` |
+
+`cnEqFloat` and `cnEqF32` compare on the static types `Double` and `Float`, so they are IEEE equality (VAL10). `cnEqSame` is `a == b` for the types whose Kotlin `equals` is Canoa `==`: `bool`, `char`, `string`, the whole-number types, and an enum without payload.
+
+**`array`.** The array functions of section 13 that are not native. `<f>` is a Canoa lambda; lowering makes it a `Lambda` with every parameter, so its index is a `Long` (`../toolchain/ir.md`, section 10.2.8, the wrap). The functions marked (i) are `inline`, so a lambda argument makes no object (section 15.6).
+
+| Item | Signature |
+| --- | --- |
+| element and search | `cnArrAt(xs: MutableList<T>, i: Long): T?`; (i) `cnArrIncludes(xs: MutableList<T>, x: T, eq: (T, T) -> Boolean): Boolean`; (i) `cnArrIndexOf(xs: MutableList<T>, x: T, eq: (T, T) -> Boolean): Long?`, `cnArrLastIndexOf` (the same) |
+| making | `cnArrFilled(count: Long, value: T, copy: (T) -> T): MutableList<T>`, `cnArrSlice(xs: MutableList<T>, start: Long, end: Long): MutableList<T>`, `cnArrConcat(xs: MutableList<T>, others: MutableList<MutableList<T>>): MutableList<T>`, `cnArrEntries(xs: MutableList<T>): MutableList<CnTuple2<Long, T>>`, `cnArrToReversed(xs: MutableList<T>): MutableList<T>` |
+| changing | `cnArrSplice(xs: MutableList<T>, start: Long, deleteCount: Long, items: MutableList<T>): MutableList<T>`, `cnArrSwap(xs: MutableList<T>, i: Long, j: Long)` |
+| callbacks | (i) `cnArrFind(xs: MutableList<T>, f: (T, Long) -> Boolean): T?`, `cnArrFindLast` (the same), `cnArrFindIndex(xs: MutableList<T>, f: (T, Long) -> Boolean): Long?`, `cnArrFindLastIndex` (the same), `cnArrFilter(xs: MutableList<T>, f: (T, Long) -> Boolean): MutableList<T>`, `cnArrMap(xs: MutableList<T>, f: (T, Long) -> U): MutableList<U>`, `cnArrFlatMap(xs: MutableList<T>, f: (T, Long) -> MutableList<U>): MutableList<U>`, `cnArrForEach(xs: MutableList<T>, f: (T, Long) -> Unit)`, `cnArrSome(xs: MutableList<T>, f: (T, Long) -> Boolean): Boolean`, `cnArrEvery` (the same), `cnArrCount(xs: MutableList<T>, f: (T, Long) -> Boolean): Long`, `cnArrReduce(xs: MutableList<T>, f: (A, T, Long) -> A, initial: A): A` |
+| order | (i) `cnArrSort(xs: MutableList<T>, crossinline cmp: (T, T) -> Long)`, `cnArrSortBy(xs: MutableList<T>, key: (T) -> K, crossinline cmp: (K, K) -> Long)`, `cnArrToSorted(xs: MutableList<T>, crossinline cmp: (T, T) -> Long): MutableList<T>`, `cnArrMin(xs: MutableList<T>, cmp: (T, T) -> Long): T?`, `cnArrMax` (the same) |
+
+1. The rules of `../language/prelude-and-std.md`, section 8.2, hold: positions by `cnPos`; `null` from a search; callbacks in index order (from the end for `findLast` and `findLastIndex`); `swap` traps with `index out of range`; `filled` traps with `invalid argument` for a negative count.
+2. **Sort** (R1-064). `cnArrSort` copies the elements into an array, sorts it with `java.util.Arrays.sort` and a comparator that calls `cmp`, and writes the elements back only when the sort ends. So the comparator calls are those of `sortWith`, and a trap in `cmp` leaves the list unchanged. A comparator that breaks the contract of TimSort throws `IllegalArgumentException`, which is the trap `invalid argument`. `cnArrSortBy` calls `key` one time for each element in index order, then sorts the order of the indexes by the keys, stable.
+3. `min` and `max` give the first of several equal elements (CD-prelude-44).
+4. A result above 2^31 - 1 elements throws `OutOfMemoryError`, a limit (G10, point 8).
+5. **Left-out ends** (CD-kotlin-31). `cnArrSlice` takes both ends as `Long`, by the rule of CD-numtext-21 for `string.slice`: a left-out start is `0L`, a left-out end is `9007199254740991L`, and an end `b` of type `int?` is `(b ?: 9007199254740991L)`. `cnPos` clamps 2^53 - 1 to the length. A left-out `deleteCount` of `splice` is `9007199254740991L` in the same way. So each function has one signature, and no `Long?` crosses the call.
+
+**`map`, `set`, `range`, `result`.**
+
+| Item | Signature | Meaning |
+| --- | --- | --- |
+| `cnMapOf` | `fun <K, V> cnMapOf(entries: MutableList<CnTuple2<K, V>>): MutableMap<K, V>` | `Map(entries)`: a `LinkedHashMap`; the last value wins, at the first position |
+| `cnMapDelete` | `fun <K, V> cnMapDelete(m: MutableMap<K, V>, k: K): Boolean` | `containsKey`, then `remove`: right also for a stored `null` |
+| `cnMapEntries` | `fun <K, V> cnMapEntries(m: MutableMap<K, V>): MutableList<CnTuple2<K, V>>` | the pairs in iteration order |
+| `cnMapForEach` | `inline fun <K, V> cnMapForEach(m: MutableMap<K, V>, f: (V, K) -> Unit)` | `f(value, key)` in iteration order |
+| `cnSetForEach` | `inline fun <T> cnSetForEach(s: MutableSet<T>, f: (T) -> Unit)` | in insertion order |
+| `cnRangeStep` | `fun cnRangeStep(r: LongProgression, n: Long): LongProgression` | traps with `invalid argument` for `n <= 0`, then `r.step(n)` |
+| `cnResultMap` | `inline fun <T, E, U> cnResultMap(r: Result<T, E>, f: (T) -> U): Result<U, E>` | `result.map` |
+| `cnResultMapErr` | `inline fun <T, E, F> cnResultMapErr(r: Result<T, E>, f: (E) -> F): Result<T, F>` | `result.mapErr`; also the conversion of `try` (section 7.8) |
+| `cnResultOk`, `cnResultErr` | `fun <T, E> cnResultOk(r: Result<T, E>): T?`, `fun <T, E> cnResultErr(r: Result<T, E>): E?` | `result.ok`, `result.err` |
+
+**`sys`, `html`, `probe`.**
+
+| Item | Signature | Meaning |
+| --- | --- | --- |
+| `cnTimeNow` | `fun cnTimeNow(): Long` | `System.currentTimeMillis()` |
+| `cnTimeMonotonic` | `fun cnTimeMonotonic(): Double`, with `@JvmField val cnTimeStart: Long` | milliseconds from `System.nanoTime()`, with a fraction; the origin is fixed when the class `CnRt` is initialized, at the first call of the runtime |
+| `cnEnvGet` | `fun cnEnvGet(name: String): String?` | `System.getenv(name)`: `null` for a name that is not set or not valid. A value that is not UTF-8 comes with U+FFFD in place of each bad sequence (JDK 25), not as `null`; section 18, problem 11, reports it |
+| `cnHtmlEscape` | `fun cnHtmlEscape(s: String): String` | the five entities of CD-prelude-35; the input itself when nothing changes |
+| `cnHtmlEscapeInto` | `fun cnHtmlEscapeInto(out: StringBuilder, s: String)` | the native append form (CD-prelude-6; CD-kotlin-30) |
+| `cnProbe` | `fun cnProbe(func: String, line: Long, name: String, text: String)` | `$Probe`: the line `canoa: probe: <func>:<line> <name> = <text>` on standard error (CD-ir-37) |
+
+**`http`.** The types and helpers of `std:http` (STD4; `../language/prelude-and-std.md`, section 19). `fetch` and `serve` are not on Kotlin in 0.1 (section 13).
+
+| Item | Signature | Meaning |
+| --- | --- | --- |
+| `CnHeaders` | `class CnHeaders(@JvmField val entries: MutableList<CnTuple2<String, String>>)` | the entries in insertion order; names compare with the ASCII letters mapped to lower case (CD-prelude-38) |
+| its functions | `cnHeaders(entries: MutableList<CnTuple2<String, String>>): CnHeaders`, `cnHeadersGet(h: CnHeaders, name: String): String?`, `cnHeadersSet(h: CnHeaders, name: String, value: String)`, `cnHeadersEntries(h: CnHeaders): MutableList<CnTuple2<String, String>>` | `Headers(entries)`, `get`, `set`, `entries` |
+| its derived functions | `cnCopyHeaders(x: CnHeaders): CnHeaders`, `cnHeadersEq(a: CnHeaders, b: CnHeaders): Boolean`, `cnShowHeaders(x: CnHeaders): String`, `cnShowHeadersInto(out: StringBuilder, x: CnHeaders)`, `cnJsonwHeaders(w: CnJsonWriter, x: CnHeaders)`, `cnJsonrHeaders(r: CnJsonReader): CnHeaders` | section 6.7 |
+| record classes | `class CnRequest(var method: String, var path: String, var query: String, var headers: CnHeaders, var body: ByteArray)`, `class CnResponse(var status: Long, var headers: CnHeaders, var body: ByteArray)`, `class CnHttpError(var kind: CnHttpErrorKind, var message: String)`, `class CnFetchOptions(var url: String, var method: String?, var headers: CnHeaders?, var body: ByteArray?, var timeoutMs: Long?)`, `class CnServeOptions(var port: Long, var host: String?)` | the records of section 19.1 of that chapter, with `equals` and `hashCode` of section 5.1 and no `cnIn()`: no type of `std` crosses the native boundary (FFI9, rule 6) |
+| `CnHttpErrorKind` | `enum class CnHttpErrorKind { Network, Timeout, InvalidUrl }` | an enum without payload (section 5.2) |
+| derived functions (CD-kotlin-29) | `cn_copy_Request`, `cn_eq_Request`, `cn_copy_Response`, `cn_eq_Response`, `cn_eq_HttpErrorKind`, `cn_cmp_HttpErrorKind`, `cn_show_HttpErrorKind`, `cn_show_HttpErrorKind_into`, `cn_copy_HttpError`, `cn_eq_HttpError`, `cn_cmp_HttpError`, `cn_show_HttpError`, `cn_show_HttpError_into`, `cn_copy_FetchOptions`, `cn_eq_FetchOptions`, `cn_copy_ServeOptions`, `cn_eq_ServeOptions`, `cn_show_ServeOptions`, `cn_show_ServeOptions_into` | the kinds that each type has by TYP7 and VAL3, with the signatures of section 6.1 over the runtime class: `fun cn_eq_Request(a: CnRequest, b: CnRequest): Boolean` |
+| request helpers | `cnRequestText(r: CnRequest): String?`, `fun <T> cnRequestJson(r: CnRequest, read: (CnJsonReader) -> T): Result<T, CnJsonError>` | `request.text()`, `request.json<T>()`; a body that is not UTF-8 gives `Err` with `invalid UTF-8` and the path `$` |
+| response helpers | `cnResponseText(status: Long, text: String): CnResponse`, `cnResponseHtml(status: Long, text: String): CnResponse`, `fun <T> cnResponseJson(status: Long, value: T, write: (CnJsonWriter, T) -> Unit): CnResponse`, `cnResponseTextRead(r: CnResponse): String?`, `fun <T> cnResponseJsonRead(r: CnResponse, read: (CnJsonReader) -> T): Result<T, CnJsonError>` | the helpers of section 19.3 of that chapter, with its fixed header texts (CD-prelude-39) |
+
+### 12.5 The list classes
+
+The part `list` holds eleven final list classes over primitive arrays, the speed form of TGT5 (section 15.4). This is the text of `cnGrow` and `CnLongList`:
+
+```kotlin
+// ---- part list ----
+fun cnGrow(n: Int): Int {
+    if (n == 2147483647) throw OutOfMemoryError("canoa: array size limit")
+    return if (n >= 1073741824) 2147483647 else n * 2
+}
+
+class CnLongList private constructor(@JvmField var a: LongArray, @JvmField var n: Int) : AbstractMutableList<Long>(), RandomAccess {
+    constructor() : this(LongArray(8), 0)
+
+    constructor(xs: CnLongList) : this(xs.a.copyOf(maxOf(xs.n, 8)), xs.n)
+
+    override val size: Int
+        get() = n
+
+    fun getAt(i: Int): Long = a[i]
+
+    fun setAt(i: Int, v: Long) {
+        a[i] = v
+    }
+
+    fun push(v: Long) {
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        a[n] = v
+        n += 1
+    }
+
+    override fun get(index: Int): Long = a[cnIndex(index, n)]
+
+    override fun set(index: Int, element: Long): Long {
+        val old = a[cnIndex(index, n)]
+        a[index] = element
+        return old
+    }
+
+    override fun add(index: Int, element: Long) {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        System.arraycopy(a, index, a, index + 1, n - index)
+        a[index] = element
+        n += 1
+    }
+
+    override fun removeAt(index: Int): Long {
+        val old = a[cnIndex(index, n)]
+        System.arraycopy(a, index + 1, a, index, n - index - 1)
+        n -= 1
+        return old
+    }
+
+    companion object {
+        @JvmStatic
+        fun of(xs: MutableList<Long>): CnLongList {
+            if (xs is CnLongList) return xs
+            val r = CnLongList(LongArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+
+        @JvmStatic
+        fun lit(vararg xs: Long): CnLongList {
+            val r = CnLongList(LongArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+    }
+}
+```
+
+The other ten classes have the same text with the names of the table. An unsigned element is stored in the signed array of the same width, with `toByte()` and `toUByte()` and the like at each access.
+
+| Class | Element | Array | `lit` |
+| --- | --- | --- | --- |
+| `CnLongList` | `Long` (`int`, `i64`) | `LongArray` | yes |
+| `CnDoubleList` | `Double` (`float`) | `DoubleArray` | yes |
+| `CnBoolList` | `Boolean` | `BooleanArray` | yes |
+| `CnIntList` | `Int` (`char`, `i32`) | `IntArray` | yes |
+| `CnByteList` | `Byte` (`i8`) | `ByteArray` | yes |
+| `CnShortList` | `Short` (`i16`) | `ShortArray` | yes |
+| `CnFloatList` | `Float` (`f32`) | `FloatArray` | yes |
+| `CnUByteList` | `UByte` (`u8`) | `ByteArray` | no |
+| `CnUShortList` | `UShort` (`u16`) | `ShortArray` | no |
+| `CnUIntList` | `UInt` (`u32`) | `IntArray` | no |
+| `CnULongList` | `ULong` (`u64`) | `LongArray` | no |
+
+1. `get`, `set`, `add` and `removeAt` test the index with `cnIndex` and trap with `index out of range`, so native and generic code that use the class as a `MutableList` get the checks of Canoa. `getAt` and `setAt` test nothing; the printer writes them only where the index is tested before or proved in range (section 15.4). `push` appends one element with no index and returns nothing.
+2. `of(xs)` returns `xs` itself when it is already the class, and else copies it (TGT5). The constructor `CnLongList(xs)` copies.
+3. A `vararg` of an unsigned type needs an opt-in (kotlinc 2.4.10: "this declaration needs opt-in"), and generated code uses none (section 2.3), so the unsigned classes have no `lit`.
+4. `cnGrow` doubles the capacity, and stops at 2^31 - 1 elements with `OutOfMemoryError`, a limit (G10, point 8).
+
+### 12.6 Android
+
+1. **The platform part.** `CN_ANDROID` is `true` when `targets.kotlin.platform` is `"android"` (PRJ1). Only `cnExactDigits` reads it.
+2. **The routine that only Android uses** (R1-054). `cnFloatText` takes the digits of `Double.toString` when they are the shortest digits that read back as the value, as on JDK 19 and later; the floor JDK 21 has them. The start test `java.lang.Double.toString(Math.scalb(1.0, -44)).length > 21` is `false` there: it is one call when the class `CnRt` is initialized, and `Math.scalb` keeps kotlinc from folding it to a constant. The `Double.toString` of Android was not run (lab L9, NUM5), so a build for Android takes `cnShortestDigits`, the exact routine over `java.math.BigDecimal`. Not verified here: no Android SDK and no device were available.
+3. **The forced run** (TEST6). The Kotlin suite also runs on the JVM with the runtime written for the platform `android` (`CN_ANDROID = true`), so the exact routine runs in CI. This chapter ran both texts of the runtime on the same 17 special values and 299,856 random values (300,000 random bit patterns with the NaNs left out): the output was the same byte for byte (section 14).
+4. **The main dispatcher.** On Android `Dispatchers.Main` is the main thread and needs `kotlinx-coroutines-android` (section 10, point 8). Not verified here.
+
+## 13. The intrinsic table
+
+This table gives the Kotlin form of every intrinsic key of `../language/prelude-and-std.md` (STD2, TGT6): one row for each of the 232 keys, in the order of that chapter (its section 2.3, Appendix A and Appendix B). The match of the printer on `Intrinsic` lists every key and has no `_` arm (`../toolchain/ir.md`, section 7.1, rule 2), so this table is the specification of that match. The column "Part" names the parts of the runtime (section 12.1) that the form needs. An empty cell means that the form uses the Kotlin standard library alone.
+
+**Operand names.** The column "Kotlin form" writes each operand of the IR call by a short name. The name stands for the printed expression of that operand.
+
+| Name | Operand |
+| --- | --- |
+| `xs`, `s`, `m`, `st`, `bs`, `w`, `h`, `r`, `e` | the receiver: an array, a `string`, a `Map`, a `Set`, `Bytes`, a `TextWriter`, `Headers`, a `Result` (a `Request` or a `Response` in the rows of `http`), an `Error` |
+| `x` | the one operand of a conversion or of a function of one number, `char` or value |
+| `a`, `b` | the two operands of a function of two values (`compare`, `div`, `min`); the start and the end of a slice |
+| `c`, `msg` | a condition; a message |
+| `f`, `key`, `cmp` | a function argument |
+| `v`, `k`, `i`, `j`, `n`, `d` | a value to store; a literal index; an index; a second index; a count; the digits of `toFixed` |
+| `t`, `r` | in the rows of `string`: the searched text; the replacement |
+| `sep`, `out` | a separator; the builder of an append position (section 7.9) |
+| `T'`, `K'`, `V'` | the Kotlin type (section 4) of the element type, the key type, the value type |
+| `X` | the Canoa name of the named type of a derived function (`cn_jsonw_X`, section 6.1) |
+
+Every other operand keeps the name of its parameter in the prelude: `initial`, `deleteCount`, `entries`, `values`, `items`, `name`, `value`, `status`, `text`, `code`, `ms`, `ts`, `y`.
+
+**Rules.**
+
+1. **Order.** Each form keeps the operands in the order of the IR call, and Kotlin evaluates a receiver and the arguments of a call from left to right, so the order of VAL12 holds. Where an operand must run at another point, `legalize` has already moved it into a temporary (`../toolchain/ir.md`, section 9). No form evaluates an operand twice or leaves one out.
+2. **Function arguments.** At a `@called` parameter of the prelude, `f`, `key` and `cmp` are always a `Lambda` in the IR: a written lambda, or the wrap of a function value with every parameter of the prelude type (`../toolchain/ir.md`, section 10.2.8). So the callback of an array function takes the index as a `Long`, a parameter that the lambda leaves out is `_: T'`, and the lambda is printed by section 7.6. The runtime functions that take callbacks are `inline` (section 12.4, mark (i)), so a lambda argument makes no object.
+3. **Hidden arguments.** `<eq of T>`, `<cmp of T>` and `<copy of T>` print the `HiddenArg` of the call (`Call::hidden`; `../toolchain/ir.md`, section 8.5) by the table of section 5.6: a function reference such as `::cnEqSame`, `::cnEqFloat`, `::cnFloatCompare`, `::cnStrCompare`, `::cnCmpSame`, `::cnSame` or `::cn_eq_X`, a function of section 6.7 such as `::cnBytesEq`, or the hidden parameter `cn_p<i>_<k>` of the caller.
+4. **Append forms** (CD-prelude-6). A row that gives a form "into `out`" is the native append form of its key. The printer writes it when `Call::append` is set, at an append position of section 7.9; in a chain of `.append` calls it stands inside `.also { cn_o -> ... }`, as point 5 of section 7.9 writes a function. `string(x)` in an append position appends the parts of points 3 and 4 of section 7.9. Every other key that returns `string` is called, and its result is appended. (CD-kotlin-30)
+5. **Left-out arguments.** A row gives the value that the form passes for an optional argument that the call leaves out: the fill of `padStart`, the separator of `join`, the count of `splice`, the ends of `slice`. CD-numtext-21 gives the end of `string.slice` and `bytes.slice`, and CD-kotlin-31 the ends of `array.slice` (section 12.4, the part `array`, note 5).
+6. **Conversions to the same type.** A conversion whose operand has the result type already ("from `i8`: `x`") prints the operand alone. kotlinc 2.4.10 reports "redundant call of conversion method" for `b.toByte()` on a `Byte`, for `l.toLong()`, `d.toDouble()`, `f.toFloat()` and `u.toUByte()`, and `-Werror` makes that an error.
+7. **`void` keys.** A call of a key whose result is `void` stands only as a statement (`Expr`), also as the body of a lambda whose result is `void` (`../toolchain/ir.md`, section 10.2.8; `../language/types-and-checking.md`, CD-types-29). So a form may have a Kotlin result that nothing reads: `xs.add(v)` and `st.add(v)` return a `Boolean`, and `m[k] = v` is a Kotlin assignment.
+8. **Speed forms.** With `options.primitive_lists` on, a receiver of a list class takes the forms of the table, because each class implements `MutableList` with the checks of Canoa (section 12.5). `array.push` of one value on a list class is `xs.push(v)`. `string.chars` returns a `CnIntList`, and `array.join` of a `char[]` takes one (section 12.1, rule 6). The result of a runtime function that builds a list, such as `cnArrMap`, is a `MutableList`; where it is stored into a place of a list class, `legalize` writes `ListOf` (sections 7.10 and 15.4).
+9. **Chains.** A `Chain` node (`../toolchain/ir.md`, section 10.2.10) is printed in the plain form: the form of each combinator row applied to the result of the step before it, then the form of the reducer row. Kotlin then runs each step over the whole array before the next step, which is the order that the node allows (CD-ir-25). The end `Iterate` is the `for` loop of section 7.4 over the last step.
+10. **Keys that Kotlin does not have.** `http.fetch` and `http.serve` do not exist on Kotlin in 0.1 (`targets` of `IntrinsicInfo`; STD4). Step 3 rejects a use, so no IR for Kotlin holds them (`../toolchain/ir.md`, section 7.1, rule 3), and their arm of the match of the printer is never reached.
+
+kotlinc 2.4.10 compiled one check file with a call of the form of every row that has a form, except the rows of the JSON reader (`json.decode`, `http.request.json`, `http.response.json.read`) and the two async rows, together with the runtime of section 12 under the TEST3 flags. The run printed the values that `../language/prelude-and-std.md` gives for each call. A second file checked the speed forms of rule 8 (section 16.6).
+
+| # | Key | Kotlin form | Part |
+| --- | --- | --- | --- |
+| 1 | `core.print` | `cnPrint { cn_o -> <the parts of x into cn_o> }` (section 7.9, point 8) | `core` |
+| 2 | `core.assert` | `cnAssert(c, msg)`; with no message `cnAssert(c, null)`. Directly in a `test` block lowering writes `FailTest` in its place (section 11.5) | `core` |
+| 3 | `core.assertEqual` | `cnAssert(<a == b>, null)`, where `<a == b>` is the equality of `T` (section 6.3). Directly in a `test` block lowering writes `FailTest` in its place (section 11.5) | `core` |
+| 4 | `core.trap` | `cnTrap(msg)` | `core` |
+| 5 | `core.compare` | `<cmp of T>(a, b)`: `cnCmpSame(a, b)` for `int`, `bool`, `char` and the whole-number types; `cnFloatCompare(a, b)`; `cnF32Compare(a, b)`; `cnStrCompare(a, b)`; `cn_cmp_X(a, b)` for a type with an order item; `cn_p<i>_cmp(a, b)` for a type parameter | `show`, `num`, `text` |
+| 6 | `type.Error` | `CnError` | `error` |
+| 7 | `error.construct` | `CnError("Error", msg)` | `error` |
+| 8 | `error.name` | `e.name` | `error` |
+| 9 | `error.message` | `e.message` | `error` |
+| 10 | `result.map` | `cnResultMap(r, f)` | `result` |
+| 11 | `result.mapErr` | `cnResultMapErr(r, f)` | `result` |
+| 12 | `result.ok` | `cnResultOk(r)` | `result` |
+| 13 | `result.err` | `cnResultErr(r)` | `result` |
+| 14 | `type.Task` | `CnTask<T'>` | `async` |
+| 15 | `task.all` | `cnAll(ts)`, a `suspend` call (section 10) | `async` |
+| 16 | `type.TextWriter` | `StringBuilder` |  |
+| 17 | `textwriter.construct` | `StringBuilder()` |  |
+| 18 | `textwriter.write` | the parts of `text` into `w`, an append position (section 7.9): `w.append(text)` for a `string` value |  |
+| 19 | `textwriter.toString` | `w.toString()` |  |
+| 20 | `type.Bytes` | `ByteArray` |  |
+| 21 | `bytes.from` | `cnBytesFrom(xs)` | `text` |
+| 22 | `bytes.toArray` | `cnBytesToArray(bs)` | `text` |
+| 23 | `bytes.length` | `bs.size.toLong()` |  |
+| 24 | `bytes.slice` | `cnBytesSlice(bs, a, b)`; a left-out start is `0L`, a left-out end `9007199254740991L`, an end of type `int?` `(b ?: 9007199254740991L)` (CD-numtext-21) | `text` |
+| 25 | `type.Range` | `LongProgression` |  |
+| 26 | `range.reversed` | `r.reversed()` |  |
+| 27 | `range.step` | `cnRangeStep(r, n)` | `range` |
+| 28 | `int.construct` | from `i8` to `i32` and `u8` to `u32`: `x.toLong()`; from `i64`: `cnIntFromI64(x)`; from `u64`: `cnIntFromU64(x)`; from `int`: `x` | `num` |
+| 29 | `int.parse` | `cnParseInt(text)` | `num` |
+| 30 | `int.MIN` | `-9007199254740991L` |  |
+| 31 | `int.MAX` | `9007199254740991L` |  |
+| 32 | `int.div` | with `zeroTest`: `cnIntDiv(a, b)`; without: `(a / b)` (`../language/numbers-and-text.md`, section 6.1) | `num` |
+| 33 | `float.construct` | `x.toDouble()`; from `float`: `x` |  |
+| 34 | `float.parse` | `cnParseFloat(text)` | `num` |
+| 35 | `float.NaN` | `Double.NaN` |  |
+| 36 | `float.Infinity` | `Double.POSITIVE_INFINITY` |  |
+| 37 | `float.MAX` | `1.7976931348623157e+308` |  |
+| 38 | `float.EPSILON` | `2.220446049250313e-16` |  |
+| 39 | `float.isNaN` | `x.isNaN()` |  |
+| 40 | `float.isFinite` | `x.isFinite()` |  |
+| 41 | `float.toFixed` | `cnToFixed(x, d)`; into `out`: `cnAppendFixed(out, x, d)` | `num` |
+| 42 | `i8.construct` | with `fitTest`: `cnToI8(x)`, after `x.toLong()` for an operand that is not a `Long` or a `ULong`; without `fitTest`: `x.toByte()`; from `i8`: `x` | `num` |
+| 43 | `i8.wrap` | `x.toByte()`; from `i8`: `x` |  |
+| 44 | `i8.MIN` | `(-128).toByte()` |  |
+| 45 | `i8.MAX` | `127.toByte()` |  |
+| 46 | `i8.div` | `cnDiv(a, b)`; when `b` is a literal other than 0: `(a / b).toByte()` (CD-numtext-13) | `num` |
+| 47 | `i16.construct` | with `fitTest`: `cnToI16(x)`, after `x.toLong()` for an operand that is not a `Long` or a `ULong`; without `fitTest`: `x.toShort()`; from `i16`: `x` | `num` |
+| 48 | `i16.wrap` | `x.toShort()`; from `i16`: `x` |  |
+| 49 | `i16.MIN` | `(-32768).toShort()` |  |
+| 50 | `i16.MAX` | `32767.toShort()` |  |
+| 51 | `i16.div` | `cnDiv(a, b)`; when `b` is a literal other than 0: `(a / b).toShort()` (CD-numtext-13) | `num` |
+| 52 | `i32.construct` | with `fitTest`: `cnToI32(x)`, after `x.toLong()` for an operand that is not a `Long` or a `ULong`; without `fitTest`: `x.toInt()`; from `i32`: `x` | `num` |
+| 53 | `i32.wrap` | `x.toInt()`; from `i32`: `x` |  |
+| 54 | `i32.MIN` | `Int.MIN_VALUE` |  |
+| 55 | `i32.MAX` | `2147483647` |  |
+| 56 | `i32.div` | `cnDiv(a, b)`; when `b` is a literal other than 0: `(a / b)` (CD-numtext-13) | `num` |
+| 57 | `i64.construct` | with `fitTest`: `cnToI64(x)`, after `x.toLong()` for an operand that is not a `Long` or a `ULong`; without `fitTest`: `x.toLong()`; from `i64`: `x` | `num` |
+| 58 | `i64.wrap` | `x.toLong()`; from `i64`: `x` |  |
+| 59 | `i64.MIN` | `Long.MIN_VALUE` |  |
+| 60 | `i64.MAX` | `9223372036854775807L` |  |
+| 61 | `i64.div` | `cnDiv(a, b)`; when `b` is a literal other than 0: `(a / b)` (CD-numtext-13) | `num` |
+| 62 | `u8.construct` | with `fitTest`: `cnToU8(x)`, after `x.toLong()` for an operand that is not a `Long` or a `ULong`; without `fitTest`: `x.toUByte()`; from `u8`: `x` | `num` |
+| 63 | `u8.wrap` | `x.toUByte()`; from `u8`: `x` |  |
+| 64 | `u8.MIN` | `0u.toUByte()` |  |
+| 65 | `u8.MAX` | `255u.toUByte()` |  |
+| 66 | `u8.div` | `cnDiv(a, b)`; when `b` is a literal other than 0: `(a / b).toUByte()` (CD-numtext-13) | `num` |
+| 67 | `u16.construct` | with `fitTest`: `cnToU16(x)`, after `x.toLong()` for an operand that is not a `Long` or a `ULong`; without `fitTest`: `x.toUShort()`; from `u16`: `x` | `num` |
+| 68 | `u16.wrap` | `x.toUShort()`; from `u16`: `x` |  |
+| 69 | `u16.MIN` | `0u.toUShort()` |  |
+| 70 | `u16.MAX` | `65535u.toUShort()` |  |
+| 71 | `u16.div` | `cnDiv(a, b)`; when `b` is a literal other than 0: `(a / b).toUShort()` (CD-numtext-13) | `num` |
+| 72 | `u32.construct` | with `fitTest`: `cnToU32(x)`, after `x.toLong()` for an operand that is not a `Long` or a `ULong`; without `fitTest`: `x.toUInt()`; from `u32`: `x` | `num` |
+| 73 | `u32.wrap` | `x.toUInt()`; from `u32`: `x` |  |
+| 74 | `u32.MIN` | `0u` |  |
+| 75 | `u32.MAX` | `4294967295u` |  |
+| 76 | `u32.div` | `cnDiv(a, b)`; when `b` is a literal other than 0: `(a / b)` (CD-numtext-13) | `num` |
+| 77 | `u64.construct` | with `fitTest`: `cnToU64(x)`, after `x.toLong()` for an operand that is not a `Long` or a `ULong`; without `fitTest`: `x.toULong()`; from `u64`: `x` | `num` |
+| 78 | `u64.wrap` | `x.toULong()`; from `u64`: `x` |  |
+| 79 | `u64.MIN` | `0uL` |  |
+| 80 | `u64.MAX` | `18446744073709551615uL` |  |
+| 81 | `u64.div` | `cnDiv(a, b)`; when `b` is a literal other than 0: `(a / b)` (CD-numtext-13) | `num` |
+| 82 | `f32.construct` | from `float`: `x.toFloat()`; from a whole-number type: `x.toDouble().toFloat()`; from `f32`: `x` |  |
+| 83 | `math.E` | `2.718281828459045` |  |
+| 84 | `math.LN10` | `2.302585092994046` |  |
+| 85 | `math.LN2` | `0.6931471805599453` |  |
+| 86 | `math.LOG10E` | `0.4342944819032518` |  |
+| 87 | `math.LOG2E` | `1.4426950408889634` |  |
+| 88 | `math.PI` | `3.141592653589793` |  |
+| 89 | `math.SQRT1_2` | `0.7071067811865476` |  |
+| 90 | `math.SQRT2` | `1.4142135623730951` |  |
+| 91 | `math.abs` | `int`, `float`, `f32`, `i32`, `i64`: `Math.abs(a)`; `i8`, `i16`: `Math.abs(a.toInt()).toByte()` and `.toShort()`; an unsigned type: `a` |  |
+| 92 | `math.sign` | `int`, `i64`: `java.lang.Long.signum(a).toLong()`; `float`, `f32`: `Math.signum(a)`; `i32`: `Integer.signum(a)`; `i8`, `i16`: `Integer.signum(a.toInt()).toByte()` and `.toShort()`; an unsigned type `U`: `minOf(a, 1.toU())`, with `toUByte`, `toUShort`, `toUInt`, `toULong` |  |
+| 93 | `math.min` | `int` and the whole-number types: `minOf(a, b)`; `float`, `f32`: `Math.min(a, b)`. More arguments nest from the left: `minOf(minOf(a, b), c)` |  |
+| 94 | `math.max` | `int` and the whole-number types: `maxOf(a, b)`; `float`, `f32`: `Math.max(a, b)`. More arguments nest from the left |  |
+| 95 | `math.floor` | `cnIntFromFloat(Math.floor(x))` | `num` |
+| 96 | `math.ceil` | `cnIntFromFloat(Math.ceil(x))` | `num` |
+| 97 | `math.trunc` | `cnIntFromFloat(x)` | `num` |
+| 98 | `math.round` | `cnIntFromFloat(cnRoundHalfUp(x))` | `num` |
+| 99 | `math.sqrt` | `Math.sqrt(x)` |  |
+| 100 | `math.sin` | `Math.sin(x)` |  |
+| 101 | `math.cos` | `Math.cos(x)` |  |
+| 102 | `math.tan` | `Math.tan(x)` |  |
+| 103 | `math.asin` | `Math.asin(x)` |  |
+| 104 | `math.acos` | `Math.acos(x)` |  |
+| 105 | `math.atan` | `Math.atan(x)` |  |
+| 106 | `math.atan2` | `Math.atan2(y, x)` |  |
+| 107 | `math.exp` | `Math.exp(x)` |  |
+| 108 | `math.log` | `Math.log(x)` |  |
+| 109 | `math.log2` | `kotlin.math.log2(x)` |  |
+| 110 | `math.log10` | `Math.log10(x)` |  |
+| 111 | `math.cbrt` | `Math.cbrt(x)` |  |
+| 112 | `math.hypot` | `Math.hypot(a, b)` |  |
+| 113 | `char.construct` | `cnCharFrom(n)` | `num` |
+| 114 | `char.code` | `c.toLong()` |  |
+| 115 | `string.construct` | the text of `x` (section 7.9): `x` for a `string`; `x.toString()` for `int`, `bool` and a whole-number type; `cnFloatText(x)` for `float`; `cnFloatText(x.toDouble())` for `f32`; `cnCharText(x)` for `char`; `cn_show_X(x)` and the text functions of section 12 for a type with a text item; the template `` `${x}` `` for an optional type. Into `out`: the hole of `x` (section 7.9, rules 1 to 6) | `num`, `text` |
+| 116 | `string.fromUtf8` | `cnUtf8Decode(bs)` | `text` |
+| 117 | `string.isEmpty` | `s.isEmpty()` |  |
+| 118 | `string.count` | `s.codePointCount(0, s.length).toLong()` |  |
+| 119 | `string.chars` | `cnStrChars(s)` | `text` |
+| 120 | `string.bytes` | `s.encodeToByteArray()` |  |
+| 121 | `string.at` | `cnStrAt(s, i)` | `text` |
+| 122 | `string.slice` | `cnStrSlice(s, a)`; `cnStrSlice(s, a, b)`; a left-out start is `0L`; an end of type `int?` is `(b ?: 9007199254740991L)` (CD-numtext-21); `s.slice()` is `s` | `text` |
+| 123 | `string.indexOf` | `cnStrIndexOf(s, t)` | `text` |
+| 124 | `string.lastIndexOf` | `cnStrLastIndexOf(s, t)` | `text` |
+| 125 | `string.includes` | `s.contains(t)` |  |
+| 126 | `string.startsWith` | `s.startsWith(t)` |  |
+| 127 | `string.endsWith` | `s.endsWith(t)` |  |
+| 128 | `string.split` | `cnStrSplit(s, t)` | `text` |
+| 129 | `string.lines` | `cnStrLines(s)` | `text` |
+| 130 | `string.trim` | `cnStrTrim(s)` | `text` |
+| 131 | `string.trimStart` | `cnStrTrimStart(s)` | `text` |
+| 132 | `string.trimEnd` | `cnStrTrimEnd(s)` | `text` |
+| 133 | `string.replaceAll` | `s.replace(t, r)` when `t` is a non-empty literal and `r` a literal with no `$`; else `cnStrReplaceAll(s, t, r)` | `text` |
+| 134 | `string.toUpperCase` | `s.uppercase()` |  |
+| 135 | `string.toLowerCase` | `s.lowercase()` |  |
+| 136 | `string.padStart` | `cnStrPadStart(s, n, f)`; a left-out fill is `" "` | `text` |
+| 137 | `string.padEnd` | `cnStrPadEnd(s, n, f)`; a left-out fill is `" "` | `text` |
+| 138 | `string.repeat` | `cnStrRepeat(s, n)` | `text` |
+| 139 | `string.before` | `cnStrBefore(s, t)` | `text` |
+| 140 | `string.after` | `cnStrAfter(s, t)` | `text` |
+| 141 | `string.beforeLast` | `cnStrBeforeLast(s, t)` | `text` |
+| 142 | `string.afterLast` | `cnStrAfterLast(s, t)` | `text` |
+| 143 | `string.stripPrefix` | `cnStrStripPrefix(s, t)` | `text` |
+| 144 | `string.stripSuffix` | `cnStrStripSuffix(s, t)` | `text` |
+| 145 | `string.splitOnce` | `cnStrSplitOnce(s, t)` | `text` |
+| 146 | `array.filled` | `cnArrFilled(n, v, <copy of T>)` | `array` |
+| 147 | `array.length` | `xs.size.toLong()` |  |
+| 148 | `array.at` | `xs.getOrNull(k)` for a literal `k` from 0 to 2^31 - 2, printed as an `Int` literal; else `cnArrAt(xs, i)` | `array` |
+| 149 | `array.first` | `xs.firstOrNull()` |  |
+| 150 | `array.last` | `xs.lastOrNull()` |  |
+| 151 | `array.push` | one value: `xs.add(v)`, and with the speed form on a list class `xs.push(v)`; several values: `xs.addAll(mutableListOf<T'>(a, b))`; a spread array: `xs.addAll(ys)` |  |
+| 152 | `array.pop` | `xs.removeLastOrNull()` |  |
+| 153 | `array.shift` | `xs.removeFirstOrNull()` |  |
+| 154 | `array.unshift` | one value: `xs.add(0, v)`; several values: `xs.addAll(0, mutableListOf<T'>(a, b))` |  |
+| 155 | `array.splice` | `cnArrSplice(xs, start, deleteCount, mutableListOf<T'>(<items>))`; a left-out `deleteCount` is `9007199254740991L` | `array` |
+| 156 | `array.clear` | `xs.clear()` |  |
+| 157 | `array.swap` | `cnArrSwap(xs, i, j)` | `array` |
+| 158 | `array.slice` | `cnArrSlice(xs, a, b)`; a left-out start is `0L`, a left-out end `9007199254740991L`, an end of type `int?` `(b ?: 9007199254740991L)` (CD-kotlin-31) | `array` |
+| 159 | `array.concat` | `cnArrConcat(xs, mutableListOf<MutableList<T'>>(<others>))` | `array` |
+| 160 | `array.find` | `cnArrFind(xs, f)` | `array` |
+| 161 | `array.findIndex` | `cnArrFindIndex(xs, f)` | `array` |
+| 162 | `array.findLast` | `cnArrFindLast(xs, f)` | `array` |
+| 163 | `array.findLastIndex` | `cnArrFindLastIndex(xs, f)` | `array` |
+| 164 | `array.filter` | `cnArrFilter(xs, f)` | `array` |
+| 165 | `array.map` | `cnArrMap(xs, f)` | `array` |
+| 166 | `array.flatMap` | `cnArrFlatMap(xs, f)` | `array` |
+| 167 | `array.forEach` | `cnArrForEach(xs, f)` | `array` |
+| 168 | `array.some` | `cnArrSome(xs, f)` | `array` |
+| 169 | `array.every` | `cnArrEvery(xs, f)` | `array` |
+| 170 | `array.count` | `cnArrCount(xs, f)` | `array` |
+| 171 | `array.reduce` | `cnArrReduce(xs, f, initial)` | `array` |
+| 172 | `array.entries` | `cnArrEntries(xs)` | `array` |
+| 173 | `array.reverse` | `xs.reverse()` |  |
+| 174 | `array.toReversed` | `cnArrToReversed(xs)` | `array` |
+| 175 | `array.sort.cmp` | `cnArrSort(xs, cmp)` | `array` |
+| 176 | `array.sortBy` | `cnArrSortBy(xs, key, <cmp of K>)` | `array` |
+| 177 | `array.toSorted.cmp` | `cnArrToSorted(xs, cmp)` | `array` |
+| 178 | `array.includes` | `cnArrIncludes(xs, v, <eq of T>)` | `array` |
+| 179 | `array.indexOf` | `cnArrIndexOf(xs, v, <eq of T>)` | `array` |
+| 180 | `array.lastIndexOf` | `cnArrLastIndexOf(xs, v, <eq of T>)` | `array` |
+| 181 | `array.join` | `string[]`: `xs.joinToString(sep)`; `char[]`: `cnJoinChars(xs, sep)`; another `Joinable` element: `cnJoin(xs, sep)`. A left-out separator is `","`. Into `out`: `xs.joinTo(out, sep)`, `cnJoinCharsInto(out, xs, sep)`, `cnJoinInto(out, xs, sep)` (CD-kotlin-30) | `text` |
+| 182 | `array.sort` | `cnArrSort(xs, <cmp of T>)` | `array` |
+| 183 | `array.toSorted` | `cnArrToSorted(xs, <cmp of T>)` | `array` |
+| 184 | `array.min` | `cnArrMin(xs, <cmp of T>)` | `array` |
+| 185 | `array.max` | `cnArrMax(xs, <cmp of T>)` | `array` |
+| 186 | `type.Map` | `MutableMap<K', V'>` |  |
+| 187 | `map.construct` | `LinkedHashMap<K', V'>()` |  |
+| 188 | `map.construct.entries` | `cnMapOf(entries)` | `map` |
+| 189 | `map.size` | `m.size.toLong()` |  |
+| 190 | `map.get` | `m[k]` |  |
+| 191 | `map.set` | `m[k] = v` |  |
+| 192 | `map.has` | `m.containsKey(k)` |  |
+| 193 | `map.delete` | `cnMapDelete(m, k)` | `map` |
+| 194 | `map.clear` | `m.clear()` |  |
+| 195 | `map.keys` | `ArrayList<K'>(m.keys)` |  |
+| 196 | `map.values` | `ArrayList<V'>(m.values)` |  |
+| 197 | `map.entries` | `cnMapEntries(m)` | `map` |
+| 198 | `map.forEach` | `cnMapForEach(m, f)` | `map` |
+| 199 | `type.Set` | `MutableSet<T'>` |  |
+| 200 | `set.construct` | `LinkedHashSet<T'>()` |  |
+| 201 | `set.construct.values` | `LinkedHashSet<T'>(values)` |  |
+| 202 | `set.size` | `st.size.toLong()` |  |
+| 203 | `set.has` | `st.contains(v)` |  |
+| 204 | `set.add` | `st.add(v)` |  |
+| 205 | `set.delete` | `st.remove(v)` |  |
+| 206 | `set.clear` | `st.clear()` |  |
+| 207 | `set.values` | `ArrayList<T'>(st)` |  |
+| 208 | `set.forEach` | `cnSetForEach(st, f)` | `set` |
+| 209 | `json.encode` | `cnJsonEncode(x, ::cn_jsonw_X)`, with the writer item of the type (section 6.5) | `json` |
+| 210 | `json.decode` | `cnJsonDecode(text, ::cn_jsonr_X)`, with the reader item of the type (section 6.5) | `json` |
+| 211 | `json.Value` | `CnJsonValue` | `json` |
+| 212 | `time.now` | `cnTimeNow()` | `sys` |
+| 213 | `time.monotonic` | `cnTimeMonotonic()` | `sys` |
+| 214 | `time.sleep` | `cnSleep(ms)`, a `suspend` call | `async` |
+| 215 | `env.get` | `cnEnvGet(name)` | `sys` |
+| 216 | `process.exit` | `cnExit(code)` | `core` |
+| 217 | `process.args` | `cnArgs()` | `core` |
+| 218 | `html.escape` | `cnHtmlEscape(text)`; into `out`: `cnHtmlEscapeInto(out, text)` (CD-kotlin-30) | `html` |
+| 219 | `http.Headers` | `CnHeaders` | `http` |
+| 220 | `http.headers.construct` | `cnHeaders(entries)`; with no argument `cnHeaders(mutableListOf<CnTuple2<String, String>>())` | `http` |
+| 221 | `http.headers.get` | `cnHeadersGet(h, name)` | `http` |
+| 222 | `http.headers.set` | `cnHeadersSet(h, name, value)` | `http` |
+| 223 | `http.headers.entries` | `cnHeadersEntries(h)` | `http` |
+| 224 | `http.request.text` | `cnRequestText(r)` | `http` |
+| 225 | `http.request.json` | `cnRequestJson(r, ::cn_jsonr_X)` | `http` |
+| 226 | `http.response.text` | `cnResponseText(status, text)` | `http` |
+| 227 | `http.response.html` | `cnResponseHtml(status, text)` | `http` |
+| 228 | `http.response.json` | `cnResponseJson(status, value, ::cn_jsonw_X)` | `http` |
+| 229 | `http.response.text.read` | `cnResponseTextRead(r)` | `http` |
+| 230 | `http.response.json.read` | `cnResponseJsonRead(r, ::cn_jsonr_X)` | `http` |
+| 231 | `http.fetch` | none in 0.1: a use on Kotlin is an error of `canoa check` (STD4); `fetch` on Kotlin is [next] |  |
+| 232 | `http.serve` | none in 0.1: a use on Kotlin is an error of `canoa check` (STD4); `serve` on Kotlin is [next] |  |
+
+## 14. Costs
+
+The numbers come from the labs that the decisions cite, and from runs made for this chapter on the machine of section 1 (OpenJDK 25.0.5.1, Linux x64). "Budget" is a start value of TEST4: generated time divided by the time of hand-written Kotlin. "Number lab" is `canoa/labs/number-tower/README.md`, and "ownership lab" is `canoa/labs/ownership-model/README.md`, part 2. A time is for one run of a kernel unless the row gives another unit.
+
+| Form of this chapter | Cost | Source |
+| --- | --- | --- |
+| `int` arithmetic with the trap (`cnIntAdd` and the others, section 8) | 2.05 times wrapping 32-bit code, the geometric mean of eight kernels (1.52 for a 32-bit `int` with the trap); numeric loop budget 2.2 on Kotlin; loops of `i32`, `i64` and `float` 1.1 | NUM1, TEST4; number lab, finding 1 |
+| the checks that the interval analysis leaves | `sum` with its check takes 1.9 times the loop with no check; the analysis makes `fib` 1.6 times faster | number lab, finding 3 |
+| 64-bit elements and index arithmetic on `Long` | `dot`: 1,471 µs with the 53-bit `int`, 620 with a 32-bit `int` with the trap, 100 with wrapping 32-bit code, the only form that the JIT vectorizes; the index rule of NUM1 gains nothing on Kotlin (6,014 against 5,878 µs), because 64-bit index arithmetic is slow on the JVM by itself (3,548 µs with no check against 1,633 µs for 32-bit code) | number lab, findings 1 to 3 |
+| a sum of `u8` values | the 53-bit `int` needs no check there: 207 µs against 296 µs for a 32-bit `int` with the trap | number lab, finding 1 |
+| the plain form of `int[]` (`MutableList<Long>`, section 15.4) | 24 bytes for each element against 8 in `CnLongList`; `sum` 1,263 µs against 487 µs; `dot` 1,650 µs against 1,326 µs (931 µs for a `MutableList<Int>` of wrapping code); a boxed list in general takes 24 to 28 bytes for each element, and a sum is 2.6 to 6.7 times slower | TGT5; number lab, finding 6, and `results/jvm-subset.kotlin.2.tsv` |
+| `ListOf` (`CnLongList.of(x)`) | no copy when `x` is already the class; one copy of the elements otherwise, for example after each `cnArrMap` into a place of a list class | section 12.5, note 2 |
+| the text of a float on the JVM (`cnAppendFloat`, `cnFloatText`) | 131 ns for one value against 61 ns for `Double.toString`; the routine of the lab is 60 lines of Kotlin; a whole number below 2^53 is appended as a `Long` with no text routine | NUM5; number lab, finding 8 |
+| the exact float routine (`cnShortestDigits`, a build for Android) | 23,715 ns for one value against 395 ns for the JVM path, over 300,000 random bit patterns: 60 times slower, with the same output byte for byte; the lab measured its routine for a JDK older than 19 at 19,174 ns | NUM5, R1-054; number lab, table "float text"; this chapter |
+| positions in scalars (`cnStrAt`, `cnStrSlice`, `codePointCount`) | a text of 65,536 Latin-1 scalars: `count` 0.5 ns, `at` 1.4 ns, `slice` 8.3 ns, because the JDK counts the code points of a Latin-1 string at once; a text with other characters: one pass, `at` 13 µs and `count` 23 µs at 65,536 scalars; a loop `s.at(i)` over 16,384 scalars of such text takes 54 ms, against 27 µs for 65,536 scalars with `for (const c of s)` | STR2; number lab, finding 9 |
+| `s.chars()` | 23 µs for 65,536 ASCII scalars into an `IntArray`, the store of `CnIntList`; the plain form `MutableList<Int>` boxes each element | number lab, finding 9 |
+| templates and builders (section 7.9) | one page of 1,000 rows: 33.0 µs with chained `append`, 36.2 with a template for each row, 56.4 with `joinToString`, 2,128 with `out += template` (64 times); with class files for JVM 1.8 a template takes 66.1 and `+=` 8,945; a capacity hint gains 1.26 to 1.40 times; TGT5 gives `+=` as 64 to 271 times slower | STR4, TGT5; number lab, finding 11 |
+| `&` of a row 7 type with a holder (section 7.12) | 0.35 ns for each call, against 0.67 ns for a `Pair` and 0.38 ns for a cell of the caller; the JIT removes the holder when it inlines the call | VAL6; ownership lab, P2.3 |
+| `&s: string` as a `StringBuilder` (section 7.12) | 138 and 930 times faster than a function that returns the appended string | VAL6 |
+| moves and copies (section 9) | a reducer in place: 0.21 µs for one action; the immutable style: 37.34 µs with the refined rules against 34.94 µs by hand (1.07 times), 153.71 µs by the letter of the rules (4.4 times); `recount`: 19.79 µs refined against 177.61 µs by the letter; a state machine: 0.03 µs refined against 8.28 µs; one deep copy of 10,000 items: 187.34 µs; budgets 1.1, 1.2, 1.5 and 1.1 | VAL3, TEST4; ownership lab, P2.4 |
+| a reducer that keeps a history | 149.43 µs in place with a copy and 192.11 µs in the immutable style, against 39.84 µs for hand-written sharing (3.8 and 4.8 times); measured, with no budget in 0.1 | TEST4; ownership lab, P2.4 |
+| a page with `html.escape`, parts into the writer | 188.9 µs against 209.8 µs for tuned hand code (0.90 times), 228.7 µs by the letter of the rules; budget 1.1 | TEST4; ownership lab, P2.4 |
+| JSON codecs (section 6.5) | budget encode 1.3 and decode 1.5 against kotlinx.serialization; not measured | TEST4 |
+| module state (sections 5.7 and 11.6) | budget 1.2; a lazy cell adds one state test to each use | TEST4 |
+| `cnArrSort` (section 12.4) | one copy of the references into an array and back; the comparator calls are those of `sortWith`: 1,264 calls for 200 elements in both | R1-064; this chapter |
+| the flush before an `extern fn` (`cnFlush`) | one length test when the buffer is empty | L2; section 11.2 |
+| the thread check of `--debug` (`cnThread`, CD-kotlin-15) | one read of the current thread for each use of module state, in a `--debug` build only | FFI10 |
+| `inline fun` (section 15.6) | not measured; the derived list is its benchmark on Kotlin | TGT5, TEST4 |
+
+## 15. Rules that only Kotlin has
+
+### 15.1 The Kotlin 2.2 subset
+
+Generated code and the runtime are Kotlin 2.2: the language version and the API version 2.2 of the TEST3 flags (section 2.2), which is what a new Android project compiles (TGT5). With these flags kotlinc rejects a language feature and a library API above 2.2. Section 2.3 lists the features of 2.2 that generated code never uses. Of the rest, generated code uses these forms, and no other form that a feature flag or an opt-in governs:
+
+1. guard conditions in `when` (`is Tok.Num if (...)`, section 7.5; CD-kotlin-19), which are stable in Kotlin 2.2;
+2. `sealed interface`, `enum class`, `object` for a variant with no payload, and `companion object` for static functions (sections 5.2 and 5.4);
+3. `inline fun` with `crossinline` and `noinline` parameters (section 15.6);
+4. the unsigned types `UByte`, `UShort`, `UInt` and `ULong` with their literals (`255u`, `18446744073709551615uL`); never an unsigned `vararg` or an unsigned array type, which need an opt-in (section 12.5, note 3);
+5. `suspend` functions and lambdas, with kotlinx.coroutines 1.10.2 (section 15.9);
+6. the annotations `@JvmField`, `@JvmName`, `@JvmStatic` and `@file:Suppress`.
+
+Every Kotlin text of this chapter compiled with kotlinc 2.4.10 under the TEST3 flags (section 16.6).
+
+### 15.2 Classes, never a `data class`
+
+A record is a class with one `var` property for each field (section 5.1), and a variant with a payload is a class nested in its `sealed interface` (section 5.2). The class writes `equals` and `hashCode` by the rules of section 5.1 (CD-kotlin-8). The copy is the derived function `cn_copy_<T>` (section 6.1), never a member `copy()`. Generated code never declares a `data class`, for any type (section 2.3, point 1). The generated members of a `data class` do not have the meaning of Canoa. kotlinc 2.4.10 and JDK 25 gave, with `data class D(val x: Double)`:
+
+| Kotlin | Result | Canoa `==` (VAL10) |
+| --- | --- | --- |
+| `D(0.0) == D(-0.0)` | `false` | `true` |
+| `D(Double.NaN) == D(Double.NaN)` | `true` | `false` |
+
+The `copy()` of a `data class` is shallow: it shares an array field, so it is not a derived copy (TGT5; section 3.6), and its `toString()` is not the text of STR7. TGT5 forbids a `data class` for a type that can hold a `Double`. This chapter writes none at all, so a type does not change its form when one of its fields changes type.
+
+### 15.3 Floats: no native equality or order on a value that can hold a `Double`
+
+VAL10 makes `-0.0 == 0.0` true and `NaN == NaN` false, and orders `-0.0` equal to `0.0` and a NaN after every number. Kotlin gives these results only where the static type is `Double` or `Float`, or their nullable forms; elsewhere it uses `Double.equals` and `Double.compareTo`, which order by bits. kotlinc 2.4.10 and JDK 25 gave:
+
+| Kotlin | Result | VAL10 |
+| --- | --- | --- |
+| `a == b` with `a: Double = 0.0`, `b: Double = -0.0` | `true` | `true` |
+| `a == b` with `a: Double = Double.NaN`, `b: Double = Double.NaN` | `false` | `false` |
+| `a == b` with `a: Double? = 0.0`, `b: Double? = -0.0` | `true` | `true` |
+| `a == b` with `a: Any = 0.0`, `b: Any = -0.0`; also `a.equals(b)` | `false` | `true` |
+| `(0.0).compareTo(-0.0)` | `1` | equal |
+| `listOf(0.0, -0.0).sorted()` | `[-0.0, 0.0]` | equal values: a stable sort keeps the order `0.0, -0.0` |
+| `mutableListOf(Double.NaN).contains(Double.NaN)` | `true` | `false` |
+| `mutableListOf(-0.0).contains(0.0)` | `false` | `true` |
+
+So the printer follows these rules (VAL10):
+
+1. `==`, `!=`, `<`, `<=`, `>` and `>=` on operands of the static type `Double` or `Float` are native (`../language/numbers-and-text.md`, section 6.2): Kotlin applies IEEE 754 there.
+2. The equality of a type that holds a `float` or an `f32` in a part is its derived function `cn_eq_<T>` (section 6.3). A hidden equality is `cnEqFloat` or `cnEqF32`, which compare on the static types `Double` and `Float` (section 12.4). Generated code never calls `equals`, `contains`, `indexOf` or `remove(element)` of the Kotlin library on such values: the forms of section 13 pass `<eq of T>` (`cnArrIncludes`, `cnArrIndexOf`).
+3. The order of such a type is `cnFloatCompare`, `cnF32Compare` or `cn_cmp_<T>`. Generated code never calls `compareTo`, `sorted`, `sortedBy`, `max` or `min` of the Kotlin library on such values, and never uses `Comparable`.
+4. A `float` is never a key of a `Map` or an element of a `Set`: such a type is not `Hashable` (TYP7). So `HashMap` and `HashSet` never compare a `Double`.
+5. The members `equals` and `hashCode` of a class are written for native code (section 5.1). `equals` calls `cn_eq_<T>`, so native code gets Canoa `==`. No Canoa operation calls either member (TGT5).
+
+### 15.4 Primitive lists: the speed form after the plain form
+
+The switch `options.primitive_lists` (`../toolchain/ir.md`, section 3.3) chooses between two forms of `T[]` (TGT5; issue 8; A1):
+
+- **The plain form** (switch off). Every array is a `MutableList<T'>`, made as an `ArrayList`. It lands first.
+- **The speed form** (switch on). A place whose Canoa type is an array of `int`, `float`, `bool`, `char` or a fixed-width number, with no type parameter in the type, has the list class of section 4 (`CnLongList` over a `LongArray`, and the others of section 12.5). It lands after the plain form, behind its benchmarks (the numeric loop and the map cache on Kotlin, TEST4), with a unit test against the plain form (ROAD, rule 4), and it gives the same output (A1).
+
+The example of issue 8, with its source:
+
+```canoa
+// lists.cn
+fn one<T>(x: T): T[] {
+  return [x]
+}
+
+export fn main() {
+  let xs = one(1)
+  xs.push(2)
+  let total = 0
+  for (const x of xs) {
+    total += x
+  }
+  print(`${xs.length} ${total} ${xs[1]}`)
+}
+```
+
+**Before: the plain form.** The module file with the switch off. The runtime holds the parts `platform`, `core` and `num`.
+
+```kotlin
+// Generated by canoa from src/main/canoa/lists.cn. Do not edit.
+@file:JvmName("CnFile")
+@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN", "DIVISION_BY_ZERO")
+
+package dev.example.app.lists
+
+import dev.example.app.*
+
+// lists.cn:1
+private fun <T> one(x: T, cn_p0_copy: (T) -> T): MutableList<T> {
+    return mutableListOf<T>(cn_p0_copy(x))
+}
+
+// lists.cn:5
+fun main() {
+    var xs: MutableList<Long> = one(1L, ::cnSame)
+    xs.add(2L)
+    var total: Long = 0L
+    for (x in xs) {
+        total = cnIntAdd(total, x)
+    }
+    cnPrint { cn_o -> cn_o.append(xs.size.toLong()).append(" ").append(total).append(" ").append(xs[cnIndex(1L, xs.size)]) }
+}
+
+// lists.cn:5
+fun cnMain(args: Array<String>): Int = cnStart(args) {
+    main()
+    0L
+}
+```
+
+**After: the speed form.** The module file with the switch on. The runtime holds the parts `platform`, `core`, `num` and `list`.
+
+```kotlin
+// Generated by canoa from src/main/canoa/lists.cn. Do not edit.
+@file:JvmName("CnFile")
+@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN", "DIVISION_BY_ZERO")
+
+package dev.example.app.lists
+
+import dev.example.app.*
+
+// lists.cn:1
+private fun <T> one(x: T, cn_p0_copy: (T) -> T, cn_p0_list: () -> MutableList<T>): MutableList<T> {
+    return cn_p0_list().also { cn_v -> cn_v.add(cn_p0_copy(x)) }
+}
+
+// lists.cn:5
+fun main() {
+    var xs: CnLongList = CnLongList.of(one(1L, ::cnSame, ::CnLongList))
+    xs.push(2L)
+    var total: Long = 0L
+    for (cn_a in 0 until xs.size) {
+        val x: Long = xs.getAt(cn_a)
+        total = cnIntAdd(total, x)
+    }
+    cnPrint { cn_o -> cn_o.append(xs.size.toLong()).append(" ").append(total).append(" ").append(xs.getAt(cnIndex(1L, xs.size))) }
+}
+
+// lists.cn:5
+fun cnMain(args: Array<String>): Int = cnStart(args) {
+    main()
+    0L
+}
+```
+
+Both programs print `2 3 2` and end with the status 0. kotlinc 2.4.10 compiled each one, with its runtime and a host `main` that calls `cnMain`, under the TEST3 flags. The lines that differ:
+
+| Source | Plain form | Speed form |
+| --- | --- | --- |
+| `fn one<T>(x: T): T[]` (line 1) | `private fun <T> one(x: T, cn_p0_copy: (T) -> T): MutableList<T>` | the list factory is added: `private fun <T> one(x: T, cn_p0_copy: (T) -> T, cn_p0_list: () -> MutableList<T>): MutableList<T>` |
+| `return [x]` (line 2) | `return mutableListOf<T>(cn_p0_copy(x))` | `return cn_p0_list().also { cn_v -> cn_v.add(cn_p0_copy(x)) }` |
+| `let xs = one(1)` (line 6) | `var xs: MutableList<Long> = one(1L, ::cnSame)` | `var xs: CnLongList = CnLongList.of(one(1L, ::cnSame, ::CnLongList))` |
+| `xs.push(2)` (line 7) | `xs.add(2L)` | `xs.push(2L)` |
+| `for (const x of xs)` (line 9) | `for (x in xs) {` | `for (cn_a in 0 until xs.size) {`, then `val x: Long = xs.getAt(cn_a)` |
+| `xs[1]` (line 12) | `xs[cnIndex(1L, xs.size)]` | `xs.getAt(cnIndex(1L, xs.size))` |
+
+`one` is private, so in the plain form it has no list factory (`../toolchain/ir.md`, section 8.5, rule 3). A `public` generic function takes the list factory in both forms, so its native signature does not depend on the switch. The result of `one` is a `MutableList<Long>` by its static type, so `ListOf` converts it at the store into `xs`; the factory made a `CnLongList`, so `of` returns it with no copy.
+
+**The forms of the speed form** (TGT5; CD-kotlin-32). With the switch on, the printer writes these forms for a place of a list class `L` with the element type `E'` (for example `CnLongList` and `Long`):
+
+| IR | Kotlin |
+| --- | --- |
+| `Array` with elements, `L` one of the seven classes with `lit` | `L.lit(a, b)` |
+| `Array` with elements, `L` an unsigned class | `L().also { cn_v -> cn_v.push(a); cn_v.push(b) }` |
+| `Array([])` | `L()` |
+| `Array` with a spread | `L().also { cn_v -> cn_v.push(a); cn_v.addAll(xs); cn_v.push(b) }` |
+| `Array` whose element type is a type parameter with a list factory | `cn_p<i>_list().also { cn_v -> cn_v.add(a); cn_v.addAll(xs) }`; `cn_p<i>_list()` for `[]` |
+| `ListOf(x)` | `L.of(x)` (section 7.10) |
+| the copy of an array of a list class | `L(x)` (section 6.2) |
+| a read `xs[i]` | `xs.getAt(cnIndex(i, xs.size))` |
+| a write `xs[i] = v` | `xs.setAt(cnIndex(i, xs.size), v)` |
+| `ForEach` with `View` or `Consume` | `for (cn_a in 0 until xs.size) {`, then `val x: E' = xs.getAt(cn_a)` and the body |
+| `ForEach` with `IndexElem(i, x)` | `for (i in 0 until xs.size) {`, then `val x: E' = xs.getAt(i)`; `i` is read as a `Counter32` counter (CD-kotlin-24) |
+| `ForEach` with `Mut(InPlace)` (an element of a row 7 type) | the loop of CD-kotlin-23 with `var x: E' = xs.getAt(cn_a)` and `xs.setAt(cn_a, x)` in the `finally` |
+| `array.push` of one value | `xs.push(v)` |
+| a hidden list factory of a primitive element type | `::L` (section 5.6) |
+
+`getAt` and `setAt` test nothing. The printer writes them only after `cnIndex`, or in a loop whose bound is `xs.size`, where the body cannot change the length of `xs` (VAL13). The loops read the element with `getAt`, so no element is boxed: the iterator of a `MutableList` would box each one. Every other operation is the `MutableList` form of section 13; the class implements it with the checks of Canoa (section 12.5, note 1).
+
+### 15.5 `&` parameters
+
+A Kotlin parameter is a `val`, and Kotlin has no reference to a local variable. So an `&` parameter takes one of three representations (VAL6; `../toolchain/ir.md`, section 11.4, row 7):
+
+1. **The object itself** (`MutRepr::Native`): a record, an array, a map, a set and a `TextWriter`. The callee changes the object of the caller (section 7.12). A whole assignment `p = v` writes the value into the object: each field, the elements, the entries or the text (CD-kotlin-20).
+2. **Store back** (`MutRepr::StoreBack`): every other type, a row 7 type. With one such parameter and the result `void`, the function returns the new value, and the caller stores it: `val cn_t1: Mode = m.toggle()`, then `m = cn_t1`. In every other case the function returns the holder `cn_holder_<f>`, a class with the `@JvmField val` fields `result` and `p<i>` (section 7.12). A body that assigns such a parameter starts with `var n = n` (section 5.5). An `&self` of a row 7 type starts with `var self = this` when the body assigns `self` (CD-kotlin-12). A loop `for (&x of xs)` over a row 7 element type copies the element into a `var` and stores it back in a `finally` (CD-kotlin-23).
+3. **A builder** (`MutRepr::Builder`): `&s: string` is a `StringBuilder` in every function, so the choice needs no fact about the body (VAL6). The body appends with `s.append(...)` and reads `s.toString()`. The caller makes the temporary `StringBuilder(name)` and copies the text back with `name = cn_t2.toString()`; a caller whose own place is a builder passes it with no temporary (section 7.12).
+
+The holder costs 0.35 ns for each call, and the JIT removes it when it inlines the call. The builder is 138 to 930 times faster than a function that returns the string (section 14).
+
+### 15.6 Inline functions
+
+`Func::kotlin_inline` is set by lowering when `options.kotlin_inline` is on and the function has a parameter of function type that is only called, is not recursive, is not `public`, and passes no such parameter to a function that is not an `inline fun` (`../toolchain/ir.md`, section 4.5, rule 6; TGT5). The printer then writes:
+
+1. `inline fun`, and `crossinline` on each parameter whose mode is `OnlyCalled` and whose Kotlin type is a function type that is not nullable (`../toolchain/ir.md`, section 12.4). A `crossinline` parameter can be called inside a lambda that is not inlined. A Canoa lambda never returns from the function around it, because each `return` of a lambda is `return@cn_f<d>` (section 7.6), so `crossinline` changes no result (TGT5).
+2. `noinline` on every other parameter whose Kotlin type is a function type or a nullable function type: a `Kept` parameter, a parameter whose type is an optional function type (the Canoa `x?: (a: A) => R`, printed `x: ((A') -> R')? = null`, and `x: ((a: A) => R)?`), also when its mode is `OnlyCalled`, and every hidden parameter of section 5.6. Kotlin makes every parameter of a function type of an `inline fun` an inline parameter unless it is `noinline`. kotlinc 2.4.10 rejected an inline parameter that is stored, returned or passed to a function that is not inline ("illegal usage of inline parameter ... Add 'noinline' modifier"), a nullable one, also with `crossinline` ("inline parameter ... cannot be nullable"), and a `crossinline` parameter passed to a `noinline` parameter of another `inline fun`. The same functions with `noinline` compiled and ran under the TEST3 flags, `largest` of section 16.2 among them. A hidden parameter is a function value that the caller made, and the generic code passes it on to other functions (`cnArrIncludes(out, x, cn_p0_eq)` in section 5.6), so it is always `noinline`. (CD-kotlin-33)
+3. The modifier `internal` in place of no modifier for an `Export` function (section 3.3, CD-kotlin-5). A `public` inline function cannot call a `private` function (kotlinc 2.4.10: "public-API inline function cannot access non-public-API function"). An `internal inline fun` with a `crossinline` parameter that called a `private` function compiled and ran under the TEST3 flags.
+
+So an `inline fun` has at least one `crossinline` parameter. An `inline fun` with only `noinline` parameters gets the warning "expected performance impact from inlining is insignificant" from kotlinc 2.4.10, and `-Werror` makes it an error. This chapter reads rule 6 of `../toolchain/ir.md`, section 4.5, for Kotlin as follows: a parameter whose type is an optional function type is not "a parameter of function type that is only called", and a pass of an `OnlyCalled` parameter to such a parameter counts as a pass to a function whose `kotlin_inline` is false. Section 18, problem 16, reports both points.
+
+With the switch off, the function is a plain `fun` with no `crossinline` and no `noinline`: the plain form, which lands first (ROAD, rule 4). The functions of the runtime marked (i) in section 12.4 are `inline` in both forms, because their text is fixed (section 12.1). They count as `inline` for the rule above: a prelude function counts by its Kotlin form (TGT5). `largest` in the shared sample is an `inline fun` (section 16.2).
+
+### 15.7 The file-level `@Suppress` list
+
+Each module file, `cn_rec.kt`, `cn_tests.kt` and each runtime file holds this line as the third line of its head (section 3.2):
+
+```kotlin
+@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN", "DIVISION_BY_ZERO")
+```
+
+The list is fixed: the same six names in this order in every file, so the head of a file does not change when a form comes or goes. TGT5 asks for the list so that a project can build with `-Werror` (TEST3). `../language/types-and-checking.md`, section 15, allows a generated file to turn off a warning that a target gives for a form that Canoa accepts.
+
+| Name | The form that raises it | kotlinc 2.4.10 |
+| --- | --- | --- |
+| `UNCHECKED_CAST` | `x as T` for a type parameter `T`: a proved unwrap of a value of type `T?` (section 7.7, point 3), `vi as T` in a JSON reader (section 6.5), and the casts of the runtime (`t.value as T` in `cnAwait`) | reports it: "unchecked cast of 'T?' to 'T'" |
+| `USELESS_CAST` | the `Payload` step `(<subject> as T.V).f` in an arm `is T.V`, where the smart cast of Kotlin already gives `T.V` (section 7.5) | does not report it |
+| `NAME_SHADOWING` | `var n = n` at the start of a body that assigns a store-back parameter (section 5.5), and the `val` of a captured copy inside `run` (section 7.6, point 3) | does not report it |
+| `REDUNDANT_ELSE_IN_WHEN` | the arm `else` of a `when` whose other arms already cover a sealed type, an `enum class` or `Boolean` (section 7.5, point 5) | reports it: "'when' is exhaustive so 'else' is redundant here" |
+| `DUPLICATE_BRANCH_CONDITION_IN_WHEN` | an arm with a guard before an arm with the same condition (section 7.5, point 5) | does not report it |
+| `DIVISION_BY_ZERO` | a division of `float` or `f32` by a literal zero, `x / 0.0` or `1.0 / 0.0`, whose result is an infinity or a NaN (NUM2; section 8, rule 6) | reports it: "division by zero" |
+
+The three names that kotlinc 2.4.10 does not report for these forms stay in the list. The project compiles generated code with the Kotlin compiler of its own Gradle build, which can be another version, and a name that no form raises changes nothing. kotlinc 2.4.10 compiled every file of this chapter with this line under the TEST3 flags, with no warning.
+
+### 15.8 Dropped values: `discard(...)`
+
+A value that the program computes and does not use is the statement `Drop(e)`: `_ = e` (SYN16; `../toolchain/ir.md`, section 10.2.2), and the initializer of an unused local, or the value assigned to it, when it is not quiet (`../toolchain/ir.md`, section 11.3, step 12). Row 21 of `../toolchain/ir.md`, section 11.1, which writes a `Drop` for each operand before an expression of type `never`, is "yes" for Kotlin: the printer prints the code after `never` as it stands. kotlinc 2.4.10 gave no warning under the TEST3 flags for `log(describe(x), fail("q"))` followed by a statement, where `fail` returns `Nothing`. TGT5 sends a dropped value through `discard(...)`. On Kotlin that is the runtime function `cnDiscard` of the part `core`:
+
+```kotlin
+fun <T> cnDiscard(x: T) {}
+```
+
+`Drop(e)` is the statement `cnDiscard(<e>)` (section 7.1). A bare expression statement gives warnings: kotlinc 2.4.10 reported "expression is unused" for a statement that is a name, a literal or an `if` whose branches are names, and "lambda expression is never invoked" for a lambda. The same values passed to `cnDiscard` compiled with no warning under the TEST3 flags (section 18, problem 14). The call evaluates `e` once, in its place, and the JIT removes the empty call.
+
+### 15.9 Coroutines only when async is used
+
+A program uses async when its `main` is `async` or a module of the build unit holds a `spawn`, and a test program when a test holds an `await` or a module holds a `spawn` (CD-execution-59). The async forms are of two kinds (TGT5, TGT6):
+
+1. `suspend fun` for an `async fn` and a `suspend` lambda for an `async` lambda: forms of the language, which need only the Kotlin standard library;
+2. the runtime items of section 10 (`CnTask`, `cnSpawn`, `cnAwait`, `cnAll`, `cnSleep`, `cnLibEnter`) and the start functions `cnStartAsync` and `cnTestRunAsync` (sections 11.1 and 5.11). They are the parts `async` and `asynctest` of `cn_rt_async.kt`, the only text that imports kotlinx.coroutines (section 12.2).
+
+`cn_rt_async.kt` is written when a printed file names one of its items (section 12.1, rule 2). A program or a test program that uses async always names one, and so does a library with a `spawn` or a `public async fn`, whose native entry calls `cnLibEnter()` (section 10, point 8). A build unit that names none needs no dependency on kotlinx.coroutines (section 2.3, point 10). When the project needs it and the manifest does not list it, `canoa check` reports the line of section 3.8, point 5. No compiler flag is needed: coroutines are stable in Kotlin 2.2, and the runtime uses no API that needs `@OptIn`.
+
+### 15.10 The JVM and Android
+
+The printed module files are the same for both platforms. Only the runtime and the project differ:
+
+| Point | `targets.kotlin.platform = "jvm"` | `targets.kotlin.platform = "android"` |
+| --- | --- | --- |
+| `CN_ANDROID` (section 12.6) | `false` | `true` |
+| the digits of a float | `Double.toString` of JDK 21 and later | the exact routine `cnShortestDigits`, until lab L9 runs the tables of NUM5 on Android (R1-054) |
+| the floor | JDK 21, bytecode for JVM 21 (`-jvm-target 21`) | API 34 (TGT5, R1-046) |
+| the Gradle wiring (section 3.8, point 4) | `kotlin.sourceSets.main.kotlin.srcDir(...)` | `addGeneratedSourceDirectory` of the variant API |
+| `Dispatchers.Main` (section 10, point 8) | needs a module that provides a main dispatcher | the main thread, with `kotlinx-coroutines-android` |
+
+The Unicode tables of both floors are 15.0 (G10, point 4). The suite of the Kotlin target runs the runtime text for `"android"` on the JVM too (TEST6); this chapter did so for the float text (section 12.6, point 3). No Android SDK and no device were available, so no build for Android was run: every Android point of this chapter is not verified here.
+
+### 15.11 The package from `canoa.json`
+
+`<base>` is the value of `targets.kotlin.package` in the root `canoa.json` (PRJ1, MOD5). The key is required for the Kotlin target. Each of its parts matches `[A-Za-z_][A-Za-z0-9_]*`, is not a hard keyword of Kotlin, and the first part is not `java` or `kotlin` (CD-cli-28 of `../toolchain/cli-and-projects.md`). So the printer writes `<base>` as it is, with no backticks:
+
+1. the runtime files, `cn_rec.kt` and `cn_tests.kt` are in the package `<base>` (section 3.1);
+2. the module file of the module with the path `p` is in the package `<base>.<q>`, where `q` takes the parts of `p`, with a part that is a Kotlin keyword in backticks (section 3.1, rule 4; CD-kotlin-2);
+3. each module file imports the runtime with `import <base>.*` (CD-kotlin-4), and each host function with `import <base>.<name>` (section 5.8, rule 1; CD-interop-2);
+4. a module of a dependency takes `<base>` of the root `canoa.json` too, because the build unit takes every native name from the root (MOD5).
+
+## 16. The shared sample
+
+### 16.1 The Canoa text
+
+The shared sample of the target chapters, the file `src/main/canoa/shapes.cn`:
+
+```canoa
+export enum Shape {
+  Circle(radius: float),
+  Rect(width: float, height: float),
+  Empty,
+}
+
+export type Item = {
+  id: int,
+  name: string,
+  shape: Shape,
+  tags: string[],
+  note?: string,
+}
+
+impl Shape {
+  fn area(self): float {
+    return match (self) {
+      .Circle(r) => Math.PI * r * r,
+      .Rect(w, h) => w * h,
+      .Empty => 0.0,
+    }
+  }
+}
+
+fn largest<T>(items: T[], size: (item: T) => float): T? {
+  let best: T? = null
+  let bestSize = -1.0
+  for (const item of items) {
+    const s = size(item)
+    if (s > bestSize) {
+      best = item
+      bestSize = s
+    }
+  }
+  return best
+}
+
+fn rename(&item: Item, name: string) {
+  item.name = name
+  item.tags.push("renamed")
+}
+
+fn describe(item: Item): string {
+  const note = item.note ?? "no note"
+  return `#${item.id} ${item.name}: ${item.shape.area()} (${note})`
+}
+
+fn check(item: Item): Result<Item, Error> {
+  if (item.id < 0) {
+    return .Err(Error("negative id"))
+  }
+  return .Ok(item)
+}
+
+fn firstValid(items: Item[]): Result<string, Error> {
+  const first = items.at(0) ?? return .Err(Error("empty"))
+  const item = try check(first)
+  return .Ok(describe(item))
+}
+
+export fn main() {
+  let items: Item[] = [
+    { id: 1, name: "disc", shape: .Circle(2.0), tags: [] },
+    { id: 2, name: "card", shape: .Rect(3.0, 4.5), tags: ["flat"], note: "blue" },
+  ]
+  rename(&items[0], "wheel")
+
+  let byTag = Map<string, int>()
+  for (const item of items) {
+    for (const tag of item.tags) {
+      byTag.set(tag, (byTag.get(tag) ?? 0) + 1)
+    }
+  }
+
+  const big = largest(items, (item) => item.shape.area())
+  if (big != null) {
+    print(describe(big))
+  }
+  print(byTag)
+
+  match (firstValid(items)) {
+    .Ok(text) => print(text),
+    .Err(error) => print(`error: ${error.message}`),
+  }
+  match (firstValid([])) {
+    .Ok(text) => print(text),
+    .Err(error) => print(`error: ${error.message}`),
+  }
+}
+```
+
+The project file `canoa.json`:
+
+```text
+{
+  "src": "src/main/canoa",
+  "main": "shapes.cn",
+  "targets": {
+    "kotlin": { "package": "dev.example.app", "platform": "jvm", "out": "out" }
+  }
+}
+```
+
+### 16.2 The printed module file
+
+The complete file `out/shapes.kt` that the printer writes for `shapes.cn`, with these switches of `../toolchain/ir.md`, section 3.3: `ownership`, `interval_proof`, `chain_nodes`, `builders`, `append_forms` and `kotlin_inline` on (their speed forms), and `primitive_lists`, `conservative_facts`, `tests` and `probe` off (the solved facts, and the plain form of the lists). The marks show it: the loop `for (item in items)` copies nothing and `n += 1L` in `cn_show_8` has no check, which needs the ownership pass and the interval analysis; `largest` takes no list factory, which `primitive_lists` on would add (`cn_p0_list`, with the argument `::ArrayList`; section 5.6):
+
+```kotlin
+// Generated by canoa from src/main/canoa/shapes.cn. Do not edit.
+@file:JvmName("CnFile")
+@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN", "DIVISION_BY_ZERO")
+
+package dev.example.app.shapes
+
+import dev.example.app.*
+
+// shapes.cn:1
+sealed interface Shape {
+    // shapes.cn:2
+    class Circle(var radius: Double) : Shape {
+        override fun equals(other: Any?): Boolean = other is Shape && cn_eq_Shape(this, other)
+
+        override fun hashCode(): Int = 0
+    }
+
+    // shapes.cn:3
+    class Rect(var width: Double, var height: Double) : Shape {
+        override fun equals(other: Any?): Boolean = other is Shape && cn_eq_Shape(this, other)
+
+        override fun hashCode(): Int = 1
+    }
+
+    // shapes.cn:4
+    object Empty : Shape
+
+    // shapes.cn:16
+    fun area(): Double {
+        return when (this) {
+            is Shape.Circle -> {
+                val r: Double = (this as Shape.Circle).radius
+                3.141592653589793 * r * r
+            }
+            is Shape.Rect -> {
+                val w: Double = (this as Shape.Rect).width
+                val h: Double = (this as Shape.Rect).height
+                w * h
+            }
+            is Shape.Empty -> 0.0
+        }
+    }
+}
+
+// shapes.cn:1
+fun cn_eq_Shape(a: Shape, b: Shape): Boolean {
+    when (a) {
+        is Shape.Circle -> {
+            val x1: Double = (a as Shape.Circle).radius
+            return b is Shape.Circle && x1 == (b as Shape.Circle).radius
+        }
+        is Shape.Rect -> {
+            val x1: Double = (a as Shape.Rect).width
+            val x2: Double = (a as Shape.Rect).height
+            return b is Shape.Rect && x1 == (b as Shape.Rect).width && x2 == (b as Shape.Rect).height
+        }
+        is Shape.Empty -> {
+            return b is Shape.Empty
+        }
+    }
+}
+
+// shapes.cn:1
+fun cn_cmp_Shape(a: Shape, b: Shape): Long {
+    val i: Long = when (a) {
+        is Shape.Circle -> 0L
+        is Shape.Rect -> 1L
+        is Shape.Empty -> 2L
+    }
+    val j: Long = when (b) {
+        is Shape.Circle -> 0L
+        is Shape.Rect -> 1L
+        is Shape.Empty -> 2L
+    }
+    if (i != j) {
+        return if (i < j) -1L else 1L
+    }
+    when (a) {
+        is Shape.Circle -> {
+            val x1: Double = (a as Shape.Circle).radius
+            when (b) {
+                is Shape.Circle -> {
+                    val y1: Double = (b as Shape.Circle).radius
+                    val c1: Long = cnFloatCompare(x1, y1)
+                    if (c1 != 0L) {
+                        return c1
+                    }
+                    return 0L
+                }
+                else -> {
+                    cnUnreachable()
+                }
+            }
+        }
+        is Shape.Rect -> {
+            val x1: Double = (a as Shape.Rect).width
+            val x2: Double = (a as Shape.Rect).height
+            when (b) {
+                is Shape.Rect -> {
+                    val y1: Double = (b as Shape.Rect).width
+                    val y2: Double = (b as Shape.Rect).height
+                    val c1: Long = cnFloatCompare(x1, y1)
+                    if (c1 != 0L) {
+                        return c1
+                    }
+                    val c2: Long = cnFloatCompare(x2, y2)
+                    if (c2 != 0L) {
+                        return c2
+                    }
+                    return 0L
+                }
+                else -> {
+                    cnUnreachable()
+                }
+            }
+        }
+        is Shape.Empty -> {
+            return 0L
+        }
+    }
+}
+
+// shapes.cn:1
+fun cn_show_Shape(x: Shape): String {
+    when (x) {
+        is Shape.Circle -> {
+            val a1: Double = (x as Shape.Circle).radius
+            return StringBuilder(24).append("Circle(").also { cn_o -> cnAppendFloat(cn_o, a1) }.append(")").toString()
+        }
+        is Shape.Rect -> {
+            val a1: Double = (x as Shape.Rect).width
+            val a2: Double = (x as Shape.Rect).height
+            return StringBuilder(40).append("Rect(").also { cn_o -> cnAppendFloat(cn_o, a1) }.append(", ").also { cn_o -> cnAppendFloat(cn_o, a2) }.append(")").toString()
+        }
+        is Shape.Empty -> {
+            return "Empty"
+        }
+    }
+}
+
+// shapes.cn:1
+fun cn_show_Shape_into(cn_out: StringBuilder, x: Shape) {
+    when (x) {
+        is Shape.Circle -> {
+            val a1: Double = (x as Shape.Circle).radius
+            cn_out.append("Circle(")
+            cnAppendFloat(cn_out, a1)
+            cn_out.append(")")
+            return
+        }
+        is Shape.Rect -> {
+            val a1: Double = (x as Shape.Rect).width
+            val a2: Double = (x as Shape.Rect).height
+            cn_out.append("Rect(")
+            cnAppendFloat(cn_out, a1)
+            cn_out.append(", ")
+            cnAppendFloat(cn_out, a2)
+            cn_out.append(")")
+            return
+        }
+        is Shape.Empty -> {
+            cn_out.append("Empty")
+            return
+        }
+    }
+}
+
+// shapes.cn:7
+class Item(var id: Long, var name: String, var shape: Shape, var tags: MutableList<String>, var note: String?) {
+    override fun equals(other: Any?): Boolean = other is Item && cn_eq_Item(this, other)
+
+    override fun hashCode(): Int {
+        var h = 0
+        h = 31 * h + id.hashCode()
+        h = 31 * h + name.hashCode()
+        h = 31 * h + (note?.hashCode() ?: 0)
+        return h
+    }
+
+    fun cnIn() {
+        cnIntIn(id)
+    }
+}
+
+// shapes.cn:7
+fun cn_copy_Item(x: Item): Item {
+    return Item(x.id, x.name, x.shape, cn_copy_1(x.tags), x.note)
+}
+
+// shapes.cn:7
+fun cn_eq_Item(a: Item, b: Item): Boolean {
+    return a.id == b.id && a.name == b.name && cn_eq_Shape(a.shape, b.shape) && cn_eq_2(a.tags, b.tags) && cn_eq_3(a.note, b.note)
+}
+
+// shapes.cn:7
+fun cn_show_Item(x: Item): String {
+    return StringBuilder(121).append("{ id: ").append(x.id).append(", name: ").append(cnQuote(x.name)).append(", shape: ").also { cn_o -> cn_show_Shape_into(cn_o, x.shape) }.append(", tags: ").also { cn_o -> cn_show_4_into(cn_o, x.tags) }.append(", note: ").append(if (x.note == null) "null" else cnQuote(x.note!!)).append(" }").toString()
+}
+
+// shapes.cn:7
+fun cn_show_Item_into(cn_out: StringBuilder, x: Item) {
+    cn_out.append("{ id: ").append(x.id).append(", name: ").append(cnQuote(x.name)).append(", shape: ")
+    cn_show_Shape_into(cn_out, x.shape)
+    cn_out.append(", tags: ")
+    cn_show_4_into(cn_out, x.tags)
+    cn_out.append(", note: ").append(if (x.note == null) "null" else cnQuote(x.note!!)).append(" }")
+    return
+}
+
+// shapes.cn:25
+private inline fun <T> largest(items: MutableList<T>, crossinline size: (item: T) -> Double, noinline cn_p0_copy: (T) -> T): T? {
+    var best: T? = null
+    var bestSize: Double = -1.0
+    for (item in items) {
+        val s: Double = size(item)
+        if (s > bestSize) {
+            best = cn_p0_copy(item)
+            bestSize = s
+        }
+    }
+    return best
+}
+
+// shapes.cn:38
+private fun rename(item: Item, name: String) {
+    item.name = name
+    item.tags.add("renamed")
+}
+
+// shapes.cn:43
+private fun describe(item: Item): String {
+    val note: String = item.note ?: "no note"
+    return StringBuilder(71).append("#").append(item.id).append(" ").append(item.name).append(": ").also { cn_o -> cnAppendFloat(cn_o, item.shape.area()) }.append(" (").append(note).append(")").toString()
+}
+
+// shapes.cn:43
+private fun cn_describe_into(cn_out: StringBuilder, item: Item) {
+    val note: String = item.note ?: "no note"
+    cn_out.append("#").append(item.id).append(" ").append(item.name).append(": ")
+    cnAppendFloat(cn_out, item.shape.area())
+    cn_out.append(" (").append(note).append(")")
+    return
+}
+
+// shapes.cn:48
+private fun check(item: Item): Result<Item, CnError> {
+    if (item.id < 0L) {
+        return Result.Err<Item, CnError>(CnError("Error", "negative id"))
+    }
+    return Result.Ok<Item, CnError>(cn_copy_Item(item))
+}
+
+// shapes.cn:55
+private fun firstValid(items: MutableList<Item>): Result<String, CnError> {
+    val first: Item = items.getOrNull(0) ?: return Result.Err<String, CnError>(CnError("Error", "empty"))
+    val cn_t1: Result<Item, CnError> = check(first)
+    if (cn_t1 is Result.Err) {
+        return Result.Err<String, CnError>((cn_t1 as Result.Err<Item, CnError>).error)
+    }
+    val item: Item = (cn_t1 as Result.Ok<Item, CnError>).value
+    return Result.Ok<String, CnError>(describe(item))
+}
+
+// shapes.cn:61
+fun main() {
+    var items: MutableList<Item> = mutableListOf<Item>(Item(1L, "disc", Shape.Circle(2.0), ArrayList<String>(), null), Item(2L, "card", Shape.Rect(3.0, 4.5), mutableListOf<String>("flat"), "blue"))
+    rename(items[cnIndex(0L, items.size)], "wheel")
+    var byTag: MutableMap<String, Long> = LinkedHashMap<String, Long>()
+    for (item in items) {
+        for (tag in item.tags) {
+            byTag[tag] = cnIntAdd(byTag[tag] ?: 0L, 1L)
+        }
+    }
+    val big: Item? = largest(items, { item: Item -> item.shape.area() }, ::cn_copy_Item)
+    if (big != null) {
+        cnPrint { cn_o -> cn_describe_into(cn_o, big!!) }
+    }
+    cnPrint { cn_o -> cn_show_8_into(cn_o, byTag) }
+    when (val cn_v = firstValid(items)) {
+        is Result.Ok -> {
+            val text: String = (cn_v as Result.Ok<String, CnError>).value
+            cnPrint { cn_o -> cn_o.append(text) }
+        }
+        is Result.Err -> {
+            val error: CnError = (cn_v as Result.Err<String, CnError>).error
+            cnPrint { cn_o -> cn_o.append("error: ").append(error.message) }
+        }
+    }
+    when (val cn_v = firstValid(ArrayList<Item>())) {
+        is Result.Ok -> {
+            val text: String = (cn_v as Result.Ok<String, CnError>).value
+            cnPrint { cn_o -> cn_o.append(text) }
+        }
+        is Result.Err -> {
+            val error: CnError = (cn_v as Result.Err<String, CnError>).error
+            cnPrint { cn_o -> cn_o.append("error: ").append(error.message) }
+        }
+    }
+}
+
+// shapes.cn:61
+fun cnMain(args: Array<String>): Int = cnStart(args) {
+    main()
+    0L
+}
+
+// shapes.cn:7
+private fun cn_copy_1(x: MutableList<String>): MutableList<String> {
+    return ArrayList<String>(x)
+}
+
+// shapes.cn:7
+private fun cn_eq_2(a: MutableList<String>, b: MutableList<String>): Boolean {
+    if (a.size.toLong() != b.size.toLong()) {
+        return false
+    }
+    for (i in 0 until a.size) {
+        if (!(a[cnIndex(i, a.size)] == b[cnIndex(i, b.size)])) {
+            return false
+        }
+    }
+    return true
+}
+
+// shapes.cn:7
+private fun cn_eq_3(a: String?, b: String?): Boolean {
+    if (a == null) {
+        return b == null
+    }
+    if (b == null) {
+        return false
+    }
+    return a!! == b!!
+}
+
+// shapes.cn:7
+private fun cn_show_4(x: MutableList<String>): String {
+    val s: StringBuilder = StringBuilder()
+    s.append("[")
+    for ((i, e) in x.withIndex()) {
+        if (i.toLong() > 0L) {
+            s.append(", ")
+        }
+        s.append(cnQuote(e))
+    }
+    s.append("]")
+    return s.toString()
+}
+
+// shapes.cn:7
+private fun cn_show_4_into(cn_out: StringBuilder, x: MutableList<String>) {
+    cn_out.append("[")
+    for ((i, e) in x.withIndex()) {
+        if (i.toLong() > 0L) {
+            cn_out.append(", ")
+        }
+        cn_out.append(cnQuote(e))
+    }
+    cn_out.append("]")
+    return
+}
+
+// shapes.cn:79
+private fun cn_show_8(x: MutableMap<String, Long>): String {
+    val s: StringBuilder = StringBuilder()
+    s.append("Map {")
+    var n: Long = 0L
+    for ((k, v) in x) {
+        s.append(if (n == 0L) " " else ", ")
+        n += 1L
+        s.append(cnQuote(k)).append(": ").append(v)
+    }
+    s.append(if (n == 0L) "}" else " }")
+    return s.toString()
+}
+
+// shapes.cn:79
+private fun cn_show_8_into(cn_out: StringBuilder, x: MutableMap<String, Long>) {
+    cn_out.append("Map {")
+    var n: Long = 0L
+    for ((k, v) in x) {
+        cn_out.append(if (n == 0L) " " else ", ")
+        n += 1L
+        cn_out.append(cnQuote(k)).append(": ").append(v)
+    }
+    cn_out.append(if (n == 0L) "}" else " }")
+    return
+}
+```
+
+The parts of the file follow the sections of this chapter: the enum `Shape` with `area` inside it (sections 5.2 and 5.4) and its derived items (section 6), the record `Item` with `equals`, `hashCode` and `cnIn` (sections 5.1 and 5.10), the inline function `largest` with its hidden copy parameter (sections 5.6 and 15.6), the native `&` parameter of `rename` (section 7.12), the append form `cn_describe_into` (section 7.9), `try` in `firstValid` (section 7.8), `main` and the start function (section 11.1), and the structural items `cn_copy_1` to `cn_show_8_into` at the end of the file (section 6.4).
+
+### 16.3 The host file
+
+A program needs a JVM `main`. The project writes it by hand: the host file `host/Main.kt` calls the start function and ends the process with its status (section 11.1):
+
+```kotlin
+package dev.example.app
+
+import dev.example.app.shapes.cnMain
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    exitProcess(cnMain(args))
+}
+```
+
+### 16.4 The runtime items that the sample uses
+
+The printed file names items of the parts `core`, `num`, `text`, `error` and `entry`, so step 7 writes `out/cn_rt.kt` with the parts `platform`, `core`, `tuple`, `num`, `text`, `error` and `entry` (the closure of section 12.1; `text` needs `tuple`). Each written part is written whole: the file has 1,029 lines. The block below is the head of that file and the items that the sample uses, directly or through another item, in the order of the file:
+
+```kotlin
+// Generated by canoa from canoa.json. Do not edit.
+@file:JvmName("CnRt")
+@file:Suppress("UNCHECKED_CAST", "USELESS_CAST", "NAME_SHADOWING", "REDUNDANT_ELSE_IN_WHEN", "DUPLICATE_BRANCH_CONDITION_IN_WHEN", "DIVISION_BY_ZERO")
+
+package dev.example.app
+
+// ---- part platform ----
+const val CN_ANDROID: Boolean = false
+
+// ---- part core ----
+class CnTrap(val line: String) : RuntimeException(line)
+
+object CnState {
+    @JvmField var underMain: Boolean = false
+    @JvmField var terminal: Boolean = false
+    @JvmField var testing: Boolean = false
+    @JvmField var unobserved: Boolean = false
+    @JvmField val isolate: java.util.concurrent.atomic.AtomicReference<Thread?> = java.util.concurrent.atomic.AtomicReference<Thread?>(null)
+    @JvmField val buf: ByteArray = ByteArray(65536)
+    @JvmField var len: Int = 0
+    @JvmField var args: Array<String> = arrayOf()
+    @JvmField var flushHook: (() -> Unit)? = null
+    @JvmField var trapHook: ((String) -> Unit)? = null
+}
+
+fun cnTrap(text: String): Nothing = throw CnTrap(StringBuilder("canoa: trap: ").append(text).toString())
+
+fun cnUnreachable(): Nothing = throw IllegalStateException("canoa: unreachable")
+
+fun cnTrapLine(e: Throwable): String? = when (e) {
+    is CnTrap -> e.line
+    is VirtualMachineError -> null
+    else -> "canoa: trap: foreign exception"
+}
+
+fun cnWrite(out: java.io.PrintStream, b: ByteArray, n: Int) {
+    out.write(b, 0, n)
+    out.flush()
+}
+
+fun cnErrLine(line: String) {
+    val b = StringBuilder(line.length + 1).append(line).append('\n').toString().toByteArray(Charsets.UTF_8)
+    cnWrite(System.err, b, b.size)
+}
+
+fun cnIsTerminal(): Boolean {
+    val c = System.console() ?: return false
+    return try {
+        java.io.Console::class.java.getMethod("isTerminal").invoke(c) as Boolean
+    } catch (e: NoSuchMethodException) {
+        true
+    }
+}
+
+fun cnMark(args: Array<String>) {
+    val s = CnState
+    s.underMain = true
+    s.terminal = cnIsTerminal()
+    s.isolate.set(Thread.currentThread())
+    s.args = args.copyOf()
+}
+
+fun cnStatus(v: Long): Int {
+    if (v < 0L || v > 255L) cnTrap("conversion out of range")
+    return v.toInt()
+}
+
+fun cnDie(e: Throwable): Nothing {
+    if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+    val line = cnTrapLine(e)
+    if (line != null) CnState.trapHook?.invoke(line)
+    cnFlush()
+    cnErrLine(line ?: e.toString())
+    kotlin.system.exitProcess(70)
+}
+
+fun cnStart(args: Array<String>, body: () -> Long): Int {
+    cnMark(args)
+    val status = try {
+        cnStatus(body())
+    } catch (e: Throwable) {
+        cnDie(e)
+    }
+    cnFlush()
+    return status
+}
+
+inline fun cnPrint(f: (StringBuilder) -> Unit) {
+    val sb = StringBuilder()
+    f(sb)
+    sb.append('\n')
+    cnPut(sb.toString().toByteArray(Charsets.UTF_8))
+}
+
+fun cnPut(b: ByteArray) {
+    val s = CnState
+    if (!s.underMain || Thread.currentThread() !== s.isolate.get()) {
+        cnWrite(System.out, b, b.size)
+        return
+    }
+    if (s.len + b.size > s.buf.size) cnFlush()
+    if (b.size > s.buf.size) {
+        cnWrite(System.out, b, b.size)
+        return
+    }
+    val empty = s.len == 0
+    System.arraycopy(b, 0, s.buf, s.len, b.size)
+    s.len += b.size
+    if (s.terminal) {
+        cnFlush()
+    } else if (empty) {
+        s.flushHook?.invoke()
+    }
+}
+
+fun cnFlush() {
+    val s = CnState
+    if (s.len == 0 || Thread.currentThread() !== s.isolate.get()) return
+    val n = s.len
+    s.len = 0
+    cnWrite(System.out, s.buf, n)
+}
+
+sealed interface Result<T, E> {
+    class Ok<T, E>(@JvmField var value: T) : Result<T, E>
+
+    class Err<T, E>(@JvmField var error: E) : Result<T, E>
+}
+
+// ---- part num ----
+const val CN_INT_MAX: Long = 9007199254740991L
+
+fun cnIntAdd(a: Long, b: Long): Long {
+    val r = a + b
+    if (r > CN_INT_MAX || r < -CN_INT_MAX) cnTrap("integer overflow")
+    return r
+}
+
+fun cnIndex(i: Long, n: Int): Int {
+    if (i < 0L || i >= n) cnTrap("index out of range")
+    return i.toInt()
+}
+
+fun cnIndex(i: Int, n: Int): Int {
+    if (i < 0 || i >= n) cnTrap("index out of range")
+    return i
+}
+
+fun cnFloatCompare(a: Double, b: Double): Long {
+    if (a < b) return -1L
+    if (a > b) return 1L
+    if (a == b) return 0L
+    val na = a != a
+    val nb = b != b
+    return if (na == nb) 0L else if (na) 1L else -1L
+}
+
+@JvmField val cnExactDigits: Boolean = CN_ANDROID || java.lang.Double.toString(Math.scalb(1.0, -44)).length > 21
+
+fun cnAppendFloat(sb: StringBuilder, x: Double) {
+    if (x == Math.rint(x) && Math.abs(x) < 9007199254740992.0) {
+        sb.append(x.toLong())
+        return
+    }
+    sb.append(cnFloatText(x))
+}
+
+fun cnFloatText(x: Double): String {
+    if (x != x) return "NaN"
+    if (x == 0.0) return "0"
+    val a = Math.abs(x)
+    if (a == Double.POSITIVE_INFINITY) return if (x > 0.0) "Infinity" else "-Infinity"
+    if (a < 9007199254740992.0 && a == Math.rint(a)) return x.toLong().toString()
+    val j = if (cnExactDigits) cnShortestDigits(a) else a.toString()
+    val d = CharArray(j.length)
+    var k = 0
+    var n = 0
+    var point = false
+    var p = 0
+    while (p < j.length) {
+        val c = j[p]
+        if (c == 'E') {
+            n += j.substring(p + 1).toInt()
+            break
+        }
+        if (c == '.') {
+            point = true
+        } else if (k == 0 && c == '0') {
+            if (point) n--
+        } else {
+            d[k++] = c
+            if (!point) n++
+        }
+        p++
+    }
+    while (k > 1 && d[k - 1] == '0') k--
+    if (k == 2 && n < -300) {
+        val exact = java.math.BigDecimal(a)
+        var best: java.math.BigDecimal? = null
+        var bestDigit = 0
+        for (digit in (d[0] - '0')..(d[0] - '0' + 1)) {
+            val c = java.math.BigDecimal(java.math.BigInteger.valueOf(digit.toLong()), 1 - n)
+            if (c.toDouble() != a) continue
+            val dist = c.subtract(exact).abs()
+            if (best == null || dist < best) {
+                best = dist
+                bestDigit = digit
+            }
+        }
+        if (best != null) {
+            k = 1
+            if (bestDigit == 10) {
+                d[0] = '1'
+                n++
+            } else {
+                d[0] = '0' + bestDigit
+            }
+        }
+    }
+    val sb = StringBuilder(k + 8)
+    if (x < 0.0) sb.append('-')
+    if (k <= n && n <= 21) {
+        sb.append(d, 0, k)
+        for (z in 0 until n - k) sb.append('0')
+    } else if (0 < n && n <= 21) {
+        sb.append(d, 0, n).append('.').append(d, n, k - n)
+    } else if (-6 < n && n <= 0) {
+        sb.append("0.")
+        for (z in 0 until -n) sb.append('0')
+        sb.append(d, 0, k)
+    } else {
+        sb.append(d[0])
+        if (k > 1) sb.append('.').append(d, 1, k - 1)
+        sb.append('e').append(if (n - 1 < 0) '-' else '+').append(Math.abs(n - 1))
+    }
+    return sb.toString()
+}
+
+fun cnShortestDigits(a: Double): String {
+    val exact = java.math.BigDecimal(a)
+    for (p in 1..17) {
+        val down = exact.round(java.math.MathContext(p, java.math.RoundingMode.DOWN))
+        val up = exact.round(java.math.MathContext(p, java.math.RoundingMode.UP))
+        val okDown = down.toDouble() == a
+        val okUp = up.toDouble() == a
+        if (!okDown && !okUp) continue
+        val side = if (okDown && okUp) exact.subtract(down).compareTo(up.subtract(exact)) else if (okDown) -1 else 1
+        val pick = if (side < 0 || (side == 0 && !down.unscaledValue().testBit(0))) down else up
+        val digits = pick.unscaledValue().toString()
+        return StringBuilder("0.").append(digits).append('E').append(digits.length - pick.scale()).toString()
+    }
+    return a.toString()
+}
+
+// ---- part text ----
+fun cnQuote(s: String): String {
+    val sb = StringBuilder(s.length + 2)
+    sb.append('"')
+    for (c in s) {
+        when (c) {
+            '"' -> sb.append("\\\"")
+            '\\' -> sb.append("\\\\")
+            '\n' -> sb.append("\\n")
+            '\r' -> sb.append("\\r")
+            '\t' -> sb.append("\\t")
+            else -> if (c < ' ') sb.append("\\u{").append(Integer.toHexString(c.code)).append('}') else sb.append(c)
+        }
+    }
+    sb.append('"')
+    return sb.toString()
+}
+
+// ---- part error ----
+class CnError(@JvmField val name: String, @JvmField val message: String)
+
+// ---- part entry ----
+fun cnIntIn(x: Long): Long {
+    if (x > CN_INT_MAX || x < -CN_INT_MAX) cnTrap("conversion out of range")
+    return x
+}
+```
+
+### 16.5 Commands and result
+
+The run used the Kotlin compiler of the Gradle 9.8.1 distribution, by the recipe of `canoa/labs/number-tower/run.sh` without `-nowarn`, on OpenJDK 25.0.5.1:
+
+```text
+GLIB=$HOME/.gradle/wrapper/dists/gradle-9.8.1-bin/<hash>/gradle-9.8.1/lib
+STDLIB=$GLIB/kotlin-stdlib-2.4.10.jar
+KCP=$GLIB/kotlin-compiler-embeddable-2.4.10.jar:$STDLIB:$GLIB/kotlin-script-runtime-2.4.10.jar:$GLIB/kotlin-reflect-2.4.10.jar:$GLIB/kotlin-daemon-embeddable-2.4.10.jar:$GLIB/annotations-24.0.1.jar:$GLIB/kotlinx-coroutines-core-jvm-1.10.2.jar
+java --enable-native-access=ALL-UNNAMED -cp "$KCP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp "$STDLIB" \
+  -language-version 2.2 -api-version 2.2 -Werror -jvm-target 21 \
+  out/shapes.kt out/cn_rt.kt host/Main.kt -d classes
+java -cp "classes:$STDLIB" dev.example.app.MainKt
+```
+
+Result:
+
+1. kotlinc exits with 0 and gives no diagnostic. The JVM that runs the compiler prints four lines that start with `WARNING:` about `sun.misc.Unsafe::invokeCleaner`, which the jar reader of the compiler calls; they come from OpenJDK 25, not from kotlinc, and `-Werror` does not see them.
+2. The program exits with the status 0, writes nothing to standard error, and writes exactly these four lines to standard output:
+
+```text
+#2 card: 13.5 (blue)
+Map { "renamed": 1, "flat": 1 }
+#1 wheel: 12.566370614359172 (no note)
+error: empty
+```
+
+The same commands with `out/cn_rt.kt` replaced by the block of section 16.4 alone gave the same result: the block holds every item that the sample needs.
+
+### 16.6 The other checks of this chapter
+
+Every check ran with kotlinc 2.4.10 under the TEST3 flags, with kotlinx.coroutines 1.10.2 where the program uses async, and with the runtime parts of section 12 as written.
+
+| Check | Result |
+| --- | --- |
+| each of the 23 parts of section 12.1 alone, with the closure of its column "Needs"; all parts together in both files; all parts with `CN_ANDROID = true` | exit 0, no diagnostic, in all 25 runs |
+| the shared sample with the parts of section 16.4, and with the block of section 16.4 alone (sections 16.2 to 16.5) | exit 0, the four lines, status 0, nothing on standard error |
+| the async sample of section 10 | `item 1 2 9` on standard output, `canoa: trap: bad input` on standard error, status 70 |
+| the test program of section 5.11 | first run: `ok first`, `FAILED second: expected 3, got 2 at counter.cn:13`, `FAILED traps: trap: index out of range at counter.cn:16`, the trap line on standard error, status 70; with `fresh`: `ok fresh`, status 0; with `nope`: `canoa: unknown test nope` on standard error, status 2 |
+| `stats` of section 8 | `6.5 6 13 -2147483636`, status 0; the second call: `canoa: trap: index out of range`, status 70 |
+| `store.kt` of section 6.5 with the shared sample and the part `json` | exit 0, no diagnostic (compiled, not run) |
+| the forms of section 13: one call of each row that has a form, except the JSON reader and the async rows | 46 lines with the values of `../language/prelude-and-std.md`, status 0 |
+| the speed forms of section 13, rule 8, with the part `list` | the expected values, status 0 |
+| the functions of the parts `text`, `array`, `map`, `sys`, `html`, `http` and `json` (the writer) on edge cases: `lines`, `split`, `slice`, `at`, `padStart`, `replaceAll`, `trim`, `html.escape`, `splice`, `Headers`, `json.encode`, `join`, `fromUtf8`, `range.step`, `sortBy`, `min`, `reduce`, `toFixed`, `parse` | the values of `../language/prelude-and-std.md` and `../language/numbers-and-text.md`, status 0 |
+| the plain and the speed form of section 15.4 | `2 3 2`, status 0, in both |
+| the float text of the JVM path against the exact routine (section 12.6, point 3) | the same 299,873 lines byte for byte (17 special values and 299,856 random values) |
+| the sort of R1-064 (section 12.4, the part `array`, note 2) | 1,264 comparator calls for 200 elements, the same as `sortWith` |
+| the flush hook of section 10, point 7: `a`, a sleep of 1.5 s, then `b`, with standard output into a pipe | with the hook: `a` after 0.06 s and `b` after 1.56 s; with the hook set to `null`: both after 1.56 s |
+| the probes of sections 5.7 (`const val`), 15.2, 15.3, 15.6 (`crossinline` and `noinline`), 15.7 and 15.8, of rule 6 of section 13, and of `env.get` (section 12.4) | the results that those sections quote |
+
+Not run: the bodies of the JSON reader (section 12.3), a build for Android (section 15.10), and the library case of section 10, point 8, on a JVM with a main dispatcher.
+
+## 17. Index of the chapter decisions
+
+Each row is a rule that closes a gap of the decisions and the foundation chapters. The text of the section named in the last column is the rule; this table only points to it.
+
+| ID | Rule | Reason | Section |
+| --- | --- | --- | --- |
+| CD-kotlin-1 | The JVM bytecode target is `-jvm-target 21`, the JVM floor. | A build on a newer JDK still runs on JDK 21 (TGT5). | 2.1 |
+| CD-kotlin-2 | The module path under the source folder of its package (the package name first for a module of a dependency), without its extension and with `-` written `_` in every part, gives the file `<out>/<p>.kt` and the package `<base>.<q>`; a part that is a hard keyword of Kotlin is written in backticks. | MOD5 fixes the package `<base>.<path>`, but not the file name and the escape of a part; the rule is injective. | 3.1 |
+| CD-kotlin-3 | Every module file has `@file:JvmName("CnFile")`. | Without it a user type `ShapesKt` clashes with the JVM class of `shapes.kt`; the reserved prefix keeps `CnFile` apart from every user type. | 3.2 |
+| CD-kotlin-4 | A module file imports the runtime with `import <base>.*`. | A star import has a lower priority than a declaration of the module and a higher one than the default imports, so no runtime name hides a user name, and the runtime `Result` hides `kotlin.Result`. | 3.2 |
+| CD-kotlin-5 | `Private` is `private`; `Export` has no modifier, and `internal` for a function with `Func::kotlin_inline`; `Public` has no modifier. | A public inline function of Kotlin cannot call a `private` function; an `internal` one can. | 3.3, 15.6 |
+| CD-kotlin-6 | A Canoa name that is equal to a fixed Kotlin name of section 3.5 is written `cn_<name>`; this covers `Result` and `Integer`. | A declaration of the package hides a default import and the star import, so a user type `List` would capture every printed `List<...>`. | 3.5 |
+| CD-kotlin-7 | A test is the `internal` function `cn_test<index>`, and the start function of a test program is `cnTestMain`. | The test file of step 7 calls the tests from another package; the start function follows the camel case of `cnMain` (CD-execution-8). | 3.6, 5.11, 11.5 |
+| CD-kotlin-8 | Only the class of a record or variant whose type is `Equatable` and has no type parameter gets `equals`, through `cn_eq_T`, and `hashCode`, over the fields whose native hash follows Canoa equality. | JVM collections and native code call these members; a generic class cannot reach the equality of its type arguments; `Double.hashCode` differs for `0.0` and `-0.0`. | 5.1 |
+| CD-kotlin-9 | Inside Canoa code every array, map and set has the mutable Kotlin type; the read-only types appear only at the native boundary. | Any array value then passes to any array parameter with no conversion, and an `&` collection of native code changes in place. | 4 |
+| CD-kotlin-10 | A generic enum gives its type parameters to every variant class, with no variance; a variant with no payload of a generic enum is a class with no property. | An `object` takes no type parameter, and a `var` payload field (TYP3) cannot have an `out` type. | 5.2 |
+| CD-kotlin-11 | A function with `self` or `&self` is a member function; a function without `self` is a member of the `companion object`, called as `T.f(...)`. | Kotlin has no static function; TGT5 does not fix the form of an `impl`. | 5.4 |
+| CD-kotlin-12 | A method that assigns a store-back `self` starts with `var self = this` and returns the new value or a holder. | Kotlin cannot assign `this`. | 5.4 |
+| CD-kotlin-13 | A member named `equals`, `hashCode` or `toString` is written `cn_<name>`. | It would meet the member of `Any`. | 5.4 |
+| CD-kotlin-14 | The access to a lazy top-level name `x` is the top-level property `cn_get_x`, with a setter for a `let`. | Another module reaches the cell through one name (note 51; `../toolchain/ir.md`, section 12.5). | 5.7 |
+| CD-kotlin-15 | In a `--debug` build every plain `let` gets accessors that test the thread, and each lazy cell is made with the check on; the text of a use stays the same. | The thread check of FFI10 then covers every use, and no use depends on the build mode. | 5.7 |
+| CD-kotlin-16 | `cnError(e)` throws `e` again when it is a `CnTrap` or a `CancellationException`, and else makes the `CnError` with the name and the message of section 11.4. | The two tests of `../language/interop.md`, section 3.7, rules 3 and 4, stand in one place (note 10). | 5.8, 11.4 |
+| CD-kotlin-17 | The native entry of a `public` function converts read-only collections (`cnListIn`, `cnMapIn`, `cnSetIn`), checks each parameter, calls the body `cn_b_<name>` and turns a foreign exception into a trap (`cnEntryTrap`); a class whose fields need checks gets the member `cnIn()`. | `../language/interop.md`, section 9.4, asks for the entry conversion, and no cast makes a read-only Kotlin collection mutable. | 5.10 |
+| CD-kotlin-18 | A JSON reader reports a missing field, and a missing or unknown `kind`, with `failMember`, which gives the path of the member. | `../language/prelude-and-std.md`, section 17.6, gives the path of the field, while `Fail` keeps the path of the object. | 6.5 |
+| CD-kotlin-19 | A guard is a Kotlin 2.2 guard condition with each pattern name replaced by the expression of its binding; an arm with alternatives and a guard is one arm for each alternative. | Kotlin declares no pattern name before a guard and allows no guard on an arm with more than one condition. | 7.5 |
+| CD-kotlin-20 | An assignment `p = v` to a native `&` binding (`MutRepr::Native`: a record, an array, a map, a set, a `TextWriter`) writes the value into the object, through `cn_v`; for an `&s: string` (`MutRepr::Builder`) it is `setLength(0)` and `append`. | A Kotlin parameter cannot be assigned, and the caller must see the new value in its own object. | 7.3, 7.12 |
+| CD-kotlin-21 | `Labeled` is `run cn_l<n>@{ ... }`, and a `Break` of its label is `return@cn_l<n>`. | Kotlin has no labeled block; `run` is inline, so `return`, `break` and `continue` keep their meaning. | 7.1 |
+| CD-kotlin-22 | `legalize` hoists the receiver, a callee value and each argument that is not a literal of a `Spawn` into temporaries `cn_t<n>`. | A Kotlin lambda reads a variable when it runs, but a task takes its arguments at the `spawn` (`../language/execution.md`, sections 7.3 and 7.9). | 10 |
+| CD-kotlin-23 | A loop `for (&x of xs)` over a row 7 element type copies the element into a `var` and writes it back in a `finally`. | Every exit of the body stores the element: its end, `continue`, `break` and `return` (VAL6). | 7.4 |
+| CD-kotlin-24 | The index of an `entries()` loop is the `Int` index of `withIndex()`, read as a `Counter32` counter. | An array has at most 2^31 - 1 elements (TYP5), so no `Long` counter is needed. | 7.4 |
+| CD-kotlin-25 | A lambda whose body is not one `return` has the label `cn_f<d>`, where `d` counts the lambdas around it in its item. | A `return` inside a nested lambda names its own lambda. | 7.6 |
+| CD-kotlin-26 | A `Keeping` lambda with a capture of the mode `Store(Copy(...))` is printed inside `run`, with one `val` copy for each such capture; the other capture modes print nothing. | A Kotlin lambda captures variables, not values. | 7.6 |
+| CD-kotlin-27 | A `Counter32` header converts each bound and the step with `.toInt()`, writes a literal as an `Int` literal and `xs.length` as `xs.size`; every other read of the counter is `i.toLong()`. | The header never writes `.toLong().toInt()`, and an index takes the `Int` overload of `cnIndex`. | 7.4 |
+| CD-kotlin-28 | A JSON item of a named type of another module has the span of the node of this file that first needs it. | A span is a range of one file (`../toolchain/ir.md`, section 4.1). | 6.5 |
+| CD-kotlin-29 | The record and enum types of `std` are runtime classes `Cn<Name>`, with their copy, equality, order and text functions in the runtime; their JSON writer and reader are private items of the module that uses them. | `std` has no module file (CD-architecture-53). | 6.7, 12.3, 12.4 |
+| CD-kotlin-30 | The native append forms are `xs.joinTo(out, sep)` for a `string[]`, `cnJoinInto`, `cnJoinCharsInto`, `cnHtmlEscapeInto` and `cnAppendFixed`; `string(x)` in an append position appends its parts. | CD-prelude-6 names the keys that have an append form, but not their Kotlin text. | 12.4, 13 |
+| CD-kotlin-31 | `cnArrSlice` takes both ends as `Long`: a left-out start is `0L`, a left-out end `9007199254740991L`, an end of type `int?` is `(b ?: 9007199254740991L)`; a left-out `deleteCount` of `splice` is `9007199254740991L`. | Each function has one signature and no `Long?` crosses the call, by the rule of CD-numtext-21. | 12.4, 13 |
+| CD-kotlin-32 | The speed forms of the list classes are those of the table of section 15.4: `L.lit(...)`, `L()`, `L.of(x)`, `getAt` and `setAt` only after a tested or proved index, `push`, the counter loop over `size`, and the factory `::L`. | TGT5 gives the classes but not each printed form; each form keeps the result of the plain form. | 15.4 |
+| CD-kotlin-33 | In an `inline fun`, an `OnlyCalled` parameter of a function type that is not nullable is `crossinline`, and every other parameter of a function type or of a nullable function type, hidden parameters included, is `noinline`. For rule 6 of `../toolchain/ir.md`, section 4.5, a parameter whose type is an optional function type is not an only-called parameter of function type, and a pass of an `OnlyCalled` parameter to one counts as a pass to a function whose `kotlin_inline` is false. | kotlinc rejects an inline parameter that is stored, returned, passed to a plain function or to a `noinline` parameter, or nullable; an `inline fun` with nothing to inline is a warning, an error under `-Werror`. | 5.5, 15.6 |
+| CD-kotlin-34 | A plain `const` is a `const val` only when its type is `int`, `float`, `bool` or `string` and its initializer is one `Lit`, or `-` before a number `Lit`; every other plain `const` is a top-level `val`. | The Kotlin forms of the operators of SYN8 can call the runtime (`cnIntPow`, `cnStrCompare`, `Math.pow`), and kotlinc rejects a call in the initializer of a `const val`. | 5.7 |
+
+## 18. Problems in the decisions and chapters
+
+This chapter follows each text below as far as it can. Each item names the place, what this chapter does, and a proposal.
+
+1. **The inner text of a type parameter.** `../toolchain/ir.md`, section 8.3.3: the inner text of a part is `part(show, e)` for "every other type", and that includes a type parameter. So the hidden `cn_p<i>_show` of a type parameter writes the text of the top level, and `print(Box<string> { value: "a" })` prints `{ value: a }`, while STR7 quotes a string inside another value: `{ value: "a" }`. This chapter prints the form of `ir.md` (sections 5.6 and 6.6). Proposal: as in `rust.md`, problem 6: `ir.md` 8.3.3 gives a type parameter its own row, with an inner mode of the hidden `show`.
+2. **`CnMap` and `CnSet` in note 11.** Note 11 asks this chapter to spell `CnMap` and `CnSet` in the package `<base>`. TGT5 makes a `Map` a `MutableMap` made as `LinkedHashMap`, and a `Set` a `MutableSet` made as `LinkedHashSet`, which keep the order of insertion, and `../language/interop.md`, section 9.2, point 2, gives `CnMap` and `CnSet` to Swift and Rust only. So the Kotlin runtime has neither (sections 4 and 12.1). Proposal: drop the two names from the list of note 11 for Kotlin.
+3. **MOD5 and the fixed Kotlin names.** `../decisions/MOD-modules.md`, MOD5, "`public` names": a `public` name is converted by a fixed rule "and by nothing else". A Canoa name that is equal to a fixed Kotlin name (`List`, `String`, `Result`, `run`, ...) must be written `cn_<name>` (CD-kotlin-6), because a declaration of the package hides the default imports of Kotlin and the star import of the runtime. A user type `Result` is legal, because a module declaration hides a prelude name (CD-prelude-5). So a `public` type `List` or `Result` has the native name `cn_List` or `cn_Result` (section 3.5). Proposal: MOD5 lists the Kotlin names of section 3.5 as reserved words of Kotlin, so that a `public` declaration with such a name is an error, as `AllCases` is in Swift.
+4. **The check of a field whose type is a type parameter.** `../language/interop.md`, section 9.4, checks every part of a value that enters from native code. A field of a generic record whose type is a type parameter can hold an `int` that needs `cnIntIn`, but the hidden parameters of FFI9 (copy, constraints, list factories) have no check function. This chapter checks no such field in 0.1 (section 5.10). Proposal: FFI9 adds a fourth group of hidden parameters, `cn_p<i>_in: (T) -> Unit`, for a `public` generic function [next].
+5. **The path of `missing field`.** `../toolchain/ir.md`, section 7.4: `Fail` keeps the current path, which after `}` is the path of the object. `../language/prelude-and-std.md`, section 17.6, gives a missing field the path of the field (`$.name`), and the enum reader does not skip the value of an unknown `kind`. This chapter prints `r.failMember("<field>", "missing field")` and `r.skip()` (CD-kotlin-18). Proposal: as in `rust.md`, problem 8: a `FailMember` operation in `ir.md` 7.4, and a `Skip` after an unknown `kind`.
+6. **The Kotlin form of a `float` hole.** `../language/numbers-and-text.md`, section 11.1, Kotlin column: a `float` hole is `cnAppendFloat(cn_o, e.toDouble())`. For a `Double`, kotlinc 2.4.10 reports "redundant call of conversion method", and `-Werror` makes that an error (TEST3). This chapter writes `.toDouble()` only for an `f32` hole (section 7.9, point 3). Proposal: the Kotlin column writes `e` for `float` and `e.toDouble()` for `f32`.
+7. **The temporaries of a spawn.** `../language/execution.md`, section 7.9, prints the temporary `a0` for an argument of a `spawn`, but `../toolchain/ir.md`, section 9.5, has no hoist row for the arguments of a `Spawn`. A Kotlin lambda reads a variable when it runs, so this chapter hoists them (CD-kotlin-22; section 10). Proposal: `ir.md` 9.5 gets the row "the receiver, a callee value and each argument of a `Spawn` that is not a literal, on every target whose task body is a closure".
+8. **The span of a made item for a type of another file.** `../toolchain/ir.md`, section 4.1, rule 6, gives a made item the span of its origin, and a span is a range of one file. A JSON item of a named type of another module has its origin in that other file. This chapter gives it the span of the node of this file that first needs it (CD-kotlin-28; section 6.5). Proposal: rule 6 of `ir.md` 4.1 says this.
+9. **Where the items of a `std` type live.** `../toolchain/ir.md`, section 8.1, places derived items in the module of the type, but `std` has no module file (CD-architecture-53). This chapter puts the copy, equality, order and text items of `json.JsonError` and the `http` types into the runtime, and their JSON items into the module that uses them (CD-kotlin-29; section 6.7). Proposal: `ir.md` 8.1 gives the rule for each target.
+10. **The name of the test start function.** `../language/execution.md`, section 8.3, names the start function of a test program `cn_test_main` and gives it "the signature of section 3.5 on each target", but section 3.5 spells only `cn_main` for each target (`cnMain` on Kotlin). This chapter writes `cnTestMain` (CD-kotlin-7; section 11.5). Proposal: the table of `execution.md` 3.5 gets a column or a row for the test start function.
+11. **`env.get` and a value that is not Unicode.** `../language/prelude-and-std.md`, section 18.2 (CD-prelude-33): `env.get` gives `null` for a value that is not valid Unicode. The JVM decodes the environment when it starts and puts U+FFFD in place of each bad sequence: with the value bytes `FF 62`, `System.getenv` gave a string of length 2 that starts with U+FFFD (OpenJDK 25.0.5.1, run for this chapter). So `cnEnvGet` cannot see the bad value (section 12.4, the part `sys`). Proposal: CD-prelude-33 allows the replacement on the JVM, or names the targets that give `null`.
+12. **`DIVISION_BY_ZERO` under `-Werror`.** TGT5 asks for a file-level `@Suppress` list, and `../toolchain/ir.md`, section 12.4, names two of its names (`UNCHECKED_CAST`, `USELESS_CAST`), but no text names one for a division of `float` by a literal zero. kotlinc 2.4.10 reports "division by zero" for `x / 0.0` and `1.0 / 0.0`, which NUM2 defines as an infinity or a NaN, and `-Werror` makes it an error. This chapter adds `DIVISION_BY_ZERO` to the list (sections 8 and 15.7). Proposal: TGT5 names the six names of section 15.7.
+13. **When a library uses async.** `../language/execution.md`, section 3.6, step 5 (CD-execution-59), says when a program and a test program use async, and TGT5 allows `suspend` with kotlinx.coroutines "only when the program uses async". A library has no program, but the native entry of a `public async fn` needs `cnLibEnter` (`../language/execution.md`, section 7.8). This chapter writes `cn_rt_async.kt` when a printed file names one of its items, so a library with a `spawn` or a `public async fn` gets it (sections 10 and 12.1). Proposal: as in `rust.md`, problem 21: CD-execution-59 also defines the term for a library, for example "holds a `spawn` or a `public async fn`".
+14. **The warnings of Kotlin in `../language/types-and-checking.md`, section 15.** The paragraph "Warnings and the targets" says that Kotlin 2.2.21 and 2.4.10 warn about none of the three Swift patterns, one of which is "a value that is never used". kotlinc 2.4.10 reports "expression is unused" for a statement that is a name, a literal or an `if` whose branches are names, and "lambda expression is never invoked" for a lambda alone (run for this chapter). `discard(...)` of TGT5 covers these forms (section 15.8), so no output changes. Proposal: the sentence says "an unused result of a call".
+15. **The numbers of the structural items of the shared sample.** `../toolchain/ir.md`, section 8.2, numbers the structural items of a file in the order of the first need, on the IR that every target shares, so a number does not depend on the target. In the shared sample the JSON writer and reader of `Item` need the items 5 to 7, and the text of `Map<string, int>` is the item 8. This chapter prints `cn_show_8` (section 6.4), as `rust.md` and `swift.md` do. `typescript.md`, rule 1 under its printed sample, prints `cn_show_5`. `rust.md`, problem 23, and `swift.md`, problem 8, say that this chapter prints `cn_show_5`; the text of this chapter prints `cn_show_8`. Proposal: `typescript.md` numbers the items by `ir.md` 8.2, and the two problem notes leave out this chapter.
+16. **The parameters of an `inline fun` that are not only called.** TGT5 ("Each such parameter of an `inline fun` is `crossinline`") and `../toolchain/ir.md`, section 12.4, row `Func::kotlin_inline` ("`crossinline` on each parameter whose mode is `OnlyCalled`"), say nothing about the other parameters of a function type of an `inline fun`: a `Kept` parameter, an optional parameter of a function type, and the hidden parameters of FFI9. Kotlin makes each of them an inline parameter. kotlinc 2.4.10 rejected such a parameter when it is stored, returned or passed to a plain function ("illegal usage of inline parameter ... Add 'noinline' modifier"), when it is nullable, also with `crossinline` ("cannot be nullable"), and a `crossinline` parameter passed to a `noinline` parameter (run for this chapter). Rule 6 of `ir.md` 4.5 does not say whether an optional parameter of a function type is "a parameter of function type that is only called"; when it is the only one, the function has nothing to inline, and kotlinc 2.4.10 warns "expected performance impact from inlining is insignificant", an error under `-Werror`. This chapter writes `noinline` on each such parameter and reads rule 6 without optional parameters (CD-kotlin-33; section 15.6). Proposal: the row of `ir.md` 12.4 says "`crossinline` on each `OnlyCalled` parameter whose type is a function type, `noinline` on every other parameter of a function type or of an optional function type, hidden parameters included"; rule 6 of `ir.md` 4.5 says "a parameter whose type is a function type, not an optional one", and counts a pass to an optional parameter of a function type as a pass to a function whose `kotlin_inline` is false; TGT5 says the same in one sentence.
+17. **`const val` for a constant initializer with an operator.** `../language/execution.md`, section 4.7, the Kotlin row of the table: "`const val` for `Long`, `Double`, `Boolean` and `String`". A constant initializer can hold the operators of SYN8 (section 4.1 of that chapter), and `../toolchain/ir.md` keeps them in `StateInit::Constant(Expr)`. Their Kotlin forms can call the runtime: `2 ** 10` is `cnIntPow(2L, 10L)`, a comparison of strings calls `cnStrCompare`, a `float` power is `Math.pow` (`../language/numbers-and-text.md`, sections 6.1, 6.2 and 8.5). kotlinc 2.4.10 rejected each such call in the initializer of a `const val` ("const 'val' initializer must be a constant value"; run for this chapter). This chapter writes `const val` only for a literal initializer and a top-level `val` for every other one (CD-kotlin-34; section 5.7). Proposal: the Kotlin row says "`const val` for `Long`, `Double`, `Boolean` and `String` when the initializer is a literal; a top-level `val` otherwise".

@@ -98,7 +98,7 @@ Generated code and the runtime never use:
 2. Unstable features (`#![feature]`), build scripts and procedural macros.
 3. Threads, `Arc`, `Mutex` and atomics in module code. The isolate is one thread (FFI10). The runtime uses one `OnceLock` for the thread of the isolate.
 4. `std::collections::HashMap` and `HashSet` for Canoa maps and sets; their order is not the insertion order (TYP7). The runtime uses them nowhere.
-5. `format!`, `println!` and the other formatting macros. Text is built in a `String` with the writers of the runtime (STR5).
+5. `format!`, `println!` and the other formatting macros. Text is built in a `String` with the writers of the runtime (STR5). Two exceptions: the runtime function `write_float` calls `format!("{:e}", x.abs())` to get the shortest digits of a `float` (section 15.4), and the IR node `Unreachable` prints `unreachable!();` with no argument (section 7.1). No path reaches that line, so it never formats a message.
 6. `.unwrap()` and `.expect()` on a value that the IR does not prove present. An unproved unwrap prints `cn_rt::unwrap` (section 7.3).
 7. `as` casts that can lose a value, except after the range test of the same printed form (section 8).
 8. `catch_unwind` outside the runtime.
@@ -215,7 +215,7 @@ use crate::canoa::geometry::{Point, area, cn_show_Point};
 
 The line holds the types, the functions and the derived items that the module uses. It holds no `const` and no `static`: a use of a top-level binding of another module prints its full path (section 3.6). A module of a dependency package has the package name as its first path part (MOD1).
 
-Each top-level item starts with a position comment `// <path>:<line>`, the line of the Canoa declaration. A method inside `impl` has the comment on the line before its `fn`. Consecutive methods of one type are printed in one `impl <Type> { ... }` block.
+Each top-level item starts with a position comment `// <path>:<line>`, the line of the Canoa declaration. A method inside `impl` has the comment on the line before its `fn`. Consecutive methods of one type are printed in one `impl <Type> { ... }` block. A made item has the line of the span of its `Origin::Made` (`../toolchain/ir.md`, section 4.1, rule 6): a derived item of a named type has the line of the type, and a numbered item of a structural type has the line of the node that first needs it. In the sample, `cn_show_4` has line 7 (the text of `Item` needs the text of `string[]`), and `cn_show_8` has line 79 (`print(byTag)`).
 
 ### 3.4 Visibility
 
@@ -245,7 +245,9 @@ The printer writes each user name in one of these forms (MOD5):
 
 - as a module path part or a `public` name they are errors (MOD5);
 - as a field or method name that is not `public`, the printer writes `cn_<name>` (`cn_self`, `cn_super`, `cn_crate`, `cn_Self`) at the declaration and at each use (MOD5);
-- as a local or a parameter name, the printer writes `cn_<name>` in the same way (CD-rust-4).
+- as a local, a parameter or a pattern name, the printer writes `cn_<name>` in the same way (CD-rust-4).
+
+The names `None`, `Some`, `Ok` and `Err` are tuple or unit variants of the Rust prelude. A `let` binding with such a name is E0530, and a parameter with such a name is a pattern of the wrong type (E0308; checked in section 16). So a local, a parameter or a pattern name `None`, `Some`, `Ok` or `Err` is also written `cn_<name>` at the declaration and at each use (CD-rust-4).
 
 **Prelude names.** A module may declare a type or a function whose name is a name of the Rust prelude: `Option`, `Some`, `None`, `Result`, `Ok`, `Err`, `String`, `Vec`, `Box`, `Clone`, `Copy`, `PartialEq`, `Eq`, `Fn`, `FnMut`, `FnOnce`, `Drop`, `Default`, `Iterator`, `ToString`, `Send`, `Sync`, `Sized`, `drop`. In such a module the printer writes each use of the Rust item with its full path (`std::option::Option`, `std::option::Option::Some`, `std::string::String`, `std::vec::Vec`, and so on). When the module also declares `std` or `core`, it writes `::std::...` (CD-rust-5).
 
@@ -352,10 +354,10 @@ The **owned form** is the type of a field, a `let`, a result and an owned parame
 | `Result<T, E>` | `Result<T, E>` | `&Result<T, E>` | `&mut Result<T, E>` |
 | `Error` | `cn_rt::CnError` | `&cn_rt::CnError` | `&mut cn_rt::CnError` |
 | `Task<T>` | `cn_rt::CnTask<T>` | `&cn_rt::CnTask<T>` | `&mut cn_rt::CnTask<T>` |
-| `TextWriter` | `cn_rt::CnTextWriter` | `&cn_rt::CnTextWriter` | `&mut cn_rt::CnTextWriter` |
+| `TextWriter` | `String` (`../language/numbers-and-text.md`, section 11.4) | `&String` (CD-rust-18) | `&mut String` |
 | `Bytes` | `Vec<u8>` | `&[u8]` | `&mut Vec<u8>` |
 | `Range` | `cn_rt::CnRange` (plain, `Copy`) | `cn_rt::CnRange` | `&mut cn_rt::CnRange` |
-| `json.Value` | `cn_rt::json::Value` | `&cn_rt::json::Value` | `&mut cn_rt::json::Value` |
+| `json.Value` | `cn_rt::json::Value` (TGT6: the runtime holds the `std` types that a target lacks) | `&cn_rt::json::Value` | `&mut cn_rt::json::Value` |
 | `json.JsonError` | `cn_rt::json::JsonError` | `&cn_rt::json::JsonError` | `&mut` |
 | `http.Headers`, `http.Request`, `http.Response`, `http.ServeOptions`, `http.HttpError`, `http.HttpErrorKind` | `cn_rt::http::Headers` and so on, with the same names | `&` of the owned form | `&mut` of the owned form |
 | a record or an enum `T` | `T` | `&T`; `T` for a plain type | `&mut T` |
@@ -365,10 +367,12 @@ The **owned form** is the type of a field, a `let`, a result and an owned parame
 | `extern type` (FFI9) | its native type | `&T` | `&mut T` |
 | `(A) => R`, a parameter that the function only calls | `impl FnMut(A') -> R'` | | |
 | `(A) => R`, every other place | `std::rc::Rc<dyn Fn(A') -> R'>` | `&std::rc::Rc<dyn Fn(A') -> R'>` | |
-| `async (A) => R` | `std::rc::Rc<dyn Fn(A') -> cn_rt::CnFuture<'_, R'>>` | | |
+| `async (A) => R` | `std::rc::Rc<dyn for<'a> Fn(A'a) -> cn_rt::CnFuture<'a, R'>>`; `std::rc::Rc<dyn Fn(A') -> cn_rt::CnFuture<'static, R'>>` when no parameter form holds a reference (CD-rust-17) | | |
 | a TypeScript foreign value (FFI5a) | none: `legalize` for Rust removes every `ts:` import and every use of it, which stand in `#if ts` branches; a foreign value in the Rust IR is an internal error | | |
 
-`A'` is the read-only form of `A`; `R'` is the owned form of `R`. The parameter of a function value is read-only, so `(item: Item) => float` is `impl FnMut(&Item) -> f64` (VAL4). `impl FnMut` needs `mut` on the parameter name (`mut size: impl FnMut(&T) -> f64`). A parameter that the facts show is only called takes the `impl FnMut` form; every other function value takes the `Rc<dyn Fn>` form (TGT3, VAL7). A `public` signature always takes the `Rc<dyn Fn>` form (VAL, C-2).
+`A'` is the read-only form of `A`; `R'` is the owned form of `R`. The parameter of a function value is read-only, so `(item: Item) => float` is `impl FnMut(&Item) -> f64` (VAL4). `impl FnMut` needs `mut` on the parameter name (`mut size: impl FnMut(&T) -> f64`). A parameter that the facts show is only called takes the `impl FnMut` form; every other function value takes the `Rc<dyn Fn>` form (TGT3, VAL7). A `public` signature always takes the `Rc<dyn Fn>` form, because it takes every function parameter as kept (MOD2, VAL5).
+
+**The lifetime of an `async` function type** (CD-rust-17). The future of an `async` function value can hold the references that its arguments hold, so its type names their lifetime. `A'a` is the read-only form `A'` with the lifetime `'a` written on each reference: `&'a T`, `&'a str`, `&'a [T]`, `Option<&'a T>`. So `async (id: int, name: string) => string` is `std::rc::Rc<dyn for<'a> Fn(i64, &'a str) -> cn_rt::CnFuture<'a, String>>`, and `async (id: int) => string` is `std::rc::Rc<dyn Fn(i64) -> cn_rt::CnFuture<'static, String>>`. Rust rejects `'_` in the result of a `Fn` type with no reference parameter (E0106) and with two (it cannot choose); `for<'a>` serves every count (checked in section 16).
 
 A plain record or enum has `Copy` in its derive list (section 5.1) and is passed by value (CD-rust-1).
 
@@ -376,10 +380,10 @@ A plain record or enum has `Copy` in its derive list (section 5.1) and is passed
 
 Canoa has no `T??`: an optional type argument does not nest (TYP4). Two places still produce two levels in Rust:
 
-1. **An optional element or value.** `xs.at(i)` on `(T?)[]`, `m.get(k)` on `Map<K, V?>`, `xs.first()`, `xs.last()` and `xs.find(f)` on an array of optionals. The Canoa result is `T?`. The printer flattens: `xs.get(i).and_then(|cn_v| cn_v.as_ref())` for a view, `.flatten()` on an owned `Option<Option<T>>`.
-2. **A dropped value.** `xs.pop()` and `m.delete(k)` in statement position: the result is dropped and no flattening is printed.
+1. **An optional element or value.** The members of the list of TYP4 on a collection whose element or value type is optional: `xs.at(i)`, `xs.first()`, `xs.last()`, `xs.find(f)`, `xs.findLast(f)` on `(T?)[]`, and `m.get(k)` on `Map<K, V?>` give a view; `xs.pop()` and `xs.shift()` give an owned value. The Canoa result is `T?`. The printer flattens: `.and_then(|cn_v| cn_v.as_ref())` after the form of a view (`xs.get(i).and_then(|cn_v| cn_v.as_ref())`), and `.flatten()` after the form of an owned value (`xs.pop().flatten()`). `min` and `max` need `Comparable`, which no optional type has (TYP7), so they never flatten.
+2. **A dropped value.** `xs.pop()` and `xs.shift()` in statement position: the result is dropped and no flattening is printed.
 
-Generic code never flattens. In `fn first<T>(xs: T[]): T?` with `T = int?`, the Rust result type is `Option<T>` = `Option<Option<i64>>` inside the generic body, and the printer flattens at the call site where the type argument is known (rule 1). A null test on a value of a type parameter is not allowed (R4-001, section 6.4).
+Generic code never flattens. A type parameter that the signature writes as `T?` cannot be bound to an optional type, so `Option<T>` in a generic body never holds a second level (TYP4). A test of `null` on a value of a type parameter that can be bound to an optional type is an error of the checker (TYP4; R4-001), so no printed form needs one (section 6.4).
 
 ### 4.3 `never`
 
@@ -437,7 +441,7 @@ pub(crate) fn cn_default_Todo_tags() -> Vec<String> {
 ```
 
 1. The fields keep their source order. An optional field `f?: T` is `Option<T>`.
-2. A field default is the function `cn_default_<Ty>_<field>` that lowering makes (`../toolchain/ir.md`, section 12.5). A literal that leaves out the field calls it at the literal (VAL12, point 5): `{ id: 1, title: "a" }` prints `Todo { id: 1, title: "a".to_string(), done: cn_default_Todo_done(), note: None, tags: cn_default_Todo_tags() }`. A left-out optional field with no default is `None`.
+2. A field default is the function `cn_default_<Ty>_<field>` that lowering makes (`../toolchain/ir.md`, section 12.5). A literal that leaves out the field calls it at the literal (VAL12, point 5): `{ id: 1, title: "a" }` prints `Todo { id: 1i64, title: "a".to_string(), done: cn_default_Todo_done(), note: None, tags: cn_default_Todo_tags() }`. A left-out optional field with no default is `None`.
 3. The derive list is `Clone`, then `Copy` for a plain type (CD-rust-1), then `PartialEq` when the type is `Equatable`, then `Eq, Hash` for an enum without payload (`../toolchain/ir.md`, section 11, row 12). A record never derives `Eq` or `Hash`; a map key of a record type is hashed through its `Hashable` impl (section 6.1).
 4. A field whose type holds the record itself, not inside an array, a map or a set, is `Box<T>` (`Option<Box<T>>` when optional). A literal prints `Box::new(v)`, and a read prints `*x.f` or `&*x.f` (TGT3).
 
@@ -536,15 +540,15 @@ impl Level {
     // src/todo.cn:22
     fn raw(self) -> i64 {
         match self {
-            Level::Low => 1,
-            Level::High => 10,
+            Level::Low => 1i64,
+            Level::High => 10i64,
         }
     }
     // src/todo.cn:22
     fn from(raw: i64) -> Option<Level> {
         match raw {
-            1 => Some(Level::Low),
-            10 => Some(Level::High),
+            1i64 => Some(Level::Low),
+            10i64 => Some(Level::High),
             _ => None,
         }
     }
@@ -623,7 +627,7 @@ pub(crate) struct Counter {
 
 impl Counter {
     // src/todo.cn:39
-    pub(crate) const START: i64 = 0;
+    pub(crate) const START: i64 = 0i64;
     // src/todo.cn:41
     pub(crate) fn make(name: String) -> Counter {
         return Counter { name: name, count: Counter::START };
@@ -631,9 +635,9 @@ impl Counter {
     // src/todo.cn:45
     pub(crate) fn label(&self) -> String {
         return {
-            let mut cn_s1 = String::with_capacity(46);
+            let mut cn_s1 = String::with_capacity(33);
             cn_s1.push_str(&self.name);
-            cn_s1.push('=');
+            cn_s1.push_str("=");
             cn_rt::write_int(&mut cn_s1, self.count);
             cn_s1
         };
@@ -652,7 +656,7 @@ impl Counter {
 | `&self` | `&mut self` |
 | none (a static function) | none; called as `Counter::make(...)` |
 
-An `impl` `const` with a constant initializer of a constant form (section 5.7) is an associated `const` named `UPPER_SNAKE(name)`. Any other `impl` `const` is an associated function with the same name that holds its own lazy cell, and each use prints a call (CD-rust-8):
+An `impl` `const` with a constant initializer of a constant form (section 5.7) is an associated `const` named `UPPER_SNAKE(name)`. Any other `impl` `const` is an associated function with the same name that holds its own lazy cell, and each use prints a call (CD-rust-8). If the `impl` above also held the line `const DEFAULT = Counter.make("main")` at line 40, the printer would write this function in the `impl` block, and `Counter.DEFAULT` would print `Counter::DEFAULT()`:
 
 ```rust
     // src/todo.cn:40
@@ -669,7 +673,7 @@ An `impl` `const` with a constant initializer of a constant form (section 5.7) i
 | read-only, plain type | `x: T` |
 | read-only, other type | the read-only form of section 4.1 (`&T`, `&str`, `&[T]`, `Option<&T>`) |
 | `&x: T` | `x: &mut T'` with the owned form `T'` |
-| owned (the IR fact VAL4: the body stores or returns it) | `x: T'` |
+| owned (the fact of VAL5: the body stores the whole parameter on every path) | `x: T'`. A parameter that only some paths store stays read-only and is copied at the store: the sample `check(item)` returns `item` on one path, so it prints `item: &Item` and `Ok(item.clone())` |
 | `x?: T` | `x: Option<T'>` in the form of the kind |
 | `x: T = d` | as without `= d`; a call that leaves it out passes `cn_default_<func>_<i>()` |
 | `...xs: T[]` | `xs: Vec<T>` (owned) or `xs: &[T]` (read-only); a call passes `vec![a, b]` or `&[a, b]` |
@@ -725,7 +729,7 @@ export fn maxOf<T extends Comparable & Display>(xs: T[]): T? {
 pub(crate) fn maxOf<T: Clone + cn_rt::CnCompare + cn_rt::CnShow>(xs: &[T]) -> Option<T> {
     let mut best: Option<T> = None;
     for x in xs.iter() {
-        if best.is_none() || cn_rt::CnCompare::cn_cmp(x, best.as_ref().unwrap()) > 0 {
+        if best.is_none() || cn_rt::CnCompare::cn_cmp(x, best.as_ref().unwrap()) > 0i64 {
             best = Some(x.clone());
         }
     }
@@ -737,7 +741,7 @@ The `!` after `best` is proved by the `||` (TYP9), so it prints `.as_ref().unwra
 
 ### 5.7 Top-level `const` and `let` (VAL8)
 
-Section 3.6 gives the names. Execution.md, section 4.7 gives the forms; this is their exact text.
+Section 3.6 gives the names. Execution.md, section 4.7 gives the forms; this is their exact text. In this section "plain" after `const` or `let` names the **plain binding** of execution.md, section 4.1 (its initializer is a constant initializer), and "lazy" names a lazy cell. "Plain type" keeps the meaning of section 1.
 
 | Binding | Text |
 | --- | --- |
@@ -759,7 +763,7 @@ The uses:
 | read of a plain `let`, plain type | `cn_rt::state(&X).get()` |
 | write of a plain `let`, plain type | `cn_rt::state(&X).set(v);` |
 | read of a plain `let`, other type | `cn_rt::read(cn_rt::state(&X))` for a copy; `cn_rt::state(&X).borrow()` for a view (section 7.5) |
-| write of a plain `let`, other type | `*cn_rt::state(&X).borrow_mut() = v;`; a change in place `cn_rt::state(&X).borrow_mut().push(v);` |
+| write of a plain `let`, other type | `*cn_rt::state(&X).borrow_mut() = v;`; a change in place, for example `x.push(v)`: `cn_rt::push(&mut cn_rt::state(&X).borrow_mut(), v);` (section 7.5, rule 4) |
 | a lazy cell | `cn_get_x()` in place of `cn_rt::state(&X)`; a lazy `const` is read as `*cn_get_x()` (plain) or `cn_get_x()` (a view) |
 | a binding of another module | the same text with the path `crate::canoa::<path>::X` or `crate::canoa::<path>::cn_get_x()` |
 
@@ -780,13 +784,13 @@ export let [lo, hi] = pair()
 
 ```rust
 // cfg.cn:1
-pub(crate) const LIMIT: i64 = 10;
+pub(crate) const LIMIT: i64 = 10i64;
 
 // cfg.cn:2
 thread_local! { pub(crate) static NAMES: &'static Vec<String> = Box::leak(Box::new(vec!["a".to_string(), "b".to_string()])); }
 
 // cfg.cn:3
-thread_local! { pub(crate) static COUNT: &'static std::cell::Cell<i64> = Box::leak(Box::new(std::cell::Cell::new(0))); }
+thread_local! { pub(crate) static COUNT: &'static std::cell::Cell<i64> = Box::leak(Box::new(std::cell::Cell::new(0i64))); }
 
 // cfg.cn:4
 thread_local! { pub(crate) static LABEL: &'static std::cell::RefCell<String> = Box::leak(Box::new(std::cell::RefCell::new("start".to_string()))); }
@@ -831,10 +835,10 @@ A function of the module that writes and reads them (`count += by`, `log.push(la
 // cfg.cn:24
 pub(crate) fn bump(by: i64) {
     cn_rt::state(&COUNT).set(cn_rt::int_add(cn_rt::state(&COUNT).get(), by));
-    cn_rt::state(&LOG).borrow_mut().push(cn_rt::read(cn_rt::state(&LABEL)));
+    cn_rt::push(&mut cn_rt::state(&LOG).borrow_mut(), cn_rt::read(cn_rt::state(&LABEL)));
     *cn_rt::state(&LABEL).borrow_mut() = {
-        let mut cn_s1 = String::with_capacity(21);
-        cn_s1.push('n');
+        let mut cn_s1 = String::with_capacity(17);
+        cn_s1.push_str("n");
         cn_rt::write_int(&mut cn_s1, cn_rt::state(&COUNT).get());
         cn_s1
     };
@@ -866,7 +870,6 @@ fn cn_check_read_setting(key: &str) -> Result<String, String> {
 
 // src/device.cn:3
 fn cn_x_read_setting(key: &str) -> Result<String, cn_rt::CnError> {
-    cn_rt::cn_flush();
     crate::host::read_setting(key).map_err(cn_rt::error_in)
 }
 
@@ -880,7 +883,7 @@ fn now_ms() -> i64 {
 2. An `extern async fn`, an `extern fn` that returns `Result<T, Error>` and a generic `extern fn` get a check function `cn_check_<name>` in place of the line (`../language/interop.md`, section 3.4, rule 3).
 3. A `Result<T, Error>` host function gets the wrapper `cn_x_<name>` with the visibility of the declaration; every call calls the wrapper (`../language/interop.md`, section 3.7).
 4. **The inline form** is a real function with the native name and the parameters of MOD5 in `snake_case`; the text is the block `{ text }`, inside the entry conversion of its result (`cn_rt::int_in` for `int`; nothing for `string` or `bool`).
-5. **Flush.** Lowering puts `RtOp::Flush` before each call of an `extern fn` (L2, L9). The printer writes it as the statement `cn_rt::cn_flush();` before the statement that holds the call; in the wrapper it is the first statement. A call of the host form `share(...)` in a statement prints `cn_rt::cn_flush();` and then the statement.
+5. **Flush.** Lowering puts the statement `$Flush()` (`RtOp::Flush`) right before the statement that holds each call of an `extern fn`, after it hoists the parts that run first (`../toolchain/ir.md`, section 10.2.6, CD-ir-43). The printer writes it where the IR holds it, as the statement `cn_rt::cn_flush();`, and adds no other flush (TGT7). The wrapper `cn_x_<name>` holds no flush, because each call of the wrapper has its own. A call of the host form `share(...)` in a statement prints `cn_rt::cn_flush();` and then the statement.
 6. `cn_rt::int_in(x)` traps with `conversion out of range` when `x` is outside -2^53+1 to 2^53-1 (FFI9). `cn_rt::error_in(e)` makes the `Error` (section 12.2).
 
 ### 5.9 Raw blocks
@@ -1043,7 +1046,7 @@ impl cn_rt::CnJson for Item {
         let mut v5: Option<String> = None;
         let mut e5: Option<cn_rt::json::JsonError> = None;
         if !r.read_object() {
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         loop {
             let k: Option<String> = r.next_key();
@@ -1052,7 +1055,7 @@ impl cn_rt::CnJson for Item {
             }
             match k.as_deref().unwrap() {
                 "id" => {
-                    v1 = Some(r.read_whole(-9007199254740991, 9007199254740991));
+                    v1 = Some(r.read_whole(-9007199254740991i64, 9007199254740991i64));
                     e1 = r.take_error();
                 }
                 "name" => {
@@ -1078,39 +1081,39 @@ impl cn_rt::CnJson for Item {
         }
         if e1.is_some() {
             r.put_error(e1.unwrap());
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if v1.is_none() {
             r.fail_member("id", "missing field");
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if e2.is_some() {
             r.put_error(e2.unwrap());
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if v2.is_none() {
             r.fail_member("name", "missing field");
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if e3.is_some() {
             r.put_error(e3.unwrap());
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if v3.is_none() {
             r.fail_member("shape", "missing field");
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if e4.is_some() {
             r.put_error(e4.unwrap());
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if v4.is_none() {
             r.fail_member("tags", "missing field");
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if e5.is_some() {
             r.put_error(e5.unwrap());
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         return Item { id: v1.unwrap(), name: v2.unwrap(), shape: v3.unwrap(), tags: v4.unwrap(), note: v5 };
     }
@@ -1134,27 +1137,27 @@ pub(crate) enum Shape {
 // src/shapes.cn:1
 pub(crate) fn cn_cmp_Shape(a: Shape, b: Shape) -> i64 {
     let i: i64 = match a {
-        Shape::Circle { .. } => 0,
-        Shape::Rect { .. } => 1,
-        Shape::Empty => 2,
+        Shape::Circle { .. } => 0i64,
+        Shape::Rect { .. } => 1i64,
+        Shape::Empty => 2i64,
     };
     let j: i64 = match b {
-        Shape::Circle { .. } => 0,
-        Shape::Rect { .. } => 1,
-        Shape::Empty => 2,
+        Shape::Circle { .. } => 0i64,
+        Shape::Rect { .. } => 1i64,
+        Shape::Empty => 2i64,
     };
     if i != j {
-        return if i < j { -1 } else { 1 };
+        return if i < j { -1i64 } else { 1i64 };
     }
     match a {
         Shape::Circle { radius: x1 } => {
             match b {
                 Shape::Circle { radius: y1 } => {
                     let c1: i64 = cn_rt::float_compare(x1, y1);
-                    if c1 != 0 {
+                    if c1 != 0i64 {
                         return c1;
                     }
-                    return 0;
+                    return 0i64;
                 }
                 _ => {
                     unreachable!();
@@ -1165,14 +1168,14 @@ pub(crate) fn cn_cmp_Shape(a: Shape, b: Shape) -> i64 {
             match b {
                 Shape::Rect { width: y1, height: y2 } => {
                     let c1: i64 = cn_rt::float_compare(x1, y1);
-                    if c1 != 0 {
+                    if c1 != 0i64 {
                         return c1;
                     }
                     let c2: i64 = cn_rt::float_compare(x2, y2);
-                    if c2 != 0 {
+                    if c2 != 0i64 {
                         return c2;
                     }
-                    return 0;
+                    return 0i64;
                 }
                 _ => {
                     unreachable!();
@@ -1182,7 +1185,7 @@ pub(crate) fn cn_cmp_Shape(a: Shape, b: Shape) -> i64 {
         Shape::Empty => {
             match b {
                 Shape::Empty => {
-                    return 0;
+                    return 0i64;
                 }
                 _ => {
                     unreachable!();
@@ -1206,7 +1209,7 @@ pub(crate) fn cn_show_Shape(x: Shape) -> String {
         }
         Shape::Rect { width: a1, height: a2 } => {
             return {
-                let mut cn_s2 = String::with_capacity(39);
+                let mut cn_s2 = String::with_capacity(40);
                 cn_s2.push_str("Rect(");
                 cn_rt::write_float(&mut cn_s2, a1);
                 cn_s2.push_str(", ");
@@ -1293,14 +1296,14 @@ impl cn_rt::CnJson for Shape {
     fn cn_jsonr(r: &mut cn_rt::CnJsonReader<'_>) -> Self {
         let k: Option<String> = r.find_kind();
         if k.is_none() {
-            return Shape::Circle { radius: 0.0 };
+            return Shape::Circle { radius: 0f64 };
         }
         match k.as_deref().unwrap() {
             "Circle" => {
                 let mut v1: Option<f64> = None;
                 let mut e1: Option<cn_rt::json::JsonError> = None;
                 if !r.read_object() {
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 loop {
                     let k: Option<String> = r.next_key();
@@ -1319,11 +1322,11 @@ impl cn_rt::CnJson for Shape {
                 }
                 if e1.is_some() {
                     r.put_error(e1.unwrap());
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 if v1.is_none() {
                     r.fail_member("radius", "missing field");
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 return Shape::Circle { radius: v1.unwrap() };
             }
@@ -1333,7 +1336,7 @@ impl cn_rt::CnJson for Shape {
                 let mut v2: Option<f64> = None;
                 let mut e2: Option<cn_rt::json::JsonError> = None;
                 if !r.read_object() {
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 loop {
                     let k: Option<String> = r.next_key();
@@ -1356,25 +1359,25 @@ impl cn_rt::CnJson for Shape {
                 }
                 if e1.is_some() {
                     r.put_error(e1.unwrap());
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 if v1.is_none() {
                     r.fail_member("width", "missing field");
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 if e2.is_some() {
                     r.put_error(e2.unwrap());
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 if v2.is_none() {
                     r.fail_member("height", "missing field");
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 return Shape::Rect { width: v1.unwrap(), height: v2.unwrap() };
             }
             "Empty" => {
                 if !r.read_object() {
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 loop {
                     let k: Option<String> = r.next_key();
@@ -1392,7 +1395,7 @@ impl cn_rt::CnJson for Shape {
             _ => {
                 r.fail_member("kind", &cn_rt::json_unknown(k.as_deref().unwrap()));
                 r.skip();
-                return Shape::Circle { radius: 0.0 };
+                return Shape::Circle { radius: 0f64 };
             }
         }
     }
@@ -1428,11 +1431,13 @@ The tables give the printed form of each IR node (`../toolchain/ir.md`, section 
 | `If` | `if c' { ... } else { ... }`; an empty `else` is left out; an `else` block that holds one `If` prints `else if` |
 | `While` | `while c' { ... }`; `while (true)` prints `loop { ... }`; with a label `'cn_l<n>: while ...` |
 | `ForRange` | `for i in a'..b' { ... }`; closed `a'..=b'`; `.reversed()` prints `(a'..b').rev()`; `.step(n)` prints `(a'..b').step_by(cn_rt::step(n'))`; the ops in the order written |
-| `ForEach`, `View` | `for x in xs'.iter() { ... }` |
-| `ForEach`, `Consume` | `for x in xs' { ... }` |
+| `ForEach`, `View`, over an array or a set | `for x in xs'.iter() { ... }` |
+| `ForEach`, `Consume`, over an array | `for x in xs' { ... }` |
 | `ForEach`, `Mut` | `for x in xs'.iter_mut() { ... }` |
 | `ForEach`, `KeyValue` on a map | `for (k, v) in m'.iter() { ... }` |
 | `ForEach`, `IndexElem` | `for (i, x) in (0_i64..).zip(xs'.iter()) { ... }` |
+| `ForEach` over a `string` | `for c in s'.chars() { ... }` (the scalars in order; `c` is a `char`) |
+| `ForEach` over a value of type `Range` | `for x in r'.iter() { ... }` (`CnRange::iter`, section 12.2) |
 | `ForEach` over a `Chain` with the end `Iterate` | `for x in <iterator of section 7.2> { ... }` |
 | `Match` | `match s' { p => { ... } ... }`; `consumed` false: the subject is a place and the arms bind views (`match &x` for a value that is not plain) |
 | `Labeled` | `'cn_l<n>: { ... }` |
@@ -1443,16 +1448,18 @@ The tables give the printed form of each IR node (`../toolchain/ir.md`, section 
 | `NativeIf` | `#[cfg(<cond>)] { ... }` and `#[cfg(not(<cond>))] { ... }`, with the conditions of SYN13 (`target_os = "linux"`, `debug_assertions`) |
 | `Unreachable` | `unreachable!();` |
 
+The loop variable of `KeyValue` and of a set is a view in every kind: `CnMap` and `CnSet` have no consuming iterator, so a `Consume` loop over a map or a set prints the `View` form, and a store of the variable copies (CD-rust-19). A loop variable of a plain type that is a view is read as `*x` (`*v` in `cn_show_8`, section 15.2).
+
 ### 7.2 Expressions
 
 | IR expression | Rust text |
 | --- | --- |
 | `Lit::Null` | `None` |
-| `Lit::Bool`, `Lit::Int` | `true`, `5`; a literal of a fixed type takes the suffix when the type is not known from the place (`5_u8`) |
-| `Lit::Float` | the shortest text that reads back, with `.0` when it has no `.` or `e`: `1.0`, `0.1`, `1e300` |
+| `Lit::Bool`, `Lit::Int` | `true`, `5i64`; a literal of a fixed type `5u8` (the literals paragraph below) |
+| `Lit::Float` | the text `D` of the value and `f64`: `1f64`, `0.1f64`, `1e+300f64` (the literals paragraph below) |
 | `Lit::Char` | `'a'`; escapes `'\n'`, `'\t'`, `'\''`, `'\\'`, `'\u{7f}'` |
 | `Lit::Str` | `"text"` with the escapes `\"`, `\\`, `\n`, `\r`, `\t`, `\u{..}` for other control characters; section 4.4 adds `.to_string()` |
-| `Lit::Big` | the literal with its suffix: `18446744073709551615_u64` |
+| `Lit::Big` | the digits with the suffix of the type: `18446744073709551615u64` |
 | `Use` | section 9 |
 | `Call`, `Fn` | `f(a', b')`; a generic call writes its type arguments only when Rust cannot infer them: `f::<T>(...)` |
 | `Call`, a method | `x'.m(a')`; a static function `T::m(a')` |
@@ -1469,11 +1476,11 @@ The tables give the printed form of each IR node (`../toolchain/ir.md`, section 
 | `Unwrap` | section 7.3 |
 | `Record` | `T { f: v', ... }` in the order written (row 5 of the target table) |
 | `Variant` | `T::V { f: v' }` or `T::V` |
-| `Array` | `vec![a', b']`; empty `Vec::<T>::new()`; with a spread: `{ let mut cn_v: Vec<T> = Vec::new(); cn_v.push(a'); cn_v.extend(xs'.iter().cloned()); cn_v }`, with `cn_v.extend(xs')` when the spread moves |
+| `Array` | `vec![a', b']`; empty `Vec::<T>::new()`; with a spread: `{ let mut cn_v: Vec<T> = Vec::new(); cn_rt::push(&mut cn_v, a'); cn_rt::spread(&mut cn_v, &xs'); cn_v }`, with `cn_rt::spread_move(&mut cn_v, xs')` when the spread moves (the growth test of section 8) |
 | `Tuple` | `(a', b')` |
 | `Range` (a value) | `cn_rt::CnRange::new(a', b', closed)`, then `.reversed()` and `.step(n')` in the order written |
-| `Lambda`, a called parameter | `\|x: &T\| -> R { ... }` or `\|x: &T\| e'` |
-| `Lambda`, kept | `std::rc::Rc::new(move \|x: &T\| -> R { ... })`; captured cells are `Rc` clones (section 7.5) |
+| `Lambda`, a called parameter (`Borrowing`) | `\|x: &T\| -> R { ... }` or `\|x: &T\| e'` |
+| `Lambda`, kept (`Keeping`) | `std::rc::Rc::new(move \|x: &T\| -> R { ... })`; captured cells are `Rc` clones (section 7.5) |
 | `FnRef` | `f` in an `impl FnMut` place; `std::rc::Rc::new(f)` in an `Rc<dyn Fn>` place; `f::<T>` with type arguments |
 | `Match` (a value) | `match s' { p => e', ... }` |
 | `Template` | section 7.4 |
@@ -1485,6 +1492,12 @@ The tables give the printed form of each IR node (`../toolchain/ir.md`, section 
 | `ListOf(e)` | `e'` |
 | `Foreign`, `ToCanoa` | not in the Rust IR (TypeScript only) |
 
+**Parentheses** (CD-rust-23). `../language/numbers-and-text.md`, section 6 and the rows of this chapter write some forms in parentheses: `(a as f64)`, `(a / b)`, `(-a)`, `(xs.len() as i64)`. The printer keeps the outer parentheses only where the form is an operand of an operator, the receiver of a method call or of a field access, or the operand of a cast: `(xs.len() as i64) < n`, `(a as f64).sqrt()`. A negative literal takes them in the same places, because a method call binds before the minus: `(-7i64).abs()`. Rust reads `xs.len() as i64 < n` as the start of a generic argument list, so a cast there needs them. In every other place the printer drops them: an argument, a `let` initializer, an assigned value, a `return` value, a closure body, a condition, a `match` subject, an index (`xs[i as usize]`), and an element or a field of a literal. rustc 1.100.1 rejects all but the last under `-D warnings` (`unused_parens`; checked in section 16). The last follows the same rule, so that each place has one form.
+
+**Literals** (`../language/numbers-and-text.md`, section 2.4, CD-numtext-4). A number literal is printed from its value and its type, with the type as a suffix: `int` and `i64` as digits and `i64` (`42i64`, `-7i64`), the fixed types as digits and the type (`-128i8`, `255u8`, `18446744073709551615u64`), `float` as the text `D` of its value (`../language/numbers-and-text.md`, section 7.2) and `f64` (`0.5f64`, `2f64`, `1e+21f64`), `f32` as the `D` of its binary32 value, read as a binary64 value, and `f32` (`0.1` as an `f32` prints `0.10000000149011612f32`). So a method on a literal always has a known type: `Math.sqrt(2.0)` prints `2f64.sqrt()`, while `2.0.sqrt()` is E0689 in rustc 1.100.1 (section 16). Two places print a whole number with no suffix, because Rust needs a `usize` there: a literal index (`xs[0]`, section 8) and the literal position of `array.at` (`xs.get(0)`, section 13). A number that the printer makes and that is not a literal of the IR keeps the text of its form: a capacity (`String::with_capacity(34)`), the status of the start function (`cn_rt::cn_end(0)`) and the start of the counter of an `IndexElem` loop (`(0_i64..)`, section 7.1).
+
+**`Lambda::repr`.** The target table gives `impl FnMut` or `&dyn` for `Borrowing` (`../toolchain/ir.md`, section 12.4). Rust 0.1 uses only `impl FnMut` for a `Borrowing` lambda: the parameter that takes it is `impl FnMut` (section 4.1), and a `Borrowing` lambda is only an argument of such a parameter (VAL7). No printed form uses `&dyn FnMut` (CD-rust-20).
+
 ### 7.3 Optionals
 
 | Canoa | Rust text |
@@ -1494,8 +1507,8 @@ The tables give the printed form of each IR node (`../toolchain/ir.md`, section 
 | `x!`, proved, a view of another `T` | `x.as_ref().unwrap()` |
 | `x!`, proved, `string?` read as `&str` | `x.as_deref().unwrap()` |
 | `x!`, not proved | `cn_rt::unwrap(x)`, `cn_rt::unwrap(x.as_ref())`; it traps with `null value` |
-| `a ?? b`, `b` a literal of a plain type or a plain local | `a'.unwrap_or(b')`; `a'.copied().unwrap_or(b')` for `Option<&T>` of a plain `T` |
-| `a ?? b`, other `b` | `match a' { Some(cn_v) => cn_v, None => b' }`, so `b` runs only when `a` is `null` |
+| `a ?? b`, where the printed `b'` holds no call: a number, `bool` or `char` literal, a string literal in the read-only form (`"no note"`), or a local of a plain type | `a'.unwrap_or(b')`; `a'.copied().unwrap_or(b')` for `Option<&T>` of a plain `T`; `a'.as_deref().unwrap_or("text")` for `string?` (the sample `describe`) |
+| `a ?? b`, every other `b` (also `"text".to_string()`) | `match a' { Some(cn_v) => cn_v, None => b' }`, so `b` runs only when `a` is `null` |
 | `x?.f` | `x'.as_ref().map(\|cn_v\| cn_v.f)` for a plain field; `.map(\|cn_v\| cn_v.f.clone())` with a copy mark; `.and_then` when `f` is optional |
 | a narrowed use of `x` (TYP9) | the proved unwrap of the use |
 | an optional element (R3-001) | section 4.2 |
@@ -1508,8 +1521,8 @@ A template as a value prints a block with the buffer `cn_s<n>` of the IR (`Scrat
 
 ```rust
 {
-    let mut cn_s1 = String::with_capacity(71);
-    cn_s1.push('#');
+    let mut cn_s1 = String::with_capacity(34);
+    cn_s1.push_str("#");
     cn_rt::write_int(&mut cn_s1, item.id);
     cn_s1.push_str(" ");
     cn_s1.push_str(&item.name);
@@ -1517,13 +1530,21 @@ A template as a value prints a block with the buffer `cn_s<n>` of the IR (`Scrat
 }
 ```
 
-1. The capacity is the length of the fixed text plus 16 for each hole (STR5).
-2. A fixed part of one `char` prints `push('c')`; a longer part `push_str("...")`.
-3. A hole prints the append form of its type: `push_str` for a string, `push` for a `char`, `cn_rt::write_int`, `cn_rt::write_uint`, `cn_rt::write_float`, `cn_show_<T>_into(&mut cn_s1, x)` for a named type, and `cn_rt::CnShow::cn_show(x, &mut cn_s1)` for a type parameter. A `string` inside another value is quoted with `cn_rt::write_quoted` (`RtOp::Quote`).
-4. A template in an append place (a hole of another template, `print`, `TextWriter.write`, the result of an append form) writes into that buffer and makes no `cn_s<n>`.
+1. The capacity is the length in bytes of the literal parts plus 16 for each hole (`../language/numbers-and-text.md`, section 11.1). Here `#` and ` ` give 2 bytes and the two holes 32, so 34. A `Cond` hole (below) counts as one hole, and the literals inside it are not counted.
+2. A literal part prints `push_str("text")`, also when it has one character (`../language/numbers-and-text.md`, section 11.1). `out` below is the buffer: `&mut cn_s1` for a local buffer, and `cn_out` or `cn_o` for a buffer parameter, which is already a `&mut String`. A method of the buffer takes it as the receiver: `cn_s1.push_str("text")`, `cn_out.push_str("text")`.
+3. A hole prints the part of its type (`../language/numbers-and-text.md`, section 11.1):
+   - `string`: `push_str(&e)`, or `push_str(e)` when `e'` is already a `&str`; `char`: `push(e)`; `bool`: `push_str(if e { "true" } else { "false" })`.
+   - `int` and `i64`: `cn_rt::write_int(out, e)`; `i8` to `u32`: `cn_rt::write_int(out, e as i64)`; `u64`: `cn_rt::write_uint(out, e)`; `float`: `cn_rt::write_float(out, e)`; `f32`: `cn_rt::write_float(out, e as f64)`. A cast stands only where the type is not already `i64`, `u64` or `f64`.
+   - `T?` where `T` is a number, `bool`, `char` or `string`: `match e { Some(cn_v) => <the hole of cn_v>, None => out.push_str("null") }`.
+   - A call of a Canoa `fn` that returns `string`: its append form `cn_f_into(out, args)` (rule 6). `x.toFixed(d)`: `cn_rt::to_fixed(out, x, d)`.
+   - Any other `Display` value: `cn_show_<T>_into(out, x)` for a named or numbered type, with `x` in the read-only form of section 4.1, and `cn_rt::CnShow::cn_show(x, out)` for a type parameter (section 5.6).
+   - A `string` or `char` inside another value is quoted: `cn_rt::write_quoted(out, s)`, `cn_rt::write_quoted_char(out, c)` (`RtOp::Quote`).
+   - A `Cond` part `c ? a : b` (the inner text of an optional, `../toolchain/ir.md`, section 8.3.3) whose results are both string literals prints `out.push_str(if c' { "a" } else { "b" })` (`cn_show_8`). Any other `Cond` part prints the statement `if c' { <the parts of a> } else { <the parts of b> }` (the `note` field of `cn_show_Item`).
+   - `xs.join(sep)` and `xs.map(f).join(sep)` in append position print the loop of `../language/numbers-and-text.md`, section 11.3, with the counter `cn_i<n>` of the IR: `for (cn_i1, cn_v) in (0_i64..).zip(xs'.iter()) { if cn_i1 > 0i64 { <the parts of sep> } <the hole of cn_v> }`.
+4. A template in an append place (a hole of another template, `print`, `w.write`, the result of an append form) writes into that buffer and makes no `cn_s<n>`.
 5. `print(x)` prints `cn_rt::print(|cn_o| <append x to cn_o>);`. The runtime adds the line end and applies the buffer rules of section 11.3.
 6. A function `f` with an append form `cn_f_into(cn_out: &mut String, ...)` returns its text by appending; `f(...)` in a value place calls the value form.
-7. `TextWriter()` prints `cn_rt::CnTextWriter::new()`, `w.write(t)` prints `w.write(t')` (append form), and `w.toString()` prints `w.into_string()` when the IR consumes `w` (its last use, note 12), else `w.to_text()`, which copies.
+7. `TextWriter` is a `String` (`../language/numbers-and-text.md`, section 11.4). `TextWriter()` prints `String::new()`. `w.write(e)` prints the parts of `e` into `w` by rules 2 and 3, with `&mut w` as `out` for a local and `w` for an `&` parameter: `w.push_str("text");`, `cn_rt::write_int(&mut w, n);`. `w.toString()` prints `w` at the last use of an owned local `w` (a move, note 12) and `w.clone()` everywhere else, also for an `&` parameter and a read-only parameter (CD-rust-18). A copy `const w2 = w` prints `w.clone()`.
 
 ### 7.5 Cells and the no-borrow-across-call rule
 
@@ -1532,20 +1553,21 @@ A **cell** holds a value that more than one place can write (TGT3):
 | Shared value | Rust form |
 | --- | --- |
 | a top-level `let` | section 5.7 |
-| a local that a kept lambda captures and some code writes | `std::rc::Rc<std::cell::Cell<T>>` for a plain type, `std::rc::Rc<std::cell::RefCell<T>>` for another type; the lambda captures an `Rc::clone` |
-| a local that a called lambda (an `impl FnMut` argument) writes | a plain `let mut`; the closure borrows it |
+| a local with `LocalRepr::Cell`: a kept lambda captures it and some code writes it | `std::rc::Rc<std::cell::Cell<T>>` for a plain type, `std::rc::Rc<std::cell::RefCell<T>>` for another type; the lambda captures an `Rc::clone` |
+| a local with `LocalRepr::StackCell`: a cell for one call (VAL7; `../toolchain/ir.md`, section 6.3, rule 7) | `std::cell::Cell<T>` for a plain type, `std::cell::RefCell<T>` for another type, on the stack with no `Rc`: `let n: std::cell::Cell<i64> = std::cell::Cell::new(0i64);`; each closure borrows it, and reads and writes follow the rules below |
+| any other local that a called lambda (an `impl FnMut` argument) writes | a plain `let mut`; the closure borrows it |
 
 Reads and writes of a `Cell` are `c.get()` and `c.set(v')`. A `RefCell` follows these rules, so no borrow is held across a call (execution.md, section 5.10, point 4; TGT3):
 
 1. A copy of the value prints `cn_rt::read(c)`, which ends the borrow before it returns.
 2. A view prints `c.borrow()` only when the statement that holds it has no call of user code, no call of a function value and no `await` after the borrow. Else the IR has a copy mark there (VAL8), and the printer writes rule 1.
 3. A write prints `*c.borrow_mut() = v';`. Rust evaluates `v'` before the borrow.
-4. A change in place prints `c.borrow_mut().m(a');`. When an argument holds a call of user code, a function value, an `await` or a use of the same cell, the printer first binds it: `{ let cn_a1: T = a'; c.borrow_mut().m(cn_a1); }` (CD-rust-6).
+4. A change in place prints the form of the member (section 13) with `c.borrow_mut()` in place of the receiver: `c.borrow_mut().clear();` for a native method, and `cn_rt::push(&mut c.borrow_mut(), a');` for a runtime function that takes `&mut xs`. When an argument holds a call of user code, a function value, an `await` or a use of the same cell, the printer first binds it: `{ let cn_a1: T = a'; cn_rt::push(&mut c.borrow_mut(), cn_a1); }` (CD-rust-6).
 5. `legalize` splits a read of a cell out of a statement that writes the same cell (row 16 of the target table), so rules 1 to 4 never meet a read and a write of one cell in one statement.
 
 ## 8. Numbers
 
-`../language/numbers-and-text.md` gives the Rust form of every operator for each proof mark (sections 3.3 and 6; its section 14.1 lists the runtime functions). The printer writes those forms. The four main cases:
+`../language/numbers-and-text.md` gives the Rust form of every operator for each proof mark (sections 3.3 and 6; its section 14.1 lists the runtime functions). The printer writes those forms and the literals of its section 2.4. The table writes a form in parentheses where numbers-and-text.md does; the printer keeps them only where the parentheses rule of section 7.2 asks for them (CD-rust-23). The main cases:
 
 | Canoa (`a`, `b`, `i`: `int`) | Mark | Rust text |
 | --- | --- | --- |
@@ -1555,20 +1577,25 @@ Reads and writes of a `Cell` are `c.get()` and `c.set(v')`. A `RefCell` follows 
 | `xs[i]` | (index) | `xs[i as usize]`; `xs[0]` for a literal |
 | `xs[i] = v` | (index) | `xs[i as usize] = v';` |
 | `a.div(b)` | `zero_test` | `cn_rt::int_div(a, b)` |
-| `a.div(2)` | a literal other than 0 | `a / 2` |
+| `a.div(2)` | no `zero_test` (a literal other than 0) | `(a / 2i64)` |
 | `a % b` | `zero_test` | `cn_rt::int_rem(a, b)` |
-| `int(x)`, `x: float` | | `cn_rt::int_from_float(x)` |
-| `float(a)` | | `a as f64` (exact: `int` has 53 bits) |
-| `i32(a)` | | `cn_rt::fit::<i32, i64>(a)` |
-| `i32.wrap(a)` | | `a as i32` |
+| `a / b` | | `(a as f64 / b as f64)` |
+| `Math.floor(x)`, `x: float` | | `cn_rt::int_from_float(x.floor())` (an `int`, `../language/prelude-and-std.md`, A.2) |
+| `float(a)` | | `(a as f64)` (exact: `int` has 53 bits) |
+| `int(x)`, `x: i32` | | `i64::from(x)` |
+| `i32(a)` | `fit_test` | `cn_rt::fit::<i32, _>(a)` |
+| `i32(a)` | no `fit_test` | `(a as i32)` |
+| `i32.wrap(a)` | | `(a as i32)` |
 | `int(x)`, `x: i64` | | `cn_rt::int_from_i64(x)` |
 | `x + y`, `x: i32` | (fixed width) | `x.wrapping_add(y)` |
 
+`fit_test` is the bit of `../language/numbers-and-text.md`, section 3.4: the IR sets it when a value of the source can fall outside the result type. `int(x)` takes only a whole number (`int.construct<N extends AnyWhole>`), so a `float` becomes an `int` only through `Math.floor`, `Math.ceil`, `Math.trunc` and `Math.round`.
+
 **Index.** An index is an `int`, so it is at most 2^53 - 1 in size. `i as usize` turns a negative `i` into a number above 2^63, and every Rust slice is shorter than that (the runtime holds `assert!(usize::BITS == 64)`). So the native bounds check of `xs[i as usize]` traps every index outside the array, and the panic hook maps its message `index out of bounds: ...` to `canoa: trap: index out of range` (section 11.2). `xs.at(i)` with a negative `i` counts from the end (`cn_rt::arr_at`).
 
-**The growth limit.** An array, a map or a set holds at most 2^31 - 1 elements (TYP3; NUM1). Every runtime function that adds elements tests the length first: `CnMap::insert`, `CnMap::entry`, `CnSet::add`, and the runtime forms of `push`, `unshift`, `splice`, `concat`, `Array.filled` and the spread (`cn_rt::grow(xs.len() + n)`). At 2^31 elements the runtime calls `std::process::abort()`, not a panic, because a boundary must not stop it: the index proofs of NUM1 are false after it (TYP3). Printed code never calls `Vec::push` itself: `xs.push(v)` prints `cn_rt::push(&mut xs, v)`, which tests the length only on the growth path (`xs.len() == xs.capacity()`), then calls `Vec::push`.
+**The growth limit.** An array, a map or a set holds at most 2^31 - 1 elements (TYP3; NUM1). Every runtime function that adds elements tests the new length first: `CnMap::insert` and `CnEntry::set` for a new key, `CnSet::add`, and the runtime forms of `push`, `unshift`, `splice`, `concat`, `Array.filled` and the spread (`cn_rt::grow(xs.len() + n)`, `cn_rt::spread`). A map tests its count of live entries (`grow(self.live + 1)`), not the length of its entry vector, so the holes of removed entries do not count, and a write to a key that is present never stops the process. At 2^31 elements the runtime calls `std::process::abort()`, not a panic, because a boundary must not stop it: the index proofs of NUM1 are false after it (TYP3). Printed code never calls `Vec::push` itself: `xs.push(v)` prints `cn_rt::push(&mut xs, v)`, which tests the length only on the growth path (`xs.len() == xs.capacity()`), then calls `Vec::push`.
 
-**Float.** `float` is `f64` and every operator is native: `a + b`, `a / b` (no trap on 0), `a % b`. `Math.round(x)` prints `cn_rt::round_half_up(x)`; `a ** b` prints `cn_rt::float_pow(a, b)`; `compare(a, b)` prints `cn_rt::float_compare(a, b)` (NaN after every number, TYP7).
+**Float.** `float` is `f64` and every operator is native: `a + b`, `a / b` (no trap on 0), `(a % b)`. `Math.round(x)` returns an `int` and prints `cn_rt::int_from_float(cn_rt::round_half_up(x))`; `a ** b` prints `cn_rt::float_pow(a, b)`; `compare(a, b)` prints `cn_rt::float_compare(a, b)` (NaN after every number, TYP7), and on `f32` `cn_rt::float_compare(a as f64, b as f64)`.
 
 ## 9. Ownership marks
 
@@ -1607,7 +1634,7 @@ Each parameter kind with its argument (section 5.5):
 | `ForEach` with `LoopKind::Consume` | `for x in xs { ... }` |
 | `Chain` with `consuming` | `xs.into_iter()...` |
 | `Match` with `consumed` | `match x { ... }` with bindings by value |
-| `w.toString()` on a `TextWriter` at its last use | `w.into_string()`, which moves the buffer out; else `w.to_text()` (a copy) |
+| `w.toString()` on a `TextWriter` at the last use of an owned local `w` | `w`, which moves the `String` out; else `w.clone()` (a copy; section 7.4, rule 7) |
 | `await t` | `cn_rt::cn_await(&t).await`: the runtime clones the result, which is the one copy mark of the `await` node (execution.md, section 7.4) |
 
 A copy with the reason `CannotMove` (L13) is a `clone()` like every other copy.
@@ -1616,7 +1643,7 @@ A copy with the reason `CannotMove` (L13) is a `clone()` like every other copy.
 
 ### 10.1 When a build unit uses async
 
-A program **uses async** when its `main` is `async` or a module of the build unit holds a `spawn` (execution.md, section 3.6, step 5). A library uses async when one of its modules holds an `async fn`. Only then does the runtime get the part `task` (section 12.1) and the host crate need the `tokio` line of section 2.4. No compiler flag is needed: `LocalRuntime` and `spawn_local` are stable in tokio 1.54, so `--cfg tokio_unstable` is never set.
+A program **uses async** when its `main` is `async` or a module of the build unit holds a `spawn` (execution.md, section 3.6, step 5). A library uses async when one of its modules holds an `async fn` (CD-rust-21): a library has no start function, so the rule of execution.md cannot decide, and an `async fn` is the first form that needs `CnFuture` or tokio. Only then does the runtime get the part `task` (section 12.1) and the host crate need the `tokio` line of section 2.4. No compiler flag is needed: `LocalRuntime` and `spawn_local` are stable in tokio 1.54, so `--cfg tokio_unstable` is never set.
 
 `MainFn` of the IR records only whether `main` is `async`. The printer of the entry module needs the second half of the rule too, so it takes "a module of the build unit holds a `spawn`" from the module records of PRJ7, which the pure step of TOOL2 has for every module (CD-rust-11).
 
@@ -1804,13 +1831,13 @@ pub fn cn_main_async(main: impl std::future::Future<Output = i32> + 'static) -> 
 | Canoa | Rust text |
 | --- | --- |
 | `async fn load(id: int): string { ... }` | `async fn load(id: i64) -> String { ... }` |
-| `const t = spawn load(id)` | `let a0: i64 = id; let t: cn_rt::CnTask<String> = cn_rt::cn_spawn(async move { load(a0).await });` (`a0` is the IR temporary `cn_t<n>`; a read-only parameter of a non-plain type gets `&a0`) |
+| `const t = spawn load(id)` | `let cn_t1: i64 = id; let t: cn_rt::CnTask<String> = cn_rt::cn_spawn(async move { load(cn_t1).await });` (`cn_t1` is the IR temporary that holds the stored argument, ASY1; a read-only parameter of a non-plain type gets `&cn_t1`) |
 | `spawn tick()` | `cn_rt::cn_spawn(tick());` |
 | `await t` | `cn_rt::cn_await(&t).await` |
 | `await Task.all(ts)` | `cn_rt::cn_all(&ts).await` |
 | `await load(id)` | `load(id).await` |
 | `await time.sleep(ms)` | `cn_rt::sleep(ms).await` |
-| an `async` lambda, kept | `std::rc::Rc::new(cn_f1)` with a nested `fn cn_f1<'a>(a: &'a A) -> cn_rt::CnFuture<'a, R> { Box::pin(async move { ... }) }` (CD-rust-12) |
+| an `async` lambda, kept | `std::rc::Rc::new(cn_f1)` with a nested `fn cn_f1<'a>(a: &'a A) -> cn_rt::CnFuture<'a, R> { Box::pin(async move { ... }) }` (CD-rust-12); the parameters take the forms `A'a` of section 4.1, and with no reference parameter the nested `fn` has no `<'a>` and returns `cn_rt::CnFuture<'static, R>` (CD-rust-17) |
 | a call of an async function value `f` | `f(a').await` |
 
 An `async fn` is a native `async fn`; its future is not `Send`, and `spawn_local` runs it on the thread of the isolate (FFI table, `../language/interop.md`, section 12).
@@ -1829,7 +1856,7 @@ A library that uses async has no start function. The host runs Canoa `async` fun
 2. accepts connections in a loop, and runs each connection with `tokio::task::spawn_local` and `hyper::server::conn::http1::Builder::new().serve_connection(hyper_util::rt::TokioIo::new(stream), hyper::service::service_fn(...))`;
 3. reads the whole body of each request with `http_body_util::BodyExt::collect` into a `Request` (method, path, query, `Headers`, body bytes);
 4. runs the handler inside `CnCatch`, the boundary of a request (execution.md, section 7.10). A trap writes its line to standard error as an unobserved trap would, and answers `500` with an empty body; the server goes on;
-5. converts the `Response` (status, `Headers`, body) into a `hyper::Response<http_body_util::Full<bytes::Bytes>>`.
+5. converts the `Response` (status, `Headers`, body) into a `hyper::Response<http_body_util::Full<hyper::body::Bytes>>`. hyper re-exports `Bytes` as `hyper::body::Bytes`, so the crate `bytes` is not a dependency (section 2.3, point 10).
 
 In 0.1 `serve` serves until the program ends and never returns `Ok`; bodies are buffered; there is no streaming, no WebSocket and no TLS (STD4). `http.fetch` is TypeScript only in 0.1 (STD4): the Rust target has no form for it, and a call of it in a build unit with the Rust target is an error of the checker [next].
 
@@ -1951,14 +1978,13 @@ The runtime is one file, `<out>/cn_rt.rs`, the module `crate::canoa::cn_rt` (TGT
 | `state` | `core` | a top-level `let`, a lazy cell, a plain `const` that is not a Rust `const` |
 | `entry` | `error` | a `public` function, an `extern fn` |
 | `range` | `core` | a `Range` value, `.step` in a `for` |
-| `writer` | `text` | `TextWriter` |
 | `task` | `core` | a build unit that uses async (section 10.1) |
 | `sys` | `core` | `time`, `env`, `process` |
 | `html` | `text` | `html.escape` |
 | `http` | `task`, `json`, `map` | `std:http` |
 | `test` | `show` | a test build |
 
-The sample of section 15 uses `core`, `text`, `error`, `map`, `show`, `compare` and `json` (its `num` items are in `text` there).
+`TextWriter` is a `String` and needs no part (section 7.4, rule 7). The sample of section 15 uses `core`, `num`, `text`, `error`, `map`, `show`, `compare` and `json`, so the emitter writes these eight parts whole. Section 15.4 is shorter than that file: it holds only the items that the sample calls, with its `num` items in `text`.
 
 ### 12.2 The items and their signatures
 
@@ -1985,6 +2011,7 @@ Each name is `cn_rt::<name>`. Functions marked (i) carry `#[inline(always)]`.
 | `cn_end` | `pub fn cn_end(status: i32) -> i32` |
 | `grow` | `pub fn grow(len: usize)` (i): `std::process::abort()` when `len` reaches 2^31 |
 | `push`, `extend` | `pub fn push<T>(xs: &mut Vec<T>, v: T)` (i): when `xs.len() == xs.capacity()`, `grow(xs.len() + 1)`, then `xs.push(v)`; `pub fn extend<T, const N: usize>(xs: &mut Vec<T>, vs: [T; N])` with `grow(xs.len() + N)` |
+| `spread`, `spread_move` | `pub fn spread<T: Clone>(xs: &mut Vec<T>, part: &[T])` (i): `grow(xs.len() + part.len())`, then `xs.extend_from_slice(part)`; `pub fn spread_move<T>(xs: &mut Vec<T>, part: Vec<T>)` (i) with the same test, then `xs.extend(part)` |
 
 **`num`** (`../language/numbers-and-text.md`, section 14.1)
 
@@ -2076,8 +2103,6 @@ Also `json_quote(out: &mut String, s: &str)`, `json_unknown(t: &str) -> String`,
 
 **`range`**: `#[derive(Clone, Copy, PartialEq)] pub struct CnRange { pub from: i64, pub to: i64, pub closed: bool, pub reversed: bool, pub step: i64 }` with `new(from: i64, to: i64, closed: bool) -> CnRange`, `reversed(self) -> CnRange`, `step(self, n: i64) -> CnRange`, `iter(self) -> impl Iterator<Item = i64>`.
 
-**`writer`**: `pub struct CnTextWriter { buf: String }` with `new()`, `write(&mut self, t: &str)`, `write_char(&mut self, c: char)`, `into_string(self) -> String`, `to_text(&self) -> String`, and `buf_mut(&mut self) -> &mut String` for the append forms.
-
 **`task`**: section 10.2, and `sleep(ms: i64) -> impl Future<Output = ()>` (`tokio::time::sleep` with `ms` clamped at 0).
 
 **`sys`**: `now() -> i64` (milliseconds since the epoch, through `int_in`), `monotonic() -> f64` (milliseconds since the first call, from `std::time::Instant`), `env_get(name: &str) -> Option<String>` (`std::env::var`, `None` when absent or not Unicode), `args() -> Vec<String>`, `cn_exit(code: i64) -> !` (flush, then `std::process::exit`; traps `conversion out of range` outside 0 to 255).
@@ -2091,6 +2116,16 @@ Also `json_quote(out: &mut String, s: &str)`, `json_unknown(t: &str) -> String`,
 ## 13. The intrinsic table
 
 Each row is one key of `@intrinsic` (`../language/prelude-and-std.md`). The text uses `xs` for an array, `s` for a string, `m` for a map, `b` for `Bytes`, `w` for a `TextWriter`, `r` for a `Result` or a `Range`, `f` for a function argument and `cn_v` for the parameter of a printed closure. An argument prints in the form of its parameter (section 9): `&xs` for a read-only array, `&mut xs` for a `&` array, `k` or `&k` for a key. A result marked "a view" or "a `&str`" follows section 4.4 at a store. A lambda that takes the index of the element works on the pairs of section 7.2.
+
+**The function argument inside a printed closure** (CD-rust-22). In a row, `f(cn_v)` and `f(cn_a, cn_v)` stand for one call of the argument `f` with the names of the printed closure:
+
+- a lambda argument (`Borrowing`) is printed in parentheses and called: `xs.iter().find(|cn_v| (|x: &Item| -> bool { x.id > 0i64 })(cn_v))`; rustc inlines the inner closure, and the `&&T` of `find` and `filter` coerces to the `&T` of the lambda parameter;
+- a function name `g` prints `g(cn_v)`;
+- an `impl FnMut` parameter or an `Rc<dyn Fn>` value `f` prints `f(cn_v)`.
+
+The names of a printed closure are made names with the reserved prefix (`cn_v`, `cn_a`, `cn_k`, section 3.7), so they never hide a user name that the lambda captures.
+
+**Literals and casts in a row.** A literal argument prints by section 7.2 (`9007199254740991i64`). A row that ends in a cast (`xs.len() as i64`) or in an operator takes parentheses where it is an operand or a receiver, by the parentheses rule of section 7.2: `(xs.len() as i64) > 0i64`.
 
 | # | Key | Rust text |
 | --- | --- | --- |
@@ -2112,24 +2147,24 @@ Each row is one key of `@intrinsic` (`../language/prelude-and-std.md`). The text
 | 16 | `result.err` | consumed: `r.err()`; a view: `r.as_ref().err()` |
 | 17 | `type.Task` | `cn_rt::CnTask<T>` |
 | 18 | `task.all` | `cn_rt::cn_all(&ts).await` |
-| 19 | `type.TextWriter` | `cn_rt::CnTextWriter` |
-| 20 | `textwriter.construct` | `cn_rt::CnTextWriter::new()` |
-| 21 | `textwriter.write` | `w.write(t)`; a template argument appends into `w.buf_mut()` |
-| 22 | `textwriter.toString` | `w.into_string()` at the last use (consuming); else `w.to_text()` |
+| 19 | `type.TextWriter` | `String` (`../language/numbers-and-text.md`, section 11.4) |
+| 20 | `textwriter.construct` | `String::new()` |
+| 21 | `textwriter.write` | the parts of `t` into `w` (section 7.4, rules 2, 3 and 7): `w.push_str(t)` for a string; a template argument appends part by part |
+| 22 | `textwriter.toString` | `w` at the last use of an owned local `w` (consuming); else `w.clone()` (section 7.4, rule 7) |
 | 23 | `type.Bytes` | `Vec<u8>` (`&[u8]` read-only) |
 | 24 | `bytes.from` | the argument with its store mark: `xs` (move) or `xs.to_vec()` (copy) |
 | 25 | `bytes.toArray` | `b.to_vec()`; `b` when consumed |
 | 26 | `bytes.length` | `b.len() as i64` |
-| 27 | `bytes.slice` | `cn_rt::bytes_slice(&b, a, e)`; a left-out end is `b.len() as i64` |
+| 27 | `bytes.slice` | `cn_rt::bytes_slice(&b, a, e)`; a left-out start is `0i64` and a left-out end is `9007199254740991i64`; an end `e` of type `int?` is `e.unwrap_or(9007199254740991i64)` (`../language/numbers-and-text.md`, section 12) |
 | 28 | `type.Range` | `cn_rt::CnRange` |
 | 29 | `range.reversed` | `r.reversed()`; in a `for` head `(a..b).rev()` |
 | 30 | `range.step` | `r.step(n)`; in a `for` head `.step_by(cn_rt::step(n))` |
-| 31 | `int.construct` | `x as i64` from `i8`, `i16`, `i32`, `u8`, `u16`, `u32`; `cn_rt::int_from_i64(x)`; `cn_rt::int_from_u64(x)` |
+| 31 | `int.construct` | `x` from `int`; `i64::from(x)` from `i8`, `i16`, `i32`, `u8`, `u16`, `u32`; `cn_rt::int_from_i64(x)` from `i64`; `cn_rt::int_from_u64(x)` from `u64` |
 | 32 | `int.parse` | `cn_rt::parse_int(s)` |
-| 33 | `int.MIN` | `-9007199254740991` |
-| 34 | `int.MAX` | `9007199254740991` |
-| 35 | `int.div` | `cn_rt::int_div(a, b)`; `a / b` for a literal `b` other than 0 |
-| 36 | `float.construct` | `x as f64` |
+| 33 | `int.MIN` | `-9007199254740991i64` |
+| 34 | `int.MAX` | `9007199254740991i64` |
+| 35 | `int.div` | `cn_rt::int_div(a, b)` with `zero_test`; else `(a / b)` (a literal `b` other than 0) |
+| 36 | `float.construct` | `(x as f64)` |
 | 37 | `float.parse` | `cn_rt::parse_float(s)` |
 | 38 | `float.NaN` | `f64::NAN` |
 | 39 | `float.Infinity` | `f64::INFINITY` |
@@ -2138,47 +2173,47 @@ Each row is one key of `@intrinsic` (`../language/prelude-and-std.md`). The text
 | 42 | `float.isNaN` | `x.is_nan()` |
 | 43 | `float.isFinite` | `x.is_finite()` |
 | 44 | `float.toFixed` | `cn_rt::to_fixed(&mut cn_s1, x, d)` into the buffer of the template or of the value form |
-| 45 | `i8.construct` | `x as i8` when every value of the source fits; else `cn_rt::fit::<i8, S>(x)` (traps `conversion out of range`) |
-| 46 | `i8.wrap` | `x as i8` (two's complement bits; never traps) |
+| 45 | `i8.construct` | `cn_rt::fit::<i8, _>(x)` with `fit_test` (traps `conversion out of range`); else `(x as i8)` |
+| 46 | `i8.wrap` | `(x as i8)` (two's complement bits; never traps) |
 | 47 | `i8.MIN` | `i8::MIN` |
 | 48 | `i8.MAX` | `i8::MAX` |
 | 49 | `i8.div` | `cn_rt::wrap_div(a, b)`; `a.wrapping_div(b)` for a literal `b` other than 0 |
-| 50 | `i16.construct` | `x as i16` when every value of the source fits; else `cn_rt::fit::<i16, S>(x)` (traps `conversion out of range`) |
-| 51 | `i16.wrap` | `x as i16` (two's complement bits; never traps) |
+| 50 | `i16.construct` | `cn_rt::fit::<i16, _>(x)` with `fit_test` (traps `conversion out of range`); else `(x as i16)` |
+| 51 | `i16.wrap` | `(x as i16)` (two's complement bits; never traps) |
 | 52 | `i16.MIN` | `i16::MIN` |
 | 53 | `i16.MAX` | `i16::MAX` |
 | 54 | `i16.div` | `cn_rt::wrap_div(a, b)`; `a.wrapping_div(b)` for a literal `b` other than 0 |
-| 55 | `i32.construct` | `x as i32` when every value of the source fits; else `cn_rt::fit::<i32, S>(x)` (traps `conversion out of range`) |
-| 56 | `i32.wrap` | `x as i32` (two's complement bits; never traps) |
+| 55 | `i32.construct` | `cn_rt::fit::<i32, _>(x)` with `fit_test` (traps `conversion out of range`); else `(x as i32)` |
+| 56 | `i32.wrap` | `(x as i32)` (two's complement bits; never traps) |
 | 57 | `i32.MIN` | `i32::MIN` |
 | 58 | `i32.MAX` | `i32::MAX` |
 | 59 | `i32.div` | `cn_rt::wrap_div(a, b)`; `a.wrapping_div(b)` for a literal `b` other than 0 |
-| 60 | `i64.construct` | `x as i64` when every value of the source fits; else `cn_rt::fit::<i64, S>(x)` (traps `conversion out of range`) |
-| 61 | `i64.wrap` | `x as i64` (two's complement bits; never traps) |
+| 60 | `i64.construct` | `cn_rt::fit::<i64, _>(x)` with `fit_test` (traps `conversion out of range`); else `(x as i64)` |
+| 61 | `i64.wrap` | `(x as i64)` (two's complement bits; never traps) |
 | 62 | `i64.MIN` | `i64::MIN` |
 | 63 | `i64.MAX` | `i64::MAX` |
 | 64 | `i64.div` | `cn_rt::wrap_div(a, b)`; `a.wrapping_div(b)` for a literal `b` other than 0 |
-| 65 | `u8.construct` | `x as u8` when every value of the source fits; else `cn_rt::fit::<u8, S>(x)` (traps `conversion out of range`) |
-| 66 | `u8.wrap` | `x as u8` (two's complement bits; never traps) |
+| 65 | `u8.construct` | `cn_rt::fit::<u8, _>(x)` with `fit_test` (traps `conversion out of range`); else `(x as u8)` |
+| 66 | `u8.wrap` | `(x as u8)` (two's complement bits; never traps) |
 | 67 | `u8.MIN` | `u8::MIN` |
 | 68 | `u8.MAX` | `u8::MAX` |
 | 69 | `u8.div` | `cn_rt::wrap_div(a, b)`; `a.wrapping_div(b)` for a literal `b` other than 0 |
-| 70 | `u16.construct` | `x as u16` when every value of the source fits; else `cn_rt::fit::<u16, S>(x)` (traps `conversion out of range`) |
-| 71 | `u16.wrap` | `x as u16` (two's complement bits; never traps) |
+| 70 | `u16.construct` | `cn_rt::fit::<u16, _>(x)` with `fit_test` (traps `conversion out of range`); else `(x as u16)` |
+| 71 | `u16.wrap` | `(x as u16)` (two's complement bits; never traps) |
 | 72 | `u16.MIN` | `u16::MIN` |
 | 73 | `u16.MAX` | `u16::MAX` |
 | 74 | `u16.div` | `cn_rt::wrap_div(a, b)`; `a.wrapping_div(b)` for a literal `b` other than 0 |
-| 75 | `u32.construct` | `x as u32` when every value of the source fits; else `cn_rt::fit::<u32, S>(x)` (traps `conversion out of range`) |
-| 76 | `u32.wrap` | `x as u32` (two's complement bits; never traps) |
+| 75 | `u32.construct` | `cn_rt::fit::<u32, _>(x)` with `fit_test` (traps `conversion out of range`); else `(x as u32)` |
+| 76 | `u32.wrap` | `(x as u32)` (two's complement bits; never traps) |
 | 77 | `u32.MIN` | `u32::MIN` |
 | 78 | `u32.MAX` | `u32::MAX` |
 | 79 | `u32.div` | `cn_rt::wrap_div(a, b)`; `a.wrapping_div(b)` for a literal `b` other than 0 |
-| 80 | `u64.construct` | `x as u64` when every value of the source fits; else `cn_rt::fit::<u64, S>(x)` (traps `conversion out of range`) |
-| 81 | `u64.wrap` | `x as u64` (two's complement bits; never traps) |
+| 80 | `u64.construct` | `cn_rt::fit::<u64, _>(x)` with `fit_test` (traps `conversion out of range`); else `(x as u64)` |
+| 81 | `u64.wrap` | `(x as u64)` (two's complement bits; never traps) |
 | 82 | `u64.MIN` | `u64::MIN` |
 | 83 | `u64.MAX` | `u64::MAX` |
 | 84 | `u64.div` | `cn_rt::wrap_div(a, b)`; `a.wrapping_div(b)` for a literal `b` other than 0 |
-| 85 | `f32.construct` | `x as f32` |
+| 85 | `f32.construct` | `(x as f32)` from `float`; `(x as f64 as f32)` from `int`, `i8` to `u64` |
 | 86 | `math.E` | `std::f64::consts::E` |
 | 87 | `math.LN10` | `std::f64::consts::LN_10` |
 | 88 | `math.LN2` | `std::f64::consts::LN_2` |
@@ -2187,14 +2222,14 @@ Each row is one key of `@intrinsic` (`../language/prelude-and-std.md`). The text
 | 91 | `math.PI` | `std::f64::consts::PI` |
 | 92 | `math.SQRT1_2` | `std::f64::consts::FRAC_1_SQRT_2` |
 | 93 | `math.SQRT2` | `std::f64::consts::SQRT_2` |
-| 94 | `math.abs` | `x.abs()` for `float` and `int`; `x.wrapping_abs()` for a signed fixed type |
-| 95 | `math.sign` | `cn_rt::float_sign(x)` for `float`; `x.signum()` for a whole number |
-| 96 | `math.min` | `cn_rt::float_min(a, b)` for `float`; `a.min(b)` for a whole number |
-| 97 | `math.max` | `cn_rt::float_max(a, b)` for `float`; `a.max(b)` for a whole number |
-| 98 | `math.floor` | `x.floor()` |
-| 99 | `math.ceil` | `x.ceil()` |
-| 100 | `math.trunc` | `x.trunc()` |
-| 101 | `math.round` | `cn_rt::round_half_up(x)` |
+| 94 | `math.abs` | `x.abs()` for `float`, `f32` and `int`; `x.wrapping_abs()` for a signed fixed type; `x` for an unsigned type |
+| 95 | `math.sign` | `cn_rt::float_sign(x)` for `float`; `(cn_rt::float_sign(x as f64) as f32)` for `f32`; `x.signum()` for `int` and a signed fixed type; `x.min(1)` for an unsigned type |
+| 96 | `math.min` | `cn_rt::float_min(a, b)` for `float`; `(cn_rt::float_min(a as f64, b as f64) as f32)` for `f32`; `a.min(b)` for a whole number. More than two arguments nest from the left: `Math.min(a, b, c)` prints the form of `Math.min(Math.min(a, b), c)` |
+| 97 | `math.max` | `cn_rt::float_max(a, b)` for `float`; `(cn_rt::float_max(a as f64, b as f64) as f32)` for `f32`; `a.max(b)` for a whole number; more arguments nest as for `math.min` |
+| 98 | `math.floor` | `cn_rt::int_from_float(x.floor())` (the result is an `int`) |
+| 99 | `math.ceil` | `cn_rt::int_from_float(x.ceil())` |
+| 100 | `math.trunc` | `cn_rt::int_from_float(x.trunc())` |
+| 101 | `math.round` | `cn_rt::int_from_float(cn_rt::round_half_up(x))` |
 | 102 | `math.sqrt` | `x.sqrt()` |
 | 103 | `math.sin` | `x.sin()` |
 | 104 | `math.cos` | `x.cos()` |
@@ -2212,46 +2247,46 @@ Each row is one key of `@intrinsic` (`../language/prelude-and-std.md`). The text
 | 116 | `char.construct` | `cn_rt::char_from(n)` |
 | 117 | `char.code` | `c as i64` |
 | 118 | `string.construct` | `cn_show_T(&x)` for a named type; `x.to_string()` for a string; else the value form of a template with one hole (section 7.4) |
-| 119 | `string.fromUtf8` | `String::from_utf8(b.to_vec()).ok()`; `String::from_utf8(b).ok()` when `b` moves |
+| 119 | `string.fromUtf8` | `std::str::from_utf8(&b).ok().map(str::to_owned)` (`../language/numbers-and-text.md`, section 12) |
 | 120 | `string.isEmpty` | `s.is_empty()` |
 | 121 | `string.count` | `cn_rt::str_count(s)` |
 | 122 | `string.chars` | `s.chars().collect::<Vec<char>>()` |
 | 123 | `string.bytes` | `s.as_bytes().to_vec()` |
 | 124 | `string.at` | `cn_rt::str_at(s, i)` |
-| 125 | `string.slice` | `cn_rt::str_slice(s, a, b)`; `cn_rt::str_slice_from(s, a)` without an end (a `&str`, section 4.4) |
+| 125 | `string.slice` | `cn_rt::str_slice(s, a, b)`; `cn_rt::str_slice_from(s, a)` without an end (a `&str`, section 4.4); an end `b` of type `int?` is `b.unwrap_or(9007199254740991i64)`; `s.slice()` is `s` (`../language/numbers-and-text.md`, section 9.2) |
 | 126 | `string.indexOf` | `cn_rt::str_index_of(s, t)` |
 | 127 | `string.lastIndexOf` | `cn_rt::str_last_index_of(s, t)` |
 | 128 | `string.includes` | `s.contains(t)` |
 | 129 | `string.startsWith` | `s.starts_with(t)` |
 | 130 | `string.endsWith` | `s.ends_with(t)` |
-| 131 | `string.split` | `cn_rt::str_split(s, t)` |
-| 132 | `string.lines` | `s.lines().map(\|cn_v\| cn_v.to_string()).collect::<Vec<String>>()` |
+| 131 | `string.split` | native `s.split(t).map(String::from).collect::<Vec<String>>()` when `t` is a non-empty literal; else `cn_rt::str_split(s, t)` |
+| 132 | `string.lines` | `s.lines().map(String::from).collect::<Vec<String>>()` |
 | 133 | `string.trim` | `cn_rt::str_trim(s)` (a `&str`) |
 | 134 | `string.trimStart` | `cn_rt::str_trim_start(s)` (a `&str`) |
 | 135 | `string.trimEnd` | `cn_rt::str_trim_end(s)` (a `&str`) |
-| 136 | `string.replaceAll` | `cn_rt::str_replace_all(s, t, r)` |
+| 136 | `string.replaceAll` | native `s.replace(t, r)` when `r` is a literal with no `$`; else `cn_rt::str_replace_all(s, t, r)` |
 | 137 | `string.toUpperCase` | `s.to_uppercase()` |
 | 138 | `string.toLowerCase` | `s.to_lowercase()` |
 | 139 | `string.padStart` | `cn_rt::str_pad_start(s, n, f)`; a left-out fill is `" "` |
 | 140 | `string.padEnd` | `cn_rt::str_pad_end(s, n, f)`; a left-out fill is `" "` |
 | 141 | `string.repeat` | `cn_rt::str_repeat(s, n)` |
-| 142 | `string.before` | `s.split_once(t).map(\|cn_v\| cn_v.0)` (a `&str`) |
-| 143 | `string.after` | `s.split_once(t).map(\|cn_v\| cn_v.1)` (a `&str`) |
-| 144 | `string.beforeLast` | `s.rsplit_once(t).map(\|cn_v\| cn_v.0)` (a `&str`) |
-| 145 | `string.afterLast` | `s.rsplit_once(t).map(\|cn_v\| cn_v.1)` (a `&str`) |
+| 142 | `string.before` | `s.split_once(t).map(\|(cn_v, _)\| cn_v)` (a `&str`) |
+| 143 | `string.after` | `s.split_once(t).map(\|(_, cn_v)\| cn_v)` (a `&str`) |
+| 144 | `string.beforeLast` | `s.rsplit_once(t).map(\|(cn_v, _)\| cn_v)` (a `&str`) |
+| 145 | `string.afterLast` | `s.rsplit_once(t).map(\|(_, cn_v)\| cn_v)` (a `&str`) |
 | 146 | `string.stripPrefix` | `s.strip_prefix(t)` (a `&str`) |
 | 147 | `string.stripSuffix` | `s.strip_suffix(t)` (a `&str`) |
 | 148 | `string.splitOnce` | `s.split_once(t)`; at a store `.map(\|cn_v\| (cn_v.0.to_string(), cn_v.1.to_string()))` |
 | 149 | `array.filled` | `cn_rt::arr_filled(n, v)` |
 | 150 | `array.length` | `xs.len() as i64` |
-| 151 | `array.at` | `xs.get(i as usize)` for a literal `i >= 0`; else `cn_rt::arr_at(&xs, i)` (a view) |
+| 151 | `array.at` | `xs.get(<n>)` for a literal `n >= 0` (a `usize` literal with no suffix: `items.get(0)` in the sample); else `cn_rt::arr_at(&xs, i)` (a view) |
 | 152 | `array.first` | `xs.first()` (a view) |
 | 153 | `array.last` | `xs.last()` (a view) |
 | 154 | `array.push` | `cn_rt::push(&mut xs, v)`; several values `cn_rt::extend(&mut xs, [a, b])` |
-| 155 | `array.pop` | `xs.pop()` |
+| 155 | `array.pop` | `xs.pop()`; `xs.pop().flatten()` on `(T?)[]` (section 4.2) |
 | 156 | `array.shift` | `cn_rt::arr_shift(&mut xs)` |
 | 157 | `array.unshift` | `cn_rt::arr_insert_front(&mut xs, vec![a, b])` |
-| 158 | `array.splice` | `cn_rt::arr_splice(&mut xs, start, count, vec![items])`; a left-out count is `9007199254740991` |
+| 158 | `array.splice` | `cn_rt::arr_splice(&mut xs, start, count, vec![items])`; a left-out count is `9007199254740991i64` |
 | 159 | `array.clear` | `xs.clear()` |
 | 160 | `array.swap` | `cn_rt::arr_swap(&mut xs, i, j)` |
 | 161 | `array.slice` | `cn_rt::arr_slice(&xs, a, Some(b))`; `None` without an end |
@@ -2271,9 +2306,9 @@ Each row is one key of `@intrinsic` (`../language/prelude-and-std.md`). The text
 | 175 | `array.entries` | `(0_i64..).zip(xs.iter().cloned()).collect::<Vec<(i64, T)>>()`; in a `for` head the pairs of section 7.1 |
 | 176 | `array.reverse` | `xs.reverse()` |
 | 177 | `array.toReversed` | `xs.iter().rev().cloned().collect::<Vec<T>>()` |
-| 178 | `array.sort.cmp` | `cn_rt::arr_sort_by(&mut xs, \|a, b\| f(a, b))` |
+| 178 | `array.sort.cmp` | `cn_rt::arr_sort_by(&mut xs, \|cn_a, cn_v\| f(cn_a, cn_v))` |
 | 179 | `array.sortBy` | `cn_rt::arr_sort_key(&mut xs, \|cn_v\| f(cn_v))` |
-| 180 | `array.toSorted.cmp` | `{ let mut cn_v: Vec<T> = xs.to_vec(); cn_rt::arr_sort_by(&mut cn_v, \|a, b\| f(a, b)); cn_v }` |
+| 180 | `array.toSorted.cmp` | `{ let mut cn_v: Vec<T> = xs.to_vec(); cn_rt::arr_sort_by(&mut cn_v, \|cn_a, cn_v\| f(cn_a, cn_v)); cn_v }` |
 | 181 | `array.includes` | `xs.contains(&v)` |
 | 182 | `array.indexOf` | `cn_rt::arr_index_of(&xs, &v)` |
 | 183 | `array.lastIndexOf` | `cn_rt::arr_last_index_of(&xs, &v)` |
@@ -2291,8 +2326,8 @@ Each row is one key of `@intrinsic` (`../language/prelude-and-std.md`). The text
 | 195 | `map.clear` | `m.clear()` |
 | 196 | `map.keys` | `m.keys().cloned().collect::<Vec<K>>()` |
 | 197 | `map.values` | `m.values().cloned().collect::<Vec<V>>()` |
-| 198 | `map.entries` | `m.iter().map(\|(k, v)\| (k.clone(), v.clone())).collect::<Vec<(K, V)>>()`; in a `for` head `m.iter()` |
-| 199 | `map.forEach` | `for (k, v) in m.iter() { f(v, k); }` |
+| 198 | `map.entries` | `m.iter().map(\|(cn_k, cn_v)\| (cn_k.clone(), cn_v.clone())).collect::<Vec<(K, V)>>()`; in a `for` head `m.iter()` |
+| 199 | `map.forEach` | `for (cn_k, cn_v) in m.iter() { f(cn_v, cn_k); }` |
 | 200 | `type.Set` | `cn_rt::CnSet<T>` |
 | 201 | `set.construct` | `cn_rt::CnSet::<T>::new()` |
 | 202 | `set.construct.values` | `cn_rt::CnSet::from_values(values)` |
@@ -2465,27 +2500,27 @@ pub(crate) enum Shape {
 // src/shapes.cn:1
 pub(crate) fn cn_cmp_Shape(a: Shape, b: Shape) -> i64 {
     let i: i64 = match a {
-        Shape::Circle { .. } => 0,
-        Shape::Rect { .. } => 1,
-        Shape::Empty => 2,
+        Shape::Circle { .. } => 0i64,
+        Shape::Rect { .. } => 1i64,
+        Shape::Empty => 2i64,
     };
     let j: i64 = match b {
-        Shape::Circle { .. } => 0,
-        Shape::Rect { .. } => 1,
-        Shape::Empty => 2,
+        Shape::Circle { .. } => 0i64,
+        Shape::Rect { .. } => 1i64,
+        Shape::Empty => 2i64,
     };
     if i != j {
-        return if i < j { -1 } else { 1 };
+        return if i < j { -1i64 } else { 1i64 };
     }
     match a {
         Shape::Circle { radius: x1 } => {
             match b {
                 Shape::Circle { radius: y1 } => {
                     let c1: i64 = cn_rt::float_compare(x1, y1);
-                    if c1 != 0 {
+                    if c1 != 0i64 {
                         return c1;
                     }
-                    return 0;
+                    return 0i64;
                 }
                 _ => {
                     unreachable!();
@@ -2496,14 +2531,14 @@ pub(crate) fn cn_cmp_Shape(a: Shape, b: Shape) -> i64 {
             match b {
                 Shape::Rect { width: y1, height: y2 } => {
                     let c1: i64 = cn_rt::float_compare(x1, y1);
-                    if c1 != 0 {
+                    if c1 != 0i64 {
                         return c1;
                     }
                     let c2: i64 = cn_rt::float_compare(x2, y2);
-                    if c2 != 0 {
+                    if c2 != 0i64 {
                         return c2;
                     }
-                    return 0;
+                    return 0i64;
                 }
                 _ => {
                     unreachable!();
@@ -2513,7 +2548,7 @@ pub(crate) fn cn_cmp_Shape(a: Shape, b: Shape) -> i64 {
         Shape::Empty => {
             match b {
                 Shape::Empty => {
-                    return 0;
+                    return 0i64;
                 }
                 _ => {
                     unreachable!();
@@ -2537,7 +2572,7 @@ pub(crate) fn cn_show_Shape(x: Shape) -> String {
         }
         Shape::Rect { width: a1, height: a2 } => {
             return {
-                let mut cn_s2 = String::with_capacity(39);
+                let mut cn_s2 = String::with_capacity(40);
                 cn_s2.push_str("Rect(");
                 cn_rt::write_float(&mut cn_s2, a1);
                 cn_s2.push_str(", ");
@@ -2624,14 +2659,14 @@ impl cn_rt::CnJson for Shape {
     fn cn_jsonr(r: &mut cn_rt::CnJsonReader<'_>) -> Self {
         let k: Option<String> = r.find_kind();
         if k.is_none() {
-            return Shape::Circle { radius: 0.0 };
+            return Shape::Circle { radius: 0f64 };
         }
         match k.as_deref().unwrap() {
             "Circle" => {
                 let mut v1: Option<f64> = None;
                 let mut e1: Option<cn_rt::json::JsonError> = None;
                 if !r.read_object() {
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 loop {
                     let k: Option<String> = r.next_key();
@@ -2650,11 +2685,11 @@ impl cn_rt::CnJson for Shape {
                 }
                 if e1.is_some() {
                     r.put_error(e1.unwrap());
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 if v1.is_none() {
                     r.fail_member("radius", "missing field");
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 return Shape::Circle { radius: v1.unwrap() };
             }
@@ -2664,7 +2699,7 @@ impl cn_rt::CnJson for Shape {
                 let mut v2: Option<f64> = None;
                 let mut e2: Option<cn_rt::json::JsonError> = None;
                 if !r.read_object() {
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 loop {
                     let k: Option<String> = r.next_key();
@@ -2687,25 +2722,25 @@ impl cn_rt::CnJson for Shape {
                 }
                 if e1.is_some() {
                     r.put_error(e1.unwrap());
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 if v1.is_none() {
                     r.fail_member("width", "missing field");
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 if e2.is_some() {
                     r.put_error(e2.unwrap());
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 if v2.is_none() {
                     r.fail_member("height", "missing field");
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 return Shape::Rect { width: v1.unwrap(), height: v2.unwrap() };
             }
             "Empty" => {
                 if !r.read_object() {
-                    return Shape::Circle { radius: 0.0 };
+                    return Shape::Circle { radius: 0f64 };
                 }
                 loop {
                     let k: Option<String> = r.next_key();
@@ -2723,7 +2758,7 @@ impl cn_rt::CnJson for Shape {
             _ => {
                 r.fail_member("kind", &cn_rt::json_unknown(k.as_deref().unwrap()));
                 r.skip();
-                return Shape::Circle { radius: 0.0 };
+                return Shape::Circle { radius: 0f64 };
             }
         }
     }
@@ -2820,7 +2855,7 @@ impl cn_rt::CnJson for Item {
         let mut v5: Option<String> = None;
         let mut e5: Option<cn_rt::json::JsonError> = None;
         if !r.read_object() {
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         loop {
             let k: Option<String> = r.next_key();
@@ -2829,7 +2864,7 @@ impl cn_rt::CnJson for Item {
             }
             match k.as_deref().unwrap() {
                 "id" => {
-                    v1 = Some(r.read_whole(-9007199254740991, 9007199254740991));
+                    v1 = Some(r.read_whole(-9007199254740991i64, 9007199254740991i64));
                     e1 = r.take_error();
                 }
                 "name" => {
@@ -2855,39 +2890,39 @@ impl cn_rt::CnJson for Item {
         }
         if e1.is_some() {
             r.put_error(e1.unwrap());
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if v1.is_none() {
             r.fail_member("id", "missing field");
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if e2.is_some() {
             r.put_error(e2.unwrap());
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if v2.is_none() {
             r.fail_member("name", "missing field");
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if e3.is_some() {
             r.put_error(e3.unwrap());
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if v3.is_none() {
             r.fail_member("shape", "missing field");
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if e4.is_some() {
             r.put_error(e4.unwrap());
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if v4.is_none() {
             r.fail_member("tags", "missing field");
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         if e5.is_some() {
             r.put_error(e5.unwrap());
-            return Item { id: 0, name: String::new(), shape: Shape::Circle { radius: 0.0 }, tags: Vec::<String>::new(), note: None };
+            return Item { id: 0i64, name: String::new(), shape: Shape::Circle { radius: 0f64 }, tags: Vec::<String>::new(), note: None };
         }
         return Item { id: v1.unwrap(), name: v2.unwrap(), shape: v3.unwrap(), tags: v4.unwrap(), note: v5 };
     }
@@ -2899,7 +2934,7 @@ impl Shape {
         return match self {
             Shape::Circle { radius: r } => std::f64::consts::PI * r * r,
             Shape::Rect { width: w, height: h } => w * h,
-            Shape::Empty => 0.0,
+            Shape::Empty => 0f64,
         };
     }
 }
@@ -2907,7 +2942,7 @@ impl Shape {
 // src/shapes.cn:25
 fn largest<T: Clone>(items: &[T], mut size: impl FnMut(&T) -> f64) -> Option<T> {
     let mut best: Option<T> = None;
-    let mut bestSize: f64 = -1.0;
+    let mut bestSize: f64 = -1f64;
     for item in items.iter() {
         let s: f64 = size(item);
         if s > bestSize {
@@ -2921,7 +2956,7 @@ fn largest<T: Clone>(items: &[T], mut size: impl FnMut(&T) -> f64) -> Option<T> 
 // src/shapes.cn:38
 fn rename(item: &mut Item, name: String) {
     item.name = name;
-    item.tags.push("renamed".to_string());
+    cn_rt::push(&mut item.tags, "renamed".to_string());
 }
 
 // src/shapes.cn:43
@@ -2959,7 +2994,7 @@ fn cn_describe_into(cn_out: &mut String, item: &Item) {
 
 // src/shapes.cn:48
 fn check(item: &Item) -> Result<Item, cn_rt::CnError> {
-    if item.id < 0 {
+    if item.id < 0i64 {
         return Err(cn_rt::CnError::new("negative id"));
     }
     return Ok(item.clone());
@@ -2978,8 +3013,8 @@ fn firstValid(items: &[Item]) -> Result<String, cn_rt::CnError> {
 // src/shapes.cn:61
 pub(crate) fn main() {
     let mut items: Vec<Item> = vec![
-        Item { id: 1, name: "disc".to_string(), shape: Shape::Circle { radius: 2.0 }, tags: Vec::<String>::new(), note: None },
-        Item { id: 2, name: "card".to_string(), shape: Shape::Rect { width: 3.0, height: 4.5 }, tags: vec!["flat".to_string()], note: Some("blue".to_string()) },
+        Item { id: 1i64, name: "disc".to_string(), shape: Shape::Circle { radius: 2f64 }, tags: Vec::<String>::new(), note: None },
+        Item { id: 2i64, name: "card".to_string(), shape: Shape::Rect { width: 3f64, height: 4.5f64 }, tags: vec!["flat".to_string()], note: Some("blue".to_string()) },
     ];
     rename(&mut items[0], "wheel".to_string());
     let mut byTag: cn_rt::CnMap<String, i64> = cn_rt::CnMap::new();
@@ -2987,7 +3022,7 @@ pub(crate) fn main() {
         for tag in item.tags.iter() {
             {
                 let mut cn_e = byTag.entry(tag);
-                cn_e.set(cn_rt::int_add(cn_e.get().copied().unwrap_or(0), 1));
+                cn_e.set(cn_rt::int_add(cn_e.get().copied().unwrap_or(0i64), 1i64));
             }
         }
     }
@@ -3034,7 +3069,7 @@ fn cn_show_4(x: &[String]) -> String {
     let mut s: String = String::new();
     s.push_str("[");
     for (i, e) in (0_i64..).zip(x.iter()) {
-        if i > 0 {
+        if i > 0i64 {
             s.push_str(", ");
         }
         cn_rt::write_quoted(&mut s, e);
@@ -3047,7 +3082,7 @@ fn cn_show_4(x: &[String]) -> String {
 fn cn_show_4_into(cn_out: &mut String, x: &[String]) {
     cn_out.push_str("[");
     for (i, e) in (0_i64..).zip(x.iter()) {
-        if i > 0 {
+        if i > 0i64 {
             cn_out.push_str(", ");
         }
         cn_rt::write_quoted(cn_out, e);
@@ -3060,30 +3095,30 @@ fn cn_show_4_into(cn_out: &mut String, x: &[String]) {
 fn cn_show_8(x: &cn_rt::CnMap<String, i64>) -> String {
     let mut s: String = String::new();
     s.push_str("Map {");
-    let mut n: i64 = 0;
+    let mut n: i64 = 0i64;
     for (k, v) in x.iter() {
-        s.push_str(if n == 0 { " " } else { ", " });
-        n = n.wrapping_add(1);
+        s.push_str(if n == 0i64 { " " } else { ", " });
+        n = n.wrapping_add(1i64);
         cn_rt::write_quoted(&mut s, k);
         s.push_str(": ");
         cn_rt::write_int(&mut s, *v);
     }
-    s.push_str(if n == 0 { "}" } else { " }" });
+    s.push_str(if n == 0i64 { "}" } else { " }" });
     return s;
 }
 
 // src/shapes.cn:79
 fn cn_show_8_into(cn_out: &mut String, x: &cn_rt::CnMap<String, i64>) {
     cn_out.push_str("Map {");
-    let mut n: i64 = 0;
+    let mut n: i64 = 0i64;
     for (k, v) in x.iter() {
-        cn_out.push_str(if n == 0 { " " } else { ", " });
-        n = n.wrapping_add(1);
+        cn_out.push_str(if n == 0i64 { " " } else { ", " });
+        n = n.wrapping_add(1i64);
         cn_rt::write_quoted(cn_out, k);
         cn_out.push_str(": ");
         cn_rt::write_int(cn_out, *v);
     }
-    cn_out.push_str(if n == 0 { "}" } else { " }" });
+    cn_out.push_str(if n == 0i64 { "}" } else { " }" });
     return;
 }
 ```
@@ -3319,6 +3354,23 @@ pub fn cn_end(status: i32) -> i32 {
     status
 }
 
+/// Stops the process when a collection would reach 2^31 elements (TYP3).
+#[inline(always)]
+pub fn grow(len: usize) {
+    if len >= 2147483648 {
+        std::process::abort();
+    }
+}
+
+/// `xs.push(v)`: tests the length only on the growth path.
+#[inline(always)]
+pub fn push<T>(xs: &mut Vec<T>, v: T) {
+    if xs.len() == xs.capacity() {
+        grow(xs.len() + 1);
+    }
+    xs.push(v);
+}
+
 // ---- part text ----
 
 /// The nested text of a `string` (STR7).
@@ -3538,9 +3590,6 @@ impl<K: std::hash::Hash + Eq, V> CnMap<K, V> {
 
     /// Makes room for one more entry: grows the table, or packs the holes.
     fn reserve_one(&mut self) {
-        if self.entries.len() + 1 >= 2147483648 {
-            std::process::abort();
-        }
         if (self.entries.len() + 1) * 2 <= self.table.len() {
             return;
         }
@@ -3617,6 +3666,7 @@ where
                 }
             }
             None => {
+                grow(self.map.live + 1);
                 let i = self.map.entries.len();
                 self.map.entries.push(Some((self.hash, self.key.to_owned(), value)));
                 self.map.table[self.slot] = i as u32;
@@ -4489,7 +4539,7 @@ impl<T: CnJson> CnJson for Vec<T> {
         let mut xs = Vec::new();
         if r.read_array() {
             while r.next_elem() {
-                xs.push(T::cn_jsonr(r));
+                push(&mut xs, T::cn_jsonr(r));
             }
         }
         xs
@@ -4555,6 +4605,13 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | the task part (section 10.2) with tokio 1.54.1: `spawn` of a child, `Task.all` of three tasks, `await` of a spawned task, an async function value through `cn_f1`, and an unobserved trap | `RUSTFLAGS="-D warnings" cargo build --offline --release && ./target/release/app` | `main`, `child`, `[1, 4, 9]`, `16`, `5`, then `canoa: trap: index out of range` on standard error and status 70 |
 | traps (section 11.2) | a program that indexes past the end, and the same with `-C panic=abort` | `canoa: trap: index out of range`, status 70 in both; standard output is written before the trap line |
 | JSON (section 6.4) | the `Item` round trip and the lines of `run/json/generic-optional/` | equal to the expected lines |
+| the shared sample after the repairs of the verifier (capacities, `cn_rt::push`, literals with suffixes, `grow`), with and without `-O` | `rustc --edition 2024 -D warnings [-O] shapes.rs -o shapes && ./shapes` | no warning; status 0; the four lines equal `expected.txt`; the blocks of sections 6.2 and 6.3 are equal to their text in section 15.2 |
+| the declarations of sections 5.1 to 5.7 after the repairs of the verifier (literals with suffixes, `cn_rt::push` through a `RefMut`, `Counter.DEFAULT`), with the runtime of section 15.4 and the part `state` written from its signatures in section 12.2 | `rustc --edition 2024 -D warnings decl.rs -o decl && ./decl` | compiles; `a=2 Some(9) green main=0 ["start", "n1"] n2 [1, 2, 3] 3` |
+| a local `Some` and a parameter `None` (section 3.5) | `rustc --edition 2024 a.rs` | E0530 for `let Some = 3`; E0308 for `fn f(None: i64)` |
+| `async` function types (CD-rust-17) | `rustc --edition 2024 b.rs`, and the task part of section 10.2 with the core part of section 15.4 and tokio 1.54.1 (`RUSTFLAGS="-D warnings" cargo build --offline --release`) | `Rc<dyn for<'a> Fn(&'a str, i64) -> CnFuture<'a, i64>>` and `Rc<dyn Fn(i64) -> CnFuture<'static, i64>>` compile and run (`[1, 4, 9] 16 5 5`); `'_` in the result is E0106 with no reference parameter and with two |
+| the closure call of CD-rust-22, `cn_rt::push` through a `RefMut` (section 5.7) | `rustc --edition 2024 -D warnings b.rs && ./b` | `find`, `filter`, `position` and `sort_by` with `(\|x: &Item\| ...)(cn_v)` compile; `cn_rt::push(&mut cn_rt::state(&LOG).borrow_mut(), v)` compiles |
+| literals with suffixes (section 7.2) | `rustc --edition 2024 m2.rs` | `2.0.sqrt()` is E0689; `2f64.sqrt()` compiles |
+| parentheses (CD-rust-23) | `rustc --edition 2024 p.rs q.rs` | `unused_parens` for `(a as f64)` as a `let` value, an assigned value, a function or method argument, a `return` value, a closure body, an `if` or `while` condition, a `match` subject and an index; no lint for an operand, a receiver, a struct field or an array element; `xs.len() as i64 < 5` is a parse error |
 
 ## 17. Chapter decisions
 
@@ -4563,7 +4620,7 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-1 | A plain record or enum derives `Copy` and is passed by value. | VAL3 makes a plain type a value; `Copy` lets the printer pass and store it without `clone()` (G1, G2). | 4.1, 5.1 |
 | CD-rust-2 | The name and the parameters of an `extern fn` are `snake_case` in both forms; two names of one scope that are equal after a conversion are an error. | interop.md sections 3.2 and 3.3 name host and inline functions in `snake_case`; a silent collision would break the build. | 3.5 |
 | CD-rust-3 | A top-level `const` or `let` is `UPPER_SNAKE`; a module never imports a `const` or `static` of another module; a local with the Rust name of a top-level binding of its module is an error. | Rust reads such a local as a constant pattern (E0005, E0308), and SYN3 allows the hiding. | 3.6 |
-| CD-rust-4 | A local or parameter named `self`, `super`, `crate` or `Self` is written `cn_<name>`. | `r#` cannot escape these words; MOD5 already uses the prefix for fields and methods. | 3.5 |
+| CD-rust-4 | A local, a parameter or a pattern name `self`, `super`, `crate`, `Self`, `None`, `Some`, `Ok` or `Err` is written `cn_<name>`. | `r#` cannot escape the first four words; Rust reads the last four as variants of its prelude (E0530, E0308; section 16); MOD5 already uses the prefix for fields and methods. | 3.5 |
 | CD-rust-5 | A use of a Rust prelude item in a module that declares the same name is written with its full path, `::std::` when the module declares `std` or `core`. | A module may declare `Result` or `Some`; the generated code must still reach the Rust items. | 3.5 |
 | CD-rust-6 | The cell rules of section 7.5; an argument that could reach the cell is bound first to `cn_a<i>`. | No `RefCell` borrow may live across a call (TGT3; execution.md, section 5.10). | 3.7, 7.5 |
 | CD-rust-7 | `wrap_div` and `wrap_rem` are generic over the runtime trait `CnFixed`. | numbers-and-text.md 14.1 asks for one function name for eight types, and Rust has no overloading. | 12.2 |
@@ -4571,11 +4628,18 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-9 | A test is `cn_test_<index>`; the test program is `<out>/cn_tests.rs` with `cn_rt::cn_test_run`. | ir.md 12.5 has no made name for a test function; `Test::index` is unique in a module. | 5.10 |
 | CD-rust-10 | A type argument `i64` or `Bytes` for a `Json` type parameter is an error with the Rust target. | Two Canoa types share one Rust type and one trait impl (E0119); fields and plain values keep their own codecs. | 6.4 |
 | CD-rust-11 | The printer of the entry module takes "a module holds a `spawn`" from the module records of PRJ7. | `MainFn` records only `is_async`; execution.md 3.6 step 5 needs both facts. | 10.1 |
-| CD-rust-12 | A kept `async` function value is `Rc::new(cn_f<i>)` with a nested generic-lifetime `fn` that returns `cn_rt::CnFuture<'a, R>`. | A closure cannot name the lifetime of its argument in its result; a `fn` item can (checked, section 16). | 10.3 |
+| CD-rust-12 | A kept `async` function value is `Rc::new(cn_f<i>)` with a nested generic-lifetime `fn` that returns `cn_rt::CnFuture<'a, R>`; with no reference parameter the `fn` has no lifetime parameter and returns `cn_rt::CnFuture<'static, R>`. | A closure cannot name the lifetime of its argument in its result; a `fn` item can (checked, section 16). | 10.3 |
 | CD-rust-13 | In a test build, `finish` calls `cn_test_trap` for an unobserved trap; a program never holds that line. | execution.md 7.8 `finish`, step 3, and section 8.5. | 10.2 |
 | CD-rust-14 | A module file and a folder with the same name share one `mod`; an item named like a child module is an error. | This is the Rust layout of `x.rs` and `x/`; MOD5 has no rule for it. | 3.1 |
 | CD-rust-15 | A lazy `const` holds `T` in `CnLazy<T>`, with no `Cell` or `RefCell`. | Nothing writes a `const`; a view of it needs no borrow. | 5.7 |
 | CD-rust-16 | A plain `const` without a Rust constant form is a leaked `&'static T` in a `thread_local!`, read with `cn_rt::constant`. | execution.md 4.7 asks for a `thread_local!` with the native lazy initializer; the leak gives a `&'static` view without a closure. | 5.7 |
+| CD-rust-17 | The type of an `async` function value is `Rc<dyn for<'a> Fn(A'a) -> cn_rt::CnFuture<'a, R'>>`, with `'a` on every reference of the parameter forms; with no reference it is `Rc<dyn Fn(A') -> cn_rt::CnFuture<'static, R'>>`. | `'_` in the result is E0106 with no reference parameter and ambiguous with two; `for<'a>` serves every count (section 16). | 4.1, 10.3 |
+| CD-rust-18 | The read-only form of `TextWriter` is `&String`; `w.toString()` is `w` at the last use of an owned local and `w.clone()` everywhere else. | numbers-and-text.md 11.4 fixes the type `String` and the two forms of `toString`, but no read-only form; `&String` keeps `w.clone()` a `String` in every position. | 4.1, 7.4, 9 |
+| CD-rust-19 | A loop over a map or a set binds views also when the IR marks it `Consume`. | `CnMap` and `CnSet` have no consuming iterator in 0.1; a store of the loop variable copies, which is correct and only slower. | 7.1 |
+| CD-rust-20 | A `Borrowing` lambda is always an `impl FnMut` argument; Rust 0.1 prints no `&dyn FnMut`. | ir.md 12.4 allows both; one form keeps one text for each node (TGT7). | 7.2 |
+| CD-rust-21 | A library uses async when one of its modules holds an `async fn`. | execution.md 3.6 step 5 defines the rule for a program only; an `async fn` is the first form that needs `CnFuture` or tokio. | 10.1 |
+| CD-rust-22 | In an intrinsic row, a lambda argument is printed in parentheses and called inside the printed closure: `(\|x: &T\| ...)(cn_v)`; a function name `g(cn_v)`; a parameter or value `f(cn_v)`. | The rows of section 13 need one meaning for `f(cn_v)`; rustc inlines the inner closure and coerces `&&T` to `&T` (section 16). | 13 |
+| CD-rust-23 | The outer parentheses of a printed form stand only where it is an operand, a receiver or the operand of a cast; everywhere else they are dropped. | rustc rejects them under `-D warnings` as a `let` value, an argument, a `return` value, a closure body, a condition, a `match` subject and an index (`unused_parens`), and needs them before `<` after a cast (section 16). | 7.2, 8, 13 |
 
 ## 18. Problems found in decisions and chapters
 
@@ -4588,11 +4652,18 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 7. **Native access to `public` module state.** `../language/interop.md`, section 10.1, and MOD2 give no native form for a `public` `let` or a `public` lazy `const`. This chapter prints `pub static X` (used with `cn_rt::state(&X)`) and `pub fn cn_get_x()`, and records them in `.canoa/api/rust.txt`. Proposal: interop.md fixes the native access of each target.
 8. **`$Fail` without a member.** `../toolchain/ir.md`, section 8.3 (the reader table) writes `$Fail(r, <message>)` with no member name, and the enum reader does not skip the value of an unknown `kind`. The Rust reader needs the member for the path (`$.value`) and skips the value. Proposal: add the member to `Fail` (or a `FailMember` operation) and a `Skip` after an unknown `kind`.
 9. **One Rust type for two Canoa types.** `int` and `i64` are both `i64`; `u8[]` and `Bytes` are both `Vec<u8>`. Their JSON forms differ (STD3), and one trait impl cannot hold two codecs (E0119). CD-rust-10 makes the generic case an error. Proposal: STD3 or TYP13 decides whether `i64` and `Bytes` are `Json` type arguments.
-10. **The place of the `std` types.** `json.JsonError`, `json.Value` and the `http` types need a Rust declaration. TGT6 and PRJ7 do not say where. This chapter puts them in the runtime (`cn_rt::json`, `cn_rt::http`). Proposal: TGT6 lists them as runtime items.
+10. **The place of the `std` types.** `json.JsonError`, `json.Value` and the `http` types need a Rust declaration. TGT6 says that the target chapter lists the content of the runtime, and its "Why" names the HTTP types as runtime parts, so this chapter puts all of them in the runtime (`cn_rt::json`, `cn_rt::http`; section 4.1). TGT6 names no `json` type. Proposal: the "Why" of TGT6 adds `json.Value` and `JsonError` to its list of parts.
 11. **"Uses async" in the IR.** `../toolchain/ir.md`, `MainFn`, has only `is_async`; `../language/execution.md`, section 3.6, step 5, also counts a `spawn` in any module. CD-rust-11 reads the module records. Proposal: `MainFn` gets a field `uses_async`, set by lowering.
-12. **The tokio line of the template.** `../toolchain/cli-and-projects.md` writes `tokio` with the features `rt` and `time`. `Notify` needs `sync` (section 10.2). This chapter's line of section 2.4 holds. Proposal: add `sync` there.
+12. **The tokio line of the template.** `../toolchain/cli-and-projects.md` (the `Cargo.toml` of its `http.serve` sample) writes `tokio` with the features `rt`, `net` and `time`. `Notify` needs `sync` (section 10.2). This chapter's line of section 2.4 holds. Proposal: add `sync` there.
 13. **SYN3 and Rust constants.** `../decisions/SYN-syntax.md`, SYN3, "Why": "Rust and Swift accept the hiding". Rust rejects a local with the name of a `const` or a `static` in scope (E0005, E0308; section 16). CD-rust-3 avoids it. Proposal: correct the sentence and cite CD-rust-3.
 14. **A lazy `const` cell.** `../language/execution.md`, section 4.7, Rust row: a lazy cell holds a `OnceCell` of `RefCell<T>` or `Cell<T>`. For a `const`, nothing writes the value, so CD-rust-15 holds `T` directly. Proposal: the row says "of `T` for a `const`".
 15. **No made name for a test.** `../toolchain/ir.md`, section 12.5, lists no name for the function of a `Test` item. CD-rust-9 uses `cn_test_<index>`. Proposal: add `Test { index }` with the spelling `cn_test_<index>` to the table.
 16. **`wrap_div` on Rust.** `../language/numbers-and-text.md`, section 14.1, gives `wrap_div(a: T, b: T) -> T` "one for each `T`". Rust has no overloading; CD-rust-7 uses one generic function. Proposal: the row names the trait `CnFixed`.
-17. **The recorded API path in the TypeScript chapter.** `targets/typescript.md` (its file table) names `.canoa/api/ts/<path>.api`, while MOD2, ID and interop.md 10.2 name one file `.canoa/api/<target>.txt`. This chapter follows the decisions. Proposal: the TypeScript chapter follows MOD2.
+17. **Parentheses of the Rust forms.** `../language/numbers-and-text.md`, sections 6.1 to 6.5 and 12, write Rust forms in parentheses (`(a as f64)`, `(a / b)`, `(b.len() as i64)`). Printed as a `let` value, an argument, a `return` value or a closure body, rustc 1.100.1 rejects them under `-D warnings` (`unused_parens`; section 16). CD-rust-23 keeps them only for an operand, a receiver and the operand of a cast. Proposal: numbers-and-text.md states that the parentheses of its Rust column stand only in those places.
+18. **A literal in `numbers-and-text.md`, section 9.2.** The Rust form of an optional end is written `b.unwrap_or(9007199254740991)`, without the `i64` of section 2.4 of the same chapter. This chapter writes `9007199254740991i64` (section 13, rows 27 and 125). Proposal: section 9.2 writes the suffix.
+19. **The literal `-0.0`.** `../language/numbers-and-text.md`, section 2.4 prints a `float` literal as the text `D` of its value, and section 7.2 gives `0` for `-0`. A `Lit::Float(-0.0)` would print `0f64` and lose its sign (`1 / x` gives `+inf` in place of `-inf`). Proposal: section 2.4 prints `-0f64` (`-0.0` on Swift and Kotlin) for `-0`.
+20. **`&dyn` in the target table.** `../toolchain/ir.md`, section 12.4, row `Lambda::repr`, gives Rust "`impl FnMut` or `&dyn`" for `Borrowing` and does not say when `&dyn` stands. No Rust form uses it (CD-rust-20). Proposal: the row gives `impl FnMut` only.
+21. **"Uses async" for a library.** `../language/execution.md`, section 3.6, step 5 defines the rule for a program and a test program only. A Rust library still needs the part `task` and tokio for `spawn`, `Task` and `time.sleep`. CD-rust-21 uses "a module holds an `async fn`". Proposal: execution.md gives the rule of a library.
+22. **The copy of `Bytes`.** `../language/numbers-and-text.md`, section 12, writes `Bytes.from(xs)` as `xs.clone()` and `b.toArray()` as `b.clone()` on Rust. For a read-only `&[u8]` (the read-only form of section 4.1), `.clone()` gives a `&[u8]` and not a `Vec<u8>` (E0308). This chapter prints the copy mark of section 9 (`xs.to_vec()`). Proposal: section 12 names the copy mark of the target chapter.
+23. **The number of a structural item across the target chapters.** In the shared sample this chapter names the text of `Map<string, int>` `cn_show_8`: it comes after `cn_copy_1`, `cn_eq_2`, `cn_eq_3`, `cn_show_4` and the JSON items 5 to 7 that the writer and the reader of `Item` need (`../toolchain/ir.md`, section 8.2: the writer and the reader of a named type follow the type, used or not). `targets/typescript.md` (rule 1 under its printed sample) and `targets/kotlin.md` name it `cn_show_5`. ir.md, section 8.2 says that the numbers depend only on the file, so the four targets must agree. Proposal: ir.md, section 8.2 says whether the structural JSON items of a writer and a reader take numbers on every target, and the chapters follow it.
+24. **The `f32` literal in CD-numtext-4.** The row of CD-numtext-4 in `../language/numbers-and-text.md`, section 15, says that an `f32` literal prints "the shortest decimal of the `f32` value", which reads as `0.1` for `0.1`. Section 2.4 of the same chapter prints the `D` of the binary32 value as a binary64 value, `0.10000000149011612`. This chapter follows section 2.4 (section 7.2). Proposal: the row of CD-numtext-4 uses the words of section 2.4.
