@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Pinned tools of TEST6. CI actions install Node, Bun and Java first.
 set -eu
 case "${1:-}" in linux|macos) ;; *) echo 'usage: ci/install.sh linux|macos' >&2; exit 2;; esac
