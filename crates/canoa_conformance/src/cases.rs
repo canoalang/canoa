@@ -370,33 +370,20 @@ mod tests {
 
     #[test]
     fn a_check_case_is_a_file_or_a_folder() {
-        let sources = paths(&[
-            "/t/check/modules/same/util.canoa",
-            "/t/check/modules/same/util.cn",
-            "/t/check/numbers/plus.cn",
-        ]);
-        expect![[r#"
+        let root = Path::new("/t/check");
+        let folder = root.join("modules").join("same");
+        let area = root.join("numbers");
+        let first = folder.join("util.canoa");
+        let second = folder.join("util.cn");
+        let file = area.join("plus.cn");
+        let sources = [first.clone(), second.clone(), file.clone()];
+        assert_eq!(
+            group_check(root, &sources).unwrap(),
             [
-                (
-                    "modules/same",
-                    "/t/check/modules/same",
-                    true,
-                    [
-                        "/t/check/modules/same/util.canoa",
-                        "/t/check/modules/same/util.cn",
-                    ],
-                ),
-                (
-                    "numbers/plus.cn",
-                    "/t/check/numbers",
-                    false,
-                    [
-                        "/t/check/numbers/plus.cn",
-                    ],
-                ),
+                ("modules/same".into(), folder, true, vec![first, second]),
+                ("numbers/plus.cn".into(), area, false, vec![file]),
             ]
-        "#]]
-        .assert_debug_eq(&group_check(Path::new("/t/check"), &sources).unwrap());
+        );
     }
 
     #[test]
