@@ -21,6 +21,21 @@ elif name == "swiftly":
     assert len(args) == 6 and args[:5] == ["install", "6.4.2", "--use", "--assume-yes", "--post-install-file"]
     (pathlib.Path(os.environ["SWIFTLY_HOME_DIR"]) / "bin/swiftc").symlink_to(root / "stub")
     pathlib.Path(args[5]).write_text('printf executed > "$SWIFT_TEST_POST"\n')
+elif name == "node":
+    if args == ["--version"]:
+        print("v26.14.0")
+    else:
+        print("6.0.3" if "tsc-oldest" in args[1] else "7.0.2")
+elif name == "bun":
+    print("1.4.0")
+elif name == "java":
+    print('java version "25"')
+elif name == "kotlinc":
+    print("2.4.10")
+elif name == "curl" and len(args) == 5 and "kotlinx-coroutines-core-jvm" in args[2]:
+    pathlib.Path(args[4]).touch()
+elif name in ("rustup", "npm"):
+    pass
 elif name == "sudo":
     assert args[:2] == ["xcode-select", "-s"]
     sys.exit(subprocess.call([str(root / "bin/xcode-select"), *args[1:]]))
@@ -53,11 +68,17 @@ class SwiftInstallerTests(unittest.TestCase):
         stub = self.root / "stub"
         stub.write_text(f"#!{sys.executable}\n" + STUB)
         stub.chmod(0o755)
-        for name in ("swiftc", "swiftly", "curl", "tar", "sudo", "xcode-select", "xcrun"):
+        for name in ("swiftc", "swiftly", "curl", "tar", "sudo", "xcode-select", "xcrun",
+                     "node", "bun", "java", "rustup", "npm"):
             (self.bin / name).symlink_to(stub)
         home = self.root / "swiftly"
         (home / "bin").mkdir(parents=True)
-        (home / "env.sh").write_text(f'export PATH="{home}/bin:$PATH"\n')
+        # Match Swiftly's Bash-only PATH expansion. A /bin/sh caller fails before installing.
+        (home / "env.sh").write_text(
+            'SWIFTLY_BIN_DIR="$SWIFTLY_HOME_DIR/bin"\n'
+            'PATH="${PATH//:$SWIFTLY_BIN_DIR/}"\n'
+            'export PATH="$SWIFTLY_BIN_DIR:$PATH"\n'
+        )
         self.developer = self.root / "Selected Xcode.app/Contents/Developer"
         self.versions = {str(self.bin / "swiftc"): "6.4.20"}
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
@@ -68,13 +89,15 @@ class SwiftInstallerTests(unittest.TestCase):
         source = Path(__file__).with_name("swift.sh").read_text()
         # Isolate the fallback glob too, so actual Xcodes can never affect an offline test.
         self.assertEqual(source.count("/Applications/Xcode*.app"), 1)
-        self.script = self.root / "swift.sh"
+        (self.root / "ci").mkdir()
+        self.script = self.root / "ci/swift.sh"
         self.script.write_text(source.replace("/Applications/Xcode*.app",
                                               f"{self.root}/Applications/Xcode*.app"))
+        self.script.chmod(0o755)
 
     def run_installer(self, platform):
         self.env["SWIFT_TEST_VERSIONS"] = json.dumps(self.versions)
-        return subprocess.run(["/bin/sh", str(self.script), platform], env=self.env,
+        return subprocess.run([str(self.script), platform], env=self.env,
                               text=True, capture_output=True, timeout=10)
 
     def calls(self):
@@ -106,6 +129,21 @@ class SwiftInstallerTests(unittest.TestCase):
         self.assertEqual((self.root / "post-install").read_text(), "executed")
         self.assertEqual((self.root / "github-path").read_text(), f"{self.root}/swiftly/bin\n")
         self.assertFalse(any(call[0] in ("curl", "tar") for call in self.calls()))
+
+    def test_linux_ci_installer_uses_swiftly_path_in_parent_shell(self):
+        install = self.root / "ci/install.sh"
+        install.write_bytes(Path(__file__).with_name("install.sh").read_bytes())
+        install.chmod(0o755)
+        kotlin = self.root / "target/ci/kotlin/kotlinc"
+        (kotlin / "lib").mkdir(parents=True)
+        (kotlin / "lib/kotlin-compiler.jar").touch()
+        (kotlin / "bin").mkdir()
+        (kotlin / "bin/kotlinc").symlink_to(self.root / "stub")
+        self.env["SWIFT_TEST_VERSIONS"] = json.dumps(self.versions)
+        result = subprocess.run([str(install), "linux"], cwd=self.root, env=self.env,
+                                text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(["npm", "ci", "--prefix", "tests/conformance", "--ignore-scripts"], self.calls())
 
     def test_macos_prefers_selected_exact_xcode_and_uses_apple_sdk(self):
         self.compiler(self.developer, "6.4.2")
