@@ -32,8 +32,6 @@ elif name == "java":
     print('java version "25"')
 elif name == "kotlinc":
     print("2.4.10")
-elif name == "curl" and len(args) == 5 and "kotlinx-coroutines-core-jvm" in args[2]:
-    pathlib.Path(args[4]).touch()
 elif name in ("rustup", "npm"):
     pass
 elif name == "sudo":
@@ -137,6 +135,8 @@ class SwiftInstallerTests(unittest.TestCase):
         install = self.root / "ci/install.sh"
         install.write_bytes(Path(__file__).with_name("install.sh").read_bytes())
         install.chmod(0o755)
+        # Kotlin's downloader has its own tests. This fixture isolates Swift setup.
+        (self.root / "ci/fetch-verified.sh").write_text("exit 0\n")
         kotlin = self.root / "target/ci/kotlin/kotlinc"
         (kotlin / "lib").mkdir(parents=True)
         (kotlin / "lib/kotlin-compiler.jar").touch()
