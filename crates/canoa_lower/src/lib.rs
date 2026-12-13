@@ -294,6 +294,53 @@ mod source_tests {
         }
     }
     #[test]
+    fn dead_local_chain_does_not_remove_shared_live_value() {
+        use std::fmt::Write;
+
+        let mut source = String::from(
+            "fn run(input: int) { const keep = input; let discard = input; discard = keep; const dead0 = discard; ",
+        );
+        for n in 1..128 {
+            write!(source, "const dead{n} = dead{}; ", n - 1).unwrap();
+        }
+        source.push_str("print(keep) }; export fn main() { run(7) }");
+        let ir = from_source(&source);
+        for target in Target::ALL {
+            let legalized = legalize(&ir, caps(target));
+            let canoa_ir::ItemKind::Fn(run) = &legalized.items[0].kind else {
+                panic!("run");
+            };
+            let mut removed = 0;
+            for (_, local) in run.locals.iter() {
+                if let canoa_ir::Name::User(name) = &local.name {
+                    if name.starts_with("dead") || &**name == "discard" {
+                        assert!(local.unused, "{name}");
+                        removed += 1;
+                    } else {
+                        assert!(!local.unused, "{name}");
+                    }
+                }
+            }
+            assert_eq!(removed, 129);
+            let kept: Vec<_> = run
+                .body
+                .stmts
+                .iter()
+                .filter_map(|stmt| match stmt.kind {
+                    canoa_ir::StmtKind::Let { local, .. }
+                        if matches!(run.locals[local].name, canoa_ir::Name::User(_)) =>
+                    {
+                        Some(&run.locals[local].name)
+                    }
+                    canoa_ir::StmtKind::Assign { .. } => panic!("dead assignment kept"),
+                    _ => None,
+                })
+                .collect();
+            assert!(matches!(kept.as_slice(), [canoa_ir::Name::User(name)] if &**name == "keep"));
+            canoa_ir::validate(&legalized);
+        }
+    }
+    #[test]
     fn kept_lazy_initializers_retain_the_functions_they_call() {
         use canoa_ir as i;
         let mut ir = from_source(

@@ -1,0 +1,18 @@
+fn effect(): int {
+  print(7)
+  return 2
+}
+
+fn run(input: int, flag: bool) {
+  const head = input
+  const middle = head
+  const dead = middle
+  const ignored = effect()
+  const quiet = flag && 1.div(0) == 0
+  const overflow = input + 1
+  print(9)
+}
+
+export fn main() {
+  run(9007199254740991, false)
+}

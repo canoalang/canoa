@@ -86,17 +86,31 @@ impl Quiet<'_> {
     }
 }
 fn clean(body: &mut Block, locals: &mut IdVec<LocalId, Local>, quiet: &Quiet<'_>) {
-    loop {
-        let mut read = vec![false; locals.len()];
-        reads(body, &mut read);
-        for (index, &read) in read.iter().enumerate() {
-            let local = &mut locals[LocalId(index as u32)];
-            local.unused = local.kind != LocalKind::Scratch && !read;
-        }
-        if !prune(body, locals, quiet) {
-            break;
+    let mut read = vec![0; locals.len()];
+    let mut removable = vec![Vec::new(); locals.len()];
+    reads(body, quiet, &mut read, &mut removable);
+    let mut work: Vec<_> = locals
+        .iter()
+        .filter_map(|(id, local)| {
+            (local.kind != LocalKind::Scratch && read[id.0 as usize] == 0).then_some(id)
+        })
+        .collect();
+    // Removing a quiet write also removes its reads. Propagate only those changes;
+    // an effectful write becomes a Drop and retains every read.
+    while let Some(unused) = work.pop() {
+        for dependency in std::mem::take(&mut removable[unused.0 as usize]) {
+            let count = &mut read[dependency.0 as usize];
+            *count -= 1;
+            if *count == 0 && locals[dependency].kind != LocalKind::Scratch {
+                work.push(dependency);
+            }
         }
     }
+    for (index, count) in read.into_iter().enumerate() {
+        let local = &mut locals[LocalId(index as u32)];
+        local.unused = local.kind != LocalKind::Scratch && count == 0;
+    }
+    prune(body, locals, quiet);
     renumber(body, locals);
 }
 pub(crate) fn renumber(body: &Block, locals: &mut IdVec<LocalId, Local>) {
@@ -123,12 +137,12 @@ fn numbers(body: &Block, locals: &mut IdVec<LocalId, Local>, next: &mut u32) {
         }
     }
 }
-fn read_place(place: &Place, read: &mut [bool]) {
+fn read_place(place: &Place, read: &mut impl FnMut(LocalId)) {
     if let Root::Local(local) = place.root {
-        read[local.0 as usize] = true;
+        read(local);
     }
 }
-fn read_expr(value: &Expr, read: &mut [bool]) {
+fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
     match &value.kind {
         ExprKind::Use { place, .. } => read_place(place, read),
         ExprKind::Call(call) => {
@@ -156,61 +170,74 @@ fn read_expr(value: &Expr, read: &mut [bool]) {
         ExprKind::Lit(_) => {}
     }
 }
-fn reads(body: &Block, read: &mut [bool]) {
+/// The writes the pass may remove if the destination is never read.
+fn local_write(kind: &StmtKind) -> Option<(LocalId, Option<&Expr>)> {
+    match kind {
+        StmtKind::Let { local, init } => Some((*local, init.as_ref())),
+        StmtKind::Assign {
+            place: Place {
+                root: Root::Local(local),
+            },
+            value,
+            op: None,
+            ..
+        } => Some((*local, Some(value))),
+        _ => None,
+    }
+}
+fn reads(body: &Block, quiet: &Quiet<'_>, counts: &mut [usize], removable: &mut [Vec<LocalId>]) {
     for statement in &body.stmts {
+        if let Some((local, Some(value))) = local_write(&statement.kind)
+            && quiet.expr(value)
+        {
+            read_expr(value, &mut |id| {
+                counts[id.0 as usize] += 1;
+                removable[local.0 as usize].push(id);
+            });
+            continue;
+        }
+        let mut read = |id: LocalId| counts[id.0 as usize] += 1;
         match &statement.kind {
             StmtKind::Let {
                 init: Some(value), ..
             }
             | StmtKind::Return(Some(value))
             | StmtKind::Expr(value)
-            | StmtKind::Drop(value) => read_expr(value, read),
+            | StmtKind::Drop(value) => read_expr(value, &mut read),
             StmtKind::Assign {
                 place, value, op, ..
             } => {
                 if op.is_some() {
-                    read_place(place, read);
+                    read_place(place, &mut read);
                 }
-                read_expr(value, read);
+                read_expr(value, &mut read);
             }
             StmtKind::If { cond, then, els } => {
-                read_expr(cond, read);
-                reads(then, read);
-                reads(els, read);
+                read_expr(cond, &mut read);
+                reads(then, quiet, counts, removable);
+                reads(els, quiet, counts, removable);
             }
             StmtKind::While { cond, body, .. } => {
-                read_expr(cond, read);
-                reads(body, read);
+                read_expr(cond, &mut read);
+                reads(body, quiet, counts, removable);
             }
             StmtKind::ForRange { range, body, .. } => {
-                read_expr(&range.from, read);
-                read_expr(&range.to, read);
-                reads(body, read);
+                read_expr(&range.from, &mut read);
+                read_expr(&range.to, &mut read);
+                reads(body, quiet, counts, removable);
             }
-            StmtKind::Scope(body) => reads(body, read),
+            StmtKind::Scope(body) => reads(body, quiet, counts, removable),
             _ => {}
         }
     }
 }
-fn prune(body: &mut Block, locals: &IdVec<LocalId, Local>, quiet: &Quiet<'_>) -> bool {
-    let mut changed = false;
+fn prune(body: &mut Block, locals: &IdVec<LocalId, Local>, quiet: &Quiet<'_>) {
     body.stmts = std::mem::take(&mut body.stmts)
         .into_iter()
         .filter_map(|mut statement| {
-            let unused = match &statement.kind {
-                StmtKind::Let { local, .. } => locals[*local].unused,
-                StmtKind::Assign {
-                    place:
-                        Place {
-                            root: Root::Local(local),
-                        },
-                    op: None,
-                    ..
-                } => locals[*local].unused,
-                _ => false,
-            };
-            if unused {
-                changed = true;
+            if let Some((local, _)) = local_write(&statement.kind)
+                && locals[local].unused
+            {
                 let value = match statement.kind {
                     StmtKind::Let { init, .. } => init,
                     StmtKind::Assign { value, .. } => Some(value),
@@ -223,16 +250,15 @@ fn prune(body: &mut Block, locals: &IdVec<LocalId, Local>, quiet: &Quiet<'_>) ->
             }
             match &mut statement.kind {
                 StmtKind::If { then, els, .. } => {
-                    changed |= prune(then, locals, quiet);
-                    changed |= prune(els, locals, quiet);
+                    prune(then, locals, quiet);
+                    prune(els, locals, quiet);
                 }
                 StmtKind::While { body, .. }
                 | StmtKind::ForRange { body, .. }
-                | StmtKind::Scope(body) => changed |= prune(body, locals, quiet),
+                | StmtKind::Scope(body) => prune(body, locals, quiet),
                 _ => {}
             }
             Some(statement)
         })
         .collect();
-    changed
 }
