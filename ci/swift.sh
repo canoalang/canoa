@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # TEST6: use the pinned compiler, with the Apple SDK on macOS.
 set -eu
 version=6.4.2
@@ -17,6 +17,7 @@ case "${1:-}" in
       tar -xzf "$download_dir/swiftly.tar.gz" -C "$download_dir"
       "$download_dir/swiftly" init --assume-yes --skip-install --no-modify-profile --quiet-shell-followup
     fi
+    # Swiftly generates a Bash env.sh, not a POSIX shell script.
     . "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh"
     post_install=$(mktemp)
     swiftly install "$version" --use --assume-yes --post-install-file "$post_install"
