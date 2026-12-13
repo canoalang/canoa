@@ -20,6 +20,12 @@ jobs:
           distribution: temurin
           java-version: '25'
       - run: python3 ci/test_swift.py
+      - run: python3 ci/test_fetch_verified.py
+      - name: Cache the pinned Kotlin coroutines jar
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: target/ci/kotlin/kotlinc/lib/kotlinx-coroutines-core-jvm-1.10.2.jar
+          key: kotlin-coroutines-${{ runner.os }}-${{ hashFiles('ci/install.sh', 'ci/fetch-verified.sh') }}
       - run: ./ci/install.sh linux
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
