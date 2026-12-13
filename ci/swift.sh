@@ -21,7 +21,14 @@ case "${1:-}" in
     . "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh"
     post_install=$(mktemp)
     swiftly install "$version" --use --assume-yes --post-install-file "$post_install"
-    if [ -s "$post_install" ]; then sh "$post_install"; fi
+    if [ -s "$post_install" ]; then
+      if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+        # Swiftly's dependency installer needs package-manager privileges on hosted CI.
+        sudo -n sh "$post_install"
+      else
+        sh "$post_install"
+      fi
+    fi
     rm -f "$post_install"
     matches_swift swiftc
     if [ -n "${GITHUB_PATH:-}" ]; then dirname "$(command -v swiftc)" >> "$GITHUB_PATH"; fi
