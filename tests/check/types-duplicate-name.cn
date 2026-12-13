@@ -1,0 +1,2 @@
+export fn repeated() {}
+export fn repeated() {} //~ duplicate-name

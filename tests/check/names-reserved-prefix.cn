@@ -1,0 +1,1 @@
+export fn cn_owned() { } //~ reserved-prefix

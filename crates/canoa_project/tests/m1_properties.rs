@@ -1,0 +1,383 @@
+//! Fixed M1 checks of testing.md 3.4: malformed-input resilience, determinism and IR invariants.
+// Test-only corpus reads and deadlines stay outside the pure compiler.
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
+
+use canoa_base::Target;
+use canoa_ir::validate;
+use canoa_lower::{caps, legalize};
+use canoa_project::{
+    BuildOptions, Built, EmitOptions, FactsMode, Files, Goal, Request, Workspace, diagnostics_json,
+};
+use canoa_syntax::{SyntaxKind, lex};
+
+const PROJECT: &str = r#"{"src":".","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"Conformance"},"kotlin":{"package":"conformance","platform":"jvm"}}}"#;
+const DEADLINE: Duration = Duration::from_secs(2);
+
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn sources(dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        if !dir.exists() {
+            continue;
+        }
+        for entry in std::fs::read_dir(&dir).expect("read corpus directory") {
+            let entry = entry.expect("corpus entry");
+            let path = entry.path();
+            let kind = entry.file_type().expect("corpus file type");
+            if kind.is_dir() {
+                if !["node_modules", ".canoa", "target"]
+                    .contains(&entry.file_name().to_str().unwrap_or(""))
+                {
+                    pending.push(path);
+                }
+            } else if kind.is_file() && path.extension().is_some_and(|e| e == "cn" || e == "canoa")
+            {
+                files.push(path);
+            }
+        }
+    }
+    files.sort_by_key(|path| relative(path, dir));
+    files
+}
+
+fn relative(path: &Path, root: &Path) -> String {
+    path.strip_prefix(root)
+        .expect("inside corpus")
+        .components()
+        .map(|part| part.as_os_str().to_str().expect("UTF-8 corpus path"))
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn request(goal: Goal) -> Request {
+    Request {
+        files: Files::All,
+        goal,
+        options: BuildOptions {
+            debug: true,
+            ownership: true,
+            facts: FactsMode::Inferred,
+            probe: false,
+        },
+    }
+}
+
+fn set_bytes(workspace: &mut Workspace, path: &str, bytes: &[u8]) {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => {
+            workspace.set_text(path, Arc::from(text));
+        }
+        Err(error) => {
+            let prefix = std::str::from_utf8(&bytes[..error.valid_up_to()]).expect("valid prefix");
+            workspace.set_not_utf8(path, Arc::from(prefix));
+        }
+    }
+}
+
+fn no_internal_errors(built: &Built, context: &str) {
+    let internal: Vec<_> = built
+        .diagnostics
+        .iter()
+        .filter(|(_, d)| d.code.0 < 1000)
+        .collect();
+    assert!(
+        internal.is_empty(),
+        "{context}: internal diagnostics: {internal:?}"
+    );
+}
+
+struct SplitMix64(u64);
+impl SplitMix64 {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut n = self.0;
+        n = (n ^ (n >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        n = (n ^ (n >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((n ^ (n >> 31)) % limit as u64) as usize
+    }
+}
+
+fn significant_tokens(bytes: &[u8]) -> Vec<std::ops::Range<usize>> {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Vec::new();
+    };
+    let (tokens, _) = lex(text);
+    (0..tokens.len())
+        .filter(|&i| {
+            !matches!(
+                tokens.kind(i),
+                SyntaxKind::Whitespace
+                    | SyntaxKind::Newline
+                    | SyntaxKind::LineComment
+                    | SyntaxKind::BlockComment
+                    | SyntaxKind::DocComment
+            )
+        })
+        .map(|i| {
+            let span = tokens.span(i);
+            span.start as usize..span.end as usize
+        })
+        .collect()
+}
+
+fn mutate(
+    bytes: &[u8],
+    tokens: &[std::ops::Range<usize>],
+    rng: &mut SplitMix64,
+) -> (Vec<u8>, String) {
+    let kind = rng.below(4);
+    let offset = rng.below(bytes.len() + 1);
+    let mut mutant = bytes.to_vec();
+    match kind {
+        0 if !bytes.is_empty() => {
+            mutant.remove(offset.min(bytes.len() - 1));
+        }
+        1 => {
+            mutant.insert(offset, b"{}()[]\"/*\n"[rng.below(10)]);
+        }
+        2 if tokens.len() >= 2 => {
+            let index = tokens
+                .partition_point(|span| span.end <= offset)
+                .min(tokens.len() - 2);
+            let (a, b) = (&tokens[index], &tokens[index + 1]);
+            mutant.splice(
+                a.start..b.end,
+                bytes[b.clone()]
+                    .iter()
+                    .chain(&bytes[a.end..b.start])
+                    .chain(&bytes[a.clone()])
+                    .copied(),
+            );
+        }
+        _ => {
+            mutant.truncate(offset);
+        }
+    }
+    (mutant, format!("edit {kind} at byte {offset}"))
+}
+
+#[test]
+fn twenty_seeded_mutants_of_every_source_survive_the_check_pipeline() {
+    let root = repository();
+    let files: Vec<_> = ["tests", "examples"]
+        .into_iter()
+        .flat_map(|dir| sources(&root.join(dir)))
+        .collect();
+    assert!(!files.is_empty(), "source corpus is missing");
+    let mut rng = SplitMix64(1);
+    for path in files {
+        let bytes = std::fs::read(&path).expect("read corpus source");
+        let tokens = significant_tokens(&bytes);
+        for number in 0..20 {
+            let (mutant, edit) = mutate(&bytes, &tokens, &mut rng);
+            let context = format!("{} mutant {number}, {edit}", relative(&path, &root));
+            let worker_context = context.clone();
+            let virtual_path = path
+                .file_name()
+                .expect("source filename")
+                .to_str()
+                .expect("UTF-8 filename")
+                .to_string();
+            let (send, receive) = mpsc::sync_channel(1);
+            let worker = std::thread::spawn(move || {
+                let started = Instant::now();
+                let result = std::panic::catch_unwind(|| {
+                    let mut workspace = Workspace::new(1);
+                    workspace.set_text("canoa.json", Arc::from(PROJECT));
+                    set_bytes(&mut workspace, &virtual_path, &mutant);
+                    let built = workspace.snapshot().build(&request(Goal::Check));
+                    no_internal_errors(&built, &worker_context);
+                });
+                let _ = send.send((result, started.elapsed()));
+            });
+            let (result, elapsed) = receive.recv_timeout(DEADLINE).unwrap_or_else(|error| {
+                panic!("{context}: did not finish within 2 seconds: {error}")
+            });
+            worker.join().expect("mutation worker completed");
+            assert!(elapsed <= DEADLINE, "{context}: check took {elapsed:?}");
+            assert!(result.is_ok(), "{context}: a compiler step panicked");
+        }
+    }
+}
+
+struct Record {
+    diagnostics: String,
+    outputs: Vec<(Box<str>, String)>,
+}
+
+fn build(
+    files: &[(String, Vec<u8>)],
+    threads: usize,
+    reverse: bool,
+    context: &str,
+) -> BTreeMap<Target, Record> {
+    let mut workspace = Workspace::new(threads);
+    let order: Vec<_> = if reverse {
+        files.iter().rev().collect()
+    } else {
+        files.iter().collect()
+    };
+    for (path, bytes) in order {
+        set_bytes(&mut workspace, path, bytes);
+    }
+    let snapshot = workspace.snapshot();
+    if threads == 1 && !reverse {
+        let plain = snapshot.build(&request(Goal::Copies));
+        no_internal_errors(&plain, "plain IR corpus");
+        assert!(
+            !plain.irs.is_empty(),
+            "run case produced no plain IR: {:?}",
+            plain.diagnostics
+        );
+        for (file, _, ir) in &plain.irs {
+            let plain_result = std::panic::catch_unwind(|| validate(ir));
+            assert!(
+                plain_result.is_ok(),
+                "{context}, {}: invalid plain IR",
+                snapshot.path(*file)
+            );
+            for target in Target::ALL {
+                let result = std::panic::catch_unwind(|| validate(&legalize(ir, caps(target))));
+                assert!(
+                    result.is_ok(),
+                    "{context}, {}, {target:?}: invalid legalized IR",
+                    snapshot.path(*file)
+                );
+            }
+        }
+    }
+    snapshot
+        .project()
+        .targets
+        .iter()
+        .map(|config| {
+            let target = config.target;
+            let platform =
+                matches!(target, Target::Ts | Target::Kotlin).then(|| config.platforms[0]);
+            let built = snapshot.build(&request(Goal::Emit {
+                target,
+                platform,
+                emit: EmitOptions::default(),
+            }));
+            no_internal_errors(&built, "determinism case");
+            let diagnostics = diagnostics_json(&snapshot, &built.diagnostics, |_, _| String::new());
+            let outputs = built
+                .outputs
+                .into_iter()
+                .map(|f| (format!("output/{}", f.path).into(), f.text))
+                .chain(
+                    built
+                        .tool_files
+                        .into_iter()
+                        .map(|f| (format!("tool/{}", f.path).into(), f.text)),
+                )
+                .collect();
+            (
+                target,
+                Record {
+                    diagnostics,
+                    outputs,
+                },
+            )
+        })
+        .collect()
+}
+
+fn compare(expected: &BTreeMap<Target, Record>, actual: &BTreeMap<Target, Record>, context: &str) {
+    assert_eq!(
+        expected.keys().collect::<Vec<_>>(),
+        actual.keys().collect::<Vec<_>>(),
+        "{context}"
+    );
+    for (target, expected) in expected {
+        let actual = &actual[target];
+        assert_eq!(
+            expected.diagnostics, actual.diagnostics,
+            "{context}, {target:?}: diagnostics"
+        );
+        assert_eq!(
+            expected.outputs.len(),
+            actual.outputs.len(),
+            "{context}, {target:?}: output count"
+        );
+        for ((path, bytes), (other_path, other_bytes)) in
+            expected.outputs.iter().zip(&actual.outputs)
+        {
+            assert_eq!(path, other_path, "{context}, {target:?}: output order");
+            let first = bytes
+                .bytes()
+                .zip(other_bytes.bytes())
+                .position(|(a, b)| a != b)
+                .unwrap_or(bytes.len().min(other_bytes.len()));
+            assert!(
+                bytes == other_bytes,
+                "{context}, {target:?}, {path}: byte {first} differs (lengths {} and {})",
+                bytes.len(),
+                other_bytes.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn every_run_case_is_deterministic_across_threads_and_installation_order() {
+    let root = repository().join("tests/conformance/run");
+    let files = sources(&root);
+    let cases: BTreeSet<_> = files
+        .iter()
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|n| n == "main.cn" || n == "main.canoa")
+        })
+        .map(|path| path.parent().expect("source parent").to_path_buf())
+        .collect();
+    assert!(!cases.is_empty(), "run corpus is missing");
+    let threads = std::thread::available_parallelism()
+        .expect("available threads")
+        .get();
+    for case in &cases {
+        let config = case.join("canoa.json");
+        let config = if config.is_file() {
+            std::fs::read(config).expect("read case manifest")
+        } else {
+            PROJECT.as_bytes().to_vec()
+        };
+        let mut inputs = vec![("canoa.json".to_string(), config)];
+        for file in &files {
+            let owner = file
+                .ancestors()
+                .find(|parent| cases.contains(*parent))
+                .expect("case owns source");
+            if owner == case {
+                inputs.push((
+                    relative(file, case),
+                    std::fs::read(file).expect("read case source"),
+                ));
+            }
+        }
+        let case_name = relative(case, &root);
+        let baseline = build(&inputs, 1, false, &case_name);
+        assert!(
+            !baseline.is_empty(),
+            "{}: no configured targets",
+            case.display()
+        );
+        for (count, reverse) in [(threads, false), (1, true), (threads, true)] {
+            let actual = build(&inputs, count, reverse, &case_name);
+            let context = format!(
+                "{}, threads {count}, reverse {reverse}",
+                relative(case, &root)
+            );
+            compare(&baseline, &actual, &context);
+        }
+    }
+}

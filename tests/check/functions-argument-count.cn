@@ -1,0 +1,4 @@
+fn id(n: int): int { return n }
+export fn main() {
+  print(id()) //~ argument-count
+}

@@ -1,0 +1,4 @@
+export fn main() {
+  const n = 1
+  n() //~ not-callable
+}

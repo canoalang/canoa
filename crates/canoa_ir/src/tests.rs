@@ -202,6 +202,21 @@ fn validator_rejects_read_before_declaration() {
     function(&mut ir).body.stmts.swap(0, 1);
     validate(&ir);
 }
+
+#[test]
+fn validator_accepts_removed_local_table_entries_only_after_legalization() {
+    let mut ir = sample();
+    let f = function(&mut ir);
+    let mut removed = f.locals[LocalId(0)].clone();
+    removed.changed = true;
+    removed.unused = false;
+    f.locals.push(removed);
+    assert!(std::panic::catch_unwind(|| validate(&ir)).is_err());
+    ir.legal_for = Some(canoa_base::Target::Rust);
+    validate(&ir);
+    function(&mut ir).locals[LocalId(1)].kind = LocalKind::Param;
+    assert!(std::panic::catch_unwind(|| validate(&ir)).is_err());
+}
 #[test]
 #[should_panic(expected = "V6")]
 fn validator_rejects_break_outside_loop() {

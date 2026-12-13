@@ -105,6 +105,7 @@ pub enum SigPlace {
     File(FileId),
     Import(FileId, u32),
     ImportName(FileId, u32, u32),
+    ImportLocal(FileId, u32, u32),
     Test(FileId, u32),
     Decl(DefId, DeclPart),
 }
@@ -156,6 +157,7 @@ fn place_file(at: SigPlace) -> FileId {
     match at {
         SigPlace::Import(file, _)
         | SigPlace::ImportName(file, _, _)
+        | SigPlace::ImportLocal(file, _, _)
         | SigPlace::Test(file, _)
         | SigPlace::File(file) => file,
         SigPlace::Decl(def, _) => def.file,
@@ -179,6 +181,27 @@ fn place_span<'a>(at: SigPlace, hir_of: &impl Fn(FileId) -> &'a FileHir) -> Span
             .and_then(|site| site.names.get(n as usize))
             .copied()
             .unwrap_or_default(),
+        SigPlace::ImportLocal(_, i, n) => {
+            let Some(entry) = hir
+                .index
+                .imports
+                .get(i as usize)
+                .and_then(|site| site.entries.get(n as usize))
+            else {
+                return Span::default();
+            };
+            let Some(crate::ImportSig {
+                names: ImportNames::Names(names),
+                ..
+            }) = hir.summary.imports.get(i as usize)
+            else {
+                return entry.whole;
+            };
+            names
+                .get(n as usize)
+                .map(|(_, local)| Span::new(entry.whole.end - local.len() as u32, entry.whole.end))
+                .unwrap_or(entry.whole)
+        }
         SigPlace::Test(_, i) => hir
             .items
             .iter()
@@ -404,6 +427,24 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 edit_at: Vec::new(),
             });
         }
+        if !input.file.is_declaration() {
+            for (index, import) in input.summary.imports.iter().enumerate() {
+                if let ImportNames::Names(names) = &import.names {
+                    for (n, (_, local)) in names
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, (_, local))| crate::diag::reserved_prefix(local))
+                    {
+                        sigs.errors.push(SigError {
+                            diagnostic: crate::diag::reserved_name(local, Span::default()),
+                            at: SigPlace::ImportLocal(input.file, index as u32, n as u32),
+                            label_at: Vec::new(),
+                            edit_at: Vec::new(),
+                        });
+                    }
+                }
+            }
+        }
         let mut names: FxHashMap<&str, DefId> = FxHashMap::default();
         for (n, decl) in input.summary.decls.iter().enumerate() {
             if !names_a_decl(decl) {
@@ -413,6 +454,14 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 file: input.file,
                 decl: DeclIndex(n as u32),
             };
+            if !input.file.is_declaration() && crate::diag::reserved_prefix(&decl.name) {
+                sigs.errors.push(SigError {
+                    diagnostic: crate::diag::reserved_name(&decl.name, Span::default()),
+                    at: SigPlace::Decl(def, DeclPart::Name),
+                    label_at: Vec::new(),
+                    edit_at: Vec::new(),
+                });
+            }
             if let Some(first) = names.insert(&decl.name, def) {
                 let mut diagnostic = diag(
                     "duplicate-name",
@@ -919,7 +968,7 @@ mod tests {
     fn missing_export_points_to_its_name_in_an_aliased_import() {
         let hirs = sources(&[
             "export fn okay() {}",
-            "import { okay, absent as alias } from \"./helper\"; export fn main() { print(alias) }",
+            "import { okay, absent as alias } from \"./helper\"; export fn main() { okay(); print(alias) }",
         ]);
         let targets = [ImportTarget::Module(FileId(10))];
         let inputs: Vec<_> = hirs
@@ -943,6 +992,69 @@ mod tests {
         assert_eq!(diagnostic.span, Span::new(15, 21));
         let types = check(FileId(11), &hirs[11], &signatures, &Configs::default());
         assert!(types.diagnostics.is_empty(), "{:?}", types.diagnostics);
+    }
+    #[test]
+    fn reserved_top_level_and_import_alias_names_are_errors_of_step_two() {
+        for name in ["cn_owned", "CnMap", "cnMain", "plain", "cn", "cnode"] {
+            let source = format!("export fn {name}() {{}}");
+            let hirs = sources(&[&source]);
+            let inputs: Vec<_> = hirs
+                .iter()
+                .map(|hir| ResolveInput {
+                    file: hir.file,
+                    path: "main.cn",
+                    summary: &hir.summary,
+                    imports: &[],
+                    entry: false,
+                    twin: None,
+                })
+                .collect();
+            let signatures = resolve(&inputs, &Configs::default());
+            let reserved = crate::diag::reserved_prefix(name);
+            assert_eq!(
+                signatures.errors.len(),
+                usize::from(reserved),
+                "{name}: {:?}",
+                signatures.errors
+            );
+            if reserved {
+                let diagnostic =
+                    sig_diagnostic(&signatures.errors[0], |file| &hirs[file.0 as usize]);
+                assert_eq!(diagnostic.code, canoa_base::Code(2014));
+                assert_eq!(
+                    &source[diagnostic.span.start as usize..diagnostic.span.end as usize],
+                    name
+                );
+            }
+        }
+        let source = "import { value as cn_alias } from \"./helper\"; export fn main() {}";
+        let hirs = sources(&["export const value = 1", source]);
+        let targets = [ImportTarget::Module(FileId(10))];
+        let inputs: Vec<_> = hirs
+            .iter()
+            .map(|hir| ResolveInput {
+                file: hir.file,
+                path: "main.cn",
+                summary: &hir.summary,
+                imports: if hir.file == FileId(11) {
+                    &targets
+                } else {
+                    &[]
+                },
+                entry: hir.file == FileId(11),
+                twin: None,
+            })
+            .collect();
+        let signatures = resolve(&inputs, &Configs::default());
+        assert_eq!(signatures.errors.len(), 1, "{:?}", signatures.errors);
+        let diagnostic = sig_diagnostic(&signatures.errors[0], |file| &hirs[file.0 as usize]);
+        assert_eq!(diagnostic.code, canoa_base::Code(2014));
+        assert_eq!(
+            &source[diagnostic.span.start as usize..diagnostic.span.end as usize],
+            "cn_alias"
+        );
+        let typed = check(FileId(11), &hirs[11], &signatures, &Configs::default());
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
     }
     #[test]
     fn source_twins_report_once_at_second_path() {

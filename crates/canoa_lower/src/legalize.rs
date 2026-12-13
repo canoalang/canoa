@@ -58,6 +58,8 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
             ItemKind::Main(_) => {}
         }
     }
+    crate::locals::run(&mut ir);
+    crate::cleanup::run(&mut ir, caps.target);
     ir.legal_for = Some(caps.target);
     ir
 }
@@ -129,28 +131,7 @@ impl Pass<'_> {
             .collect();
         declarations.append(&mut body.stmts);
         body.stmts = declarations;
-        let mut next = 0;
-        fn numbers(block: &Block, locals: &mut IdVec<LocalId, Local>, next: &mut u32) {
-            for st in &block.stmts {
-                match &st.kind {
-                    StmtKind::Let { local, .. } => {
-                        if let Name::Temp { n, .. } = &mut locals[*local].name {
-                            *next += 1;
-                            *n = *next;
-                        }
-                    }
-                    StmtKind::If { then, els, .. } => {
-                        numbers(then, locals, next);
-                        numbers(els, locals, next);
-                    }
-                    StmtKind::While { body, .. }
-                    | StmtKind::ForRange { body, .. }
-                    | StmtKind::Scope(body) => numbers(body, locals, next),
-                    _ => {}
-                }
-            }
-        }
-        numbers(body, self.locals, &mut next);
+        crate::locals::renumber(body, self.locals);
     }
     fn expr(&mut self, expr: &mut Expr, prefix: &mut Vec<Stmt>) {
         if self.target == Target::Rust

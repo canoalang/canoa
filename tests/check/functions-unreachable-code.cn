@@ -1,0 +1,4 @@
+export fn main() {
+  trap("end")
+  print("unreachable") //~ unreachable-code
+}

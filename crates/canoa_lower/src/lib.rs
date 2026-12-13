@@ -2,7 +2,9 @@
 //! `toolchain/ir.md`, sections 10 and 11).
 
 mod caps;
+mod cleanup;
 mod legalize;
+mod locals;
 mod lower;
 
 use canoa_base::{CfgExpr, FileId, Platform, Target};
@@ -150,7 +152,14 @@ mod source_tests {
         let hir = hirs.last().unwrap();
         assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
         let typed = check(FileId(10), hir, &signatures, &configs);
-        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
         let facts = solve_facts(&[(FileId(10), &typed.local_facts)], FactsMode::Conservative);
         let view = facts.view(&typed.local_facts);
         lower(
@@ -173,7 +182,7 @@ mod source_tests {
             .collect();
         for (n, text) in [
             "export const greeting = `hello`; export fn twice(n: int): int { return n * 2 }",
-            "import { greeting, twice } from \"./helper\"; export fn main() { print(greeting); print(twice(4)) }",
+            "import { greeting, twice } from \"./helper\"; fn uncalled() { print(greeting) }; export fn main() { print(twice(4)) }",
         ].iter().enumerate() {
             let parsed = canoa_syntax::parse(text);
             assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
@@ -211,7 +220,14 @@ mod source_tests {
         for hir in &hirs[10..] {
             assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
             let typed = check(hir.file, hir, &signatures, &configs);
-            assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+            assert!(
+                typed
+                    .diagnostics
+                    .iter()
+                    .all(|diagnostic| diagnostic.severity != canoa_base::Severity::Error),
+                "{:?}",
+                typed.diagnostics
+            );
             let facts = solve_facts(&[(hir.file, &typed.local_facts)], FactsMode::Conservative);
             let ir = lower(
                 hir.file,
@@ -235,8 +251,132 @@ mod source_tests {
                 }
             }
             for target in Target::ALL {
-                canoa_ir::validate(&legalize(&ir, caps(target)));
+                let legalized = legalize(&ir, caps(target));
+                canoa_ir::validate(&legalized);
+                if hir.file == FileId(11) {
+                    assert_eq!(
+                        legalized.others.len(),
+                        if target == Target::Ts { 1 } else { 2 }
+                    );
+                }
             }
+        }
+    }
+    #[test]
+    fn plain_temporaries_follow_declarations_after_lazy_branch_splitting() {
+        let ir =
+            from_source("export fn main() { const a = 1; const b = 2; print(a == 1 && b == 2) }");
+        canoa_ir::validate(&ir);
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+    }
+    #[test]
+    fn unused_local_forms_keep_calls_and_traps_in_order() {
+        let ir = from_source(
+            "fn effect(): int { print(7); return 2 }; export fn main() { const unused = 2; const ignored = effect(); const trap = 1.div(0); print(3) }",
+        );
+        for target in Target::ALL {
+            let legalized = legalize(&ir, caps(target));
+            let canoa_ir::ItemKind::Fn(main) = &legalized.items[1].kind else {
+                panic!("main");
+            };
+            assert!(!main.body.stmts.iter().any(|statement|matches!(&statement.kind,canoa_ir::StmtKind::Let{local,..} if matches!(&main.locals[*local].name,canoa_ir::Name::User(name) if matches!(&**name,"unused"|"ignored"|"trap")))));
+            assert_eq!(
+                main.body
+                    .stmts
+                    .iter()
+                    .filter(|statement| matches!(statement.kind, canoa_ir::StmtKind::Drop(_)))
+                    .count(),
+                2
+            );
+            canoa_ir::validate(&legalized);
+        }
+    }
+    #[test]
+    fn kept_lazy_initializers_retain_the_functions_they_call() {
+        use canoa_ir as i;
+        let mut ir = from_source(
+            "const unused = 1; export const kept = 2; fn effect() { print(7) }; export fn main() { print(kept) }",
+        );
+        let void = ir
+            .types
+            .iter()
+            .find(|(_, ty)| **ty == i::Type::Void)
+            .unwrap()
+            .0;
+        let int = ir
+            .types
+            .iter()
+            .find(|(_, ty)| **ty == i::Type::Int)
+            .unwrap()
+            .0;
+        let origin = i::Origin::Made(canoa_base::Span::default());
+        let i::ItemKind::State(state) = &mut ir.items[1].kind else {
+            panic!("state");
+        };
+        state.init = i::StateInit::Lazy(i::Block {
+            stmts: vec![
+                i::Stmt {
+                    kind: i::StmtKind::Expr(i::Expr {
+                        kind: i::ExprKind::Call(i::Call {
+                            callee: i::Callee::Fn(i::ItemRef::Own(i::ItemId(2))),
+                            type_args: Vec::new(),
+                            args: Vec::new(),
+                            mark: i::OpMark {
+                                proof: i::Proof::NoCheck,
+                                zero_test: false,
+                                non_negative: false,
+                                in_index: false,
+                            },
+                            fit_test: false,
+                            scratch: i::Scratch::default(),
+                        }),
+                        ty: void,
+                        origin,
+                    }),
+                    origin,
+                    split: false,
+                },
+                i::Stmt {
+                    kind: i::StmtKind::Return(Some(i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Int(2)),
+                        ty: int,
+                        origin,
+                    })),
+                    origin,
+                    split: false,
+                },
+            ],
+        });
+        canoa_ir::validate(&ir);
+        let legalized = legalize(&ir, caps(Target::Ts));
+        assert_eq!(
+            legalized.items.len(),
+            4,
+            "kept state retains its effect function; unused constant is removed"
+        );
+        assert!(legalized.items.iter().any(|item| matches!(&item.kind,i::ItemKind::Fn(func) if func.name == i::Name::User("effect".into()))));
+        canoa_ir::validate(&legalized);
+    }
+    #[test]
+    fn unused_private_items_do_not_reach_strict_target_compilers() {
+        let ir = from_source(
+            "const unused = 1; fn leaf() {}; fn uncalled() { leaf() }; export fn main() { print(1) }",
+        );
+        assert_eq!(
+            ir.items.len(),
+            5,
+            "plain IR preserves the source declarations"
+        );
+        canoa_ir::validate(&ir);
+        for target in Target::ALL {
+            let legalized = legalize(&ir, caps(target));
+            assert_eq!(
+                legalized.items.len(),
+                if target == Target::Ts { 2 } else { 5 }
+            );
+            canoa_ir::validate(&legalized);
         }
     }
     #[test]

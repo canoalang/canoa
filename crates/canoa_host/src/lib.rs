@@ -401,7 +401,6 @@ impl Stopwatch {
 #[cfg(test)]
 mod tests {
     use canoa_project::{Manifest, OutputFile, plan_writes};
-    use expect_test::expect;
 
     use super::*;
 
@@ -445,12 +444,16 @@ mod tests {
 
     #[test]
     fn an_error_names_its_path() {
+        let path = Path::new("workspace").join("src").join("main.cn");
         let error = HostError::NotUtf8 {
-            path: PathBuf::from("/p/src/main.cn"),
+            path: path.clone(),
             valid_up_to: 7,
             prefix: Arc::from("fn main"),
         };
-        expect!["/p/src/main.cn: the byte at offset 7 is not UTF-8"].assert_eq(&error.to_string());
+        assert_eq!(
+            error.to_string(),
+            format!("{}: the byte at offset 7 is not UTF-8", path.display())
+        );
     }
 
     #[test]

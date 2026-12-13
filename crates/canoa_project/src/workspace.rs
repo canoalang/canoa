@@ -776,9 +776,9 @@ mod tests {
         }
         for error in &snapshot.signatures.errors {
             let (file, place) = match error.at {
-                SigPlace::Import(file, index) | SigPlace::ImportName(file, index, _) => {
-                    (file, format!(" import {index}"))
-                }
+                SigPlace::Import(file, index)
+                | SigPlace::ImportName(file, index, _)
+                | SigPlace::ImportLocal(file, index, _) => (file, format!(" import {index}")),
                 SigPlace::File(file) | SigPlace::Test(file, _) => (file, String::new()),
                 SigPlace::Decl(def, _) => (def.file, String::new()),
             };

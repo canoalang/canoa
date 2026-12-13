@@ -13,6 +13,7 @@ mod prelude;
 mod resolve;
 mod summary;
 mod syntax;
+mod warnings;
 
 use canoa_base::{FileId, ids};
 

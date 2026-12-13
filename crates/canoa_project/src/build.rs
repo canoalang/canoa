@@ -636,6 +636,7 @@ fn place_file(place: SigPlace) -> FileId {
     match place {
         SigPlace::Import(file, _)
         | SigPlace::ImportName(file, _, _)
+        | SigPlace::ImportLocal(file, _, _)
         | SigPlace::Test(file, _)
         | SigPlace::File(file) => file,
         SigPlace::Decl(def, _) => def.file,

@@ -5,65 +5,85 @@ Updated 2026-12-13.
 ## R5 specification
 
 Complete: all 47 chapter batches and 27 index items are applied. The index matches
-920 chapter decisions in 20 chapter tables. The link check reports only the two
-known false positives. The 113 issues without rulings remain undecided.
+920 chapter decisions in 20 chapter tables. The link check has only the two known
+false positives. The 113 issues without rulings remain undecided.
 
-## M1
+## M1 local implementation and validation
 
-The source pipeline now checks, lowers, legalizes and emits the M1 language for
-TypeScript, Rust, Swift and Kotlin. The command-line check/build path, project
-model, output ownership checks, JSON diagnostics and conformance runner are
-integrated. M1 uses plain forms and retains arithmetic overflow checks.
+The scalar pipeline, four emitters/runtimes, check/build commands, project model,
+JSON diagnostics and runner work together. Lowering retains arithmetic checks and
+uses plain forms. M2 has not started; the gate is not marked met.
 
-The required local Linux suite passed: 13 run cases and five check cases across
-all four targets, including identical output for 1,000 floats. The suite tests
-two TypeScript versions, Rust 1.98 and stable, two Swift isolation settings and
-Kotlin/JVM21. The required gate took 10.03 s cold and 6.73 s warm. The expanded suite of
-20 run cases and nine check cases also passed in 10.90 s from a fresh work folder.
-Both are below the 60 s limit. The runner self-test passed 168 native executions.
+The latest Linux validation passed:
 
-The gate is not marked met. Linux/macOS/Windows CI definitions exist, but this
-session has not executed the remote jobs. TEST8 also requires a check case and
-an error page for every non-internal diagnostic; that complete corpus is absent.
-M2 has not started because ROAD requires the M1 gate first.
+- `cargo build --workspace`.
+- `cargo test --workspace`: 364 tests, zero failures, one native self-test ignored
+  by default. Its earlier explicit run passed 168 native executions.
+- `cargo clippy --workspace --all-targets -- -D warnings`.
+- `cargo fmt --all -- --check` and `git diff --check`.
+- Eight offline Python checks of the Swift installer and diagnostic inventory.
+- The required 13 run cases and five check cases on four targets: 12.09 seconds
+  with the native work folder reused, below the 60-second gate budget.
+- The expanded 21 run cases and 51 check cases: 129 native executions, all passing
+  in 13.34 seconds. The 1,000 floats match on all targets and on Node/Bun.
+- Fixed checks 4, 5 and 7: 1,520 byte/token mutants of 76 source files with seed 1,
+  no panic/internal diagnostic; deterministic diagnostics and output for the 21
+  run cases with one/all threads and forward/reverse installation order; plain
+  IR and legalized IR validation on all four targets.
 
-## Validation and remaining M1 details
+The new coverage found and fixed missing reserved-prefix diagnostics, unused
+private declaration/import warnings, invalid-number cascades, for-head recovery,
+unused-local native warnings, and temporary numbering after lazy expressions.
+Unused cleanup preserves calls and trapping operations. Removed local table
+entries remain valid after legalization as the specification requires.
 
-- `cargo build --workspace` passed.
-- `cargo test --workspace` passed: 347 tests, zero failures and one native
-  self-test ignored by default (executed separately).
-- `cargo clippy --workspace --all-targets -- -D warnings` passed.
-- `cargo fmt --all -- --check` and `git diff --check` passed.
-- The CLI smoke check/build passed for four targets and a named `.canoa` import;
-  all 15 output headers, manifest owners and hashes were verified.
-- The full diagnostic audit remains incomplete: private top-level/import unused
-  warnings are absent. `export-needs-type` currently runs in step 3 rather than
-  the specified step 2, to supply its inferred-type fix.
-- CLI emit timings cover a cumulative build request because the pure API has
-  no individual internal-stage clocks.
+## CI and portability
 
-## Remaining scope
+The baseline commit's [CI run](https://github.com/canoalang/canoa/actions/runs/49125672272)
+failed. Linux/macOS stopped in the old Swift action's version check; Windows
+stopped at a CLI snapshot of native paths.
 
-M2–M7 remain pending. Public API recording, target-tool error mapping, foreign
-interop, ownership optimization, watcher, language server, editor extensions and
-release packaging belong to those steps. They are not claimed as implemented.
+Local patches replace the Linux installer with Swiftly, select an installed
+Xcode with exactly Swift 6.4.2 and the Apple SDK on macOS, and test both branches
+offline. Missing pinned tools still fail. Path tests now compare native paths.
+Git text attributes retain LF source/golden bytes: an isolated autocrlf checkout
+preserved seven representative files exactly and passed the real comparator.
 
-## Specification gaps recorded during M1
+The modified workflow has not run remotely. Actual Xcode/Apple SDK selection and
+Windows execution must still be verified on their hosts. No commit or push was
+made in this continuation.
 
+## Diagnostic coverage and gate blockers
+
+Fixed test 8 of testing section 3.4 requires a case and error page for every
+noninternal code. The table has 349 codes, including three internal exemptions.
+50 of the 346 required codes now have passing check cases and substantive pages
+in website/errors/. The other 296 lack both. The deterministic coverage checker
+reports this gap and fails its strict check; audit mode never claims a passed gate.
+
+The complete corpus and successful cross-host CI remain required. The current
+walking-skeleton tests do not claim later features implemented. Full category
+counts and execution evidence are in the handoff diagnostic coverage report.
+
+## Specification conflicts and limits
+
+- `export-needs-type` (CN2209) is listed as step 2, but TYP8 makes Summary
+  syntax-only and resolve receives no bodies. Equal summaries can require
+  different inferred fixes. The useful step-3 fix remains; the report records
+  exact examples and authority references. No new ruling was invented.
 - CN2699 temporarily reports parsed constructs outside M1; the normative table
   has no diagnostic for this transition.
-- Cross-module lowering needs source/module lookup in Signatures and original
-  source paths on imports.
-- SourceInfo stores line starts without byte length; IR validation cannot check
+- Cross-module lowering needs source/module lookup and original import paths
+  beyond the listed shared records.
+- SourceInfo has line starts without byte length, so validation cannot check
   the final-line upper bound.
-- The command-line client needs access to project-model diagnostics before
-  compiler stages, supplied through Snapshot.project_diagnostics.
-- Native ecosystem source-folder defaults are not discovered yet; M1 uses src.
-- TypeScript equality sometimes needs an erasable type widening to avoid a
-  native literal-narrowing warning; boolean ordering uses numeric conversion
-  because the target table gives no form.
-- Swift needs bit-pattern forms for some subnormal floats and String(Bool) for
-  constant boolean text under warnings-as-errors.
+- Snapshot.project_diagnostics exposes project failures before compiler stages.
+- Native ecosystem source-folder defaults are not discovered; M1 uses src.
+- CLI emit timings measure a cumulative build request, not each internal stage.
+- TypeScript equality needs widening for some literal types; boolean ordering
+  uses numeric conversion because the target table has no form. Swift needs bit
+  patterns for some subnormal literals and String(Bool) for constant bool text.
 
-Detailed evidence and per-area limitations are in the handoff progress reports
-in the containing workspace. No commit, push or pull request was made.
+M2–M7 remain pending. Evidence and exact commands are in handoff/m1-integration.json,
+handoff/m1-ci-progress.json, handoff/m1-diagnostic-coverage.json and the per-area
+reports in the containing workspace.

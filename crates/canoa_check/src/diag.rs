@@ -18,6 +18,24 @@ pub(crate) fn row(name: &str) -> (Code, Severity) {
         .map_or((Code(1), Severity::Error), |row| (Code(row.1), row.2))
 }
 
+pub(crate) fn reserved_prefix(name: &str) -> bool {
+    name.starts_with("cn_")
+        || name.starts_with("Cn")
+        || name
+            .strip_prefix("cn")
+            .and_then(|rest| rest.as_bytes().first())
+            .is_some_and(u8::is_ascii_uppercase)
+}
+pub(crate) fn reserved_name(name: &str, span: Span) -> Diagnostic {
+    diag(
+        "reserved-prefix",
+        span,
+        format!(
+            "`{name}` starts with a reserved prefix: `cn_`, or `Cn` or `cn` and an upper-case letter."
+        ),
+    )
+}
+
 /// A diagnostic by its name. It does not call `Diagnostic::new`, which panics for a code that the
 /// table of `canoa_base` lacks.
 pub(crate) fn diag(name: &str, span: Span, message: impl Into<String>) -> Diagnostic {

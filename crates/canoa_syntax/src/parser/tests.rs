@@ -2644,7 +2644,6 @@ fn ts_statements() {
               safe fix Put the head in parentheses: 34..34 "(", 39..39 ")"
             ts-no-parens 57..62: The head of `while` takes parentheses: `while (i < n)`.
               safe fix Put the head in parentheses: 57..57 "(", 62..62 ")"
-            expected-token 76..76: Expected `const`.
             ts-no-parens 77..84: The head of `for` takes parentheses: `for (x of xs)`.
               safe fix Put the head in parentheses: 77..77 "(", 84..84 ")"
             ts-no-braces 107..110: The body of `if` is a block: `{ ... }`.
@@ -3082,4 +3081,70 @@ fn tagged_member_templates_are_opaque_and_have_their_own_message() {
         assert_eq!(error.span.end as usize, text.len());
         assert!(error.fixes.is_empty());
     }
+}
+
+#[test]
+fn for_heads_preserve_the_pattern_and_report_one_primary_error() {
+    for (head, marked) in [
+        ("const &x", "const &"),
+        ("let &x", "let &"),
+        ("var &x", "var &"),
+        ("&[a, b]", "&"),
+        ("&value.field", "&"),
+        ("&{ a }", "&"),
+        ("&_", "&"),
+    ] {
+        let text = format!("fn f() {{ for ({head} of xs) {{}} }}");
+        let parsed = parse(&text);
+        assert_eq!(parsed.errors.len(), 1, "{head}: {:?}", parsed.errors);
+        let error = &parsed.errors[0];
+        assert_eq!(crate::diag::name_of(error.code), "for-binding");
+        assert_eq!(
+            &text[error.span.start as usize..error.span.end as usize],
+            marked
+        );
+        assert!(error.fixes.is_empty());
+        assert!(dump(&text).contains("ForStmt"));
+    }
+    for head in ["const x", "let x", "var x", "&x"] {
+        let text = format!("fn f() {{ for ({head} of xs) {{}} }}");
+        assert!(parse(&text).errors.is_empty(), "{head}");
+    }
+    for head in ["x", "const &x", "&[a, b]"] {
+        let text = format!("fn f() {{ for {head} of xs {{}} }}");
+        let errors = parse(&text).errors;
+        assert_eq!(errors.len(), 1, "{head}: {errors:?}");
+        assert_eq!(crate::diag::name_of(errors[0].code), "ts-no-parens");
+    }
+    for text in [
+        "fn f() { for (const &x in xs) {} }",
+        "fn f() { for await (const &x of xs) {} }",
+    ] {
+        let errors = parse(text).errors;
+        assert_eq!(errors.len(), 1, "{text}: {errors:?}");
+        assert!(matches!(
+            crate::diag::name_of(errors[0].code),
+            "ts-for-in" | "ts-for-await"
+        ));
+    }
+}
+
+#[test]
+fn for_assign_has_an_unsafe_insert_fix() {
+    let text = "fn f() { for (value of xs) {} }";
+    let parsed = parse(text);
+    assert_eq!(parsed.errors.len(), 1);
+    let error = &parsed.errors[0];
+    assert_eq!(crate::diag::name_of(error.code), "ts-for-assign");
+    assert_eq!(
+        error.notes,
+        ["In TypeScript this loop assigns a variable that is declared before it."]
+    );
+    assert_eq!(error.fixes.len(), 1);
+    assert!(!error.fixes[0].safe);
+    let edit = &error.fixes[0].edits[0];
+    assert!(edit.span.is_empty());
+    let mut fixed = text.to_string();
+    fixed.insert_str(edit.span.start as usize, &edit.text);
+    assert!(parse(&fixed).errors.is_empty());
 }

@@ -975,6 +975,7 @@ impl<'a> Builder<'a> {
         };
         self.import_sites.push(crate::ImportSite {
             whole: self.span(node),
+            entries: self.import_entries(node),
             specifier: self
                 .token(node, K::StringLit)
                 .map(|t| self.syn.tok_span(t))
@@ -1008,6 +1009,7 @@ impl<'a> Builder<'a> {
         };
         self.import_sites.push(crate::ImportSite {
             whole: self.span(node),
+            entries: self.import_entries(node),
             specifier: self
                 .token(node, K::StringLit)
                 .map(|t| self.syn.tok_span(t))
@@ -1023,6 +1025,30 @@ impl<'a> Builder<'a> {
             names,
             cfg: CfgExpr::True,
         });
+    }
+
+    fn import_entries(&self, node: NodeId) -> Vec<crate::ImportEntrySite> {
+        let entries: Vec<_> = self
+            .syn
+            .children(node)
+            .into_iter()
+            .filter(|&entry| self.kind(entry) == K::ImportSpec)
+            .map(|entry| self.span(entry))
+            .collect();
+        entries
+            .iter()
+            .enumerate()
+            .map(|(index, &whole)| {
+                let remove = if entries.len() == 1 {
+                    self.span(node)
+                } else if let Some(next) = entries.get(index + 1) {
+                    Span::new(whole.start, next.start)
+                } else {
+                    Span::new(entries[index - 1].end, whole.end)
+                };
+                crate::ImportEntrySite { whole, remove }
+            })
+            .collect()
     }
 
     /// The names of `{ a, b as c }`, with their occurrences.
@@ -1493,12 +1519,16 @@ impl<'a> Builder<'a> {
         if self.token(node, K::Amp).is_some() {
             self.later(node, "A `for (&x of ...)` loop");
         }
-        if let Some(t) = self.token(node, K::LetKw) {
+        if let Some(t) = self
+            .token(node, K::LetKw)
+            .or_else(|| self.token(node, K::VarKw))
+        {
             let at = self.syn.tok_span(t);
+            let word = self.syn.tok_text(t);
             let mut error = diag(
                 "for-let",
                 at,
-                "A loop variable is a copy of the element and cannot be `let`.",
+                format!("A loop variable is a copy of the element and cannot be `{word}`."),
             );
             let pattern_start = self
                 .child(node, is_pattern_kind)
@@ -1515,7 +1545,7 @@ impl<'a> Builder<'a> {
                 false,
                 vec![(Span::new(at.start, pattern_start), "&".into())],
             ));
-            self.diagnostics.push(error);
+            self.report(node, error);
         }
         let over_node = self.node_after(node, K::OfKw);
         let over = match over_node {
@@ -1535,7 +1565,9 @@ impl<'a> Builder<'a> {
                 b.bind(symbol, LocalKind::LoopVar { in_place: false }, at)
             }
             None => {
-                if let Some(pattern) = pattern {
+                if let Some(pattern) = pattern
+                    && !self.syn.broken(node)
+                {
                     self.later(pattern, "A destructuring pattern");
                 }
                 b.pat_spans.push(span);
@@ -1951,6 +1983,30 @@ mod tests {
         expect.assert_eq(&out);
     }
 
+    #[test]
+    fn for_var_uses_the_loop_binding_error_and_broken_amp_heads_do_not_cascade() {
+        let text = "export fn main() { for (var value of 0..<2) { print(value) } }";
+        let parsed = canoa_syntax::parse(text);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        let hir = crate::lower_hir(FileId(10), text, &parsed);
+        assert_eq!(hir.diagnostics.len(), 1, "{:?}", hir.diagnostics);
+        let diagnostic = &hir.diagnostics[0];
+        assert_eq!(diagnostic.code, crate::diag::row("for-let").0);
+        assert_eq!(
+            &text[diagnostic.span.start as usize..diagnostic.span.end as usize],
+            "var"
+        );
+        assert!(diagnostic.message.ends_with("`var`."));
+        for text in [
+            "export fn main() { for (const &value of 0..<2) {} }",
+            "export fn main() { for (&value.field of 0..<2) {} }",
+        ] {
+            let parsed = canoa_syntax::parse(text);
+            assert!(!parsed.errors.is_empty(), "{text}");
+            let hir = crate::lower_hir(FileId(10), text, &parsed);
+            assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        }
+    }
     #[test]
     fn malformed_parameter_suppresses_unsupported_cascade() {
         let text = "export fn f( {\n";

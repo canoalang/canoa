@@ -1,12 +1,21 @@
 #!/bin/sh
-# Pinned tools of TEST6. CI actions install Node, Bun, Swift and Java first.
+# Pinned tools of TEST6. CI actions install Node, Bun and Java first.
 set -eu
 case "${1:-}" in linux|macos) ;; *) echo 'usage: ci/install.sh linux|macos' >&2; exit 2;; esac
 rustup toolchain install 1.98 stable --profile minimal
 rustup component add clippy rustfmt --toolchain stable
 node --version | grep -qx 'v26.14.0'
 bun --version | grep -q '^1\.4\.'
-swiftc --version | grep -q 'Swift version 6.4.2'
+case "$1" in
+  linux)
+    if ! swiftc --version 2>/dev/null | grep -Eq 'Swift version 6[.]4[.]2([[:space:]]|$)'; then
+      ./ci/swift.sh linux
+      . "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh"
+    fi
+    ;;
+  macos) ./ci/swift.sh macos ;;
+esac
+swiftc --version | grep -Eq 'Swift version 6[.]4[.]2([[:space:]]|$)'
 java -version 2>&1 | grep -q 'version "25'
 mkdir -p target/ci/kotlin
 if [ ! -f target/ci/kotlin/kotlinc/lib/kotlin-compiler.jar ]; then

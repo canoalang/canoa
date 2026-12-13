@@ -622,7 +622,15 @@ impl<'a, 'b> Visitor<'a, 'b> {
     fn finish(&self) {
         for (id, l) in self.locals.iter() {
             let n = id.0 as usize;
-            require(self.declared[n], "V4", l.origin);
+            if !self.declared[n] {
+                // Legalization leaves removed bindings in the local table (IR 11.3, step 12).
+                require(
+                    self.ir.legal_for.is_some() && l.kind != LocalKind::Param,
+                    "V4",
+                    l.origin,
+                );
+                continue;
+            }
             if self.ir.legal_for.is_some() && l.kind != LocalKind::Scratch {
                 require(l.unused == !self.reads[n], "V16", l.origin);
                 require(l.changed == (self.writes[n] > 0), "V16", l.origin);

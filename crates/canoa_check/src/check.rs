@@ -441,13 +441,20 @@ impl<'a> Checker<'a> {
             .sort_by_key(|d| (d.span.start, d.span.end, d.code));
         self.diagnostics
             .dedup_by(|a, b| a.code == b.code && a.span == b.span);
-        FileTypes {
+        let mut result = FileTypes {
             types: self.table.values,
             items: self.item_types,
             bodies,
             local_facts: Arc::new(LocalFacts { fns: self.facts }),
             diagnostics: self.diagnostics,
-        }
+        };
+        result.diagnostics.extend(crate::warnings::module(
+            self.file, self.hir, self.sigs, &result,
+        ));
+        result
+            .diagnostics
+            .sort_by_key(|d| (d.span.start, d.span.end, d.code));
+        result
     }
 }
 fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
@@ -839,6 +846,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
     fn literal(&mut self, lit: Lit, id: ExprId, expected: Option<TypeId>) -> TypeId {
         let span = self.spans.exprs[id];
+        if self.hir.syntax_errors.iter().any(|error| {
+            error.start < span.end && span.start < error.end
+                || error.start == error.end && span.start <= error.start && error.start < span.end
+        }) {
+            return self.table.put(TypeData::Error);
+        }
         match lit {
             Lit::Bool(_) => self.table.put(TypeData::Bool),
             Lit::Str(_) => self.table.put(TypeData::String),
@@ -1300,10 +1313,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.diagnostics.push(d);
         }
     }
-    fn bind(&mut self, pat: PatId, ty: TypeId, mutable: Option<bool>) {
+    fn bind(&mut self, pat: PatId, mut ty: TypeId, mutable: Option<bool>) {
         self.out.pats[pat] = ty;
         if let Pat::Bind(local) = self.body.pats[pat] {
             let name = self.body.locals[local].name;
+            if crate::diag::reserved_prefix(self.name(name)) {
+                self.diagnostics.push(crate::diag::reserved_name(
+                    self.name(name),
+                    self.spans.locals[local],
+                ));
+                ty = self.table.put(TypeData::Error);
+                self.out.pats[pat] = ty;
+            }
             let previous = self
                 .scopes
                 .last_mut()
@@ -1461,6 +1482,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     && b.is_some_and(|b| matches!(self.table.values[b], TypeData::Never))
             }
             Stmt::While { label, cond, body } => {
+                self.label_name(label, id);
                 let t = self.expr(cond, None);
                 self.bool(cond, t);
                 self.loops.push(label);
@@ -1475,6 +1497,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 body,
                 in_place,
             } => {
+                self.label_name(label, id);
                 if in_place {
                     self.diagnostics
                         .push(unsupported(self.spans.stmts[id], "An in-place loop"));
@@ -1500,6 +1523,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 ));
                 false
             }
+        }
+    }
+    fn label_name(&mut self, label: Option<Symbol>, statement: StmtId) {
+        if let Some(label) = label
+            && crate::diag::reserved_prefix(self.name(label))
+        {
+            let start = self.spans.stmts[statement].start;
+            let name = self.name(label);
+            self.diagnostics.push(crate::diag::reserved_name(
+                name,
+                Span::new(start, start + name.len() as u32),
+            ));
         }
     }
     fn literal_int(&self, id: ExprId) -> Option<i128> {
@@ -1547,7 +1582,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
     fn finish_warnings(&mut self) {
         for (id, local) in self.body.locals.iter() {
-            if !self.declared[id.index()] || self.name(local.name).starts_with('_') {
+            if !self.declared[id.index()]
+                || self.name(local.name).starts_with('_')
+                || matches!(self.table.values[self.out.locals[id]], TypeData::Error)
+            {
                 continue;
             }
             let span = self.spans.locals[id];
@@ -1850,6 +1888,82 @@ mod tests {
         let hir = files.pop().unwrap();
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
+    }
+    #[test]
+    fn inferred_export_fixes_need_bodies_that_summaries_do_not_contain() {
+        let (integer, _, integer_types) = checked("export const VALUE = 1 + 2");
+        let (float, _, float_types) = checked("export const VALUE = 1.0 + 2.0");
+        assert_eq!(
+            integer.summary, float.summary,
+            "TYP8 keeps summaries unchanged by initializer-body edits"
+        );
+        for (typed, expected) in [(&integer_types, ": int"), (&float_types, ": float")] {
+            assert_eq!(typed.diagnostics.len(), 1);
+            let diagnostic = &typed.diagnostics[0];
+            assert_eq!(diagnostic.code, canoa_base::Code(2209));
+            assert_eq!(diagnostic.fixes[0].edits[0].text, expected);
+        }
+    }
+    #[test]
+    fn reserved_local_parameter_loop_and_label_names_have_exact_spans() {
+        for (source, name) in [
+            (
+                "export fn main() { const cn_value = 1; print(cn_value) }",
+                "cn_value",
+            ),
+            (
+                "fn f(cnArg: int) { print(cnArg) }; export fn main() { f(1) }",
+                "cnArg",
+            ),
+            (
+                "export fn main() { for (const CnIndex of 0..<2) { print(CnIndex) } }",
+                "CnIndex",
+            ),
+            (
+                "export fn main() { cnLoop: while (true) { break cnLoop } }",
+                "cnLoop",
+            ),
+        ] {
+            let (_, _, typed) = checked(source);
+            assert_eq!(typed.diagnostics.len(), 1, "{:?}", typed.diagnostics);
+            let diagnostic = &typed.diagnostics[0];
+            assert_eq!(diagnostic.code, canoa_base::Code(2014));
+            assert_eq!(
+                &source[diagnostic.span.start as usize..diagnostic.span.end as usize],
+                name
+            );
+            assert!(diagnostic.fixes.is_empty());
+        }
+    }
+    #[test]
+    fn lexical_number_errors_do_not_cascade_into_type_errors() {
+        for source in [
+            "export fn main() { print(0x) }",
+            "export fn main() { print(1n) }",
+        ] {
+            let parsed = canoa_syntax::parse(source);
+            assert!(!parsed.errors.is_empty());
+            let mut hirs: Vec<_> = declaration_files()
+                .iter()
+                .enumerate()
+                .map(|(n, (_, text))| lower_hir(FileId(n as u32), text, &canoa_syntax::parse(text)))
+                .collect();
+            hirs.push(lower_hir(FileId(10), source, &parsed));
+            let inputs: Vec<_> = hirs
+                .iter()
+                .map(|hir| ResolveInput {
+                    file: hir.file,
+                    path: "main.cn",
+                    summary: &hir.summary,
+                    imports: &[],
+                    entry: hir.file == FileId(10),
+                    twin: None,
+                })
+                .collect();
+            let signatures = resolve(&inputs, &Configs::default());
+            let typed = check(FileId(10), &hirs[10], &signatures, &Configs::default());
+            assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        }
     }
     #[test]
     fn checks_scalar_program_from_source() {

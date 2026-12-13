@@ -1,0 +1,4 @@
+export fn main() {
+  let n = 1 //~ let-never-changes
+  print(n)
+}

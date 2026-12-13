@@ -83,6 +83,8 @@ names! {
     NESTING_TOO_DEEP = "nesting-too-deep",
     WHERE_CLAUSE = "where-clause",
     FOR_WHERE = "for-where",
+    FOR_BINDING = "for-binding",
+    TS_FOR_ASSIGN = "ts-for-assign",
     TS_FUNCTION = "ts-function",
     TS_FUNCTION_VALUE = "ts-function-value",
     TS_VAR = "ts-var",

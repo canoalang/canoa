@@ -418,6 +418,14 @@ pub struct ImportSite {
     pub whole: Span,
     pub specifier: Span,
     pub names: Vec<Span>,
+    /// Each imported entry (`name` or `name as alias`) and a removal that preserves the list.
+    pub entries: Vec<ImportEntrySite>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ImportEntrySite {
+    pub whole: Span,
+    pub remove: Span,
 }
 
 #[derive(Clone, Debug)]

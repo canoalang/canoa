@@ -1,0 +1,4 @@
+export fn main() {
+  const n: int //~ binding-without-value
+  print(n)
+}

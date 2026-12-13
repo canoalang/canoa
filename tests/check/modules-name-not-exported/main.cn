@@ -1,0 +1,2 @@
+import { hidden } from "./helper" //~ name-not-exported
+export fn main() { print(hidden()) }

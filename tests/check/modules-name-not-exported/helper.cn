@@ -1,0 +1,2 @@
+fn hidden(): int { return 1 }
+export fn use_hidden(): int { return hidden() }

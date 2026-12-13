@@ -1,0 +1,2 @@
+import { value } from "./helper" //~ unused-import
+export fn main() { print("ok") }

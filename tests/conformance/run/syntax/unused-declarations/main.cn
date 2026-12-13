@@ -1,0 +1,10 @@
+const unused = 1
+
+fn leaf() { }
+
+fn uncalled() { leaf() }
+
+export fn main() {
+  const unused_local = 2
+  print("kept")
+}

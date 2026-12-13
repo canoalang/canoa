@@ -1,0 +1,2 @@
+import { missing } from "./absent" //~ module-not-found
+export fn main() { print(missing()) }

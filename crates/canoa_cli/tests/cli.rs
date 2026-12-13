@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use canoa_host::{MANIFEST, ToolRun, apply, read_text, run};
-use canoa_project::{Manifest, OutputFile, WritePlan, is_header_line};
+use canoa_project::{CliMessage, Manifest, OutputFile, WritePlan, is_header_line};
 
 /// The folder `name` under the temporary folder of Cargo with the files `(path, text)`. The plan of
 /// the host also writes an empty manifest at the top, which the tests ignore.
@@ -300,12 +300,14 @@ fn json_success_and_usage_keep_the_protocol_on_stdout() {
     assert_eq!(built.status, Some(0), "{}{}", built.stderr, built.stdout);
     assert!(built.stderr.is_empty());
     let lines: Vec<_> = built.stdout.lines().collect();
-    assert!(
-        lines[0].starts_with("{\"type\":\"input\",\"path\":\"/"),
-        "{}",
-        built.stdout
-    );
-    assert!(lines[1].contains("/src\"}"));
+    let input = |path: &Path| {
+        CliMessage::Input {
+            path: &path.to_string_lossy(),
+        }
+        .to_json()
+    };
+    assert_eq!(lines[0], input(&dir.join("canoa.json")).trim_end());
+    assert_eq!(lines[1], input(&dir.join("src")).trim_end());
     assert!(
         lines
             .iter()

@@ -14,6 +14,10 @@ run_gate || status=$?
 end=$(date +%s)
 elapsed=$((end - start))
 echo "m1 warm suite: $elapsed seconds"
+# Fixed test 8 audits the whole code table; an unmet gate remains visibly unmet.
+python3 -B -m unittest discover -s ci -p test_diagnostic_coverage.py || status=$?
+target/release/canoa_conformance check --mode normal --json target/conformance/check-report.json || status=$?
+python3 ci/diagnostic-coverage.py --results target/conformance/check-report.json --json target/conformance/diagnostic-coverage.json || status=$?
 if [ "$elapsed" -ge 60 ]; then status=1; fi
 if grep -qx "$step" tests/gates/met.txt; then exit "$status"; fi
 echo "$step is not yet in tests/gates/met.txt (result $status)"

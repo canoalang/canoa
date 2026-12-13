@@ -1406,21 +1406,48 @@ impl Parser<'_> {
         }
         let head = self.pos;
         let keyword = matches!(self.current(), K::ConstKw | K::LetKw | K::VarKw);
-        let var = self.at(K::VarKw);
-        let amp = !keyword && self.at(K::Amp);
-        if keyword || amp {
+        if keyword {
             self.bump();
         }
+        let amp_span = self.here();
+        let amp = self.eat(K::Amp);
+        let pattern_from = self.pos;
+        let name = self.at(K::Ident);
         if pattern_start(self.current()) {
             self.pattern();
         }
+        let pattern_end = self.pos;
+        let name = name && pattern_end == pattern_from + 1;
         match self.current() {
             K::Ident if self.at_word("of") => {
-                if var {
-                    self.ts_var(head);
-                } else if !keyword && !amp {
-                    let end = self.span_at(head - 1).end;
-                    self.error(EXPECTED_TOKEN, Span::new(end, end), "Expected `const`.");
+                if parens && row.is_none() {
+                    if amp && (keyword || !name) {
+                        let start = if keyword {
+                            self.span_at(head).start
+                        } else {
+                            amp_span.start
+                        };
+                        self.error(FOR_BINDING, Span::new(start, amp_span.end),
+                            "A `for` head is `const` and a pattern, or `&` and a name: `for (const x of xs)`, `for (&x of xs)`.");
+                    } else if !keyword && !amp {
+                        let span = Span::new(self.span_at(pattern_from).start, self.end_offset());
+                        let pattern = self.part(pattern_from, pattern_end, "x");
+                        let error = self.error(
+                            TS_FOR_ASSIGN,
+                            span,
+                            format!(
+                                "A `for` declares its own variable: `for (const {pattern} of ...)`."
+                            ),
+                        );
+                        if let Some(error) = error.and_then(|i| self.errors.get_mut(i)) {
+                            error.fixes.push(fix(
+                                "Declare the loop variable",
+                                false,
+                                vec![(Span::new(span.start, span.start), "const ".into())],
+                            ));
+                            error.notes.push("In TypeScript this loop assigns a variable that is declared before it.".into());
+                        }
+                    }
                 }
                 self.remap(K::OfKw);
                 self.bump();

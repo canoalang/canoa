@@ -822,30 +822,36 @@ mod tests {
         workspace.set_text("canoa.json", Arc::from(project));
         let snapshot = workspace.snapshot();
         let (root, cwd) = (Path::new("/p"), Path::new("/p/Sources"));
-        let show = |target, out_dir: Option<&str>| match out_folders(
-            snapshot.project(),
-            root,
-            cwd,
-            target,
-            out_dir.map(Path::new),
-        ) {
-            Ok(list) => format!("{list:?}"),
-            Err(error) => format!("error: {error}"),
+        let folders = |target, out_dir: Option<&str>| {
+            out_folders(
+                snapshot.project(),
+                root,
+                cwd,
+                target,
+                out_dir.map(Path::new),
+            )
+            .expect("configured targets")
         };
-        let out = [
-            show(Some(Target::Ts), None),
-            show(Some(Target::Swift), None),
-            show(Some(Target::Kotlin), None),
-            show(Some(Target::Rust), Some("../target/out/canoa")),
-            show(None, None),
-        ];
-        expect![[r#"
-            [(Ts, Some("/p"))]
-            [(Swift, Some("/p/Sources/App/Generated"))]
-            [(Kotlin, Some("/gen/kt"))]
-            [(Rust, Some("/p/target/out/canoa"))]
-            [(Ts, Some("/p")), (Rust, None), (Swift, Some("/p/Sources/App/Generated")), (Kotlin, Some("/gen/kt"))]"#]]
-        .assert_eq(&out.join("\n"));
+        let ts = (Target::Ts, Some(root.to_path_buf()));
+        let swift = (Target::Swift, Some(root.join("Sources/App/Generated")));
+        let kotlin = (Target::Kotlin, Some(PathBuf::from("/gen/kt")));
+        assert_eq!(folders(Some(Target::Ts), None), std::slice::from_ref(&ts));
+        assert_eq!(
+            folders(Some(Target::Swift), None),
+            std::slice::from_ref(&swift)
+        );
+        assert_eq!(
+            folders(Some(Target::Kotlin), None),
+            std::slice::from_ref(&kotlin)
+        );
+        assert_eq!(
+            folders(Some(Target::Rust), Some("../target/out/canoa")),
+            [(Target::Rust, Some(root.join("target/out/canoa")))]
+        );
+        assert_eq!(
+            folders(None, None),
+            [ts, (Target::Rust, None), swift, kotlin]
+        );
         let mut workspace = Workspace::new(1);
         workspace.set_text(
             "canoa.json",

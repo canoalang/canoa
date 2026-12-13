@@ -211,6 +211,17 @@ pub(crate) fn lower(
             origin: i::Origin::Made(hir.index.items[id]),
         });
     }
+    for item in &mut ctx.out.items {
+        match &mut item.kind {
+            i::ItemKind::Fn(func) => crate::locals::renumber(&func.body, &mut func.locals),
+            i::ItemKind::State(state) => {
+                if let i::StateInit::Lazy(body) = &state.init {
+                    crate::locals::renumber(body, &mut state.locals);
+                }
+            }
+            i::ItemKind::Main(_) => {}
+        }
+    }
     ctx.out
 }
 fn visibility(vis: h::Vis) -> i::Vis {
