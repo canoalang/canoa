@@ -1,9 +1,13 @@
 //! The host layer (architecture, section 13; TOOL3): the only crate that touches files, folders,
 //! processes and the clock. It decides nothing about a program: it moves bytes between the disk, the
-//! processes and `canoa_project`. `watch` (M4) and `Child` (M7) come with their steps.
+//! processes and `canoa_project`. `watch` is available ahead of the M4 gate; `Child` (M7) remains pending.
 
 // The one crate that touches the machine (architecture, section 19, rule 2).
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+mod watch;
+
+pub use watch::{Watch, interrupted, local_time, watch, watch_interrupts};
 
 use std::ffi::OsString;
 use std::fmt;
@@ -170,6 +174,17 @@ pub fn find_sources(dirs: &[PathBuf]) -> Result<Sources, HostError> {
 fn is_source(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext == "cn" || ext == "canoa")
+}
+
+/// Directory classification for event hints; this never compares file times.
+pub fn is_directory(path: &Path) -> Result<bool, HostError> {
+    match std::fs::metadata(path) {
+        Ok(metadata) => Ok(metadata.is_dir()),
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            Ok(false)
+        }
+        Err(error) => Err(io(path, error)),
+    }
 }
 
 /// Whether any entry occupies a path, including a dangling symbolic link.

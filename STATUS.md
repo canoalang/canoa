@@ -92,12 +92,38 @@ source: offline debug, unchanged debug and release builds pass with warnings
 as errors and separate output folders. SwiftPM and Gradle snippets are covered
 by setup tests; their real native integration is still part of the M4 gate.
 
-These are early M3/M4 tools, not a claim that their gates are complete. The commands
-`test`, `run`/`sync`, `new`, watch, native compiler diagnostic mapping,
-npm distribution and semantic editor/LSP support remain pending. The editor extensions provide
-syntax support only. The README documents the implemented setup, format and fix commands.
+`canoa watch` now shares the one-shot build path and retains a mutable workspace
+between rounds. The host registers nonrecursive watches on each selected folder,
+adds new source subfolders, skips ignored and linked subfolders, deduplicates
+paths and waits for 30 ms of quiet. Lost events trigger a complete source rescan.
+Equal input bytes preserve slots and skip builds. Source and manifest changes,
+deletions, moved directories, missing sources and changed source roots recover
+without restarting the process. Output files do not trigger build loops. Human
+rounds have local timestamps; JSON rounds end in a watch summary. Ctrl-C requests
+a graceful stop after the active round and returns 130; compiler-internal errors
+stop with 3. No native build tool runs.
 
-Local validation of this change: 443 workspace tests passed, with the native
+`ci/test_watch.py` passed on Linux with actual filesystem events: atomic saves,
+errors and repairs, source additions/removals, new and recreated folders, ignored
+folders, source-root changes, JSON/timing output, human summaries and SIGINT.
+Portable unit checks also cover lost/pathless events and directory selection.
+The Linux workflow now runs both watch and Cargo-setup smoke scripts after the
+workspace tests; this workflow change has not run remotely.
+The API records, mirror and TypeScript stage are not yet part of the existing
+build pipeline, so the full watch gate is still pending, with the other M4/M5 work.
+
+Watch uses the prescribed notify 9.0.0. The host uses ctrlc 3.5.4 for safe
+Ctrl-C handling and chrono 0.4.46 for local timestamps.
+TOOL4 lists neither lifecycle dependency. Their addition is recorded here as a
+specification gap pending a dependency-policy update.
+`deps.txt` now includes every locked transitive package for this feature.
+
+These are early M3/M4 tools, not a claim that their gates are complete. The commands
+`test`, `run`/`sync`, `new`, native compiler diagnostic mapping,
+npm distribution and semantic editor/LSP support remain pending. The editor extensions provide
+syntax support only. The README documents the implemented setup, format, fix and watch commands.
+
+Local validation of this change: 448 workspace tests passed, with the native
 self-test still ignored by default; workspace Clippy passed with warnings denied.
 The new checks cover nested rounds, repeat-run stability, selected files, JSON
 output, unsafe suggestions, conflicting edits, UTF-8 boundaries and guarded writes.

@@ -13,6 +13,7 @@ Commands:
   init     Add Canoa files and print host-project integration steps
   check    Check the project: syntax, names and types
   build    Build the project into the code of its targets
+  watch    Build now and rebuild changed sources until Ctrl-C
   fmt      Format source files; --check reports changes without writing
   fix      Apply safe fixes to source files (default: the root package)
 
@@ -43,6 +44,11 @@ pub(crate) enum Command {
     },
     Fix {
         files: Vec<PathBuf>,
+    },
+    Watch {
+        target: Option<Target>,
+        out_dir: Option<PathBuf>,
+        debug: bool,
     },
     Build {
         target: Option<Target>,
@@ -84,6 +90,11 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
             check: false,
         },
         Some("fix") => Command::Fix { files: Vec::new() },
+        Some("watch") => Command::Watch {
+            target: None,
+            out_dir: None,
+            debug: true,
+        },
         Some("build") => Command::Build {
             target: None,
             out_dir: None,
@@ -137,7 +148,7 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                         *extension = value;
                     }
                     ("check", Command::Format { check, .. }) => *check = true,
-                    ("ownership", Command::Build { .. }) => {
+                    ("ownership", Command::Build { .. } | Command::Watch { .. }) => {
                         ownership = match parser.value()?.string()?.as_str() {
                             "on" => true,
                             "off" => false,
@@ -149,7 +160,7 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                             }
                         };
                     }
-                    ("facts", Command::Build { .. }) => {
+                    ("facts", Command::Build { .. } | Command::Watch { .. }) => {
                         facts =
                             match parser.value()?.string()?.as_str() {
                                 "normal" => FactsMode::Inferred,
@@ -160,7 +171,7 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                                 .into()),
                             };
                     }
-                    ("target", Command::Build { target, .. }) => {
+                    ("target", Command::Build { target, .. } | Command::Watch { target, .. }) => {
                         let value = parser.value()?.string()?;
                         *target = Some(target_by_name(&value).ok_or_else(|| {
                             format!(
@@ -168,10 +179,16 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                             )
                         })?);
                     }
-                    ("out-dir", Command::Build { out_dir, .. }) => {
+                    (
+                        "out-dir",
+                        Command::Build { out_dir, .. } | Command::Watch { out_dir, .. },
+                    ) => {
                         *out_dir = Some(parser.value()?.into());
                     }
-                    ("debug" | "release", Command::Build { debug, .. }) => {
+                    (
+                        "debug" | "release",
+                        Command::Build { debug, .. } | Command::Watch { debug, .. },
+                    ) => {
                         if let Some(previous) = mode {
                             return Err(format!("`--{name}` excludes `--{previous}`").into());
                         }
@@ -195,6 +212,11 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
         return Err(Value(value).unexpected());
     }
     if let Command::Build {
+        target: None,
+        out_dir: Some(_),
+        ..
+    }
+    | Command::Watch {
         target: None,
         out_dir: Some(_),
         ..
@@ -223,6 +245,47 @@ mod tests {
             Ok(Some(args)) => format!("{args:?}"),
             Ok(None) => "help".into(),
             Err(error) => format!("error: {error}"),
+        }
+    }
+
+    #[test]
+    fn watch_accepts_build_options_and_preserves_argument_precedence() {
+        let parsed = parse(
+            [
+                "watch",
+                "--target=rust",
+                "--out-dir",
+                "gen",
+                "--release",
+                "--ownership=off",
+                "--facts=conservative",
+                "--timings",
+            ]
+            .map(OsString::from)
+            .to_vec(),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(matches!(
+            parsed.command,
+            Command::Watch {
+                target: Some(Target::Rust),
+                out_dir: Some(_),
+                debug: false
+            }
+        ));
+        assert!(!parsed.ownership);
+        assert_eq!(parsed.facts, FactsMode::Conservative);
+        assert!(parsed.timings);
+        assert_eq!(args("watch extra --help"), "help");
+        for command in [
+            "watch --out-dir gen",
+            "watch extra",
+            "watch --debug --release",
+            "watch --target rust --target ts",
+            "watch --unknown --help",
+        ] {
+            assert!(args(command).starts_with("error:"), "{command}");
         }
     }
 
