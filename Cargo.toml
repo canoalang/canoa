@@ -8,7 +8,8 @@ edition = "2024"
 rust-version = "1.98"
 publish = false
 
-# Only the third-party crates of TOOL4 that M1 uses. `deps.txt` lists every package of `Cargo.lock`.
+# Compiler dependencies; watch lifecycle additions beyond TOOL4 are recorded in STATUS.md.
+# `deps.txt` lists every non-workspace package of `Cargo.lock`.
 [workspace.dependencies]
 rustc-hash = "2.1.4"
 unicode-ident = "1.0.27"
@@ -17,6 +18,10 @@ serde_json = "1.0.154"
 lexopt = "0.3.2"
 annotate-snippets = "0.12.18"
 expect-test = "1.5.1"
+notify = "9.0.0"
+# Host-only requirements of CLI 4.5: graceful SIGINT and local watch timestamps.
+ctrlc = "3.5.4"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 canoa_base = { path = "crates/canoa_base" }
 canoa_syntax = { path = "crates/canoa_syntax" }
 canoa_fmt = { path = "crates/canoa_fmt" }

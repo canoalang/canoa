@@ -30,6 +30,9 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - run: cargo build -p canoa_cli
+      - run: python3 ci/test_watch.py target/debug/canoa
+      - run: python3 ci/test_init.py target/debug/canoa
       - run: ./ci/gate.sh m1 --fail-on-test-error
   macos:
     runs-on: xcode-27

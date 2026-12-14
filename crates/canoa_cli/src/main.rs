@@ -9,6 +9,7 @@ mod fix;
 mod format;
 mod init;
 mod render;
+mod watch;
 
 use std::borrow::Cow;
 use std::ffi::OsString;
@@ -38,9 +39,22 @@ fn main() -> ExitCode {
         },
     };
     // A closed pipe is no failure of the command: `canoa check --message-format json | head -1`.
-    let _ = std::io::stdout().write_all(out.stdout.as_bytes());
-    let _ = std::io::stderr().write_all(out.stderr.as_bytes());
+    write_out(&out);
     ExitCode::from(out.code)
+}
+
+/// Watch rounds must be visible immediately, including when piped to another tool.
+fn write_out(out: &Out) -> bool {
+    let mut stdout = std::io::stdout().lock();
+    let mut stderr = std::io::stderr().lock();
+    stdout
+        .write_all(out.stdout.as_bytes())
+        .and_then(|()| stdout.flush())
+        .is_ok()
+        && stderr
+            .write_all(out.stderr.as_bytes())
+            .and_then(|()| stderr.flush())
+            .is_ok()
 }
 
 /// What a command prints, and its exit code.
@@ -149,16 +163,24 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
             );
         }
     };
+    if matches!(args.command, Command::Watch { .. }) {
+        return watch::run(&args, cwd);
+    }
     let command = match args.command {
         Command::Check => "check",
         Command::Init { .. } => "init",
         Command::Fix { .. } => "fix",
         Command::Format { .. } => "fmt",
         Command::Build { .. } => "build",
+        Command::Watch { .. } => "watch",
     };
     let mut report = Report::default();
     let failure = execute(&args, cwd, &mut report).err();
     report.failures.extend(failure);
+    render_report(&args, command, report)
+}
+
+fn render_report(args: &Args, command: &str, mut report: Report) -> Out {
     let internal = report.failures.iter().any(|f| f.kind == "internal");
     if let Some(snapshot) = &report.snapshot {
         snapshot.sort_diagnostics(&mut report.diagnostics);
@@ -191,7 +213,7 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
         .iter()
         .filter(|(_, d)| d.severity == Severity::Hint)
         .count();
-    if args.json && command == "build" {
+    if args.json && matches!(command, "build" | "watch") {
         for path in &report.inputs {
             out.stdout.push_str(&CliMessage::Input { path }.to_json());
         }
@@ -318,6 +340,15 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
             let _ = writeln!(out.stderr, "{message}");
         }
     }
+    if !args.json && command == "watch" {
+        let _ = writeln!(
+            out.stderr,
+            "[watch] {} {errors} errors, {warnings} warnings, {} written, {} removed",
+            canoa_host::local_time(),
+            report.written,
+            report.removed
+        );
+    }
     if args.json {
         out.stdout.push_str(
             &CliMessage::Summary {
@@ -331,7 +362,7 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
             }
             .to_json(),
         );
-    } else if !matches!(command, "fix" | "fmt" | "init")
+    } else if !matches!(command, "fix" | "fmt" | "init" | "watch")
         && (errors + warnings + hints > 0 || report.written + report.removed > 0)
     {
         let mut summary = format!(
@@ -413,6 +444,24 @@ fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
     if let Command::Fix { files } = &args.command {
         return fix::execute(&mut workspace, &root, cwd, files, report);
     }
+    build_snapshot(args, &root, cwd, &snapshot, report)
+}
+
+/// The shared build path for one-shot builds and each incremental watch snapshot.
+fn build_snapshot(
+    args: &Args,
+    root: &Path,
+    cwd: &Path,
+    snapshot: &Snapshot,
+    report: &mut Report,
+) -> Result<(), Failure> {
+    if report
+        .diagnostics
+        .iter()
+        .any(|(_, d)| d.severity == Severity::Error)
+    {
+        return Ok(());
+    }
     let (targets, debug) = match &args.command {
         Command::Check | Command::Init { .. } | Command::Fix { .. } | Command::Format { .. } => {
             (Vec::new(), true)
@@ -421,12 +470,17 @@ fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
             target,
             out_dir,
             debug,
+        }
+        | Command::Watch {
+            target,
+            out_dir,
+            debug,
         } => {
-            let targets = out_folders(snapshot.project(), &root, cwd, *target, out_dir.as_deref())
+            let targets = out_folders(snapshot.project(), root, cwd, *target, out_dir.as_deref())
                 .map_err(|message| Failure {
-                    kind: "usage",
-                    message,
-                })?;
+                kind: "usage",
+                message,
+            })?;
             (targets, *debug)
         }
     };

@@ -55,6 +55,24 @@ python3 ci/test_init.py target/debug/canoa
 ```
 
 `canoa check` checks a project and `canoa build` emits its configured targets.
+`canoa watch` performs that build immediately, then rebuilds changed Canoa sources.
+It accepts the build options (`--target`, `--out-dir`, `--debug`/`--release`,
+`--ownership` and `--facts`) and common JSON/timing flags. Native file events are
+debounced until 30 ms of quiet. Equal-text saves and generated outputs trigger no
+build. New, renamed and deleted sources, missing folders and changed source roots
+are handled while keeping one workspace alive. Program and project errors are
+reported per round and can be repaired while watching. Ctrl-C completes the round
+in progress and exits with 130. No native build tool or program is run.
+
+Each human round ends with `[watch] hh:mm:ss ...`; each JSON round ends with a
+`summary` whose command is `watch`. The current implementation shares the existing
+build pipeline; recorded APIs, the TypeScript mirror and native checking remain
+pending. The POSIX smoke test exercises the actual watcher and shutdown:
+
+```sh
+python3 ci/test_watch.py target/debug/canoa
+```
+
 `canoa fmt [files...]` formats source with the canonical two-space, 100-column
 style. `canoa fmt --check` writes nothing and exits with 1 when formatting would
 change a file, making it suitable for CI. Both extensions are supported; without
@@ -69,6 +87,7 @@ with a dash.
 
 ```sh
 canoa init --ext cn
+canoa watch --target ts
 canoa fmt
 canoa fmt --check
 canoa fix
@@ -94,7 +113,7 @@ and use the syntax and diagnostics supported by the current compiler. This does 
 the M3 gate complete. See [STATUS.md](STATUS.md) for validation and gate blockers.
 
 Still pending: the test command, source maps beyond the
-current span maps, `run`/`sync`, new-project templates (`new`), watch mode, npm distribution,
+current span maps, `run`/`sync`, new-project templates (`new`), npm distribution,
 native tool diagnostic mapping, and the semantic editor service and language
 server (`canoa_ide`, `canoa_lsp`). The ROAD milestones define their dependencies;
 M2 language support and the remaining M1 gate evidence are still required.

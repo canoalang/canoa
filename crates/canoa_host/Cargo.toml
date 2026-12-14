@@ -7,6 +7,9 @@ publish.workspace = true
 
 [dependencies]
 canoa_project.workspace = true
+notify.workspace = true
+ctrlc.workspace = true
+chrono.workspace = true
 
 [dev-dependencies]
 expect-test.workspace = true
