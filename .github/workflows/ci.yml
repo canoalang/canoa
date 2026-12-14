@@ -30,7 +30,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
-      - run: ./ci/gate.sh m1
+      - run: ./ci/gate.sh m1 --fail-on-test-error
   macos:
     runs-on: xcode-27
     steps:
@@ -48,7 +48,7 @@ jobs:
       - run: python3 ci/test_swift.py
       - run: ./ci/install.sh macos
       - run: cargo test --workspace
-      - run: ./ci/gate.sh m1
+      - run: ./ci/gate.sh m1 --fail-on-test-error
   windows:
     runs-on: windows-2025
     steps:
