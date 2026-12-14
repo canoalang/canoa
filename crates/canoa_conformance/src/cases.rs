@@ -48,7 +48,12 @@ pub struct CheckCase {
     /// `numbers/string-plus.cn` for a case of one file, `modules/same-module-name` for a folder.
     pub name: String,
     /// The root `canoa.json` (from the folder, or made) and the source files, by workspace path.
-    pub files: Vec<(String, Arc<str>)>,
+    pub files: Vec<(String, CheckText)>,
+}
+
+pub enum CheckText {
+    Utf8(Arc<str>),
+    NotUtf8 { prefix: Arc<str>, mark_text: String },
 }
 
 pub struct Suite {
@@ -137,11 +142,27 @@ pub fn load(tests: &Path) -> Result<Suite, String> {
         } else {
             None
         };
-        let files = workspace_files(
-            own.unwrap_or_else(|| Arc::from(CHECK_PROJECT)),
-            &base,
-            &sources,
-        )?;
+        let mut files = vec![(
+            "canoa.json".to_string(),
+            CheckText::Utf8(own.unwrap_or_else(|| Arc::from(CHECK_PROJECT))),
+        )];
+        for source in sources {
+            let bytes = canoa_host::read_bytes(&source)
+                .map_err(|error| error.to_string())?
+                .ok_or_else(|| format!("{}: the file is gone", source.display()))?;
+            let text = match std::str::from_utf8(&bytes) {
+                Ok(text) => CheckText::Utf8(Arc::from(text)),
+                Err(error) => CheckText::NotUtf8 {
+                    prefix: Arc::from(
+                        std::str::from_utf8(&bytes[..error.valid_up_to()])
+                            .expect("prefix before the first UTF-8 error"),
+                    ),
+                    // Only the expectation scanner sees replacement characters, not the compiler.
+                    mark_text: String::from_utf8_lossy(&bytes).into_owned(),
+                },
+            };
+            files.push((relative(&source, &base)?, text));
+        }
         check.push(CheckCase { name, files });
     }
     let skips = match read(&conformance.join("skip.json"))? {
