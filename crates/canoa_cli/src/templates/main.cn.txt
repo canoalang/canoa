@@ -1,0 +1,5 @@
+import { greet } from "./greet"
+
+export fn main(args: string[]) {
+  print(greet(args.at(0) ?? "world"))
+}

@@ -350,6 +350,20 @@ impl Snapshot {
     }
 
     fn finish(&self, mut built: Built) -> Built {
+        // Syntax diagnostics are cached without a file id. Bind their edits and labels
+        // when publishing the build, without changing the cached parse.
+        for (file, diagnostic) in &mut built.diagnostics {
+            for label in &mut diagnostic.labels {
+                if label.file == canoa_syntax::THIS_FILE {
+                    label.file = *file;
+                }
+            }
+            for edit in diagnostic.fixes.iter_mut().flat_map(|fix| &mut fix.edits) {
+                if edit.file == canoa_syntax::THIS_FILE {
+                    edit.file = *file;
+                }
+            }
+        }
         self.sort_diagnostics(&mut built.diagnostics);
         built.outputs.sort_by(|a, b| a.path.cmp(&b.path));
         built.tool_files.sort_by(|a, b| a.path.cmp(&b.path));

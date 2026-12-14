@@ -1,0 +1,4 @@
+fn f() {
+  const x = foo[1]
+  const y = [...foo]
+}

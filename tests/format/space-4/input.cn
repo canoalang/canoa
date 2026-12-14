@@ -1,0 +1,1 @@
+fn f(){const x:int=foo(1,2)}

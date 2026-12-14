@@ -35,9 +35,66 @@ cargo run --release -p canoa_conformance       # the runner of tests/conformance
 There is no `rust-toolchain.toml`: Rust 1.98 (the `rust-version` of the workspace) and the current stable both
 build it.
 
+## Developer tools
+
+`canoa init [--ext cn|canoa]` adds Canoa to the host project in the current folder.
+It detects Cargo, SwiftPM, Gradle JVM/Android, Vite or Node in that order. It creates
+`canoa.json`, missing hook files, and starter modules when the source folder is
+missing or empty. Existing files are preserved. Integration snippets are printed
+with the file they belong to; no package manager or build tool is started.
+TypeScript solution configurations are followed to the first referenced config
+that selects source files. JSON output and timings are supported.
+
+The canonical starters use features scheduled after M1, including arrays and
+`test` blocks. Setup does not claim that these programs or the Vite integration
+are already supported by the current compiler. The Cargo hook is smoke-tested
+with the implemented scalar language:
+
+```sh
+python3 ci/test_init.py target/debug/canoa
+```
+
+`canoa check` checks a project and `canoa build` emits its configured targets.
+`canoa fmt [files...]` formats source with the canonical two-space, 100-column
+style. `canoa fmt --check` writes nothing and exits with 1 when formatting would
+change a file, making it suitable for CI. Both extensions are supported; without
+operands, only root-package sources are selected. Syntax errors leave their file
+unchanged and do not stop other selected files from being formatted. The command
+uses syntax alone, so type errors do not prevent formatting.
+
+`canoa fix [files...]` applies the compiler's safe fixes to the named `.cn` or
+`.canoa` files, or to all source files of the root package when none are named.
+Paths are relative to the current folder. Use `--` before a filename that starts
+with a dash.
+
+```sh
+canoa init --ext cn
+canoa fmt
+canoa fmt --check
+canoa fix
+canoa fix src/main.cn src/util.canoa
+canoa fix --message-format json --timings
+```
+
+Fixes run in rounds, rechecking after each change, up to 16 rounds and a final
+check. Conflicting fixes wait for the next round. Unsafe suggestions stay for
+manual review. The command reports the final diagnostics and the number of fixes
+and changed files; remaining program errors still exit with 1. It does not format
+source. JSON mode emits diagnostics, a note with the fix count, and a summary
+whose `written` count is the number of distinct changed files.
+
+Local syntax extensions for VS Code and Zed are available in
+[editors/](editors/README.md).
+
 ## State
 
-M1, the walking skeleton (ROAD; architecture, section 20.1). Every crate of M1 exists with the public API that
-crosses its border. `canoa_base` is complete. Every other body that is not written yet is
-`todo!("M1 <crate>: <what>")`, under an `#![allow(clippy::todo)]` that goes away with the last one.
-`canoa_fmt`, `canoa_ide` and `canoa_lsp` come with M3 and M4.
+The M1 scalar pipeline, four emitters and runtimes, project model and conformance
+runner are implemented. `canoa fmt` and `canoa fix` are available ahead of the rest of M3 tooling
+and use the syntax and diagnostics supported by the current compiler. This does not mark
+the M3 gate complete. See [STATUS.md](STATUS.md) for validation and gate blockers.
+
+Still pending: the test command, source maps beyond the
+current span maps, `run`/`sync`, new-project templates (`new`), watch mode, npm distribution,
+native tool diagnostic mapping, and the semantic editor service and language
+server (`canoa_ide`, `canoa_lsp`). The ROAD milestones define their dependencies;
+M2 language support and the remaining M1 gate evidence are still required.

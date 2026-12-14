@@ -1,0 +1,8 @@
+fn f() {
+  foo(
+    firstArgumentWithALongName,
+    secondArgumentWithALongName,
+    thirdArgumentWithALongName,
+    fourthArgumentWithALongName,
+  )
+}

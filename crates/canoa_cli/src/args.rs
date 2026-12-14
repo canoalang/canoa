@@ -10,8 +10,11 @@ pub(crate) const USAGE: &str = "\
 Usage: canoa <command> [options]
 
 Commands:
+  init     Add Canoa files and print host-project integration steps
   check    Check the project: syntax, names and types
   build    Build the project into the code of its targets
+  fmt      Format source files; --check reports changes without writing
+  fix      Apply safe fixes to source files (default: the root package)
 
 Options:
   --message-format human|json   The form of the diagnostics (default: human)
@@ -23,11 +26,24 @@ Options of build:
   --out-dir <dir>    Write the files of that target into this folder
   --debug            Build in debug mode (the default)
   --release          Build in release mode
+
+Options of init:
+  --ext cn|canoa     Extension of starter source files (default: cn)
 ";
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Command {
     Check,
+    Init {
+        extension: String,
+    },
+    Format {
+        files: Vec<PathBuf>,
+        check: bool,
+    },
+    Fix {
+        files: Vec<PathBuf>,
+    },
     Build {
         target: Option<Target>,
         out_dir: Option<PathBuf>,
@@ -60,6 +76,14 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
     }
     let mut command = match first.to_str() {
         Some("check") => Command::Check,
+        Some("init") => Command::Init {
+            extension: "cn".into(),
+        },
+        Some("fmt") => Command::Format {
+            files: Vec::new(),
+            check: false,
+        },
+        Some("fix") => Command::Fix { files: Vec::new() },
         Some("build") => Command::Build {
             target: None,
             out_dir: None,
@@ -102,6 +126,17 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                         };
                     }
                     ("timings", _) => timings = true,
+                    ("ext", Command::Init { extension }) => {
+                        let value = parser.value()?.string()?;
+                        if !matches!(value.as_str(), "cn" | "canoa") {
+                            return Err(format!(
+                                "unknown extension `{value}`: use `cn` or `canoa`"
+                            )
+                            .into());
+                        }
+                        *extension = value;
+                    }
+                    ("check", Command::Format { check, .. }) => *check = true,
                     ("ownership", Command::Build { .. }) => {
                         ownership = match parser.value()?.string()?.as_str() {
                             "on" => true,
@@ -147,7 +182,11 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                 }
             }
             Value(value) => {
-                operand.get_or_insert(value);
+                if let Command::Fix { files } | Command::Format { files, .. } = &mut command {
+                    files.push(value.into());
+                } else {
+                    operand.get_or_insert(value);
+                }
             }
             _ => return Err(arg.unexpected()),
         }

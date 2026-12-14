@@ -172,6 +172,57 @@ fn is_source(path: &Path) -> bool {
         .is_some_and(|ext| ext == "cn" || ext == "canoa")
 }
 
+/// Whether any entry occupies a path, including a dangling symbolic link.
+pub fn path_exists(path: &Path) -> Result<bool, HostError> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(io(path, error)),
+    }
+}
+
+/// Entries of a folder in path order; `None` for a missing folder.
+/// The boolean identifies directories, without following symbolic links.
+pub fn folder_entries(path: &Path) -> Result<Option<Vec<(PathBuf, bool)>>, HostError> {
+    let entries = match std::fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(io(path, error)),
+    };
+    let mut found = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| io(path, error))?;
+        let kind = entry
+            .file_type()
+            .map_err(|error| io(&entry.path(), error))?;
+        found.push((entry.path(), kind.is_dir()));
+    }
+    found.sort();
+    Ok(Some(found))
+}
+
+/// Creates a user-owned file exactly once; an existing path is never opened for writing.
+pub fn create_file(path: &Path, bytes: &[u8]) -> Result<bool, HostError> {
+    use std::io::Write;
+    let parent = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent).map_err(|error| io(parent, error))?;
+    let mut file = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => return Ok(false),
+        Err(error) => return Err(io(path, error)),
+    };
+    if let Err(error) = file.write_all(bytes) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(io(path, error));
+    }
+    Ok(true)
+}
+
 /// Completed paths and failures from one output plan.
 #[derive(Debug, Default)]
 pub struct ApplyResult {
@@ -253,11 +304,32 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool, HostError> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let temp = folder.join(format!(".{name}.{}.tmp", std::process::id()));
     std::fs::write(&temp, bytes).map_err(|error| io(&temp, error))?;
+    if let Ok(metadata) = std::fs::metadata(path) {
+        std::fs::set_permissions(&temp, metadata.permissions()).map_err(|error| {
+            let _ = std::fs::remove_file(&temp);
+            io(&temp, error)
+        })?;
+    }
     std::fs::rename(&temp, path).map_err(|error| {
         let _ = std::fs::remove_file(&temp);
         io(path, error)
     })?;
     Ok(true)
+}
+
+/// Replaces source text only if the file still matches the checked snapshot.
+/// Uses the same temporary-file and rename path as generated outputs.
+pub fn replace_source(path: &Path, expected: &str, text: &str) -> Result<bool, HostError> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|error| io(path, error))?;
+    if !metadata.is_file()
+        || std::fs::read(path).map_err(|error| io(path, error))? != expected.as_bytes()
+    {
+        return Err(io(
+            path,
+            std::io::Error::other("source changed since it was checked, or is not a regular file"),
+        ));
+    }
+    write_if_changed(path, text.as_bytes())
 }
 
 /// Whether the file exists and its first line is the header line of PRJ6.
@@ -454,6 +526,64 @@ mod tests {
             error.to_string(),
             format!("{}: the byte at offset 7 is not UTF-8", path.display())
         );
+    }
+
+    #[test]
+    fn source_replacement_rejects_stale_missing_and_non_regular_files() {
+        let dir = folder("replace-source");
+        let path = dir.join("main.cn");
+        write(&path, b"old");
+        assert!(replace_source(&path, "stale", "replacement").is_err());
+        assert_eq!(read_text(&path).unwrap().as_deref(), Some("old"));
+        assert!(replace_source(&dir.join("missing.cn"), "", "new").is_err());
+        assert!(replace_source(&dir, "", "new").is_err());
+        assert!(replace_source(&path, "old", "new").unwrap());
+        assert!(!replace_source(&path, "new", "new").unwrap());
+        assert_eq!(read_text(&path).unwrap().as_deref(), Some("new"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{PermissionsExt, symlink};
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+            replace_source(&path, "new", "last").unwrap();
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o640
+            );
+            let link = dir.join("link.cn");
+            symlink(&path, &link).unwrap();
+            assert!(replace_source(&link, "last", "replacement").is_err());
+            assert_eq!(read_text(&path).unwrap().as_deref(), Some("last"));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn setup_creates_only_missing_files_and_lists_folders_in_order() {
+        let dir = folder("setup");
+        let path = dir.join("nested/user.txt");
+        assert!(create_file(&path, b"first").unwrap());
+        assert!(!create_file(&path, b"second").unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        assert!(path_exists(&path).unwrap());
+        assert!(!path_exists(&dir.join("missing")).unwrap());
+        assert!(folder_entries(&dir.join("missing")).unwrap().is_none());
+        assert!(folder_entries(&path).is_err());
+        write(&dir.join("a.txt"), b"a");
+        let entries = folder_entries(&dir).unwrap().unwrap();
+        assert_eq!(
+            entries,
+            [(dir.join("a.txt"), false), (dir.join("nested"), true)]
+        );
+        assert!(!create_file(&dir.join("nested"), b"file").unwrap());
+        #[cfg(unix)]
+        {
+            let link = dir.join("dangling");
+            std::os::unix::fs::symlink("absent", &link).unwrap();
+            assert!(path_exists(&link).unwrap());
+            assert!(!create_file(&link, b"replacement").unwrap());
+            assert!(!dir.join("absent").exists());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

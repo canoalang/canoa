@@ -1,0 +1,5 @@
+fn f() {
+  foo()
+  const x = []
+  const y = {}
+}

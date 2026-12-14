@@ -1,1 +1,4 @@
 * text=auto eol=lf
+
+# Formatter inputs deliberately exercise trailing whitespace.
+tests/format/**/input.cn whitespace=-blank-at-eol

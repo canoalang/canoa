@@ -1,10 +1,13 @@
 //! The binary `canoa` (TOOL5; architecture, section 4.4). `main` reads the arguments, finds the
 //! project with `canoa_host`, fills one workspace, calls `Snapshot::build`, prints the diagnostics,
-//! and returns the exit code of section 3.3. M1 has `canoa check` and `canoa build` with
+//! and returns the exit code of section 3.3. Commands share
 //! `--message-format human|json` and `--timings`. The module `args` imports `lexopt`, and `render`,
 //! the human form, imports `annotate-snippets` (section 4.3). The JSON form is `canoa_project::diagnostics_json`.
 
 mod args;
+mod fix;
+mod format;
+mod init;
 mod render;
 
 use std::borrow::Cow;
@@ -58,6 +61,9 @@ struct Report {
     notes: Vec<(Option<Target>, String)>,
     written: usize,
     removed: usize,
+    fixed: usize,
+    instructions: Vec<(String, String)>,
+    format_changes: usize,
     failures: Vec<Failure>,
 }
 
@@ -145,6 +151,9 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
     };
     let command = match args.command {
         Command::Check => "check",
+        Command::Init { .. } => "init",
+        Command::Fix { .. } => "fix",
+        Command::Format { .. } => "fmt",
         Command::Build { .. } => "build",
     };
     let mut report = Report::default();
@@ -157,7 +166,10 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
     let code = if internal {
         3
     } else {
-        exit_code(&report.diagnostics, !report.failures.is_empty())
+        exit_code(&report.diagnostics, !report.failures.is_empty()).max(u8::from(
+            report.format_changes > 0
+                && matches!(args.command, Command::Format { check: true, .. }),
+        ))
     };
     let mut out = Out {
         code,
@@ -213,7 +225,11 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
         }
     }
     for (target, message) in &report.notes {
-        let rendered = format!("note: {message}\n");
+        let rendered = if command == "fmt" {
+            format!("{message}\n")
+        } else {
+            format!("note: {message}\n")
+        };
         if args.json {
             out.stdout.push_str(
                 &CliMessage::Note {
@@ -225,6 +241,21 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
             );
         } else {
             out.stderr.push_str(&rendered);
+        }
+    }
+    for (file, text) in &report.instructions {
+        let rendered = format!("{file}:\n{text}\n");
+        if args.json {
+            out.stdout.push_str(
+                &CliMessage::Note {
+                    target: None,
+                    message: &rendered,
+                    rendered: &rendered,
+                }
+                .to_json(),
+            );
+        } else {
+            out.stdout.push_str(&rendered);
         }
     }
     for failure in &report.failures {
@@ -242,6 +273,51 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
             out.stderr.push_str(&rendered);
         }
     }
+    if let Command::Format { check, .. } = args.command {
+        let count = report.format_changes;
+        let message = format!(
+            "{count} {} {}",
+            if count == 1 { "file" } else { "files" },
+            if check {
+                "would be reformatted"
+            } else {
+                "formatted"
+            }
+        );
+        if args.json {
+            out.stdout.push_str(
+                &CliMessage::Note {
+                    target: None,
+                    message: &message,
+                    rendered: &format!("{message}\n"),
+                }
+                .to_json(),
+            );
+        } else {
+            let _ = writeln!(out.stderr, "{message}");
+        }
+    }
+    if command == "fix" {
+        let message = format!(
+            "{} {} applied in {} {}",
+            report.fixed,
+            if report.fixed == 1 { "fix" } else { "fixes" },
+            report.written,
+            if report.written == 1 { "file" } else { "files" },
+        );
+        if args.json {
+            out.stdout.push_str(
+                &CliMessage::Note {
+                    target: None,
+                    message: &message,
+                    rendered: &format!("{message}\n"),
+                }
+                .to_json(),
+            );
+        } else {
+            let _ = writeln!(out.stderr, "{message}");
+        }
+    }
     if args.json {
         out.stdout.push_str(
             &CliMessage::Summary {
@@ -255,7 +331,9 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
             }
             .to_json(),
         );
-    } else if errors + warnings + hints > 0 || report.written + report.removed > 0 {
+    } else if !matches!(command, "fix" | "fmt" | "init")
+        && (errors + warnings + hints > 0 || report.written + report.removed > 0)
+    {
         let mut summary = format!(
             "{} {}, {} {}",
             errors,
@@ -313,9 +391,13 @@ fn failure_output(command: &str, json: bool, f: Failure) -> Out {
 /// Runs the command. `Err` is a failure that ends it with exit code 2: a failure of the host layer,
 /// no project, or a target that cannot be built (section 3.3).
 fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> {
+    if let Command::Init { extension } = &args.command {
+        return init::execute(cwd, extension, report);
+    }
     let clock = Stopwatch::start();
     let (root, text) = find_root(cwd)?;
-    let snapshot = load(&root, text, report, clock)?;
+    let mut workspace = load(&root, text, report, clock)?;
+    let snapshot = workspace.snapshot();
     report.snapshot = Some(snapshot.clone());
     report.diagnostics.extend(snapshot.project_diagnostics());
     if report
@@ -325,8 +407,16 @@ fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
     {
         return Ok(());
     }
+    if let Command::Format { files, check } = &args.command {
+        return format::execute(&snapshot, &root, cwd, files, *check, report);
+    }
+    if let Command::Fix { files } = &args.command {
+        return fix::execute(&mut workspace, &root, cwd, files, report);
+    }
     let (targets, debug) = match &args.command {
-        Command::Check => (Vec::new(), true),
+        Command::Check | Command::Init { .. } | Command::Fix { .. } | Command::Format { .. } => {
+            (Vec::new(), true)
+        }
         Command::Build {
             target,
             out_dir,
@@ -483,7 +573,7 @@ fn load(
     text: Arc<str>,
     report: &mut Report,
     project_clock: Stopwatch,
-) -> Result<Arc<Snapshot>, String> {
+) -> Result<Workspace, String> {
     let mut workspace = Workspace::new(canoa_host::threads());
     workspace.set_text("canoa.json", text);
     let mut project = workspace.snapshot();
@@ -530,7 +620,7 @@ fn load(
         .iter()
         .any(|(_, d)| d.severity == Severity::Error && (5000..5100).contains(&d.code.0))
     {
-        return Ok(project);
+        return Ok(workspace);
     }
     let clock = Stopwatch::start();
     let dirs: Vec<_> = project
@@ -571,9 +661,9 @@ fn load(
             workspace.set_text(&name, text);
         }
     }
-    let snapshot = workspace.snapshot();
+    workspace.snapshot();
     report.timings.push(("snapshot".into(), clock.elapsed()));
-    Ok(snapshot)
+    Ok(workspace)
 }
 
 /// The targets to build, each with its output folder: `--target` or every target of `canoa.json`,

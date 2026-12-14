@@ -14,10 +14,11 @@ manifest takes everything from the workspace and lists only the crates that sect
 | `canoa_emit_ts`, `canoa_emit_rust`, `canoa_emit_swift`, `canoa_emit_kotlin` | the printer of step 6, step 7 and the API text of one target; its runtime in `runtime/` | base, ir |
 | `canoa_project` | the project model, the workspace, slots, memo cells, `Snapshot::build`, write plans, the JSON forms | base, syntax, check, ir, lower, the four emitters, `serde`, `serde_json` |
 | `canoa_host` | files, processes, the thread count, the clock: the only crate that touches the machine | project |
-| `canoa_cli` | the binary `canoa`: arguments (`lexopt`), commands, the human form of diagnostics (`annotate-snippets`) | base, project, host, `lexopt`, `annotate-snippets` |
+| `canoa_fmt` | canonical formatting over the lossless syntax tree | syntax |
+| `canoa_cli` | the binary `canoa`: arguments (`lexopt`), commands, the human form of diagnostics (`annotate-snippets`) | base, project, host, fmt, `lexopt`, `annotate-snippets` |
 | `canoa_conformance` | the runner of `tests/conformance/` (TEST1) and `tests/check/` (TEST2); not shipped | base, project, host, `serde_json` |
 
-`canoa_fmt` (M3), `canoa_ide` and `canoa_lsp` (M4) come with their steps.
+`canoa_ide` and `canoa_lsp` (M4) remain pending. The formatter is available ahead of the M3 gate.
 
 ## Embedded files
 
