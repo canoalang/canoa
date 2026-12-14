@@ -97,7 +97,7 @@ These are early M3/M4 tools, not a claim that their gates are complete. The comm
 npm distribution and semantic editor/LSP support remain pending. The editor extensions provide
 syntax support only. The README documents the implemented setup, format and fix commands.
 
-Local validation of this change: 443 workspace tests passed, with the native
+Local validation of this change: 444 workspace tests passed, with the native
 self-test still ignored by default; workspace Clippy passed with warnings denied.
 The new checks cover nested rounds, repeat-run stability, selected files, JSON
 output, unsafe suggestions, conflicting edits, UTF-8 boundaries and guarded writes.
