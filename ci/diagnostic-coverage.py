@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+INCOMPLETE = 3  # Distinguish missing coverage from uncaught errors (exit 1).
 
 
 def audit(root=ROOT, results=None):
@@ -91,13 +92,28 @@ def category(number):
     return 'warnings'
 
 
+def load_results(path):
+    rows = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(rows, list) or not rows or any(
+        not isinstance(row, dict) or not isinstance(row.get('path'), str)
+        or not row['path'] or row.get('result') not in ('ok', 'FAILED')
+        for row in rows
+    ):
+        raise ValueError('expected a nonempty conformance report with paths and results')
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--json', type=Path, help='write the deterministic inventory')
     parser.add_argument('--audit', action='store_true', help='report missing coverage without failing; never a gate')
     parser.add_argument('--results', type=Path, help='runner JSON report proving marked cases passed')
     options = parser.parse_args()
-    report = audit(results=json.loads(options.results.read_text(encoding='utf-8')) if options.results else None)
+    try:
+        results = load_results(options.results) if options.results else None
+    except (OSError, ValueError) as error:
+        parser.error(f'invalid --results: {error}')
+    report = audit(results=results)
     if options.json:
         options.json.parent.mkdir(parents=True, exist_ok=True)
         options.json.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
@@ -111,7 +127,9 @@ def main():
     for problem in report['problems']:
         print(f'ERROR {problem}')
     print('Coverage means a mark exists; run canoa_conformance check to verify executable expectations.')
-    return 0 if options.audit or report['passed'] else 1
+    if report['problems']:
+        return 2
+    return 0 if options.audit or report['passed'] else INCOMPLETE
 
 
 if __name__ == '__main__':

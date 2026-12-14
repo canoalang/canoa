@@ -228,6 +228,8 @@ pub fn create_file(path: &Path, bytes: &[u8]) -> Result<bool, HostError> {
     {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::AlreadyExists => return Ok(false),
+        // Windows reports an occupied directory as PermissionDenied, not AlreadyExists.
+        Err(_) if path_exists(path)? => return Ok(false),
         Err(error) => return Err(io(path, error)),
     };
     if let Err(error) = file.write_all(bytes) {
@@ -308,6 +310,10 @@ pub fn apply(dir: &Path, plan: &WritePlan<'_>) -> ApplyResult {
 /// An equal file keeps its time. Else the bytes go to a temporary file in the same folder, which is
 /// renamed to the path, so a reader never sees half a file.
 fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool, HostError> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
     match std::fs::read(path) {
         Ok(old) if old == bytes => return Ok(false),
         Ok(_) => {}
@@ -316,9 +322,30 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool, HostError> {
     }
     let folder = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(folder).map_err(|error| io(folder, error))?;
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let temp = folder.join(format!(".{name}.{}.tmp", std::process::id()));
-    std::fs::write(&temp, bytes).map_err(|error| io(&temp, error))?;
+    let pid = std::process::id();
+    let mut temp = folder.join(format!(".canoa-{pid}.tmp"));
+    let mut file = loop {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+        {
+            Ok(file) => break file,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                temp = folder.join(format!(
+                    ".canoa-{pid}.{}.tmp",
+                    TEMP_ID.fetch_add(1, Ordering::Relaxed)
+                ));
+            }
+            Err(error) => return Err(io(&temp, error)),
+        }
+    };
+    if let Err(error) = file.write_all(bytes) {
+        drop(file);
+        let _ = std::fs::remove_file(&temp);
+        return Err(io(&temp, error));
+    }
+    drop(file);
     if let Ok(metadata) = std::fs::metadata(path) {
         std::fs::set_permissions(&temp, metadata.permissions()).map_err(|error| {
             let _ = std::fs::remove_file(&temp);
@@ -597,6 +624,32 @@ mod tests {
             assert!(path_exists(&link).unwrap());
             assert!(!create_file(&link, b"replacement").unwrap());
             assert!(!dir.join("absent").exists());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn atomic_writes_never_overwrite_existing_temporary_paths() {
+        let dir = folder("temp-collision");
+        let path = dir.join("main.cn");
+        let pid = std::process::id();
+        let legacy = dir.join(format!(".main.cn.{pid}.tmp"));
+        let occupied = dir.join(format!(".canoa-{pid}.tmp"));
+        write(&path, b"original");
+        write(&legacy, b"legacy user file");
+        write(&occupied, b"user file");
+        assert!(replace_source(&path, "original", "updated").unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"updated");
+        assert_eq!(std::fs::read(&legacy).unwrap(), b"legacy user file");
+        assert_eq!(std::fs::read(&occupied).unwrap(), b"user file");
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(&occupied).unwrap();
+            let target = dir.join("user.txt");
+            write(&target, b"protected");
+            std::os::unix::fs::symlink(&target, &occupied).unwrap();
+            assert!(replace_source(&path, "updated", "last").unwrap());
+            assert_eq!(std::fs::read(&target).unwrap(), b"protected");
         }
         std::fs::remove_dir_all(dir).unwrap();
     }

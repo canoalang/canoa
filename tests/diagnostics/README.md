@@ -18,8 +18,10 @@ against the normative diagnostic table, resolves both numeric and named marks,
 checks nonempty error pages, and reports every missing code in code order.
 With `--results`, a code also needs a mark in a case that actually passed the
 runner. A mark alone is inventory evidence, not proof that a diagnostic works.
-`--audit` reports the same missing obligations but returns zero; it is for
-inspection and never establishes a passed gate. `ci/gate.sh m1` uses strict mode.
+The checker exits 3 for incomplete coverage and nonzero for invalid audit data.
+`--audit` only makes missing coverage advisory; it never establishes a passed
+gate. Linux and macOS CI reject existing test failures even before M1 is met.
+Missing coverage and the timing threshold still become blocking when M1 is met.
 
 The checker has no milestone exemption. ROAD defines a small M1 language and a
 five-check-case gate; it introduces ownership and values in M2, the whole syntax
