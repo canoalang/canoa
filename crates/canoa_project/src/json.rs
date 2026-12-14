@@ -542,6 +542,233 @@ impl CliMessage<'_> {
     }
 }
 
+/// The small part of a host TypeScript configuration needed by project setup.
+#[derive(Default, Debug)]
+pub struct InitTsConfig {
+    pub references: Option<Vec<String>>,
+    files: Option<Vec<String>>,
+    include: Option<Vec<String>>,
+    exclude: Vec<String>,
+    out_dir: Option<String>,
+}
+
+impl InitTsConfig {
+    /// Paths are relative to the folder of this configuration. Explicit `files` bypass excludes.
+    pub fn selects(&self, paths: &[String]) -> bool {
+        paths.iter().any(|path| {
+            let path = normal_config_path(path);
+            if self
+                .files
+                .as_ref()
+                .is_some_and(|files| files.iter().any(|file| normal_config_path(file) == path))
+            {
+                return true;
+            }
+            let default = if self.files.is_none() {
+                vec!["**/*".into()]
+            } else {
+                Vec::new()
+            };
+            let include = self.include.as_ref().unwrap_or(&default);
+            include.iter().any(|pattern| config_pattern(pattern, &path))
+                && !self
+                    .exclude
+                    .iter()
+                    .any(|pattern| config_pattern(pattern, &path))
+                && !self
+                    .out_dir
+                    .as_ref()
+                    .is_some_and(|pattern| config_pattern(&format!("{pattern}/**/*"), &path))
+        })
+    }
+}
+
+/// Reads JSONC host configuration without changing its contents. TypeScript permits trailing commas.
+pub fn init_tsconfig(text: &str) -> Result<InitTsConfig, String> {
+    let value = host_json(text, true)?;
+    let strings = |key: &str| -> Result<Option<Vec<String>>, String> {
+        let Some(list) = value.get(key) else {
+            return Ok(None);
+        };
+        let list = list
+            .as_array()
+            .ok_or_else(|| format!("`{key}` must be an array of strings."))?;
+        list.iter()
+            .map(|entry| {
+                entry
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| format!("`{key}` must be an array of strings."))
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
+    };
+    let files = strings("files")?;
+    let references = if files.as_ref().is_some_and(Vec::is_empty) {
+        value
+            .get("references")
+            .map(|list| {
+                let list = list
+                    .as_array()
+                    .ok_or_else(|| "`references` must be an array.".to_string())?;
+                list.iter()
+                    .map(|entry| {
+                        entry
+                            .get("path")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned)
+                            .ok_or_else(|| "Each reference needs a string `path`.".to_string())
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    Ok(InitTsConfig {
+        references,
+        files,
+        include: strings("include")?,
+        exclude: strings("exclude")?.unwrap_or_else(|| {
+            vec![
+                "node_modules".into(),
+                "bower_components".into(),
+                "jspm_packages".into(),
+            ]
+        }),
+        out_dir: value
+            .get("compilerOptions")
+            .and_then(|options| options.get("outDir"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+    })
+}
+
+pub fn init_has_package(text: &str) -> Result<bool, String> {
+    let value = host_json(text, false)?;
+    Ok([
+        "dependencies",
+        "devDependencies",
+        "optionalDependencies",
+        "peerDependencies",
+    ]
+    .iter()
+    .any(|key| value.get(key).and_then(|deps| deps.get("canoa")).is_some()))
+}
+
+/// Encodes the setup configuration through the same JSON boundary as other project data.
+pub fn init_config(target: canoa_base::Target, src: &str, native: &str, platform: &str) -> String {
+    let config = match target {
+        canoa_base::Target::Ts => serde_json::json!({"platform": platform}),
+        canoa_base::Target::Rust => serde_json::json!({}),
+        canoa_base::Target::Swift => serde_json::json!({"module": native}),
+        canoa_base::Target::Kotlin => serde_json::json!({"package": native, "platform": platform}),
+    };
+    let value = serde_json::json!({"src": src, "targets": {crate::target_name(target): config}});
+    format!(
+        "{}\n",
+        serde_json::to_string_pretty(&value).expect("setup data serializes")
+    )
+}
+
+fn host_json(text: &str, trailing: bool) -> Result<serde_json::Value, String> {
+    let text = blank_comments(text).map_err(|diagnostic| diagnostic.message)?;
+    let mut bytes = text.into_bytes();
+    if trailing {
+        let (mut quoted, mut escaped) = (false, false);
+        for index in 0..bytes.len() {
+            let byte = bytes[index];
+            if quoted {
+                if escaped {
+                    escaped = false;
+                } else if byte == b'\\' {
+                    escaped = true;
+                } else if byte == b'"' {
+                    quoted = false;
+                }
+            } else if byte == b'"' {
+                quoted = true;
+            } else if byte == b','
+                && bytes[index + 1..]
+                    .iter()
+                    .find(|b| !b.is_ascii_whitespace())
+                    .is_some_and(|b| matches!(b, b']' | b'}'))
+            {
+                bytes[index] = b' ';
+            }
+        }
+    }
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    if !value.is_object() {
+        return Err("Expected a JSON object.".into());
+    }
+    Ok(value)
+}
+
+fn normal_config_path(path: &str) -> String {
+    let mut parts = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|part| *part != "..") => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
+fn config_pattern(pattern: &str, path: &str) -> bool {
+    let mut pattern = normal_config_path(pattern);
+    if !pattern
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .contains(['.', '*', '?'])
+    {
+        if !pattern.is_empty() {
+            pattern.push('/');
+        }
+        pattern.push_str("**/*");
+    }
+    let patterns: Vec<_> = pattern.split('/').collect();
+    let paths: Vec<_> = path.split('/').collect();
+    // ponytail: O(pattern × path); configuration globs are short, use the native TS matcher if that changes.
+    let mut rows = vec![vec![false; paths.len() + 1]; patterns.len() + 1];
+    rows[patterns.len()][paths.len()] = true;
+    for i in (0..patterns.len()).rev() {
+        for j in (0..=paths.len()).rev() {
+            rows[i][j] = if patterns[i] == "**" {
+                rows[i + 1][j] || (j < paths.len() && rows[i][j + 1])
+            } else {
+                j < paths.len() && segment_matches(patterns[i], paths[j]) && rows[i + 1][j + 1]
+            };
+        }
+    }
+    rows[0][0]
+}
+
+fn segment_matches(pattern: &str, path: &str) -> bool {
+    let pattern: Vec<_> = pattern.chars().collect();
+    let path: Vec<_> = path.chars().collect();
+    let mut next = vec![false; path.len() + 1];
+    next[path.len()] = true;
+    for c in pattern.iter().rev() {
+        let mut row = vec![false; path.len() + 1];
+        for j in (0..=path.len()).rev() {
+            row[j] = match c {
+                '*' => next[j] || (j < path.len() && row[j + 1]),
+                '?' => j < path.len() && next[j + 1],
+                c => j < path.len() && path[j] == *c && next[j + 1],
+            };
+        }
+        next = row;
+    }
+    next[0]
+}
+
 /// Serde's compact form, with the exact control-character escapes of the message protocol.
 fn json_line(value: &impl Serialize) -> String {
     let json = serde_json::to_string(value).expect("plain message data serializes");
@@ -572,6 +799,57 @@ mod tests {
 
     use super::*;
     use crate::Workspace;
+
+    #[test]
+    fn setup_json_and_typescript_globs_follow_host_rules() {
+        let config = init_tsconfig(
+            r#"{
+            // A solution-style file, with TypeScript's trailing commas.
+            "files": [], "references": [{"path":"./tsconfig.app.json"},],
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(config.references.unwrap(), ["./tsconfig.app.json"]);
+        for (json, path, selected) in [
+            (r#"{"include":["src"]}"#, "src/main.ts", true),
+            (r#"{"include":["src/**/*.ts"]}"#, "src/main.ts", true),
+            (r#"{"include":["src/**/*.ts"]}"#, "src/deep/main.ts", true),
+            (r#"{"include":["src/*.ts"]}"#, "src/deep/main.ts", false),
+            (r#"{"include":["src/m?in.ts"]}"#, "src/main.ts", true),
+            (r#"{"include":["src/**/main.ts"]}"#, "src/xmain.ts", false),
+            (
+                r#"{"include":["../src"],"exclude":["../src/**/*.test.ts"]}"#,
+                "../src/main.test.ts",
+                false,
+            ),
+            (
+                r#"{"files":["src/main.ts"],"exclude":["src"]}"#,
+                "src/main.ts",
+                true,
+            ),
+            (r#"{"files":[]}"#, "src/main.ts", false),
+            (r#"{}"#, "src/main.ts", true),
+            (r#"{}"#, "node_modules/pkg/main.ts", false),
+            (
+                r#"{"compilerOptions":{"outDir":"dist"}}"#,
+                "dist/main.ts",
+                false,
+            ),
+        ] {
+            assert_eq!(
+                init_tsconfig(json).unwrap().selects(&[path.into()]),
+                selected,
+                "{json} / {path}"
+            );
+        }
+        assert!(init_has_package(r#"{"devDependencies":{"canoa":"0.1.0"}}"#).unwrap());
+        assert!(!init_has_package(r#"{"scripts":{"canoa":"canoa check"}}"#).unwrap());
+        assert!(init_tsconfig("[]").is_err());
+        assert!(init_tsconfig("{bad}").is_err());
+        assert!(init_tsconfig(r#"{"include":"src"}"#).is_err());
+        assert!(init_tsconfig(r#"{"files":[],"references":[{}]}"#).is_err());
+        assert!(init_tsconfig(r#"{"exclude":[1]}"#).is_err());
+    }
 
     fn show(json: &Json, text: &str) -> String {
         let at = &text[json.span.start as usize..json.span.end as usize];

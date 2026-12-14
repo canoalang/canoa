@@ -394,3 +394,442 @@ fn another_output_owner_is_a_project_diagnostic() {
             .is_none()
     );
 }
+
+#[test]
+fn fix_rechecks_nested_forms_and_is_idempotent() {
+    let dir = project(
+        "fix-rounds",
+        &[
+            ("canoa.json", r#"{"targets":{"ts":{"platform":"node"}}}"#),
+            (
+                "src/main.cn",
+                "export fn main() { var x = 1, y = 2; print(x + y) }\n",
+            ),
+        ],
+    );
+    let fixed = canoa(&dir, &["fix"]);
+    assert_eq!(fixed.status, Some(0), "{}", fixed.stderr);
+    let result = text(&dir.join("src/main.cn"));
+    assert!(!result.contains("var "), "{result}");
+    assert!(!result.contains(", y"), "{result}");
+    assert!(result.contains("const x"), "{result}");
+    assert!(result.contains("const y"), "{result}");
+    assert!(
+        fixed.stderr.contains("fixes applied in 1 file"),
+        "{}",
+        fixed.stderr
+    );
+    assert_eq!(canoa(&dir, &["check"]).status, Some(0));
+    let again = canoa(&dir, &["fix"]);
+    assert_eq!(again.status, Some(0));
+    assert_eq!(again.stderr, "0 fixes applied in 0 files\n");
+    assert_eq!(text(&dir.join("src/main.cn")), result);
+}
+
+#[test]
+fn fix_respects_operands_and_reports_the_last_check_as_json() {
+    let dir = project(
+        "fix-files",
+        &[
+            ("canoa.json", r#"{"targets":{"ts":{"platform":"node"}}}"#),
+            ("src/main.cn", "export fn main() { var x = 1; print(x) }\n"),
+            (
+                "src/util.canoa",
+                "export fn value(): int { var x = 2; return x }\n",
+            ),
+        ],
+    );
+    let before = text(&dir.join("src/main.cn"));
+    let fixed = canoa(
+        &dir.join("src"),
+        &[
+            "fix",
+            "--message-format=json",
+            "--timings",
+            "--",
+            "util.canoa",
+            "util.canoa",
+        ],
+    );
+    assert_eq!(fixed.status, Some(1), "{}", fixed.stdout);
+    assert!(fixed.stderr.is_empty());
+    assert!(!text(&dir.join("src/util.canoa")).contains("var "));
+    assert_eq!(text(&dir.join("src/main.cn")), before);
+    assert!(fixed.stdout.contains("\"command\":\"fix\""));
+    assert!(fixed.stdout.contains("\"written\":1"));
+    assert!(
+        !fixed
+            .stdout
+            .lines()
+            .filter(|line| line.contains("\"severity\":\"error\""))
+            .any(|line| line.contains("src/util.canoa")),
+        "{}",
+        fixed.stdout
+    );
+    for operand in ["../canoa.json", "missing.cn", "../../outside.cn"] {
+        let invalid = canoa(&dir.join("src"), &["fix", operand]);
+        assert_eq!(invalid.status, Some(2), "{}", invalid.stderr);
+    }
+    assert_eq!(text(&dir.join("src/main.cn")), before);
+}
+
+#[test]
+fn fix_leaves_unsafe_suggestions_unchanged() {
+    let source = "export fn main() { for (value of xs) {} }\n";
+    let dir = project(
+        "fix-unsafe",
+        &[
+            ("canoa.json", r#"{"targets":{"ts":{"platform":"node"}}}"#),
+            ("src/main.cn", source),
+        ],
+    );
+    let fixed = canoa(&dir, &["fix"]);
+    assert_eq!(fixed.status, Some(1));
+    assert_eq!(text(&dir.join("src/main.cn")), source);
+    assert!(fixed.stderr.contains("0 fixes applied in 0 files"));
+}
+
+#[test]
+fn fmt_check_is_read_only_and_formatting_is_syntax_only() {
+    let source = "export fn main(){print( 1 );}\n";
+    let dir = project(
+        "format",
+        &[
+            ("canoa.json", r#"{"targets":{"ts":{"platform":"node"}}}"#),
+            ("src/main.cn", source),
+            ("src/other.canoa", "fn f( ) {missing(  )}\n"),
+            ("src/broken.cn", "fn {"),
+        ],
+    );
+    let check = canoa(
+        &dir,
+        &["fmt", "--check", "--message-format=json", "src/main.cn"],
+    );
+    assert_eq!(check.status, Some(1), "{}", check.stdout);
+    assert!(check.stderr.is_empty());
+    assert!(check.stdout.contains("would reformat src/main.cn"));
+    assert!(check.stdout.contains("\"written\":0"));
+    assert_eq!(text(&dir.join("src/main.cn")), source);
+    let formatted = canoa(
+        &dir.join("src"),
+        &["fmt", "--timings", "main.cn", "other.canoa"],
+    );
+    assert_eq!(formatted.status, Some(0), "{}", formatted.stderr);
+    assert!(formatted.stderr.contains("2 files formatted"));
+    assert_eq!(
+        text(&dir.join("src/main.cn")),
+        "export fn main() {\n  print(1)\n}\n"
+    );
+    let checked = canoa(&dir, &["fmt", "--check", "src/main.cn"]);
+    assert_eq!(checked.status, Some(0), "{}", checked.stderr);
+    let broken = canoa(&dir, &["fmt"]);
+    assert_eq!(broken.status, Some(1), "{}", broken.stderr);
+    assert_eq!(text(&dir.join("src/broken.cn")), "fn {");
+    assert_eq!(canoa(&dir, &["fmt", "canoa.json"]).status, Some(2));
+}
+
+#[test]
+fn formatter_preserves_the_valid_corpus_and_is_idempotent() {
+    use canoa_project::Workspace;
+    use std::sync::Arc;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let sources = canoa_host::find_sources(&[root.join("tests"), root.join("examples")]).unwrap();
+    let mut checked = 0;
+    let mut failures = Vec::new();
+    for path in sources.files {
+        let original = read_text(&path).unwrap().unwrap();
+        let mut workspace = Workspace::new(1);
+        let file = workspace.set_text("src/sample.cn", original.clone());
+        let snapshot = workspace.snapshot();
+        let parse = snapshot.parse(file).unwrap();
+        if parse.has_errors() {
+            continue;
+        }
+        checked += 1;
+        let formatted = canoa_fmt::format(&original, &parse).unwrap();
+        workspace.set_text("src/sample.cn", Arc::from(formatted.as_str()));
+        let reparsed = workspace.snapshot().parse(file).unwrap();
+        let mut token_lists = Vec::new();
+        let mut shapes = Vec::new();
+        for (text, parse) in [(original.as_ref(), &parse), (formatted.as_str(), &reparsed)] {
+            token_lists.push(
+                (0..parse.tokens.len())
+                    .filter_map(|token| {
+                        let span = parse.tokens.span(token);
+                        let token = &text[span.start as usize..span.end as usize];
+                        if matches!(token, "," | ";")
+                            || token.chars().all(|c| c.is_whitespace() || c == '\u{feff}')
+                        {
+                            return None;
+                        }
+                        Some(
+                            token
+                                .replace("\r\n", "\n")
+                                .split('\n')
+                                .map(str::trim_end)
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            shapes.push(
+                parse
+                    .tree
+                    .nodes
+                    .iter()
+                    .filter(|node| {
+                        !(node.token_start..node.token_end).all(|token| {
+                            let span = parse.tokens.span(token);
+                            text[span.start as usize..span.end as usize]
+                                .chars()
+                                .all(|c| c == ';' || c.is_whitespace())
+                        })
+                    })
+                    .map(|node| node.kind)
+                    .collect::<Vec<_>>(),
+            );
+        }
+        if reparsed.has_errors()
+            || token_lists[0] != token_lists[1]
+            || shapes[0] != shapes[1]
+            || canoa_fmt::format(&formatted, &reparsed).as_deref() != Some(formatted.as_str())
+        {
+            failures.push(format!(
+                "{}\n{formatted}\nerrors: {:?}\ntokens equal: {}; shapes equal: {}",
+                path.display(),
+                reparsed.errors,
+                token_lists[0] == token_lists[1],
+                shapes[0] == shapes[1]
+            ));
+        }
+    }
+    assert!(checked >= 150, "only {checked} valid files checked");
+    assert!(
+        failures.is_empty(),
+        "{} failures of {checked} valid files:\n{}",
+        failures.len(),
+        failures.join("\n\n")
+    );
+}
+
+/// Reset only the files that setup can create in these dedicated test folders.
+fn init_project(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = project(name, &[]);
+    let mut remove: Vec<Box<str>> = ["canoa.json", "build.rs", "src/lib.rs"]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    for source in [
+        "src",
+        "src/main/canoa",
+        "Sources/AppCore/canoa",
+        "Sources/ALibrary/canoa",
+    ] {
+        for module in ["main", "greet"] {
+            for extension in ["cn", "canoa"] {
+                remove.push(format!("{source}/{module}.{extension}").into());
+            }
+        }
+    }
+    let result = apply(
+        &dir,
+        &WritePlan {
+            write: Vec::new(),
+            remove,
+            fresh: Vec::new(),
+            tool_folder: true,
+            manifest: Manifest::default(),
+        },
+    );
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    project(name, files)
+}
+
+#[test]
+fn init_cargo_preserves_existing_files_and_detects_it_before_node() {
+    let cargo = "[package]\nname = \"existing\"\nversion = \"0.1.0\"\n";
+    let build = "fn main() { /* user build */ }\n";
+    let lib = "pub fn user_code() {}\n";
+    let dir = init_project(
+        "init-cargo",
+        &[
+            ("Cargo.toml", cargo),
+            ("package.json", "{}\n"),
+            ("build.rs", build),
+            ("src/lib.rs", lib),
+        ],
+    );
+    let out = canoa(&dir, &["init"]);
+    assert_eq!(out.status, Some(0), "{}", out.stderr);
+    assert!(text(&dir.join("canoa.json")).contains("\"rust\""));
+    assert_eq!(text(&dir.join("Cargo.toml")), cargo);
+    assert_eq!(text(&dir.join("build.rs")), build);
+    assert_eq!(text(&dir.join("src/lib.rs")), lib);
+    assert!(!canoa_host::path_exists(&dir.join("src/greet.cn")).unwrap());
+    assert!(out.stdout.contains("[profile.release]"));
+    assert!(out.stdout.contains("include!(concat!"));
+    assert!(
+        out.stdout
+            .contains("npm install --save-dev --save-exact canoa@0.1.0")
+    );
+    assert!(out.stderr.contains("Skipped existing build.rs"));
+    let manifest = text(&dir.join("canoa.json"));
+    let again = canoa(&dir, &["init"]);
+    assert_eq!(again.status, Some(2));
+    assert!(again.stderr.contains("canoa.json already exists here."));
+    assert_eq!(text(&dir.join("canoa.json")), manifest);
+}
+
+#[test]
+fn init_creates_missing_cargo_hooks_and_starters_with_the_requested_extension() {
+    let dir = init_project(
+        "init-empty-cargo",
+        &[(
+            "Cargo.toml",
+            "[package]\nname=\"host\"\nversion=\"0.1.0\"\n",
+        )],
+    );
+    let out = canoa(
+        &dir,
+        &["init", "--ext=canoa", "--message-format=json", "--timings"],
+    );
+    assert_eq!(out.status, Some(0), "{}", out.stdout);
+    assert!(out.stderr.is_empty());
+    assert!(out.stdout.contains("\"command\":\"init\""));
+    assert!(out.stdout.contains("\"written\":5"));
+    assert!(
+        out.stdout
+            .lines()
+            .all(|line| line.starts_with('{') && line.ends_with('}'))
+    );
+    assert!(text(&dir.join("build.rs")).contains("CANOA_BINARY"));
+    assert!(text(&dir.join("src/lib.rs")).contains("/canoa/cn_root.rs"));
+    assert!(text(&dir.join("src/main.canoa")).contains("./greet"));
+    assert!(text(&dir.join("src/greet.canoa")).contains("test \"greet says hello\""));
+}
+
+#[test]
+fn init_selects_swift_library_targets_and_gradle_platforms() {
+    let swift = init_project(
+        "init-swift",
+        &[
+            ("Package.swift", "// user package\n"),
+            ("Sources/0Executable/main.swift", "print(1)\n"),
+            ("Sources/ALibrary/file.swift", "// library\n"),
+            ("Sources/AppCore/file.swift", "// another library\n"),
+        ],
+    );
+    let out = canoa(&swift, &["init"]);
+    assert_eq!(out.status, Some(0), "{}", out.stderr);
+    let manifest = text(&swift.join("canoa.json"));
+    assert!(manifest.contains("Sources/ALibrary/canoa"));
+    assert!(manifest.contains("\"module\": \"ALibrary\""));
+    assert!(out.stdout.contains("exclude: [\"canoa\"]"));
+    for (name, build, platform, package) in [
+        (
+            "init-gradle-jvm",
+            "group = \"com.example.core\"\n",
+            "jvm",
+            "com.example.core",
+        ),
+        (
+            "init-gradle-android",
+            "plugins { id(\"com.android.application\") }\ngroup = \"dev.app\"\n",
+            "android",
+            "dev.app",
+        ),
+        ("when", "plugins {}\n", "jvm", "dev.example.when_app"),
+    ] {
+        let dir = init_project(name, &[("build.gradle.kts", build)]);
+        let out = canoa(&dir, &["init"]);
+        assert_eq!(out.status, Some(0), "{}", out.stderr);
+        let manifest = text(&dir.join("canoa.json"));
+        assert!(
+            manifest.contains(&format!("\"platform\": \"{platform}\"")),
+            "{manifest}"
+        );
+        assert!(manifest.contains(package), "{manifest}");
+        assert!(manifest.contains("src/main/canoa"));
+        assert_eq!(text(&dir.join("build.gradle.kts")), build);
+        assert!(out.stdout.contains("ExecOperations"));
+        assert!(out.stdout.contains(if platform == "android" {
+            "addGeneratedSourceDirectory"
+        } else {
+            "kotlin.srcDir"
+        }));
+    }
+}
+
+#[test]
+fn init_vite_selects_the_source_config_in_a_typescript_solution() {
+    let solution = "{\"files\":[],\"references\":[{\"path\":\"./tsconfig.node.json\"},{\"path\":\"./tsconfig.app.json\"}]}\n";
+    let config = "// Existing Vite configuration.\n";
+    let dir = init_project(
+        "init-vite",
+        &[
+            (
+                "package.json",
+                "{\"devDependencies\":{\"canoa\":\"0.1.0\"}}\n",
+            ),
+            ("vite.config.ts", config),
+            ("tsconfig.json", solution),
+            ("tsconfig.node.json", "{\"include\":[\"vite.config.ts\"]}"),
+            ("tsconfig.app.json", "{\"include\":[\"src\"],}"),
+            ("src/main.ts", "// user source\n"),
+        ],
+    );
+    let out = canoa(&dir, &["init"]);
+    assert_eq!(out.status, Some(0), "{}", out.stderr);
+    assert!(text(&dir.join("canoa.json")).contains("browser"));
+    assert!(out.stdout.contains("tsconfig.app.json:\n"));
+    assert!(
+        out.stdout
+            .contains("\"extends\": \"./.canoa/tsconfig.json\"")
+    );
+    assert!(out.stdout.contains("worker: { plugins: () => [canoa()"));
+    assert!(!out.stdout.contains("npm install --save-dev"));
+    assert_eq!(text(&dir.join("vite.config.ts")), config);
+    assert_eq!(text(&dir.join("tsconfig.json")), solution);
+    assert!(!canoa_host::path_exists(&dir.join("src/greet.cn")).unwrap());
+}
+
+#[test]
+fn init_node_reports_missing_source_configs_and_rejects_bad_inputs_without_writes() {
+    let dir = init_project(
+        "init-node",
+        &[
+            ("package.json", "{}\n"),
+            (
+                "tsconfig.json",
+                "{\"files\":[],\"references\":[{\"path\":\"tsconfig.node.json\"}]}",
+            ),
+            ("tsconfig.node.json", "{\"include\":[\"build\"]}"),
+        ],
+    );
+    let out = canoa(&dir, &["init"]);
+    assert_eq!(out.status, Some(0), "{}", out.stderr);
+    assert!(text(&dir.join("canoa.json")).contains("node"));
+    assert!(
+        out.stdout
+            .contains("No referenced configuration includes `src`")
+    );
+    assert!(out.stdout.contains("canoa build && node src/entry.ts"));
+    for args in [
+        &["init", "--ext", "txt"][..],
+        &["init", "extra"][..],
+        &["init", "--ext=cn", "--ext=canoa"][..],
+    ] {
+        assert_eq!(canoa(&dir, args).status, Some(2));
+    }
+    let missing = init_project("init-no-host", &[]);
+    assert_eq!(canoa(&missing, &["init"]).status, Some(2));
+    assert!(!canoa_host::path_exists(&missing.join("canoa.json")).unwrap());
+    let invalid = init_project(
+        "init-invalid-host",
+        &[("package.json", "{}"), ("tsconfig.json", "{broken}")],
+    );
+    assert_eq!(canoa(&invalid, &["init"]).status, Some(2));
+    assert!(!canoa_host::path_exists(&invalid.join("canoa.json")).unwrap());
+    assert!(!canoa_host::path_exists(&invalid.join("src/greet.cn")).unwrap());
+}

@@ -19,6 +19,7 @@ annotate-snippets = "0.12.18"
 expect-test = "1.5.1"
 canoa_base = { path = "crates/canoa_base" }
 canoa_syntax = { path = "crates/canoa_syntax" }
+canoa_fmt = { path = "crates/canoa_fmt" }
 canoa_check = { path = "crates/canoa_check" }
 canoa_ir = { path = "crates/canoa_ir" }
 canoa_lower = { path = "crates/canoa_lower" }

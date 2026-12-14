@@ -12,7 +12,10 @@ mod workspace;
 mod write;
 
 pub use build::{BuildOptions, Built, FileResult, Files, Goal, Request};
-pub use json::{CliMessage, diagnostics_json, target_key_span};
+pub use json::{
+    CliMessage, InitTsConfig, diagnostics_json, init_config, init_has_package, init_tsconfig,
+    target_key_span,
+};
 pub use memo::{MEMO_SET_LEN, Memo, MemoSet};
 pub use project::{target_by_name, target_name};
 pub use tool::{Tool, ToolFile, ToolPlace, map_tool_errors};

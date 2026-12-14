@@ -1,0 +1,7 @@
+public fn greet(name: string): string {
+  return `Hello, ${name}!`
+}
+
+test "greet says hello" {
+  assertEqual(greet("Ann"), "Hello, Ann!")
+}

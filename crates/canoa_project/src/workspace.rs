@@ -679,6 +679,49 @@ impl Snapshot {
         &self.signatures
     }
 
+    /// Source files of the root package, in path order, for syntax-only clients.
+    pub fn source_files(&self) -> &[FileId] {
+        &self.unit.files
+    }
+
+    /// The cached lossless parse, without invoking type checking or lowering.
+    pub fn parse(&self, file: FileId) -> Option<Arc<Parse>> {
+        self.slot(file)
+            .filter(|slot| !slot.not_utf8 && !slot.hir.diagnostics.iter().any(|d| d.code.0 == 1))
+            .map(|slot| slot.parse.clone())
+    }
+
+    /// Syntax failures, including invalid UTF-8 and a failed parse step, for syntax-only tools.
+    pub fn syntax_diagnostics(&self, file: FileId) -> Vec<Diagnostic> {
+        let Some(slot) = self.slot(file) else {
+            return Vec::new();
+        };
+        slot.parse
+            .errors
+            .iter()
+            .chain(
+                slot.hir
+                    .diagnostics
+                    .iter()
+                    .filter(|d| slot.not_utf8 || d.code.0 == 1),
+            )
+            .cloned()
+            .map(|mut diagnostic| {
+                for edit in diagnostic.fixes.iter_mut().flat_map(|fix| &mut fix.edits) {
+                    if edit.file == canoa_syntax::THIS_FILE {
+                        edit.file = file;
+                    }
+                }
+                for label in &mut diagnostic.labels {
+                    if label.file == canoa_syntax::THIS_FILE {
+                        label.file = file;
+                    }
+                }
+                diagnostic
+            })
+            .collect()
+    }
+
     // spec gap: clients must stop on configuration errors before build, but the snapshot API names no accessor.
     pub fn project_diagnostics(&self) -> Vec<(FileId, Diagnostic)> {
         self.unit
@@ -758,6 +801,26 @@ mod tests {
             workspace.set_text(path, Arc::from(*text));
         }
         workspace
+    }
+
+    #[test]
+    fn syntax_tools_reject_invalid_encoding_and_bind_edits_to_the_source() {
+        let mut workspace = Workspace::new(1);
+        let file = workspace.set_not_utf8("src/broken.cn", Arc::from("fn f() {}"));
+        let snapshot = workspace.snapshot();
+        assert!(snapshot.parse(file).is_none());
+        assert_eq!(snapshot.syntax_diagnostics(file)[0].code, Code(1001));
+        workspace.set_text("src/broken.cn", Arc::from("fn f(){var x=1}"));
+        let snapshot = workspace.snapshot();
+        assert!(snapshot.parse(file).unwrap().has_errors());
+        let diagnostics = snapshot.syntax_diagnostics(file);
+        let edits: Vec<_> = diagnostics
+            .iter()
+            .flat_map(|d| &d.fixes)
+            .flat_map(|fix| &fix.edits)
+            .collect();
+        assert!(!edits.is_empty());
+        assert!(edits.iter().all(|edit| edit.file == file));
     }
 
     fn show(snapshot: &Snapshot) -> String {

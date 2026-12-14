@@ -1,0 +1,2 @@
+fn f(){/** Doc. */
+const x=1}

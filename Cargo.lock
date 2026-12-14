@@ -42,6 +42,7 @@ version = "0.1.0"
 dependencies = [
  "annotate-snippets",
  "canoa_base",
+ "canoa_fmt",
  "canoa_host",
  "canoa_project",
  "expect-test",
@@ -93,6 +94,13 @@ dependencies = [
  "canoa_base",
  "canoa_ir",
  "expect-test",
+]
+
+[[package]]
+name = "canoa_fmt"
+version = "0.1.0"
+dependencies = [
+ "canoa_syntax",
 ]
 
 [[package]]

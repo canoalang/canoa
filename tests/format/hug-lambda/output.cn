@@ -1,0 +1,5 @@
+fn f() {
+  each(xs, (x) => {
+    print(x)
+  })
+}

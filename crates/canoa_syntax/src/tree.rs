@@ -94,6 +94,15 @@ pub struct Parse {
     pub errors: Vec<Diagnostic>,
 }
 
+impl Parse {
+    /// Style warnings do not prevent formatting or other syntax-only tools.
+    pub fn has_errors(&self) -> bool {
+        self.errors
+            .iter()
+            .any(|diagnostic| diagnostic.severity == canoa_base::Severity::Error)
+    }
+}
+
 /// Total and linear: a tree for any text, with error nodes (TOOL6).
 pub fn parse(text: &str) -> Parse {
     crate::parser::parse(text)

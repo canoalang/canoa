@@ -53,6 +53,55 @@ The modified workflow has not run remotely. Actual Xcode/Apple SDK selection and
 Windows execution must still be verified on their hosts. No commit or push was
 made in this continuation.
 
+## Developer tooling
+
+`canoa fix [files...]` now applies safe fixes from steps 1 to 3, in memory between
+checks, with the conflict ordering and 16-round limit of CD-tsforms-8. It supports
+both source extensions, root-package selection, JSON diagnostics and timings.
+Writes use a temporary file and rename, preserve permissions, and refuse stale
+or nonregular source files. Parser edit and label file ids are bound when the
+build publishes diagnostics, keeping cached syntax independent of file identity.
+
+`canoa_fmt` and `canoa fmt [--check] [files...]` implement canonical formatting
+from the lossless syntax tree: 100 scalar columns, two-space indentation,
+width-sensitive groups, lists and argument hugging, binary/conditional/member
+chains, comment attachment, semicolon removal, and preserved opaque target text.
+Formatting uses cached syntax without type checking. Invalid UTF-8 and syntax
+failures produce diagnostics and leave the affected file unchanged. Check mode
+writes no files and exits with 1 for changes; JSON and timing output are supported.
+
+The 52 golden cases required by testing section 3.5 are in `tests/format/`.
+Additional checks cover the grammar chapter's canonical sample, long expressions,
+Unicode widths, raw CRLF bytes, comments beside commas, syntax errors and CLI
+read-only behavior. All 167 currently valid source files in `tests/` and `examples/`
+keep their significant tokens and tree shape and format idempotently.
+
+`canoa init [--ext cn|canoa]` detects Cargo, SwiftPM, Gradle JVM/Android, Vite
+and Node by the fixed precedence of CD-cli-23. It creates missing setup files
+without overwriting an existing path, uses explicit source folders, selects
+Swift library targets and Kotlin package names, and prints integration snippets.
+TypeScript solution configs are selected with include/files/exclude wildcard
+rules; JSONC and trailing commas in host TypeScript configs are accepted. The
+configuration is written after the source and hooks. JSON and timings work as
+for the other commands, and setup starts no build or package manager.
+
+The canonical starter files intentionally follow the later language specification:
+arrays and test blocks are not implemented in M1. Vite also needs the pending
+plugin. `ci/test_init.py` instead proves the generated Cargo hook with M1 scalar
+source: offline debug, unchanged debug and release builds pass with warnings
+as errors and separate output folders. SwiftPM and Gradle snippets are covered
+by setup tests; their real native integration is still part of the M4 gate.
+
+These are early M3/M4 tools, not a claim that their gates are complete. The commands
+`test`, `run`/`sync`, `new`, watch, native compiler diagnostic mapping,
+npm distribution and semantic editor/LSP support remain pending. The editor extensions provide
+syntax support only. The README documents the implemented setup, format and fix commands.
+
+Local validation of this change: 444 workspace tests passed, with the native
+self-test still ignored by default; workspace Clippy passed with warnings denied.
+The new checks cover nested rounds, repeat-run stability, selected files, JSON
+output, unsafe suggestions, conflicting edits, UTF-8 boundaries and guarded writes.
+
 ## Diagnostic coverage and gate blockers
 
 Fixed test 8 of testing section 3.4 requires a case and error page for every
