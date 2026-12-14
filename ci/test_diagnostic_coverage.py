@@ -67,6 +67,20 @@ class CoverageTests(unittest.TestCase):
             self.assertEqual(len(report['problems']), 2)
             self.assertIn('CN2003', report['missingCases'])
 
+    def test_malformed_native_source_keeps_marks_on_runner_lines(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fixture(root)
+            path = root / 'tests/check/types-unknown-name.cn'
+            # U+2028 is not a physical newline for the runner. CRLF is one.
+            path.write_bytes('// text\u2028\r\n'.encode() + b'// \xff //~ CN2003\r\n')
+            results = [{'path': 'check/types-unknown-name.cn', 'result': 'ok'}]
+            report = coverage.audit(root, results)
+            self.assertEqual(report['problems'], [])
+            self.assertEqual(report['codes'][1]['verifiedMarks'], ['tests/check/types-unknown-name.cn:2'])
+            path.rename(path.with_suffix('.ts'))
+            self.assertEqual(len(coverage.audit(root)['problems']), 1)
+
 
 @unittest.skipUnless(os.name == 'posix', 'gate.sh runs on Linux and macOS')
 class GateTests(unittest.TestCase):
