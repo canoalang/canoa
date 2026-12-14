@@ -22,8 +22,8 @@ declare function queueMicrotask(callback: () => void): void;
 
 const cn_process: CnProcess | undefined = (globalThis as unknown as { process?: CnProcess }).process;
 let cn_fsModule: CnFs | undefined;
-/** One `Int32Array` for the wait of 1 ms after `EAGAIN` (`execution.md`, section 3.7). */
-const cn_sleep = new Int32Array(new SharedArrayBuffer(4));
+/** The server retry buffer; a non-isolated browser does not expose `SharedArrayBuffer`. */
+let cn_sleep: Int32Array<SharedArrayBuffer> | undefined;
 
 /** Writes every byte to the file descriptor; waits 1 ms after `EAGAIN`; ignores any other error (STR7). */
 function cn_write(fd: number, bytes: Uint8Array): void {
@@ -33,7 +33,7 @@ function cn_write(fd: number, bytes: Uint8Array): void {
       at += fs.writeSync(fd, bytes, at);
     } catch (e) {
       if ((e as { code?: unknown } | null)?.code !== "EAGAIN") return;
-      Atomics.wait(cn_sleep, 0, 0, 1);
+      Atomics.wait((cn_sleep ??= new Int32Array(new SharedArrayBuffer(4))), 0, 0, 1);
     }
   }
 }
