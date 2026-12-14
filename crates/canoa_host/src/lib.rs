@@ -91,7 +91,7 @@ fn io(path: &Path, error: std::io::Error) -> HostError {
 }
 
 /// `None` when the file does not exist.
-pub fn read_text(path: &Path) -> Result<Option<Arc<str>>, HostError> {
+pub fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, HostError> {
     let mut file = match File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -110,6 +110,14 @@ pub fn read_text(path: &Path) -> Result<Option<Arc<str>>, HostError> {
     if bytes.len() > u32::MAX as usize {
         return Err(too_large());
     }
+    Ok(Some(bytes))
+}
+
+/// `None` when the file does not exist, or the valid prefix in a `NotUtf8` error.
+pub fn read_text(path: &Path) -> Result<Option<Arc<str>>, HostError> {
+    let Some(bytes) = read_bytes(path)? else {
+        return Ok(None);
+    };
     match String::from_utf8(bytes) {
         Ok(text) => Ok(Some(text.into())),
         Err(error) => {
