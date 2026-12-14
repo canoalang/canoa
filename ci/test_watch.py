@@ -191,6 +191,49 @@ def linked_source_root(binary, root):
         watch.close()
 
 
+def four_target_parity(binary, root):
+    targets = {"ts": {"platform": "node"}, "rust": {}, "swift": {"module": "WatchSmoke"},
+               "kotlin": {"platform": "jvm", "package": "dev.watchsmoke"}}
+    for target, config in targets.items():
+        config["out"] = f"generated/{target}"
+    (root / "canoa.json").write_text(json.dumps({"main": "main.cn", "targets": targets}), encoding="utf-8")
+    main = root / "src/main.cn"
+    extra = root / "src/extra.canoa"
+    source(main, 1)
+    extra.write_text("export fn extra(): int { return 4 }\n", encoding="utf-8")
+    generated = root / "generated"
+
+    def snapshot():
+        return {target: {p.relative_to(generated): p.read_bytes()
+                         for p in (generated / target).rglob("*") if p.is_file()}
+                for target in targets}
+
+    watch = Watching(binary, root, "--release")
+    try:
+        assert watch.round()["exit"] == 0
+        initial = snapshot()
+        for target, files in initial.items():
+            assert files, f"no files emitted for {target}"
+        source(main, 2)
+        assert watch.round()["exit"] == 0
+        updated = snapshot()
+        for target in targets:
+            assert updated[target] != initial[target], f"stale output for {target}"
+        extra.unlink()
+        removed = watch.round()
+        assert removed["exit"] == 0 and removed["removed"] >= len(targets), removed
+        watched = snapshot()
+        watch.stop()
+    finally:
+        watch.close()
+
+    shutil.rmtree(generated)
+    clean = subprocess.run([str(binary), "build", "--release"], cwd=root, capture_output=True, text=True, timeout=30)
+    assert clean.returncode == 0, clean.stdout + clean.stderr
+    fresh = snapshot()
+    assert watched == fresh, [target for target in targets if watched[target] != fresh[target]]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -204,7 +247,9 @@ def main():
         startup_and_human(options.binary.resolve(), Path(temporary))
     with tempfile.TemporaryDirectory(prefix="canoa-watch-link-") as temporary:
         linked_source_root(options.binary.resolve(), Path(temporary))
-    print("Watch smoke: edits, atomic saves, recovery, root changes, ignored outputs, summaries and Ctrl-C passed.")
+    with tempfile.TemporaryDirectory(prefix="canoa-watch-targets-") as temporary:
+        four_target_parity(options.binary.resolve(), Path(temporary))
+    print("Watch smoke: edits, recovery, Ctrl-C and clean build parity across four targets passed.")
 
 
 if __name__ == "__main__":
