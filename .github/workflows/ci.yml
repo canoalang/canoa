@@ -30,6 +30,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - run: node --test crates/canoa_emit_ts/runtime/tests/cn_host.test.mjs
       - run: cargo build -p canoa_cli
       - run: python3 ci/test_watch.py target/debug/canoa
       - run: python3 ci/test_init.py target/debug/canoa
