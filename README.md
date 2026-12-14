@@ -35,6 +35,27 @@ cargo run --release -p canoa_conformance       # the runner of tests/conformance
 There is no `rust-toolchain.toml`: Rust 1.98 (the `rust-version` of the workspace) and the current stable both
 build it.
 
+## M1 preview: run on Node.js
+
+With the locally built `canoa` on your PATH and Node.js 24 LTS or 26 LTS, run
+this in a new project folder. Write an M1-compatible source **before** `init`,
+so it keeps your source instead of seeding the canonical starter. No npm
+packages are needed for this preview.
+
+```sh
+mkdir canoa-m1 && cd canoa-m1
+printf '%s\n' '{"private":true,"type":"module"}' > package.json
+mkdir src
+printf '%s\n' 'export fn main() {' '  print(42)' '}' > src/main.cn
+canoa init
+canoa check
+canoa build --target ts --out-dir generated
+node --input-type=module -e 'import { cn_main } from "./generated/src/main.cn.ts"; cn_main()'
+```
+
+The final command runs the emitted TypeScript and prints `42`. This exercises
+the current scalar compiler, not the canonical starter or Vite integration.
+
 ## Developer tools
 
 `canoa init [--ext cn|canoa]` adds Canoa to the host project in the current folder.
@@ -47,8 +68,10 @@ that selects source files. JSON output and timings are supported.
 
 The canonical starters use features scheduled after M1, including arrays and
 `test` blocks. Setup does not claim that these programs or the Vite integration
-are already supported by the current compiler. The Cargo hook is smoke-tested
-with the implemented scalar language:
+are already supported by the current compiler.
+
+The init smoke tests cover the generated Cargo hook and the Node.js preview
+above. Run them with Cargo and Node.js on your PATH:
 
 ```sh
 python3 ci/test_init.py target/debug/canoa
