@@ -1,6 +1,6 @@
 # L8: integer interval proofs
 
-Status: analysis foundation in progress for M2-03. This is not a completed lab,
+Status: analysis and native correctness in progress for M2-03. This is not a completed lab,
 a production compiler feature, or evidence that a performance gate passed.
 
 The executable computes marks from typed integer/control-flow projections of
@@ -71,14 +71,65 @@ indices, including 64-bit machine overflow and effect traces. Two deliberately
 incorrect proof mutations must fail: allowing `(MAX + 1) * 0`, and moving the
 `put` trap past `f()` for `2^30 * 2^30`. A stale saved length never removes a
 current bounds check. This oracle uses exact arithmetic with a separate 64-bit
-limit; it does not replace native TypeScript/Node/Bun tests.
+limit; the native probes below additionally exercise the target arithmetic.
+
+## Native counterexamples
+
+`src/bin/edge-marks.rs` independently analyses seven guarded function bodies
+for the native probes. `generate.py` consumes those computed marks and emits
+standalone Rust, Swift, Kotlin and TypeScript lab programs from `native/`.
+No proof class is supplied by a template. Each program contains separate
+checked/proved functions and three deliberately incorrect emission controls.
+
+Eight scenarios cover sum, scaled, put, compound store, borrowed element,
+matrix offset, a side-effecting index and a stale saved length. The last one
+has no arithmetic mark. The 21 input triples include valid accesses, negative
+guards, both collection maxima, `MAX + 1`, `2^30 * 2^30`, a product wrapping to
+zero at 64 bits, and a subsequent addition crossing the 64-bit limit.
+Each native profile executes 336 checked/proved probes. A separate Python
+exact-integer oracle compares the complete stdout, stderr and exit status.
+The three incorrect controls must expose the intended changed result or trace.
+The word-product control deliberately wraps on the compiled targets and uses
+`Math.imul` on JavaScript. The correct JavaScript index form uses plain Number
+arithmetic, whose large result still fails the bounds check.
+
+`run_native.py` builds Rust with the release profile (`opt-level=3`, fat LTO,
+one codegen unit), Swift 6.4.2 with SwiftPM release/warnings as errors in both
+default isolation settings, Kotlin 2.4.10 on Java 25 with language/API 2.2,
+JVM target 21 and `-Werror`, and TypeScript with the full strict profile under
+both pinned compilers. Node 26.14.0 and Bun 1.4 execute separately. Every command
+retains its argv, revision, exits and separate streams through `ci/record.py`;
+generated inputs, configurations and source/binary hashes are retained too.
+
+The `native` job of `.github/workflows/l8.yml` runs all six profiles on each
+supported host. `audit_native.py` checks the complete case matrix, expected
+streams, control failures, source snapshots, tool versions and compiler profiles
+independently. Its eight mutation tests reject incomplete or altered evidence.
+The collector has five failure/cleanup regressions; the generator/oracle have
+five tests. The Rust analysis suite has 33 tests.
+
+With the pinned tools, TypeScript dependencies and Kotlin jars installed:
+
+```sh
+python3 -B labs/interval-proof/test_generate.py
+python3 -B labs/interval-proof/test_native.py
+for variant in rust swift swift-mainactor node bun kotlin; do
+  python3 -B labs/interval-proof/run_native.py --variant "$variant" || exit
+done
+python3 -B labs/interval-proof/audit_native.py --evidence target/ci-evidence --sha "$(git rev-parse HEAD)"
+python3 -B labs/interval-proof/test_audit_native.py --evidence target/ci-evidence --sha "$(git rev-parse HEAD)"
+```
+
+The audit rejects modified tracked sources by default. Its `--allow-dirty`
+option is for local development only. Native probe success is correctness
+evidence; the eight L2 benchmark ports and their timings remain separate work.
 
 ## Work remaining before the L8 conclusion
 
-- Produce and run native checked/proved/reference ports for all four targets,
+- Produce and run the eight native checked/proved/reference benchmark kernels,
   with Node and Bun separate and both Swift isolation profiles.
-- Compare values, trap lines, stdout/stderr and effect traces, including the
-  counterexamples and side-effectful index evaluation.
+- Compare every benchmark kernel against an independent reference; preserve
+  the native counterexample suite alongside those measurements.
 - Retain pinned tool/profile evidence and paired time/peak-RSS measurements
   for each kernel and the 160 × 160 matrix product on both supported hosts.
 - Publish proof classes, missed optimizations, budget comparisons and a written

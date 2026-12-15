@@ -1,0 +1,84 @@
+use std::io::Write;
+
+const MAX: i64 = 9_007_199_254_740_991;
+
+fn trap() -> ! {
+    std::io::stdout().flush().unwrap();
+    eprintln!("canoa: trap: index out of range");
+    std::process::exit(70)
+}
+fn idx_add(a: i64, b: i64) -> i64 { a.checked_add(b).unwrap_or_else(|| trap()) }
+fn idx_mul(a: i64, b: i64) -> i64 { a.checked_mul(b).unwrap_or_else(|| trap()) }
+fn checked_add(a: i64, b: i64) -> i64 {
+    let value = idx_add(a, b);
+    if !(-MAX..=MAX).contains(&value) { trap(); }
+    value
+}
+fn checked_mul(a: i64, b: i64) -> i64 {
+    let value = idx_mul(a, b);
+    if !(-MAX..=MAX).contains(&value) { trap(); }
+    value
+}
+fn index(value: i64, length: usize) -> usize {
+    if value < 0 || value as u64 >= length as u64 { trap(); }
+    value as usize
+}
+fn effect() -> i64 { println!("f ran"); 1 }
+fn side(value: i64) -> i64 { println!("index ran"); value }
+fn borrow(value: &mut i64, add: i64) -> i64 { *value += add; *value }
+
+// @FUNCTION@
+fn run_@MODE@(case: &str, p: i64, q: i64, c: i64) -> i64 {
+    if p < 0 || q < 0 || (matches!(case, "scaled" | "matrix") && c < 0) { return -1; }
+    let mut xs: Vec<i64> = (100..108).collect();
+    match case {
+        "sum" => xs[index(OP(edge.sum, p, q), xs.len())],
+        "scaled" => xs[index(OP(edge.scaled, OP(edge.inner, p, q), c), xs.len())],
+        "matrix" => xs[index(OP(edge.matrix.add, OP(edge.matrix.mul, p, q), c), xs.len())],
+        "put" => {
+            let at = OP(edge.put, p, q);
+            let value = effect();
+            let at = index(at, xs.len());
+            xs[at] = value;
+            xs[at]
+        }
+        "compound" => {
+            let at = index(OP(edge.compound, p, q), xs.len());
+            xs[at] += effect();
+            xs[at]
+        }
+        "borrow" => {
+            let at = OP(edge.borrow, p, q);
+            let argument = effect();
+            let at = index(at, xs.len());
+            borrow(&mut xs[at], argument)
+        }
+        "side" => {
+            let at = OP(edge.side, side(p), q);
+            let value = effect();
+            let at = index(at, xs.len());
+            xs[at] = value;
+            xs[at]
+        }
+        "stale" => {
+            let saved_length = xs.len();
+            xs.clear();
+            if (p as u64) < saved_length as u64 { xs[index(p, xs.len())] } else { -1 }
+        }
+        _ => panic!("unknown case"),
+    }
+}
+// @END_FUNCTION@
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    assert_eq!(args.len(), 6);
+    let p = args[3].parse::<i64>().unwrap();
+    let q = args[4].parse::<i64>().unwrap();
+    let c = args[5].parse::<i64>().unwrap();
+    let value = match args[1].as_str() {
+        // @DISPATCH@
+        _ => panic!("unknown mode"),
+    };
+    println!("{value}");
+}

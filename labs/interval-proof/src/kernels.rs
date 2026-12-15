@@ -9,8 +9,16 @@ use crate::{
 use std::fmt::Write;
 
 pub fn snapshot() -> String {
+    snapshots(all().into_iter().chain([bsearch_driver()]))
+}
+
+pub fn edge_snapshot() -> String {
+    snapshots(edge_cases())
+}
+
+fn snapshots(kernels: impl IntoIterator<Item = Kernel>) -> String {
     let mut output = String::new();
-    for kernel in all().into_iter().chain([bsearch_driver()]) {
+    for kernel in kernels {
         let analysis = kernel.analyze();
         writeln!(
             output,
@@ -28,6 +36,94 @@ pub fn snapshot() -> String {
         }
     }
     output
+}
+
+/// The native counterexamples use the same guard facts as NUM1's samples.
+pub fn edge_cases() -> Vec<Kernel> {
+    let guard = |names: &[&str]| {
+        let condition = names
+            .iter()
+            .map(|name| cmp(Comparison::Lt, v(name), n(0)))
+            .reduce(|a, b| Condition::Or(Box::new(a), Box::new(b)))
+            .unwrap();
+        Statement::If(condition, vec![Statement::Exit], vec![])
+    };
+    let index = |id: &str, op| bin(id, op, v("p"), v("q"));
+    vec![
+        Kernel {
+            name: "edge-sum",
+            parameters: vec!["p", "q"],
+            body: vec![guard(&["p", "q"]), access(index("edge.sum", IntOp::Add))],
+        },
+        Kernel {
+            name: "edge-scaled",
+            parameters: vec!["p", "q", "c"],
+            body: vec![
+                guard(&["p", "q", "c"]),
+                access(bin(
+                    "edge.scaled",
+                    IntOp::Mul,
+                    index("edge.inner", IntOp::Add),
+                    v("c"),
+                )),
+            ],
+        },
+        Kernel {
+            name: "edge-put",
+            parameters: vec!["p", "q"],
+            body: vec![
+                guard(&["p", "q"]),
+                Statement::Access {
+                    index: index("edge.put", IntOp::Mul),
+                    tail: vec![Expr::Barrier(vec![])],
+                },
+            ],
+        },
+        Kernel {
+            name: "edge-compound",
+            parameters: vec!["p", "q"],
+            body: vec![
+                guard(&["p", "q"]),
+                access(index("edge.compound", IntOp::Mul)),
+                Statement::Evaluate(Expr::Barrier(vec![])),
+            ],
+        },
+        Kernel {
+            name: "edge-borrow",
+            parameters: vec!["p", "q"],
+            body: vec![
+                guard(&["p", "q"]),
+                Statement::Access {
+                    index: index("edge.borrow", IntOp::Mul),
+                    tail: vec![Expr::Barrier(vec![])],
+                },
+            ],
+        },
+        Kernel {
+            name: "edge-matrix",
+            parameters: vec!["p", "q", "c"],
+            body: vec![
+                guard(&["p", "q", "c"]),
+                access(bin(
+                    "edge.matrix.add",
+                    IntOp::Add,
+                    index("edge.matrix.mul", IntOp::Mul),
+                    v("c"),
+                )),
+            ],
+        },
+        Kernel {
+            name: "edge-side",
+            parameters: vec!["p", "q"],
+            body: vec![
+                guard(&["p", "q"]),
+                Statement::Access {
+                    index: bin("edge.side", IntOp::Add, Expr::Barrier(vec![v("p")]), v("q")),
+                    tail: vec![Expr::Barrier(vec![])],
+                },
+            ],
+        },
+    ]
 }
 
 /// The L2 workload's driver is a separate function body. The call result is
