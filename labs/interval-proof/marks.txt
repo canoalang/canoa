@@ -1,0 +1,42 @@
+kernel sum bounds=0
+sum.add Add left=Some((-9007199254740991, 9007199254740991)) right=Some((-9007199254740991, 9007199254740991)) proof=Checked zero_test=false non_negative=false in_index=false
+kernel sumBytes bounds=0
+sumBytes.add Add left=Some((0, 547608329985)) right=Some((0, 255)) proof=In53 zero_test=false non_negative=false in_index=false
+kernel dot bounds=2
+dot.add Add left=Some((-9007199254740991, 9007199254740991)) right=Some((-9007199254740991, 9007199254740991)) proof=Checked zero_test=false non_negative=false in_index=false
+dot.mul Mul left=Some((-9007199254740991, 9007199254740991)) right=Some((-9007199254740991, 9007199254740991)) proof=Checked zero_test=false non_negative=false in_index=false
+dot.range Counter32
+kernel fib bounds=0
+fib.add Add left=Some((-9007199254740991, 9007199254740991)) right=Some((-9007199254740991, 9007199254740991)) proof=Checked zero_test=false non_negative=false in_index=false
+fib.n1 Sub left=Some((2, 9007199254740991)) right=Some((1, 1)) proof=In53 zero_test=false non_negative=false in_index=false
+fib.n2 Sub left=Some((2, 9007199254740991)) right=Some((2, 2)) proof=In53 zero_test=false non_negative=false in_index=false
+kernel sieve bounds=3
+sieve.count.add Add left=Some((0, 9007199254740989)) right=Some((1, 1)) proof=In53 zero_test=false non_negative=false in_index=false
+sieve.i Add left=Some((2, 2147483646)) right=Some((1, 1)) proof=In32 zero_test=false non_negative=false in_index=false
+sieve.j Add left=Some((4, 2147483646)) right=Some((2, 2147483646)) proof=In53 zero_test=false non_negative=false in_index=false
+sieve.length Add left=Some((-9007199254740991, 9007199254740991)) right=Some((1, 1)) proof=Checked zero_test=false non_negative=false in_index=false
+sieve.square Mul left=Some((2, 2147483646)) right=Some((2, 2147483646)) proof=Checked zero_test=false non_negative=true in_index=false
+sieve.test Mul left=Some((2, 9007199254740991)) right=Some((2, 9007199254740991)) proof=Checked zero_test=false non_negative=true in_index=false
+sieve.count Counter64
+kernel format bounds=0
+format.add Add left=Some((-9007199254740991, 9007199254740991)) right=Some((0, 1000002)) proof=Checked zero_test=false non_negative=false in_index=false
+format.mul Mul left=Some((0, 9007199254740990)) right=Some((7919, 7919)) proof=Checked zero_test=false non_negative=true in_index=false
+format.rem Rem left=Some((0, 9007199254740991)) right=Some((1000003, 1000003)) proof=NoCheck zero_test=false non_negative=true in_index=false
+format.range Counter64
+kernel bsearch bounds=2
+bsearch.div WholeDiv left=Some((-2147483645, 2147483647)) right=Some((2, 2)) proof=In32 zero_test=false non_negative=false in_index=false
+bsearch.mid Add left=Some((0, 2147483646)) right=Some((-2147483647, 2147483647)) proof=In53 zero_test=false non_negative=false in_index=false
+bsearch.next Add left=Some((0, 2147483646)) right=Some((1, 1)) proof=In32 zero_test=false non_negative=false in_index=false
+bsearch.sub Sub left=Some((1, 2147483647)) right=Some((0, 2147483646)) proof=In32 zero_test=false non_negative=false in_index=false
+kernel matmul bounds=3
+matrix.a.add Add left=Some((0, 9007199254740991)) right=Some((0, 9007199254740990)) proof=Index zero_test=false non_negative=false in_index=true
+matrix.a.mul Mul left=Some((0, 9007199254740990)) right=Some((1, 9007199254740991)) proof=Index zero_test=false non_negative=true in_index=true
+matrix.b.add Add left=Some((0, 9007199254740991)) right=Some((0, 9007199254740990)) proof=Index zero_test=false non_negative=false in_index=true
+matrix.b.mul Mul left=Some((0, 9007199254740990)) right=Some((1, 9007199254740991)) proof=Index zero_test=false non_negative=true in_index=true
+matrix.c.add Add left=Some((0, 9007199254740991)) right=Some((0, 9007199254740990)) proof=Index zero_test=false non_negative=false in_index=true
+matrix.c.mul Mul left=Some((0, 9007199254740990)) right=Some((1, 9007199254740991)) proof=Index zero_test=false non_negative=true in_index=true
+matrix.i Counter64
+matrix.j Counter64
+matrix.k Counter64
+kernel bsearchAll bounds=0
+bsearch.hits Add left=Some((0, 2147483647)) right=Some((1, 1)) proof=In53 zero_test=false non_negative=false in_index=false
