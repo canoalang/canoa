@@ -148,26 +148,26 @@ handoff diagnostic coverage report preserves the prior baseline.
 
 ## Specification conflicts and limits
 
-- `export-needs-type` (CN2209) is listed as step 2, but TYP8 makes Summary
-  syntax-only and resolve receives no bodies. Equal summaries can require
-  different inferred fixes. The useful step-3 fix remains; the report records
-  exact examples and authority references. No new ruling was invented.
-- CN2699 temporarily reports parsed constructs outside M1; the normative table
-  has no diagnostic for this transition.
-- Cross-module lowering needs source/module lookup and original import paths
-  beyond the listed shared records.
-- SourceInfo has line starts without byte length, so validation cannot check
-  the final-line upper bound.
-- Snapshot.project_diagnostics exposes project failures before compiler stages.
-- Native ecosystem source-folder defaults are not discovered; M1 uses src.
-- CLI emit timings measure a cumulative build request, not each internal stage.
-- TypeScript equality needs widening for some literal types; boolean ordering
-  uses numeric conversion because the target table has no form. Swift needs bit
-  patterns for some subnormal literals and String(Bool) for constant bool text.
+The [M1-05 conflict audit](tests/diagnostics/conflicts/README.md) records exact
+clauses, minimal examples, current behavior, alternatives, recommendations and
+resolution owners at revision 36f1d84. Its collector reproduces equal summaries
+with different CN2209 fixes, CN2699 on a valid later-feature array type, failed
+untouched starters for both extensions, and the cumulative emit timing label.
 
-M2–M7 remain pending. Evidence and exact commands are in handoff/m1-integration.json,
-handoff/m1-ci-progress.json, handoff/m1-diagnostic-coverage.json and the per-area
-reports in the containing workspace.
+Open items are the CN2209 stage/fix contract, transitional CN2699 status, missing
+source-length and imported-path contracts, ambiguous ecosystem-default discovery,
+phase timing, host lifecycle dependency policy, native spelling exceptions,
+starter compatibility and the all-code M1 gate. Recommendations remain proposals.
+Project-model diagnostics before compiler stages are already permitted by TOOL2;
+that earlier conflict classification was stale. The explicitly approved L5
+selection and macOS host transition are implemented by M1-06, with regressions
+linked in the audit. No other rule, dependency permission or gate is changed.
+
+M2–M7 remain pending. Earlier handoff/*.json reports named here are not tracked
+in this checkout; the conflict audit does not rely on them to close an item.
+Current evidence is in tests/diagnostics/, tests/m1-baseline.json and linked CI
+artifacts. Missing diagnostic coverage continues to be reported independently
+from passing executable checks.
 
 ## M1-06 CI evidence
 
