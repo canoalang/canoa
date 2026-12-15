@@ -131,3 +131,12 @@ resolves that specification conflict. The export-needs-type step-2 versus
 syntax-only-summary conflict also remains recorded in STATUS.md; its useful
 step-3 fix is retained. No later language feature or milestone is claimed complete.
 The remaining diagnostic work follows its feature owners and M6-06 reconciles it.
+
+## M1-05 conflict audit
+
+[The conflict ledger](conflicts/README.md) distinguishes unresolved contracts,
+implementation gaps and a stale project-diagnostic finding. It includes minimal
+CN2209/CN2699 examples, both untouched starter extensions, observed phase names,
+a reproducible equal-summary probe and explicit resolution owners. The two
+already adopted M1-06 decisions link to their implementation and regressions.
+Every other recommendation remains a proposal; no diagnostic or gate is waived.

@@ -1,0 +1,300 @@
+{
+  "sha": "36f1d84e716228451a93a1a2066d0a34f2122074",
+  "binarySha256": "d9a4dc6bc6504758b0c461b39187118a9960fde584b483393475036947c394c9",
+  "commands": [
+    {
+      "name": "inference-int",
+      "exit": 1,
+      "source": "export const value = 40 + 2\n",
+      "stdout": "target/diagnostic-conflicts/inference-int.stdout",
+      "stderr": "target/diagnostic-conflicts/inference-int.stderr",
+      "diagnostics": [
+        {
+          "code": "CN2209",
+          "name": "export-needs-type",
+          "message": "`value` is exported. Write its type: `export const value: int = ...`.",
+          "file": "src/main.cn",
+          "span": {
+            "start": 13,
+            "end": 18
+          },
+          "fixes": [
+            {
+              "title": "Write `int`",
+              "safe": true,
+              "edits": [
+                {
+                  "file": "src/main.cn",
+                  "span": {
+                    "start": 18,
+                    "end": 18
+                  },
+                  "text": ": int"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "phases": []
+    },
+    {
+      "name": "inference-string",
+      "exit": 1,
+      "source": "export const value = \"a\" + \"b\"\n",
+      "stdout": "target/diagnostic-conflicts/inference-string.stdout",
+      "stderr": "target/diagnostic-conflicts/inference-string.stderr",
+      "diagnostics": [
+        {
+          "code": "CN2209",
+          "name": "export-needs-type",
+          "message": "`value` is exported. Write its type: `export const value: string = ...`.",
+          "file": "src/main.cn",
+          "span": {
+            "start": 13,
+            "end": 18
+          },
+          "fixes": [
+            {
+              "title": "Write `string`",
+              "safe": true,
+              "edits": [
+                {
+                  "file": "src/main.cn",
+                  "span": {
+                    "start": 18,
+                    "end": 18
+                  },
+                  "text": ": string"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "phases": []
+    },
+    {
+      "name": "fixed-int",
+      "exit": 0,
+      "source": "export const value: int = 40 + 2\n",
+      "stdout": "target/diagnostic-conflicts/fixed-int.stdout",
+      "stderr": "target/diagnostic-conflicts/fixed-int.stderr",
+      "diagnostics": [],
+      "phases": []
+    },
+    {
+      "name": "fixed-string",
+      "exit": 0,
+      "source": "export const value: string = \"a\" + \"b\"\n",
+      "stdout": "target/diagnostic-conflicts/fixed-string.stdout",
+      "stderr": "target/diagnostic-conflicts/fixed-string.stderr",
+      "diagnostics": [],
+      "phases": []
+    },
+    {
+      "name": "transition-array",
+      "exit": 1,
+      "source": "export fn count(xs: int[]): int { return 1 }\n",
+      "stdout": "target/diagnostic-conflicts/transition-array.stdout",
+      "stderr": "target/diagnostic-conflicts/transition-array.stderr",
+      "diagnostics": [
+        {
+          "code": "CN2699",
+          "name": "not-supported-yet",
+          "message": "An array type is not supported yet in this version.",
+          "file": "src/main.cn",
+          "span": {
+            "start": 20,
+            "end": 25
+          },
+          "fixes": []
+        }
+      ],
+      "phases": []
+    },
+    {
+      "name": "timings",
+      "exit": 0,
+      "source": "export fn value(): int { return 42 }\n",
+      "stdout": "target/diagnostic-conflicts/timings.stdout",
+      "stderr": "target/diagnostic-conflicts/timings.stderr",
+      "diagnostics": [],
+      "phases": [
+        "project",
+        "read",
+        "snapshot",
+        "emit rust",
+        "write"
+      ]
+    },
+    {
+      "name": "starter-cn-init",
+      "exit": 0,
+      "stdout": "target/diagnostic-conflicts/starter-cn-init.stdout",
+      "stderr": "target/diagnostic-conflicts/starter-cn-init.stderr"
+    },
+    {
+      "name": "starter-cn-check",
+      "exit": 1,
+      "sources": {
+        "src/greet.cn": "public fn greet(name: string): string {\n  return `Hello, ${name}!`\n}\n\ntest \"greet says hello\" {\n  assertEqual(greet(\"Ann\"), \"Hello, Ann!\")\n}\n",
+        "src/main.cn": "import { greet } from \"./greet\"\n\nexport fn main(args: string[]) {\n  print(greet(args.at(0) ?? \"world\"))\n}\n"
+      },
+      "stdout": "target/diagnostic-conflicts/starter-cn-check.stdout",
+      "stderr": "target/diagnostic-conflicts/starter-cn-check.stderr",
+      "diagnostics": [
+        {
+          "code": "CN2699",
+          "name": "not-supported-yet",
+          "message": "A `public` declaration is not supported yet in this version.",
+          "file": "src/greet.cn",
+          "span": {
+            "start": 0,
+            "end": 6
+          },
+          "fixes": []
+        },
+        {
+          "code": "CN2699",
+          "name": "not-supported-yet",
+          "message": "A `test` block is not supported yet in this version.",
+          "file": "src/greet.cn",
+          "span": {
+            "start": 70,
+            "end": 140
+          },
+          "fixes": []
+        },
+        {
+          "code": "CN2212",
+          "name": "main-form",
+          "message": "`main` of the entry module has one of eight forms: `export fn main()`, with `async` or not, with the parameter `args: string[]` or not, and with the result type `int` or none.",
+          "file": "src/main.cn",
+          "span": {
+            "start": 43,
+            "end": 47
+          },
+          "fixes": []
+        },
+        {
+          "code": "CN2699",
+          "name": "not-supported-yet",
+          "message": "An array type is not supported yet in this version.",
+          "file": "src/main.cn",
+          "span": {
+            "start": 54,
+            "end": 62
+          },
+          "fixes": []
+        },
+        {
+          "code": "CN2699",
+          "name": "not-supported-yet",
+          "message": "The operator `??` is not supported yet in this version.",
+          "file": "src/main.cn",
+          "span": {
+            "start": 80,
+            "end": 101
+          },
+          "fixes": []
+        }
+      ],
+      "phases": []
+    },
+    {
+      "name": "starter-canoa-init",
+      "exit": 0,
+      "stdout": "target/diagnostic-conflicts/starter-canoa-init.stdout",
+      "stderr": "target/diagnostic-conflicts/starter-canoa-init.stderr"
+    },
+    {
+      "name": "starter-canoa-check",
+      "exit": 1,
+      "sources": {
+        "src/greet.canoa": "public fn greet(name: string): string {\n  return `Hello, ${name}!`\n}\n\ntest \"greet says hello\" {\n  assertEqual(greet(\"Ann\"), \"Hello, Ann!\")\n}\n",
+        "src/main.canoa": "import { greet } from \"./greet\"\n\nexport fn main(args: string[]) {\n  print(greet(args.at(0) ?? \"world\"))\n}\n"
+      },
+      "stdout": "target/diagnostic-conflicts/starter-canoa-check.stdout",
+      "stderr": "target/diagnostic-conflicts/starter-canoa-check.stderr",
+      "diagnostics": [
+        {
+          "code": "CN2699",
+          "name": "not-supported-yet",
+          "message": "A `public` declaration is not supported yet in this version.",
+          "file": "src/greet.canoa",
+          "span": {
+            "start": 0,
+            "end": 6
+          },
+          "fixes": []
+        },
+        {
+          "code": "CN2699",
+          "name": "not-supported-yet",
+          "message": "A `test` block is not supported yet in this version.",
+          "file": "src/greet.canoa",
+          "span": {
+            "start": 70,
+            "end": 140
+          },
+          "fixes": []
+        },
+        {
+          "code": "CN2212",
+          "name": "main-form",
+          "message": "`main` of the entry module has one of eight forms: `export fn main()`, with `async` or not, with the parameter `args: string[]` or not, and with the result type `int` or none.",
+          "file": "src/main.canoa",
+          "span": {
+            "start": 43,
+            "end": 47
+          },
+          "fixes": []
+        },
+        {
+          "code": "CN2699",
+          "name": "not-supported-yet",
+          "message": "An array type is not supported yet in this version.",
+          "file": "src/main.canoa",
+          "span": {
+            "start": 54,
+            "end": 62
+          },
+          "fixes": []
+        },
+        {
+          "code": "CN2699",
+          "name": "not-supported-yet",
+          "message": "The operator `??` is not supported yet in this version.",
+          "file": "src/main.canoa",
+          "span": {
+            "start": 80,
+            "end": 101
+          },
+          "fixes": []
+        }
+      ],
+      "phases": []
+    },
+    {
+      "name": "equal-summaries",
+      "exit": 0,
+      "stdout": "target/diagnostic-conflicts/equal-summaries.stdout",
+      "stderr": "target/diagnostic-conflicts/equal-summaries.stderr"
+    }
+  ],
+  "strictAudit": {
+    "checkCases": 87,
+    "checkExit": 0,
+    "coverageExit": 3,
+    "summary": {
+      "totalCodes": 349,
+      "internalExempt": 3,
+      "requiredCodes": 346,
+      "coveredByMarks": 86,
+      "pagesPresent": 86,
+      "verifiedCodes": 86,
+      "passed": false
+    }
+  }
+}
