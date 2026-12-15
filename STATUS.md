@@ -167,3 +167,12 @@ handoff diagnostic coverage report preserves the prior baseline.
 M2–M7 remain pending. Evidence and exact commands are in handoff/m1-integration.json,
 handoff/m1-ci-progress.json, handoff/m1-diagnostic-coverage.json and the per-area
 reports in the containing workspace.
+
+## M1-06 evidence work in progress
+
+CI evidence recording, a distinct 20-program current-corpus L5 selection,
+corpus-wide parser properties and minimum-Rust core Wasm validation are under
+validation. Local checks passed 451 workspace tests and both four-target native
+batches; strict coverage remains incomplete at 86/346. See
+[the evidence procedure](tests/README.md#m1-06-ci-evidence). The macos-15/pinned
+Swift host requirement is still being tested. No milestone is newly marked met.

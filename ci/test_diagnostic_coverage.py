@@ -1,5 +1,6 @@
 """Tests for the static inventory; source execution remains the conformance runner's job."""
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -84,39 +85,78 @@ class CoverageTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == 'posix', 'gate.sh runs on Linux and macOS')
 class GateTests(unittest.TestCase):
-    def run_gate(self, failure='', met=False, elapsed=10, strict=True):
+    def run_gate(self, failure='', met=False, elapsed=10, l5_elapsed=10, strict=True, complete=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fixture(root)
             for subdir in ('bin', 'ci', 'tests/gates', 'target/release', 'target/conformance'):
                 (root / subdir).mkdir(parents=True, exist_ok=True)
             (root / 'tests/gates/met.txt').write_text('m1\n' if met else '')
-            for file in ('gate.sh', 'diagnostic-coverage.py'):
+            for file in ('gate.sh', 'diagnostic-coverage.py', 'record.py'):
                 shutil.copyfile(MODULE.with_name(file), root / 'ci' / file)
+            if complete:
+                for code in ('CN2003', 'CN9004'):
+                    page = root / f'website/errors/{code}.md'
+                    page.parent.mkdir(parents=True, exist_ok=True)
+                    page.write_text(f'# {code}\n\nExplanation.\n')
             if failure == 'audit':
                 (root / 'spec/language/diagnostics.md').write_text('')
             # A previously successful report must not survive a new run with no result.
-            (root / 'target/conformance/check-report.json').write_text(
+            (root / 'target/ci-evidence').mkdir(parents=True)
+            (root / 'target/ci-evidence/checks.report.json').write_text(
                 '[{"path":"check/types-unknown-name.cn","result":"ok"}]'
             )
+            (root / 'tests/gates/m1.txt').write_text('conformance/run/one\ncheck/types-unknown-name.cn\n')
+            paths = [f'conformance/run/case-{i}' for i in range(20)]
+            (root / 'tests/gates/l5.txt').write_text('\n'.join(paths) + '\n')
+            for i, path in enumerate(paths):
+                source = root / 'tests' / path / 'main.cn'
+                source.parent.mkdir(parents=True)
+                source.write_text(f'export fn main() {{ print({i}) }}\n')
             commands = {
                 'bin/cargo': '[ "$GATE_FAILURE" != build ] || exit 2',
-                'bin/date': 'if [ -f clock ]; then echo "$GATE_ELAPSED"; else touch clock; echo 0; fi',
+                'bin/date': 'count=$(cat clock 2>/dev/null || echo 0)\n'
+                            'case "$count" in 0) echo 0;; 1|2) echo "$GATE_ELAPSED";; '
+                            '*) echo "$((GATE_ELAPSED + GATE_L5_ELAPSED))";; esac\n'
+                            'echo "$((count + 1))" > clock',
                 'bin/python3': (
                     'if [ "$1" = -B ]; then [ "$GATE_FAILURE" != unit ] || exit 2; exit 0; fi\n'
                     'exec "$GATE_PYTHON" "$@"'
                 ),
-                'target/release/canoa_conformance': """case "$1" in
+                'target/release/canoa_conformance': """kind="$1"
+selection= report=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --list) selection="$2"; shift ;;
+    --json) report="$2"; shift ;;
+  esac
+  shift
+done
+case "$kind" in
   --list)
     if [ -f clock ]; then [ "$GATE_FAILURE" != timed ] || exit 1
     else [ "$GATE_FAILURE" != warmup ] || exit 1; fi
+    "$GATE_PYTHON" - "$selection" "$report" <<'PYJSON'
+import json,sys
+from pathlib import Path
+rows = [dict(path=path, result='ok', runs=[dict(mode='normal', target=target, variant='test', end='trap: test')
+        for target in ('ts','rust','swift','kotlin')] if path.startswith('conformance/') else [])
+        for path in Path(sys.argv[1]).read_text().splitlines()]
+Path(sys.argv[2]).write_text(json.dumps(rows))
+PYJSON
     ;;
   check)
     case "$GATE_FAILURE" in
       check) exit 1 ;;
       missing) exit 0 ;;
-      malformed) printf '[]' > "$5" ;;
-      *) printf '[{"path":"check/types-unknown-name.cn","result":"ok"}]' > "$5" ;;
+      malformed) printf '[]' > "$report" ;;
+      *)
+        if [ "$GATE_COMPLETE" = 1 ]; then
+          printf '[{"path":"check/types-unknown-name.cn","result":"ok","runs":[]},{"path":"check/values-unused.cn","result":"ok","runs":[]}]' > "$report"
+        else
+          printf '[{"path":"check/types-unknown-name.cn","result":"ok","runs":[]}]' > "$report"
+        fi
+        ;;
     esac
     ;;
 esac""",
@@ -129,8 +169,12 @@ esac""",
             if strict:
                 args.append('--fail-on-test-error')
             env = dict(os.environ, PATH=f'{root}/bin:{os.environ["PATH"]}',
-                       GATE_FAILURE=failure, GATE_ELAPSED=str(elapsed), GATE_PYTHON=sys.executable)
-            return subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=10)
+                       GATE_FAILURE=failure, GATE_ELAPSED=str(elapsed), GATE_L5_ELAPSED=str(l5_elapsed),
+                       GATE_COMPLETE='1' if complete else '0', GATE_PYTHON=sys.executable, GITHUB_SHA='a' * 40)
+            result = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=10)
+            evidence = root / 'target/ci-evidence/gate-result.json'
+            result.gate = json.loads(evidence.read_text()) if evidence.exists() else None
+            return result
 
     def test_existing_tests_and_audit_errors_are_fatal_in_ci(self):
         for failure in ('build', 'warmup', 'timed', 'unit', 'check', 'missing', 'malformed', 'audit'):
@@ -145,6 +189,17 @@ esac""",
         self.assertIn('m1 warm suite: 60 seconds', result.stdout)
         self.assertIn('is not yet in tests/gates/met.txt (result 1)', result.stdout)
         self.assertEqual(self.run_gate(met=True).returncode, 1)
+
+    def test_each_suite_budget_is_enforced_independently_after_the_gate_is_met(self):
+        result = self.run_gate(met=True, complete=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(result.gate['met'])
+        self.assertEqual(result.gate['coverageExit'], 0)
+        for durations in (dict(elapsed=60), dict(l5_elapsed=60)):
+            with self.subTest(durations=durations):
+                result = self.run_gate(met=True, complete=True, **durations)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(result.gate['result'], 1)
 
     def test_the_default_milestone_probe_remains_advisory(self):
         result = self.run_gate(failure='warmup', strict=False)

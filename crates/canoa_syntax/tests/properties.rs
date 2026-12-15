@@ -134,10 +134,16 @@ fn files(dir: &Path, extension: &str, out: &mut Vec<PathBuf>) {
     let entries =
         std::fs::read_dir(dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
     for entry in entries {
-        let path = entry.expect("a directory entry").path();
-        if path.is_dir() {
-            files(&path, extension, out);
-        } else if path.extension().is_some_and(|e| e == extension) {
+        let entry = entry.expect("a directory entry");
+        let path = entry.path();
+        let kind = entry.file_type().expect("a file type");
+        if kind.is_dir() {
+            if !["node_modules", "target", ".canoa"]
+                .contains(&entry.file_name().to_str().unwrap_or(""))
+            {
+                files(&path, extension, out);
+            }
+        } else if kind.is_file() && path.extension().is_some_and(|e| e == extension) {
             out.push(path);
         }
     }
@@ -250,6 +256,44 @@ fn every_sample_of_the_spec_keeps_the_properties() {
         report.is_empty(),
         "Unexpected sample diagnostics:\n{report}"
     );
+}
+
+/// Fixed tests 1 and 2 cover malformed syntax too, not just formatter inputs.
+#[test]
+fn every_source_file_keeps_the_properties() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut paths = Vec::new();
+    for directory in ["tests", "examples"] {
+        for extension in ["cn", "canoa"] {
+            files(&root.join(directory), extension, &mut paths);
+        }
+    }
+    assert!(!paths.is_empty(), "source fixtures are missing");
+    for path in paths {
+        let bytes = std::fs::read(&path).expect("read source fixture");
+        match std::str::from_utf8(&bytes) {
+            Ok(text) => {
+                let result = std::panic::catch_unwind(|| check(text));
+                assert!(
+                    result.is_ok(),
+                    "{}: parser properties failed",
+                    path.display()
+                );
+            }
+            Err(_) => {
+                // Grammar 2.1 makes these empty modules before parsing. The runner verifies
+                // CN1001 and that declarations before the malformed byte remain unavailable.
+                let marked = [b"//~ CN1001".as_slice(), b"//~ invalid-utf8".as_slice()]
+                    .into_iter()
+                    .any(|mark| bytes.windows(mark.len()).any(|part| part == mark));
+                assert!(
+                    path.starts_with(root.join("tests/check")) && marked,
+                    "{}: non-UTF-8 input outside a marked CN1001 case",
+                    path.display()
+                );
+            }
+        }
+    }
 }
 
 #[test]

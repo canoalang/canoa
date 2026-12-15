@@ -1,3 +1,7 @@
+import { discarded } from "./broken" //~ name-not-exported
+
 export fn value(): int {
   return "text" //~ type-mismatch
 }
+
+export fn call(): int { return discarded() }

@@ -181,3 +181,46 @@ Later feature tasks own the remaining diagnostic codes, with M6-06 reconciling
 coverage. M1-02 still needs untouched canonical starters to compile; the working
 Node preview preserves user source and does not close that task. No gate was
 added to met.txt, and M2-M7 are not claimed complete by this audit.
+
+## M1-06 CI evidence
+
+The baseline above remains a historical audit. CI now retains
+`target/ci-evidence/` as a separate artifact for each host and workflow attempt,
+including failed jobs. Each recorded command has separate stdout/stderr files
+and JSON metadata with the checked-out SHA, tracked-change flag, command exit,
+validated exit, elapsed seconds and host image. Conformance stages retain the
+actual case results and selected variants; stale reports are removed first.
+Missing compilers, failed commands, malformed reports and selection mismatches
+fail the recorded stage. An incomplete diagnostic audit keeps its distinct exit
+3 and cannot be mistaken for passed coverage.
+
+`tests/gates/l5.txt` selects 20 distinct programs from the current conformance
+suite, as agreed for this lab. This is not a claim of 20 legacy ports. The
+selection includes output and trap expectations. Both cold and warm batch runs
+use all four targets. The recorder checks the exact selection, hashes each
+program's relative source filenames, lengths and bytes (including canoa.json),
+and rejects duplicate inputs, missing targets or absent trap coverage. M1 and
+L5 reuse separate native work folders; each warmed suite retains its own
+unchanged 60-second limit. Cold means a fresh native work folder, with global
+dependency caches retained.
+
+Corpus parser properties now check token tiling and byte-for-byte tree text for
+every UTF-8 source under tests/ and examples/, including syntax-error fixtures.
+The marked invalid-UTF-8 fixture verifies the prescribed empty-module behavior:
+a declaration before the invalid byte cannot be imported, while an independent
+sibling diagnostic is still reported. Dependency/generated folders and symlinks
+are excluded from traversal. The core Wasm job builds canoa_project and canoa_fmt
+with minimum Rust for wasm32-unknown-unknown.
+
+Before the first CI run of this change, local validation passed 451 workspace
+tests (one native self-test ignored), formatting, strict Clippy, minimum-Rust
+Wasm, seven recorder tests and eight gate-policy tests. The four-target M1 and
+L5 cold/warm runs and all 87 check cases passed. Warm runner times were 6.37 and
+7.23 seconds respectively. These measurements used an edited checkout based on
+b39c628; their metadata explicitly records tracked changes. Coverage remained
+86/346, so the milestone result remained incomplete. met.txt is unchanged.
+
+The macOS matrix currently probes both the normative macos-15 image and the
+existing xcode-27 image. M1-06 remains open until the required host and pinned
+Apple toolchain combination is verified; a probe failure must not be hidden by
+weakening a pin or treating an executable failure as advisory.
