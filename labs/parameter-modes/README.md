@@ -1,13 +1,14 @@
 # L6: parameter passing
 
-Status: **partial M2-01, correctness baseline only**. No timing ratio, passing L6
+Status: **partial M2-01, correctness and logical-copy baseline only**. No timing ratio, passing L6
 gate, new parameter rule or compiler implementation is claimed here.
 
 The governing experiment is [ROAD L6](../../spec/decisions/ROAD-scope-and-order.md).
 The current rule remains [VAL5](../../spec/decisions/VAL-values.md), with stores
 and movable places defined in [values and ownership](../../spec/language/values-and-ownership.md).
-Every-path, some-path, two-entry and the explicit take-over line still need their
-comparisons against idiomatic native references. The 1.5 threshold and ROAD's
+Every-path, some-path, two-entry and the explicit take-over line have counted
+E9 ports below; the reducer/state-machine variants and all release measurements
+still need their comparisons against idiomatic native references. The 1.5 threshold and ROAD's
 documented fallback remain unchanged.
 
 ## Sources and observations
@@ -47,6 +48,49 @@ the corresponding alias assertion. A checksum alone would miss these bugs.
 The counter measures logical leaf stores; it does not measure physical heap
 allocations, Swift copy-on-write work or reference-count operations.
 
+## E9 parameter-mode copies
+
+The separate `copy-modes` ports accept `shape depth mode`, where mode is
+`reference`, `every`, `some`, `two` or `take`. Their functions are internal lab
+functions. No change to the stable readonly native entry of a public function
+is proposed. The root is an owner at its last use; retaining it in the caller
+would require an additional caller-side copy before an owned call.
+
+The idiomatic recursive reference and every-path lowering use the same readonly
+entry: copy a leaf into the result, otherwise pass a view to `visit`. Under
+some-path, `walk` takes ownership because its leaf arm stores its whole parameter.
+`visit` still reads its parameter, and each ordinary loop variable is a view;
+passing that view to an owned `walk` copies its entire subtree. The take-over
+line makes every-path `walk` owned too, giving the same native kernel as
+some-path for this example. It cannot repair E9's amplification.
+
+Two-entry `walk` consumes the root at its owning entry, moving a root leaf
+directly and otherwise selects the owning `visit`. That entry still calls the
+readonly `walk` entry for child views. It
+does not move elements out of an ordinary loop. Thus it copies the same leaves
+as every-path except for depth zero, where it moves the root and copies nothing.
+These are handwritten experimental ports, not emitted compiler output or an
+adopted two-entry rule.
+
+The output adds two counters after shape/count/digest: explicit value-copy
+sites executed, and the sum of expanded node counts at those sites. At each
+copy request the instrumented port traverses the requested value to count its
+nodes. The independent oracle sums node depth instead of traversing copies.
+
+| Input | Mode | Copy sites | Expanded nodes at copies |
+| --- | --- | ---: | ---: |
+| Tree depth 16 | reference / every / two | 65536 | 65536 |
+| Tree depth 16 | some / take | 131070 | 1966082 |
+| Chain depth 3000 | reference / every / two | 1 | 1 |
+| Chain depth 3000 | some / take | 3000 | 4501500 |
+
+Expanded nodes are a **logical value metric**, not physical allocations or
+bytes. Rust, TypeScript and Kotlin ports recursively copy the node value; Swift
+copies its struct value while arrays retain their native copy-on-write behavior.
+Counting the expanded value visits all its nodes even on Swift, so these
+instrumented programs must never supply performance ratios. Release measurement
+kernels still need to omit this instrumentation and verify the same results.
+
 ## Rerun
 
 Use the pinned tools installed by `ci/install.sh` (Linux or macOS), with Node,
@@ -68,11 +112,15 @@ turn default failures into passing cases. Other targets retain their default
 launches. CI runs the explicit profile on both hosts and retains both
 default-stack observations, whose outcomes can depend on the host and runtime.
 
-Each profile checks 56 executions: eight cases on Node, Bun, Rust 1.98, Rust
+Each profile checks 266 executions: eight baseline cases plus 30 E9 mode cases
+on each of Node, Bun, Rust 1.98, Rust
 stable, Swift default isolation, Swift MainActor default isolation and Kotlin
 JVM. Both pinned TypeScript compilers check the ports under the strict flags;
 Rust, Swift and Kotlin builds reject warnings. Outputs must match byte for byte.
-The runner exits 0 only when all 56 executions and six negative controls pass.
+The E9 mode cases cover all five modes at all six shape/depth combinations,
+including the zero-depth move boundary. The runner exits 0 only when all 266
+executions and six negative controls pass, with recognized outcomes for both
+additional default-stack probes.
 
 Build products go under `target/parameter-modes/`. Separate stdout, stderr,
 exit status and command metadata go under `target/ci-evidence/`, along with

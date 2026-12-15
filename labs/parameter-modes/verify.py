@@ -1,4 +1,4 @@
-"""Collect the four L6 correctness baselines; this does not evaluate the timing gate."""
+"""Collect L6 correctness and logical-copy observations; this does not evaluate the timing gate."""
 import argparse
 import hashlib
 import json
@@ -18,6 +18,8 @@ BUILD = ROOT / 'target/parameter-modes'
 EVIDENCE = ROOT / 'target/ci-evidence'
 PREFIX = 'l6-sem-'
 ORIGINALS = {'reducer': '03-reducer', 'machine': '07-state-machine'}
+PORTS = {'rust': ('rs', 'tree.rs', 'copy-modes.rs'), 'swift': ('swift', 'tree.swift', 'copy-modes.swift'),
+         'kotlin': ('kt', 'Tree.kt', 'CopyModes.kt')}
 
 
 def expected(shape, depth):
@@ -47,7 +49,7 @@ def main():
     prefix = f'{PREFIX}{profile}-'
     for path in EVIDENCE.glob(f'{prefix}*'):
         path.unlink()
-    report = dict(task='M2-01', phase='semantic-baseline', profile=profile, taskComplete=False,
+    report = dict(task='M2-01', phase='semantic-and-copy-baseline', profile=profile, taskComplete=False,
                   labGate='not-evaluated', host=platform.platform(), machine=platform.machine(),
                   logicalCpus=os.cpu_count(), kernel=platform.release(), image=os.environ.get('ImageOS'),
                   imageVersion=os.environ.get('ImageVersion'),
@@ -58,6 +60,11 @@ def main():
     def source(path):
         report['sourceHashes'][path.relative_to(ROOT).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
         return path
+
+    def port(language, case):
+        extension, tree, copies = PORTS[language]
+        return source(LEGACY / language / f'{ORIGINALS[case]}.{extension}' if case in ORIGINALS
+                      else LAB / 'src' / (tree if case == 'tree' else copies))
 
     def record(name, command):
         name = prefix + name.replace('.', '-')
@@ -98,6 +105,23 @@ def main():
                 run_case(target, variant, f'{shape}-{depth}', programs['tree'] + [shape, str(depth)],
                          expected(shape, depth))
 
+        for shape, depths in [('tree', (0, 4, 16)), ('chain', (0, 10, 3000))]:
+            for depth in depths:
+                shape_name, count, digest, _ = expected(shape, depth).decode().split()
+                leaves = int(count)
+                nodes = (1 << (depth + 1)) - 1 if shape == 'tree' else depth + 1
+                for mode in ('reference', 'every', 'some', 'two', 'take'):
+                    if mode in ('some', 'take'):
+                        sites = nodes - 1
+                        expanded = (sum(level * (1 << level) for level in range(depth + 1))
+                                    if shape == 'tree' else depth * (depth + 1) // 2)
+                    else:
+                        sites = 0 if mode == 'two' and depth == 0 else leaves
+                        expanded = sites
+                    golden = f'{shape_name} {count} {digest} {sites} {expanded}\n'.encode()
+                    run_case(target, variant, f'copies-{mode}-{shape}-{depth}',
+                             programs['copies'] + [shape, str(depth), mode], golden)
+
     try:
         source(LAB / 'verify.py')
         source(ROOT / 'ci/record.py')
@@ -118,7 +142,8 @@ def main():
         (ts / 'src').mkdir(exist_ok=True)
         for name in ('03-reducer.ts', '07-state-machine.ts', 'cn_rt.ts', 'probe.ts'):
             shutil.copyfile(source(LEGACY / 'ts' / name), ts / 'legacy' / name)
-        shutil.copyfile(source(LAB / 'src/tree.ts'), ts / 'src/tree.ts')
+        for name in ('tree.ts', 'copy-modes.ts'):
+            shutil.copyfile(source(LAB / 'src' / name), ts / 'src' / name)
         (ts / 'package.json').write_text('{"private":true,"type":"module"}\n')
         options = dict(target='es2025', lib=['es2025'], module='nodenext', moduleResolution='nodenext',
                        noEmit=True, allowImportingTsExtensions=True, types=['node'], declaration=True,
@@ -137,6 +162,7 @@ def main():
             flags = [f'--stack-size={args.node_stack_kib}'] if engine == 'node' and args.node_stack_kib else []
             programs = {case: [engine, *flags, str(ts / f'legacy/{stem}.ts')] for case, stem in ORIGINALS.items()}
             programs['tree'] = [engine, *flags, str(ts / 'src/tree.ts')]
+            programs['copies'] = [engine, *flags, str(ts / 'src/copy-modes.ts')]
             exercises('ts', engine, programs)
             for kind, message in [('alias', b'leaf aliases input'), ('shallow', b'leaf children alias input')]:
                 code, _, stderr = record(f'{engine}-{kind}-control', programs['tree'] + ['tree', '4', f'--{kind}-control'])
@@ -151,8 +177,8 @@ def main():
             checked(f'rust-{variant}-version', ['rustc', f'+{variant}', '--version'],
                     r'rustc 1\.98\.' if variant == '1.98' else r'rustc ')
             programs = {}
-            for case in ('reducer', 'machine', 'tree'):
-                program = source(LEGACY / f'rust/{ORIGINALS[case]}.rs') if case in ORIGINALS else source(LAB / 'src/tree.rs')
+            for case in ('reducer', 'machine', 'tree', 'copies'):
+                program = port('rust', case)
                 if case in ORIGINALS:
                     source(LEGACY / 'rust/cn_rt.rs')
                 folder = BUILD / f'rust-{variant}-{case}'
@@ -168,8 +194,8 @@ def main():
 
         for variant in ('default', 'mainactor'):
             programs = {}
-            for case in ('reducer', 'machine', 'tree'):
-                program = source(LEGACY / f'swift/{ORIGINALS[case]}.swift') if case in ORIGINALS else source(LAB / 'src/tree.swift')
+            for case in ('reducer', 'machine', 'tree', 'copies'):
+                program = port('swift', case)
                 sources = [source(LEGACY / 'swift/cn_rt.swift'), program] if case in ORIGINALS else [program]
                 binary = BUILD / f'swift-{variant}-{case}'
                 flags = ['-default-isolation', 'MainActor'] if variant == 'mainactor' else []
@@ -203,13 +229,13 @@ def main():
         library = os.pathsep.join(map(str, (jars[1], jars[6])))
         programs = {}
         jvm_flags = [f'-Xss{args.jvm_stack_kib}k'] if args.jvm_stack_kib else []
-        for case in ('reducer', 'machine', 'tree'):
-            program = source(LEGACY / f'kotlin/{ORIGINALS[case]}.kt') if case in ORIGINALS else source(LAB / 'src/Tree.kt')
+        for case in ('reducer', 'machine', 'tree', 'copies'):
+            program = port('kotlin', case)
             sources = [source(LEGACY / 'kotlin/cn_rt.kt'), program] if case in ORIGINALS else [program]
             folder = BUILD / f'kotlin-{case}'
             checked(f'build-kotlin-{case}', [*compiler, '-language-version', '2.2', '-api-version', '2.2',
                     '-Werror', '-jvm-target', '21', '-cp', library, '-d', folder, *sources])
-            main_class = 'ParameterTree' if case == 'tree' else 'MainKt'
+            main_class = {'tree': 'ParameterTree', 'copies': 'ParameterCopies'}.get(case, 'MainKt')
             programs[case] = ['java', *jvm_flags, '-cp', f'{folder}{os.pathsep}{library}', main_class]
         exercises('kotlin', 'jvm', programs)
         default_command = [part for part in programs['tree'] if not part.startswith('-Xss')]
@@ -224,7 +250,7 @@ def main():
     except (OSError, RuntimeError, StopIteration, zipfile.BadZipFile, KeyError) as error:
         report['error'] = str(error) or 'a required toolchain jar is missing'
         print(report['error'], file=sys.stderr)
-    report['baselinePassed'] = ('error' not in report and len(report['cases']) == 56 and len(report['controls']) == 6
+    report['baselinePassed'] = ('error' not in report and len(report['cases']) == 266 and len(report['controls']) == 6
                                 and report['defaultNodeStack']['ok'] and report['defaultJvmStack']['ok']
                                 and all(row['ok'] for row in report['cases'] + report['controls']))
     (EVIDENCE / f'{prefix}report.json').write_text(json.dumps(report, indent=2) + '\n')
