@@ -1,0 +1,84 @@
+import { writeSync } from "node:fs";
+
+const MAX = 9007199254740991;
+function trap(): never {
+    // Synchronous writes preserve all completed effects before exit.
+    writeSync(2, "canoa: trap: index out of range\n");
+    process.exit(70);
+}
+function checkedAdd(a: number, b: number): number {
+    const value = a + b;
+    if (value !== (value | 0) && (value > MAX || value < -MAX)) trap();
+    return value;
+}
+function checkedMul(a: number, b: number): number {
+    let value = Math.imul(a, b);
+    const product = a * b;
+    if (value !== product) {
+        if (product > MAX || product < -MAX) trap();
+        value = product;
+    }
+    return value;
+}
+function index(value: number, length: number): number {
+    if (value < 0 || value >= length) trap();
+    return value;
+}
+function effect(): number { writeSync(1, "f ran\n"); return 1; }
+function side(value: number): number { writeSync(1, "index ran\n"); return value; }
+
+// @FUNCTION@
+function run_@MODE@(name: string, p: number, q: number, c: number): number {
+    if (p < 0 || q < 0 || ((name === "scaled" || name === "matrix") && c < 0)) return -1;
+    const xs: number[] = Array.from({ length: 8 }, (_, i) => i + 100);
+    switch (name) {
+    case "sum": return xs[index(OP(edge.sum, p, q), xs.length)]!;
+    case "scaled": return xs[index(OP(edge.scaled, OP(edge.inner, p, q), c), xs.length)]!;
+    case "matrix": return xs[index(OP(edge.matrix.add, OP(edge.matrix.mul, p, q), c), xs.length)]!;
+    case "put": {
+        const at = OP(edge.put, p, q);
+        const value = effect();
+        const slot = index(at, xs.length);
+        xs[slot] = value;
+        return xs[slot];
+    }
+    case "compound": {
+        const at = index(OP(edge.compound, p, q), xs.length);
+        xs[at] = xs[at]! + effect();
+        return xs[at];
+    }
+    case "borrow": {
+        const at = OP(edge.borrow, p, q);
+        const argument = effect();
+        const slot = index(at, xs.length);
+        xs[slot] = xs[slot]! + argument;
+        return xs[slot];
+    }
+    case "side": {
+        const at = OP(edge.side, side(p), q);
+        const value = effect();
+        const slot = index(at, xs.length);
+        xs[slot] = value;
+        return xs[slot];
+    }
+    case "stale": {
+        const savedLength = xs.length;
+        xs.length = 0;
+        return p < savedLength ? xs[index(p, xs.length)]! : -1;
+    }
+    default: throw new Error("unknown case");
+    }
+}
+// @END_FUNCTION@
+
+const args: string[] = process.argv.slice(2);
+if (args.length !== 5) throw new Error("arguments");
+const p: number = Number(args[2]);
+const q: number = Number(args[3]);
+const c: number = Number(args[4]);
+let value: number;
+switch (args[0]) {
+    // @DISPATCH@
+default: throw new Error("unknown mode");
+}
+writeSync(1, `${value}\n`);

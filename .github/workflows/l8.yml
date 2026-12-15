@@ -45,3 +45,46 @@ jobs:
           path: target/ci-evidence/
           if-no-files-found: error
           retention-days: 14
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04, xcode-27]
+    runs-on: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install pinned tools
+        run: python3 ci/record.py l8-install -- bash ci/install.sh ${{ runner.os == 'macOS' && 'macos' || 'linux' }}
+      - name: Verify generator and independent oracle
+        run: |
+          set -e
+          python3 ci/record.py l8-generator-tests -- python3 -B labs/interval-proof/test_generate.py
+          python3 ci/record.py l8-collector-tests -- python3 -B labs/interval-proof/test_native.py
+      - name: Verify all six native profiles
+        run: |
+          set -e
+          for variant in rust swift swift-mainactor node bun kotlin; do
+            python3 -B labs/interval-proof/run_native.py --variant "$variant"
+          done
+      - name: Independently audit all native profiles
+        run: |
+          set -e
+          python3 ci/record.py l8-native-audit -- python3 -B labs/interval-proof/audit_native.py --evidence target/ci-evidence --sha "${{ github.sha }}"
+          python3 ci/record.py l8-audit-controls -- python3 -B labs/interval-proof/test_audit_native.py --evidence target/ci-evidence --sha "${{ github.sha }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: l8-native-${{ matrix.image }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/ci-evidence/
+          if-no-files-found: error
+          retention-days: 14

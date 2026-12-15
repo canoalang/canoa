@@ -1,0 +1,93 @@
+import Foundation
+
+private let cnMax = 9_007_199_254_740_991
+
+private func trap() -> Never {
+    try! FileHandle.standardError.write(contentsOf: Data("canoa: trap: index out of range\n".utf8))
+    exit(70)
+}
+private func idxAdd(_ a: Int, _ b: Int) -> Int {
+    let (value, overflow) = a.addingReportingOverflow(b)
+    if overflow { trap() }
+    return value
+}
+private func idxMul(_ a: Int, _ b: Int) -> Int {
+    let (value, overflow) = a.multipliedReportingOverflow(by: b)
+    if overflow { trap() }
+    return value
+}
+private func checkedAdd(_ a: Int, _ b: Int) -> Int {
+    let value = idxAdd(a, b)
+    if value < -cnMax || value > cnMax { trap() }
+    return value
+}
+private func checkedMul(_ a: Int, _ b: Int) -> Int {
+    let value = idxMul(a, b)
+    if value < -cnMax || value > cnMax { trap() }
+    return value
+}
+private func index(_ value: Int, _ length: Int) -> Int {
+    if value < 0 || value >= length { trap() }
+    return value
+}
+private func emit(_ text: String) {
+    try! FileHandle.standardOutput.write(contentsOf: Data((text + "\n").utf8))
+}
+private func effect() -> Int { emit("f ran"); return 1 }
+private func side(_ value: Int) -> Int { emit("index ran"); return value }
+private func borrow(_ value: inout Int, _ add: Int) -> Int { value += add; return value }
+
+// @FUNCTION@
+private func run_@MODE@(_ name: String, _ p: Int, _ q: Int, _ c: Int) -> Int {
+    if p < 0 || q < 0 || ((name == "scaled" || name == "matrix") && c < 0) { return -1 }
+    var xs = Array(100..<108)
+    switch name {
+    case "sum": return xs[index(OP(edge.sum, p, q), xs.count)]
+    case "scaled": return xs[index(OP(edge.scaled, OP(edge.inner, p, q), c), xs.count)]
+    case "matrix": return xs[index(OP(edge.matrix.add, OP(edge.matrix.mul, p, q), c), xs.count)]
+    case "put":
+        let at = OP(edge.put, p, q)
+        let value = effect()
+        let slot = index(at, xs.count)
+        xs[slot] = value
+        return xs[slot]
+    case "compound":
+        let at = index(OP(edge.compound, p, q), xs.count)
+        xs[at] += effect()
+        return xs[at]
+    case "borrow":
+        let at = OP(edge.borrow, p, q)
+        let argument = effect()
+        let slot = index(at, xs.count)
+        return borrow(&xs[slot], argument)
+    case "side":
+        let at = OP(edge.side, side(p), q)
+        let value = effect()
+        let slot = index(at, xs.count)
+        xs[slot] = value
+        return xs[slot]
+    case "stale":
+        let savedLength = xs.count
+        xs.removeAll()
+        return p < savedLength ? xs[index(p, xs.count)] : -1
+    default: preconditionFailure("unknown case")
+    }
+}
+// @END_FUNCTION@
+
+@main
+private struct Main {
+    static func main() {
+        let args = CommandLine.arguments
+        precondition(args.count == 6)
+        let p = Int(args[3])!
+        let q = Int(args[4])!
+        let c = Int(args[5])!
+        let value: Int
+        switch args[1] {
+        // @DISPATCH@
+        default: preconditionFailure("unknown mode")
+        }
+        emit(String(value))
+    }
+}

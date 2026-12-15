@@ -77,3 +77,27 @@ fn binary_search_driver_has_an_independent_bounded_hit_counter() {
     );
     assert_eq!(analysis.evaluation.bounds_checks, 0);
 }
+
+#[test]
+fn native_counterexample_marks_come_from_guarded_flow_and_effect_order() {
+    let mut operations = std::collections::BTreeMap::new();
+    for case in kernels::edge_cases() {
+        let analysis = case.analyze();
+        assert_eq!(analysis.evaluation.bounds_checks, 1);
+        operations.extend(analysis.evaluation.operations);
+    }
+    assert_eq!(operations.len(), 9);
+    for id in [
+        "edge.sum",
+        "edge.scaled",
+        "edge.compound",
+        "edge.matrix.add",
+        "edge.matrix.mul",
+    ] {
+        assert_eq!(operations[id].mark.proof, Proof::Index, "{id}");
+    }
+    for id in ["edge.inner", "edge.put", "edge.borrow", "edge.side"] {
+        assert_eq!(operations[id].mark.proof, Proof::Checked, "{id}");
+    }
+    assert!(operations.values().all(|operation| operation.mark.in_index));
+}
