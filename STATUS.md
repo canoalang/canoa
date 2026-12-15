@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated 2026-12-13.
+Audited at revision `4c36a1d17007f0713644e14d495a44f356f9f057`.
 
 ## R5 specification
 
@@ -14,44 +14,46 @@ The scalar pipeline, four emitters/runtimes, check/build commands, project model
 JSON diagnostics and runner work together. Lowering retains arithmetic checks and
 uses plain forms. M2 has not started; the gate is not marked met.
 
-The latest Linux validation passed:
+The [M1-01 baseline audit](tests/README.md#m1-01-baseline-audit) replaces the
+historical counts with evidence for the audited revision:
 
-- `cargo build --workspace`.
-- `cargo test --workspace`: 364 tests, zero failures, one native self-test ignored
-  by default. Its earlier explicit run passed 168 native executions.
-- `cargo clippy --workspace --all-targets -- -D warnings`.
-- `cargo fmt --all -- --check` and `git diff --check`.
-- Eight offline Python checks of the Swift installer and diagnostic inventory.
-- The required 13 run cases and five check cases on four targets: 12.09 seconds
-  with the native work folder reused, below the 60-second gate budget.
-- The expanded 21 run cases and 51 check cases: 129 native executions, all passing
-  in 13.34 seconds. The 1,000 floats match on all targets and on Node/Bun.
-- Fixed checks 4, 5 and 7: 1,520 byte/token mutants of 76 source files with seed 1,
-  no panic/internal diagnostic; deterministic diagnostics and output for the 21
-  run cases with one/all threads and forward/reverse installation order; plain
-  IR and legalized IR validation on all four targets.
+- 450 workspace tests passed on Linux and macOS; Windows passed 449. Each host
+  ignored the native self-test by default; its explicit local run passed 168
+  native executions. Formatting, strict Clippy and the CLI build passed locally.
+- The gate list has 13 run cases, including the 1,000-float table, and five check
+  cases. All pass on four targets on Linux/macOS and on ts/rust on Windows.
+- The full implemented suite has 22 run cases and 87 check cases: 135 native
+  executions passed on Linux. This is the implemented corpus, not the full
+  language corpus scheduled by ROAD.
+- In a fresh native work folder the local gate took 9.83 seconds; the same folder
+  reused took 6.39 seconds. CI warmed-gate times were 12 seconds on Linux and
+  14 seconds on macOS. Global dependency caches were retained.
+- Fixed checks 4, 5 and 7 passed: 4,400 mutants of 220 source files with seed 1;
+  deterministic diagnostics/output across threads and installation order for all
+  22 run cases; plain and legalized IR validation on every target.
 
-The new coverage found and fixed missing reserved-prefix diagnostics, unused
-private declaration/import warnings, invalid-number cascades, for-head recovery,
-unused-local native warnings, and temporary numbering after lazy expressions.
-Unused cleanup preserves calls and trapping operations. Removed local table
-entries remain valid after legalization as the specification requires.
+The audit found missing evidence for corpus-wide fixed checks 1 and 2 and for
+L5's 20 distinct corpus programs. The runner self-test repeats two handmade
+programs into 20 namespaces. Its success establishes runner behavior. Fixed test
+8 also remains incomplete: 260 codes lack cases and pages. met.txt remains empty.
 
 ## CI and portability
 
-The baseline commit's [CI run](https://github.com/canoalang/canoa/actions/runs/49125672272)
-failed. Linux/macOS stopped in the old Swift action's version check; Windows
-stopped at a CLI snapshot of native paths.
+The historical [failed CI run](https://github.com/canoalang/canoa/actions/runs/49125672272)
+was superseded by a [passing three-host run](https://github.com/canoalang/canoa/actions/runs/49452466555)
+whose complete source tree equals this audit's revision. Linux/macOS exercised
+all four native targets; Windows exercised the prescribed ts/rust subset. The
+macOS run selected Apple Swift 6.4.2 and its SDK, and Windows path tests ran on
+Windows. Installer, guarded-download, native-byte, watch and setup checks ran in
+their configured jobs.
 
-Local patches replace the Linux installer with Swiftly, select an installed
-Xcode with exactly Swift 6.4.2 and the Apple SDK on macOS, and test both branches
-offline. Missing pinned tools still fail. Path tests now compare native paths.
-Git text attributes retain LF source/golden bytes: an isolated autocrlf checkout
-preserved seven representative files exactly and passed the real comparator.
-
-The modified workflow has not run remotely. Actual Xcode/Apple SDK selection and
-Windows execution must still be verified on their hosts. No commit or push was
-made in this continuation.
+The actual macOS workflow label is xcode-27; testing section 14.1 names macos-15.
+That image drift, corpus-wide fixed checks, the distinct-program L5 lab, core
+Wasm validation and durable CI artifacts remain work for M1-06. Executable
+regressions are blocking. The gate script still exits 0 with an incomplete-result
+message while m1 is absent from met.txt; a green workflow is not a met M1 gate.
+Exact commands, exits, variants and timing evidence are in
+[tests/m1-baseline.json](tests/m1-baseline.json) and the linked CI jobs.
 
 ## Developer tooling
 
@@ -73,8 +75,9 @@ writes no files and exits with 1 for changes; JSON and timing output are support
 The 52 golden cases required by testing section 3.5 are in `tests/format/`.
 Additional checks cover the grammar chapter's canonical sample, long expressions,
 Unicode widths, raw CRLF bytes, comments beside commas, syntax errors and CLI
-read-only behavior. All 167 currently valid source files in `tests/` and `examples/`
-keep their significant tokens and tree shape and format idempotently.
+read-only behavior. The corpus check covers syntactically valid source files in `tests/` and `examples/`,
+keeping their significant tokens and tree shape and formatting idempotently.
+Syntax-error and malformed-byte fixtures have separate diagnostic tests.
 
 `canoa init [--ext cn|canoa]` detects Cargo, SwiftPM, Gradle JVM/Android, Vite
 and Node by the fixed precedence of CD-cli-23. It creates missing setup files
@@ -108,7 +111,7 @@ errors and repairs, source additions/removals, new and recreated folders, ignore
 folders, source-root changes, JSON/timing output, human summaries and SIGINT.
 Portable unit checks also cover lost/pathless events and directory selection.
 The Linux workflow now runs both watch and Cargo-setup smoke scripts after the
-workspace tests; this workflow change has not run remotely.
+workspace tests; both checks passed in the linked Linux CI run.
 The API records, mirror and TypeScript stage are not yet part of the existing
 build pipeline, so the full watch gate is still pending, with the other M4/M5 work.
 
@@ -123,8 +126,8 @@ These are early M3/M4 tools, not a claim that their gates are complete. The comm
 npm distribution and semantic editor/LSP support remain pending. The editor extensions provide
 syntax support only. The README documents the implemented setup, format, fix and watch commands.
 
-Local validation of this change: 449 workspace tests passed, with the native
-self-test still ignored by default; workspace Clippy passed with warnings denied.
+The current audit passed 450 local workspace tests, with the native self-test
+ignored by default and also run explicitly. Workspace Clippy passed with warnings denied.
 The new checks cover nested rounds, repeat-run stability, selected files, JSON
 output, unsafe suggestions, conflicting edits, UTF-8 boundaries and guarded writes.
 
@@ -136,8 +139,9 @@ noninternal code. The table has 349 codes, including three internal exemptions.
 in website/errors/. The other 260 lack both. The deterministic coverage checker
 reports this gap and fails its strict check; audit mode never claims a passed gate.
 
-The complete corpus and successful cross-host CI remain required. The current
-walking-skeleton tests do not claim later features implemented. Current per-code task ownership, 87 passing check results and scalar-batch
+The complete diagnostic corpus and remaining fixed checks are still required.
+Walking-skeleton tests do not claim later features implemented. Per-code task
+ownership, 87 passing check results and scalar-batch
 evidence are in [tests/diagnostics/](tests/diagnostics/README.md). The earlier
 handoff diagnostic coverage report preserves the prior baseline.
 

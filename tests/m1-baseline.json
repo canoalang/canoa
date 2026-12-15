@@ -1,0 +1,475 @@
+{
+  "revision": "4c36a1d17007f0713644e14d495a44f356f9f057",
+  "tree": "276076ed090a7657087f0b4f42c57bf325080876",
+  "commands": [
+    {
+      "name": "format",
+      "arguments": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "expectedExit": 0,
+      "exit": 0,
+      "elapsedSeconds": 0.46,
+      "stdout": "target/m1-audit/format.stdout",
+      "stderr": "target/m1-audit/format.stderr"
+    },
+    {
+      "name": "clippy",
+      "arguments": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "expectedExit": 0,
+      "exit": 0,
+      "elapsedSeconds": 4.053,
+      "stdout": "target/m1-audit/clippy.stdout",
+      "stderr": "target/m1-audit/clippy.stderr"
+    },
+    {
+      "name": "workspace",
+      "arguments": [
+        "cargo",
+        "test",
+        "--workspace"
+      ],
+      "expectedExit": 0,
+      "exit": 0,
+      "elapsedSeconds": 19.629,
+      "stdout": "target/m1-audit/workspace.stdout",
+      "stderr": "target/m1-audit/workspace.stderr"
+    },
+    {
+      "name": "cli-build",
+      "arguments": [
+        "cargo",
+        "build",
+        "-p",
+        "canoa_cli"
+      ],
+      "expectedExit": 0,
+      "exit": 0,
+      "elapsedSeconds": 0.031,
+      "stdout": "target/m1-audit/cli-build.stdout",
+      "stderr": "target/m1-audit/cli-build.stderr"
+    },
+    {
+      "name": "self-test",
+      "arguments": [
+        "target/release/canoa_conformance",
+        "--self-test"
+      ],
+      "expectedExit": 0,
+      "exit": 0,
+      "elapsedSeconds": 5.628,
+      "stdout": "target/m1-audit/self-test.stdout",
+      "stderr": "target/m1-audit/self-test.stderr"
+    },
+    {
+      "name": "gate-cold",
+      "arguments": [
+        "target/release/canoa_conformance",
+        "--list",
+        "tests/gates/m1.txt",
+        "--mode",
+        "normal",
+        "--work-dir",
+        "target/conformance/baseline-recorded",
+        "--json",
+        "target/m1-audit/gate-cold.json"
+      ],
+      "expectedExit": 0,
+      "exit": 0,
+      "elapsedSeconds": 9.833,
+      "stdout": "target/m1-audit/gate-cold.stdout",
+      "stderr": "target/m1-audit/gate-cold.stderr"
+    },
+    {
+      "name": "gate-warm",
+      "arguments": [
+        "target/release/canoa_conformance",
+        "--list",
+        "tests/gates/m1.txt",
+        "--mode",
+        "normal",
+        "--work-dir",
+        "target/conformance/baseline-recorded",
+        "--json",
+        "target/m1-audit/gate-warm.json"
+      ],
+      "expectedExit": 0,
+      "exit": 0,
+      "elapsedSeconds": 6.388,
+      "stdout": "target/m1-audit/gate-warm.stdout",
+      "stderr": "target/m1-audit/gate-warm.stderr"
+    },
+    {
+      "name": "full",
+      "arguments": [
+        "target/release/canoa_conformance",
+        "--mode",
+        "normal",
+        "--work-dir",
+        "target/conformance/baseline-recorded-full",
+        "--json",
+        "target/m1-audit/full.json"
+      ],
+      "expectedExit": 0,
+      "exit": 0,
+      "elapsedSeconds": 10.013,
+      "stdout": "target/m1-audit/full.stdout",
+      "stderr": "target/m1-audit/full.stderr"
+    },
+    {
+      "name": "checks",
+      "arguments": [
+        "target/release/canoa_conformance",
+        "check",
+        "--mode",
+        "normal",
+        "--json",
+        "target/m1-audit/checks.json"
+      ],
+      "expectedExit": 0,
+      "exit": 0,
+      "elapsedSeconds": 0.005,
+      "stdout": "target/m1-audit/checks.stdout",
+      "stderr": "target/m1-audit/checks.stderr"
+    },
+    {
+      "name": "coverage-unit",
+      "arguments": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "ci",
+        "-p",
+        "test_diagnostic_coverage.py"
+      ],
+      "expectedExit": 0,
+      "exit": 0,
+      "elapsedSeconds": 0.358,
+      "stdout": "target/m1-audit/coverage-unit.stdout",
+      "stderr": "target/m1-audit/coverage-unit.stderr"
+    },
+    {
+      "name": "backlog-unit",
+      "arguments": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/diagnostics",
+        "-p",
+        "test_backlog.py"
+      ],
+      "expectedExit": 0,
+      "exit": 0,
+      "elapsedSeconds": 0.058,
+      "stdout": "target/m1-audit/backlog-unit.stdout",
+      "stderr": "target/m1-audit/backlog-unit.stderr"
+    },
+    {
+      "name": "strict-coverage",
+      "arguments": [
+        "python3",
+        "-B",
+        "ci/diagnostic-coverage.py",
+        "--results",
+        "target/m1-audit/checks.json",
+        "--json",
+        "target/m1-audit/coverage.json"
+      ],
+      "expectedExit": 3,
+      "exit": 3,
+      "elapsedSeconds": 0.045,
+      "stdout": "target/m1-audit/strict-coverage.stdout",
+      "stderr": "target/m1-audit/strict-coverage.stderr"
+    },
+    {
+      "name": "gate-script",
+      "arguments": [
+        "sh",
+        "ci/gate.sh",
+        "m1",
+        "--fail-on-test-error"
+      ],
+      "expectedExit": 0,
+      "exit": 0,
+      "elapsedSeconds": 13.586,
+      "stdout": "target/m1-audit/gate-script.stdout",
+      "stderr": "target/m1-audit/gate-script.stderr"
+    }
+  ],
+  "gateMet": false,
+  "ci": {
+    "headRevision": "577e79f3ca7b23483a8fd941ddb3832fa62c0a35",
+    "sameTreeAsAuditedRevision": true,
+    "run": "https://github.com/canoalang/canoa/actions/runs/49452466555",
+    "hosts": {
+      "linux": {
+        "workspacePassed": 450,
+        "ignoredNativeSelfTests": 1,
+        "warmGateSeconds": 12,
+        "targets": [
+          "ts",
+          "rust",
+          "swift",
+          "kotlin"
+        ]
+      },
+      "macos": {
+        "workspacePassed": 450,
+        "ignoredNativeSelfTests": 1,
+        "warmGateSeconds": 14,
+        "targets": [
+          "ts",
+          "rust",
+          "swift",
+          "kotlin"
+        ]
+      },
+      "windows": {
+        "workspacePassed": 449,
+        "ignoredNativeSelfTests": 1,
+        "warmGateSeconds": null,
+        "targets": [
+          "ts",
+          "rust"
+        ]
+      }
+    }
+  },
+  "localTools": {
+    "rustMinimum": {
+      "stdout": "rustc 1.98.1 (48a229cea 2026-09-01)",
+      "stderr": ""
+    },
+    "rustStable": {
+      "stdout": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "stderr": ""
+    },
+    "node": {
+      "stdout": "v26.14.0",
+      "stderr": ""
+    },
+    "bun": {
+      "stdout": "1.4.5",
+      "stderr": ""
+    },
+    "typescriptOldest": {
+      "stdout": "Version 6.0.3",
+      "stderr": ""
+    },
+    "typescriptNewest": {
+      "stdout": "Version 7.0.2",
+      "stderr": ""
+    },
+    "swift": {
+      "stdout": "Swift version 6.4.2 (swift-6.4.2-RELEASE)\nTarget: x86_64-unknown-linux-gnu",
+      "stderr": ""
+    },
+    "jdk": {
+      "stdout": "",
+      "stderr": "openjdk version \"25.0.5.1\" 2026-11-17\nOpenJDK Runtime Environment (build 25.0.5.1+2-1-26.10.1-Ubuntu)\nOpenJDK 64-Bit Server VM (build 25.0.5.1+2-1-26.10.1-Ubuntu, mixed mode, sharing)"
+    },
+    "kotlin": {
+      "stdout": "",
+      "stderr": "info: kotlinc-jvm 2.4.10 (JRE 25.0.5.1+2-1-26.10.1-Ubuntu)"
+    },
+    "kotlinJars": [
+      "kotlin-compiler-embeddable-2.4.10.jar",
+      "kotlin-stdlib-2.4.10.jar",
+      "kotlin-script-runtime-2.4.10.jar",
+      "kotlin-reflect-2.4.10.jar",
+      "kotlin-daemon-embeddable-2.4.10.jar",
+      "annotations-24.0.1.jar",
+      "kotlinx-coroutines-core-jvm-1.10.2.jar"
+    ]
+  },
+  "cacheSetup": "Fresh native folders for gate-cold and full. Existing npm modules with an identical lockfile and Gradle 9.8.1 Kotlin jars were linked into this isolated checkout. Global tool caches were retained.",
+  "timings": {
+    "gate-cold": 9.83,
+    "gate-warm": 6.39,
+    "full": 10.01,
+    "self-test": 5.63
+  },
+  "runnerSelfTest": {
+    "copiesPerTarget": 20,
+    "templateProgramsPerTarget": {
+      "ts": 2,
+      "rust": 2,
+      "swift": 2,
+      "kotlin": 2
+    },
+    "nativeExecutions": 168,
+    "passed": true
+  },
+  "suite": {
+    "gateRunCases": 13,
+    "gateCheckCases": 5,
+    "fullRunCases": 22,
+    "fullCheckCases": 87,
+    "nativeExecutions": 135,
+    "skipEntries": 0,
+    "floatGoldenLines": 1000
+  },
+  "gateCases": [
+    {
+      "path": "check/modules-same-name",
+      "result": "ok",
+      "ends": []
+    },
+    {
+      "path": "check/numbers-division-gives-float.cn",
+      "result": "ok",
+      "ends": []
+    },
+    {
+      "path": "check/syntax-expected-expression.cn",
+      "result": "ok",
+      "ends": []
+    },
+    {
+      "path": "check/types-type-mismatch.cn",
+      "result": "ok",
+      "ends": []
+    },
+    {
+      "path": "check/types-unknown-name.cn",
+      "result": "ok",
+      "ends": []
+    },
+    {
+      "path": "conformance/run/corpus/legacy-e01",
+      "result": "ok",
+      "ends": [
+        "exit: 0"
+      ]
+    },
+    {
+      "path": "conformance/run/corpus/legacy-e02",
+      "result": "ok",
+      "ends": [
+        "exit: 0"
+      ]
+    },
+    {
+      "path": "conformance/run/numbers/float-text-1000",
+      "result": "ok",
+      "ends": [
+        "exit: 0"
+      ]
+    },
+    {
+      "path": "conformance/run/numbers/print-numbers",
+      "result": "ok",
+      "ends": [
+        "exit: 0"
+      ]
+    },
+    {
+      "path": "conformance/run/syntax/both-extensions",
+      "result": "ok",
+      "ends": [
+        "exit: 0"
+      ]
+    },
+    {
+      "path": "conformance/run/syntax/canoa-extension",
+      "result": "ok",
+      "ends": [
+        "exit: 0"
+      ]
+    },
+    {
+      "path": "conformance/run/syntax/control-flow",
+      "result": "ok",
+      "ends": [
+        "exit: 0"
+      ]
+    },
+    {
+      "path": "conformance/run/text/print-bool-string",
+      "result": "ok",
+      "ends": [
+        "exit: 0"
+      ]
+    },
+    {
+      "path": "conformance/run/text/templates-calls",
+      "result": "ok",
+      "ends": [
+        "exit: 0"
+      ]
+    },
+    {
+      "path": "conformance/run/traps/assert",
+      "result": "ok",
+      "ends": [
+        "trap: assertion failed"
+      ]
+    },
+    {
+      "path": "conformance/run/traps/division-by-zero",
+      "result": "ok",
+      "ends": [
+        "trap: division by zero"
+      ]
+    },
+    {
+      "path": "conformance/run/traps/integer-overflow",
+      "result": "ok",
+      "ends": [
+        "trap: integer overflow"
+      ]
+    },
+    {
+      "path": "conformance/run/traps/trap-message",
+      "result": "ok",
+      "ends": [
+        "trap: ratio with b = 0"
+      ]
+    }
+  ],
+  "nativeVariants": {
+    "kotlin/jvm/native": 22,
+    "rust/1.98/native": 22,
+    "rust/stable/native": 22,
+    "swift/default/native": 22,
+    "swift/mainactor/native": 22,
+    "ts/newest/bun": 3,
+    "ts/newest/node": 22
+  },
+  "diagnostics": {
+    "totalCodes": 349,
+    "internalExempt": 3,
+    "requiredCodes": 346,
+    "coveredByMarks": 86,
+    "pagesPresent": 86,
+    "verifiedCodes": 86,
+    "passed": false,
+    "missingCases": 260,
+    "missingPages": 260
+  },
+  "mutationInputs": {
+    "sourceFiles": 220,
+    "mutantsPerFile": 20,
+    "totalMutants": 4400,
+    "generator": "SplitMix64",
+    "seed": 1
+  }
+}
