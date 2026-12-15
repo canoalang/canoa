@@ -53,5 +53,7 @@ def expected(workload, n):
             total = 4 * sum(units + i + (workload == 'invalid-end') for i in range(32))
             if workload == 'invalid-end':
                 total = -total
+            first_unit = 97 if workload == 'ascii' else 0x65e5 if workload == 'bmp' else 0xd83d
+            total += 128 * first_unit
         digest = (digest * 31 + total) % MOD
     return f'{digest}\n'.encode()

@@ -73,12 +73,21 @@ strict UTF-16 decoder. It never silently repairs invalid input.
 
 Cost workloads use ASCII, BMP-only text, valid supplementary pairs and an invalid
 unit at the end. A pool of 32 strings varies suffix length; each repetition
-performs 128 boundary checks and consumes their verdict and length. The baseline
+performs 128 boundary checks and consumes their verdict, length and first UTF-16
+unit. The baseline
 consumes the fixture's already-known verdict, doing no validation. Inputs are
-built once after the nonzero-size check, equally for both roles. The reported
+built afresh for each repetition, equally for both roles; both roles read a unit
+so native string materialization is consumed in the baseline too. The reported
 time difference includes validation above that baseline; the ratio is not a
 language performance gate and can be noisy when baseline work is small.
 All raw times, absolute net times and check counts remain available.
+
+An initial local Node calibration built the pool only once and consumed only
+lengths. Its unchecked baseline was smaller than process-startup variation:
+median size 0.0480215 seconds minus median zero 0.049334 seconds. Collection
+correctly failed with `the size is too small`. The revised workload above adds
+fresh foreign-input batches and an actual unit read to both roles. It does not
+relax the positive-time requirement or the measurement calculation.
 
 This experiment does **not** alter C-16: foreign TypeScript/Kotlin strings remain
 unchecked in 0.1. The cost result and any future boundary policy are separate.

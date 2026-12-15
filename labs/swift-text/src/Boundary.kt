@@ -22,15 +22,15 @@ private fun input(kind: String, suffix: Int): String {
 private fun run(kind: String, candidate: Boolean, n: Int): Long {
     require(kind in listOf("ascii", "bmp", "pairs", "invalid-end"))
     if (n == 0) return 0
-    val texts = Array(32) { input(kind, it) }
     var digest = 0L
     repeat(n) { repetition ->
+        val texts = Array(32) { input(kind, it) }
         var total = 0L
         repeat(128) { i ->
             val text = texts[(i + repetition) % texts.size]
             // The baseline consumes the known fixture verdict, without a scan.
             val accepted = if (candidate) valid(text) else kind != "invalid-end"
-            total += if (accepted) text.length else -text.length
+            total += (if (accepted) text.length else -text.length) + text[0].code
         }
         digest = (digest * 31 + total + 1000000007) % 1000000007
     }

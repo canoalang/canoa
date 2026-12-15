@@ -12,15 +12,15 @@ function input(kind: string, suffix: number): string {
 function run(kind: string, candidate: boolean, n: number): number {
   if (!['ascii', 'bmp', 'pairs', 'invalid-end'].includes(kind)) throw Error('unknown input');
   if (n === 0) return 0;
-  const texts = Array.from({ length: 32 }, (_, i) => input(kind, i));
   let digest = 0;
   for (let repetition = 0; repetition < n; repetition++) {
+    const texts = Array.from({ length: 32 }, (_, i) => input(kind, i));
     let total = 0;
     for (let i = 0; i < 128; i++) {
       const text = texts[(i + repetition) % texts.length]!;
       // The baseline consumes the known fixture verdict, without a boundary scan.
       const accepted = candidate ? valid(text) : kind !== 'invalid-end';
-      total += accepted ? text.length : -text.length;
+      total += (accepted ? text.length : -text.length) + text.charCodeAt(0);
     }
     digest = (digest * 31 + total + 1000000007) % 1000000007;
   }
