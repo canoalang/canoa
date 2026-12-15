@@ -379,6 +379,7 @@ pub fn prepare_all(
     work: &Path,
     projects: &[(Target, Vec<&Printed>)],
     tools: &Tools,
+    all_variants: bool,
 ) -> Vec<Prepared> {
     let prepare = |target: Target, cases: &[&Printed]| {
         let watch = Stopwatch::start();
@@ -391,7 +392,7 @@ pub fn prepare_all(
             }
             let result = project(target, &active).and_then(|files| {
                 write_project(&dir, &files)?;
-                build(target, &dir, &files, tools)
+                build(target, &dir, &files, tools, all_variants)
             });
             match result {
                 Err(error) => {
@@ -521,6 +522,7 @@ pub fn build(
     dir: &Path,
     files: &[OutputFile],
     tools: &Tools,
+    all_variants: bool,
 ) -> Result<Vec<Launch>, String> {
     let launch = |variant, program: PathBuf, first: Vec<String>| Launch {
         variant,
@@ -551,7 +553,10 @@ pub fn build(
                 ],
             )?;
             // Both pinned TypeScript versions check all generated files; Node runs the same text.
-            for alias in ["tsc-oldest", "tsc-newest"] {
+            for alias in ["tsc-oldest", "tsc-newest"]
+                .into_iter()
+                .filter(|alias| all_variants || *alias == "tsc-newest")
+            {
                 let compiler = suite.join(format!("node_modules/{alias}/bin/tsc"));
                 tool(
                     dir,
@@ -563,22 +568,26 @@ pub fn build(
                     ],
                 )?;
             }
-            Ok(vec![
-                launch(
-                    Variant::Ts,
-                    tools.node.clone(),
-                    vec!["entry.ts".to_string()],
-                ),
-                launch(
+            let mut launches = vec![launch(
+                Variant::Ts,
+                tools.node.clone(),
+                vec!["entry.ts".to_string()],
+            )];
+            if all_variants {
+                launches.push(launch(
                     Variant::TsBun,
                     PathBuf::from("bun"),
                     vec!["entry.ts".to_string()],
-                ),
-            ])
+                ));
+            }
+            Ok(launches)
         }
         Target::Rust => {
             let mut launches = Vec::new();
-            for (version, variant) in [("1.98", Variant::RustMinimum), ("stable", Variant::Rust)] {
+            for (version, variant) in [("1.98", Variant::RustMinimum), ("stable", Variant::Rust)]
+                .into_iter()
+                .filter(|(_, variant)| all_variants || *variant == Variant::Rust)
+            {
                 let target_dir = format!("target-{version}");
                 tool(
                     dir,
@@ -616,36 +625,39 @@ pub fn build(
                     "-warnings-as-errors",
                 ],
             )?;
-            tool(
-                dir,
-                "swift",
-                &[
-                    "build",
-                    "--no-color-diagnostics",
-                    "-c",
-                    "debug",
-                    "-Xswiftc",
-                    "-warnings-as-errors",
-                    "-Xswiftc",
-                    "-default-isolation",
-                    "-Xswiftc",
-                    "MainActor",
-                    "--build-path",
-                    ".build-mainactor",
-                ],
-            )?;
-            Ok(vec![
-                launch(
-                    Variant::Swift,
-                    dir.join(".build/debug/Conformance"),
-                    Vec::new(),
-                ),
-                launch(
+            if all_variants {
+                tool(
+                    dir,
+                    "swift",
+                    &[
+                        "build",
+                        "--no-color-diagnostics",
+                        "-c",
+                        "debug",
+                        "-Xswiftc",
+                        "-warnings-as-errors",
+                        "-Xswiftc",
+                        "-default-isolation",
+                        "-Xswiftc",
+                        "MainActor",
+                        "--build-path",
+                        ".build-mainactor",
+                    ],
+                )?;
+            }
+            let mut launches = vec![launch(
+                Variant::Swift,
+                dir.join(".build/debug/Conformance"),
+                Vec::new(),
+            )];
+            if all_variants {
+                launches.push(launch(
                     Variant::SwiftMainActor,
                     dir.join(".build-mainactor/debug/Conformance"),
                     Vec::new(),
-                ),
-            ])
+                ));
+            }
+            Ok(launches)
         }
         Target::Kotlin => {
             let jars = kotlin_jars(dir, tools.kotlin_lib.as_deref())

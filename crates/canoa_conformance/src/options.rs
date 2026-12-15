@@ -16,7 +16,10 @@ usage: canoa_conformance [options] [filter...]
   --case <name>                    only this case, or the cases below this folder, as the report
                                    names them: conformance/run/traps, check/types-unknown-name.cn (again for more)
   --list <file>                    select the gate list cases
-  --mode normal                   the M1 gate mode
+  --random <file>                  replay seed file (generator awaits M2-15)
+  --random-search <first> <count>  replay a seed range (generator awaits M2-15)
+  --mode <mode>                   normal, ownership-off, facts-conservative (repeatable)
+                                   default: all three; probe/probe-off await instrumentation
   --jobs <n>                      maximum concurrent builds and runs
   --json <path>                   JSON report (default target/conformance/report.json)
   --bless                          write golden files where every target gives the same result
@@ -30,6 +33,55 @@ usage: canoa_conformance [options] [filter...]
   --self-test                      build and run the hand-made programs of the runner (lab L5)
 ";
 
+/// The compiler configuration of one independent differential build (TEST1, TEST7).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Mode {
+    Normal,
+    OwnershipOff,
+    FactsConservative,
+    Probe,
+    ProbeOff,
+}
+
+impl Mode {
+    pub const AVAILABLE: [Self; 3] = [Self::Normal, Self::OwnershipOff, Self::FactsConservative];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::OwnershipOff => "ownership-off",
+            Self::FactsConservative => "facts-conservative",
+            Self::Probe => "probe",
+            Self::ProbeOff => "probe-off",
+        }
+    }
+
+    fn parse(name: &str) -> Result<Self, String> {
+        let mode = match name {
+            "normal" => Self::Normal,
+            "ownership-off" => Self::OwnershipOff,
+            "facts-conservative" => Self::FactsConservative,
+            "probe" => Self::Probe,
+            "probe-off" => Self::ProbeOff,
+            _ => return Err(format!("unknown mode {name}")),
+        };
+        if matches!(mode, Self::Probe | Self::ProbeOff) {
+            return Err(format!(
+                "mode {name} requires lowerer probe instrumentation (M2-15); available only on ts and kotlin once wired"
+            ));
+        }
+        Ok(mode)
+    }
+}
+
+fn select_legacy(selected: &mut Option<Mode>, explicit: bool, mode: Mode) -> Result<(), String> {
+    if explicit || selected.is_some_and(|previous| previous != mode) {
+        return Err("cannot combine legacy mode flags; use separate --mode builds".into());
+    }
+    *selected = Some(mode);
+    Ok(())
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Options {
     /// Empty: every target.
@@ -37,11 +89,11 @@ pub struct Options {
     /// Empty: every case.
     pub cases: Vec<String>,
     pub list: Option<PathBuf>,
+    pub random: Option<crate::random::Replay>,
     pub json: PathBuf,
     pub jobs: usize,
     pub bless: bool,
-    pub ownership_off: bool,
-    pub facts_conservative: bool,
+    pub modes: Vec<Mode>,
     pub timeout: Duration,
     pub node: PathBuf,
     pub kotlin_lib: Option<PathBuf>,
@@ -55,11 +107,11 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
         targets: Vec::new(),
         cases: Vec::new(),
         list: None,
+        random: None,
         json: PathBuf::from("target/conformance/report.json"),
         jobs: canoa_host::threads(),
         bless: false,
-        ownership_off: false,
-        facts_conservative: false,
+        modes: Vec::new(),
         timeout: Duration::from_secs(10),
         node: PathBuf::from("node"),
         kotlin_lib: None,
@@ -67,6 +119,8 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
         self_test: false,
         help: false,
     };
+    let mut explicit_mode = false;
+    let mut legacy_mode = None;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let arg = arg
@@ -96,9 +150,11 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
             "--case" => options
                 .cases
                 .push(value()?.trim_end_matches('/').to_string()),
-            "--ownership" if inline.as_deref() == Some("off") => options.ownership_off = true,
+            "--ownership" if inline.as_deref() == Some("off") => {
+                select_legacy(&mut legacy_mode, explicit_mode, Mode::OwnershipOff)?;
+            }
             "--facts" if inline.as_deref() == Some("conservative") => {
-                options.facts_conservative = true
+                select_legacy(&mut legacy_mode, explicit_mode, Mode::FactsConservative)?;
             }
             "--timeout" => {
                 let value = value()?;
@@ -111,6 +167,21 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
                 options.timeout = Duration::from_secs_f64(seconds);
             }
             "--list" => options.list = Some(PathBuf::from(value()?)),
+            "--random" | "--random-search" => {
+                if options.random.is_some() {
+                    return Err("select only one random replay request".into());
+                }
+                let first = value()?;
+                options.random = Some(if name == "--random" {
+                    crate::random::Replay::File(PathBuf::from(first))
+                } else {
+                    let count = args
+                        .next()
+                        .and_then(|arg| arg.into_string().ok())
+                        .ok_or("--random-search needs first and count")?;
+                    crate::random::Replay::search(&first, &count)?
+                });
+            }
             "--json" => options.json = PathBuf::from(value()?),
             "--jobs" => {
                 options.jobs = value()?
@@ -119,12 +190,16 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
                     .filter(|n| *n > 0)
                     .ok_or("--jobs needs a positive integer")?;
             }
-            "--mode" => match value()?.as_str() {
-                "normal" => {}
-                "ownership-off" => options.ownership_off = true,
-                "facts-conservative" => options.facts_conservative = true,
-                other => return Err(format!("mode {other} is outside M1")),
-            },
+            "--mode" => {
+                if legacy_mode.is_some() {
+                    return Err("cannot combine --mode with legacy mode flags".into());
+                }
+                explicit_mode = true;
+                let mode = Mode::parse(&value()?)?;
+                if !options.modes.contains(&mode) {
+                    options.modes.push(mode);
+                }
+            }
             "--node" => options.node = PathBuf::from(value()?),
             "--kotlin-lib" => options.kotlin_lib = Some(PathBuf::from(value()?)),
             "--work-dir" => options.work_dir = PathBuf::from(value()?),
@@ -136,6 +211,34 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
             }
             _ => return Err(format!("unknown argument {}", show(&name, &inline))),
         }
+    }
+    if options.random.is_some()
+        && (options.list.is_some()
+            || !options.cases.is_empty()
+            || options.bless
+            || options.self_test
+            || explicit_mode
+            || legacy_mode.is_some())
+    {
+        return Err(
+            "cannot combine random replay with case selection, modes, --bless or --self-test"
+                .into(),
+        );
+    }
+    if let Some(mode) = legacy_mode {
+        options.modes.push(mode);
+    }
+    if options.modes.is_empty() {
+        options.modes.extend(Mode::AVAILABLE);
+    }
+    options.modes.sort();
+    if options.self_test
+        && (explicit_mode || legacy_mode.is_some())
+        && options.modes != [Mode::Normal]
+    {
+        return Err(
+            "--self-test uses hand-made normal programs; compiler modes require suite cases".into(),
+        );
     }
     Ok(options)
 }
@@ -177,7 +280,70 @@ mod tests {
         let options = parse_all(&[]).unwrap();
         assert!(options.targets.is_empty() && options.cases.is_empty());
         assert_eq!(options.timeout, Duration::from_secs(10));
-        assert!(!options.bless && !options.ownership_off && !options.facts_conservative);
+        assert!(!options.bless);
+        assert_eq!(options.modes, Mode::AVAILABLE);
+    }
+
+    #[test]
+    fn legacy_mode_flags_cannot_combine_two_compiler_changes() {
+        let error = parse_all(&["--ownership=off", "--facts=conservative"])
+            .expect_err("legacy flags must select one mode, not create an unreported hybrid");
+        assert!(error.contains("cannot combine"), "{error}");
+    }
+
+    #[test]
+    fn explicit_modes_cannot_mix_with_legacy_flags() {
+        for args in [
+            ["--mode=normal", "--ownership=off"],
+            ["--facts=conservative", "--mode=ownership-off"],
+        ] {
+            let error = parse_all(&args).expect_err("ambiguous mode selection must fail");
+            assert!(error.contains("cannot combine"), "{error}");
+        }
+    }
+
+    #[test]
+    fn repeated_modes_are_distinct_builds_in_canonical_order() {
+        let options = parse_all(&[
+            "--mode=facts-conservative",
+            "--mode=normal",
+            "--mode=ownership-off",
+            "--mode=normal",
+        ])
+        .unwrap();
+        assert_eq!(options.modes, Mode::AVAILABLE);
+        assert_eq!(parse_all(&["--mode=normal"]).unwrap().modes, [Mode::Normal]);
+    }
+
+    #[test]
+    fn unavailable_probes_fail_with_an_actionable_usage_error() {
+        for mode in ["probe", "probe-off"] {
+            let error = parse_all(&["--mode", mode]).unwrap_err();
+            assert!(error.contains("lowerer probe instrumentation"), "{error}");
+            assert!(error.contains("ts and kotlin"), "{error}");
+        }
+    }
+
+    #[test]
+    fn seed_replay_selection_is_exclusive_and_never_wraps() {
+        assert_eq!(
+            parse_all(&["--random-search", "42", "3"]).unwrap().random,
+            Some(crate::random::Replay::Search {
+                first: 42,
+                count: 3
+            })
+        );
+        for args in [
+            vec!["--random-search", "18446744073709551615", "2"],
+            vec!["--random-search", "42"],
+            vec!["--random", "seeds.txt", "--mode=normal"],
+            vec!["--random", "seeds.txt", "--case=conformance/run/traps"],
+            vec!["--random", "seeds.txt", "--bless"],
+            vec!["--random", "a", "--random", "b"],
+            vec!["--self-test", "--mode=ownership-off"],
+        ] {
+            assert!(parse_all(&args).is_err(), "{args:?}");
+        }
     }
 
     #[test]
@@ -190,7 +356,6 @@ mod tests {
             "run/traps/",
             "--bless",
             "--ownership=off",
-            "--facts=conservative",
             "--timeout=2.5",
             "--node",
             "/opt/node",
@@ -201,7 +366,12 @@ mod tests {
         .unwrap();
         assert_eq!(options.targets, [Target::Swift, Target::Ts]);
         assert_eq!(options.cases, ["run/traps"]);
-        assert!(options.bless && options.ownership_off && options.facts_conservative);
+        assert!(options.bless);
+        assert_eq!(options.modes, [Mode::OwnershipOff]);
+        assert_eq!(
+            parse_all(&["--facts=conservative"]).unwrap().modes,
+            [Mode::FactsConservative]
+        );
         assert_eq!(options.timeout, Duration::from_millis(2500));
         assert_eq!(options.node, PathBuf::from("/opt/node"));
         assert_eq!(options.kotlin_lib, Some(PathBuf::from("/lib")));
