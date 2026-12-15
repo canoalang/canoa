@@ -47,9 +47,10 @@ macOS run selected Apple Swift 6.4.2 and its SDK, and Windows path tests ran on
 Windows. Installer, guarded-download, native-byte, watch and setup checks ran in
 their configured jobs.
 
-The actual macOS workflow label is xcode-27; testing section 14.1 names macos-15.
-That image drift, corpus-wide fixed checks, the distinct-program L5 lab, core
-Wasm validation and durable CI artifacts remain work for M1-06. Executable
+At the audited revision, the macOS workflow label was xcode-27 while testing
+section 14.1 named macos-15. M1-06 addresses that image drift, corpus-wide fixed
+checks, the distinct-program L5 lab, core Wasm validation and durable CI
+artifacts; its evidence procedure is linked below. Executable
 regressions are blocking. The gate script still exits 0 with an incomplete-result
 message while m1 is absent from met.txt; a green workflow is not a met M1 gate.
 Exact commands, exits, variants and timing evidence are in
@@ -168,12 +169,15 @@ M2–M7 remain pending. Evidence and exact commands are in handoff/m1-integratio
 handoff/m1-ci-progress.json, handoff/m1-diagnostic-coverage.json and the per-area
 reports in the containing workspace.
 
-## M1-06 evidence work in progress
+## M1-06 CI evidence
 
-CI evidence recording, a distinct 20-program current-corpus L5 selection,
-corpus-wide parser properties and minimum-Rust core Wasm validation are under
-validation. Local checks passed 451 workspace tests and both four-target native
+CI records command evidence, validates a distinct 20-program current-corpus L5
+selection, runs corpus-wide parser properties and builds the core for Wasm with
+minimum Rust. Local checks passed 451 workspace tests and both four-target native
 batches; strict coverage remains incomplete at 86/346. See
 [the evidence procedure](tests/README.md#m1-06-ci-evidence). The approved host transition
 updates CD-testing-47 to xcode-27, retaining Swift 6.4.2 and the Apple SDK.
-Hosted validation is pending. No milestone is newly marked met.
+Each host uploads reports with the actual source SHA, variants and elapsed
+time, including on failure. The
+[implementation PR](https://github.com/canoalang/canoa/pull/15) links hosted runs.
+No milestone is newly marked met.
