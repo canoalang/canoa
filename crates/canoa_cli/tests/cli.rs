@@ -764,7 +764,13 @@ fn init_creates_missing_cargo_hooks_and_starters_with_the_requested_extension() 
     assert!(text(&dir.join("build.rs")).contains("CANOA_BINARY"));
     assert!(text(&dir.join("src/lib.rs")).contains("/canoa/cn_root.rs"));
     assert!(text(&dir.join("src/main.canoa")).contains("./greet"));
-    assert!(text(&dir.join("src/greet.canoa")).contains("test \"greet says hello\""));
+    let checked = canoa(&dir, &["check"]);
+    assert_eq!(checked.status, Some(0), "{}", checked.stderr);
+    let built = canoa(
+        &dir,
+        &["build", "--target", "rust", "--out-dir", "generated"],
+    );
+    assert_eq!(built.status, Some(0), "{}", built.stderr);
 }
 
 #[test]

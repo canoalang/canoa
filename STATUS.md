@@ -89,12 +89,16 @@ rules; JSONC and trailing commas in host TypeScript configs are accepted. The
 configuration is written after the source and hooks. JSON and timings work as
 for the other commands, and setup starts no build or package manager.
 
-The canonical starter files intentionally follow the later language specification:
-arrays and test blocks are not implemented in M1. Vite also needs the pending
-plugin. `ci/test_init.py` instead proves the generated Cargo hook with M1 scalar
-source: offline debug, unchanged debug and release builds pass with warnings
-as errors and separate output folders. SwiftPM and Gradle snippets are covered
-by setup tests; their real native integration is still part of the M4 gate.
+The full canonical starter files are preserved for M4-03: their arrays, public
+native API and test blocks are not all implemented in M1. The temporary M1
+transition seeds an exported greet and a parameterless main in an empty source
+folder and identifies that starter in setup output. `ci/test_init.py` checks and
+builds the untouched Node/Cargo sources in both extensions, runs their native
+entries, and verifies byte preservation and repeated init. The Cargo hook also
+passes offline debug, unchanged debug and release builds with warnings as errors
+and separate output folders. Vite integration remains pending. SwiftPM and Gradle
+snippets are covered by setup tests; their real native integration is still part
+of the M4 gate. The transition requires the explicit approval recorded by M1-02.
 
 `canoa watch` now shares the one-shot build path and retains a mutable workspace
 between rounds. The host registers nonrecursive watches on each selected folder,
