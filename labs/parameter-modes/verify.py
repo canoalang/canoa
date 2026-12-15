@@ -35,12 +35,15 @@ def main():
                         help='pinned kotlinc lib folder or Gradle 9.8.1 lib folder')
     parser.add_argument('--node-stack-kib', type=int,
                         help='optional experimental Node stack capacity; the default launch is also recorded')
+    parser.add_argument('--jvm-stack-kib', type=int,
+                        help='optional experimental JVM stack capacity; the default launch is also recorded')
     args = parser.parse_args()
-    if args.node_stack_kib is not None and args.node_stack_kib <= 0:
-        parser.error('the Node stack capacity must be positive')
+    if any(size is not None and size <= 0 for size in (args.node_stack_kib, args.jvm_stack_kib)):
+        parser.error('stack capacities must be positive')
     BUILD.mkdir(parents=True, exist_ok=True)
     EVIDENCE.mkdir(parents=True, exist_ok=True)
-    profile = 'default' if args.node_stack_kib is None else f'stack{args.node_stack_kib}'
+    profile = ('default' if args.node_stack_kib is None and args.jvm_stack_kib is None
+               else f'node{args.node_stack_kib or "default"}-jvm{args.jvm_stack_kib or "default"}')
     prefix = f'{PREFIX}{profile}-'
     for path in EVIDENCE.glob(f'{prefix}*'):
         path.unlink()
@@ -138,8 +141,10 @@ def main():
             for kind, message in [('alias', b'leaf aliases input'), ('shallow', b'leaf children alias input')]:
                 code, _, stderr = record(f'{engine}-{kind}-control', programs['tree'] + ['tree', '4', f'--{kind}-control'])
                 report['controls'].append(dict(engine=engine, kind=kind, ok=code != 0 and message in stderr))
-        code, _, stderr = record('node-default-stack', ['node', ts / 'src/tree.ts', 'chain', '3000'])
-        report['defaultNodeStack'] = dict(exit=code, stackLimitSeen=b'Maximum call stack size exceeded' in stderr)
+        code, stdout, stderr = record('node-default-stack', ['node', ts / 'src/tree.ts', 'chain', '3000'])
+        stack_limit = b'Maximum call stack size exceeded' in stderr
+        report['defaultNodeStack'] = dict(exit=code, stackLimitSeen=stack_limit,
+                                         ok=(code == 0 and stdout == expected('chain', 3000)) or (code != 0 and stack_limit))
         report['nodeStackKiB'] = args.node_stack_kib
 
         for variant in ('1.98', 'stable'):
@@ -197,6 +202,7 @@ def main():
         checked('kotlin-version', [*compiler, '-version'], r'kotlinc-jvm 2\.4\.10\b')
         library = os.pathsep.join(map(str, (jars[1], jars[6])))
         programs = {}
+        jvm_flags = [f'-Xss{args.jvm_stack_kib}k'] if args.jvm_stack_kib else []
         for case in ('reducer', 'machine', 'tree'):
             program = source(LEGACY / f'kotlin/{ORIGINALS[case]}.kt') if case in ORIGINALS else source(LAB / 'src/Tree.kt')
             sources = [source(LEGACY / 'kotlin/cn_rt.kt'), program] if case in ORIGINALS else [program]
@@ -204,8 +210,14 @@ def main():
             checked(f'build-kotlin-{case}', [*compiler, '-language-version', '2.2', '-api-version', '2.2',
                     '-Werror', '-jvm-target', '21', '-cp', library, '-d', folder, *sources])
             main_class = 'ParameterTree' if case == 'tree' else 'MainKt'
-            programs[case] = ['java', '-cp', f'{folder}{os.pathsep}{library}', main_class]
+            programs[case] = ['java', *jvm_flags, '-cp', f'{folder}{os.pathsep}{library}', main_class]
         exercises('kotlin', 'jvm', programs)
+        default_command = [part for part in programs['tree'] if not part.startswith('-Xss')]
+        code, stdout, stderr = record('jvm-default-stack', default_command + ['chain', '3000'])
+        stack_limit = b'StackOverflowError' in stderr
+        report['defaultJvmStack'] = dict(exit=code, stackLimitSeen=stack_limit,
+                                        ok=(code == 0 and stdout == expected('chain', 3000)) or (code != 0 and stack_limit))
+        report['jvmStackKiB'] = args.jvm_stack_kib
         for kind, message in [('alias', b'leaf aliases input'), ('shallow', b'leaf children alias input')]:
             code, _, stderr = record(f'kotlin-{kind}-control', programs['tree'] + ['tree', '4', f'--{kind}-control'])
             report['controls'].append(dict(engine='kotlin', kind=kind, ok=code != 0 and message in stderr))
@@ -213,6 +225,7 @@ def main():
         report['error'] = str(error) or 'a required toolchain jar is missing'
         print(report['error'], file=sys.stderr)
     report['baselinePassed'] = ('error' not in report and len(report['cases']) == 56 and len(report['controls']) == 6
+                                and report['defaultNodeStack']['ok'] and report['defaultJvmStack']['ok']
                                 and all(row['ok'] for row in report['cases'] + report['controls']))
     (EVIDENCE / f'{prefix}report.json').write_text(json.dumps(report, indent=2) + '\n')
     return 0 if report['baselinePassed'] else 1

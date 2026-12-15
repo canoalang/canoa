@@ -38,8 +38,8 @@ jobs:
           java-version: '25'
       - name: Install pinned tools
         run: python3 ci/record.py l6-install -- bash ci/install.sh ${{ runner.os == 'macOS' && 'macos' || 'linux' }}
-      - name: Verify explicit-stack profile and retain default-stack probe
-        run: python3 labs/parameter-modes/verify.py --node-stack-kib 4096 --kotlin-lib target/ci/kotlin/kotlinc/lib
+      - name: Verify explicit-stack profile and retain default-stack probes
+        run: python3 labs/parameter-modes/verify.py --node-stack-kib 4096 --jvm-stack-kib 4096 --kotlin-lib target/ci/kotlin/kotlinc/lib
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

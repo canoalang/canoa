@@ -55,16 +55,18 @@ Bun and Java installed first as in `.github/workflows/l6.yml`:
 ```sh
 bash ci/install.sh linux # use macos on the Apple host
 python3 labs/parameter-modes/verify.py --kotlin-lib target/ci/kotlin/kotlinc/lib
-python3 labs/parameter-modes/verify.py --node-stack-kib 4096 --kotlin-lib target/ci/kotlin/kotlinc/lib
+python3 labs/parameter-modes/verify.py --node-stack-kib 4096 --jvm-stack-kib 4096 --kotlin-lib target/ci/kotlin/kotlinc/lib
 ```
 
 The first command uses the default Node stack. On the development Linux host,
 the depth-3000 Node chain fails with `Maximum call stack size exceeded`, so that
-profile exits 1. Depth and expected output are unchanged. The second profile
-explicitly requests a 4096 KiB Node stack and independently records an additional
-default-stack probe. It does not turn the default failure into a passing case.
-The flag applies only to Node. CI runs the explicit profile on both hosts and
-retains the default-stack observation, whose outcome can depend on the host.
+profile exits 1. Kotlin's default JVM stack also overflowed on that case in one
+local run after passing in another. Depth and expected output are unchanged.
+The second profile explicitly requests 4096 KiB stacks for Node and the JVM
+and independently records additional default-stack probes for both. It does not
+turn default failures into passing cases. Other targets retain their default
+launches. CI runs the explicit profile on both hosts and retains both
+default-stack observations, whose outcomes can depend on the host and runtime.
 
 Each profile checks 56 executions: eight cases on Node, Bun, Rust 1.98, Rust
 stable, Swift default isolation, Swift MainActor default isolation and Kotlin
@@ -74,7 +76,7 @@ The runner exits 0 only when all 56 executions and six negative controls pass.
 
 Build products go under `target/parameter-modes/`. Separate stdout, stderr,
 exit status and command metadata go under `target/ci-evidence/`, along with
-`l6-sem-default-report.json` or `l6-sem-stack4096-report.json`. Each report records
+`l6-sem-default-report.json` or `l6-sem-node4096-jvm4096-report.json`. Each report records
 the revision, source hashes, CPU model, logical CPU count, kernel, hosted image,
 actual tool versions and commands/flags. The recorder's elapsed command times
 are correctness-run metadata, **not benchmark measurements**. Reports explicitly
