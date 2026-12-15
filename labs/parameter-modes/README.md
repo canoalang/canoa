@@ -1,14 +1,17 @@
 # L6: parameter passing
 
-Status: **partial M2-01, correctness and logical-copy baseline only**. No timing ratio, passing L6
-gate, new parameter rule or compiler implementation is claimed here.
+Status: **M2-01 experiment complete**. Twelve hosted collections support keeping
+the current every-path rule with the machine take-over line. See the
+[written conclusion](CONCLUSION.md), [all ratios](results/ratios.md) and
+[assessment](results/assessment.json). These are handwritten native experiments;
+the fixed-host regression baseline remains unverified.
 
 The governing experiment is [ROAD L6](../../spec/decisions/ROAD-scope-and-order.md).
 The current rule remains [VAL5](../../spec/decisions/VAL-values.md), with stores
 and movable places defined in [values and ownership](../../spec/language/values-and-ownership.md).
 Every-path, some-path, two-entry and the explicit take-over line have counted
-E9 ports and reducer/state-machine variants below; all release measurements
-still need their comparisons against idiomatic native references. The 1.5 threshold and ROAD's
+E9 ports and reducer/state-machine variants below, with release comparisons
+against idiomatic native references retained in `results/`. The 1.5 threshold and ROAD's
 documented fallback remain unchanged.
 
 ## Sources and observations
@@ -89,7 +92,7 @@ bytes. Rust, TypeScript and Kotlin ports recursively copy the node value; Swift
 copies its struct value while arrays retain their native copy-on-write behavior.
 Counting the expanded value visits all its nodes even on Swift, so these
 instrumented programs must never supply performance ratios. Release measurement
-kernels still need to omit this instrumentation and verify the same results.
+kernels omit this instrumentation and verify the same results.
 
 ## Reducer and state-machine modes
 
@@ -197,7 +200,7 @@ are correctness-run metadata, **not benchmark measurements**. Reports explicitly
 retain `taskComplete: false` and `labGate: "not-evaluated"`. A missing tool or
 wrong pinned version is a failure. CI always uploads the retained evidence.
 
-## Measurement hosts and remaining work
+## Measurement hosts
 
 On 2026-12-15 the owner delegated host selection. Use the existing
 `ubuntu-24.04` and `xcode-27` hosted runners for the one-off L6 experiment, with
@@ -286,8 +289,9 @@ It rejects incomplete collections before writing results. Its compact JSON
 retains every sample (including discarded first pairs), raw stream bytes,
 generated inputs, tool/build commands and context; `ratios.md` presents all
 candidate groups, and `assessment.json` evaluates uniform rules and the existing
-every-path/machine-take-over fallback. The final written conclusion remains a
-separate review. Six audit controls include incomplete-evidence rejection and
+every-path/machine-take-over fallback. The [written conclusion](CONCLUSION.md)
+records the cross-target review. Six audit controls include incomplete-evidence
+rejection and
 a single failed variant invalidating the fallback.
 
 Bootstrap-only recovery commits or workflow runs may differ between reports;
@@ -298,6 +302,7 @@ coroutines download now has Google's [documented Maven Central mirror](https://d
 as a fallback after repeated primary HTTP 429 responses; every source must match
 the same existing SHA-256. No tool version changes.
 
-Before closing M2-01, retain all hosted raw trials and write the cross-target
-ratios, unchanged 1.5 calculation and any required take-over line. Any proposed
-rule change requires a written ruling before the compiler depends on it.
+The committed results retain all 5280 timed executions and 480 preflight
+checks. The conclusion records the unchanged 1.5 calculation and required
+take-over line. The current rule stays; any later proposed rule change requires
+a written ruling before the compiler depends on it.
