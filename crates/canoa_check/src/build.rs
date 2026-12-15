@@ -627,7 +627,9 @@ impl<'a> Builder<'a> {
                     }
                 }
                 None => {
-                    if let Some((symbol, span)) = name {
+                    if let Some((symbol, span)) = name
+                        && self.token(param, K::Colon).is_none()
+                    {
                         let message = format!("Write the type of `{}`.", self.names.name(symbol));
                         self.report(param, diag("missing-parameter-type", span, message));
                     }
@@ -957,9 +959,7 @@ impl<'a> Builder<'a> {
         let foreign = spec.contains(':') && !spec.starts_with("std:");
         let names = if self.token(node, K::LBrace).is_some() {
             let names = self.import_specs(node);
-            if spec.starts_with("std:") {
-                self.later(node, "A named import from a `std` module");
-            } else if foreign {
+            if foreign {
                 self.later(node, "A foreign import");
             }
             ImportNames::Names(names)
@@ -967,7 +967,9 @@ impl<'a> Builder<'a> {
             self.later(node, "`import * as`");
             ImportNames::All(self.alias(node))
         } else if self.token(node, K::Ident).is_some() {
-            self.later(node, "A default import");
+            if foreign {
+                self.later(node, "A default import");
+            }
             ImportNames::Default(self.alias(node))
         } else {
             self.later(node, "An import with no names");
@@ -995,11 +997,14 @@ impl<'a> Builder<'a> {
 
     fn export_from(&mut self, node: NodeId) {
         let occurrence_start = self.occurrences.len();
-        self.later(node, "A re-export");
         let spec = self
             .token(node, K::StringLit)
             .map(|t| string_value(self.syn.tok_text(t)))
             .unwrap_or_default();
+        if self.token(node, K::Star).is_none() || (spec.contains(':') && !spec.starts_with("std:"))
+        {
+            self.later(node, "A re-export");
+        }
         let names = if self.token(node, K::Star).is_some() {
             let alias = self.token(node, K::AsKw).map(|_| self.alias(node));
             ImportNames::ReExportAll(alias)

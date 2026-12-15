@@ -1,0 +1,15 @@
+export fn main() {
+  print(print(1)) //~ void-value
+  const stored = print(1) //~ void-value
+  print(stored)
+  print(`${print(1)}`) //~ void-value
+  print(!print(1)) //~ void-value
+  print(print(1) + 1) //~ void-value
+  if (print(1)) {} //~ void-value
+  print(1).count() //~ void-value
+  print(1)() //~ void-value
+}
+
+export fn returning(): int {
+  return print(1) //~ void-value
+}

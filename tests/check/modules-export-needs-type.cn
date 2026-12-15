@@ -1,0 +1,1 @@
+export const value = 40 + 2 //~ export-needs-type

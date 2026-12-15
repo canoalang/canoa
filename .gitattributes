@@ -5,3 +5,6 @@ tests/format/**/input.cn whitespace=-blank-at-eol
 
 # Preserve the malformed byte and line endings of the CN1001 fixture.
 tests/check/syntax/invalid-utf8/broken.cn binary
+
+# Preserve the deliberately lone CR in this lexer fixture.
+tests/check/syntax-lone-cr.cn binary

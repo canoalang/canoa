@@ -490,6 +490,57 @@ fn fix_leaves_unsafe_suggestions_unchanged() {
 }
 
 #[test]
+fn scalar_diagnostic_fixes_preserve_utf8_and_leave_manual_renames() {
+    let config = r#"{"targets":{"ts":{"platform":"node"}}}"#;
+    let cases = [
+        ("lone-cr", "// maçã\rexport fn main() {}\n"),
+        ("control", "export fn main() { print(\"maçã\u{7}\") }\n"),
+        (
+            "direction",
+            "export fn main() { print(\"maçã\u{202e}\") }\n",
+        ),
+        ("space", "export fn main() { print(\u{a0}1) }\n"),
+        ("body", "export fn value(): int => 1\n"),
+        ("loop", "export fn main() { loop { break } }\n"),
+        ("annotation", "export const value = 40 + 2\n"),
+    ];
+    for (name, source) in cases {
+        let dir = project(
+            &format!("scalar-fix-{name}"),
+            &[("canoa.json", config), ("src/main.cn", source)],
+        );
+        if name == "control" {
+            let checked = canoa(&dir, &["check", "--message-format=json"]);
+            let start = source.find('\u{7}').unwrap();
+            assert_eq!(checked.status, Some(1));
+            assert!(checked.stdout.contains("\"code\":\"CN1003\""));
+            assert!(
+                checked.stdout.contains(&format!(
+                    "\"span\":{{\"start\":{start},\"end\":{}}}",
+                    start + 1
+                )),
+                "{}",
+                checked.stdout
+            );
+        }
+        let fixed = canoa(&dir, &["fix"]);
+        assert_eq!(fixed.status, Some(0), "{name}: {}", fixed.stderr);
+        let result = text(&dir.join("src/main.cn"));
+        assert_ne!(result, source, "{name}");
+        assert_eq!(canoa(&dir, &["check"]).status, Some(0), "{name}");
+        assert_eq!(canoa(&dir, &["fix"]).status, Some(0), "{name}");
+        assert_eq!(text(&dir.join("src/main.cn")), result, "{name}");
+    }
+    let source = "export fn worker() {}\n";
+    let dir = project(
+        "scalar-fix-manual-rename",
+        &[("canoa.json", config), ("src/main.cn", source)],
+    );
+    assert_eq!(canoa(&dir, &["fix"]).status, Some(1));
+    assert_eq!(text(&dir.join("src/main.cn")), source);
+}
+
+#[test]
 fn fmt_check_is_read_only_and_formatting_is_syntax_only() {
     let source = "export fn main(){print( 1 );}\n";
     let dir = project(

@@ -64,7 +64,6 @@
       "CN2131",
       "CN2301",
       "CN2303",
-      "CN2313",
       "CN2315",
       "CN2317",
       "CN2322",
@@ -91,8 +90,8 @@
     ]
   },
   {
-    "task": "M1-04",
-    "reason": "Scalar prelude property called as a method; no collection or generic support needed.",
+    "task": "M2-08",
+    "reason": "Calling an @property member needs collection properties such as array.length; scalar int.MAX is a constant, not @property.",
     "fixture": "source",
     "codes": [
       "CN2503"
@@ -539,6 +538,14 @@
     "fixture": "source",
     "codes": [
       "CN2504"
+    ]
+  },
+  {
+    "task": "M3-01",
+    "reason": "Whole-division rejects / on fixed-width whole numbers; int / int is valid and produces float.",
+    "fixture": "source",
+    "codes": [
+      "CN2313"
     ]
   }
 ]

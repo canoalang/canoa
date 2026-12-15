@@ -1,0 +1,7 @@
+export fn stop(): never {
+  return //~ return-in-never
+}
+
+export fn withValue(): never {
+  return 1 //~ return-in-never
+}

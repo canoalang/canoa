@@ -1,0 +1,2 @@
+import value from "./value" //~ ts-import-default
+export fn main() { print(value()) }

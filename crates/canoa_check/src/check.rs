@@ -344,8 +344,27 @@ impl<'a> Checker<'a> {
         let expected = initializer
             .then_some(result)
             .filter(|t| !matches!(check.table.values[*t], TypeData::Error));
-        let found = check.expr(body.root, expected);
+        let found = if initializer {
+            check.value(body.root, expected)
+        } else {
+            check.expr(body.root, expected)
+        };
+        let incomplete_body = item.is_some_and(|item| {
+            let span = self.hir.index.items[item];
+            self.hir
+                .syntax_errors
+                .iter()
+                .chain(
+                    self.hir
+                        .diagnostics
+                        .iter()
+                        .filter(|error| error.code == canoa_base::Code(1201))
+                        .map(|error| &error.span),
+                )
+                .any(|error| span.start <= error.start && error.start <= span.end)
+        });
         if !initializer
+            && !incomplete_body
             && !matches!(check.table.values[result], TypeData::Void | TypeData::Error)
             && !matches!(check.table.values[found], TypeData::Never)
         {
@@ -597,6 +616,22 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             .events
             .push(Event { expr: id, kind });
     }
+    fn value(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
+        let ty = self.expr(id, expected);
+        if matches!(self.table.values[ty], TypeData::Void) {
+            self.error(
+                "void-value",
+                self.spans.exprs[id],
+                "This expression returns no value.",
+            );
+            let error = self.table.put(TypeData::Error);
+            self.out.exprs[id] = error;
+            error
+        } else {
+            ty
+        }
+    }
+
     fn expr(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
         let span = self.spans.exprs[id];
         let expr = self.body.exprs[id].clone();
@@ -607,7 +642,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Expr::Template(parts) => {
                 for part in parts {
                     if let TemplatePart::Value(value) = part {
-                        let ty = self.expr(value, None);
+                        let ty = self.value(value, None);
                         if !matches!(
                             self.table.values[ty],
                             TypeData::Int
@@ -628,7 +663,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.table.put(TypeData::String)
             }
             Expr::Unary(op, value) => {
-                let t = self.expr(
+                let t = self.value(
                     value,
                     expected.filter(|t| {
                         matches!(self.table.values[*t], TypeData::Int | TypeData::Float)
@@ -671,10 +706,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 then,
                 otherwise,
             } => {
-                let t = self.expr(cond, None);
+                let t = self.value(cond, None);
                 self.bool(cond, t);
-                let a = self.expr(then, expected);
-                let b = self.expr(otherwise, expected);
+                let a = self.value(then, expected);
+                let b = self.value(otherwise, expected);
                 if self.table.fits(b, a) {
                     if !matches!(self.table.values[b], TypeData::Never | TypeData::Error) {
                         self.out.exprs[otherwise] = a;
@@ -711,8 +746,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             } => self.call(callee, args, &type_args, id),
             Expr::Range { from, to, .. } => {
                 let int = self.table.put(TypeData::Int);
-                self.expr(from, Some(int));
-                self.expr(to, Some(int));
+                self.value(from, Some(int));
+                self.value(to, Some(int));
                 int
             }
             Expr::Return(value) => {
@@ -720,10 +755,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let target = self.table.text(self.result);
                 match value {
                     Some(e) => {
-                        let t = self.expr(
+                        let t = self.value(
                             e,
-                            (!matches!(self.table.values[self.result], TypeData::Void))
-                                .then_some(self.result),
+                            (!matches!(
+                                self.table.values[self.result],
+                                TypeData::Void | TypeData::Never
+                            ))
+                            .then_some(self.result),
                         );
                         if matches!(self.table.values[self.result], TypeData::Never) {
                             self.error(
@@ -747,7 +785,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         }
                     }
                     None => {
-                        if !matches!(
+                        if matches!(self.table.values[self.result], TypeData::Never) {
+                            self.error(
+                                "return-in-never",
+                                span,
+                                format!("`{name}` has the result type `never` and never returns."),
+                            );
+                        } else if !matches!(
                             self.table.values[self.result],
                             TypeData::Void | TypeData::Error
                         ) {
@@ -809,7 +853,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             ty
         };
-        let result = if let Some(want) = expected {
+        let result = if matches!(self.table.values[ty], TypeData::Void) {
+            ty
+        } else if let Some(want) = expected {
             if !self.table.fits(ty, want) {
                 if matches!(self.table.values[want], TypeData::Int)
                     && matches!(self.table.values[ty], TypeData::Float)
@@ -1015,7 +1061,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 return primitive;
             }
         }
-        let ty = self.expr(receiver, None);
+        let ty = self.value(receiver, None);
         if matches!(self.table.values[ty], TypeData::Error) {
             return ty;
         }
@@ -1071,7 +1117,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return self.table.put(TypeData::Error);
         }
         let outer_callee = self.callee.replace(callee);
-        let ty = self.expr(callee, None);
+        let ty = self.value(callee, None);
         self.callee = outer_callee;
         if !type_args.is_empty() {
             self.diagnostics
@@ -1079,7 +1125,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         if matches!(self.table.values[ty], TypeData::Error) {
             for a in args {
-                self.expr(arg_expr(&a), Some(ty));
+                self.value(arg_expr(&a), Some(ty));
             }
             return ty;
         }
@@ -1134,7 +1180,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             } else {
                 expected
             };
-            self.expr(value, expected);
+            self.value(value, expected);
         }
         if let Some(def) = def
             && !def.file.is_declaration()
@@ -1187,19 +1233,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let (left_ty, right_ty) = if matches!(self.body.exprs[left], Expr::Lit(Lit::Int(_)))
             && !matches!(self.body.exprs[right], Expr::Lit(_))
         {
-            let right_ty = self.expr(right, None);
+            let right_ty = self.value(right, None);
             let expected = Some(right_ty)
                 .filter(|t| matches!(self.table.values[*t], TypeData::Int | TypeData::Float));
-            (self.expr(left, expected), right_ty)
+            (self.value(left, expected), right_ty)
         } else {
-            let left_ty = self.expr(left, None);
+            let left_ty = self.value(left, None);
             let expected = if matches!(self.body.exprs[right], Expr::Lit(Lit::Int(_))) {
                 Some(left_ty)
                     .filter(|t| matches!(self.table.values[*t], TypeData::Int | TypeData::Float))
             } else {
                 None
             };
-            (left_ty, self.expr(right, expected))
+            (left_ty, self.value(right, expected))
         };
         if matches!(self.table.values[left_ty], TypeData::Error)
             || matches!(self.table.values[right_ty], TypeData::Error)
@@ -1384,19 +1430,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         match self.body.stmts[id].clone() {
             Stmt::Bind { pat, ty, init, .. } => {
                 let expected = ty.map(|t| written_type(self.hir, t, self.table));
-                let got = self.expr(init, expected);
-                if matches!(self.table.values[got], TypeData::Void) {
-                    self.error(
-                        "void-value",
-                        self.spans.exprs[init],
-                        "A `void` value cannot be stored.",
-                    );
-                }
+                let got = self.value(init, expected);
                 self.bind(pat, got, None);
                 false
             }
             Stmt::Assign { place, op, value } => {
-                let ty = self.expr(place, None);
+                let ty = self.value(place, None);
                 self.write(place);
                 let outer_assignment = self.assignment;
                 self.assignment = match self.out.res[place] {
@@ -1407,7 +1446,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     if op == BinOp::Div && matches!(self.table.values[ty], TypeData::Int) {
                         self.error("division-gives-float", self.spans.stmts[id], "`/` gives a `float`. Write `n.div(2)` (toward zero) or `Math.floor(n / 2)` (down).");
                     }
-                    let got = self.expr(value, Some(ty));
+                    let got = self.value(value, Some(ty));
                     if !matches!(self.table.values[got], TypeData::Error) {
                         let a = &self.table.values[ty];
                         if !(matches!(a, TypeData::Int | TypeData::Float)
@@ -1426,13 +1465,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         }
                     }
                 } else {
-                    self.expr(value, Some(ty));
+                    self.value(value, Some(ty));
                 }
                 self.assignment = outer_assignment;
                 false
             }
             Stmt::Step { place, .. } => {
-                let ty = self.expr(place, None);
+                let ty = self.value(place, None);
                 if !matches!(
                     self.table.values[ty],
                     TypeData::Int | TypeData::Float | TypeData::Error
@@ -1447,7 +1486,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 false
             }
             Stmt::Drop(expr) => {
-                self.expr(expr, None);
+                self.value(expr, None);
                 false
             }
             Stmt::Expr(expr) => {
@@ -1474,7 +1513,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 then,
                 otherwise,
             } => {
-                let t = self.expr(cond, None);
+                let t = self.value(cond, None);
                 self.bool(cond, t);
                 let a = self.block(&then, true);
                 let b = otherwise.map(|b| self.block(&b, true));
@@ -1483,7 +1522,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             Stmt::While { label, cond, body } => {
                 self.label_name(label, id);
-                let t = self.expr(cond, None);
+                let t = self.value(cond, None);
                 self.bool(cond, t);
                 self.loops.push(label);
                 self.block(&body, true);
@@ -1507,7 +1546,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         .push(unsupported(self.spans.exprs[over], "This iteration"));
                 }
                 let int = self.table.put(TypeData::Int);
-                self.expr(over, None);
+                self.value(over, None);
                 self.loops.push(label);
                 self.scopes.push(FxHashMap::default());
                 self.bind(pat, int, None);

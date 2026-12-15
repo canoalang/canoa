@@ -580,6 +580,49 @@ fn scope(
     }
     let imports = input.summary.imports.iter().zip(input.imports).enumerate();
     for (i, (import, target)) in imports {
+        let rejection = match &import.names {
+            ImportNames::Names(names) if import.spec.starts_with("std:") => {
+                for (_, local) in names {
+                    add(local, Binding::Error);
+                }
+                Some((
+                    "std-named-import",
+                    format!(
+                        "A `std` module is imported as a namespace: `import * as module from \"{}\"`.",
+                        import.spec
+                    ),
+                ))
+            }
+            ImportNames::Default(local) if !matches!(target, ImportTarget::Foreign { .. }) => {
+                add(local, Binding::Error);
+                Some((
+                    "ts-import-default",
+                    format!(
+                        "Canoa has no default import. Import the names: `import {{ {local} }} from \"{}\"`.",
+                        import.spec
+                    ),
+                ))
+            }
+            ImportNames::ReExportAll(_) if !matches!(target, ImportTarget::Foreign { .. }) => {
+                Some((
+                    "ts-export-star",
+                    format!(
+                        "Canoa has no `export *`. List the names: `export {{ names }} from \"{}\"`.",
+                        import.spec
+                    ),
+                ))
+            }
+            _ => None,
+        };
+        if let Some((code, message)) = rejection {
+            errors.push(SigError {
+                diagnostic: diag(code, Span::default(), message),
+                at: SigPlace::Import(input.file, i as u32),
+                label_at: Vec::new(),
+                edit_at: Vec::new(),
+            });
+            continue;
+        }
         let ImportNames::Names(names) = &import.names else {
             continue;
         };

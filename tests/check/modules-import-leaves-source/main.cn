@@ -1,0 +1,2 @@
+import { value } from "../outside" //~ import-leaves-source
+export fn main() { print(value()) }

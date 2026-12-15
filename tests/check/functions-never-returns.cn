@@ -1,0 +1,2 @@
+export fn stop(): never { //~ never-returns
+}

@@ -1,0 +1,2 @@
+import { exit } from "std:process" //~ std-named-import
+export fn main() { exit(0) }
