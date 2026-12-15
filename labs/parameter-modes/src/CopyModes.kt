@@ -1,5 +1,7 @@
 @file:JvmName("ParameterCopies")
 
+private const val TRACE = true
+
 private class Node(var value: Long, val kids: MutableList<Node>)
 private class Copies(var sites: Long = 0, var expandedNodes: Long = 0)
 
@@ -18,11 +20,10 @@ private fun size(node: Node): Long {
   return count
 }
 
-private fun clone(node: Node): Node = Node(node.value, node.kids.mapTo(ArrayList()) { clone(it) })
+private fun clone(node: Node): Node = Node(node.value, node.kids.mapTo(ArrayList(node.kids.size)) { clone(it) })
 
-private fun copyValue(node: Node, copies: Copies): Node {
-  copies.sites++
-  copies.expandedNodes += size(node)
+private fun copyValue(node: Node, _copies: Copies): Node {
+  if (TRACE) { _copies.sites++; _copies.expandedNodes += size(node) }
   return clone(node)
 }
 
@@ -56,11 +57,9 @@ private fun visitTwoOwned(node: Node, out: MutableList<Node>, copies: Copies) {
   for (child in node.kids) readonly(child, out, copies)
 }
 
-fun main(args: Array<String>) {
-  val shape = args[0]
-  val depth = args[1].toInt()
-  val mode = args[2]
-  require(depth >= 0 && ((shape == "tree" && depth <= 16) || (shape == "chain" && depth <= 3000)))
+private data class Observation(val count: Int, val hash: Long, val copies: Copies)
+
+private fun observe(shape: String, depth: Int, mode: String): Observation {
   val root = if (shape == "tree") tree(depth, 0) else chain(depth)
   val out: MutableList<Node> = ArrayList()
   val copies = Copies()
@@ -76,5 +75,26 @@ fun main(args: Array<String>) {
     check(leaf.kids.isEmpty())
     hash = (hash * 31 + leaf.value) % 1_000_000_007
   }
-  println("$shape ${out.size} $hash ${copies.sites} ${copies.expandedNodes}")
+  return Observation(out.size, hash, copies)
+}
+
+fun main(args: Array<String>) {
+  val shape = args[0]
+  val depth = args[1].toInt()
+  val mode = args[2]
+  require(depth >= 0 && ((shape == "tree" && depth <= 16) || (shape == "chain" && depth <= 3000)))
+  require(mode in listOf("reference", "every", "some", "two", "take"))
+  if (args.size > 3) {
+    val n = args[3].toInt()
+    require(n >= 0)
+    var digest = 0L
+    repeat(n) {
+      val result = observe(shape, depth, mode)
+      digest = (digest * 31 + result.hash + result.count) % 1_000_000_007
+    }
+    println(digest)
+  } else {
+    val result = observe(shape, depth, mode)
+    println("$shape ${result.count} ${result.hash} ${result.copies.sites} ${result.copies.expandedNodes}")
+  }
 }

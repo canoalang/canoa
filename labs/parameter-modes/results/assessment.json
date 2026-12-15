@@ -1,0 +1,42 @@
+{
+  "singleRuleWithoutLine": {
+    "every": false,
+    "some": false,
+    "two": false
+  },
+  "currentEveryPathWithMachineTakeOver": true,
+  "fallbackSelection": {
+    "reducer": "every",
+    "machine": "take",
+    "tree": "every",
+    "chain": "every"
+  },
+  "worstFallbackRatios": {
+    "reducer": [
+      1.085940598287991,
+      1.0074418604651163
+    ],
+    "machine": [
+      1.0973334634309533,
+      1.0064065230052417
+    ],
+    "tree": [
+      1.0504826966512053,
+      1.1147522000926355
+    ],
+    "chain": [
+      1.2009149227048062,
+      1.025433689060223
+    ]
+  },
+  "history": "measured without budget under C-10",
+  "formalFixedHostBaseline": "unverified",
+  "producerRevisions": [
+    "3a6d8a5afa8a0742df4eedd2ef81853ebbb93322",
+    "fc32d8efd5c984bf6f8b8051a4dc79a66641a62a"
+  ],
+  "workflowRuns": [
+    "49488652380",
+    "49495172431"
+  ]
+}

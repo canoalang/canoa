@@ -1,14 +1,17 @@
 # L6: parameter passing
 
-Status: **partial M2-01, correctness and logical-copy baseline only**. No timing ratio, passing L6
-gate, new parameter rule or compiler implementation is claimed here.
+Status: **M2-01 experiment complete**. Twelve hosted collections support keeping
+the current every-path rule with the machine take-over line. See the
+[written conclusion](CONCLUSION.md), [all ratios](results/ratios.md) and
+[assessment](results/assessment.json). These are handwritten native experiments;
+the fixed-host regression baseline remains unverified.
 
 The governing experiment is [ROAD L6](../../spec/decisions/ROAD-scope-and-order.md).
 The current rule remains [VAL5](../../spec/decisions/VAL-values.md), with stores
 and movable places defined in [values and ownership](../../spec/language/values-and-ownership.md).
 Every-path, some-path, two-entry and the explicit take-over line have counted
-E9 ports and reducer/state-machine variants below; all release measurements
-still need their comparisons against idiomatic native references. The 1.5 threshold and ROAD's
+E9 ports and reducer/state-machine variants below, with release comparisons
+against idiomatic native references retained in `results/`. The 1.5 threshold and ROAD's
 documented fallback remain unchanged.
 
 ## Sources and observations
@@ -89,7 +92,7 @@ bytes. Rust, TypeScript and Kotlin ports recursively copy the node value; Swift
 copies its struct value while arrays retain their native copy-on-write behavior.
 Counting the expanded value visits all its nodes even on Swift, so these
 instrumented programs must never supply performance ratios. Release measurement
-kernels still need to omit this instrumentation and verify the same results.
+kernels omit this instrumentation and verify the same results.
 
 ## Reducer and state-machine modes
 
@@ -175,15 +178,16 @@ turn default failures into passing cases. Other targets retain their default
 launches. CI runs the explicit profile on both hosts and retains both
 default-stack observations, whose outcomes can depend on the host and runtime.
 
-Each profile checks 966 executions: eight baseline cases, 30 E9 mode cases,
-50 counted workload cases and 50 counter-disabled workload cases
+Each profile checks 1386 executions: eight baseline cases, 30 E9 mode cases,
+60 counter-disabled E9 repetition cases, 50 counted workload cases and 50
+counter-disabled workload cases
 on each of Node, Bun, Rust 1.98, Rust
 stable, Swift default isolation, Swift MainActor default isolation and Kotlin
 JVM. Both pinned TypeScript compilers check the ports under the strict flags;
 Rust, Swift and Kotlin builds reject warnings. Outputs must match byte for byte.
 The E9 mode cases cover all five modes at all six shape/depth combinations,
 including the zero-depth move boundary. Each workload/mode runs with 0 and 1
-repetitions. The runner exits 0 only when all 966 executions and 15 negative
+repetitions. The runner exits 0 only when all 1386 executions and 15 negative
 controls pass, with recognized outcomes for both
 additional default-stack probes.
 
@@ -196,7 +200,7 @@ are correctness-run metadata, **not benchmark measurements**. Reports explicitly
 retain `taskComplete: false` and `labGate: "not-evaluated"`. A missing tool or
 wrong pinned version is a failure. CI always uploads the retained evidence.
 
-## Measurement hosts and remaining work
+## Measurement hosts
 
 On 2026-12-15 the owner delegated host selection. Use the existing
 `ubuntu-24.04` and `xcode-27` hosted runners for the one-off L6 experiment, with
@@ -204,9 +208,101 @@ host identity and raw trials retained. This does not establish the fixed-host
 regression baseline required by [testing §12.4](../../spec/toolchain/testing.md).
 No dedicated benchmark runner has been provisioned or verified.
 
-Before closing M2-01, add all parameter-mode/reference variants for the four
-programs, validate equivalent outputs and ownership behavior, then collect
-copy observations and release measurements following testing §12. The paired
-size/zero trials, raw outputs, ratios, unchanged 1.5 calculation and any required
-take-over line must be reviewable for every target. Any proposed rule change
-requires a written ruling before the compiler depends on it.
+## Paired measurement collector
+
+`measure.py` builds only the selected variant's counter-disabled sources. Rust
+uses Cargo stable with opt-level 3, fat LTO and one codegen unit. Swift uses
+SwiftPM release builds, including a distinct MainActor-default configuration,
+and queries the actual product directory. Kotlin keeps the pinned strict JVM
+compiler flags. Both TypeScript compilers check the Node/Bun inputs. Node and
+the JVM use the same explicit 4096 KiB stack capacity for both roles.
+
+```sh
+python3 -B labs/parameter-modes/test_measure.py
+python3 -B labs/parameter-modes/measure.py --variant swift --check-only
+python3 -B labs/parameter-modes/measure.py --variant node --size 100
+```
+
+Other variants are `bun`, `rust`, `swift-mainactor` and `kotlin`; Kotlin accepts
+`--kotlin-lib` as in the correctness runner. Install GNU time first if absent;
+on macOS, [Homebrew's gnu-time](https://formulae.brew.sh/formula/gnu-time) supplies
+`gtime`. The collector records the actual version and uses its `%M` peak RSS
+field in kilobytes, with `-o` keeping the memory report separate from program
+stderr. Wall time comes from the recorder's internal native-command interval,
+not the surrounding Python recorder startup or Git metadata queries.
+
+Each timed workload has the original fixed input described above, repeated
+100 times. The E9 counted interface remains `shape depth mode`; its extra
+repetition argument enables a one-line digest and constructs no tree at zero.
+Before timing, the collector checks `size/100`, an explicit nonzero repetition
+and zero against the independent oracle. Every timed stdout and exit is checked
+too. It then runs eleven reference/candidate pairs at size, followed by eleven
+pairs at zero, retaining but discarding the first pair of each phase from the
+calculation. Net time is median size minus median zero. A nonpositive net time
+or unavailable size-run memory fails collection. Peak-memory ratio uses the
+size-run medians. Both ratios must be at most 1.5 for a budgeted lab row.
+`reducer-history` is recorded with no budget, as prescribed by C-10.
+
+The four source programs map to these comparisons:
+
+| Source | Timed comparisons | Correctness controls |
+| --- | --- | --- |
+| Program 3 | Immutable reducer and retained history | Full original program, retained tags/metadata; its apply/recount/log blocks use fixed `&` modes |
+| Program 7 | The large-payload `step` loop from the ownership research | Full original program and all 20 state/event combinations with retained inputs |
+| E9 tree | Depth-16 walk | Depths 0/4/16 and value/child-array independence |
+| E9 chain | Depth-3000 walk | Depths 0/10/3000 and default-stack observations |
+
+This isolates the parameter-sensitive work rather than diluting it with the
+programs' unchanged parsing, printing or fixed `&` operations. The full legacy
+programs remain byte-exact semantic oracles. References retain their native
+idioms; a history reference never adds an unnecessary deep clone merely to
+match a candidate's cost.
+
+Some selectors share exactly one kernel: reducer candidates all own their
+movable local; machine some/two/take own the document; E9 some/take own `walk`.
+Each alias group has one measured row, with its aliases explicit in the report.
+Every-path and the reference share the E9 readonly kernel but still receive
+separate paired executions.
+
+Reports and all command streams go under `target/ci-evidence/l6-bench-<variant>-*`.
+They retain trial order, discarded samples, exits, time, RSS, source hashes,
+build-input snapshots, compiled Rust/Swift binary fingerprints and deduplicated raw stdout/stderr
+bytes. `--check-only` records successful preflight checks with no timing ratios
+and `collectionComplete: false`. A complete measurement collection still leaves
+`taskComplete: false` and `labGate: "not-evaluated"`: candidate failures are data,
+and the cross-target threshold/fallback assessment is a separate review.
+
+The existing L6 workflow runs correctness on pushes/PRs and the twelve hosted
+measurement jobs only on manual dispatch. Run the reviewed branch before merge,
+or rerun the integrated version with:
+
+```sh
+gh workflow run l6.yml --repo canoalang/canoa --ref main
+```
+
+After all twelve jobs complete, download the artifacts into one directory and
+run `analyze.py --input <directory>`. Keep their workflow artifact directory
+names. The auditor requires every host/variant, checks source hashes and the
+one-constant source transformation, verifies each native argv/exit/output/time
+and RSS against the retained files, and independently recomputes both ratios.
+It rejects incomplete collections before writing results. Its compact JSON
+retains every sample (including discarded first pairs), raw stream bytes,
+generated inputs, tool/build commands and context; `ratios.md` presents all
+candidate groups, and `assessment.json` evaluates uniform rules and the existing
+every-path/machine-take-over fallback. The [written conclusion](CONCLUSION.md)
+records the cross-target review. Six audit controls include incomplete-evidence
+rejection and
+a single failed variant invalidating the fallback.
+
+Bootstrap-only recovery commits or workflow runs may differ between reports;
+each report retains its own provenance, and every measured source and collector
+input must still match the audited checkout byte for byte. This permits recovery
+from a failed tool download without repeating valid measurements. The pinned
+coroutines download now has Google's [documented Maven Central mirror](https://docs.cloud.google.com/docs/buildpacks/java#google_cloud_hosted_maven_central_mirror)
+as a fallback after repeated primary HTTP 429 responses; every source must match
+the same existing SHA-256. No tool version changes.
+
+The committed results retain all 5280 timed executions and 480 preflight
+checks. The conclusion records the unchanged 1.5 calculation and required
+take-over line. The current rule stays; any later proposed rule change requires
+a written ruling before the compiler depends on it.

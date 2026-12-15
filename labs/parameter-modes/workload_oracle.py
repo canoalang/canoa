@@ -75,3 +75,15 @@ def expected(workload, mode, n, target, traced=True):
     elif workload == 'machine-cases':
         nodes, elements = (22, 14) if mode in ('every', 'two') else (32, 16)
     return f'{digest} {nodes * n} {elements * n}\n'.encode()
+
+
+def expected_e9(shape, depth, n):
+    values = range((1 << depth) - 1, (1 << (depth + 1)) - 1) if shape == 'tree' else [depth]
+    leaf_hash = 0
+    for value in values:
+        leaf_hash = (leaf_hash * 31 + value) % MOD
+    count = 1 << depth if shape == 'tree' else 1
+    digest = 0
+    for _ in range(n):
+        digest = (digest * 31 + leaf_hash + count) % MOD
+    return f'{digest}\n'.encode()

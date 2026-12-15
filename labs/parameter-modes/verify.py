@@ -69,14 +69,14 @@ def main():
         content = source(path).read_text()
         if content.count(marker) != 1:
             raise RuntimeError(f'{language}: expected one trace constant')
-        generated = EVIDENCE / f'{prefix}{language}-workloads-release{path.suffix}'
+        generated = EVIDENCE / f'{prefix}{language}-{path.stem}-release{path.suffix}'
         generated.write_text(content.replace(marker, marker.replace('true', 'false')))
         return source(generated)
 
     def port(language, case):
         extension, tree, copies, workloads = PORTS[language]
-        if case == 'workloads-release':
-            return release_source(LAB / 'src' / workloads, language)
+        if case in ('workloads-release', 'copies-release'):
+            return release_source(LAB / 'src' / (workloads if case == 'workloads-release' else copies), language)
         return source(LEGACY / language / f'{ORIGINALS[case]}.{extension}' if case in ORIGINALS
                       else LAB / 'src' / dict(tree=tree, copies=copies, workloads=workloads)[case])
 
@@ -136,6 +136,14 @@ def main():
                     run_case(target, variant, f'copies-{mode}-{shape}-{depth}',
                              programs['copies'] + [shape, str(depth), mode], golden)
 
+        for shape, depths in [('tree', (0, 4, 16)), ('chain', (0, 10, 3000))]:
+            for depth in depths:
+                for mode in workload_oracle.MODES:
+                    for n in (0, 1):
+                        run_case(target, variant, f'release-{mode}-{shape}-{depth}-{n}',
+                                 programs['copies-release'] + [shape, str(depth), mode, str(n)],
+                                 workload_oracle.expected_e9(shape, depth, n))
+
         for case in ('workloads', 'workloads-release'):
             for workload in workload_oracle.WORKLOADS:
                 for mode in workload_oracle.MODES:
@@ -178,6 +186,7 @@ def main():
         for name in ('tree.ts', 'copy-modes.ts', 'workloads.ts'):
             shutil.copyfile(source(LAB / 'src' / name), ts / 'src' / name)
         shutil.copyfile(release_source(LAB / 'src/workloads.ts', 'ts'), ts / 'src/workloads-release.ts')
+        shutil.copyfile(release_source(LAB / 'src/copy-modes.ts', 'ts'), ts / 'src/copies-release.ts')
         (ts / 'package.json').write_text('{"private":true,"type":"module"}\n')
         options = dict(target='es2025', lib=['es2025'], module='nodenext', moduleResolution='nodenext',
                        noEmit=True, allowImportingTsExtensions=True, types=['node'], declaration=True,
@@ -197,6 +206,7 @@ def main():
             programs = {case: [engine, *flags, str(ts / f'legacy/{stem}.ts')] for case, stem in ORIGINALS.items()}
             programs['tree'] = [engine, *flags, str(ts / 'src/tree.ts')]
             programs['copies'] = [engine, *flags, str(ts / 'src/copy-modes.ts')]
+            programs['copies-release'] = [engine, *flags, str(ts / 'src/copies-release.ts')]
             programs['workloads'] = [engine, *flags, str(ts / 'src/workloads.ts')]
             programs['workloads-release'] = [engine, *flags, str(ts / 'src/workloads-release.ts')]
             exercises('ts', engine, programs)
@@ -214,7 +224,7 @@ def main():
             checked(f'rust-{variant}-version', ['rustc', f'+{variant}', '--version'],
                     r'rustc 1\.98\.' if variant == '1.98' else r'rustc ')
             programs = {}
-            for case in ('reducer', 'machine', 'tree', 'copies', 'workloads', 'workloads-release'):
+            for case in ('reducer', 'machine', 'tree', 'copies', 'copies-release', 'workloads', 'workloads-release'):
                 program = port('rust', case)
                 if case in ORIGINALS:
                     source(LEGACY / 'rust/cn_rt.rs')
@@ -231,7 +241,7 @@ def main():
 
         for variant in ('default', 'mainactor'):
             programs = {}
-            for case in ('reducer', 'machine', 'tree', 'copies', 'workloads', 'workloads-release'):
+            for case in ('reducer', 'machine', 'tree', 'copies', 'copies-release', 'workloads', 'workloads-release'):
                 program = port('swift', case)
                 sources = [source(LEGACY / 'swift/cn_rt.swift'), program] if case in ORIGINALS else [program]
                 binary = BUILD / f'swift-{variant}-{case}'
@@ -266,13 +276,13 @@ def main():
         library = os.pathsep.join(map(str, (jars[1], jars[6])))
         programs = {}
         jvm_flags = [f'-Xss{args.jvm_stack_kib}k'] if args.jvm_stack_kib else []
-        for case in ('reducer', 'machine', 'tree', 'copies', 'workloads', 'workloads-release'):
+        for case in ('reducer', 'machine', 'tree', 'copies', 'copies-release', 'workloads', 'workloads-release'):
             program = port('kotlin', case)
             sources = [source(LEGACY / 'kotlin/cn_rt.kt'), program] if case in ORIGINALS else [program]
             folder = BUILD / f'kotlin-{case}'
             checked(f'build-kotlin-{case}', [*compiler, '-language-version', '2.2', '-api-version', '2.2',
                     '-Werror', '-jvm-target', '21', '-cp', library, '-d', folder, *sources])
-            main_class = {'tree': 'ParameterTree', 'copies': 'ParameterCopies', 'workloads': 'ParameterWorkloads', 'workloads-release': 'ParameterWorkloads'}.get(case, 'MainKt')
+            main_class = {'tree': 'ParameterTree', 'copies': 'ParameterCopies', 'copies-release': 'ParameterCopies', 'workloads': 'ParameterWorkloads', 'workloads-release': 'ParameterWorkloads'}.get(case, 'MainKt')
             programs[case] = ['java', *jvm_flags, '-cp', f'{folder}{os.pathsep}{library}', main_class]
         exercises('kotlin', 'jvm', programs)
         workload_controls('kotlin', programs['workloads'])
@@ -288,7 +298,7 @@ def main():
     except (OSError, RuntimeError, StopIteration, zipfile.BadZipFile, KeyError) as error:
         report['error'] = str(error) or 'a required toolchain jar is missing'
         print(report['error'], file=sys.stderr)
-    report['baselinePassed'] = ('error' not in report and len(report['cases']) == 966 and len(report['controls']) == 15
+    report['baselinePassed'] = ('error' not in report and len(report['cases']) == 1386 and len(report['controls']) == 15
                                 and report['defaultNodeStack']['ok'] and report['defaultJvmStack']['ok']
                                 and all(row['ok'] for row in report['cases'] + report['controls']))
     (EVIDENCE / f'{prefix}report.json').write_text(json.dumps(report, indent=2) + '\n')
