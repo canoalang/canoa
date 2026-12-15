@@ -263,7 +263,7 @@ separate paired executions.
 
 Reports and all command streams go under `target/ci-evidence/l6-bench-<variant>-*`.
 They retain trial order, discarded samples, exits, time, RSS, source hashes,
-build-input snapshots, binary fingerprints and deduplicated raw stdout/stderr
+build-input snapshots, compiled Rust/Swift binary fingerprints and deduplicated raw stdout/stderr
 bytes. `--check-only` records successful preflight checks with no timing ratios
 and `collectionComplete: false`. A complete measurement collection still leaves
 `taskComplete: false` and `labGate: "not-evaluated"`: candidate failures are data,
@@ -276,6 +276,19 @@ or rerun the integrated version with:
 ```sh
 gh workflow run l6.yml --repo canoalang/canoa --ref main
 ```
+
+After all twelve jobs complete, download the artifacts into one directory and
+run `analyze.py --input <directory>`. Keep their workflow artifact directory
+names. The auditor requires every host/variant, checks source hashes and the
+one-constant source transformation, verifies each native argv/exit/output/time
+and RSS against the retained files, and independently recomputes both ratios.
+It rejects incomplete collections before writing results. Its compact JSON
+retains every sample (including discarded first pairs), raw stream bytes,
+generated inputs, tool/build commands and context; `ratios.md` presents all
+candidate groups, and `assessment.json` evaluates uniform rules and the existing
+every-path/machine-take-over fallback. The final written conclusion remains a
+separate review. Five audit controls include incomplete-evidence rejection and
+a single failed variant invalidating the fallback.
 
 Before closing M2-01, retain all hosted raw trials and write the cross-target
 ratios, unchanged 1.5 calculation and any required take-over line. Any proposed
