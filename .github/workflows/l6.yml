@@ -1,0 +1,49 @@
+name: L6 correctness baseline
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'labs/parameter-modes/**'
+      - 'labs/ownership-model/**'
+      - 'ci/**'
+      - 'tests/conformance/package*.json'
+      - '.github/workflows/l6.yml'
+  pull_request:
+    paths:
+      - 'labs/parameter-modes/**'
+      - 'labs/ownership-model/**'
+      - 'ci/**'
+      - 'tests/conformance/package*.json'
+      - '.github/workflows/l6.yml'
+permissions:
+  contents: read
+jobs:
+  correctness:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04, xcode-27]
+    runs-on: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install pinned tools
+        run: python3 ci/record.py l6-install -- bash ci/install.sh ${{ runner.os == 'macOS' && 'macos' || 'linux' }}
+      - name: Verify explicit-stack profile and retain default-stack probe
+        run: python3 labs/parameter-modes/verify.py --node-stack-kib 4096 --kotlin-lib target/ci/kotlin/kotlinc/lib
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: l6-correctness-${{ matrix.image }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/ci-evidence/
+          if-no-files-found: error
+          retention-days: 14
