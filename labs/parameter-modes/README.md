@@ -7,7 +7,7 @@ The governing experiment is [ROAD L6](../../spec/decisions/ROAD-scope-and-order.
 The current rule remains [VAL5](../../spec/decisions/VAL-values.md), with stores
 and movable places defined in [values and ownership](../../spec/language/values-and-ownership.md).
 Every-path, some-path, two-entry and the explicit take-over line have counted
-E9 ports below; the reducer/state-machine variants and all release measurements
+E9 ports and reducer/state-machine variants below; all release measurements
 still need their comparisons against idiomatic native references. The 1.5 threshold and ROAD's
 documented fallback remain unchanged.
 
@@ -91,6 +91,69 @@ Counting the expanded value visits all its nodes even on Swift, so these
 instrumented programs must never supply performance ratios. Release measurement
 kernels still need to omit this instrumentation and verify the same results.
 
+## Reducer and state-machine modes
+
+`src/workloads.*` / `src/Workloads.kt` accept `workload mode n`. Each repetition
+constructs fresh input and folds its result into a rolling digest; `n = 0`
+constructs no workload input. Modes are the same five names as E9. The retained
+input cases below validate the readonly entry when the caller cannot move its
+argument. All these functions are internal experiment functions.
+
+| Workload | One repetition | Result before repetition folding |
+| --- | --- | ---: |
+| `reducer` | Original program-3 immutable reducer, 10000 items, all 40 actions | 696339265 |
+| `reducer-history` | Same actions, retaining all old states; digest also includes versions, totals and endpoint totals | 697155448 |
+| `reducer-retained` | Add 5 to item 0 while retaining the input, then independently change result tags and metadata labels | 920258869 |
+| `machine` | 10000-line draft, 200 Type events, hash the complete resulting document | 114629221 |
+| `machine-cases` | All 20 combinations of five document states and four events, with retained-input mutation checks | 173846303 |
+
+VAL5 explicitly says program 3's reducer is owned under both path rules. Its
+consuming `map` receives owned elements. All four candidate modes therefore use
+the same owning reducer body for a movable local. The experimental readonly
+entry for an already-owned reducer is an adapter that copies its argument.
+It does not claim a new partial-copy optimization. The retained-input case
+tests that adapter and the ordinary caller-side copies of the other modes.
+
+The state machine uses a readonly `step` under every-path. Only some paths
+return the whole document; on Type, it copies the stored draft payload. Some-path
+and the take-over line make `step` owned, allowing payload moves. Two-entry
+selects its owning entry for a movable local and its readonly entry for a view
+of a retained input. The handwritten native machine reference also owns its
+movable document. The 20-case oracle is a table of expected document values,
+separate from the native branch implementations.
+
+The two output counters are expanded record/enum value nodes and array element
+values at explicit aggregate-clone helpers. They exclude string-only stores,
+new literals and appends; zero does not mean zero native copies or allocations.
+For one `machine` repetition, every-path requests 200 draft copies containing
+2019900 line elements; the other modes move their drafts. On retained machine
+inputs, every-path/two-entry request 22 value nodes and 14 elements at the
+selected stores; some-path/take-over copy the arguments, requesting 32 and 16.
+Every reducer snapshot requests 10002 value nodes and 30002 array elements.
+Swift retains native copy-on-write arrays; expanded logical counts are not
+physical allocation or ARC counts.
+
+The TypeScript and Kotlin history references keep states directly and use
+immutable `map` updates, sharing unchanged records. Rust and Swift keep their
+native value snapshots. Candidate history ports preserve independent mutable
+record values. This distinction is intentional: `reducer-history` is measured
+without a formal budget under C-10, and its reference must keep the idiomatic
+immutable style prescribed in testing §12.1.
+
+The source constant `TRACE` is true for the counted observations. The runner
+also materializes a second copy of each workload source with that single
+constant set to false, retains and hashes it in the evidence folder, and builds
+it under the same strict flags. Those clone helpers skip all metric updates
+and expanded-value traversal, and output only the digest. Both versions must
+match the independent oracle at `n = 0` and `n = 1`. These release-mode
+correctness checks are not the paired benchmark harness; no elapsed time from
+this profile is a performance ratio.
+
+Three additional negative controls run on Node, Bun and Kotlin: omit a required
+machine argument copy, share reducer tag arrays after an outer copy, and share
+metadata label arrays after copying the items. Each must fail with its specific
+retained-input assertion, independently of its checksum and counters.
+
 ## Rerun
 
 Use the pinned tools installed by `ci/install.sh` (Linux or macOS), with Node,
@@ -112,14 +175,16 @@ turn default failures into passing cases. Other targets retain their default
 launches. CI runs the explicit profile on both hosts and retains both
 default-stack observations, whose outcomes can depend on the host and runtime.
 
-Each profile checks 266 executions: eight baseline cases plus 30 E9 mode cases
+Each profile checks 966 executions: eight baseline cases, 30 E9 mode cases,
+50 counted workload cases and 50 counter-disabled workload cases
 on each of Node, Bun, Rust 1.98, Rust
 stable, Swift default isolation, Swift MainActor default isolation and Kotlin
 JVM. Both pinned TypeScript compilers check the ports under the strict flags;
 Rust, Swift and Kotlin builds reject warnings. Outputs must match byte for byte.
 The E9 mode cases cover all five modes at all six shape/depth combinations,
-including the zero-depth move boundary. The runner exits 0 only when all 266
-executions and six negative controls pass, with recognized outcomes for both
+including the zero-depth move boundary. Each workload/mode runs with 0 and 1
+repetitions. The runner exits 0 only when all 966 executions and 15 negative
+controls pass, with recognized outcomes for both
 additional default-stack probes.
 
 Build products go under `target/parameter-modes/`. Separate stdout, stderr,
