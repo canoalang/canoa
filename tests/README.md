@@ -220,7 +220,14 @@ L5 cold/warm runs and all 87 check cases passed. Warm runner times were 6.37 and
 b39c628; their metadata explicitly records tracked changes. Coverage remained
 86/346, so the milestone result remained incomplete. met.txt is unchanged.
 
-The macOS matrix currently probes both the normative macos-15 image and the
-existing xcode-27 image. M1-06 remains open until the required host and pinned
-Apple toolchain combination is verified; a probe failure must not be hidden by
-weakening a pin or treating an executable failure as advisory.
+The macOS host transition to xcode-27 was explicitly approved after the
+[macos-15 probe](https://github.com/canoalang/canoa/actions/runs/49460017209/job/152254478046)
+failed with the pinned compiler unavailable. Its
+[failed-install artifact](https://github.com/canoalang/canoa/actions/runs/49460017209/artifacts/16841679436)
+retains the SHA, host, streams, elapsed time and exit 1. The specification host
+table, workflow outline and CD-testing-47 index now agree with the selected
+image. Swift remains 6.4.2 with the Apple SDK.
+[Apple's compatibility table](https://developer.apple.com/xcode/system-requirements/)
+requires macOS 26.6 or later for Xcode 27; the
+[probed macos-15 image](https://github.com/actions/runner-images/blob/macos-15-arm64/20261207.0585/images/macos/macos-15-arm64-Readme.md)
+has Xcode 26.3 at most. No missing-toolchain failure is made advisory.

@@ -46,11 +46,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        image: [macos-15, xcode-27]
-    runs-on: ${{ matrix.image }}
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       - run: python3 ci/record.py checkout -- git rev-parse HEAD
@@ -72,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
-          name: m1-${{ matrix.image }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: m1-macos-${{ github.run_id }}-${{ github.run_attempt }}
           path: target/ci-evidence/
           if-no-files-found: error
           retention-days: 14

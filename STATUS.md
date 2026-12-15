@@ -174,5 +174,6 @@ CI evidence recording, a distinct 20-program current-corpus L5 selection,
 corpus-wide parser properties and minimum-Rust core Wasm validation are under
 validation. Local checks passed 451 workspace tests and both four-target native
 batches; strict coverage remains incomplete at 86/346. See
-[the evidence procedure](tests/README.md#m1-06-ci-evidence). The macos-15/pinned
-Swift host requirement is still being tested. No milestone is newly marked met.
+[the evidence procedure](tests/README.md#m1-06-ci-evidence). The approved host transition
+updates CD-testing-47 to xcode-27, retaining Swift 6.4.2 and the Apple SDK.
+Hosted validation is pending. No milestone is newly marked met.
