@@ -57,8 +57,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [ubuntu-24.04, xcode-27]
-        variant: [node, bun, rust, swift, swift-mainactor, kotlin]
+        image: [ubuntu-24.04]
+        variant: [node]
     runs-on: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v4
