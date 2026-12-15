@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+const TRACE: bool = true;
+
 #[derive(Clone)]
 struct Node {
     value: i64,
@@ -44,9 +46,11 @@ fn size(node: &Node) -> usize {
     1 + node.kids.iter().map(size).sum::<usize>()
 }
 
-fn copy_value(node: &Node, copies: &mut Copies) -> Node {
-    copies.sites += 1;
-    copies.expanded_nodes += size(node);
+fn copy_value(node: &Node, _copies: &mut Copies) -> Node {
+    if TRACE {
+        _copies.sites += 1;
+        _copies.expanded_nodes += size(node);
+    }
     node.clone()
 }
 
@@ -96,12 +100,7 @@ fn visit_two_owned(node: Node, out: &mut Vec<Node>, copies: &mut Copies) {
     }
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let shape = &args[1];
-    let depth: usize = args[2].parse().expect("integer depth");
-    let mode = args[3].as_str();
-    assert!((shape == "tree" && depth <= 16) || (shape == "chain" && depth <= 3000));
+fn observe(shape: &str, depth: usize, mode: &str) -> (usize, i64, Copies) {
     let root = if shape == "tree" {
         tree(depth, 0)
     } else {
@@ -120,10 +119,32 @@ fn main() {
     let hash = out
         .iter()
         .fold(0, |hash, leaf| (hash * 31 + leaf.value) % 1_000_000_007);
-    println!(
-        "{shape} {} {hash} {} {}",
-        out.len(),
-        copies.sites,
-        copies.expanded_nodes
-    );
+    (out.len(), hash, copies)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let shape = &args[1];
+    let depth: usize = args[2].parse().expect("integer depth");
+    let mode = args[3].as_str();
+    assert!((shape == "tree" && depth <= 16) || (shape == "chain" && depth <= 3000));
+    assert!(matches!(
+        mode,
+        "reference" | "every" | "some" | "two" | "take"
+    ));
+    if let Some(n) = args.get(4) {
+        let n: usize = n.parse().expect("nonnegative repetitions");
+        let mut digest = 0;
+        for _ in 0..n {
+            let (count, hash, _) = observe(shape, depth, mode);
+            digest = (digest * 31 + hash + count as i64) % 1_000_000_007;
+        }
+        println!("{digest}");
+    } else {
+        let (count, hash, copies) = observe(shape, depth, mode);
+        println!(
+            "{shape} {count} {hash} {} {}",
+            copies.sites, copies.expanded_nodes
+        );
+    }
 }

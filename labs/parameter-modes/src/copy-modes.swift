@@ -1,3 +1,4 @@
+let TRACE = true
 nonisolated struct Node {
   var value: Int
   var kids: [Node]
@@ -25,9 +26,11 @@ nonisolated struct Copies {
 }
 
 @MainActor func copyValue(_ node: borrowing Node, _ copies: inout Copies) -> Node {
-  copies.sites += 1
-  // Logical expanded value size; this is not a physical Swift allocation count.
-  copies.expandedNodes += size(node)
+  if TRACE {
+    copies.sites += 1
+    // Logical expanded value size, not physical allocations.
+    copies.expandedNodes += size(node)
+  }
   return copy node
 }
 
@@ -61,27 +64,44 @@ nonisolated struct Copies {
   for child in node.kids { readonly(child, &out, &copies) }
 }
 
+@MainActor func observe(_ shape: String, _ depth: Int, _ mode: String) -> (Int, Int, Copies) {
+  let root = shape == "tree" ? tree(depth, 0) : chain(depth)
+  var out: [Node] = []
+  var copies = Copies()
+  // root is an owner at its last source-language use.
+  switch mode {
+  case "reference", "every": readonly(root, &out, &copies)
+  case "some", "take": owned(consume root, &out, &copies)
+  case "two": twoEntries(consume root, &out, &copies)
+  default: preconditionFailure("invalid mode")
+  }
+  var hash = 0
+  for leaf in out {
+    precondition(leaf.kids.isEmpty)
+    hash = (hash * 31 + leaf.value) % 1_000_000_007
+  }
+  return (out.count, hash, copies)
+}
+
 @main struct Run {
   @MainActor static func main() {
     let shape = CommandLine.arguments[1]
     let depth = Int(CommandLine.arguments[2])!
     let mode = CommandLine.arguments[3]
     precondition(depth >= 0 && ((shape == "tree" && depth <= 16) || (shape == "chain" && depth <= 3000)))
-    let root = shape == "tree" ? tree(depth, 0) : chain(depth)
-    var out: [Node] = []
-    var copies = Copies()
-    // root is an owner at its last source-language use.
-    switch mode {
-    case "reference", "every": readonly(root, &out, &copies)
-    case "some", "take": owned(consume root, &out, &copies)
-    case "two": twoEntries(consume root, &out, &copies)
-    default: preconditionFailure("invalid mode")
+    precondition(["reference", "every", "some", "two", "take"].contains(mode))
+    if CommandLine.arguments.count > 4 {
+      let n = Int(CommandLine.arguments[4])!
+      precondition(n >= 0)
+      var digest = 0
+      for _ in 0..<n {
+        let (count, hash, _) = observe(shape, depth, mode)
+        digest = (digest * 31 + hash + count) % 1_000_000_007
+      }
+      Swift.print(digest)
+    } else {
+      let (count, hash, copies) = observe(shape, depth, mode)
+      Swift.print("\(shape) \(count) \(hash) \(copies.sites) \(copies.expandedNodes)")
     }
-    var hash = 0
-    for leaf in out {
-      precondition(leaf.kids.isEmpty)
-      hash = (hash * 31 + leaf.value) % 1_000_000_007
-    }
-    Swift.print("\(shape) \(out.count) \(hash) \(copies.sites) \(copies.expandedNodes)")
   }
 }
