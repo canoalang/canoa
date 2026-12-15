@@ -126,6 +126,7 @@ class Session:
             options = dict(target='es2025', lib=['es2025'], module='nodenext', moduleResolution='nodenext',
                            noEmit=True, allowImportingTsExtensions=True, types=['node'], declaration=True,
                            strict=True, noUncheckedIndexedAccess=True, exactOptionalPropertyTypes=True,
+                           erasableSyntaxOnly=True, isolatedDeclarations=True, noPropertyAccessFromIndexSignature=True,
                            noUnusedLocals=True, noUnusedParameters=True, noFallthroughCasesInSwitch=True,
                            noImplicitReturns=True, noImplicitOverride=True, verbatimModuleSyntax=True,
                            typeRoots=[str(ROOT / 'tests/conformance/node_modules/@types')])
