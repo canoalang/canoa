@@ -1,0 +1,47 @@
+name: L8 interval analysis foundation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'labs/interval-proof/**'
+      - 'crates/canoa_ir/**'
+      - 'crates/canoa_base/**'
+      - 'ci/record.py'
+      - '.github/workflows/l8.yml'
+  pull_request:
+    paths:
+      - 'labs/interval-proof/**'
+      - 'crates/canoa_ir/**'
+      - 'crates/canoa_base/**'
+      - 'ci/record.py'
+      - '.github/workflows/l8.yml'
+permissions:
+  contents: read
+jobs:
+  analysis:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04, xcode-27]
+    runs-on: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install analysis tools
+        run: |
+          set -e
+          python3 ci/record.py l8-rust -- rustup toolchain install 1.98 stable --profile minimal
+          python3 ci/record.py l8-components -- rustup component add clippy rustfmt --toolchain stable
+      - name: Verify domain, flow, marks and counterexamples
+        run: |
+          set -e
+          python3 ci/record.py l8-tests -- cargo +1.98 test --locked --manifest-path labs/interval-proof/Cargo.toml
+          python3 ci/record.py l8-fmt -- cargo +stable fmt --manifest-path labs/interval-proof/Cargo.toml --check
+          python3 ci/record.py l8-clippy -- cargo +stable clippy --locked --manifest-path labs/interval-proof/Cargo.toml --all-targets -- -D warnings
+          python3 ci/record.py l8-marks -- cargo +1.98 run --locked --manifest-path labs/interval-proof/Cargo.toml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: l8-analysis-${{ matrix.image }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/ci-evidence/
+          if-no-files-found: error
+          retention-days: 14
