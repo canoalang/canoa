@@ -1,0 +1,1 @@
+type Callback = (value?: int) => int //~ function-type-parameter

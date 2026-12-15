@@ -1,0 +1,1 @@
+export fn value(input:): int { return 1 } //~ expected-type

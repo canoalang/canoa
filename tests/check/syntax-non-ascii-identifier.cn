@@ -1,0 +1,1 @@
+export fn café() {} //~ non-ascii-identifier

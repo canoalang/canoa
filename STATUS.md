@@ -132,13 +132,14 @@ output, unsafe suggestions, conflicting edits, UTF-8 boundaries and guarded writ
 
 Fixed test 8 of testing section 3.4 requires a case and error page for every
 noninternal code. The table has 349 codes, including three internal exemptions.
-50 of the 346 required codes now have passing check cases and substantive pages
-in website/errors/. The other 296 lack both. The deterministic coverage checker
+86 of the 346 required codes now have passing check cases and substantive pages
+in website/errors/. The other 260 lack both. The deterministic coverage checker
 reports this gap and fails its strict check; audit mode never claims a passed gate.
 
 The complete corpus and successful cross-host CI remain required. The current
-walking-skeleton tests do not claim later features implemented. Full category
-counts and execution evidence are in the handoff diagnostic coverage report.
+walking-skeleton tests do not claim later features implemented. Current per-code task ownership, 87 passing check results and scalar-batch
+evidence are in [tests/diagnostics/](tests/diagnostics/README.md). The earlier
+handoff diagnostic coverage report preserves the prior baseline.
 
 ## Specification conflicts and limits
 

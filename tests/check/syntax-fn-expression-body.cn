@@ -1,0 +1,1 @@
+export fn value(): int => 1 //~ fn-expression-body
