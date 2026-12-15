@@ -11,6 +11,8 @@ import subprocess
 import sys
 import zipfile
 
+import workload_oracle
+
 ROOT = Path(__file__).resolve().parents[2]
 LAB = Path(__file__).resolve().parent
 LEGACY = LAB.parent / 'ownership-model'
@@ -18,8 +20,8 @@ BUILD = ROOT / 'target/parameter-modes'
 EVIDENCE = ROOT / 'target/ci-evidence'
 PREFIX = 'l6-sem-'
 ORIGINALS = {'reducer': '03-reducer', 'machine': '07-state-machine'}
-PORTS = {'rust': ('rs', 'tree.rs', 'copy-modes.rs'), 'swift': ('swift', 'tree.swift', 'copy-modes.swift'),
-         'kotlin': ('kt', 'Tree.kt', 'CopyModes.kt')}
+PORTS = {'rust': ('rs', 'tree.rs', 'copy-modes.rs', 'workloads.rs'), 'swift': ('swift', 'tree.swift', 'copy-modes.swift', 'workloads.swift'),
+         'kotlin': ('kt', 'Tree.kt', 'CopyModes.kt', 'Workloads.kt')}
 
 
 def expected(shape, depth):
@@ -49,7 +51,7 @@ def main():
     prefix = f'{PREFIX}{profile}-'
     for path in EVIDENCE.glob(f'{prefix}*'):
         path.unlink()
-    report = dict(task='M2-01', phase='semantic-and-copy-baseline', profile=profile, taskComplete=False,
+    report = dict(task='M2-01', phase='semantic-and-workload-copy-baseline', profile=profile, taskComplete=False,
                   labGate='not-evaluated', host=platform.platform(), machine=platform.machine(),
                   logicalCpus=os.cpu_count(), kernel=platform.release(), image=os.environ.get('ImageOS'),
                   imageVersion=os.environ.get('ImageVersion'),
@@ -61,10 +63,22 @@ def main():
         report['sourceHashes'][path.relative_to(ROOT).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
         return path
 
+    def release_source(path, language):
+        marker = {'rust': 'const TRACE: bool = true;', 'swift': 'let TRACE = true',
+                  'kotlin': 'private const val TRACE = true', 'ts': 'const TRACE = true'}[language]
+        content = source(path).read_text()
+        if content.count(marker) != 1:
+            raise RuntimeError(f'{language}: expected one trace constant')
+        generated = EVIDENCE / f'{prefix}{language}-workloads-release{path.suffix}'
+        generated.write_text(content.replace(marker, marker.replace('true', 'false')))
+        return source(generated)
+
     def port(language, case):
-        extension, tree, copies = PORTS[language]
+        extension, tree, copies, workloads = PORTS[language]
+        if case == 'workloads-release':
+            return release_source(LAB / 'src' / workloads, language)
         return source(LEGACY / language / f'{ORIGINALS[case]}.{extension}' if case in ORIGINALS
-                      else LAB / 'src' / (tree if case == 'tree' else copies))
+                      else LAB / 'src' / dict(tree=tree, copies=copies, workloads=workloads)[case])
 
     def record(name, command):
         name = prefix + name.replace('.', '-')
@@ -122,8 +136,27 @@ def main():
                     run_case(target, variant, f'copies-{mode}-{shape}-{depth}',
                              programs['copies'] + [shape, str(depth), mode], golden)
 
+        for case in ('workloads', 'workloads-release'):
+            for workload in workload_oracle.WORKLOADS:
+                for mode in workload_oracle.MODES:
+                    for n in (0, 1):
+                        run_case(target, variant, f'{case}-{workload}-{mode}-{n}',
+                                 programs[case] + [workload, mode, str(n)],
+                                 workload_oracle.expected(workload, mode, n, target, traced=case == 'workloads'))
+
+    def workload_controls(engine, program):
+        for workload, mode, control, message in [
+            ('machine-cases', 'some', '--alias-control', b'machine input aliases result'),
+            ('reducer-retained', 'some', '--shallow-control', b'reducer input aliases result'),
+            ('reducer-retained', 'two', '--meta-control', b'reducer metadata aliases result'),
+        ]:
+            code, _, stderr = record(f'{engine}-{workload}-{control[2:]}', program + [workload, mode, '1', control])
+            report['controls'].append(dict(engine=engine, kind=f'{workload}-{control[2:]}',
+                                           ok=code != 0 and message in stderr))
+
     try:
         source(LAB / 'verify.py')
+        source(LAB / 'workload_oracle.py')
         source(ROOT / 'ci/record.py')
         if platform.system() == 'Darwin':
             report['cpuModel'] = checked('cpu-model', ['sysctl', '-n', 'machdep.cpu.brand_string']).decode().strip()
@@ -142,8 +175,9 @@ def main():
         (ts / 'src').mkdir(exist_ok=True)
         for name in ('03-reducer.ts', '07-state-machine.ts', 'cn_rt.ts', 'probe.ts'):
             shutil.copyfile(source(LEGACY / 'ts' / name), ts / 'legacy' / name)
-        for name in ('tree.ts', 'copy-modes.ts'):
+        for name in ('tree.ts', 'copy-modes.ts', 'workloads.ts'):
             shutil.copyfile(source(LAB / 'src' / name), ts / 'src' / name)
+        shutil.copyfile(release_source(LAB / 'src/workloads.ts', 'ts'), ts / 'src/workloads-release.ts')
         (ts / 'package.json').write_text('{"private":true,"type":"module"}\n')
         options = dict(target='es2025', lib=['es2025'], module='nodenext', moduleResolution='nodenext',
                        noEmit=True, allowImportingTsExtensions=True, types=['node'], declaration=True,
@@ -163,7 +197,10 @@ def main():
             programs = {case: [engine, *flags, str(ts / f'legacy/{stem}.ts')] for case, stem in ORIGINALS.items()}
             programs['tree'] = [engine, *flags, str(ts / 'src/tree.ts')]
             programs['copies'] = [engine, *flags, str(ts / 'src/copy-modes.ts')]
+            programs['workloads'] = [engine, *flags, str(ts / 'src/workloads.ts')]
+            programs['workloads-release'] = [engine, *flags, str(ts / 'src/workloads-release.ts')]
             exercises('ts', engine, programs)
+            workload_controls(engine, programs['workloads'])
             for kind, message in [('alias', b'leaf aliases input'), ('shallow', b'leaf children alias input')]:
                 code, _, stderr = record(f'{engine}-{kind}-control', programs['tree'] + ['tree', '4', f'--{kind}-control'])
                 report['controls'].append(dict(engine=engine, kind=kind, ok=code != 0 and message in stderr))
@@ -177,7 +214,7 @@ def main():
             checked(f'rust-{variant}-version', ['rustc', f'+{variant}', '--version'],
                     r'rustc 1\.98\.' if variant == '1.98' else r'rustc ')
             programs = {}
-            for case in ('reducer', 'machine', 'tree', 'copies'):
+            for case in ('reducer', 'machine', 'tree', 'copies', 'workloads', 'workloads-release'):
                 program = port('rust', case)
                 if case in ORIGINALS:
                     source(LEGACY / 'rust/cn_rt.rs')
@@ -194,7 +231,7 @@ def main():
 
         for variant in ('default', 'mainactor'):
             programs = {}
-            for case in ('reducer', 'machine', 'tree', 'copies'):
+            for case in ('reducer', 'machine', 'tree', 'copies', 'workloads', 'workloads-release'):
                 program = port('swift', case)
                 sources = [source(LEGACY / 'swift/cn_rt.swift'), program] if case in ORIGINALS else [program]
                 binary = BUILD / f'swift-{variant}-{case}'
@@ -229,15 +266,16 @@ def main():
         library = os.pathsep.join(map(str, (jars[1], jars[6])))
         programs = {}
         jvm_flags = [f'-Xss{args.jvm_stack_kib}k'] if args.jvm_stack_kib else []
-        for case in ('reducer', 'machine', 'tree', 'copies'):
+        for case in ('reducer', 'machine', 'tree', 'copies', 'workloads', 'workloads-release'):
             program = port('kotlin', case)
             sources = [source(LEGACY / 'kotlin/cn_rt.kt'), program] if case in ORIGINALS else [program]
             folder = BUILD / f'kotlin-{case}'
             checked(f'build-kotlin-{case}', [*compiler, '-language-version', '2.2', '-api-version', '2.2',
                     '-Werror', '-jvm-target', '21', '-cp', library, '-d', folder, *sources])
-            main_class = {'tree': 'ParameterTree', 'copies': 'ParameterCopies'}.get(case, 'MainKt')
+            main_class = {'tree': 'ParameterTree', 'copies': 'ParameterCopies', 'workloads': 'ParameterWorkloads', 'workloads-release': 'ParameterWorkloads'}.get(case, 'MainKt')
             programs[case] = ['java', *jvm_flags, '-cp', f'{folder}{os.pathsep}{library}', main_class]
         exercises('kotlin', 'jvm', programs)
+        workload_controls('kotlin', programs['workloads'])
         default_command = [part for part in programs['tree'] if not part.startswith('-Xss')]
         code, stdout, stderr = record('jvm-default-stack', default_command + ['chain', '3000'])
         stack_limit = b'StackOverflowError' in stderr
@@ -250,7 +288,7 @@ def main():
     except (OSError, RuntimeError, StopIteration, zipfile.BadZipFile, KeyError) as error:
         report['error'] = str(error) or 'a required toolchain jar is missing'
         print(report['error'], file=sys.stderr)
-    report['baselinePassed'] = ('error' not in report and len(report['cases']) == 266 and len(report['controls']) == 6
+    report['baselinePassed'] = ('error' not in report and len(report['cases']) == 966 and len(report['controls']) == 15
                                 and report['defaultNodeStack']['ok'] and report['defaultJvmStack']['ok']
                                 and all(row['ok'] for row in report['cases'] + report['controls']))
     (EVIDENCE / f'{prefix}report.json').write_text(json.dumps(report, indent=2) + '\n')
