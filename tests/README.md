@@ -7,7 +7,7 @@ cargo run --release -p canoa_conformance -- --list tests/gates/m1.txt --mode nor
 ```
 
 The M1 gate lists 13 run cases, including the 1,000-float table, and five check cases.
-The complete M1 suite has 20 run cases and nine check cases. Regenerate the float
+At the audited revision below, the implemented suite has 22 run cases and 87 check cases. Regenerate the float
 table with `node ci/float-table.cjs`: it reads the 285 curated lab bit patterns and
 expected texts, then adds 715 finite SplitMix64 outputs from seed 1.
 A run case lives in `conformance/run/<area>/<name>/`, with `main.cn` or `main.canoa`,
@@ -40,10 +40,144 @@ a target or expect a failure, using `skip.schema.json`. Gate lists reject xfails
 `--json` selects the JSON report (default `target/conformance/report.json`).
 Exit codes are 0 for passing cases, 1 for a failed case and 2 for a suite error.
 
-`--self-test` runs 20 hand-made target programs. It checks that the runner can
-distinguish success, output mismatch, traps and timeout on every native variant.
-The ignored native unit test runs the same self-test when explicitly requested.
+`--self-test` builds 20 namespaced copies of two handmade program templates. It
+checks success, output mismatch, traps and timeout on every native variant. The
+ignored native unit test runs this check when explicitly requested. L5 separately
+requires 20 corpus programs; the self-test does not establish that requirement.
 
 CI definitions are in `.github/workflows/ci.yml`; `ci/gate.sh m1` becomes blocking
 when the reviewed gate is added to `gates/met.txt`. Linux/macOS run all targets;
 Windows runs TypeScript and Rust. A local Linux run does not verify the other hosts.
+
+## M1-01 baseline audit
+
+**PASS as an audit; M1 remains NOT MET.** Audited compiler revision:
+`4c36a1d17007f0713644e14d495a44f356f9f057`. Its complete Git tree equals
+`577e79f3ca7b23483a8fd941ddb3832fa62c0a35`, the head of the passing
+[three-host CI run](https://github.com/canoalang/canoa/actions/runs/49452466555).
+[The machine-readable snapshot](m1-baseline.json) records the revisions, exact
+commands, exit codes, separate stdout/stderr paths, versions, counts and timings.
+The local command artifacts are under `target/m1-audit/` in the isolated checkout.
+The checked-in JSON is historical evidence for this revision, not a live gate.
+
+### Actual corpus and host evidence
+
+Discovery found 22 run cases and 87 check cases. The gate list selects 13 run
+cases and five check cases. There are no skips or expected failures. The complete
+Linux run passed 135 native executions: 22 on Node, three on Bun, 22 on each Rust
+toolchain, 22 on each Swift isolation variant and 22 on Kotlin JVM. TypeScript is
+checked with both pinned compilers before execution.
+
+| Host | Native targets | Workspace tests | Gate evidence |
+| --- | --- | ---: | --- |
+| Local Linux x64 | ts, rust, swift, kotlin | 450 passed, 1 ignored | 13 run + 5 check passed; full 22 run + 87 check passed |
+| [CI Linux x64](https://github.com/canoalang/canoa/actions/runs/49452466555/job/152229058588) | ts, rust, swift, kotlin | 450 passed, 1 ignored | 13 run + 5 check passed; all 87 check cases passed |
+| [CI macOS arm64](https://github.com/canoalang/canoa/actions/runs/49452466555/job/152229058874) | ts, rust, swift, kotlin | 450 passed, 1 ignored | 13 run + 5 check passed; all 87 check cases passed |
+| [CI Windows x64](https://github.com/canoalang/canoa/actions/runs/49452466555/job/152229058234) | ts, rust | 449 passed, 1 ignored | prescribed 13 run + 5 check subset passed |
+
+The Windows count differs because `canoa_host::tests::run_reads_both_pipes_and_stops_at_the_limit`
+is guarded by `cfg(unix)`. Comparing the job test-name lists found that single difference. The ignored test is the native runner self-test. Its explicit local run
+passed 168 native executions on all seven launch variants.
+
+The following table accounts for every gate-list entry. Check cases compare
+compiler diagnostics and have no native process of their own. The run cases
+passed on all four targets on Linux/macOS and on the Windows target subset.
+
+| Kind | Path relative to tests/ | Expected end or diagnostic |
+| --- | --- | --- |
+| run | `conformance/run/corpus/legacy-e01` | `exit: 0` |
+| run | `conformance/run/corpus/legacy-e02` | `exit: 0` |
+| run | `conformance/run/numbers/print-numbers` | `exit: 0` |
+| run | `conformance/run/text/print-bool-string` | `exit: 0` |
+| run | `conformance/run/traps/integer-overflow` | `trap: integer overflow` |
+| run | `conformance/run/traps/division-by-zero` | `trap: division by zero` |
+| run | `conformance/run/traps/assert` | `trap: assertion failed` |
+| run | `conformance/run/traps/trap-message` | `trap: ratio with b = 0` |
+| run | `conformance/run/syntax/canoa-extension` | `exit: 0` |
+| run | `conformance/run/syntax/both-extensions` | `exit: 0` |
+| run | `conformance/run/syntax/control-flow` | `exit: 0` |
+| run | `conformance/run/text/templates-calls` | `exit: 0` |
+| run | `conformance/run/numbers/float-text-1000` | `exit: 0` |
+| check | `check/syntax-expected-expression.cn` | `CN1111 expected-expression` |
+| check | `check/types-unknown-name.cn` | `CN2003 unknown-name` |
+| check | `check/types-type-mismatch.cn` | `CN2121 type-mismatch` |
+| check | `check/numbers-division-gives-float.cn` | `CN2122 division-gives-float` |
+| check | `check/modules-same-name` | `CN2200 same-module-name` |
+
+The float case compares exactly 1,000 golden lines on every selected native
+variant, including Node and Bun. The runner compares the complete output,
+including line endings, and the end state. A `trap:` result is produced only for
+exit status 70 with the required stderr prefix; another exit or missing prefix
+fails the expectation. This was checked against `native::end_of` and the output
+comparator, not inferred from a green workflow alone.
+
+### Versions, caches and timing
+
+The local tools reported Rust 1.98.1 and stable 1.100.1, TypeScript 6.0.3/7.0.2,
+Node 26.14.0, Bun 1.4.5, Swift 6.4.2, Kotlin 2.4.10 and JDK 25.0.5.1. Coroutines
+is 1.10.2. Native Rust uses both toolchains with warnings denied; Swift uses both
+default and MainActor isolation; Kotlin uses language/API 2.2, JVM target 21 and
+warnings denied. JDK 21 execution and Android were not part of this run.
+
+CI logs confirm the same Rust and Node/Bun versions. CI uses the pinned
+TypeScript package versions, Kotlin 2.4.10/coroutines 1.10.2 and Temurin JDK
+25.0.5; macOS reports Apple Swift 6.4.2 with its Apple SDK. The Windows job does
+not select Swift, Kotlin or a JDK. The actual macOS workflow label is `xcode-27`,
+which differs from `macos-15` in testing section 14.1. M1-06 must reconcile the
+runner-image requirement; these results apply to the reported image.
+
+| Measurement | Runner seconds |
+| --- | ---: |
+| Local gate, fresh native work folder | 9.83 |
+| Local gate, same folder reused | 6.39 |
+| Local full corpus, fresh native work folder | 10.01 |
+| Local runner self-test, native work folder reused | 5.63 |
+| CI Linux gate, warmed folder | 12 |
+| CI macOS gate, warmed folder | 14 |
+
+Cold here means a fresh native work folder, not empty global tool caches. The
+isolated checkout reused npm dependencies with an identical lockfile and the
+Kotlin jars of Gradle 9.8.1. The latter were linked at the path expected by
+gate.sh. Compiler build time and tool installation are separate from the runner
+measurements. The recorded gate script also passed its executable checks, printed
+its incomplete milestone result, and exited 0 as specified for an unmet gate.
+
+### Fixed checks and remaining obligations
+
+| Required check | Evidence and boundary |
+| --- | --- |
+| 1, token tiling; 2, byte-for-byte tree text | Parser properties pass on specification samples, declaration files and 10,000 sample mutations. The formatter corpus test skips syntax-error and non-UTF-8 fixtures. Full coverage of all source fixtures is not established. |
+| 4, mutation resilience | All 220 discovered source files under tests/ and examples/ receive 20 byte/token edits: 4,400 mutants, SplitMix64 seed 1, no panic/internal code and a two-second limit per build. |
+| 5, determinism | All 22 implemented run cases agree across one/all threads and forward/reverse installation order for every configured target. |
+| 7, legalized IR | The same run-case test validates plain IR and legalized IR for every target. |
+| 8, diagnostic table | Strict audit exits 3: 86/346 required codes verified, 260 missing cases and pages, three internal exemptions. |
+| L5 | The self-test uses two templates repeated into 20 namespaces. The 22 distinct implemented run cases batch successfully, but only two are legacy corpus rewrites. No separately identified 20-corpus-program L5 selection/result was found, so the exact lab obligation remains unproven. |
+
+The source of the scope findings is
+[syntax properties](https://github.com/canoalang/canoa/blob/4c36a1d17007f0713644e14d495a44f356f9f057/crates/canoa_syntax/tests/properties.rs),
+[corpus formatting](https://github.com/canoalang/canoa/blob/4c36a1d17007f0713644e14d495a44f356f9f057/crates/canoa_cli/tests/cli.rs),
+[M1 properties](https://github.com/canoalang/canoa/blob/4c36a1d17007f0713644e14d495a44f356f9f057/crates/canoa_project/tests/m1_properties.rs) and
+[runner self-test](https://github.com/canoalang/canoa/blob/4c36a1d17007f0713644e14d495a44f356f9f057/crates/canoa_conformance/src/selftest.rs).
+Passing the existing tests does not fill an absent test or replace a distinct
+corpus program with a repeated template.
+
+Reproduce the coverage failure with this one command after running the check
+suite; its required exit is 3:
+
+```sh
+python3 -B ci/diagnostic-coverage.py --results tests/diagnostics/scalar-check-results.json
+```
+
+The commands in m1-baseline.json reproduce the gate selection, full corpus,
+self-test and compiler checks. They record stdout, stderr and exit status
+separately. For fresh timings, choose unused --work-dir paths for the cold and
+full runs and reuse only the cold path for the warm run. The canonical
+`./ci/gate.sh m1 --fail-on-test-error` requires its installed Kotlin library
+folder; use ci/install.sh or the documented Gradle library setup first.
+
+M1-06 owns the missing corpus-wide fixed checks, distinct-program L5 evidence,
+runner-image reconciliation, core Wasm validation and durable CI report artifacts.
+Later feature tasks own the remaining diagnostic codes, with M6-06 reconciling
+coverage. M1-02 still needs untouched canonical starters to compile; the working
+Node preview preserves user source and does not close that task. No gate was
+added to met.txt, and M2-M7 are not claimed complete by this audit.
