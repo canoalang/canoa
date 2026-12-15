@@ -32,11 +32,13 @@ def audit(root=ROOT, results=None):
         if not path.is_file() or not (path.suffix in {'.cn', '.canoa', '.ts', '.rs', '.swift', '.kt'} or path.name == 'canoa.json'):
             continue
         try:
-            text = path.read_text(encoding='utf-8')
+            # Only native source can enter the runner as an empty non-UTF-8 module.
+            errors = 'replace' if path.suffix in {'.cn', '.canoa'} else 'strict'
+            text = path.read_bytes().decode('utf-8', errors=errors)
         except UnicodeDecodeError:
-            problems.append(f'{path.relative_to(root).as_posix()}: non-UTF8 case needs a byte-level runner')
+            problems.append(f'{path.relative_to(root).as_posix()}: expected UTF-8 outside Canoa source')
             continue
-        for line, content in enumerate(text.splitlines(), 1):
+        for line, content in enumerate(text.split('\n'), 1):
             if '//~' not in content:
                 continue
             words = content.split('//~', 1)[1].split()

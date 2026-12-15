@@ -8,7 +8,7 @@ use canoa_project::{
     BuildOptions, EmitOptions, FactsMode, Files, Goal, Request, Snapshot, Workspace,
 };
 
-use crate::cases::{CheckCase, RunCase};
+use crate::cases::{CheckCase, CheckText, RunCase};
 use crate::marks::{Place, compare, marks};
 use crate::native::{Printed, entry_name};
 
@@ -128,10 +128,21 @@ pub fn print_case(
 pub fn check_case(case: &CheckCase, options: BuildOptions) -> Result<Option<Vec<String>>, String> {
     let mut expected = Vec::new();
     for (path, text) in &case.files {
-        expected.extend(marks(path, text)?);
+        let mark_text = match text {
+            CheckText::Utf8(text) => text,
+            CheckText::NotUtf8 { mark_text, .. } => mark_text.as_str(),
+        };
+        expected.extend(marks(path, mark_text)?);
     }
     let reported = guarded(|| {
-        let snapshot = snapshot(&case.files);
+        let mut workspace = Workspace::new(1);
+        for (path, text) in &case.files {
+            match text {
+                CheckText::Utf8(text) => workspace.set_text(path, text.clone()),
+                CheckText::NotUtf8 { prefix, .. } => workspace.set_not_utf8(path, prefix.clone()),
+            };
+        }
+        let snapshot = workspace.snapshot();
         let built = snapshot.build(&Request {
             files: Files::All,
             goal: Goal::Copies,

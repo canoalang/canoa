@@ -534,10 +534,17 @@ fn formatter_preserves_the_valid_corpus_and_is_idempotent() {
     use std::sync::Arc;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let sources = canoa_host::find_sources(&[root.join("tests"), root.join("examples")]).unwrap();
+    let check_cases = root.join("tests/check");
     let mut checked = 0;
     let mut failures = Vec::new();
     for path in sources.files {
-        let original = read_text(&path).unwrap().unwrap();
+        let original = match read_text(&path) {
+            // The conformance runner verifies these invalid-source expectations.
+            Err(canoa_host::HostError::NotUtf8 { .. }) if path.starts_with(&check_cases) => {
+                continue;
+            }
+            other => other.unwrap().unwrap(),
+        };
         let mut workspace = Workspace::new(1);
         let file = workspace.set_text("src/sample.cn", original.clone());
         let snapshot = workspace.snapshot();
