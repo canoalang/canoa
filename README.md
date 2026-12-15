@@ -35,26 +35,48 @@ cargo run --release -p canoa_conformance       # the runner of tests/conformance
 There is no `rust-toolchain.toml`: Rust 1.98 (the `rust-version` of the workspace) and the current stable both
 build it.
 
-## M1 preview: run on Node.js
+## M1 starter: run on Node.js
 
-With the locally built `canoa` on your PATH and Node.js 24 LTS or 26 LTS, run
-this in a new project folder. Write an M1-compatible source **before** `init`,
-so it keeps your source instead of seeding the canonical starter. No npm
-packages are needed for this preview.
+With the locally built `canoa` on your PATH and the pinned Node.js 26.14.0,
+run this in a new project folder. No source edits or npm packages are needed.
 
 ```sh
 mkdir canoa-m1 && cd canoa-m1
 printf '%s\n' '{"private":true,"type":"module"}' > package.json
-mkdir src
-printf '%s\n' 'export fn main() {' '  print(42)' '}' > src/main.cn
 canoa init
 canoa check
 canoa build --target ts --out-dir generated
 node --input-type=module -e 'import { cn_main } from "./generated/src/main.cn.ts"; cn_main()'
 ```
 
-The final command runs the emitted TypeScript and prints `42`. This exercises
-the current scalar compiler, not the canonical starter or Vite integration.
+The final command prints `Hello, world!`. Use `canoa init --ext canoa` for the
+other source extension, then import main.canoa.ts in the final command.
+Existing sources are kept byte for byte and are never replaced by a starter.
+
+### Temporary starter transition
+
+During M1, an empty source folder gets a scalar starter: an exported greet
+function and a parameterless exported main. Init identifies this starter in its
+output. It omits command-line argument handling, the public native API and Canoa
+test blocks until their language support is available. Vite integration remains
+pending. The specified full templates are preserved unchanged in
+`crates/canoa_cli/src/templates/{main,greet}.cn.txt`; M4-03 restores them as the
+default and must pass the same untouched-source checks on both extensions.
+This transition does not change the canonical language or waive a milestone gate.
+
+In a Cargo host with no source folder yet, init also creates build.rs and the
+library include. For a library named canoa_demo, a Rust executable can call the
+emitted entry from src/main.rs as follows:
+
+```rust
+fn main() {
+    std::process::exit(canoa_demo::canoa::main::cn_main(std::env::args_os().skip(1)));
+}
+```
+
+The hook finds the built compiler through CANOA_BINARY or PATH. After setting
+up the host entry, run `cargo run --offline`; its generated Canoa source needs
+no edits. Init prints integration instructions and preserves existing host files.
 
 ## Developer tools
 
@@ -66,12 +88,14 @@ with the file they belong to; no package manager or build tool is started.
 TypeScript solution configurations are followed to the first referenced config
 that selects source files. JSON output and timings are supported.
 
-The canonical starters use features scheduled after M1, including arrays and
-`test` blocks. Setup does not claim that these programs or the Vite integration
-are already supported by the current compiler.
+The temporary M1 starter checks and builds as generated. The full canonical
+starter and Vite integration still require their later features; see the
+transition above.
 
-The init smoke tests cover the generated Cargo hook and the Node.js preview
-above. Run them with Cargo and Node.js on your PATH:
+The init smoke tests exercise untouched Node and Cargo starters on both source
+extensions, their native entries, preserved files and repeated setup. They also
+check offline debug/release Cargo hooks and preexisting Node sources. Run them
+with Cargo and Node.js on your PATH:
 
 ```sh
 python3 ci/test_init.py target/debug/canoa

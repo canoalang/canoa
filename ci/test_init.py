@@ -1,15 +1,63 @@
 #!/usr/bin/env python3
-"""Smoke-test the Cargo hook and the documented Node.js preview, offline.
-
-The source uses the implemented scalar language. The canonical setup starters
-also use later language features and are covered as scaffolding by CLI tests.
-"""
+"""Check untouched M1 starters, preserved sources and native host entries offline."""
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+
+
+def check_starter(binary, cargo, node, ecosystem, extension):
+    with tempfile.TemporaryDirectory(prefix="canoa-starter-") as temporary:
+        root = Path(temporary)
+        marker = "Cargo.toml" if ecosystem == "cargo" else "package.json"
+        original = ('[package]\nname="starter_smoke"\nversion="0.1.0"\nedition="2024"\n'
+                    if ecosystem == "cargo" else '{"private":true,"type":"module"}\n')
+        (root / marker).write_text(original, encoding="utf-8")
+        marker_bytes = (root / marker).read_bytes()
+
+        def run(*arguments):
+            result = subprocess.run(arguments, cwd=root, capture_output=True, text=True, timeout=60)
+            assert result.returncode == 0, result.stdout + result.stderr
+            return result.stdout
+
+        initialized = run(binary, "init", "--ext", extension, "--message-format", "json")
+        messages = [json.loads(line) for line in initialized.splitlines()]
+        assert messages[-1]["type"] == "summary" and messages[-1]["exit"] == 0
+        instructions = "\n".join(message.get("message", "") for message in messages)
+        assert (root / marker).read_bytes() == marker_bytes
+        sources = {path: path.read_bytes() for path in (root / "src").glob(f"*.{extension}")}
+        assert len(sources) == 2, sources
+        target = "rust" if ecosystem == "cargo" else "ts"
+        for arguments in (("check",), ("build", "--target", target, "--out-dir", "generated")):
+            messages = [json.loads(line) for line in run(binary, *arguments, "--message-format", "json").splitlines()]
+            assert messages[-1]["type"] == "summary" and messages[-1]["errors"] == 0
+        before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+        repeated = subprocess.run([binary, "init", "--ext", extension, "--message-format", "json"],
+                                  cwd=root, capture_output=True, text=True, timeout=30)
+        assert repeated.returncode == 2, repeated.stdout + repeated.stderr
+        assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
+        if ecosystem == "node":
+            assert f"main.{extension}.ts" in instructions and "cn_main" in instructions
+            output = run(node, "--input-type=module", "-e",
+                         f'import {{ cn_main }} from "./generated/src/main.{extension}.ts"; cn_main()')
+        else:
+            assert "canoa::main::cn_main(std::env::args_os().skip(1))" in instructions
+            # This is the host entry; the generated Canoa sources stay untouched.
+            (root / "src/main.rs").write_text(
+                'fn main() { std::process::exit(starter_smoke::canoa::main::cn_main(std::env::args_os().skip(1))); }\n',
+                encoding="utf-8")
+            environment = dict(os.environ, CANOA_BINARY=str(binary), CARGO_TARGET_DIR=str(root / "target"),
+                               RUSTFLAGS="-D warnings")
+            environment.pop("CARGO_ENCODED_RUSTFLAGS", None)
+            native = subprocess.run([cargo, "run", "--offline", "--quiet"], cwd=root, env=environment,
+                                    capture_output=True, text=True, timeout=60)
+            assert native.returncode == 0, native.stdout + native.stderr
+            output = native.stdout
+        assert output == "Hello, world!\n", repr(output)
+        assert {path: path.read_bytes() for path in sources} == sources
 
 
 def check_cargo(binary, cargo):
@@ -88,6 +136,11 @@ def main():
         parser.error("Cargo is not on PATH; pass --cargo")
     if options.node is None:
         parser.error("Node.js is not on PATH; pass --node")
+    for ecosystem in ("node", "cargo"):
+        for extension in ("cn", "canoa"):
+            check_starter(options.binary.resolve(), options.cargo.absolute(), options.node.absolute(),
+                          ecosystem, extension)
+            print(f"Untouched {ecosystem} starter ({extension}): check, build and native entry passed.")
     check_cargo(options.binary.resolve(), options.cargo.absolute())
     print("Cargo init hook: offline debug, repeated debug and release builds passed.")
     check_node(options.binary.resolve(), options.node.absolute())
