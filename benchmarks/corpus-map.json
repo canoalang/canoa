@@ -1,0 +1,4707 @@
+{
+  "schemaVersion": 1,
+  "authority": "spec/toolchain/testing.md sections 10.3–10.4",
+  "specTableSha256": "6ad3f992d6b361486522debf9546221e8010be0e72194976b1fca87856d35dae",
+  "sourceRoot": "nuclo-specs/nns-poc",
+  "summary": {
+    "classifications": {
+      "rewritten": 60,
+      "unchanged": 18,
+      "respelled": 62,
+      "parked": 22,
+      "check": 13
+    },
+    "milestones": {
+      "M1": 2,
+      "M2": 97,
+      "parked": 22,
+      "M3": 38,
+      "M5": 16
+    },
+    "destinations": {
+      "present-unverified": 2,
+      "pending-port": 151,
+      "parked": 22
+    },
+    "missingSources": [],
+    "missingOriginalOutputs": []
+  },
+  "programs": [
+    {
+      "row": 1,
+      "pocPath": "examples/legacy/e01/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-e01/",
+      "milestone": "M1",
+      "rawStep": "M1",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; `long` and the 32-bit trap; `int` has 53 bits (NUM1), so the golden file is new; also rows S12, S14; gate of M1; counted in the 99 of M2",
+      "sources": [
+        {
+          "path": "examples/legacy/e01/main.ns",
+          "availability": "present",
+          "sha256": "8751fdf0f0646de940470f29d56851b8cf58a347f3a4a98063f6a484c4ac8574"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/e01/expected.txt",
+        "availability": "present",
+        "sha256": "a5dce0cac5f9b1eef8f9b613b4df98ce37985aef35f0d74ee381eec67c772b7a"
+      },
+      "oracle": "new-golden",
+      "destinationAvailability": "present-unverified",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 2,
+      "pocPath": "examples/legacy/e02/main.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/legacy-e02/",
+      "milestone": "M1",
+      "rawStep": "M1",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S6; gate of M1; counted in the 99 of M2",
+      "sources": [
+        {
+          "path": "examples/legacy/e02/main.ns",
+          "availability": "present",
+          "sha256": "10612cf9c8c886b1bbf2f3384a77b14d3d01b090c78195f7e58fca82cbd53ac1"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/e02/expected.txt",
+        "availability": "present",
+        "sha256": "ab3687230352d906966b7ec17594055037502ac46d0ba0c018d76d45e331d6ac"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "present-unverified",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 3,
+      "pocPath": "examples/legacy/e03/main.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/legacy-e03/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept",
+      "sources": [
+        {
+          "path": "examples/legacy/e03/main.ns",
+          "availability": "present",
+          "sha256": "018bc95080d9ced7a3c3f36b1a554f195881390f0eb8914c07e28ca0e359042c"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/e03/expected.txt",
+        "availability": "present",
+        "sha256": "1291a6a70dd137d12fc166a035864174f2b2f22a8250fbae055a25591f789d38"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 4,
+      "pocPath": "examples/legacy/e04/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-e04/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S3",
+      "sources": [
+        {
+          "path": "examples/legacy/e04/main.ns",
+          "availability": "present",
+          "sha256": "1b9220edc37567269fbe5ebd6bf04c564c5e7b0808a477fb68a10f9b886e3c30"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/e04/expected.txt",
+        "availability": "present",
+        "sha256": "89743a161d9de8a4720beaea6cd8c9c279d39bac94fe973fc154a684afc60e6e"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 5,
+      "pocPath": "examples/legacy/e05/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-e05/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept; also rows S2, S4",
+      "sources": [
+        {
+          "path": "examples/legacy/e05/main.ns",
+          "availability": "present",
+          "sha256": "4836eb99f8f0528b755e58f5bafde319c4d56df3d8e855b9e5ef08496095707b"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/e05/expected.txt",
+        "availability": "present",
+        "sha256": "4a78bba85d5a43d03b3bb899c58021e38f519396d4cccd15669a64bdf0e9d0a3"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 6,
+      "pocPath": "examples/legacy/e06/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-e06/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP",
+      "sources": [
+        {
+          "path": "examples/legacy/e06/main.ns",
+          "availability": "present",
+          "sha256": "9cba8fb60e89e11d64bcebe0e2a18d10753242f96c484bf5a8a8ee63f890412b"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/e06/expected.txt",
+        "availability": "present",
+        "sha256": "e651142d368e8fd7c01fe804baa7a11f8db9d5d3469bf8b5c39335508858acf0"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 7,
+      "pocPath": "examples/legacy/e07/main.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/legacy-e07/",
+      "milestone": "M2",
+      "rawStep": "golden file kept",
+      "milestoneAuthority": "testing section 10.4: unchanged cases except e02 belong to M2",
+      "note": "golden file kept; rows S5",
+      "sources": [
+        {
+          "path": "examples/legacy/e07/main.ns",
+          "availability": "present",
+          "sha256": "96d22ab34f5e561fd731b3593488f6cb6e6dbd92aa4d7222119e646aded86cd3"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/e07/expected.txt",
+        "availability": "present",
+        "sha256": "ea3d861a3e843ab6c1128dcdadcb9a4b52ed218827bbbbae20ed312850b558af"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 8,
+      "pocPath": "examples/legacy/e08/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-e08/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "moved from \"respelled\": a record type as a key of a `Set` (TYP5: [next]); the key becomes a `string` made from the fields; also rows S8, S9",
+      "sources": [
+        {
+          "path": "examples/legacy/e08/main.ns",
+          "availability": "present",
+          "sha256": "ff3176117f05b31b044c5123cf30460a144db6a8a51305c4ebd6d6a53ba6a1b4"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/e08/expected.txt",
+        "availability": "present",
+        "sha256": "14d0386d90a9962729cd7a2d5b05d8040cdb6e92719c5e6c2c35501f0c777326"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 9,
+      "pocPath": "examples/legacy/e09/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-e09/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP; `defer` ([next]): the work moves before each `return",
+      "sources": [
+        {
+          "path": "examples/legacy/e09/main.ns",
+          "availability": "present",
+          "sha256": "48c6b86d63ef4eb06876f4ec8237f3733a816f07dffe45dff8a40d649864ef76"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/e09/expected.txt",
+        "availability": "present",
+        "sha256": "a24d7df8c6a76ab636d80ef4789cc502843fd2a0e6b0c5cad3b96cef32c23cf4"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 10,
+      "pocPath": "examples/legacy/e10/main.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for task cancellation, `defer` and `extern async fn` with native files ([next])",
+      "sources": [
+        {
+          "path": "examples/legacy/e10/main.ns",
+          "availability": "present",
+          "sha256": "3ba1a3c193eba5611e69d2a8b1420577fe94503975da669c825f8bf8d1e844ca"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/e10/expected.txt",
+        "availability": "present",
+        "sha256": "eaad5fc669dd5b9dda81cf8426f5b91eddfc8bb80e280967d825f7bc9988d130"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 11,
+      "pocPath": "examples/legacy/e11/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-e11/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP; also rows S2",
+      "sources": [
+        {
+          "path": "examples/legacy/e11/main.ns",
+          "availability": "present",
+          "sha256": "51f0df32d3bf1525b8c51c5baf46505d9d3de9e30fc5e64121fb2d0e1704473a"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/e11/expected.txt",
+        "availability": "present",
+        "sha256": "f0ac0b8f6fb148bd459a0dd72fe3639bfba94a94187794ca32662cfea6776985"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 12,
+      "pocPath": "examples/legacy/l01/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l01/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l01/main.ns",
+          "availability": "present",
+          "sha256": "34971a34db00395d00031a354774e34461ad35b32063ba4fcf6a3d01e56a403c"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l01/expected.txt",
+        "availability": "present",
+        "sha256": "50567609c34816acd2880e079e0c6374e0c6c62ae42dc21c6ed9e4fef2c83fd8"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 13,
+      "pocPath": "examples/legacy/l02/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l02/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S4",
+      "sources": [
+        {
+          "path": "examples/legacy/l02/main.ns",
+          "availability": "present",
+          "sha256": "5ab993474b094a5bd43fe6ec9e9f26041c9a09e6284d1141a54a8b41cd271042"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l02/expected.txt",
+        "availability": "present",
+        "sha256": "cf3adfbafb05e48c04e763549a0eaa831fe9b33f77cd104050bbd404f010fbdf"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 14,
+      "pocPath": "examples/legacy/l03/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l03/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l03/main.ns",
+          "availability": "present",
+          "sha256": "a8dde9bcb835b7182699506e18daec657a5cabe391be730d7793bd3fe4daceda"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l03/expected.txt",
+        "availability": "present",
+        "sha256": "2787f1b59033e940dc8f2c307c4f7bc1de46b8c6da5f523f5e40b29164b84265"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 15,
+      "pocPath": "examples/legacy/l04/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l04/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l04/main.ns",
+          "availability": "present",
+          "sha256": "c80e678c7456cd520e499335a0eae717db917c6e3bc52b97f203ff675a10298b"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l04/expected.txt",
+        "availability": "present",
+        "sha256": "7f754e6a8397e564c6c0ff350e1e8f397554dbe6f820e5a6c2d048f0f84585e8"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 16,
+      "pocPath": "examples/legacy/l05/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l05/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l05/main.ns",
+          "availability": "present",
+          "sha256": "e491700e4f5cd9f02ef442313cbfa2d088328229bc19fc9760714edd42b8f64a"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l05/expected.txt",
+        "availability": "present",
+        "sha256": "4fc7907c4122fcb5703ef81f66dd5697aede8fd07a59fbe086ecfa407ee86027"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 17,
+      "pocPath": "examples/legacy/l06/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-l06/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept; also rows S5",
+      "sources": [
+        {
+          "path": "examples/legacy/l06/main.ns",
+          "availability": "present",
+          "sha256": "39ef1d193a59bc3e4bfe9bae1dc7fdc06c01063053fa6b019d73d57c5c1d3021"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l06/expected.txt",
+        "availability": "present",
+        "sha256": "6e13d2d5d8bf7430b795db90c9c24e4bac087ac40feafc9feaf198e1ebf5d88c"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 18,
+      "pocPath": "examples/legacy/l07/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l07/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1, S3, S5, S8",
+      "sources": [
+        {
+          "path": "examples/legacy/l07/main.ns",
+          "availability": "present",
+          "sha256": "96f5526b3aa787b8fe1971d94d3ae598879063f3a1dffd7220ca67d17ce42ca6"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l07/expected.txt",
+        "availability": "present",
+        "sha256": "4cf1fe25981c5c7a852ced3b1509c7336be2678a94c1544b223a08c9082de115"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 19,
+      "pocPath": "examples/legacy/l08/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-l08/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept; also rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l08/main.ns",
+          "availability": "present",
+          "sha256": "539e92babb9948af0d00f59de088373022758ed03503ac359f052500ce624d15"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l08/expected.txt",
+        "availability": "present",
+        "sha256": "aa2f3e2e99fe12a8577be7847177402c8a2f1f8c1f4446494d010c88b3a3e261"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 20,
+      "pocPath": "examples/legacy/l09/main.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/legacy-l09/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S9",
+      "sources": [
+        {
+          "path": "examples/legacy/l09/main.ns",
+          "availability": "present",
+          "sha256": "dc5ff977b06d5bf1168877d553c764e5187399a867b73cce0ec65524ba0017aa"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l09/expected.txt",
+        "availability": "present",
+        "sha256": "7b2732acc102c72a6d8b381463e1d146d330f240a35d721efaae0fd99a0ed9d2"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 21,
+      "pocPath": "examples/legacy/l10/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l10/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1, S5, S10",
+      "sources": [
+        {
+          "path": "examples/legacy/l10/main.ns",
+          "availability": "present",
+          "sha256": "d417be05648313050202f929afccb45bdd6e8e2e38e82d416209a41040c3dc45"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l10/expected.txt",
+        "availability": "present",
+        "sha256": "0e2e7d372bcae4c5c20c0924718e807a7eea85481e4cfb8ab3b7a32dc162c3e3"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 22,
+      "pocPath": "examples/legacy/l11/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l11/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S3",
+      "sources": [
+        {
+          "path": "examples/legacy/l11/main.ns",
+          "availability": "present",
+          "sha256": "6c8a1ce3d2dd6b08d9bf6c205b23ff869f77dd089f2af67a9452a0db69676390"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l11/expected.txt",
+        "availability": "present",
+        "sha256": "3c48d541e08c2d94a39c2025fa01de567f0caf86027b811b488bc318ce66b363"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 23,
+      "pocPath": "examples/legacy/l12/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-l12/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept; also rows S3",
+      "sources": [
+        {
+          "path": "examples/legacy/l12/main.ns",
+          "availability": "present",
+          "sha256": "57f01364494a7e729c1c0969000f7413d95945131cb15f4780d21d3f97edfbf3"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l12/expected.txt",
+        "availability": "present",
+        "sha256": "9014f8ffdf8532c91a2ad726f91c9b27aa394b7c1909e1db63792bc018f297b9"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 24,
+      "pocPath": "examples/legacy/l13/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l13/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S8",
+      "sources": [
+        {
+          "path": "examples/legacy/l13/main.ns",
+          "availability": "present",
+          "sha256": "2bf931b8d3679b75502b81f18b211d2d430ada3db7a432b560fc63c8fa3acce3"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l13/expected.txt",
+        "availability": "present",
+        "sha256": "886ec6092cffa477df6a410f727552445c08248b9c44c6a1b3e61d7f0482790f"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 25,
+      "pocPath": "examples/legacy/l14/main.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/legacy-l14/",
+      "milestone": "M2",
+      "rawStep": "golden file kept; rows S6, S27",
+      "milestoneAuthority": "testing section 10.4: unchanged cases except e02 belong to M2",
+      "note": "golden file kept",
+      "sources": [
+        {
+          "path": "examples/legacy/l14/main.ns",
+          "availability": "present",
+          "sha256": "728da0c01759beafef51f1ea993561dfd1c0efae64b795755626cd4557e08e20"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l14/expected.txt",
+        "availability": "present",
+        "sha256": "82bb45ee3b3d36be9b316458a391c83123d8c28e03a38351257c00f5eababb58"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 26,
+      "pocPath": "examples/legacy/l15/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-l15/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept; also rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l15/main.ns",
+          "availability": "present",
+          "sha256": "8514f58d22cf45a5c868bc6fda37edd7dd5880396317a500aeec30eba25a42cd"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l15/expected.txt",
+        "availability": "present",
+        "sha256": "d51b6d1cc2a24b8b9bf855a98973c48b18f9b3ae3ef66a7545f09711ce2e1b92"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 27,
+      "pocPath": "examples/legacy/l16/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l16/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l16/main.ns",
+          "availability": "present",
+          "sha256": "9010ec6f4c228fc43612e9260d55de020e99c0309ecf745d15b30160ae6f61f5"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l16/expected.txt",
+        "availability": "present",
+        "sha256": "ecb93627967a8be2356275204b81aa2c1a8730b09a588bdcc15dc6f440c5322a"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 28,
+      "pocPath": "examples/legacy/l17/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l17/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1, S3",
+      "sources": [
+        {
+          "path": "examples/legacy/l17/main.ns",
+          "availability": "present",
+          "sha256": "0fdfacac7cc6b6590e35e019c912a272faaa069de3ac6ea914849b56907961a3"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l17/expected.txt",
+        "availability": "present",
+        "sha256": "6ad62eaa4b44297d1a990ae9f0c5008f8a375c7bdfa7be7d68dbeb6bc89470bb"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 29,
+      "pocPath": "examples/legacy/l18/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l18/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S3",
+      "sources": [
+        {
+          "path": "examples/legacy/l18/main.ns",
+          "availability": "present",
+          "sha256": "53ef3ac90e5ee9c3c79c4182df786cb4a12e0056bc571a9896c97c80f49fb470"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l18/expected.txt",
+        "availability": "present",
+        "sha256": "026ed41e1e2574e0109efa11f32c139acb75119f511ba5ad1d9991776df9d934"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 30,
+      "pocPath": "examples/legacy/l19/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l19/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S3",
+      "sources": [
+        {
+          "path": "examples/legacy/l19/main.ns",
+          "availability": "present",
+          "sha256": "1ca90e165475e45bca05751f7da8ecdf20d11f3be7d7c3d8a047c172a75c4f76"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l19/expected.txt",
+        "availability": "present",
+        "sha256": "daaecab71c9c5cdc5814a93811f58303cfad33a7c379cdce4d4812d9dc3b7634"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 31,
+      "pocPath": "examples/legacy/l20/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l20/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S3, S10",
+      "sources": [
+        {
+          "path": "examples/legacy/l20/main.ns",
+          "availability": "present",
+          "sha256": "e145e7c49389fc3cb2175dbe3decfd3840928a0670cda0fe836a399ded770a4c"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l20/expected.txt",
+        "availability": "present",
+        "sha256": "50a693683b833ea6011d602cff201267ad8a228e89df56d4e3a584ed76dd3fc3"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 32,
+      "pocPath": "examples/legacy/l21/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l21/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S8, S9",
+      "sources": [
+        {
+          "path": "examples/legacy/l21/main.ns",
+          "availability": "present",
+          "sha256": "2eb7d687be873c6671864df57ea166a175702af953f09246e27a99f991ad91b0"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l21/expected.txt",
+        "availability": "present",
+        "sha256": "f3f678bb7a396c11a31d38d471a418386b261bb5207f43ea90d93e57bf9ffbdc"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 33,
+      "pocPath": "examples/legacy/l22/main.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/legacy-l22/",
+      "milestone": "M2",
+      "rawStep": "golden file kept; rows S9",
+      "milestoneAuthority": "testing section 10.4: unchanged cases except e02 belong to M2",
+      "note": "golden file kept; rows S5, S9",
+      "sources": [
+        {
+          "path": "examples/legacy/l22/main.ns",
+          "availability": "present",
+          "sha256": "38f07e94f484fc9d4427d231a14c36e6f447e677bb865d938314a1a76cfc3e98"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l22/expected.txt",
+        "availability": "present",
+        "sha256": "4680875a0c8e532526f8b568c0f48f3fb66f40df1becfb7d98348cff27a03262"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 34,
+      "pocPath": "examples/legacy/l23/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l23/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1, S3",
+      "sources": [
+        {
+          "path": "examples/legacy/l23/main.ns",
+          "availability": "present",
+          "sha256": "a57d3c42a0cb01e615dc2dbeb15a403ba0acf908c6aeb40023372f3d776f69c1"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l23/expected.txt",
+        "availability": "present",
+        "sha256": "cc8f4542a07296b1a4ca8fef287e7524e24c82b465b147380a7ad949e0115086"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 35,
+      "pocPath": "examples/legacy/l24/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l24/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l24/main.ns",
+          "availability": "present",
+          "sha256": "4df57055472d1aa0cf1bf419d79f6d369361c224d423511dba98bf8935cda3c4"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l24/expected.txt",
+        "availability": "present",
+        "sha256": "86739626846a5e31d04598a21e3046760c0ae936fb5b1ebdd8598a5044292c7f"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 36,
+      "pocPath": "examples/legacy/l25/main.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/legacy-l25/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept",
+      "sources": [
+        {
+          "path": "examples/legacy/l25/main.ns",
+          "availability": "present",
+          "sha256": "3a512052134f780e40ca2a3d4bd3c39d9efcbeca6544d4089b705ebc57b966a0"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l25/expected.txt",
+        "availability": "present",
+        "sha256": "46c89c8951e1b0e71ef335d9f0092cc8640df44bde74fb4d2f984422561ca6d5"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 37,
+      "pocPath": "examples/legacy/l26/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l26/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1, S9",
+      "sources": [
+        {
+          "path": "examples/legacy/l26/main.ns",
+          "availability": "present",
+          "sha256": "ff95062f7bb086836cc4d45e0ac9ad71e68fb9f0e97fff08391de584756aa172"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l26/expected.txt",
+        "availability": "present",
+        "sha256": "e24585ce96c2f0652e69fb04b0fe49fd572674aea7fe106ecdae908bea01a8b8"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 38,
+      "pocPath": "examples/legacy/l27/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l27/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S8, S9",
+      "sources": [
+        {
+          "path": "examples/legacy/l27/main.ns",
+          "availability": "present",
+          "sha256": "06f0ffcae273001bbe9eb83e03c96fc8cc9e800706e44deb7988654366926c0f"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l27/expected.txt",
+        "availability": "present",
+        "sha256": "59af5d556a4cbfc0e712af332e5a5164ccee5767a36cfc0b66e9ff2b86f5e29d"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 39,
+      "pocPath": "examples/legacy/l28/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l28/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1, S3",
+      "sources": [
+        {
+          "path": "examples/legacy/l28/main.ns",
+          "availability": "present",
+          "sha256": "d62a2f8104ca3f4d1f8bf8c39ce106ed114d3844b40f3a34ebee2e35553b67d2"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l28/expected.txt",
+        "availability": "present",
+        "sha256": "0f7401bcc45e600f765f77d89f9cc970bff6961b417cc3802d934cb5fff1ed42"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 40,
+      "pocPath": "examples/legacy/l29/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l29/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1, S9",
+      "sources": [
+        {
+          "path": "examples/legacy/l29/main.ns",
+          "availability": "present",
+          "sha256": "788d42661c8f972f84884027b6ed3b3888768f89f4ef907eb88e51cf194a956e"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l29/expected.txt",
+        "availability": "present",
+        "sha256": "4dbec235c9347d7887e3393049ebbc4d4914c36eb4d439cde25aee158dc9ba3a"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 41,
+      "pocPath": "examples/legacy/l30/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-l30/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "moved from \"respelled\": a record type as a key of a `Set` (TYP5: [next]); the key becomes a `string` made from the fields; also rows S1, S3",
+      "sources": [
+        {
+          "path": "examples/legacy/l30/main.ns",
+          "availability": "present",
+          "sha256": "9188ab6070187f118d8741c59ab545ef975076f0a4d36e8dc1df38a14b7b261a"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l30/expected.txt",
+        "availability": "present",
+        "sha256": "35522ee9de4ebf533aadc16131fbca013cca4c797d66a2f91afaa2e92c5f03a8"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 42,
+      "pocPath": "examples/legacy/l31/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l31/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l31/main.ns",
+          "availability": "present",
+          "sha256": "02a51ae1e7571b245290d0f9e8ef0eb828d341a2472f75afda534522d968bd67"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l31/expected.txt",
+        "availability": "present",
+        "sha256": "10903255ad7c7b24b01c6b9a50d2db86dacaa15665e3dfa5cde231f9c5101175"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 43,
+      "pocPath": "examples/legacy/l32/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l32/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l32/main.ns",
+          "availability": "present",
+          "sha256": "93a7bfd86518aca907fa66138b5d9e916e7602f5e49dcfb4e351fd8144d902d1"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l32/expected.txt",
+        "availability": "present",
+        "sha256": "5fa5ce39c65c0ee57cf53a8076a9df7e2a51b8c16ec2049b01c2f06e895cdb73"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 44,
+      "pocPath": "examples/legacy/l33/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l33/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l33/main.ns",
+          "availability": "present",
+          "sha256": "2de7c0452b0cd638579758d0ddc87e1f0a7dccff4f3af8094c55ff3477100cae"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l33/expected.txt",
+        "availability": "present",
+        "sha256": "4f223bbfc7644d8ce494249d3040f18710dd0927d167e3fafbb6d56ef0b66ef7"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 45,
+      "pocPath": "examples/legacy/l34/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l34/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l34/main.ns",
+          "availability": "present",
+          "sha256": "ce41a5dd4ca74e51b12db047c3a51d3757b81689735c1538f6d714ba623e547b"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l34/expected.txt",
+        "availability": "present",
+        "sha256": "266da11aacf11cd89301047bfdda1b45032d8609b7e6d4283555935d2869018b"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 46,
+      "pocPath": "examples/legacy/l35/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-l35/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept; also rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l35/main.ns",
+          "availability": "present",
+          "sha256": "6622dd21edf67ca049bd4c97b71b3d1f45c0d0743347daba9cc6fccbdc180900"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l35/expected.txt",
+        "availability": "present",
+        "sha256": "f0d80124774dd22e0357071247b92a44b5b65f653251a6a6132d518743a4ac71"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 47,
+      "pocPath": "examples/legacy/l36/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-l36/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept; also rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l36/main.ns",
+          "availability": "present",
+          "sha256": "2666d981bafb7c85e3f68eeb86118a1cc396544f46ef5d76075439b7ac3bcd29"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l36/expected.txt",
+        "availability": "present",
+        "sha256": "c81f321c8befa1ecdc8014aa27580ff48f856024163f0adef71f634c63e8bb8f"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 48,
+      "pocPath": "examples/legacy/l37/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l37/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1, S3",
+      "sources": [
+        {
+          "path": "examples/legacy/l37/main.ns",
+          "availability": "present",
+          "sha256": "e62af1348d388bdc058cdf4c770b40bdaf048f0d1bc2844b899add9444ff8a0c"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l37/expected.txt",
+        "availability": "present",
+        "sha256": "3311b9f36368af4b8cbbb54c777a8a31a7029cc2178ac503ef298941ae5069f0"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 49,
+      "pocPath": "examples/legacy/l38/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l38/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l38/main.ns",
+          "availability": "present",
+          "sha256": "ca5758f8b2b40429738a7bb106be216f274878b66c283d14d3fe47e7d0ecd0fd"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l38/expected.txt",
+        "availability": "present",
+        "sha256": "76ba251bfc5151228e3cd498124ab376525f8b152be87f346f0a00e2f269bcb4"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 50,
+      "pocPath": "examples/legacy/l39/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l39/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1, S3",
+      "sources": [
+        {
+          "path": "examples/legacy/l39/main.ns",
+          "availability": "present",
+          "sha256": "2ecd32e851d2bc8142bc1c2b13cb7fad7f014fd3aaa82d0281bd78f4d615670e"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l39/expected.txt",
+        "availability": "present",
+        "sha256": "4d77ed04749ba290ad724044ce28418bd88ff74c8e6a38d569900fcf90b69c55"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 51,
+      "pocPath": "examples/legacy/l40/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l40/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1, S14",
+      "sources": [
+        {
+          "path": "examples/legacy/l40/main.ns",
+          "availability": "present",
+          "sha256": "4ae1c2130f08ccd2f3d42e70868872a659c72c7f3b84cd36fef7cf9a93b40ebf"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l40/expected.txt",
+        "availability": "present",
+        "sha256": "4f07d842392678d22d400d90fe2cf7e97b8974413dca268fd10f42c679423481"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 52,
+      "pocPath": "examples/legacy/l41/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l41/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S4, S5",
+      "sources": [
+        {
+          "path": "examples/legacy/l41/main.ns",
+          "availability": "present",
+          "sha256": "6d9469b43938477432190cf143ed04b9862ece461731ecdadf7ea653596f1a45"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l41/expected.txt",
+        "availability": "present",
+        "sha256": "666479eb76e7a8e4ed26c95f0be22142a243b555851ba192e5f597c3ff02a683"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 53,
+      "pocPath": "examples/legacy/l42/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l42/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1, S2, S4, S9",
+      "sources": [
+        {
+          "path": "examples/legacy/l42/main.ns",
+          "availability": "present",
+          "sha256": "08bf1ba89ea77aca71289c689fdbd20015f5af01708df32e890b738f3d8853ab"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l42/expected.txt",
+        "availability": "present",
+        "sha256": "b2e05aa7f7480d7b9f72cbd6be8ebd66d67a7d521987f7faa9733786b99df56c"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 54,
+      "pocPath": "examples/legacy/l43/main.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/legacy-l43/",
+      "milestone": "M2",
+      "rawStep": "golden file kept; rows S6",
+      "milestoneAuthority": "testing section 10.4: unchanged cases except e02 belong to M2",
+      "note": "golden file kept; rows S5",
+      "sources": [
+        {
+          "path": "examples/legacy/l43/main.ns",
+          "availability": "present",
+          "sha256": "a28e73b8e0a5d6cee9eeb3503f19bbfd6b09aae79a223a6dfef86b9bdca1092b"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l43/expected.txt",
+        "availability": "present",
+        "sha256": "3def27376aab5f724d669f563d1ebe76b87622645d6fb1bf1da15169dcba4aba"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 55,
+      "pocPath": "examples/legacy/l44/main.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/legacy-l44/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept",
+      "sources": [
+        {
+          "path": "examples/legacy/l44/main.ns",
+          "availability": "present",
+          "sha256": "5cb4d85a3c7a8f4f0ff8dd1bd22ab02e1b48e1c323c320a0fd6ed1edd8bbb21e"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l44/expected.txt",
+        "availability": "present",
+        "sha256": "c8a5605a4f19f1cfef82bc5936acc2710b84e61d6af1c20c513dd4fef810424f"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 56,
+      "pocPath": "examples/legacy/l45/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l45/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S8",
+      "sources": [
+        {
+          "path": "examples/legacy/l45/main.ns",
+          "availability": "present",
+          "sha256": "309599edee1a958a3ba1b75d76ab208c527d65d27b93fe5c2c16675f8696ac13"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l45/expected.txt",
+        "availability": "present",
+        "sha256": "da74cdfce754b7bde906d5dc4ab7281859c40fe5937d258dd64dabb3b1e3e17a"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 57,
+      "pocPath": "examples/legacy/l46/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l46/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1",
+      "sources": [
+        {
+          "path": "examples/legacy/l46/main.ns",
+          "availability": "present",
+          "sha256": "9585001085b4d392a595cf0d43693c96c215d54980e044b9ff920c2763532d42"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l46/expected.txt",
+        "availability": "present",
+        "sha256": "b3497850c2fec467ca181838fb2ad554ca4efc07ee95a28e51d5ecba9c74c024"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 58,
+      "pocPath": "examples/legacy/l47/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-l47/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept",
+      "sources": [
+        {
+          "path": "examples/legacy/l47/main.ns",
+          "availability": "present",
+          "sha256": "8cf981e5f169c125050b870413d99bab337b77ae89bb5bbbc136b23957bc7712"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l47/expected.txt",
+        "availability": "present",
+        "sha256": "c119f13db9b79621f8b9e4ac52616f00de7322db754906b16a6aa6ed61d60cbe"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 59,
+      "pocPath": "examples/legacy/l48/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l48/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S1, S5",
+      "sources": [
+        {
+          "path": "examples/legacy/l48/main.ns",
+          "availability": "present",
+          "sha256": "873f5e2e148c0ec4810e239a896afc8cb62dbc52c751782fad36c7aecd4cc0df"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l48/expected.txt",
+        "availability": "present",
+        "sha256": "817e1446cb43861ca25dae55e7d1122e79e422cdd1d22773e232b94228c1a6bc"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 60,
+      "pocPath": "examples/legacy/l49/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l49/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S9",
+      "sources": [
+        {
+          "path": "examples/legacy/l49/main.ns",
+          "availability": "present",
+          "sha256": "d4c14409f7bd39cfb097fecd6660c573644f5b9284b09b43816c4d4f7f7af1dd"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l49/expected.txt",
+        "availability": "present",
+        "sha256": "f264f4068800a298f1ff5ae477dda4d7286ed6ea8923fc84b609dade0f5e5c2a"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 61,
+      "pocPath": "examples/legacy/l50/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-l50/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S4",
+      "sources": [
+        {
+          "path": "examples/legacy/l50/main.ns",
+          "availability": "present",
+          "sha256": "d0c11499d3a1e4b69c619c92b370e061b115389260da81b0d0fbdd1729344a03"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/l50/expected.txt",
+        "availability": "present",
+        "sha256": "8682ca4d17ffdc70831431d518876bacc9fb12e2d81d4c957534751cc7368619"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 62,
+      "pocPath": "examples/legacy/r01/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-r01/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept",
+      "sources": [
+        {
+          "path": "examples/legacy/r01/main.ns",
+          "availability": "present",
+          "sha256": "8e7acee433f2a67e34bc46c4dfc22e6f45ae4b9a2854ce1c752217ad90dca32b"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/r01/expected.txt",
+        "availability": "present",
+        "sha256": "be9d9c466d99ce673e3002436671a9f812955ee9fc6cf9763a281f6a2b917df1"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 63,
+      "pocPath": "examples/legacy/r02/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-r02/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP; also rows S2",
+      "sources": [
+        {
+          "path": "examples/legacy/r02/main.ns",
+          "availability": "present",
+          "sha256": "d2994fc87f83c106b3a487bdfd7668809fb1e0a85bc81e88a69d7d9f32b0b249"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/r02/expected.txt",
+        "availability": "present",
+        "sha256": "467611c92e1ae6486ecb8fcf8bce440acabe008621e7df0f985dc151816fb00d"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 64,
+      "pocPath": "examples/legacy/r03/main.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/legacy-r03/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP; also rows S2",
+      "sources": [
+        {
+          "path": "examples/legacy/r03/main.ns",
+          "availability": "present",
+          "sha256": "bd27a3a839b698ea4a8134d28162bf5433618d4a3602e32d8a13700b3be70428"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/r03/expected.txt",
+        "availability": "present",
+        "sha256": "4a42f03d945b907bcd90b9c519ffbe813ffd27a687c2448c23b7df43fb70fe42"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 65,
+      "pocPath": "examples/legacy/r04/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-r04/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S5",
+      "sources": [
+        {
+          "path": "examples/legacy/r04/main.ns",
+          "availability": "present",
+          "sha256": "9b89ec47a4d033841460882f97d9a2d08a788e6a9c571293a818a65ceba30a4a"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/r04/expected.txt",
+        "availability": "present",
+        "sha256": "20f5c769cbca026455f72406453fced19f1de7a993d82983a20607309d975279"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 66,
+      "pocPath": "examples/legacy/r05/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-r05/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S5",
+      "sources": [
+        {
+          "path": "examples/legacy/r05/main.ns",
+          "availability": "present",
+          "sha256": "16a3675b4a04ee79d360307014402efdec7d3686c8ca59d50c0d4646214d7ade"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/r05/expected.txt",
+        "availability": "present",
+        "sha256": "6942d85bbcd9db10e566c586ac7ceb89ff552c52bded4be57faac3bf4d82c968"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 67,
+      "pocPath": "examples/legacy/r06/main.ns",
+      "classification": "check",
+      "destination": "check/corpus-r06.cn",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: `ts-interface`, `ts-number`, `union-type`, `ts-single-quote",
+      "sources": [
+        {
+          "path": "examples/legacy/r06/main.ns",
+          "availability": "present",
+          "sha256": "b09dba01647c3f3b42c98b9e8920f2a6aa653a2fc01a673470577ff5fe8e0008"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/r06/expected.txt",
+        "availability": "present",
+        "sha256": "de33fb5b49158e24ef992e5ff3e08cc3dd99c23d4c72f031c3957cebdbc022bc"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 68,
+      "pocPath": "examples/legacy/r07/main.ns",
+      "classification": "check",
+      "destination": "check/corpus-r07.cn",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: `union-type` (an inline union)",
+      "sources": [
+        {
+          "path": "examples/legacy/r07/main.ns",
+          "availability": "present",
+          "sha256": "b66d11d8cb5b0b0354de47fd4e4e2b3864983c141da54c12343673a8ba4ee012"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/r07/expected.txt",
+        "availability": "present",
+        "sha256": "0988e2a0264dc155e6cf11350be009ec6069484fd99da636d23419a482a4f906"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 69,
+      "pocPath": "examples/legacy/r08/main.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/legacy-r08/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S5",
+      "sources": [
+        {
+          "path": "examples/legacy/r08/main.ns",
+          "availability": "present",
+          "sha256": "b13851c3e5a14805cceb3f14be5fe6abf912b615f6d8c665c12bea2d12aad36b"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "examples/legacy/r08/expected.txt",
+        "availability": "present",
+        "sha256": "ea7d74ad079ea360744f95cbba5dc9904a4f5a08c2fbd15269989fdccc4dbe6c"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 70,
+      "pocPath": "test/ts/anon-shared.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-anon-shared/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S5; 2 helper module(s) from `-dep` files",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/anon-shared-a-dep.ns",
+          "availability": "present",
+          "sha256": "15c1d2b0d3ba660080a37a12b3a48bc7ea349c6a5fd7bbb7ef45a050cdbebba2"
+        },
+        {
+          "path": "vscode-extension/test/ts/anon-shared-b-dep.ns",
+          "availability": "present",
+          "sha256": "691fb6c978652d6364e84606ebb42eab87702ae1c8dbfe55212f17ab757f781e"
+        },
+        {
+          "path": "vscode-extension/test/ts/anon-shared.ns",
+          "availability": "present",
+          "sha256": "11f4de8cc288d2683ae93a0e7a9631b7d9ea2de902fb49b2393eeea33f3a6763"
+        }
+      ],
+      "imports": [
+        "./anon-shared-a-dep",
+        "./anon-shared-b-dep"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/anon-shared.expected",
+        "availability": "present",
+        "sha256": "e3572e946be0c854048365d27f69754604b676405526b1acb11ad833658788ee"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 71,
+      "pocPath": "test/ts/async-lambda.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-async-lambda/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S5, S17; async (M5)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/async-lambda.ns",
+          "availability": "present",
+          "sha256": "e61f8fc8b30e0204e7a9b86cfd71e68c367bbe7eb92b42d8bb5e0cf5a46deac3"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/async-lambda.expected",
+        "availability": "present",
+        "sha256": "f51620969461a9e7b7e6420be326fcb6e5691c76c777984e65c2f1675448a029"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 72,
+      "pocPath": "test/ts/bit-ops.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-bit-ops/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; also rows S5, S12",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/bit-ops.ns",
+          "availability": "present",
+          "sha256": "39b67e7ae37601b7e758497cf4c4e4972ee179789f9cf497c303a0d8018d76e1"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/bit-ops.expected",
+        "availability": "present",
+        "sha256": "7640229be135ebb04169dcaea9ddf4f2a2cfc9e9b4072c4a0613829f70cf8147"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 73,
+      "pocPath": "test/ts/borrow-cond.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/ts-borrow-cond/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/borrow-cond.ns",
+          "availability": "present",
+          "sha256": "5f0f8a897ec016664668d7b68fe0102b0a76c3e2cd4172ee364c6eff77eef01d"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/borrow-cond.expected",
+        "availability": "present",
+        "sha256": "d25b7064bd37f08fd82df089333d5e57f2b6a6fb2a6cbf9f45c402d354fa1503"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 74,
+      "pocPath": "test/ts/bytes-bits.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-bytes-bits/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; also rows S5, S14, S15",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/bytes-bits.ns",
+          "availability": "present",
+          "sha256": "6e178e0b7a9439e71e0f57f7c84f602e6a493c6071963813b752d7a8f3d0225f"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/bytes-bits.expected",
+        "availability": "present",
+        "sha256": "cf80fbe13237c4acdd0f12dc469bcda8e9adf125113cc1bc3b4960a8cb474d4f"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 75,
+      "pocPath": "test/ts/bytes-more.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for workers ([next])",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/bytes-more.ns",
+          "availability": "present",
+          "sha256": "e1ff18c263cc306fce602ee789d5bd3711e01f94a7bf2585b0b885a6c8e63b67"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/bytes-more.expected",
+        "availability": "present",
+        "sha256": "629813183649bc99ca0ecfc300dba7d656271fd86e4c2d38063f7ebb27b78112"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 76,
+      "pocPath": "test/ts/bytes.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-bytes/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; also rows S5, S9, S11, S14, S15",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/bytes.ns",
+          "availability": "present",
+          "sha256": "3f97a7d013f3109cf0f71b5929f948036cab02e49e34594c71bf2af35c1a8ee5"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/bytes.expected",
+        "availability": "present",
+        "sha256": "cff3fddfcd9afa6bd84bf18091c6a70e6380df4464bada0c586ecbdd391ae448"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 77,
+      "pocPath": "test/ts/default-consts.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-default-consts/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/default-consts.ns",
+          "availability": "present",
+          "sha256": "6b87717f1eadd6dd1bee69eb1f55d9a4ad84c3e47e0555d8c54e86036eb5138d"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/default-consts.expected",
+        "availability": "present",
+        "sha256": "b8da65227c6eaf0b2e179d949f86433c3ff33f32fabaff98aee8dfbec27f6b8e"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 78,
+      "pocPath": "test/ts/defaults-hex.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-defaults-hex/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM, SYN; also rows S5, S12, S14",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/defaults-hex.ns",
+          "availability": "present",
+          "sha256": "ab5a5a34347b72c928792332886acb3cab9b8aa8ee0ea01b96d3dde8a2a41e29"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/defaults-hex.expected",
+        "availability": "present",
+        "sha256": "d435e9fcea315b58d23d5a126fc481b376b304bd60f1e1028698923bfa4028df"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 79,
+      "pocPath": "test/ts/destructure-deep.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-destructure-deep/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "moved from \"unchanged\": an array pattern on an array of arrays (SYN1: an array has no pattern); the pattern becomes reads by index; also rows S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/destructure-deep.ns",
+          "availability": "present",
+          "sha256": "a4324a244bc271ae75bcbdb1e273e874dc5fda28ea90c9ba5c3e48041da70f4b"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/destructure-deep.expected",
+        "availability": "present",
+        "sha256": "0374f7313e8be6e00009da766d60dd625ff37e0c32a86fc54d4c27e45c95b67a"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 80,
+      "pocPath": "test/ts/destructure-rest.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-destructure-rest/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "moved from \"respelled\": a rest pattern (`ts-pattern-rest`); it becomes `xs.slice(1)` and `xs.at(i) ?? v`; the golden file stays; the rejected forms are the check case `check/corpus-destructure-rest.cn",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/destructure-rest.ns",
+          "availability": "present",
+          "sha256": "86fa74d66fe947608e53cbad12e301ef137320a58204deef7c897d8f1a9165bb"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/destructure-rest.expected",
+        "availability": "present",
+        "sha256": "960c598a60309911c6f0c097c7f2a2070de5f8557cabc55e480461adb8781edb"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 81,
+      "pocPath": "test/ts/dot-conversions.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-dot-conversions/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; also rows S5, S12, S14",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/dot-conversions.ns",
+          "availability": "present",
+          "sha256": "0ad18aca4d32373f91d9d2586d9ed1601d8fd874d2452f8f7f072b26083b780b"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/dot-conversions.expected",
+        "availability": "present",
+        "sha256": "470c945fd498f0b574b20604c206f1d1995901fd4c6deec2d2c2f252d59f0af0"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 82,
+      "pocPath": "test/ts/gaps.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-gaps/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; async with `spawn(...)` and `join()` becomes `spawn f()` and `await`; also rows S2, S3, S5, S8, S9, S11, S12, S14",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/gaps.ns",
+          "availability": "present",
+          "sha256": "b1049df1adb663e003709d0b3c7a98ab0fb6dda5cfd7c325cbadc83a933affe8"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/gaps.expected",
+        "availability": "present",
+        "sha256": "50c31cef536909ec1ae24e6c7deeb5a211ababaf35fb41c12f380d2edfd254a2"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 83,
+      "pocPath": "test/ts/gaps2.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-gaps2/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S4, S5, S9, S12; async (M5)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/gaps2.ns",
+          "availability": "present",
+          "sha256": "de5d10e7ab624641b341c81baa46e62bd4f0416028ee4f88d05b477ef9e81062"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/gaps2.expected",
+        "availability": "present",
+        "sha256": "c66dcb80d054dd902829a1fd222471bdc273270f4cc557b7426c79b707da7f03"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 84,
+      "pocPath": "test/ts/generic-record.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-generic-record/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "moved from \"unchanged\": a record type as a key of a `Set` (TYP5: [next]); the set becomes an array with `includes`; also rows S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/generic-record.ns",
+          "availability": "present",
+          "sha256": "7d4ba1d5aa16d41e8ba07e9d43897d31d4d75dc5974c2a9e6d0b0a9a06f5f56e"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/generic-record.expected",
+        "availability": "present",
+        "sha256": "404506c6ef0ecd4783fb5b75025df8c1d4dd1c580857e0fb51f0bcfac9922f01"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 85,
+      "pocPath": "test/ts/guards-destructure.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-guards-destructure/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "moved from \"respelled\": array patterns in `match` (SYN1); the arms test `length` and read by index; also rows S2, S5, S12",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/guards-destructure.ns",
+          "availability": "present",
+          "sha256": "7212b2114386dc2d7f51193757b8c1ded6355f5e6492339e17e2eaeb73234359"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/guards-destructure.expected",
+        "availability": "present",
+        "sha256": "fb14bb9814f5b3f20c88c8427d7e952b49ca3c49e2664680e301b429cf12d207"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 86,
+      "pocPath": "test/ts/import-forms.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-import-forms/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S20; foreign forms (M5)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/import-forms.ns",
+          "availability": "present",
+          "sha256": "7d7197f0aef3477c5953a9ba77eaa816a22b43fc24401316e5ebe08b94070f7c"
+        }
+      ],
+      "imports": [
+        "ts:node:path"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/import-forms.expected",
+        "availability": "present",
+        "sha256": "57d46512d01c414766c132bcd1a4aaadf94e86532349eec0e148fac520602b71"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 87,
+      "pocPath": "test/ts/intersections.ns",
+      "classification": "check",
+      "destination": "check/corpus-intersections.cn",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: `ts-intersection",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/intersections.ns",
+          "availability": "present",
+          "sha256": "1104f5aec72d853513f7ff34be259830f57b45e34a9229b62b256b9c581f9863"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/intersections.expected",
+        "availability": "present",
+        "sha256": "242f60b2df83f3e528256aa9352341ec29877a586556cbca2755e10f031d56e5"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 88,
+      "pocPath": "test/ts/lazy-import.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-lazy-import/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S5; 1 helper module(s) from `-dep` files",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/lazy-import-dep.ns",
+          "availability": "present",
+          "sha256": "465ab254ae0eedc6b2308e345e41bcfc99953c73122d158b0c50541c75ab38e0"
+        },
+        {
+          "path": "vscode-extension/test/ts/lazy-import.ns",
+          "availability": "present",
+          "sha256": "b93cc474cf57d1a9b2e3489e3062d31abf0206811651b7a39493a6e217e2057d"
+        }
+      ],
+      "imports": [
+        "./lazy-import-dep"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/lazy-import.expected",
+        "availability": "present",
+        "sha256": "771d3a09979efbce7a7a4975275339c5a67ffbd9e197fb2e80ff0c804fb59616"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 89,
+      "pocPath": "test/ts/lazy-let.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-lazy-let/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S3",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/lazy-let.ns",
+          "availability": "present",
+          "sha256": "dedda8d47572ad66c443edf6fb856d577d87b6aaae8ba65213a15193be3106b4"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/lazy-let.expected",
+        "availability": "present",
+        "sha256": "6bdb0c534b4da20edda6d76842427a6c8fbdd494b82264e7b1aa5042e42c39f8"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 90,
+      "pocPath": "test/ts/list-lib.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-list-lib/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/list-lib.ns",
+          "availability": "present",
+          "sha256": "ec4ba7c07d0d858028d619eeb9cc265c92c1bb91a251f0584bba0d7ae7141c44"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/list-lib.expected",
+        "availability": "present",
+        "sha256": "d78be06cea55dd59db9ddc6cbec848df8b0adbe53ff4b9acc407bc8c7fda3b40"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 91,
+      "pocPath": "test/ts/list-methods.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/ts-list-methods/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S10",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/list-methods.ns",
+          "availability": "present",
+          "sha256": "67134f6ca70a43ff521d62ee96fe3dd2e577b5af0d69ca230d4214348780ffaf"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/list-methods.expected",
+        "availability": "present",
+        "sha256": "c110a3cf030eabf7703eddc4b59e4f37936f803c20ba2dd9f029f1b0d6b3075b"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 92,
+      "pocPath": "test/ts/literal-types.ns",
+      "classification": "check",
+      "destination": "check/corpus-literal-types.cn",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: `ts-literal-union`, `ts-type-template",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/literal-types.ns",
+          "availability": "present",
+          "sha256": "7e937e5e69ded4dec42b6de23a067c15f52294400aeeec29ddb2a16bcc38633f"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/literal-types.expected",
+        "availability": "present",
+        "sha256": "52d0d99e2710a8019781d69c98913e722f6036a177810a2f4cf867e0bb4ca261"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 93,
+      "pocPath": "test/ts/literal-unions.ns",
+      "classification": "check",
+      "destination": "check/corpus-literal-unions.cn",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: `ts-literal-union",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/literal-unions.ns",
+          "availability": "present",
+          "sha256": "01c5ceb7a5a362629d2db2a7f577a767fdb671ea7db30a59ca77db1f51cdd134"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/literal-unions.expected",
+        "availability": "present",
+        "sha256": "7d04f8133aa729bb037d0bc0d6ef71b5e77cfab62415ed996daaf485a087199c"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 94,
+      "pocPath": "test/ts/local-fn-trap.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for a `fn` inside a function ([next], `local-fn`)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/local-fn-trap.ns",
+          "availability": "present",
+          "sha256": "02fb57a875597008ccdd224bb50505cc8c95b32e1febef82ed1607cca5cd4e9e"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/local-fn-trap.expected",
+        "availability": "present",
+        "sha256": "5d45f856864b563933553400e7b7a7458a40401bb221da49f4a38e48a58da355"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 95,
+      "pocPath": "test/ts/local-mutual.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for a `fn` inside a function ([next], `local-fn`)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/local-mutual.ns",
+          "availability": "present",
+          "sha256": "5c2d1ac6c42454117661282fbef026f0dad8ae30c90c5c84c707f912943678f8"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/local-mutual.expected",
+        "availability": "present",
+        "sha256": "e22ec66e30d1ab3e6c7a93ff13ba6a2f14b109584d03942aebbf94bfda361747"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 96,
+      "pocPath": "test/ts/local-rec.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for a `fn` inside a function ([next], `local-fn`)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/local-rec.ns",
+          "availability": "present",
+          "sha256": "4d4a90e591ec9cc369189255557d7295c969e6450bb821946eb32b8b7ade5cad"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/local-rec.expected",
+        "availability": "present",
+        "sha256": "1fb351f6fd0ced340d2ced34a71cb1c64987eafd8de6649fd34615f447c667bb"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 97,
+      "pocPath": "test/ts/match-arms.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-match-arms/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/match-arms.ns",
+          "availability": "present",
+          "sha256": "dad193fc5bf93ab71415d0a4c9e5aeb5b8337b7de3c7506552f2c7924ac1e2d6"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/match-arms.expected",
+        "availability": "present",
+        "sha256": "d19556cad76f4fe8e94dc65821ebdce18a5ddf8373423967c3f2c5e8db7170e2"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 98,
+      "pocPath": "test/ts/match-optional.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-match-optional/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/match-optional.ns",
+          "availability": "present",
+          "sha256": "2e85648f9c020ba3f5dd95d5d68205f165b002a1273012f26db4f8e5b27aec00"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/match-optional.expected",
+        "availability": "present",
+        "sha256": "665e0928e99da8f91a63888849a1cc75893eb25bc756860c74354bc7231b2419"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 99,
+      "pocPath": "test/ts/mod-names.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-mod-names/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S5, S12; 2 helper module(s) from `-dep` files",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/mod-names-a-dep.ns",
+          "availability": "present",
+          "sha256": "f3bddabb9339703208b6a5e0ba28b8a222f3e5405fc676bdb06b7b60e42b316c"
+        },
+        {
+          "path": "vscode-extension/test/ts/mod-names-b-dep.ns",
+          "availability": "present",
+          "sha256": "54dfe81b30c0a8dde20ca839bb480e337e24c4dd8187c3d0333181a613a701b0"
+        },
+        {
+          "path": "vscode-extension/test/ts/mod-names.ns",
+          "availability": "present",
+          "sha256": "0e16181490bb21a3355124f50075bf0a6cb5786761295393ea2a9bafb54fab50"
+        }
+      ],
+      "imports": [
+        "./mod-names-a-dep",
+        "./mod-names-b-dep"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/mod-names.expected",
+        "availability": "present",
+        "sha256": "11353e52f8ff25fb4efac0c8fcb94dabd1fe31ecaa6a28272c36806f75fb4c48"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 100,
+      "pocPath": "test/ts/narrow-flow.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/ts-narrow-flow/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/narrow-flow.ns",
+          "availability": "present",
+          "sha256": "74547264a0d8f61e326542a55bb2cdd3e0a88ddb43f7c053a6a560a913a2e5c5"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/narrow-flow.expected",
+        "availability": "present",
+        "sha256": "d826ebe084d10f9ac7713f5fae5ffa4ee1dde38f296eb8c2756b48678a8615c8"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 101,
+      "pocPath": "test/ts/narrow-let.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/ts-narrow-let/",
+      "milestone": "M2",
+      "rawStep": "golden file kept; rows S6",
+      "milestoneAuthority": "testing section 10.4: unchanged cases except e02 belong to M2",
+      "note": "golden file kept",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/narrow-let.ns",
+          "availability": "present",
+          "sha256": "f7258bd1d46cc0243caaf427e232feb557c7f2ec6603cc93be47313eb2954f37"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/narrow-let.expected",
+        "availability": "present",
+        "sha256": "80aadc4470ebe629d43c7cf56a27e4d0eb6a96f4548bf508854a6cdf0b94f0ea"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 102,
+      "pocPath": "test/ts/narrow-merge.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-narrow-merge/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/narrow-merge.ns",
+          "availability": "present",
+          "sha256": "3028d87d68cf4a73bfb74dbb2ceac1ab440704f9d1869e5bac6eeaee3a338559"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/narrow-merge.expected",
+        "availability": "present",
+        "sha256": "4c67976d00530977694ea289b94e7b8f8fa8b317d68e2ba265103cceb127d40e"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 103,
+      "pocPath": "test/ts/narrow-path.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/ts-narrow-path/",
+      "milestone": "M2",
+      "rawStep": "golden file kept; rows S6, S28",
+      "milestoneAuthority": "testing section 10.4: unchanged cases except e02 belong to M2",
+      "note": "golden file kept",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/narrow-path.ns",
+          "availability": "present",
+          "sha256": "4e95f321a17dc232fa2c0952ff2104e78944fb4cd56c0a09a2f1afeacb8fa8a0"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/narrow-path.expected",
+        "availability": "present",
+        "sha256": "f11d0cbef005ccc17d72db8f04947884ca0ea049703cdc4dade2b038aff2e473"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 104,
+      "pocPath": "test/ts/narrow-top.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-narrow-top/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP; also rows S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/narrow-top.ns",
+          "availability": "present",
+          "sha256": "36ba3cb49034909752e828a18f567aca5fc8c1c9984857e021d315d7b47830ec"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/narrow-top.expected",
+        "availability": "present",
+        "sha256": "a61384f8cd54f29057ccc3fa7bfeb1c42c9e47a860d614e9b6805143338a5244"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 105,
+      "pocPath": "test/ts/never-nameof.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-never-nameof/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP; `nameof` is gone: the text is written; also rows S5, S26",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/never-nameof.ns",
+          "availability": "present",
+          "sha256": "449078780977bd279ff9bffb42f96ddc47a8661f37ff0aa1528212bbc3560d15"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/never-nameof.expected",
+        "availability": "present",
+        "sha256": "c18c77cccf41b3569ecbc0126f3f09bdf94862e5353ad5aecd1d63cbc23a98dd"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 106,
+      "pocPath": "test/ts/optional-calls.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-optional-calls/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S5, S11",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/optional-calls.ns",
+          "availability": "present",
+          "sha256": "28974527f0735c9a898fe0469646790f66d1066123a6b75532828f9c49ca08bf"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/optional-calls.expected",
+        "availability": "present",
+        "sha256": "a05360fe9f5267051f42d463b2eaaba21a1207d6e1b1507b90700a176e1b8272"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 107,
+      "pocPath": "test/ts/optional-chain.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-optional-chain/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP; an assignment through `?.` is rewritten with `if (x != null)`; also rows S9",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/optional-chain.ns",
+          "availability": "present",
+          "sha256": "2f052786b168fc69ea6769dcd5d12d78574e12291f05103e4e9f4fd083427553"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/optional-chain.expected",
+        "availability": "present",
+        "sha256": "e4d0e3b128c6a34b2795af1c012d6ac328615b1a527b7e298f0f39a47b445d6f"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 108,
+      "pocPath": "test/ts/range-ops.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-range-ops/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; also rows S1, S2, S5, S12",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/range-ops.ns",
+          "availability": "present",
+          "sha256": "64d838320c2c35015f5439db730e89f85d6bac58c2f10aa37e84a30f306b529a"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/range-ops.expected",
+        "availability": "present",
+        "sha256": "e4d283d4fcd35a714ebefc6812cf3fa853189abede70d877c329c984b256153f"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 109,
+      "pocPath": "test/ts/record-order.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/ts-record-order/",
+      "milestone": "M2",
+      "rawStep": "golden file kept; rows S5, S8",
+      "milestoneAuthority": "testing section 10.4: unchanged cases except e02 belong to M2",
+      "note": "golden file kept; rows S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/record-order.ns",
+          "availability": "present",
+          "sha256": "6b7d602152b6f805c90b50072687b063b02542c3cb3a8c8cc3db69aa87a26c6e"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/record-order.expected",
+        "availability": "present",
+        "sha256": "5ca9521dcd65551daffda2bad9c176634fdc908fbaa7688b1ada28dedf6aff50"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 110,
+      "pocPath": "test/ts/recursive-record.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-recursive-record/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/recursive-record.ns",
+          "availability": "present",
+          "sha256": "f4a1e3f77b1355ffc17a528267871200ba08b103ef7d3748d4d68efa17e96cff"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/recursive-record.expected",
+        "availability": "present",
+        "sha256": "f2f0dc528b7f63608ca0defa921918a1604baa4a9e2a0408d5f30f46b2f8a772"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 111,
+      "pocPath": "test/ts/recursive-record2.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-recursive-record2/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "moved from \"unchanged\": a record type as a key of a `Set` (TYP5: [next]); the set becomes an array with `includes`; also rows S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/recursive-record2.ns",
+          "availability": "present",
+          "sha256": "57e920a843e1d45ab3bc68252141f6484d97cdae4831f628db304eedf6f08dd1"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/recursive-record2.expected",
+        "availability": "present",
+        "sha256": "10586532417c136609f92cc393fafa4e83675f5cfc0197628f300a6f2c6c0494"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 112,
+      "pocPath": "test/ts/recursive-union.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-recursive-union/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/recursive-union.ns",
+          "availability": "present",
+          "sha256": "6ec507e13b8b3bee4ce8a0100508dc93675bf027ca9e1c9c74741a975a4ae0e0"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/recursive-union.expected",
+        "availability": "present",
+        "sha256": "5ff87c3ed15e56582ebbfcbf26d2af9e6d6529170a4c1c2358513ed09c6a5a4a"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 113,
+      "pocPath": "test/ts/recursive-worker.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for workers ([next])",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/recursive-worker.ns",
+          "availability": "present",
+          "sha256": "427d162b9adfd6375ce18ccc371166abf218021ec7c6ef40400f02f23232d6af"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/recursive-worker.expected",
+        "availability": "present",
+        "sha256": "8ecb5e21fba1092ba65d2f27f0bf945adcf37bdc6cb71bfb1296f51e4d375922"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 114,
+      "pocPath": "test/ts/ref-shared.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-ref-shared/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S3",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/ref-shared.ns",
+          "availability": "present",
+          "sha256": "4cd96af373559f04845da57bb9ea7e3a60d1fa30ffe158940159e0bca445020f"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/ref-shared.expected",
+        "availability": "present",
+        "sha256": "156a46816799833e43bf747192b07794ec1e964121d28a6ada22e7e37374264a"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 115,
+      "pocPath": "test/ts/runtime-names.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-runtime-names/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S5, S8, S9",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/runtime-names.ns",
+          "availability": "present",
+          "sha256": "8f241274e8435d5c734c298f4b9396581b375f485baae0a22e6c2bff70fb3525"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/runtime-names.expected",
+        "availability": "present",
+        "sha256": "4e0ce0f1227a6a857a695cccb640cde18be0255ad0bc6587fa76c67d129b0abc"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 116,
+      "pocPath": "test/ts/set-map.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-set-map/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP; a `Map` literal becomes `Map([...])`; record keys become `string` keys; also rows S3, S9",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/set-map.ns",
+          "availability": "present",
+          "sha256": "01795d877d778d1ef1ab17f2040cee6b0b4588641c50430062fc02e2904c719d"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/set-map.expected",
+        "availability": "present",
+        "sha256": "1081b6ae4ed6ce01e101da5a41c072d27f073652d465f7135b1c148207951c73"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 117,
+      "pocPath": "test/ts/std-lib.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-std-lib/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM, STR; also rows S5, S9, S12, S14",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/std-lib.ns",
+          "availability": "present",
+          "sha256": "6e435d4aa17bd9ab6027b2d408167a4010d10f899af3b12f528d0710566f3ea8"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/std-lib.expected",
+        "availability": "present",
+        "sha256": "248c5bcc83bf1a84710b04b5d4f1e6771be255444581b1b18a9bfe36dbddb195"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 118,
+      "pocPath": "test/ts/std-lib2.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-std-lib2/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM, STR; also rows S5, S9",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/std-lib2.ns",
+          "availability": "present",
+          "sha256": "26d19e6ffcad16c99aa8b936e1a4142d2852f074ab85fd5f7454245542904580"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/std-lib2.expected",
+        "availability": "present",
+        "sha256": "e2b3a5c78590e63474a10ddbbb2c85f7aabd65e44fbc5d971bb9479806225cb9"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 119,
+      "pocPath": "test/ts/string-values.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-string-values/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP; also rows S2, S5, S22",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/string-values.ns",
+          "availability": "present",
+          "sha256": "9cca36ddfe58931050a62932a497d56254050092178f2a8f83a6deb9d8b644d1"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/string-values.expected",
+        "availability": "present",
+        "sha256": "55929ecc2bb8d5cb40a5049fb4220010dc7fffbbe4352498ccd6a6b206c93ab3"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 120,
+      "pocPath": "test/ts/sugar-alt-bind.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-sugar-alt-bind/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-alt-bind.ns",
+          "availability": "present",
+          "sha256": "01e7b779263c9fc9dd45e5c0a4f70f44f9319a586df1a9b795313534d680cde3"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-alt-bind.expected",
+        "availability": "present",
+        "sha256": "67e4c35152913e1713995687f3ce1547d3657645915408d040279ec34132fcdc"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 121,
+      "pocPath": "test/ts/sugar-attrs.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-sugar-attrs/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S5, S19; foreign forms (M5)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-attrs.ns",
+          "availability": "present",
+          "sha256": "35f89cd1e6ad033132e0768a11c136b9b25c256902188ae524932a7c629517f3"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-attrs.expected",
+        "availability": "present",
+        "sha256": "0baa8c95c7d9e4275e34e8baa2dd5cf9a7e7a96f4bc5e707eca05d5a7d8c9b5e"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 122,
+      "pocPath": "test/ts/sugar-bytes.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-sugar-bytes/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: STR",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-bytes.ns",
+          "availability": "present",
+          "sha256": "aeab4fef5f23879767202f84f1376796588ac3e60cad605dd1f3e8fb827bf5d9"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-bytes.expected",
+        "availability": "present",
+        "sha256": "de933b44e84e197492f8edd1d088ab187addb7fdde08a35f3e89ed7360fe0845"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 123,
+      "pocPath": "test/ts/sugar-enums.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-sugar-enums/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP; also rows S2",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-enums.ns",
+          "availability": "present",
+          "sha256": "dbc57a33a71ef878cca62cea212d7a1bd6eb7a6d82c58d0a1ccf6b96d1682899"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-enums.expected",
+        "availability": "present",
+        "sha256": "40f202bca103220089326aaa82f21e8172472e6d1d12128d78f8c918406190d8"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 124,
+      "pocPath": "test/ts/sugar-is.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-sugar-is/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: SYN or TYP; also rows S1, S2, S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-is.ns",
+          "availability": "present",
+          "sha256": "f534f6be07bfb39b3467a7d1de2ce41e00eeb9d6200526803ccc7aef9f9ba2df"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-is.expected",
+        "availability": "present",
+        "sha256": "aa5b54cee917f5ac10a5296f3622ec6104aff7acfd893484d23e251c2de9a927"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 125,
+      "pocPath": "test/ts/sugar-late-defaults.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/ts-sugar-late-defaults/",
+      "milestone": "M2",
+      "rawStep": "golden file kept; rows S5, S18",
+      "milestoneAuthority": "testing section 10.4: unchanged cases except e02 belong to M2",
+      "note": "golden file kept; rows S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-late-defaults.ns",
+          "availability": "present",
+          "sha256": "1e709c2c7fc665426fb43a5030e1707fca2d3a5a6f6c95eb0f94998eba1d5766"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-late-defaults.expected",
+        "availability": "present",
+        "sha256": "60db7ab14b7d94a7b009fb10b7123d673eeaff185c930bd4e9342e14f2f8c960"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 126,
+      "pocPath": "test/ts/sugar-lib.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-sugar-lib/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM, STR, SYN; also rows S4, S5, S9, S12",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-lib.ns",
+          "availability": "present",
+          "sha256": "521bd9227ce603227b588fdf34fd20944fbef9a3599c9c1dc0f55e90061b7318"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-lib.expected",
+        "availability": "present",
+        "sha256": "c4babcf2676bd110362d30483c4441f293a019defee7747a500fe8a12def61d2"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 127,
+      "pocPath": "test/ts/sugar-literal-types.ns",
+      "classification": "check",
+      "destination": "check/corpus-sugar-literal-types.cn",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: `literal-type",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-literal-types.ns",
+          "availability": "present",
+          "sha256": "c66059439a93cf365c1b5887c70ff4b1608e52a3ee239ff8f558c9c478905d46"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-literal-types.expected",
+        "availability": "present",
+        "sha256": "50a82b78c07ed258bba5c5996591c61092d3a815115b9ef7c7df44d3815128a5"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 128,
+      "pocPath": "test/ts/sugar-loops2.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-sugar-loops2/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM, SYN; C-style `for` and `do while` become `while`; also rows S1, S12, S25",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-loops2.ns",
+          "availability": "present",
+          "sha256": "4993e559d2d0f4bf92e87a69f4886fe835730a49f4ab68a31b8fcd6ee03bc3cd"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-loops2.expected",
+        "availability": "present",
+        "sha256": "5160d0523afe593558e42019fc7e69c8f51fd06a9bc17cac9fb017361921f0a7"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 129,
+      "pocPath": "test/ts/sugar-more.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-sugar-more/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM, SYN; async: `spawn f()` and `await`; also rows S5, S9",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-more.ns",
+          "availability": "present",
+          "sha256": "54aa274ea902e37aef741bbb87be16f79a986f0233dd3aa4bd426c0a9909d991"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-more.expected",
+        "availability": "present",
+        "sha256": "8251b30c87d8527d0ab61368b5b6992a9dd6c30f525c25385fc5a8fe7e388083"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 130,
+      "pocPath": "test/ts/sugar-ns.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-sugar-ns/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S5; 1 helper module(s) from `-dep` files",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-ns-dep.ns",
+          "availability": "present",
+          "sha256": "09867cce84941f2365c18d787c72fc969a10808fa4f247a2eb502192b7eaffa3"
+        },
+        {
+          "path": "vscode-extension/test/ts/sugar-ns.ns",
+          "availability": "present",
+          "sha256": "703c502829e90ca5234f1b3ae7bb61485d9fb2050837acd17af0e85b8631234f"
+        }
+      ],
+      "imports": [
+        "./sugar-ns-dep"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-ns.expected",
+        "availability": "present",
+        "sha256": "bcbb61f38f14125204ce1c22f33bea6a418eb00adf12b97fd81e3cc31543bcd5"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 131,
+      "pocPath": "test/ts/sugar-operators.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-sugar-operators/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM, SYN; also rows S1, S12, S14",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-operators.ns",
+          "availability": "present",
+          "sha256": "321b0d8be5e6ee39c67b1e18c2a92d1208a2780e8f581bf344b8f29bdc50b64e"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-operators.expected",
+        "availability": "present",
+        "sha256": "bf38c87e19204ed0c83f0e07ed92c13b6ced0348e5655c074b0c7182bb292fff"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 132,
+      "pocPath": "test/ts/sugar-opfns.ns",
+      "classification": "check",
+      "destination": "check/corpus-sugar-opfns.cn",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: the error of an operator function and of an index function (SYN15)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-opfns.ns",
+          "availability": "present",
+          "sha256": "2123ab66c122ebfa0b74041a74cde7362eff3a36ceffdc36a1658554656ceae1"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-opfns.expected",
+        "availability": "present",
+        "sha256": "10292543f00386173a03aaa9c7c11e6f570b89c71b236f37e73b37a4d94d19f4"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 133,
+      "pocPath": "test/ts/sugar-overloads.ns",
+      "classification": "check",
+      "destination": "check/corpus-sugar-overloads.cn",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: `ts-overload`; two methods with one name in two `impl` blocks (SYN15)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-overloads.ns",
+          "availability": "present",
+          "sha256": "34eac49ba85301f98c59bb422c33812f097d25efd8df1e7bbedd3533f8b12b18"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-overloads.expected",
+        "availability": "present",
+        "sha256": "621d623777a6c6ac9db89cd787cc89cbfd4f638682411d1377e28be813e9822c"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 134,
+      "pocPath": "test/ts/sugar-patterns.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-sugar-patterns/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: STR, SYN; `do while` becomes `while`; the rest pattern becomes `slice`; also rows S1, S2, S5, S25",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-patterns.ns",
+          "availability": "present",
+          "sha256": "75fb18a7f138bc265c0cdfcae7aa8a7db9e584e891efc9631896e99ffcbc399a"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-patterns.expected",
+        "availability": "present",
+        "sha256": "84eb57acd04097803ad276463858e4b1f5cd94786edfa0e0cbdc1dd9719531c2"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 135,
+      "pocPath": "test/ts/sugar-shadow.ns",
+      "classification": "check",
+      "destination": "check/corpus-sugar-shadow.cn",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: a second binding of one name in one block (SYN3)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-shadow.ns",
+          "availability": "present",
+          "sha256": "88889e0116826fdddc874cf5696d5276bc5c5d1311c561eeddbd107297a2767d"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-shadow.expected",
+        "availability": "present",
+        "sha256": "b0ca5c8f33ffa0cce7f4552d5accaa59705c11e66837045ff0e2bc033da8d6ff"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 136,
+      "pocPath": "test/ts/sugar-spawn-stmt.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-sugar-spawn-stmt/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: ASY; `spawn(...)` and `join()` become `spawn f()` and `await task`; also rows S17",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-spawn-stmt.ns",
+          "availability": "present",
+          "sha256": "c7cb7b3c9fb068169efcf10f073cd8c7854623e737730dc4b09488a2a97df0fc"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-spawn-stmt.expected",
+        "availability": "present",
+        "sha256": "02cf1b772bce8687660852e550abcfdad38d4003384cbc93112d5e3fce985745"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 137,
+      "pocPath": "test/ts/sugar-spread.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/ts-sugar-spread/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-spread.ns",
+          "availability": "present",
+          "sha256": "63fd3e02e8695ced2bc53afdbf91573ef310b9589e53e15e90fc7ae50dbed6d5"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-spread.expected",
+        "availability": "present",
+        "sha256": "8b18ea8505457e67458dc9fe77cbc1c41b88fb9ca13f237857acb24d9cbd3911"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 138,
+      "pocPath": "test/ts/sugar-type-args.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-sugar-type-args/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; also rows S5, S12",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-type-args.ns",
+          "availability": "present",
+          "sha256": "ceeb4b6f4562fa12d567664dcdfeebbea50ae6d46e8d46a146d6f301ae2f26d3"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-type-args.expected",
+        "availability": "present",
+        "sha256": "8767093768aba4f3d1fba971b9b412818aaa0666f6e88e4b21b2e0f668e7a0e2"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 139,
+      "pocPath": "test/ts/sugar-utility-types.ns",
+      "classification": "check",
+      "destination": "check/corpus-sugar-utility-types.cn",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: `ts-utility-type",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/sugar-utility-types.ns",
+          "availability": "present",
+          "sha256": "57901d3ba5fcfca7f306ca0ea62b876e58d70c0078b99cddfe4865dcbe855b9d"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/sugar-utility-types.expected",
+        "availability": "present",
+        "sha256": "73beed6afa21d917fdfdc31e9c87f102446a6e5cfde0a114204d193413d0d94c"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 140,
+      "pocPath": "test/ts/tag-field.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/ts-tag-field/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/tag-field.ns",
+          "availability": "present",
+          "sha256": "684172ef26089b5cb1bd508e056ec83d5eed391a7c0886b93894fc5c2527f500"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/tag-field.expected",
+        "availability": "present",
+        "sha256": "aefe3602a2c0fa6595770e4b3dd08dc1ff27fc9738f802d5130d71beb2c62868"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 141,
+      "pocPath": "test/ts/templates-import.ns",
+      "classification": "check",
+      "destination": "check/corpus-templates-import/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: `ts-type-template`; a folder case with its helper module",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/templates-import-dep.ns",
+          "availability": "present",
+          "sha256": "efeef079fdcade2b3e3db4aac5a20db3b3e9f4610f077ee08b28ed36639b4ded"
+        },
+        {
+          "path": "vscode-extension/test/ts/templates-import.ns",
+          "availability": "present",
+          "sha256": "e4b37c956bbd4c478ad5759b97e75254fc25d15e3a70ef9326a00b35718d21a4"
+        }
+      ],
+      "imports": [
+        "./templates-import-dep"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/templates-import.expected",
+        "availability": "present",
+        "sha256": "0b75946f9c0991d9356b4c77801e1f8e11981c1594bc56d7697691e8bd8571cd"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 142,
+      "pocPath": "test/ts/templates.ns",
+      "classification": "check",
+      "destination": "check/corpus-templates.cn",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: `ts-type-template",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/templates.ns",
+          "availability": "present",
+          "sha256": "1226ed4aa68333761a8105a537def74248461803648a74b78d4a995ea45763c1"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/templates.expected",
+        "availability": "present",
+        "sha256": "c26b664f2d0a057da57a11b78dcce19fdc9293d2042e940a05a49dda4353cbe0"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 143,
+      "pocPath": "test/ts/tuples-generic.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-tuples-generic/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "moved from \"respelled\": a tuple as a key of a `Set` (TYP5: [next]); the key becomes a `string`; also rows S5, S9",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/tuples-generic.ns",
+          "availability": "present",
+          "sha256": "73f58c3afd1241530dc40cd9f853d04a8c7e4e99eaa45a1a05e2eb4fa548a7b7"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/tuples-generic.expected",
+        "availability": "present",
+        "sha256": "f4c61dcedeb85491d446a6b0d0f892bd5bea3a3407ceb6c7a2cea65f121e9c33"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 144,
+      "pocPath": "test/ts/tuples.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-tuples/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; `/` on `int` becomes `a.div(b)` (S13); golden file kept; also rows S5, S9",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/tuples.ns",
+          "availability": "present",
+          "sha256": "955d8de4ed556b220f610efca227e53cb4380d59814bee25e1c7c1e0dd036e9c"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/tuples.expected",
+        "availability": "present",
+        "sha256": "48b93d5a08aa47e2c5ddf3a6ccba7d9b2ba678d0ce384271924c088889c7f172"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 145,
+      "pocPath": "test/ts/type-pattern.ns",
+      "classification": "check",
+      "destination": "check/corpus-type-pattern.cn",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "marks: `union-type`; a type as a pattern",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/type-pattern.ns",
+          "availability": "present",
+          "sha256": "f1a7ad998df502b316d69731c3df7fd776c76455e1a8f56a9ca59f69d694542d"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/type-pattern.expected",
+        "availability": "present",
+        "sha256": "c5ec54bfc01d8c03aec0d127743678dcc3ef3da7687d88df77c97007e1932aea"
+      },
+      "oracle": "diagnostic-marks",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 146,
+      "pocPath": "test/ts/value-aliasing.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/ts-value-aliasing/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "moved from \"respelled\": records as keys of `Set` and `Map` (TYP5: [next]); the keys become `string` values, and the golden file is new; also rows S9, S11",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/value-aliasing.ns",
+          "availability": "present",
+          "sha256": "743fc0df85b786733319e300edba78df4e00b35e4c87d9a5b6761da15d882cdc"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/value-aliasing.expected",
+        "availability": "present",
+        "sha256": "f6950a875d3a9a800388d820f3a636863e3dc7a6a77504aab67b77f1b2db6340"
+      },
+      "oracle": "new-golden",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 147,
+      "pocPath": "test/ts/visibility.ns",
+      "classification": "unchanged",
+      "destination": "conformance/run/corpus/ts-visibility/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S2, S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/visibility.ns",
+          "availability": "present",
+          "sha256": "7625f022ca164c8ffbcf8f88f05e4aa905475f74f13c897af14f98cc1c02c74f"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/visibility.expected",
+        "availability": "present",
+        "sha256": "666ec5a25169f3a39857a1e8d441bdd06a21ecfbb4c2de7a14ab54ffa39c3755"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 148,
+      "pocPath": "test/ts/worker-foreign.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for workers ([next])",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/worker-foreign.ns",
+          "availability": "present",
+          "sha256": "b08976623a55b50cb121e8bd1ea8d9516ae4d6d130ce562cffd967e6bad6960d"
+        }
+      ],
+      "imports": [
+        "kotlin:java.io",
+        "rust:std::process",
+        "swift:Foundation",
+        "ts:node:path"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/worker-foreign.expected",
+        "availability": "present",
+        "sha256": "d6e1fd482d378e95982be8cb866c8dde2cffb624ea8a2ed9f55f4d636bcc46c1"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 149,
+      "pocPath": "test/ts/worker-nested.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for workers ([next])",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/worker-nested-dep.ns",
+          "availability": "present",
+          "sha256": "8eb326e3902af3e290c149f9c0132f0790acff43a09dae414e348e708ee9b06d"
+        },
+        {
+          "path": "vscode-extension/test/ts/worker-nested.ns",
+          "availability": "present",
+          "sha256": "6cb649abbef24849be36cc95b03fd634ccc179d703f2bc8d052f950067ba1a9e"
+        }
+      ],
+      "imports": [
+        "./worker-nested-dep"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/worker-nested.expected",
+        "availability": "present",
+        "sha256": "e647a6155c592830c62de8bab1f1293595de528a49f2467467de71835cf978dc"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 150,
+      "pocPath": "test/ts/worker.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for workers ([next])",
+      "sources": [
+        {
+          "path": "vscode-extension/test/ts/worker.ns",
+          "availability": "present",
+          "sha256": "f665605f9f49e1235d9d7fa93d54d2d80280e92914fee5218ebad78a43ad0073"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/ts/worker.expected",
+        "availability": "present",
+        "sha256": "891fa9f31e7c992e655ede679842dc60032eb35497ee023c655ce501744dc898"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 151,
+      "pocPath": "test/rs/misc.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/rs-misc/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; with `tokens.ns`; also rows S1, S2, S3, S8, S9, S12, S14",
+      "sources": [
+        {
+          "path": "vscode-extension/test/rs/misc.ns",
+          "availability": "present",
+          "sha256": "864e70ab208ef8d063c0b7fce4615e32ecc23fbf79cb6279b6173d0519fe1f84"
+        }
+      ],
+      "imports": [],
+      "originalOutput": {
+        "path": "vscode-extension/test/rs/misc.expected",
+        "availability": "present",
+        "sha256": "d70f3c9b6a7d8a7c1a54466929d1152415ad3bc0f97c253fe0f11dd6ca8d8fdc"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 152,
+      "pocPath": "test/rs/modules.ns",
+      "classification": "respelled",
+      "destination": "conformance/run/corpus/rs-modules/",
+      "milestone": "M2",
+      "rawStep": "M2",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "golden file kept; rows S5; with `tokens.ns` as a helper module",
+      "sources": [
+        {
+          "path": "vscode-extension/test/rs/modules.ns",
+          "availability": "present",
+          "sha256": "b2ee2b500a3bcabfc5b5b66d5715cd37ea7792ad5ed759206cec2e0d2e26737c"
+        },
+        {
+          "path": "vscode-extension/test/rs/tokens.ns",
+          "availability": "present",
+          "sha256": "26c273d15cfb0372195ed50b651f4e150a30c74712f44f9bede191e633b0bf9e"
+        }
+      ],
+      "imports": [
+        "./tokens"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/rs/modules.expected",
+        "availability": "present",
+        "sha256": "c20194bb253fc14cb62ce2df225c5ceece93d1a061b8f131f6a6812850be2c57"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 153,
+      "pocPath": "test/rs/warnings.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/rs-warnings/",
+      "milestone": "M3",
+      "rawStep": "M3",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: NUM; with `tokens.ns` as a helper module; also rows S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/rs/tokens.ns",
+          "availability": "present",
+          "sha256": "26c273d15cfb0372195ed50b651f4e150a30c74712f44f9bede191e633b0bf9e"
+        },
+        {
+          "path": "vscode-extension/test/rs/warnings.ns",
+          "availability": "present",
+          "sha256": "751eed2c650740e986589175b5fd82fa6517d4cae2cfb4f3369acfe05ba5976b"
+        }
+      ],
+      "imports": [
+        "./tokens"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/rs/warnings.expected",
+        "availability": "present",
+        "sha256": "186a5360ef8de5b10de8f906ef3e4bae85d8c7240b200ea271ba5ccf5a589f18"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 154,
+      "pocPath": "test/std/async.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:async`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/async.ns",
+          "availability": "present",
+          "sha256": "1f2b19b890ca1b692aed8898ca02a6f84f3de97a284faee7106d8eb2f67aebac"
+        }
+      ],
+      "imports": [
+        "std:async",
+        "std:time"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/async.expected",
+        "availability": "present",
+        "sha256": "7ab14acd09df1506786f0c057d315306380b27e1ae76367b46bd4966d06a8b2b"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 155,
+      "pocPath": "test/std/bigint.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:bigint`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/bigint.ns",
+          "availability": "present",
+          "sha256": "dbdd91115d37e6b1ce3287098ee3edb3ec20a2cd0a333c8ffeb05942628ce178"
+        }
+      ],
+      "imports": [
+        "std:bigint"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/bigint.expected",
+        "availability": "present",
+        "sha256": "34e2c37c7716d1b35b1950c2039bff222ae42cccceed1235718d7d7b6f971489"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 156,
+      "pocPath": "test/std/collections.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:collections`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/collections.ns",
+          "availability": "present",
+          "sha256": "70bbbe7d4e714c60cb8dfa9592631b7df2093f98a192ebe96fa4134fc2a0935a"
+        }
+      ],
+      "imports": [
+        "std:collections"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/collections.expected",
+        "availability": "present",
+        "sha256": "1be672ea36001ae3a6add9a68f15591de040809efa56577c9531da0564c3a833"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 157,
+      "pocPath": "test/std/crypto.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:crypto`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/crypto.ns",
+          "availability": "present",
+          "sha256": "1ea93681e63f562a8b87cfa68fd8e33f6e6ff0a16f98469f93164cd4250f87dc"
+        }
+      ],
+      "imports": [
+        "std:crypto",
+        "std:text"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/crypto.expected",
+        "availability": "present",
+        "sha256": "a5852e0d1680f705b2b62c7d01ff3a2833dec7e4fc22b85acc132df1c16be96b"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 158,
+      "pocPath": "test/std/dates.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/std-dates/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: STD; dates without a clock value (G10, point 11); also rows S1, S5, S12",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/dates.ns",
+          "availability": "present",
+          "sha256": "f7663f788c491b01862f54cdfee0477a8801d3dbb8b4c7393fba8e1581b2d19a"
+        }
+      ],
+      "imports": [
+        "std:time"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/dates.expected",
+        "availability": "present",
+        "sha256": "e1dfcc46ce9e75feb38400edddb703e21b44ab9c1060d62f5862e29a329cc3f6"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 159,
+      "pocPath": "test/std/decimal.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:decimal`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/decimal.ns",
+          "availability": "present",
+          "sha256": "cf658c8c5a131336488f2bf5aaf0b837cd59fdd88429ea5e9e22b0054b4af413"
+        }
+      ],
+      "imports": [
+        "std:decimal"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/decimal.expected",
+        "availability": "present",
+        "sha256": "7a4574b849c766d517ff9ed0dcc7ef20339ec75439a65ed44801832839b5d288"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 160,
+      "pocPath": "test/std/derive-json.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/std-derive-json/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: STD; the wire format of STD3; the golden file is new; also rows S2, S4, S12, S15",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/derive-json.ns",
+          "availability": "present",
+          "sha256": "5af5c45f30c0a0a7a527529e42bc4fd7be3980809fa64ad87c311acd6ae80d5a"
+        }
+      ],
+      "imports": [
+        "std:json"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/derive-json.expected",
+        "availability": "present",
+        "sha256": "914c5bcf3943fd9a1ff3f0ffcf499e3cc7ce8f964bc20f6864ce1396e2738577"
+      },
+      "oracle": "new-golden",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 161,
+      "pocPath": "test/std/fs.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:fs`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/fs.ns",
+          "availability": "present",
+          "sha256": "53bb1247327493cb8d750b69aa120f9b9c5e3eb398a2b990f3d0b17dd9237ff5"
+        }
+      ],
+      "imports": [
+        "std:fs",
+        "std:path",
+        "std:random",
+        "std:text"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/fs.expected",
+        "availability": "present",
+        "sha256": "50a771a86bc23323a7e56a5bfedf385fe7f8789eaf4d0cbb172b21709e31e3a3"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 162,
+      "pocPath": "test/std/http.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/std-http/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: STD; only the types of `std:http` (`Request`, `Response`, `Headers`), no network (G10, point 11); `fetch` and `serve` are covered by the contract test of TEST5; also rows S4, S17",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/http.ns",
+          "availability": "present",
+          "sha256": "b82fc3383ddba5154de198c859b8a1b70ee912674f123d5dc4eb0c1db0421ed4"
+        }
+      ],
+      "imports": [
+        "std:http",
+        "std:text"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/http.expected",
+        "availability": "present",
+        "sha256": "25efd6adb67ceecfa326b7015ce217e560001da8d67e233a5a98e2653a34cc36"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 163,
+      "pocPath": "test/std/io.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:io`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/io.ns",
+          "availability": "present",
+          "sha256": "c3da0ad74ab1ad46ed6527672098fd195dcee208f7279556dd7256d4561a14ba"
+        }
+      ],
+      "imports": [
+        "std:io"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/io.expected",
+        "availability": "present",
+        "sha256": "3b078028d2fd4115141c4d8bdc82a1d335292337a01af61aeebb2239980d634c"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 164,
+      "pocPath": "test/std/json-errors.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/std-json-errors/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: STD; the errors of STD3; the golden file is new; also rows S2, S4, S12, S15, S27",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/json-errors.ns",
+          "availability": "present",
+          "sha256": "df8e6046b995f554eae84c843570b3762884f1c04aeb7c8c9178e94c6f439d35"
+        }
+      ],
+      "imports": [
+        "std:json"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/json-errors.expected",
+        "availability": "present",
+        "sha256": "12e33ac9302cabe43c6c9d02ea9e1c3db54433625055a6dc38100158df1a930b"
+      },
+      "oracle": "new-golden",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 165,
+      "pocPath": "test/std/json-text.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/std-json-text/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: STD; the wire format of STD3; the golden file is new; also rows S2, S9, S12, S15",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/json-text.ns",
+          "availability": "present",
+          "sha256": "f32690c140aec9e6380b89d0d57bc21f682fe78477d6d702a4c54aa797a8d365"
+        }
+      ],
+      "imports": [
+        "std:json",
+        "std:text"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/json-text.expected",
+        "availability": "present",
+        "sha256": "1b365f31fbe03b9be8e58f84ca6a7b5dff0a0f0ebfdce7c713b57a111f011aec"
+      },
+      "oracle": "new-golden",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 166,
+      "pocPath": "test/std/json.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/std-json/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: STD; the wire format of STD3; the golden file is new; also rows S4",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/json.ns",
+          "availability": "present",
+          "sha256": "5801f633e50a15f28349eeb2167ad85a9b1deaf3fca9ba92a39f09f4bf3bfeeb"
+        }
+      ],
+      "imports": [
+        "std:json"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/json.expected",
+        "availability": "present",
+        "sha256": "5bfd482d7ec2f2761d43f90801282aec204db5cacbad5558390c8bdc8db581a2"
+      },
+      "oracle": "new-golden",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 167,
+      "pocPath": "test/std/log.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:log`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/log.ns",
+          "availability": "present",
+          "sha256": "f6e9aece96792f51e79e49a4239d973a1e65fd9f1b97a17aa3c651d0db819a2b"
+        }
+      ],
+      "imports": [
+        "std:log"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/log.expected",
+        "availability": "present",
+        "sha256": "c930f05933e72d8fc7b5565581bd1372189b731355121fb952bc19d9edd41e92"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 168,
+      "pocPath": "test/std/math.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/std-math/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: STD; the `Math` functions of the prelude; no inexact function is printed (G10, point 3); also rows S5",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/math.ns",
+          "availability": "present",
+          "sha256": "e3e76987f83f695e00d31fdbeca8fc1ccfd49b85e92b4d65da710b19973489f5"
+        }
+      ],
+      "imports": [
+        "std:math"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/math.expected",
+        "availability": "present",
+        "sha256": "9d5e869abbe9b3af0222f48668ac9a27caf4803f03e92ca0eeda109c1eb16237"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 169,
+      "pocPath": "test/std/path.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:path`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/path.ns",
+          "availability": "present",
+          "sha256": "a8db93338d38d5f78d1f92478174c76a3c9d0db3163be6feeb0ef0f790dd2f42"
+        }
+      ],
+      "imports": [
+        "std:path"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/path.expected",
+        "availability": "present",
+        "sha256": "42f3f09875618b55c15d0d4a5525c30c3b3417adb9fb6fcec44f0c216d15299c"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 170,
+      "pocPath": "test/std/process.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/std-process/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: STD; only `process.args()` and `process.exit`; no value from outside (G10, point 11)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/process.ns",
+          "availability": "present",
+          "sha256": "0b638aeb104542ae645f4aca10aae99a0d707d20ef462fda6a2a68b4264714bf"
+        }
+      ],
+      "imports": [
+        "std:process"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/process.expected",
+        "availability": "present",
+        "sha256": "6be5d367d140f25a5af4027191768644076ce267eeaa824fa60eadb596aadafe"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 171,
+      "pocPath": "test/std/random.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:random`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/random.ns",
+          "availability": "present",
+          "sha256": "e50654cce49043c6d2ce851bf47b5566e90f8ab8c498ffe117e47d6b4ba08d55"
+        }
+      ],
+      "imports": [
+        "std:random"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/random.expected",
+        "availability": "present",
+        "sha256": "16b927895d48effd1bf7187155e8907f4652603d647aeb5b75c286dc397e0b76"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 172,
+      "pocPath": "test/std/regex.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:regex`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/regex.ns",
+          "availability": "present",
+          "sha256": "e1ec64daff4a323a813b87df1c48486ab0f063f7d3653f74ee201b7aac463bba"
+        }
+      ],
+      "imports": [
+        "std:regex"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/regex.expected",
+        "availability": "present",
+        "sha256": "a8c870282d564e3ef84c14b0ebf9115d44eda6c3623022c8f052e30b3651e7f2"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 173,
+      "pocPath": "test/std/text.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:text`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/text.ns",
+          "availability": "present",
+          "sha256": "071a20ccc35f3e0f9f9c1f793120863d2edaed5101e606848cffeae31e859983"
+        }
+      ],
+      "imports": [
+        "std:text"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/text.expected",
+        "availability": "present",
+        "sha256": "5437f79d15eecdfc635f6e1d9e9346fca8838ae89c8d6aafbbb7c9f9e3d77908"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 174,
+      "pocPath": "test/std/time.ns",
+      "classification": "rewritten",
+      "destination": "conformance/run/corpus/std-time/",
+      "milestone": "M5",
+      "rawStep": "M5",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "cause: STD; no value of `now` or `monotonic` is printed (G10, point 11): the case prints only comparisons such as `elapsed >= 20.0` after `await time.sleep(20)` (`../language/prelude-and-std.md`, section 18.1), and the order of two tasks whose sleeps differ by 100 ms or more; also rows S12, S17",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/time.ns",
+          "availability": "present",
+          "sha256": "45619ae21729980724b99c6c01b39313c76b99112ef98b0e7d7e4ecebfb20ac4"
+        }
+      ],
+      "imports": [
+        "std:time"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/time.expected",
+        "availability": "present",
+        "sha256": "261b23edab174360cfbaafbf395af567c501fd2a009b8d0cead3e89f7a53f2bd"
+      },
+      "oracle": "keep-original-output",
+      "destinationAvailability": "pending-port",
+      "executionEvidence": "not-evaluated"
+    },
+    {
+      "row": 175,
+      "pocPath": "test/std/uuid.ns",
+      "classification": "parked",
+      "destination": null,
+      "milestone": null,
+      "rawStep": "—",
+      "milestoneAuthority": "testing section 10.3",
+      "note": "waits for the module `std:uuid`, which is not in 0.1 (STD4)",
+      "sources": [
+        {
+          "path": "vscode-extension/test/std/uuid.ns",
+          "availability": "present",
+          "sha256": "90ebf82a1cc34662cbc3fb8836e5d33aa6fbcbf3a4bc8edf80f2c321be3debd5"
+        }
+      ],
+      "imports": [
+        "std:random"
+      ],
+      "originalOutput": {
+        "path": "vscode-extension/test/std/uuid.expected",
+        "availability": "present",
+        "sha256": "969565141a4c33ba584a3bc20a2f410167036975d06ae09d7080e150493c2128"
+      },
+      "oracle": "none",
+      "destinationAvailability": "parked",
+      "executionEvidence": "not-evaluated"
+    }
+  ]
+}
