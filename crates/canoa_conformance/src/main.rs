@@ -18,6 +18,7 @@ mod json;
 mod marks;
 mod native;
 mod options;
+mod random;
 mod report;
 mod selftest;
 mod suite;

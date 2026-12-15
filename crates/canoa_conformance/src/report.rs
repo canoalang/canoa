@@ -14,6 +14,27 @@ pub fn judge(expected_out: &str, expected_end: &str, out: &str, end: &str) -> Op
     (!problems.is_empty()).then(|| problems.join("; "))
 }
 
+/// Probe records retain order, duplicates and line endings; unrelated stderr is not a probe.
+pub fn probes(stderr: &str) -> String {
+    stderr
+        .split_inclusive('\n')
+        .filter(|line| line.starts_with("canoa: probe: "))
+        .collect()
+}
+
+/// Instrumentation consumes the same line comparison as program output (TEST7).
+pub fn judge_probes(expected: &str, actual: &str) -> Option<String> {
+    first_difference(&probes(expected), &probes(actual)).map(|line| format!("probe {line}"))
+}
+
+/// Copy-count goldens are required by the M2 comparison; absence must never equal empty text.
+pub fn judge_copies(expected: Option<&str>, actual: &str) -> Option<String> {
+    match expected {
+        None => Some("no copies.txt; run --bless after reviewing the normal-build copies".into()),
+        Some(expected) => first_difference(expected, actual).map(|line| format!("copies {line}")),
+    }
+}
+
 /// The first line where two outputs differ, with its line end, so that a missing last line end shows.
 fn first_difference(expected: &str, actual: &str) -> Option<String> {
     let mut want = expected.split_inclusive('\n');
