@@ -46,6 +46,16 @@ class AuditControls(unittest.TestCase):
         self.report['rawMetadata'][row['metadata']]['commandExit'] = 70
         self.rejected()
 
+    def test_changed_workflow_identity(self):
+        row = self.report['checks'][0]
+        self.report['rawMetadata'][row['metadata']]['run'] = 'different-run'
+        self.rejected()
+
+    def test_substituted_program(self):
+        row = self.report['checks'][1]
+        self.report['rawMetadata'][row['metadata']]['command'][0] = 'other-program'
+        self.rejected()
+
     def test_changed_source_snapshot(self):
         relative = next(iter(self.report['inputSnapshotsBase64']))
         content = base64.b64decode(self.report['inputSnapshotsBase64'][relative]) + b'\nchanged\n'

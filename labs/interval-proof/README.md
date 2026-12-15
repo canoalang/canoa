@@ -169,7 +169,8 @@ image, pinned tools, source snapshots, release profiles and raw GNU time RSS.
 case inventory, strict profiles and ordered trials, then recomputes all medians
 and budget comparisons. It rejects calibration/incomplete evidence. Its mutation
 controls alter cases, outputs, exits, sources, compiler settings, trials, RSS
-and summaries. Packed JSON retains raw metadata, deduplicated streams and input
+and summaries. Commands must share the recorded host/workflow and built executable.
+Packed JSON retains raw metadata, deduplicated streams and input
 snapshots after temporary workflow artifacts expire. For example:
 
 ```sh

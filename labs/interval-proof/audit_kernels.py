@@ -38,6 +38,9 @@ def audit(report, sha, allow_dirty=False, measurements=False):
         require(Path(name).name.startswith(f'l8-{variant}-kernels-') and name not in metadata, 'wrong or repeated command')
         record = report['rawMetadata'][name]
         require(record['sha'] == sha and (allow_dirty or record['trackedChanges'] is False), 'wrong revision or modified sources')
+        require(all(record[key] == report[field] for key, field in
+                    [('platform', 'host'), ('machine', 'machine'), ('image', 'image'), ('imageVersion', 'imageVersion'),
+                     ('run', 'runId'), ('attempt', 'runAttempt')]), 'command host or workflow identity differs')
         require(record['exit'] == record['commandExit'] == row['exit'], 'command exits disagree')
         require(math.isfinite(record['elapsedSeconds']) and record['elapsedSeconds'] >= 0, 'invalid elapsed time')
         metadata[name] = record, dict(exit=row['exit'], stdout=streams[row['stdout']], stderr=streams[row['stderr']])
@@ -45,6 +48,7 @@ def audit(report, sha, allow_dirty=False, measurements=False):
     require(set(metadata) == set(report['rawMetadata']), 'unreferenced raw command records')
     snapshots = {}
     for relative, digest in report['sourceHashes'].items():
+        require(not Path(relative).is_absolute() and '..' not in Path(relative).parts, 'invalid source path')
         content = decode(report['inputSnapshotsBase64'][relative]) if relative.startswith('target/') else (ROOT / relative).read_bytes()
         require(hashlib.sha256(content).hexdigest() == digest, f'source hash differs: {relative}')
         if relative.startswith('target/'):
@@ -61,6 +65,24 @@ def audit(report, sha, allow_dirty=False, measurements=False):
     suffix = 'swift' if variant.startswith('swift') else 'ts' if variant in ('node', 'bun') else 'kt' if variant == 'kotlin' else 'rs'
     require(f'Kernels.{suffix}' in snapshots and f'cn_rt.{suffix}' in snapshots, 'generated kernel or runtime source missing')
     verify_profile(report, variant, metadata, snapshots)
+    hashes = report['binaryHashes']
+    require(bool(hashes) == (variant not in ('node', 'bun')) and all(
+        name.startswith('target/interval-kernels/') and '..' not in Path(name).parts and re.fullmatch('[0-9a-f]{64}', digest)
+        for name, digest in hashes.items()), 'binary fingerprints differ')
+    program = metadata[report['checks'][0]['metadata']][0]['command'][:-4]
+    if variant in ('node', 'bun'):
+        require(len(program) == 2 and program[0] == variant and program[1].endswith(
+            f'/target/interval-kernels/{variant}/generated/Kernels.ts'), 'TypeScript program differs')
+    elif variant == 'kotlin':
+        require(len(program) == 4 and program[:2] == ['java', '-cp'] and program[-1] == 'KernelsKt' and
+                any(name.endswith('/KernelsKt.class') for name in hashes), 'Kotlin program differs')
+        jars = report['kotlinJarHashes']
+        require(len(jars) == 7 and all(re.fullmatch('[0-9a-f]{64}', value) for value in jars.values()) and any(
+            name.startswith('kotlinx-coroutines-core-jvm') and digest ==
+            '5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd'
+            for name, digest in jars.items()), 'Kotlin artifact pins differ')
+    else:
+        require(len(program) == 1 and len(hashes) == 1 and program[0].endswith('/' + next(iter(hashes))), 'native program differs')
     commands = [record['command'] for record, _ in metadata.values()]
     require(sum(command[:3] == ['cargo', '+1.98', 'run'] and command[-1].endswith('/interval-proof/Cargo.toml')
                 for command in commands) == 1, 'computed kernel marks missing')
@@ -76,7 +98,7 @@ def audit(report, sha, allow_dirty=False, measurements=False):
         last = order[name]
         exercised.add(name)
         record, outcome = metadata[name]
-        require(record['command'][-4:] == [form, workload, str(repeats), str(size)], 'case argv differs')
+        require(record['command'] == [*program, form, workload, str(repeats), str(size)], 'case argv differs')
         expected = dict(exit=0, stdout=b'2295000000\n', stderr=b'') if workload == 'wide-bytes' else dict(
             exit=70, stdout=b'', stderr=b'canoa: trap: integer overflow\n') if stress else dict(
             exit=0, stdout=oracle.expected(workload, repeats, size), stderr=b'')
@@ -136,7 +158,7 @@ def audit(report, sha, allow_dirty=False, measurements=False):
                 command = record['command']
                 timer = '/usr/bin/time' if report['host'].startswith('Linux') else 'gtime'
                 require(command[:4] == [timer, '-f', '%M', '-o'] and command[5] == '--' and Path(command[4]).name == Path(row['rss']).name
-                        and command[-4:] == [form, workload, str(n), str(extent)], 'timed command differs')
+                        and command[6:] == [*program, form, workload, str(n), str(extent)], 'timed command differs')
                 require(outcome == dict(exit=0, stdout=oracle.expected(workload, n, extent), stderr=b''), 'timed output differs')
                 require(row['seconds'] == record['elapsedSeconds'] and re.fullmatch(r'\d+\s*', row['rssRaw']) and
                         row['rssKB'] == int(row['rssRaw']) > 0, 'timing or RSS differs')
