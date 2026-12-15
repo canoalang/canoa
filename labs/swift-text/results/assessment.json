@@ -1,0 +1,12 @@
+{
+  "nativeStorageMeetsL7": true,
+  "representationConclusion": "written review required",
+  "formalFixedHostBaseline": "unverified",
+  "foreignStringPolicy": "unchecked in 0.1",
+  "producerRevisions": [
+    "c8da1386888169d8cfaaee3224e8de57f77d069d"
+  ],
+  "workflowRuns": [
+    "49505672031"
+  ]
+}

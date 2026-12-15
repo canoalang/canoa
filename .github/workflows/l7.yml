@@ -43,6 +43,7 @@ jobs:
         run: |
           python3 ci/record.py l7-controls -- python3 -B labs/swift-text/test_run.py
           python3 ci/record.py l7-protocol -- python3 -B labs/parameter-modes/test_measure.py
+          python3 ci/record.py l7-audit-controls -- python3 -B labs/swift-text/test_analyze.py
       - name: Verify all five variants
         run: |
           for variant in swift swift-mainactor node bun kotlin; do
