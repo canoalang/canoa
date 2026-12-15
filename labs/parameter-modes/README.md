@@ -65,7 +65,8 @@ line makes every-path `walk` owned too, giving the same native kernel as
 some-path for this example. It cannot repair E9's amplification.
 
 Two-entry `walk` consumes the root at its owning entry, moving a root leaf
-directly. Its readonly `visit` calls the readonly entry for child views. It
+directly and otherwise selects the owning `visit`. That entry still calls the
+readonly `walk` entry for child views. It
 does not move elements out of an ordinary loop. Thus it copies the same leaves
 as every-path except for depth zero, where it moves the root and copies nothing.
 These are handwritten experimental ports, not emitted compiler output or an

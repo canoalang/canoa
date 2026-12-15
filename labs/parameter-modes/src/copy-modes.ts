@@ -54,7 +54,11 @@ function visitOwned(node: Node, out: Node[], copies: Copies): void {
 
 function twoEntries(node: Node, out: Node[], copies: Copies): void {
   if (node.kids.length === 0) out.push(node)
-  else visitReadonly(node, out, copies)
+  else visitTwoOwned(node, out, copies)
+}
+
+function visitTwoOwned(node: Node, out: Node[], copies: Copies): void {
+  for (const child of node.kids) readonly(child, out, copies)
 }
 
 const shape = process.argv[2]

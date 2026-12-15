@@ -54,7 +54,11 @@ nonisolated struct Copies {
 
 @MainActor func twoEntries(_ node: consuming Node, _ out: inout [Node], _ copies: inout Copies) {
   if node.kids.isEmpty { out.append(consume node) }
-  else { visitReadonly(node, &out, &copies) }
+  else { visitTwoOwned(consume node, &out, &copies) }
+}
+
+@MainActor func visitTwoOwned(_ node: consuming Node, _ out: inout [Node], _ copies: inout Copies) {
+  for child in node.kids { readonly(child, &out, &copies) }
 }
 
 @main struct Run {

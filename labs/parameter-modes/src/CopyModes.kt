@@ -49,7 +49,11 @@ private fun visitOwned(node: Node, out: MutableList<Node>, copies: Copies) {
 
 private fun twoEntries(node: Node, out: MutableList<Node>, copies: Copies) {
   if (node.kids.isEmpty()) out.add(node)
-  else visitReadonly(node, out, copies)
+  else visitTwoOwned(node, out, copies)
+}
+
+private fun visitTwoOwned(node: Node, out: MutableList<Node>, copies: Copies) {
+  for (child in node.kids) readonly(child, out, copies)
 }
 
 fun main(args: Array<String>) {

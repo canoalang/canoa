@@ -86,7 +86,13 @@ fn two_entries(node: Node, out: &mut Vec<Node>, copies: &mut Copies) {
     if node.kids.is_empty() {
         out.push(node);
     } else {
-        visit_readonly(&node, out, copies);
+        visit_two_owned(node, out, copies);
+    }
+}
+
+fn visit_two_owned(node: Node, out: &mut Vec<Node>, copies: &mut Copies) {
+    for child in &node.kids {
+        readonly(child, out, copies);
     }
 }
 
