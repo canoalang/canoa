@@ -1,0 +1,91 @@
+name: L7 Swift text experiment
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'labs/swift-text/**'
+      - 'labs/parameter-modes/measure.py'
+      - 'ci/**'
+      - 'tests/conformance/package*.json'
+      - '.github/workflows/l7.yml'
+  pull_request:
+    paths:
+      - 'labs/swift-text/**'
+      - 'labs/parameter-modes/measure.py'
+      - 'ci/**'
+      - 'tests/conformance/package*.json'
+      - '.github/workflows/l7.yml'
+permissions:
+  contents: read
+jobs:
+  correctness:
+    if: github.event_name != 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04, xcode-27]
+    runs-on: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install pinned tools
+        run: python3 ci/record.py l7-install -- bash ci/install.sh ${{ runner.os == 'macOS' && 'macos' || 'linux' }}
+      - name: Verify failure controls and measurement arithmetic
+        run: |
+          python3 ci/record.py l7-controls -- python3 -B labs/swift-text/test_run.py
+          python3 ci/record.py l7-protocol -- python3 -B labs/parameter-modes/test_measure.py
+      - name: Verify all five variants
+        run: |
+          for variant in swift swift-mainactor node bun kotlin; do
+            python3 -B labs/swift-text/run.py --variant "$variant" || exit $?
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: l7-correctness-${{ matrix.image }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/ci-evidence/
+          if-no-files-found: error
+          retention-days: 14
+  measurement:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04, xcode-27]
+        variant: [swift, swift-mainactor, node, bun, kotlin]
+    runs-on: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install pinned tools
+        run: python3 ci/record.py l7-install -- bash ci/install.sh ${{ runner.os == 'macOS' && 'macos' || 'linux' }}
+      - name: Install GNU time on macOS
+        if: runner.os == 'macOS'
+        run: python3 ci/record.py l7-time-install -- brew install gnu-time
+      - name: Collect paired measurements
+        run: python3 -B labs/swift-text/run.py --variant ${{ matrix.variant }} --measure --size 100
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: l7-measurements-${{ matrix.image }}-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/ci-evidence/
+          if-no-files-found: error
+          retention-days: 14
