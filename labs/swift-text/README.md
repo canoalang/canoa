@@ -1,8 +1,11 @@
 # L7: Swift scalar text and foreign boundaries
 
-Status: **partial M2-02**. The ports and collector check semantics; hosted
-measurements and the native-storage versus wrapper conclusion remain pending.
-No passing lab gate or compiler implementation is claimed.
+Status: **M2-02 experiment complete**. All ten hosted collections pass the
+independent audit; the eight budgeted Swift rows meet both 1.5 limits. Keep
+native `String` storage with STR5's scalar helpers and key adapter. See the
+[written conclusion](CONCLUSION.md), [all ratios](results/ratios.md) and
+[assessment](results/assessment.json). The fixed-host regression baseline remains
+unverified; these handwritten experiments do not implement the compiler feature.
 
 Authority: [ROAD L7](../../spec/decisions/ROAD-scope-and-order.md),
 [STR1, STR2 and STR5](../../spec/decisions/STR-text.md), and the
@@ -133,5 +136,33 @@ written. Collection success alone never changes the language rule or lab gate.
 The CI correctness matrix covers Linux and macOS. Manual dispatch runs ten
 measurement jobs: five variants on both hosts. Hosted results are one-off lab
 evidence; the fixed `canoa-bench`/`canoa-bench-mac` regression baseline from testing
-§12.4 remains unverified. Final M2-02 closure requires all hosted raw results,
-an independent audit, threshold assessment and written representation conclusion.
+§12.4 remains unverified. The committed raw results, independent threshold
+assessment and written representation conclusion supply the M2-02 experiment's
+review evidence.
+
+## Independent audit
+
+Keep each downloaded artifact's directory name, then run:
+
+```sh
+python3 -B labs/swift-text/test_analyze.py
+python3 -B labs/swift-text/analyze.py --input /path/to/downloaded-artifacts
+```
+
+The auditor requires all ten host/variant collections at one size. It verifies
+every measured repository input against this checkout, every compiled source
+snapshot, the complete strict TypeScript configuration, tool/version records,
+workflow identities, clean tracked state, native argv, exits, stdout/stderr bytes
+and retained GNU-time RSS. It independently recomputes discarded-pair medians,
+net times, both ratios and the absolute incremental boundary cost. Bootstrap or
+post-processing revisions can differ only where each report's measured inputs
+remain byte-identical to the reviewed checkout.
+
+It publishes compact JSON with every trial, actual command metadata, raw stream
+bytes and generated build inputs only after complete coverage passes. The ratio
+table includes unbudgeted cases; the assessment requires all eight budgeted
+Swift rows to pass. Collection alone supplies no representation ruling or
+foreign-boundary policy change. Eight controls include changed-source rejection,
+missing-variant rejection, failure to publish incomplete evidence, independent
+median arithmetic and rejection of the incomplete strict profile caught during
+the foundation review.
