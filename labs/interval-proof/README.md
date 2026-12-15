@@ -1,7 +1,8 @@
 # L8: integer interval proofs
 
-Status: analysis, native correctness and benchmark collection in progress for M2-03. This is not a completed lab,
-a production compiler feature, or evidence that a performance gate passed.
+Status: interval/native evidence and all eight hosted measurements are recorded.
+See [CONCLUSION.md](CONCLUSION.md) for the 13 native-view time misses and the
+unresolved numeric scoring decision. No formal fixed-host gate is established.
 
 The executable computes marks from typed integer/control-flow projections of
 the eight kernels in `../number-tower/kernels.cn`. The projections preserve
@@ -182,19 +183,33 @@ python3 -B labs/interval-proof/test_audit_kernels.py --report target/ci-evidence
 
 Push/PR correctness runs all six native and benchmark profiles on both hosts.
 Manual workflow dispatch measures all six profiles on Linux and both Swift
-profiles on macOS, matching testing §12.4's target/host split. No official
-measurements or budget pass are claimed by this preparation patch.
+profiles on macOS, matching testing §12.4's target/host split. The completed
+collection and its unchanged-start comparisons are in [results/](results/).
 
-## Work remaining before the L8 conclusion
+## Reproduce the published results
 
-- Collect the eight complete measurement datasets from a reviewed clean revision.
-- Independently audit and preserve the packed reports and failures.
-- Publish proof classes, missed optimizations, individual budget comparisons and
-  an accepted rule or explicit unresolved decision. No start value has changed.
+The producer is revision `3132e8ec4546a63bd2641226f1d5a5f23f741dcd`.
+Use this results revision, whose producer files remain byte-identical, or supply
+those exact producer sources when auditing a later checkout. The compact archive
+retains raw command metadata, streams, generated inputs, RSS and all trials:
+
+```sh
+python3 -B labs/interval-proof/analyze_kernels.py --verify labs/interval-proof/results --sha 3132e8ec4546a63bd2641226f1d5a5f23f741dcd
+```
+
+To verify the original sidecars too, download the artifacts while they remain
+available. The exporter refuses a missing, repeated or mixed-run dataset before
+writing output. Its five publication controls use copies of the actual data:
+
+```sh
+gh run download 49546589712 --pattern 'l8-measurements-*' --dir target/l8-measurements
+python3 -B labs/interval-proof/analyze_kernels.py --input target/l8-measurements --sha 3132e8ec4546a63bd2641226f1d5a5f23f741dcd --output target/l8-reproduced-results
+python3 -B labs/interval-proof/test_analyze_kernels.py --input target/l8-measurements --sha 3132e8ec4546a63bd2641226f1d5a5f23f741dcd
+```
 
 The existing numeric-loop-int starts remain 2.0 on TypeScript/Rust/Swift and
 2.2 on Kotlin; matrix starts remain 2.0 and 4.0 respectively. TEST4 permits a
-lab to change a start once in writing, but no such change is proposed yet.
+lab to change a start once in writing; this lab adopts no start-value change.
 The historical survey recommendation R5-130 describes an aggregate over L2
 kernels; the adopted TEST4 text does not define that aggregate. Report individual
 measurements and preserve this unresolved scoring decision until it is settled.
