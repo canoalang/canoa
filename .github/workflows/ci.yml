@@ -21,6 +21,7 @@ jobs:
           java-version: '25'
       - run: python3 ci/test_swift.py
       - run: python3 ci/test_fetch_verified.py
+      - run: python3 -B -m unittest discover -s tests/diagnostics -p test_backlog.py
       - name: Cache the pinned Kotlin coroutines jar
         uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:

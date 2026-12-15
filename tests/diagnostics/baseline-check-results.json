@@ -1,0 +1,308 @@
+[
+  {
+    "path": "check/functions-argument-count.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/functions-missing-parameter-type.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/functions-missing-result-type.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/functions-missing-return-value.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/functions-missing-return.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/functions-return-value-in-void.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/functions-unreachable-code.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/functions-unused-declaration.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/modules-main-form",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/modules-missing-import",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/modules-name-not-exported",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/modules-same-name",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/modules-top-level-statement.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/modules-unused-import",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/names-reserved-prefix.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/numbers-division-and-store.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/numbers-division-gives-float.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/numbers-literal-out-of-range.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/numbers-operator-types.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-bad-escape.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-break-outside-loop.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-expected-expression.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-for-binding.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-for-let.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-number-digits.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-number-leading-dot.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-number-leading-zero.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-number-prefix.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-number-separator.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-number-suffix.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-octal-escape.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-string-prefix.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-surrogate-escape.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-ts-for-assign.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/syntax-two-dot-range.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/text-string-plus.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/types-chained-comparison.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/types-duplicate-name.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/types-not-bool.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/types-not-callable.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/types-type-mismatch.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/types-unknown-member.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/types-unknown-name-legacy.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/types-unknown-name.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/types-unknown-type.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/types-use-before-declaration.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/values-assign-to-read-only.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/values-binding-without-value.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/values-dropped-value.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/values-let-never-changes.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  },
+  {
+    "path": "check/values-unused-binding.cn",
+    "reason": "",
+    "result": "ok",
+    "runs": []
+  }
+]

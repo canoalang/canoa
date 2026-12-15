@@ -1,0 +1,544 @@
+[
+  {
+    "task": "M1-04",
+    "reason": "Reachable scalar lexer/parser rejection; add a marked case and error page.",
+    "fixture": "source",
+    "codes": [
+      "CN1001",
+      "CN1002",
+      "CN1003",
+      "CN1004",
+      "CN1005",
+      "CN1006",
+      "CN1007",
+      "CN1008",
+      "CN1009",
+      "CN1010",
+      "CN1011",
+      "CN1012",
+      "CN1013",
+      "CN1014",
+      "CN1015",
+      "CN1016",
+      "CN1017",
+      "CN1018",
+      "CN1101",
+      "CN1103",
+      "CN1104",
+      "CN1107",
+      "CN1109",
+      "CN1110",
+      "CN1111",
+      "CN1112",
+      "CN1120",
+      "CN1127",
+      "CN1130",
+      "CN1131",
+      "CN1137",
+      "CN1139",
+      "CN1140",
+      "CN1141",
+      "CN1201"
+    ]
+  },
+  {
+    "task": "M1-04",
+    "reason": "Scalar names, calls, operators or control flow can expose this diagnostic.",
+    "fixture": "source",
+    "codes": [
+      "CN2001",
+      "CN2002",
+      "CN2003",
+      "CN2004",
+      "CN2005",
+      "CN2007",
+      "CN2014",
+      "CN2016",
+      "CN2017",
+      "CN2018",
+      "CN2120",
+      "CN2121",
+      "CN2122",
+      "CN2123",
+      "CN2126",
+      "CN2131",
+      "CN2301",
+      "CN2303",
+      "CN2313",
+      "CN2315",
+      "CN2317",
+      "CN2322",
+      "CN2325",
+      "CN2338",
+      "CN2339",
+      "CN2341",
+      "CN2601",
+      "CN2607",
+      "CN2608",
+      "CN2609",
+      "CN2610",
+      "CN2611",
+      "CN2612",
+      "CN2613",
+      "CN2614",
+      "CN2705",
+      "CN2706",
+      "CN3009",
+      "CN9002",
+      "CN9004",
+      "CN9005",
+      "CN9006"
+    ]
+  },
+  {
+    "task": "M1-04",
+    "reason": "Scalar prelude property called as a method; no collection or generic support needed.",
+    "fixture": "source",
+    "codes": [
+      "CN2503"
+    ]
+  },
+  {
+    "task": "M1-04",
+    "reason": "Single-package module lookup, export or scalar entry validation.",
+    "fixture": "source",
+    "codes": [
+      "CN2200",
+      "CN2201",
+      "CN2202",
+      "CN2203",
+      "CN2204",
+      "CN2205",
+      "CN2209",
+      "CN2211",
+      "CN2212"
+    ]
+  },
+  {
+    "task": "M2-06",
+    "reason": "Record field identity, construction, update and exported record visibility.",
+    "fixture": "source",
+    "codes": [
+      "CN2006",
+      "CN2106",
+      "CN2107",
+      "CN2118",
+      "CN2207",
+      "CN2330",
+      "CN2331",
+      "CN2332",
+      "CN2333",
+      "CN2334",
+      "CN2335"
+    ]
+  },
+  {
+    "task": "M2-07",
+    "reason": "Optional types, coalescing, narrowing or optional-chain places.",
+    "fixture": "source",
+    "codes": [
+      "CN2103",
+      "CN2128",
+      "CN2130",
+      "CN2316",
+      "CN2320",
+      "CN2324",
+      "CN2326",
+      "CN2401",
+      "CN9003"
+    ]
+  },
+  {
+    "task": "M2-08",
+    "reason": "Array destructuring requires array support before general match checking.",
+    "fixture": "source",
+    "codes": [
+      "CN2403"
+    ]
+  },
+  {
+    "task": "M2-08",
+    "reason": "Typed arrays, tuples, indexing, collection literals or iteration.",
+    "fixture": "source",
+    "codes": [
+      "CN2104",
+      "CN2114",
+      "CN2115",
+      "CN2328",
+      "CN2336",
+      "CN2337",
+      "CN2340",
+      "CN2343"
+    ]
+  },
+  {
+    "task": "M2-09",
+    "reason": "Enum variants, payloads, patterns or exhaustive match control flow.",
+    "fixture": "source",
+    "codes": [
+      "CN2011",
+      "CN2012",
+      "CN2013",
+      "CN2108",
+      "CN2109",
+      "CN2110",
+      "CN2119",
+      "CN2329",
+      "CN2402",
+      "CN2404",
+      "CN2405",
+      "CN2406",
+      "CN2407",
+      "CN2408",
+      "CN2409"
+    ]
+  },
+  {
+    "task": "M2-10",
+    "reason": "Generic arguments, capability checks or impl/self method resolution.",
+    "fixture": "source",
+    "codes": [
+      "CN2008",
+      "CN2009",
+      "CN2010",
+      "CN2015",
+      "CN2101",
+      "CN2102",
+      "CN2111",
+      "CN2112",
+      "CN2127",
+      "CN2208",
+      "CN2306",
+      "CN2311",
+      "CN2321",
+      "CN2323",
+      "CN2501",
+      "CN2502",
+      "CN2606",
+      "CN2616",
+      "CN2617",
+      "CN2618"
+    ]
+  },
+  {
+    "task": "M2-11",
+    "reason": "Result values, dropped Result diagnostics or try propagation.",
+    "fixture": "source",
+    "codes": [
+      "CN2615",
+      "CN2619",
+      "CN2620",
+      "CN2621"
+    ]
+  },
+  {
+    "task": "M2-12",
+    "reason": "Map/Set collection construction and lookup.",
+    "fixture": "source",
+    "codes": [
+      "CN2113",
+      "CN2129"
+    ]
+  },
+  {
+    "task": "M2-13",
+    "reason": "Contextual function values, lambdas, module state or inference cycles.",
+    "fixture": "source",
+    "codes": [
+      "CN2105",
+      "CN2210",
+      "CN2307",
+      "CN2308",
+      "CN2309",
+      "CN2310",
+      "CN2312",
+      "CN3104"
+    ]
+  },
+  {
+    "task": "M2-14",
+    "reason": "Places, parameter views, overlapping access or dead changes.",
+    "fixture": "source",
+    "codes": [
+      "CN2116",
+      "CN2304",
+      "CN2305",
+      "CN2342",
+      "CN3001",
+      "CN3002",
+      "CN3003",
+      "CN3004",
+      "CN3005",
+      "CN3006",
+      "CN3007",
+      "CN3008"
+    ]
+  },
+  {
+    "task": "M2-16",
+    "reason": "Ownership/facts optimization warnings and chain optimization diagnostics.",
+    "fixture": "source",
+    "codes": [
+      "CN3101",
+      "CN3102",
+      "CN3103",
+      "CN9007"
+    ]
+  },
+  {
+    "task": "M3-01",
+    "reason": "Fixed-width numeric operands, bit operators or power.",
+    "fixture": "source",
+    "codes": [
+      "CN2124",
+      "CN2314",
+      "CN2318",
+      "CN2319"
+    ]
+  },
+  {
+    "task": "M3-02",
+    "reason": "Char/scalar text indexing, text search semantics or scalar-loop lint.",
+    "fixture": "source",
+    "codes": [
+      "CN2125",
+      "CN2327",
+      "CN2704",
+      "CN2707",
+      "CN9008"
+    ]
+  },
+  {
+    "task": "M3-03",
+    "reason": "Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.",
+    "fixture": "source",
+    "codes": [
+      "CN1019",
+      "CN1020",
+      "CN1021",
+      "CN1022",
+      "CN1102",
+      "CN1105",
+      "CN1106",
+      "CN1108",
+      "CN1113",
+      "CN1114",
+      "CN1115",
+      "CN1116",
+      "CN1117",
+      "CN1118",
+      "CN1119",
+      "CN1121",
+      "CN1122",
+      "CN1123",
+      "CN1124",
+      "CN1125",
+      "CN1126",
+      "CN1128",
+      "CN1129",
+      "CN1132",
+      "CN1133",
+      "CN1134",
+      "CN1135",
+      "CN1136",
+      "CN1138",
+      "CN1202",
+      "CN1501",
+      "CN1502",
+      "CN1503",
+      "CN1504",
+      "CN1505",
+      "CN1506",
+      "CN1507",
+      "CN1508",
+      "CN1509",
+      "CN1510",
+      "CN1511",
+      "CN1512",
+      "CN1513",
+      "CN1514",
+      "CN1515",
+      "CN1516",
+      "CN1517",
+      "CN1518",
+      "CN1519",
+      "CN1520",
+      "CN1521",
+      "CN1522",
+      "CN1523",
+      "CN1524",
+      "CN1525",
+      "CN1526",
+      "CN1527",
+      "CN1528",
+      "CN1529",
+      "CN1530",
+      "CN1531",
+      "CN1532",
+      "CN1533",
+      "CN1534",
+      "CN1535",
+      "CN1536",
+      "CN1537",
+      "CN1538",
+      "CN1539",
+      "CN1540",
+      "CN1541",
+      "CN1542",
+      "CN1543",
+      "CN1544",
+      "CN1545",
+      "CN1546",
+      "CN1547",
+      "CN1548"
+    ]
+  },
+  {
+    "task": "M3-03",
+    "reason": "Remaining call syntax, parameter defaults/rest or prelude property use.",
+    "fixture": "source",
+    "codes": [
+      "CN2302",
+      "CN2602",
+      "CN2603",
+      "CN2605"
+    ]
+  },
+  {
+    "task": "M3-04",
+    "reason": "Test declaration name validation when test blocks become executable.",
+    "fixture": "source",
+    "codes": [
+      "CN2624"
+    ]
+  },
+  {
+    "task": "M4-01",
+    "reason": "Package/re-export graph, manifest, entry path or output-root validation.",
+    "fixture": "project",
+    "codes": [
+      "CN2206",
+      "CN5001",
+      "CN5002",
+      "CN5003",
+      "CN5004",
+      "CN5005",
+      "CN5006",
+      "CN5101",
+      "CN5102",
+      "CN5103",
+      "CN5104",
+      "CN5105",
+      "CN5106",
+      "CN5107",
+      "CN5108",
+      "CN5109",
+      "CN5110",
+      "CN5111"
+    ]
+  },
+  {
+    "task": "M4-02",
+    "reason": "Public boundary, native exported names or recorded API comparison.",
+    "fixture": "project",
+    "codes": [
+      "CN4005",
+      "CN4006",
+      "CN4007",
+      "CN4008",
+      "CN4009",
+      "CN4010",
+      "CN4011",
+      "CN4013",
+      "CN4501",
+      "CN4502",
+      "CN4701",
+      "CN4702",
+      "CN4703",
+      "CN4704",
+      "CN4705",
+      "CN4706",
+      "CN4707"
+    ]
+  },
+  {
+    "task": "M5-03",
+    "reason": "Conditional target/platform names, availability or branch signature equality.",
+    "fixture": "project",
+    "codes": [
+      "CN4401",
+      "CN4402",
+      "CN4403"
+    ]
+  },
+  {
+    "task": "M5-04",
+    "reason": "Async/task operands, async defaults, dropped tasks or initializer spawn.",
+    "fixture": "source",
+    "codes": [
+      "CN2117",
+      "CN2604",
+      "CN2622",
+      "CN2623",
+      "CN2701",
+      "CN2702",
+      "CN2703",
+      "CN3010"
+    ]
+  },
+  {
+    "task": "M5-05",
+    "reason": "Extern declaration validation or raw target block constraints.",
+    "fixture": "project",
+    "codes": [
+      "CN4001",
+      "CN4002",
+      "CN4003",
+      "CN4004",
+      "CN4012",
+      "CN4101",
+      "CN4201",
+      "CN4202",
+      "CN4203",
+      "CN4204",
+      "CN9001"
+    ]
+  },
+  {
+    "task": "M5-06",
+    "reason": "Native tool invocation, diagnostics mapping, missing tools or host settings.",
+    "fixture": "native",
+    "codes": [
+      "CN4601",
+      "CN4602",
+      "CN4603",
+      "CN5112",
+      "CN5201",
+      "CN5202",
+      "CN5203"
+    ]
+  },
+  {
+    "task": "M5-07",
+    "reason": "Typed foreign TypeScript imports, values, conversions or callbacks.",
+    "fixture": "project",
+    "codes": [
+      "CN4205",
+      "CN4301",
+      "CN4302",
+      "CN4303",
+      "CN4304",
+      "CN4305",
+      "CN4306",
+      "CN4307"
+    ]
+  },
+  {
+    "task": "M5-08",
+    "reason": "Json capability type arguments need generated codecs.",
+    "fixture": "source",
+    "codes": [
+      "CN2504"
+    ]
+  }
+]
