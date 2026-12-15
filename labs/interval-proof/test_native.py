@@ -16,6 +16,11 @@ class CollectorTests(unittest.TestCase):
         self.root_patch = patch.object(run_native, 'ROOT', self.root)
         self.root_patch.start()
         self.addCleanup(self.root_patch.stop)
+        # macOS platform.platform() may start `file` through subprocess too.
+        # Keep host discovery outside this fixture's mocked Git command.
+        host_patch = patch.object(run_native.platform, 'platform', return_value='test-host')
+        host_patch.start()
+        self.addCleanup(host_patch.stop)
         with patch.object(run_native.subprocess, 'check_output', return_value='test-sha\n'):
             self.session = run_native.Session('swift')
 
