@@ -1,4 +1,4 @@
-name: L8 interval analysis foundation
+name: L8 interval proofs and kernel experiment
 on:
   workflow_dispatch:
   push:
@@ -6,19 +6,28 @@ on:
       - 'labs/interval-proof/**'
       - 'crates/canoa_ir/**'
       - 'crates/canoa_base/**'
-      - 'ci/record.py'
+      - 'ci/**'
+      - 'crates/canoa_emit_*/runtime/**'
+      - 'labs/parameter-modes/measure.py'
+      - 'labs/parameter-modes/workload_oracle.py'
+      - 'tests/conformance/package*.json'
       - '.github/workflows/l8.yml'
   pull_request:
     paths:
       - 'labs/interval-proof/**'
       - 'crates/canoa_ir/**'
       - 'crates/canoa_base/**'
-      - 'ci/record.py'
+      - 'ci/**'
+      - 'crates/canoa_emit_*/runtime/**'
+      - 'labs/parameter-modes/measure.py'
+      - 'labs/parameter-modes/workload_oracle.py'
+      - 'tests/conformance/package*.json'
       - '.github/workflows/l8.yml'
 permissions:
   contents: read
 jobs:
   analysis:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -46,6 +55,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -70,11 +80,15 @@ jobs:
           set -e
           python3 ci/record.py l8-generator-tests -- python3 -B labs/interval-proof/test_generate.py
           python3 ci/record.py l8-collector-tests -- python3 -B labs/interval-proof/test_native.py
+          python3 ci/record.py l8-kernel-tests -- python3 -B labs/interval-proof/test_kernel_tools.py
       - name: Verify all six native profiles
         run: |
           set -e
           for variant in rust swift swift-mainactor node bun kotlin; do
             python3 -B labs/interval-proof/run_native.py --variant "$variant"
+            python3 -B labs/interval-proof/run_kernels.py --variant "$variant"
+            python3 -B labs/interval-proof/audit_kernels.py --report "target/ci-evidence/l8-$variant-kernels-report.json" --sha "${{ github.sha }}"
+            python3 -B labs/interval-proof/test_audit_kernels.py --report "target/ci-evidence/l8-$variant-kernels-report.json" --sha "${{ github.sha }}"
           done
       - name: Independently audit all native profiles
         run: |
@@ -85,6 +99,49 @@ jobs:
         if: always()
         with:
           name: l8-native-${{ matrix.image }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/ci-evidence/
+          if-no-files-found: error
+          retention-days: 14
+  measurement:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04]
+        variant: [rust, swift, swift-mainactor, node, bun, kotlin]
+        include:
+          - image: xcode-27
+            variant: swift
+          - image: xcode-27
+            variant: swift-mainactor
+    runs-on: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install pinned tools
+        run: python3 ci/record.py l8-install -- bash ci/install.sh ${{ runner.os == 'macOS' && 'macos' || 'linux' }}
+      - name: Install GNU time on macOS
+        if: runner.os == 'macOS'
+        run: python3 ci/record.py l8-time-install -- brew install gnu-time
+      - name: Collect and independently audit ordered pairs
+        run: |
+          set -e
+          python3 -B labs/interval-proof/run_kernels.py --variant "${{ matrix.variant }}" --measure
+          python3 ci/record.py l8-kernel-audit -- python3 -B labs/interval-proof/audit_kernels.py --report "target/ci-evidence/l8-${{ matrix.variant }}-kernels-report.json" --sha "${{ github.sha }}" --measurements
+          python3 ci/record.py l8-kernel-audit-controls -- python3 -B labs/interval-proof/test_audit_kernels.py --report "target/ci-evidence/l8-${{ matrix.variant }}-kernels-report.json" --sha "${{ github.sha }}" --measurements
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: l8-measurements-${{ matrix.image }}-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: target/ci-evidence/
           if-no-files-found: error
           retention-days: 14

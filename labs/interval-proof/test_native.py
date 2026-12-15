@@ -27,7 +27,7 @@ class CollectorTests(unittest.TestCase):
     def recorder(self, exit=0, stdout=b'', stderr=b'', command_exit=None, sha='test-sha', process_exit=None):
         def execute(command, **_kwargs):
             name = command[2]
-            self.assertNotIn('_', name)
+            self.assertRegex(name, r'^[a-z0-9-]+$')
             folder = self.root / 'target/ci-evidence'
             for stream, data in [('stdout', stdout), ('stderr', stderr)]:
                 (folder / f'{name}.{stream}').write_bytes(data)
@@ -40,7 +40,7 @@ class CollectorTests(unittest.TestCase):
     def test_expected_traps_preserve_all_streams_and_exit(self):
         expected = dict(exit=70, stdout=b'f ran\n', stderr=b'canoa: trap: index out of range\n')
         with patch.object(run_native.subprocess, 'run', side_effect=self.recorder(**expected)):
-            row, stdout = self.session.record('wrong_put', ['program'], expected=expected)
+            row, stdout = self.session.record('sumBytes_checked', ['program'], expected=expected)
         self.assertEqual(row['exit'], 70)
         self.assertEqual(stdout, b'f ran\n')
 

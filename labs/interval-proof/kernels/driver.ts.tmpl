@@ -1,0 +1,88 @@
+import { writeSync } from "node:fs";
+
+export const benchInputs: unknown[] = [];
+function data<T>(value: T): T { benchInputs.push(value); return value; }
+
+function next(seed: { value: number }): number {
+    seed.value = (Math.imul(seed.value, 1664525) + 1013904223) >>> 0;
+    return seed.value >>> 8;
+}
+function matrixChecksum(values: number[]): number {
+    let result = 0;
+    for (let i = 0; i < values.length; i++) result += values[i]! * (i % 97 + 1);
+    return result;
+}
+
+// @FUNCTION@
+function run_@FORM@(workload: string, repeats: number, size: number): number {
+    const seed: { value: number } = { value: 12345 };
+    let result = 0;
+    switch (workload) {
+    case "overflow-sum":
+        result = sum_@FORM@([9007199254740991, 1]); break;
+    case "overflow-dot":
+        result = dot_@FORM@([1 << 30], [1 << 30]); break;
+    case "overflow-format":
+        result = format_@FORM@(2, 9007199254740991); break;
+    case "overflow-sieve":
+        result = sieve_@FORM@(9007199254740991); break;
+    case "wide-bytes":
+        result = sum_bytes_@FORM@(new Uint8Array(9_000_000).fill(255)); break;
+    case "sum": {
+        const xs: number[] = data(Array.from({ length: size }, () => next(seed) % 1000));
+        for (let i = 0; i < repeats; i++) result += sum_@FORM@(xs);
+        break;
+    }
+    case "sumBytes": {
+        const xs: Uint8Array = data(Uint8Array.from({ length: size }, () => next(seed) % 256));
+        for (let i = 0; i < repeats; i++) result += sum_bytes_@FORM@(xs);
+        break;
+    }
+    case "dot": {
+        const a: number[] = data(Array.from({ length: size }, () => next(seed) % 41 - 20));
+        const b: number[] = data(Array.from({ length: size }, () => next(seed) % 41 - 20));
+        for (let i = 0; i < repeats; i++) result += dot_@FORM@(a, b);
+        break;
+    }
+    case "fib":
+        for (let i = 0; i < repeats; i++) result += fib_@FORM@(size);
+        break;
+    case "sieve":
+        for (let i = 0; i < repeats; i++) result += sieve_@FORM@(size);
+        break;
+    case "format":
+        for (let i = 0; i < repeats; i++) result += format_@FORM@(size, 0);
+        break;
+    case "bsearch": {
+        const xs: number[] = data(Array.from({ length: size }, (_, i) => i * 2));
+        const keys: number[] = data(Array.from({ length: Math.trunc(size / 5) }, () => next(seed) % (2 * size)));
+        for (let i = 0; i < repeats; i++) result += bsearch_all_@FORM@(xs, keys);
+        break;
+    }
+    case "matmul": {
+        const a: number[] = data(Array.from({ length: size * size }, (_, i) => (i * 17 + 3) % 7));
+        const b: number[] = data(Array.from({ length: size * size }, (_, i) => (i * 13 + 1) % 5));
+        for (let i = 0; i < repeats; i++) {
+            const c: number[] = new Array<number>(a.length).fill(0);
+            matmul_@FORM@(a, b, c, size);
+            result += matrixChecksum(c);
+        }
+        break;
+    }
+    default: throw new Error("unknown workload");
+    }
+    return result;
+}
+// @END_FUNCTION@
+
+const args: string[] = process.argv.slice(2);
+if (args.length !== 4) throw new Error("arguments");
+const repeats: number = Number(args[2]);
+const size: number = Number(args[3]);
+if (args[0] === "checked" || args[0] === "proved") rt.cn_start(false);
+let result: number;
+switch (args[0]) {
+    // @DISPATCH@
+default: throw new Error("unknown form");
+}
+writeSync(1, `${result}\n`);
