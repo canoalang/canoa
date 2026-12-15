@@ -1,0 +1,347 @@
+code	name	task	reason	marks	page	execution	failedCases	sample	sampleStatus	fixture
+CN1001	invalid-utf8	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-invalid-utf8.cn	proposed	source
+CN1002	lone-cr	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-lone-cr.cn	proposed	source
+CN1003	control-character	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-control-character.cn	proposed	source
+CN1004	direction-control	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-direction-control.cn	proposed	source
+CN1005	invalid-character	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-invalid-character.cn	proposed	source
+CN1006	unterminated-comment	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-unterminated-comment.cn	proposed	source
+CN1007	non-ascii-identifier	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-non-ascii-identifier.cn	proposed	source
+CN1008	number-suffix	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-number-suffix.cn:2	present	passed		tests/check/syntax-number-suffix.cn	existing	source
+CN1009	number-prefix	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-number-prefix.cn:2	present	passed		tests/check/syntax-number-prefix.cn	existing	source
+CN1010	number-separator	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-number-separator.cn:2	present	passed		tests/check/syntax-number-separator.cn	existing	source
+CN1011	number-digits	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-number-digits.cn:2	present	passed		tests/check/syntax-number-digits.cn	existing	source
+CN1012	number-leading-zero	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-number-leading-zero.cn:2	present	passed		tests/check/syntax-number-leading-zero.cn	existing	source
+CN1013	octal-escape	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-octal-escape.cn:2	present	passed		tests/check/syntax-octal-escape.cn	existing	source
+CN1014	bad-escape	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-bad-escape.cn:2	present	passed		tests/check/syntax-bad-escape.cn	existing	source
+CN1015	surrogate-escape	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-surrogate-escape.cn:2	present	passed		tests/check/syntax-surrogate-escape.cn	existing	source
+CN1016	unterminated-string	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-unterminated-string.cn	proposed	source
+CN1017	string-prefix	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-string-prefix.cn:2	present	passed		tests/check/syntax-string-prefix.cn	existing	source
+CN1018	unterminated-template	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-unterminated-template.cn	proposed	source
+CN1019	unterminated-raw-text	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-unterminated-raw-text.cn	proposed	source
+CN1020	raw-tag-space	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-raw-tag-space.cn	proposed	source
+CN1021	unterminated-attribute	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-unterminated-attribute.cn	proposed	source
+CN1022	unknown-directive	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-unknown-directive.cn	proposed	source
+CN1101	reserved-later	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-reserved-later.cn	proposed	source
+CN1102	typescript-word	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-typescript-word.cn	proposed	source
+CN1103	number-leading-dot	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-number-leading-dot.cn:2	present	passed		tests/check/syntax-number-leading-dot.cn	existing	source
+CN1104	empty-hole	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-empty-hole.cn	proposed	source
+CN1105	raw-text-place	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-raw-text-place.cn	proposed	source
+CN1106	attribute-space	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-attribute-space.cn	proposed	source
+CN1107	two-dot-range	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-two-dot-range.cn:2	present	passed		tests/check/syntax-two-dot-range.cn	existing	source
+CN1108	amp-place	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-amp-place.cn	proposed	source
+CN1109	statement-end	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-statement-end.cn	proposed	source
+CN1110	expected-token	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-expected-token.cn	proposed	source
+CN1111	expected-expression	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-expected-expression.cn:2	present	passed		tests/check/syntax-expected-expression.cn	existing	source
+CN1112	expected-type	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-expected-type.cn	proposed	source
+CN1113	expected-pattern	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-expected-pattern.cn	proposed	source
+CN1114	misplaced-attribute	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-misplaced-attribute.cn	proposed	source
+CN1115	misplaced-directive	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-misplaced-directive.cn	proposed	source
+CN1116	else-if-directive	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-else-if-directive.cn	proposed	source
+CN1117	condition-token	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-condition-token.cn	proposed	source
+CN1118	modifier-order	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-modifier-order.cn	proposed	source
+CN1119	extern-body	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-extern-body.cn	proposed	source
+CN1120	fn-expression-body	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-fn-expression-body.cn	proposed	source
+CN1121	where-clause	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-where-clause.cn	proposed	source
+CN1122	self-type	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-self-type.cn	proposed	source
+CN1123	impl-for	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-impl-for.cn	proposed	source
+CN1124	type-without-eq	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-type-without-eq.cn	proposed	source
+CN1125	extern-type-body	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-extern-type-body.cn	proposed	source
+CN1126	reexport-rename	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-reexport-rename.cn	proposed	source
+CN1127	function-type-parameter	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-function-type-parameter.cn	proposed	source
+CN1128	literal-type	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-literal-type.cn	proposed	source
+CN1129	field-separator	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-field-separator.cn	proposed	source
+CN1130	underscore-place	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-underscore-place.cn	proposed	source
+CN1131	misplaced-declaration	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-misplaced-declaration.cn	proposed	source
+CN1132	for-where	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-for-where.cn	proposed	source
+CN1133	paren-list	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-paren-list.cn	proposed	source
+CN1134	quoted-field	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-quoted-field.cn	proposed	source
+CN1135	computed-field	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-computed-field.cn	proposed	source
+CN1136	lambda-place	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-lambda-place.cn	proposed	source
+CN1137	exit-place	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-exit-place.cn	proposed	source
+CN1138	mixed-coalesce	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-mixed-coalesce.cn	proposed	source
+CN1139	loop-statement	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-loop-statement.cn	proposed	source
+CN1140	nesting-too-deep	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-nesting-too-deep.cn	proposed	source
+CN1141	for-binding	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-for-binding.cn:2	present	passed		tests/check/syntax-for-binding.cn	existing	source
+CN1201	missing-body	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.		missing	unmarked		tests/check/diagnostic-missing-body.cn	proposed	source
+CN1202	prelude-only-form	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-prelude-only-form.cn	proposed	source
+CN1501	ts-single-quote	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-single-quote.cn	proposed	source
+CN1502	ts-function	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-function.cn	proposed	source
+CN1503	ts-function-value	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-function-value.cn	proposed	source
+CN1504	ts-var	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-var.cn	proposed	source
+CN1505	ts-multi-binding	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-multi-binding.cn	proposed	source
+CN1506	ts-class	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-class.cn	proposed	source
+CN1507	ts-interface	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-interface.cn	proposed	source
+CN1508	ts-modifier	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-modifier.cn	proposed	source
+CN1509	ts-export-default	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-export-default.cn	proposed	source
+CN1510	ts-import-type	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-import-type.cn	proposed	source
+CN1511	ts-type-template	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-type-template.cn	proposed	source
+CN1512	ts-record-type	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-record-type.cn	proposed	source
+CN1513	ts-intersection	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-intersection.cn	proposed	source
+CN1514	ts-type-param-default	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-type-param-default.cn	proposed	source
+CN1515	ts-pattern-default	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-pattern-default.cn	proposed	source
+CN1516	ts-pattern-rest	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-pattern-rest.cn	proposed	source
+CN1517	ts-no-parens	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-no-parens.cn	proposed	source
+CN1518	ts-no-braces	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-no-braces.cn	proposed	source
+CN1519	ts-for-c	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-for-c.cn	proposed	source
+CN1520	ts-for-in	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-for-in.cn	proposed	source
+CN1521	ts-for-await	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-for-await.cn	proposed	source
+CN1522	ts-do-while	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-do-while.cn	proposed	source
+CN1523	ts-switch	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-switch.cn	proposed	source
+CN1524	ts-throw	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-throw.cn	proposed	source
+CN1525	ts-try-catch	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-try-catch.cn	proposed	source
+CN1526	ts-finally	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-finally.cn	proposed	source
+CN1527	ts-bare-block	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-bare-block.cn	proposed	source
+CN1528	ts-pre-increment	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-pre-increment.cn	proposed	source
+CN1529	ts-assign-value	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-assign-value.cn	proposed	source
+CN1530	ts-compound-assign	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-compound-assign.cn	proposed	source
+CN1531	ts-strict-equal	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-strict-equal.cn	proposed	source
+CN1532	ts-typeof	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-typeof.cn	proposed	source
+CN1533	ts-instanceof	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-instanceof.cn	proposed	source
+CN1534	ts-in	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-in.cn	proposed	source
+CN1535	ts-delete	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-delete.cn	proposed	source
+CN1536	ts-as	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-as.cn	proposed	source
+CN1537	ts-unary-power	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-unary-power.cn	proposed	source
+CN1538	ts-unary-plus	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-unary-plus.cn	proposed	source
+CN1539	ts-lambda-parens	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-lambda-parens.cn	proposed	source
+CN1540	ts-lambda-record	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-lambda-record.cn	proposed	source
+CN1541	lambda-parameter	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-lambda-parameter.cn	proposed	source
+CN1542	lambda-result-type	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-lambda-result-type.cn	proposed	source
+CN1543	ts-tagged-template	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-tagged-template.cn	proposed	source
+CN1544	ts-ternary-dot	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-ternary-dot.cn	proposed	source
+CN1545	ts-arm-comma	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-arm-comma.cn	proposed	source
+CN1546	ts-regex	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-regex.cn	proposed	source
+CN1547	ts-generic-lambda	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-ts-generic-lambda.cn	proposed	source
+CN1548	ts-for-assign	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.	tests/check/syntax-ts-for-assign.cn:2	present	passed		tests/check/syntax-ts-for-assign.cn	existing	source
+CN2001	duplicate-name	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/types-duplicate-name.cn:2	present	passed		tests/check/types-duplicate-name.cn	existing	source
+CN2002	type-as-value	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.		missing	unmarked		tests/check/diagnostic-type-as-value.cn	proposed	source
+CN2003	unknown-name	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/types-unknown-name-legacy.cn:4;tests/check/types-unknown-name.cn:2	present	passed		tests/check/types-unknown-name-legacy.cn	existing	source
+CN2004	unknown-type	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/types-unknown-type.cn:1	present	passed		tests/check/types-unknown-type.cn	existing	source
+CN2005	use-before-declaration	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/types-use-before-declaration.cn:2	present	passed		tests/check/types-use-before-declaration.cn	existing	source
+CN2006	duplicate-member	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-duplicate-member.cn	proposed	source
+CN2007	unknown-member	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/types-unknown-member.cn:2	present	passed		tests/check/types-unknown-member.cn	existing	source
+CN2008	method-without-call	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-method-without-call.cn	proposed	source
+CN2009	static-called-as-method	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-static-called-as-method.cn	proposed	source
+CN2010	function-called-as-method	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-function-called-as-method.cn	proposed	source
+CN2011	unknown-variant	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-unknown-variant.cn	proposed	source
+CN2012	variant-no-type	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-variant-no-type.cn	proposed	source
+CN2013	literal-for-enum	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-literal-for-enum.cn	proposed	source
+CN2014	reserved-prefix	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/names-reserved-prefix.cn:1	present	passed		tests/check/names-reserved-prefix.cn	existing	source
+CN2015	this-keyword	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-this-keyword.cn	proposed	source
+CN2016	label-not-on-loop	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.		missing	unmarked		tests/check/diagnostic-label-not-on-loop.cn	proposed	source
+CN2017	unknown-label	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.		missing	unmarked		tests/check/diagnostic-unknown-label.cn	proposed	source
+CN2018	break-outside-loop	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/syntax-break-outside-loop.cn:2	present	passed		tests/check/syntax-break-outside-loop.cn	existing	source
+CN2101	missing-type-arguments	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-missing-type-arguments.cn	proposed	source
+CN2102	type-argument-count	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-type-argument-count.cn	proposed	source
+CN2103	nested-optional	M2-07	Optional types, coalescing, narrowing or optional-chain places.		missing	unmarked		tests/check/diagnostic-nested-optional.cn	proposed	source
+CN2104	tuple-size	M2-08	Typed arrays, tuples, indexing, collection literals or iteration.		missing	unmarked		tests/check/diagnostic-tuple-size.cn	proposed	source
+CN2105	function-type-names	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-function-type-names.cn	proposed	source
+CN2106	field-order	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-field-order.cn	proposed	source
+CN2107	inline-to-named	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-inline-to-named.cn	proposed	source
+CN2108	raw-value-enum	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-raw-value-enum.cn	proposed	source
+CN2109	payload-field-kind	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-payload-field-kind.cn	proposed	source
+CN2110	variant-args	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-variant-args.cn	proposed	source
+CN2111	optional-type-argument	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-optional-type-argument.cn	proposed	source
+CN2112	optional-of-type-parameter	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-optional-of-type-parameter.cn	proposed	source
+CN2113	map-index	M2-12	Map/Set collection construction and lookup.		missing	unmarked		tests/check/diagnostic-map-index.cn	proposed	source
+CN2114	tuple-index	M2-08	Typed arrays, tuples, indexing, collection literals or iteration.		missing	unmarked		tests/check/diagnostic-tuple-index.cn	proposed	source
+CN2115	empty-array-no-type	M2-08	Typed arrays, tuples, indexing, collection literals or iteration.		missing	unmarked		tests/check/diagnostic-empty-array-no-type.cn	proposed	source
+CN2116	amp-function-value	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-amp-function-value.cn	proposed	source
+CN2117	async-mismatch	M5-04	Async/task operands, async defaults, dropped tasks or initializer spawn.		missing	unmarked		tests/check/diagnostic-async-mismatch.cn	proposed	source
+CN2118	alias-cycle	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-alias-cycle.cn	proposed	source
+CN2119	union-type	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-union-type.cn	proposed	source
+CN2120	void-value	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.		missing	unmarked		tests/check/diagnostic-void-value.cn	proposed	source
+CN2121	type-mismatch	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/types-type-mismatch.cn:2	present	passed		tests/check/types-type-mismatch.cn	existing	source
+CN2122	division-gives-float	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/numbers-division-and-store.cn:4;tests/check/numbers-division-gives-float.cn:2	present	passed		tests/check/numbers-division-and-store.cn	existing	source
+CN2123	start-as-float	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/numbers-division-and-store.cn:9	present	passed		tests/check/numbers-division-and-store.cn	existing	source
+CN2124	fixed-width-mismatch	M3-01	Fixed-width numeric operands, bit operators or power.		missing	unmarked		tests/check/diagnostic-fixed-width-mismatch.cn	proposed	source
+CN2125	char-string	M3-02	Char/scalar text indexing, text search semantics or scalar-loop lint.		missing	unmarked		tests/check/diagnostic-char-string.cn	proposed	source
+CN2126	literal-out-of-range	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/numbers-literal-out-of-range.cn:5	present	passed		tests/check/numbers-literal-out-of-range.cn	existing	source
+CN2127	not-display	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-not-display.cn	proposed	source
+CN2128	null-no-type	M2-07	Optional types, coalescing, narrowing or optional-chain places.		missing	unmarked		tests/check/diagnostic-null-no-type.cn	proposed	source
+CN2129	array-for-collection	M2-12	Map/Set collection construction and lookup.		missing	unmarked		tests/check/diagnostic-array-for-collection.cn	proposed	source
+CN2130	branch-types	M2-07	Optional types, coalescing, narrowing or optional-chain places.		missing	unmarked		tests/check/diagnostic-branch-types.cn	proposed	source
+CN2131	always-traps	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.		missing	unmarked		tests/check/diagnostic-always-traps.cn	proposed	source
+CN2200	same-module-name	M1-04	Single-package module lookup, export or scalar entry validation.	tests/check/modules-same-name/util.cn:1	present	passed		tests/check/modules-same-name/util.cn	existing	source
+CN2201	module-not-found	M1-04	Single-package module lookup, export or scalar entry validation.	tests/check/modules-missing-import/main.cn:1	present	passed		tests/check/modules-missing-import/main.cn	existing	source
+CN2202	import-leaves-source	M1-04	Single-package module lookup, export or scalar entry validation.		missing	unmarked		tests/check/diagnostic-import-leaves-source.cn	proposed	source
+CN2203	name-not-exported	M1-04	Single-package module lookup, export or scalar entry validation.	tests/check/modules-name-not-exported/main.cn:1	present	passed		tests/check/modules-name-not-exported/main.cn	existing	source
+CN2204	std-named-import	M1-04	Single-package module lookup, export or scalar entry validation.		missing	unmarked		tests/check/diagnostic-std-named-import.cn	proposed	source
+CN2205	bad-module-name	M1-04	Single-package module lookup, export or scalar entry validation.		missing	unmarked		tests/check/diagnostic-bad-module-name.cn	proposed	source
+CN2206	reexport-cycle	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-reexport-cycle/canoa.json	proposed	project
+CN2207	private-type-in-export	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-private-type-in-export.cn	proposed	source
+CN2208	visibility-in-impl	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-visibility-in-impl.cn	proposed	source
+CN2209	export-needs-type	M1-04	Single-package module lookup, export or scalar entry validation.		missing	unmarked		tests/check/diagnostic-export-needs-type.cn	proposed	source
+CN2210	exported-lambda	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-exported-lambda.cn	proposed	source
+CN2211	top-level-statement	M1-04	Single-package module lookup, export or scalar entry validation.	tests/check/modules-top-level-statement.cn:1	present	passed		tests/check/modules-top-level-statement.cn	existing	source
+CN2212	main-form	M1-04	Single-package module lookup, export or scalar entry validation.	tests/check/modules-main-form/main.cn:1	present	passed		tests/check/modules-main-form/main.cn	existing	source
+CN2301	not-callable	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/types-not-callable.cn:3	present	passed		tests/check/types-not-callable.cn	existing	source
+CN2302	spread-argument	M3-03	Remaining call syntax, parameter defaults/rest or prelude property use.		missing	unmarked		tests/check/diagnostic-spread-argument.cn	proposed	source
+CN2303	argument-count	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/functions-argument-count.cn:3	present	passed		tests/check/functions-argument-count.cn	existing	source
+CN2304	amp-missing	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-amp-missing.cn	proposed	source
+CN2305	amp-not-expected	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-amp-not-expected.cn	proposed	source
+CN2306	conflicting-type-arguments	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-conflicting-type-arguments.cn	proposed	source
+CN2307	cannot-infer-lambda-parameter	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-cannot-infer-lambda-parameter.cn	proposed	source
+CN2308	cannot-infer	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-cannot-infer.cn	proposed	source
+CN2309	lambda-parameter-count	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-lambda-parameter-count.cn	proposed	source
+CN2310	lambda-parameter-type	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-lambda-parameter-type.cn	proposed	source
+CN2311	generic-value-no-type	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-generic-value-no-type.cn	proposed	source
+CN2312	inference-cycle	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-inference-cycle.cn	proposed	source
+CN2313	whole-division	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.		missing	unmarked		tests/check/diagnostic-whole-division.cn	proposed	source
+CN2314	fixed-width-power	M3-01	Fixed-width numeric operands, bit operators or power.		missing	unmarked		tests/check/diagnostic-fixed-width-power.cn	proposed	source
+CN2315	string-plus	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/text-string-plus.cn:4	present	passed		tests/check/text-string-plus.cn	existing	source
+CN2316	optional-operand	M2-07	Optional types, coalescing, narrowing or optional-chain places.		missing	unmarked		tests/check/diagnostic-optional-operand.cn	proposed	source
+CN2317	operator-types	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/numbers-operator-types.cn:2	present	passed		tests/check/numbers-operator-types.cn	existing	source
+CN2318	bit-operator-types	M3-01	Fixed-width numeric operands, bit operators or power.		missing	unmarked		tests/check/diagnostic-bit-operator-types.cn	proposed	source
+CN2319	unsigned-shift	M3-01	Fixed-width numeric operands, bit operators or power.		missing	unmarked		tests/check/diagnostic-unsigned-shift.cn	proposed	source
+CN2320	optional-compare	M2-07	Optional types, coalescing, narrowing or optional-chain places.		missing	unmarked		tests/check/diagnostic-optional-compare.cn	proposed	source
+CN2321	not-comparable	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-not-comparable.cn	proposed	source
+CN2322	chained-comparison	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/types-chained-comparison.cn:2	present	passed		tests/check/types-chained-comparison.cn	existing	source
+CN2323	not-equatable	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-not-equatable.cn	proposed	source
+CN2324	never-null	M2-07	Optional types, coalescing, narrowing or optional-chain places.		missing	unmarked		tests/check/diagnostic-never-null.cn	proposed	source
+CN2325	not-bool	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/types-not-bool.cn:2	present	passed		tests/check/types-not-bool.cn	existing	source
+CN2326	assign-through-optional-chain	M2-07	Optional types, coalescing, narrowing or optional-chain places.		missing	unmarked		tests/check/diagnostic-assign-through-optional-chain.cn	proposed	source
+CN2327	string-index	M3-02	Char/scalar text indexing, text search semantics or scalar-loop lint.		missing	unmarked		tests/check/diagnostic-string-index.cn	proposed	source
+CN2328	not-indexable	M2-08	Typed arrays, tuples, indexing, collection literals or iteration.		missing	unmarked		tests/check/diagnostic-not-indexable.cn	proposed	source
+CN2329	is-payload-pattern	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-is-payload-pattern.cn	proposed	source
+CN2330	unknown-field	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-unknown-field.cn	proposed	source
+CN2331	duplicate-field	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-duplicate-field.cn	proposed	source
+CN2332	spread-not-record	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-spread-not-record.cn	proposed	source
+CN2333	field-overwritten	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-field-overwritten.cn	proposed	source
+CN2334	missing-field	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-missing-field.cn	proposed	source
+CN2335	record-no-type	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-record-no-type.cn	proposed	source
+CN2336	mixed-array	M2-08	Typed arrays, tuples, indexing, collection literals or iteration.		missing	unmarked		tests/check/diagnostic-mixed-array.cn	proposed	source
+CN2337	array-is-tuple	M2-08	Typed arrays, tuples, indexing, collection literals or iteration.		missing	unmarked		tests/check/diagnostic-array-is-tuple.cn	proposed	source
+CN2338	binding-without-value	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/values-binding-without-value.cn:2	present	passed		tests/check/values-binding-without-value.cn	existing	source
+CN2339	for-let	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/syntax-for-let.cn:2	present	passed		tests/check/syntax-for-let.cn	existing	source
+CN2340	not-iterable	M2-08	Typed arrays, tuples, indexing, collection literals or iteration.		missing	unmarked		tests/check/diagnostic-not-iterable.cn	proposed	source
+CN2341	local-fn	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.		missing	unmarked		tests/check/diagnostic-local-fn.cn	proposed	source
+CN2342	not-a-place	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-not-a-place.cn	proposed	source
+CN2343	tuple-part-assignment	M2-08	Typed arrays, tuples, indexing, collection literals or iteration.		missing	unmarked		tests/check/diagnostic-tuple-part-assignment.cn	proposed	source
+CN2401	optional-member	M2-07	Optional types, coalescing, narrowing or optional-chain places.		missing	unmarked		tests/check/diagnostic-optional-member.cn	proposed	source
+CN2402	payload-needs-narrowing	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-payload-needs-narrowing.cn	proposed	source
+CN2403	array-pattern	M2-08	Array destructuring requires array support before general match checking.		missing	unmarked		tests/check/diagnostic-array-pattern.cn	proposed	source
+CN2404	alternative-bindings	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-alternative-bindings.cn	proposed	source
+CN2405	pattern-type	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-pattern-type.cn	proposed	source
+CN2406	refutable-pattern	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-refutable-pattern.cn	proposed	source
+CN2407	non-exhaustive	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-non-exhaustive.cn	proposed	source
+CN2408	unreachable-arm	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-unreachable-arm.cn	proposed	source
+CN2409	arm-must-leave	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-arm-must-leave.cn	proposed	source
+CN2501	constraint-not-met	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-constraint-not-met.cn	proposed	source
+CN2502	impl-type-parameters	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-impl-type-parameters.cn	proposed	source
+CN2503	property-call	M1-04	Scalar prelude property called as a method; no collection or generic support needed.		missing	unmarked		tests/check/diagnostic-property-call.cn	proposed	source
+CN2504	json-type-argument	M5-08	Json capability type arguments need generated codecs.		missing	unmarked		tests/check/diagnostic-json-type-argument.cn	proposed	source
+CN2601	missing-parameter-type	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/functions-missing-parameter-type.cn:1	present	passed		tests/check/functions-missing-parameter-type.cn	existing	source
+CN2602	default-order	M3-03	Remaining call syntax, parameter defaults/rest or prelude property use.		missing	unmarked		tests/check/diagnostic-default-order.cn	proposed	source
+CN2603	rest-parameter	M3-03	Remaining call syntax, parameter defaults/rest or prelude property use.		missing	unmarked		tests/check/diagnostic-rest-parameter.cn	proposed	source
+CN2604	default-await	M5-04	Async/task operands, async defaults, dropped tasks or initializer spawn.		missing	unmarked		tests/check/diagnostic-default-await.cn	proposed	source
+CN2605	default-names-parameter	M3-03	Remaining call syntax, parameter defaults/rest or prelude property use.		missing	unmarked		tests/check/diagnostic-default-names-parameter.cn	proposed	source
+CN2606	self-position	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-self-position.cn	proposed	source
+CN2607	missing-result-type	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/functions-missing-result-type.cn:2	present	passed		tests/check/functions-missing-result-type.cn	existing	source
+CN2608	missing-return-value	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/functions-missing-return-value.cn:2	present	passed		tests/check/functions-missing-return-value.cn	existing	source
+CN2609	return-value-in-void	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/functions-return-value-in-void.cn:2	present	passed		tests/check/functions-return-value-in-void.cn	existing	source
+CN2610	return-in-never	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.		missing	unmarked		tests/check/diagnostic-return-in-never.cn	proposed	source
+CN2611	missing-return	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/functions-missing-return.cn:1	present	passed		tests/check/functions-missing-return.cn	existing	source
+CN2612	never-returns	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.		missing	unmarked		tests/check/diagnostic-never-returns.cn	proposed	source
+CN2613	unreachable-code	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/functions-unreachable-code.cn:3	present	passed		tests/check/functions-unreachable-code.cn	existing	source
+CN2614	dropped-value	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/values-dropped-value.cn:2	present	passed		tests/check/values-dropped-value.cn	existing	source
+CN2615	dropped-result	M2-11	Result values, dropped Result diagnostics or try propagation.		missing	unmarked		tests/check/diagnostic-dropped-result.cn	proposed	source
+CN2616	impl-foreign-type	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-impl-foreign-type.cn	proposed	source
+CN2617	impl-on-alias	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-impl-on-alias.cn	proposed	source
+CN2618	self-in-static	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-self-in-static.cn	proposed	source
+CN2619	try-outside-result	M2-11	Result values, dropped Result diagnostics or try propagation.		missing	unmarked		tests/check/diagnostic-try-outside-result.cn	proposed	source
+CN2620	try-on-optional	M2-11	Result values, dropped Result diagnostics or try propagation.		missing	unmarked		tests/check/diagnostic-try-on-optional.cn	proposed	source
+CN2621	try-error-type	M2-11	Result values, dropped Result diagnostics or try propagation.		missing	unmarked		tests/check/diagnostic-try-error-type.cn	proposed	source
+CN2622	await-operand	M5-04	Async/task operands, async defaults, dropped tasks or initializer spawn.		missing	unmarked		tests/check/diagnostic-await-operand.cn	proposed	source
+CN2623	spawn-operand	M5-04	Async/task operands, async defaults, dropped tasks or initializer spawn.		missing	unmarked		tests/check/diagnostic-spawn-operand.cn	proposed	source
+CN2624	test-name	M3-04	Test declaration name validation when test blocks become executable.		missing	unmarked		tests/check/diagnostic-test-name.cn	proposed	source
+CN2701	ts-floating-call	M5-04	Async/task operands, async defaults, dropped tasks or initializer spawn.		missing	unmarked		tests/check/diagnostic-ts-floating-call.cn	proposed	source
+CN2702	ts-await-sync	M5-04	Async/task operands, async defaults, dropped tasks or initializer spawn.		missing	unmarked		tests/check/diagnostic-ts-await-sync.cn	proposed	source
+CN2703	ts-then	M5-04	Async/task operands, async defaults, dropped tasks or initializer spawn.		missing	unmarked		tests/check/diagnostic-ts-then.cn	proposed	source
+CN2704	ts-index-of	M3-02	Char/scalar text indexing, text search semantics or scalar-loop lint.		missing	unmarked		tests/check/diagnostic-ts-index-of.cn	proposed	source
+CN2705	ts-import-default	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.		missing	unmarked		tests/check/diagnostic-ts-import-default.cn	proposed	source
+CN2706	ts-export-star	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.		missing	unmarked		tests/check/diagnostic-ts-export-star.cn	proposed	source
+CN2707	ts-string-split-empty	M3-02	Char/scalar text indexing, text search semantics or scalar-loop lint.		missing	unmarked		tests/check/diagnostic-ts-string-split-empty.cn	proposed	source
+CN3001	X1	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-X1.cn	proposed	source
+CN3002	X2	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-X2.cn	proposed	source
+CN3003	X3	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-X3.cn	proposed	source
+CN3004	X4	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-X4.cn	proposed	source
+CN3005	X5	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-X5.cn	proposed	source
+CN3006	X6	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-X6.cn	proposed	source
+CN3007	dead-change	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-dead-change.cn	proposed	source
+CN3008	shared-variable-type	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-shared-variable-type.cn	proposed	source
+CN3009	assign-to-read-only	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/values-assign-to-read-only.cn:3	present	passed		tests/check/values-assign-to-read-only.cn	existing	source
+CN3010	initializer-spawn	M5-04	Async/task operands, async defaults, dropped tasks or initializer spawn.		missing	unmarked		tests/check/diagnostic-initializer-spawn.cn	proposed	source
+CN3101	W1	M2-16	Ownership/facts optimization warnings and chain optimization diagnostics.		missing	unmarked		tests/check/diagnostic-W1.cn	proposed	source
+CN3102	W2	M2-16	Ownership/facts optimization warnings and chain optimization diagnostics.		missing	unmarked		tests/check/diagnostic-W2.cn	proposed	source
+CN3103	W3	M2-16	Ownership/facts optimization warnings and chain optimization diagnostics.		missing	unmarked		tests/check/diagnostic-W3.cn	proposed	source
+CN3104	initializer-effect	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-initializer-effect.cn	proposed	source
+CN4001	extern-duplicate-entry	M5-05	Extern declaration validation or raw target block constraints.		missing	unmarked		tests/check/diagnostic-extern-duplicate-entry/canoa.json	proposed	project
+CN4002	extern-name-collision	M5-05	Extern declaration validation or raw target block constraints.		missing	unmarked		tests/check/diagnostic-extern-name-collision/canoa.json	proposed	project
+CN4003	extern-rest-parameter	M5-05	Extern declaration validation or raw target block constraints.		missing	unmarked		tests/check/diagnostic-extern-rest-parameter/canoa.json	proposed	project
+CN4004	extern-pattern-parameter	M5-05	Extern declaration validation or raw target block constraints.		missing	unmarked		tests/check/diagnostic-extern-pattern-parameter/canoa.json	proposed	project
+CN4005	boundary-type	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-boundary-type/canoa.json	proposed	project
+CN4006	inline-record-in-public	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-inline-record-in-public/canoa.json	proposed	project
+CN4007	non-public-type-in-public	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-non-public-type-in-public/canoa.json	proposed	project
+CN4008	public-name-collision	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-public-name-collision/canoa.json	proposed	project
+CN4009	rust-reserved-public	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-rust-reserved-public/canoa.json	proposed	project
+CN4010	allcases-variant	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-allcases-variant/canoa.json	proposed	project
+CN4011	public-pattern-parameter	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-public-pattern-parameter/canoa.json	proposed	project
+CN4012	attribute-host-form	M5-05	Extern declaration validation or raw target block constraints.		missing	unmarked		tests/check/diagnostic-attribute-host-form/canoa.json	proposed	project
+CN4013	public-binding	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-public-binding/canoa.json	proposed	project
+CN4101	rust-raw-block-condition	M5-05	Extern declaration validation or raw target block constraints.		missing	unmarked		tests/check/diagnostic-rust-raw-block-condition/canoa.json	proposed	project
+CN4201	foreign-import-form	M5-05	Extern declaration validation or raw target block constraints.		missing	unmarked		tests/check/diagnostic-foreign-import-form/canoa.json	proposed	project
+CN4202	foreign-reexport	M5-05	Extern declaration validation or raw target block constraints.		missing	unmarked		tests/check/diagnostic-foreign-reexport/canoa.json	proposed	project
+CN4203	global-rename	M5-05	Extern declaration validation or raw target block constraints.		missing	unmarked		tests/check/diagnostic-global-rename/canoa.json	proposed	project
+CN4204	foreign-name-use	M5-05	Extern declaration validation or raw target block constraints.		missing	unmarked		tests/check/diagnostic-foreign-name-use/canoa.json	proposed	project
+CN4205	foreign-name-as-type	M5-07	Typed foreign TypeScript imports, values, conversions or callbacks.		missing	unmarked		tests/check/diagnostic-foreign-name-as-type/canoa.json	proposed	project
+CN4301	foreign-needs-type	M5-07	Typed foreign TypeScript imports, values, conversions or callbacks.		missing	unmarked		tests/check/diagnostic-foreign-needs-type/canoa.json	proposed	project
+CN4302	foreign-let-assignment	M5-07	Typed foreign TypeScript imports, values, conversions or callbacks.		missing	unmarked		tests/check/diagnostic-foreign-let-assignment/canoa.json	proposed	project
+CN4303	as-on-canoa-value	M5-07	Typed foreign TypeScript imports, values, conversions or callbacks.		missing	unmarked		tests/check/diagnostic-as-on-canoa-value/canoa.json	proposed	project
+CN4304	new-on-canoa-value	M5-07	Typed foreign TypeScript imports, values, conversions or callbacks.		missing	unmarked		tests/check/diagnostic-new-on-canoa-value/canoa.json	proposed	project
+CN4305	as-operand	M5-07	Typed foreign TypeScript imports, values, conversions or callbacks.		missing	unmarked		tests/check/diagnostic-as-operand/canoa.json	proposed	project
+CN4306	foreign-task	M5-07	Typed foreign TypeScript imports, values, conversions or callbacks.		missing	unmarked		tests/check/diagnostic-foreign-task/canoa.json	proposed	project
+CN4307	foreign-unwrapped-function	M5-07	Typed foreign TypeScript imports, values, conversions or callbacks.		missing	unmarked		tests/check/diagnostic-foreign-unwrapped-function/canoa.json	proposed	project
+CN4401	unknown-condition	M5-03	Conditional target/platform names, availability or branch signature equality.		missing	unmarked		tests/check/diagnostic-unknown-condition/canoa.json	proposed	project
+CN4402	missing-in-configuration	M5-03	Conditional target/platform names, availability or branch signature equality.		missing	unmarked		tests/check/diagnostic-missing-in-configuration/canoa.json	proposed	project
+CN4403	branch-signature-mismatch	M5-03	Conditional target/platform names, availability or branch signature equality.		missing	unmarked		tests/check/diagnostic-branch-signature-mismatch/canoa.json	proposed	project
+CN4501	api-changed	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-api-changed/canoa.json	proposed	project
+CN4502	api-file-missing	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-api-file-missing/canoa.json	proposed	project
+CN4601	target-text-error	M5-06	Native tool invocation, diagnostics mapping, missing tools or host settings.		missing	unmarked		tests/check/diagnostic-target-text-error/canoa.json	proposed	native
+CN4602	target-text-warning	M5-06	Native tool invocation, diagnostics mapping, missing tools or host settings.		missing	unmarked		tests/check/diagnostic-target-text-warning/canoa.json	proposed	native
+CN4603	rust-panic-abort	M5-06	Native tool invocation, diagnostics mapping, missing tools or host settings.		missing	unmarked		tests/check/diagnostic-rust-panic-abort/canoa.json	proposed	native
+CN4701	rust-name-collision	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-rust-name-collision/canoa.json	proposed	project
+CN4702	rust-local-name	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-rust-local-name/canoa.json	proposed	project
+CN4703	rust-child-module-name	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-rust-child-module-name/canoa.json	proposed	project
+CN4704	swift-variant-collision	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-swift-variant-collision/canoa.json	proposed	project
+CN4705	swift-name-collision	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-swift-name-collision/canoa.json	proposed	project
+CN4706	swift-reserved-name	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-swift-reserved-name/canoa.json	proposed	project
+CN4707	kotlin-reserved-name	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-kotlin-reserved-name/canoa.json	proposed	project
+CN5001	project-json-syntax	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-project-json-syntax/canoa.json	proposed	project
+CN5002	project-comment-unterminated	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-project-comment-unterminated/canoa.json	proposed	project
+CN5003	project-unknown-key	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-project-unknown-key/canoa.json	proposed	project
+CN5004	project-value	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-project-value/canoa.json	proposed	project
+CN5005	project-missing-key	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-project-missing-key/canoa.json	proposed	project
+CN5006	project-path	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-project-path/canoa.json	proposed	project
+CN5101	main-path-outside	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-main-path-outside/canoa.json	proposed	project
+CN5102	main-file-missing	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-main-file-missing/canoa.json	proposed	project
+CN5103	source-folder-missing	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-source-folder-missing/canoa.json	proposed	project
+CN5104	entry-without-main	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-entry-without-main/canoa.json	proposed	project
+CN5105	dependency-not-found	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-dependency-not-found/canoa.json	proposed	project
+CN5106	dependency-cycle	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-dependency-cycle/canoa.json	proposed	project
+CN5107	dependency-without-name	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-dependency-without-name/canoa.json	proposed	project
+CN5108	dependency-name-mismatch	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-dependency-name-mismatch/canoa.json	proposed	project
+CN5109	package-name-collision	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-package-name-collision/canoa.json	proposed	project
+CN5110	dependency-target-missing	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-dependency-target-missing/canoa.json	proposed	project
+CN5111	two-output-roots	M4-01	Package/re-export graph, manifest, entry path or output-root validation.		missing	unmarked		tests/check/diagnostic-two-output-roots/canoa.json	proposed	project
+CN5112	native-dependency-missing	M5-06	Native tool invocation, diagnostics mapping, missing tools or host settings.		missing	unmarked		tests/check/diagnostic-native-dependency-missing/canoa.json	proposed	native
+CN5201	target-not-checked	M5-06	Native tool invocation, diagnostics mapping, missing tools or host settings.		missing	unmarked		tests/check/diagnostic-target-not-checked/canoa.json	proposed	native
+CN5202	typescript-not-checked	M5-06	Native tool invocation, diagnostics mapping, missing tools or host settings.		missing	unmarked		tests/check/diagnostic-typescript-not-checked/canoa.json	proposed	native
+CN5203	typescript-version-unsupported	M5-06	Native tool invocation, diagnostics mapping, missing tools or host settings.		missing	unmarked		tests/check/diagnostic-typescript-version-unsupported/canoa.json	proposed	native
+CN9001	raw-text-shape	M5-05	Extern declaration validation or raw target block constraints.		missing	unmarked		tests/check/diagnostic-raw-text-shape/canoa.json	proposed	project
+CN9002	let-never-changes	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/values-let-never-changes.cn:2	present	passed		tests/check/values-let-never-changes.cn	existing	source
+CN9003	redundant-null-check	M2-07	Optional types, coalescing, narrowing or optional-chain places.		missing	unmarked		tests/check/diagnostic-redundant-null-check.cn	proposed	source
+CN9004	unused-binding	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/values-unused-binding.cn:2	present	passed		tests/check/values-unused-binding.cn	existing	source
+CN9005	unused-import	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/modules-unused-import/main.cn:1	present	passed		tests/check/modules-unused-import/main.cn	existing	source
+CN9006	unused-declaration	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/functions-unused-declaration.cn:1	present	passed		tests/check/functions-unused-declaration.cn	existing	source
+CN9007	filter-length	M2-16	Ownership/facts optimization warnings and chain optimization diagnostics.		missing	unmarked		tests/check/diagnostic-filter-length.cn	proposed	source
+CN9008	text-index-loop	M3-02	Char/scalar text indexing, text search semantics or scalar-loop lint.		missing	unmarked		tests/check/diagnostic-text-index-loop.cn	proposed	source
