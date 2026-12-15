@@ -174,9 +174,12 @@ def main():
     try:
         reports = [audit(path) for path in sorted(args.input.rglob('l6-bench-*-report.json'))]
         require(len(reports) == 12 and {(h, v) for h, v, _ in reports} == {(h, v) for h in HOSTS for v in measure.VARIANTS}, 'need exactly twelve complete host/variant reports')
-        require(len({r['sha'] for _, _, r in reports}) == len({r['size'] for _, _, r in reports}) == 1, 'producer revision or size differs')
-        require(len({r['runId'] for _, _, r in reports}) == 1, 'workflow runs differ')
+        require(len({r['size'] for _, _, r in reports}) == 1, 'input size differs')
+        # audit() checks every measured repository input against this checkout.
+        # Bootstrap-only recovery commits may differ without changing those inputs.
         assessment = assess(reports)
+        assessment['producerRevisions'] = sorted({r['sha'] for _, _, r in reports})
+        assessment['workflowRuns'] = sorted({r['runId'] for _, _, r in reports})
         args.output.mkdir(parents=True, exist_ok=True)
         for host, variant, report in reports:
             (args.output / f'{host}-{variant}.json').write_text(json.dumps(report, separators=(',', ':')) + '\n')

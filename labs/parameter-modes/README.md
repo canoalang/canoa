@@ -287,8 +287,16 @@ retains every sample (including discarded first pairs), raw stream bytes,
 generated inputs, tool/build commands and context; `ratios.md` presents all
 candidate groups, and `assessment.json` evaluates uniform rules and the existing
 every-path/machine-take-over fallback. The final written conclusion remains a
-separate review. Five audit controls include incomplete-evidence rejection and
+separate review. Six audit controls include incomplete-evidence rejection and
 a single failed variant invalidating the fallback.
+
+Bootstrap-only recovery commits or workflow runs may differ between reports;
+each report retains its own provenance, and every measured source and collector
+input must still match the audited checkout byte for byte. This permits recovery
+from a failed tool download without repeating valid measurements. The pinned
+coroutines download now has Google's [documented Maven Central mirror](https://docs.cloud.google.com/docs/buildpacks/java#google_cloud_hosted_maven_central_mirror)
+as a fallback after repeated primary HTTP 429 responses; every source must match
+the same existing SHA-256. No tool version changes.
 
 Before closing M2-01, retain all hosted raw trials and write the cross-target
 ratios, unchanged 1.5 calculation and any required take-over line. Any proposed

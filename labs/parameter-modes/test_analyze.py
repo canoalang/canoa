@@ -1,6 +1,8 @@
 """Independent assessment and incomplete-evidence controls."""
 from pathlib import Path
 import subprocess
+import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -52,6 +54,23 @@ class AssessmentTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn(b'twelve complete', result.stderr)
             self.assertFalse(output.exists())
+
+    def test_bootstrap_revision_cannot_hide_changed_measured_code(self):
+        with tempfile.TemporaryDirectory(prefix='l6-input-control-') as temp:
+            root = Path(temp) / 'l6-measurements-ubuntu-24.04-node-123-1'
+            root.mkdir()
+            names = ('labs/parameter-modes/measure.py', 'labs/parameter-modes/workload_oracle.py',
+                     'ci/record.py', 'labs/parameter-modes/src/copy-modes.ts', 'labs/parameter-modes/src/workloads.ts')
+            hashes = {name: hashlib.sha256((analyze.measure.ROOT / name).read_bytes()).hexdigest() for name in names}
+            hashes[names[0]] = '0' * 64
+            report = dict(variant='node', runId='123', runAttempt='1', phase='measurements',
+                          collectionComplete=True, checksComplete=True, taskComplete=False,
+                          labGate='not-evaluated', workloads=list(analyze.measure.WORKLOADS), size=100,
+                          target='ts', sourceHashes=hashes)
+            path = root / 'l6-bench-node-report.json'
+            path.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, 'input hash differs'):
+                analyze.audit(path)
 
     def test_artifact_paths_cannot_escape_the_download(self):
         with self.assertRaisesRegex(ValueError, 'invalid artifact path'):

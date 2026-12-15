@@ -26,7 +26,8 @@ fi
 bash ./ci/fetch-verified.sh \
   target/ci/kotlin/kotlinc/lib/kotlinx-coroutines-core-jvm-1.10.2.jar \
   5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd \
-  https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.jar
+  https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.jar \
+  https://maven-central.storage-download.googleapis.com/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.jar
 target/ci/kotlin/kotlinc/bin/kotlinc -version 2>&1 | grep -q '2.4.10'
 # The runner accepts a standard Kotlin lib directory as well as the Gradle distribution.
 npm ci --prefix tests/conformance --ignore-scripts

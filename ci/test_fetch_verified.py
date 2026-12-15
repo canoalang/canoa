@@ -43,8 +43,8 @@ class FetchVerifiedTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.url = f"http://127.0.0.1:{server.server_port}/pinned.jar"
 
-    def fetch(self):
-        return subprocess.run(["bash", str(SCRIPT), str(self.dest), DIGEST, self.url],
+    def fetch(self, *mirrors):
+        return subprocess.run(["bash", str(SCRIPT), str(self.dest), DIGEST, self.url, *mirrors],
                               capture_output=True, text=True, timeout=10)
 
     def assert_no_file(self):
@@ -72,6 +72,20 @@ class FetchVerifiedTests(unittest.TestCase):
         self.responses.append((429, b"", 0))
         self.assertNotEqual(self.fetch().returncode, 0)
         self.assertEqual(len(self.requests), 1)
+        self.assert_no_file()
+
+    def test_exhausted_primary_uses_verified_mirror(self):
+        self.responses.extend([(429, b"", 0)] * 3 + [(200, PAYLOAD, len(PAYLOAD))])
+        result = self.fetch(self.url.replace("pinned.jar", "mirror.jar"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.dest.read_bytes(), PAYLOAD)
+        self.assertEqual(self.requests, ["/pinned.jar"] * 3 + ["/mirror.jar"])
+
+    def test_mirror_cannot_bypass_digest(self):
+        self.responses.extend([(404, b"", 0), (200, b"wrong", 5)])
+        result = self.fetch(self.url.replace("pinned.jar", "mirror.jar"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SHA-256 mismatch", result.stderr)
         self.assert_no_file()
 
     def test_corrupt_cache_is_replaced(self):
