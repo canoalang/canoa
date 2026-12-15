@@ -1168,7 +1168,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-testing-44 | 12.6 | The generated project of exactly 100,000 lines ... |
 | CD-testing-45 | 12.7 | The linear-time test, ratified by R5-129: best of five, sizes in significant tokens, `T(s2) / T(s1) <= (s2 / s1) × 1.10`, and the generators and sizes of the four hard inputs |
 | CD-testing-46 | 13 | The CI commands of each example, the contract test, and the load test in the job `bench`: the answers are checked first, each kind of request runs alone, eleven pairs of runs with the ... |
-| CD-testing-47 | 14.1, 14.2 | The runner images of the hosts (`ubuntu-24.04`, `macos-15`, `windows-2025`) and three workflow files ... |
+| CD-testing-47 | 14.1, 14.2 | The runner images of the hosts (`ubuntu-24.04`, `xcode-27`, `windows-2025`) and three workflow files ... |
 | CD-testing-48 | 14.2 | A gate job blocks pull requests from the change that adds its step to `tests/gates/met.txt`; before that `ci/gate.sh` ends with 0 |
 | CD-testing-49 | 15 | A gate is a checklist with a gate list `tests/gates/<step>.txt` ... |
 | CD-testing-50 | 5.3, 6.3 | A case with `main.ts` has no Canoa entry module and configures `ts` only ... |

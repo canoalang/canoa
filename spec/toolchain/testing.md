@@ -1906,10 +1906,12 @@ Each host of TEST6 runs on the GitHub runner image of this table; the fixed mach
 | Host | Runner | Jobs (TEST6) |
 | --- | --- | --- |
 | Linux x64 | `ubuntu-24.04` | compiler tests, the conformance suite on four targets in every mode, random programs, the examples, the Android module |
-| macOS arm64 | `macos-15` | compiler tests, the conformance suite on four targets with the Apple SDK, the Swift example |
+| macOS arm64 | `xcode-27` | compiler tests, the conformance suite on four targets with the Apple SDK, the Swift example |
 | Windows x64 | `windows-2025` | compiler tests, the conformance suite for `ts` and `rust` |
 | Linux x64, fixed | self-hosted `canoa-bench` | the benchmarks and the compiler budgets (section 12.4) |
 | macOS arm64, fixed | self-hosted `canoa-bench-mac` | the Swift workloads |
+
+The macOS image uses Xcode 27 with the pinned Swift 6.4.2 and Apple SDK of section 14.3. Xcode 27 requires macOS 26.6 or later, so the previous macos-15 image cannot provide this toolchain. The runner label changes; the compiler pin, target variants and time budgets do not.
 
 A missing toolchain fails the job (TEST6). A release publishes nothing unless these jobs are green (TEST6, CD-npm-13): the jobs of the three hosts (`npm-and-vite.md`, section 4.4, step 3), the smoke job of each platform package of its stage (step 4 there) and the install test (step 6 there). A smoke job runs on its host for `linux-x64`, `darwin-arm64` and `win32-x64`. It runs on a Linux arm64 runner for `linux-arm64`, on a Windows arm64 runner for `win32-arm64`, and on the macOS arm64 runner through Rosetta 2 for `darwin-x64`. The install test also runs on these machines.
 
@@ -1933,7 +1935,7 @@ jobs:
       - run: cargo run --release -p canoa_conformance -- --random tests/random/seeds.txt
       - run: ./ci/examples.sh                 # section 13
   macos:
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       - run: ./ci/install.sh macos
@@ -2127,7 +2129,7 @@ M7 is not a gate of 0.1. If lab L4 fails, the step moves to [next] (ROAD).
 | CD-testing-44 | The generated project of exactly 100,000 lines: seed 1, one module of 2,000 lines, 499 modules of 196 lines of which 196 end with one more comment line, an import graph with no cycle. | 12.6 |
 | CD-testing-45 | The linear-time test, ratified by R5-129: best of five, sizes in significant tokens, `T(s2) / T(s1) <= (s2 / s1) × 1.10`, and the generators and sizes of the four hard inputs. | 12.7 |
 | CD-testing-46 | The CI commands of each example, the contract test, and the load test in the job `bench`: the answers are checked first, each kind of request runs alone, eleven pairs of runs with the first pair dropped, and the ratio of the median throughputs (hand-written / `api/`) is at most 1.2; ROAD, lab L3, holds the measure. | 13 |
-| CD-testing-47 | The runner images of the hosts (`ubuntu-24.04`, `macos-15`, `windows-2025`) and three workflow files: `ci.yml` with the jobs of the three hosts, the benchmark machines and the gates; `nightly.yml`; `release.yml`, which is the release job of `npm-and-vite.md`, section 4.4. | 14.1, 14.2 |
+| CD-testing-47 | The runner images of the hosts (`ubuntu-24.04`, `xcode-27`, `windows-2025`) and three workflow files: `ci.yml` with the jobs of the three hosts, the benchmark machines and the gates; `nightly.yml`; `release.yml`, which is the release job of `npm-and-vite.md`, section 4.4. | 14.1, 14.2 |
 | CD-testing-48 | A gate job blocks pull requests from the change that adds its step to `tests/gates/met.txt`; before that `ci/gate.sh` ends with 0. | 14.2 |
 | CD-testing-49 | A gate is a checklist with a gate list `tests/gates/<step>.txt`; a case of a gate list has no `xfail` entry, and `--list` reports one with exit code 2. | 15 |
 | CD-testing-50 | A case with `main.ts` has no Canoa entry module and configures `ts` only; the entry file imports its `main.ts`. | 5.3, 6.3 |

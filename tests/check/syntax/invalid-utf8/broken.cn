@@ -1,2 +1,3 @@
 // maçã
+export fn discarded(): int { return 1 }
 // café: � //~ CN1001
