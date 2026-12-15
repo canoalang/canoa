@@ -1,6 +1,6 @@
 # L8: integer interval proofs
 
-Status: analysis and native correctness in progress for M2-03. This is not a completed lab,
+Status: analysis, native correctness and benchmark collection in progress for M2-03. This is not a completed lab,
 a production compiler feature, or evidence that a performance gate passed.
 
 The executable computes marks from typed integer/control-flow projections of
@@ -122,18 +122,75 @@ python3 -B labs/interval-proof/test_audit_native.py --evidence target/ci-evidenc
 
 The audit rejects modified tracked sources by default. Its `--allow-dirty`
 option is for local development only. Native probe success is correctness
-evidence; the eight L2 benchmark ports and their timings remain separate work.
+evidence; the eight L2 benchmark ports and their timings are described below.
+
+## Eight-kernel benchmark prototype
+
+`kernels.cn` normalizes the eight L2 programs to current 0.1 syntax. The native
+ports in `kernels/` contain operation identities, not manually chosen proofs.
+`generate_kernels.py` consumes the solver's 27 operation and six counter marks
+and emits checked/proved functions alongside native and historical wrapping32
+reference functions. Kotlin's proved dot loop uses its computed Counter32 mark.
+All bounds checks remain, including the captured left slot of compound stores.
+The production arithmetic runtimes are reused; Kotlin selects core/int regions
+as production project generation does. This is a standalone lab generator;
+the current production frontend cannot yet compile these collection programs.
+
+The drivers construct only the active form's input representation and keep its
+construction observable even at zero repetitions. Integer datasets use the
+same seeded 32-bit LCG on every target. The 160 × 160 matrix uses exact
+integer-valued doubles and a position-weighted checksum, avoiding cross-target
+rounding ambiguity and exposing transposed output. Repeated kernel calls and
+inputs pass through opaque boundaries on compiled targets. The oracle uses
+independent algorithms for prime counting, Fibonacci, search membership and
+matrix checksums. Each profile checks 320 small/full outcomes across four forms
+and ten candidate overflow/wide-byte probes, including a byte sum above int32.
+
+The format candidate returns scalar count, as current Canoa requires. Its
+reference knows the formatted text is ASCII and uses native byte/code-unit or
+writer length. This retains the faster native baseline and exposes the extra
+scalar-count cost. Rust writes directly to a String; Swift uses the production
+CnWriter. No legacy proof-based unchecked array access is carried over.
+
+`run_kernels.py --variant PROFILE` collects correctness evidence. Add `--measure`
+for all eight kernels, or `--calibrate` for a development sizing run. Calibration
+never marks a published collection complete. Fixed repetitions are sum 500,
+bytes 1000, dot 100, fib 2, sieve 2, format 5, search 5 and matrix 40; dataset
+sizes remain the L2 sizes. Three independent comparisons per kernel measure
+proved/native, checked/native and proved/wrapping32. Each comparison records
+11 ordered reference-then-candidate pairs at the fixed repetition count,
+then 11 at zero, excluding the first pair of each phase. Net time subtracts
+the two ten-trial medians; memory uses the ten retained full-size RSS peaks.
+A nonpositive net time fails with “the size is too small”. Every trial must
+match the oracle. Measurements include CPU models, logical core count, kernel,
+image, pinned tools, source snapshots, release profiles and raw GNU time RSS.
+
+`audit_kernels.py` independently checks the packed commands, streams, hashes,
+case inventory, strict profiles and ordered trials, then recomputes all medians
+and budget comparisons. It rejects calibration/incomplete evidence. Its mutation
+controls alter cases, outputs, exits, sources, compiler settings, trials, RSS
+and summaries. Commands must share the recorded host/workflow and built executable.
+Packed JSON retains raw metadata, deduplicated streams and input
+snapshots after temporary workflow artifacts expire. For example:
+
+```sh
+python3 -B labs/interval-proof/test_kernel_tools.py
+python3 -B labs/interval-proof/run_kernels.py --variant rust --measure
+python3 -B labs/interval-proof/audit_kernels.py --report target/ci-evidence/l8-rust-kernels-report.json --sha "$(git rev-parse HEAD)" --measurements
+python3 -B labs/interval-proof/test_audit_kernels.py --report target/ci-evidence/l8-rust-kernels-report.json --sha "$(git rev-parse HEAD)" --measurements
+```
+
+Push/PR correctness runs all six native and benchmark profiles on both hosts.
+Manual workflow dispatch measures all six profiles on Linux and both Swift
+profiles on macOS, matching testing §12.4's target/host split. No official
+measurements or budget pass are claimed by this preparation patch.
 
 ## Work remaining before the L8 conclusion
 
-- Produce and run the eight native checked/proved/reference benchmark kernels,
-  with Node and Bun separate and both Swift isolation profiles.
-- Compare every benchmark kernel against an independent reference; preserve
-  the native counterexample suite alongside those measurements.
-- Retain pinned tool/profile evidence and paired time/peak-RSS measurements
-  for each kernel and the 160 × 160 matrix product on both supported hosts.
-- Publish proof classes, missed optimizations, budget comparisons and a written
-  conclusion. No numeric-loop start value or rule has been changed here.
+- Collect the eight complete measurement datasets from a reviewed clean revision.
+- Independently audit and preserve the packed reports and failures.
+- Publish proof classes, missed optimizations, individual budget comparisons and
+  an accepted rule or explicit unresolved decision. No start value has changed.
 
 The existing numeric-loop-int starts remain 2.0 on TypeScript/Rust/Swift and
 2.2 on Kotlin; matrix starts remain 2.0 and 4.0 respectively. TEST4 permits a
@@ -141,8 +198,8 @@ lab to change a start once in writing, but no such change is proposed yet.
 The historical survey recommendation R5-130 describes an aggregate over L2
 kernels; the adopted TEST4 text does not define that aggregate. Report individual
 measurements and preserve this unresolved scoring decision until it is settled.
-The legacy byte kernel belongs to M3 and the format byte-length digest needs a
-current 0.1 form before these can become M2 conformance benchmarks.
+The byte kernel belongs to M3; the current format digest uses scalar count.
+These standalone lab ports do not establish production M2 conformance.
 
 Hosted Linux/macOS runs may supply experiment evidence. The formal fixed-machine
 regression baseline of testing §12.4 remains unverified, as recorded for L6/L7.

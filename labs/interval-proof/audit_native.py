@@ -17,6 +17,57 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def verify_profile(report, variant, metadata, snapshots):
+    commands = [record['command'] for record, _ in metadata.values()]
+    def version(command, pattern):
+        matches = [outcome for record, outcome in metadata.values() if record['command'] == command]
+        require(len(matches) == 1, 'tool version record missing or repeated')
+        require(re.search(pattern, matches[0]['stdout'] + matches[0]['stderr']), 'tool version differs')
+    if variant == 'rust':
+        profile = tomllib.loads(snapshots['Cargo.toml'].decode())['profile']['release']
+        require(profile == {'opt-level': 3, 'lto': 'fat', 'codegen-units': 1}, 'Rust release profile differs')
+        require(sum(command[:3] == ['cargo', '+stable', 'build'] and '--release' in command for command in commands) == 1, 'Rust release build missing')
+        version(['rustc', '+stable', '--version'], rb'rustc 1\.(?:9[8-9]|[1-9][0-9]{2,})\.')
+    elif variant.startswith('swift'):
+        version(['swift', '--version'], rb'Swift version 6\.4\.2\b')
+        builds = [command for command in commands if command[:4] == ['swift', 'build', '-c', 'release'] and command[-1] != '--show-bin-path']
+        require(len(builds) == 1 and '-warnings-as-errors' in builds[0], 'strict Swift release build missing')
+        require(('-default-isolation' in builds[0]) == (variant == 'swift-mainactor'), 'Swift isolation differs')
+        if variant == 'swift-mainactor':
+            require(builds[0][-4:] == ['-Xswiftc', '-default-isolation', '-Xswiftc', 'MainActor'], 'Swift MainActor flags differ')
+        require('swiftLanguageModes: [.v6]' in snapshots['Package.swift'].decode(), 'Swift language mode differs')
+        if report['host'].startswith(('macOS', 'Darwin')):
+            require(['xcrun', '--sdk', 'macosx', '--show-sdk-path'] in commands and ['xcode-select', '-p'] in commands, 'Apple SDK evidence missing')
+    elif variant in ('node', 'bun'):
+        version(['node', '--version'], rb'^v26\.14\.0\s*$')
+        if variant == 'bun':
+            version(['bun', '--version'], rb'^1\.4\.')
+        options = json.loads(snapshots['tsconfig.json'])['compilerOptions']
+        for key, value in dict(target='es2025', lib=['es2025'], module='nodenext', moduleResolution='nodenext',
+                               types=['node'], declaration=True, noEmit=True, allowImportingTsExtensions=True).items():
+            require(options[key] == value, f'TypeScript option differs: {key}')
+        for flag in ('strict', 'noUncheckedIndexedAccess', 'exactOptionalPropertyTypes', 'erasableSyntaxOnly',
+                     'isolatedDeclarations', 'noPropertyAccessFromIndexSignature', 'noUnusedLocals', 'noUnusedParameters',
+                     'noFallthroughCasesInSwitch', 'noImplicitReturns', 'noImplicitOverride', 'verbatimModuleSyntax'):
+            require(options[flag] is True, f'TypeScript flag missing: {flag}')
+        require(sum(len(command) == 4 and command[0] == 'node' and command[-2] == '-p' for command in commands) == 2, 'both TypeScript checks are required')
+        for label, pin in [('oldest', b'6.0.3'), ('newest', b'7.0.2')]:
+            versions = [command for command in commands if len(command) == 3 and command[0] == 'node' and f'tsc-{label}' in command[1] and command[-1] == '--version']
+            require(len(versions) == 1, 'TypeScript version evidence missing')
+            version(versions[0], re.escape(pin))
+    else:
+        version(['java', '-version'], rb'version "25[.\"]')
+        builds = [command for command in commands if '-language-version' in command]
+        require(len(builds) == 1, 'Kotlin build missing')
+        command = builds[0]
+        for flag, value in [('-language-version', '2.2'), ('-api-version', '2.2'), ('-jvm-target', '21')]:
+            require(command[command.index(flag) + 1] == value, f'Kotlin {flag} differs')
+        require('-Werror' in command, 'Kotlin warnings are not errors')
+        versions = [command for command in commands if 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler' in command and command[-1] == '-version']
+        require(len(versions) == 1, 'Kotlin compiler version evidence missing')
+        version(versions[0], rb'kotlinc-jvm 2\.4\.10\b')
+
+
 def audit(folder, sha, allow_dirty=False):
     summaries = []
     for variant in VARIANTS:
@@ -70,10 +121,6 @@ def audit(folder, sha, allow_dirty=False):
         setup = [record for name, (record, outcome) in metadata.items() if name not in exercised]
         require(all(record['exit'] == 0 for record in setup), 'a setup command failed')
         commands = [record['command'] for record in setup]
-        def version(command, pattern):
-            matches = [outcome for record, outcome in metadata.values() if record['command'] == command]
-            require(len(matches) == 1, 'tool version record missing or repeated')
-            require(re.search(pattern, matches[0]['stdout'] + matches[0]['stderr']), 'tool version differs')
 
         require(sum(command[:3] == ['cargo', '+1.98', 'run'] and command[-2:] == ['--bin', 'edge-marks'] for command in commands) == 1, 'computed edge marks missing')
 
@@ -89,49 +136,7 @@ def audit(folder, sha, allow_dirty=False):
             require(hashlib.sha256(content).hexdigest() == digest, f'source hash differs: {relative}')
         for suffix in ('rs', 'swift', 'kt', 'ts'):
             require(f'Edges.{suffix}' in snapshots, 'a generated native source is missing')
-        if variant == 'rust':
-            profile = tomllib.loads(snapshots['Cargo.toml'].decode())['profile']['release']
-            require(profile == {'opt-level': 3, 'lto': 'fat', 'codegen-units': 1}, 'Rust release profile differs')
-            require(sum(command[:3] == ['cargo', '+stable', 'build'] and '--release' in command for command in commands) == 1, 'Rust release build missing')
-            version(['rustc', '+stable', '--version'], rb'rustc 1\.(?:9[8-9]|[1-9][0-9]{2,})\.')
-        elif variant.startswith('swift'):
-            version(['swift', '--version'], rb'Swift version 6\.4\.2\b')
-            builds = [command for command in commands if command[:4] == ['swift', 'build', '-c', 'release'] and command[-1] != '--show-bin-path']
-            require(len(builds) == 1 and '-warnings-as-errors' in builds[0], 'strict Swift release build missing')
-            require(('-default-isolation' in builds[0]) == (variant == 'swift-mainactor'), 'Swift isolation differs')
-            if variant == 'swift-mainactor':
-                require(builds[0][-4:] == ['-Xswiftc', '-default-isolation', '-Xswiftc', 'MainActor'], 'Swift MainActor flags differ')
-            require('swiftLanguageModes: [.v6]' in snapshots['Package.swift'].decode(), 'Swift language mode differs')
-            if report['host'].startswith(('macOS', 'Darwin')):
-                require(['xcrun', '--sdk', 'macosx', '--show-sdk-path'] in commands and ['xcode-select', '-p'] in commands, 'Apple SDK evidence missing')
-        elif variant in ('node', 'bun'):
-            version(['node', '--version'], rb'^v26\.14\.0\s*$')
-            if variant == 'bun':
-                version(['bun', '--version'], rb'^1\.4\.')
-            options = json.loads(snapshots['tsconfig.json'])['compilerOptions']
-            for key, value in dict(target='es2025', lib=['es2025'], module='nodenext', moduleResolution='nodenext',
-                                   types=['node'], declaration=True, noEmit=True, allowImportingTsExtensions=True).items():
-                require(options[key] == value, f'TypeScript option differs: {key}')
-            for flag in ('strict', 'noUncheckedIndexedAccess', 'exactOptionalPropertyTypes', 'erasableSyntaxOnly',
-                         'isolatedDeclarations', 'noPropertyAccessFromIndexSignature', 'noUnusedLocals', 'noUnusedParameters',
-                         'noFallthroughCasesInSwitch', 'noImplicitReturns', 'noImplicitOverride', 'verbatimModuleSyntax'):
-                require(options[flag] is True, f'TypeScript flag missing: {flag}')
-            require(sum(len(command) == 4 and command[0] == 'node' and command[-2] == '-p' for command in commands) == 2, 'both TypeScript checks are required')
-            for label, pin in [('oldest', b'6.0.3'), ('newest', b'7.0.2')]:
-                versions = [command for command in commands if len(command) == 3 and command[0] == 'node' and f'tsc-{label}' in command[1] and command[-1] == '--version']
-                require(len(versions) == 1, 'TypeScript version evidence missing')
-                version(versions[0], re.escape(pin))
-        else:
-            version(['java', '-version'], rb'version "25[.\"]')
-            builds = [command for command in commands if '-language-version' in command]
-            require(len(builds) == 1, 'Kotlin build missing')
-            command = builds[0]
-            for flag, value in [('-language-version', '2.2'), ('-api-version', '2.2'), ('-jvm-target', '21')]:
-                require(command[command.index(flag) + 1] == value, f'Kotlin {flag} differs')
-            require('-Werror' in command, 'Kotlin warnings are not errors')
-            versions = [command for command in commands if 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler' in command and command[-1] == '-version']
-            require(len(versions) == 1, 'Kotlin compiler version evidence missing')
-            version(versions[0], rb'kotlinc-jvm 2\.4\.10\b')
+        verify_profile(report, variant, metadata, snapshots)
         summaries.append(dict(variant=variant, checks=len(actual), controls=len(report['controls'])))
     return summaries
 
