@@ -192,6 +192,7 @@ def audit(path):
             if commands[row['metadata']]['command'] == command:
                 found.append(base64.b64decode(streams[row['stdout']]) + base64.b64decode(streams[row['stderr']]))
         require(len(found) == 1 and re.search(pattern, found[0]), 'tool version differs')
+    version(['/usr/bin/time' if host == 'ubuntu-24.04' else 'gtime', '--version'], rb'GNU [Tt]ime')
     if swift:
         version(['swift', '--version'], rb'Swift version 6\.4\.2\b')
         builds = [m['command'] for m in setup if m['command'][:4] == ['swift', 'build', '-c', 'release']
