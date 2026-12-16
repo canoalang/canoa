@@ -1,0 +1,14 @@
+conformance/run/types/record-shared
+conformance/run/order/record-initializers
+conformance/run/types/record-declarations
+conformance/run/types/record-inline
+conformance/run/types/record-native-names
+conformance/run/traps/record-default
+conformance/run/traps/record-written
+check/types-record-diagnostics.cn
+check/types-record-nominality.cn
+check/types-record-unknown-local-type.cn
+check/types-record-inline-duplicate.cn
+check/types-record-inline-to-named.cn
+check/types-record-field-order.cn
+check/types-record-spread-diagnostics.cn

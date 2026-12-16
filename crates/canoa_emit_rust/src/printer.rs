@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::fmt::Write as _;
 
-use canoa_base::Idx;
+use canoa_base::{FxHashSet, Idx};
 use canoa_ir::{
     Arg, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind, FileIr,
     Func, Import, ImportName, Intrinsic, Item, ItemKind, ItemRef, LabelId, Lit, Local, LocalId,
@@ -24,6 +24,14 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions, path: String) -> 
         ir,
         options,
         uses_runtime: Cell::new(false),
+        shadowed_types: ir
+            .decls
+            .iter()
+            .filter_map(|(_, declaration)| match &declaration.name {
+                Name::User(name) => Some(name.as_ref()),
+                _ => None,
+            })
+            .collect(),
     };
     // The first pass learns whether the module names `cn_rt`, so that the second writes the `use`
     // line only then: an unused import fails `-D warnings` (TEST3).
@@ -174,6 +182,7 @@ fn spell(name: &Name) -> String {
             format!("cn_{prefix}{n}")
         }
         Name::Label(n) => format!("cn_l{n}"),
+        Name::Made(name) => name.canonical(),
     }
 }
 
@@ -232,9 +241,24 @@ struct Module<'a> {
     options: &'a EmitOptions,
     /// The module names `cn_rt`.
     uses_runtime: Cell<bool>,
+    shadowed_types: FxHashSet<&'a str>,
 }
 
 impl Module<'_> {
+    fn native_type(&self, name: &'static str) -> &'static str {
+        if !self.shadowed_types.contains(name) {
+            return name;
+        }
+        match name {
+            "String" => "::std::string::String",
+            "str" => "::std::primitive::str",
+            "bool" => "::std::primitive::bool",
+            "i64" => "::std::primitive::i64",
+            "f64" => "::std::primitive::f64",
+            _ => name,
+        }
+    }
+
     /// `cn_rt::<name>`: a function of the runtime.
     fn rt(&self, name: &str) -> String {
         self.uses_runtime.set(true);
@@ -263,6 +287,9 @@ impl Module<'_> {
             }
         }
         for item in &self.ir.items {
+            if matches!(&item.kind, ItemKind::Derived(derived) if derived.native) {
+                continue;
+            }
             w.newline();
             self.position(w, item.origin);
             w.newline();
@@ -287,9 +314,16 @@ impl Module<'_> {
         let names: Vec<String> = import
             .names
             .iter()
-            .filter_map(|&ImportName::Item(id)| match &self.ir.others[id].kind {
-                OtherKind::Fn(head) => Some(spell(&head.name)),
-                OtherKind::State { .. } => None,
+            .filter_map(|name| match *name {
+                ImportName::Type(id) => Some(spell(&self.ir.decls[id].name)),
+                ImportName::Item(id) => match &self.ir.others[id].kind {
+                    OtherKind::Derived(derived) if derived.native => None,
+                    OtherKind::Fn(head)
+                    | OtherKind::Derived(canoa_ir::Derived { func: head, .. }) => {
+                        Some(spell(&head.name))
+                    }
+                    OtherKind::State { .. } => None,
+                },
             })
             .collect();
         match names.as_slice() {
@@ -313,7 +347,10 @@ impl Module<'_> {
 
     fn item(&self, w: &mut CodeWriter, item: &Item) {
         match &item.kind {
-            ItemKind::Fn(func) => Body { m: self, func }.func(w),
+            ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
+                Body { m: self, func }.func(w)
+            }
+            ItemKind::Type(id) => self.record_type(w, &self.ir.decls[*id]),
             ItemKind::State(cell) => {
                 let canoa_ir::StateInit::Constant(init) = &cell.init else {
                     panic!("lazy module state is outside M1")
@@ -344,7 +381,7 @@ impl Module<'_> {
                     "const {}: {} = ",
                     spell(&cell.name),
                     if self.ir.types[cell.ty] == Type::String {
-                        "&'static str"
+                        "&'static str".to_owned()
                     } else {
                         body.type_text(cell.ty, false)
                     }
@@ -354,6 +391,78 @@ impl Module<'_> {
             }
             ItemKind::Main(main) => self.start(w, main),
         }
+    }
+
+    fn shape_name(&self, shape: canoa_ir::ShapeId) -> String {
+        let namespace = self
+            .options
+            .namespace
+            .as_deref()
+            .map_or(String::new(), |namespace| {
+                format!("::{}", namespace.replace('/', "::"))
+            });
+        format!(
+            "crate::canoa{namespace}::cn_rec::{}",
+            self.ir.shapes[shape].native_name()
+        )
+    }
+
+    fn type_text(&self, ty: TypeId, view: bool) -> String {
+        match &self.ir.types[ty] {
+            Type::Void => "()",
+            Type::Never => "::std::convert::Infallible",
+            Type::Bool => self.native_type("bool"),
+            Type::Int => self.native_type("i64"),
+            Type::Float => self.native_type("f64"),
+            Type::String if view => return format!("&{}", self.native_type("str")),
+            Type::String => self.native_type("String"),
+            Type::Shape { shape, args } => {
+                let mut name = self.shape_name(*shape);
+                if !args.is_empty() {
+                    name.push_str(&format!(
+                        "<{}>",
+                        args.iter()
+                            .map(|ty| self.type_text(*ty, false))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                }
+                return if view { format!("&{name}") } else { name };
+            }
+            Type::Named { decl, .. } => {
+                let name = spell(&self.ir.decls[*decl].name);
+                return if view { format!("&{name}") } else { name };
+            }
+        }
+        .into()
+    }
+
+    fn record_type(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
+        let canoa_ir::DeclKind::Record { fields } = &declaration.kind;
+        if declaration.native.rust_clone {
+            w.text("#[derive(Clone)]");
+            w.newline();
+        }
+        let vis = match declaration.vis {
+            Vis::Private => "",
+            Vis::Export => "pub(crate) ",
+            Vis::Public => "pub ",
+        };
+        w.text(&format!("{vis}struct {} {{", spell(&declaration.name)));
+        w.indented(|w| {
+            for field in fields {
+                let ty = self.type_text(field.ty, false);
+                let ty = if field.indirect {
+                    format!("::std::boxed::Box<{ty}>")
+                } else {
+                    ty
+                };
+                w.newline();
+                w.text(&format!("{vis}{}: {ty},", spell(&field.name)));
+            }
+        });
+        w.newline();
+        w.text("}");
     }
 
     /// The explicit MOD3 sequence of the native start function.
@@ -367,7 +476,7 @@ impl Module<'_> {
         };
         let main_name = spell(&func.name);
         self.uses_runtime.set(true);
-        w.text("pub fn cn_main(args: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {");
+        w.text("pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {");
         w.indented(|w| {
             w.newline();
             w.text("cn_rt::cn_start();");
@@ -417,20 +526,16 @@ impl Body<'_> {
     }
 
     /// The Rust type (TGT3); a `string` is a `&str` where it is a view.
-    fn type_text(&self, ty: TypeId, view: bool) -> &'static str {
-        match self.ty(ty) {
-            Type::Void => "()",
-            Type::Never => "std::convert::Infallible",
-            Type::Bool => "bool",
-            Type::Int => "i64",
-            Type::Float => "f64",
-            Type::String if view => "&str",
-            Type::String => "String",
-        }
+    fn type_text(&self, ty: TypeId, view: bool) -> String {
+        self.m.type_text(ty, view)
     }
 
     fn func(&self, w: &mut CodeWriter) {
         let func = self.func;
+        if matches!(func.name, Name::Made(_)) {
+            w.text("#[allow(non_snake_case)]");
+            w.newline();
+        }
         assert!(!func.is_async, "`async fn` comes after M1");
         // Public boundary wrappers belong to M4.
         w.text(match func.vis {
@@ -452,13 +557,13 @@ impl Body<'_> {
                 }
                 w.text(&spell(&local.name));
                 w.text(": ");
-                w.text(self.type_text(local.ty, param.mode == ParamMode::Read));
+                w.text(&self.type_text(local.ty, param.mode == ParamMode::Read));
             });
         }
         w.text(")");
         if !matches!(self.ty(func.result), Type::Void) {
             w.text(" -> ");
-            w.text(self.type_text(func.result, false));
+            w.text(&self.type_text(func.result, false));
         }
         w.text(" ");
         self.block(w, &func.body);
@@ -493,7 +598,7 @@ impl Body<'_> {
                     }
                     None => {
                         w.text(": ");
-                        w.text(self.type_text(local.ty, false));
+                        w.text(&self.type_text(local.ty, false));
                     }
                 }
                 w.text(";");
@@ -612,10 +717,10 @@ impl Body<'_> {
         at: Origin,
     ) {
         w.text(&self.place(place));
-        let Root::Local(id) = place.root else {
-            unreachable!("`place` takes a local only");
-        };
-        let ty = self.local(id).ty;
+        let ty = self
+            .m
+            .ir
+            .projected_type(self.root_type(place.root), &place.steps);
         let op = match op {
             None => {
                 w.text(" = ");
@@ -641,7 +746,7 @@ impl Body<'_> {
             at;
         let read = Expr {
             kind: ExprKind::Use {
-                place: Place { root: place.root },
+                place: place.clone(),
                 how: Use::Read,
             },
             ty,
@@ -653,7 +758,7 @@ impl Body<'_> {
     }
 
     fn place(&self, place: &Place) -> String {
-        match place.root {
+        let mut text = match place.root {
             Root::Local(id) => spell(&self.local(id).name),
             Root::State(item) => match item {
                 ItemRef::Own(id) => {
@@ -682,6 +787,35 @@ impl Body<'_> {
                     format!("crate::canoa{namespace}::{module}::{}", spell(name))
                 }
             },
+        };
+        let mut ty = self.root_type(place.root);
+        for canoa_ir::Step::Field(index) in &place.steps {
+            let field = self
+                .m
+                .ir
+                .record_field(ty, *index as usize)
+                .expect("record field");
+            text.push('.');
+            text.push_str(&spell(field.name));
+            if field.indirect {
+                text = format!("(*{text})");
+            }
+            ty = field.ty;
+        }
+        text
+    }
+
+    fn root_type(&self, root: Root) -> TypeId {
+        match root {
+            Root::Local(id) => self.local(id).ty,
+            Root::State(ItemRef::Own(id)) => match &self.m.ir.items[id.index()].kind {
+                ItemKind::State(state) => state.ty,
+                _ => unreachable!(),
+            },
+            Root::State(ItemRef::Other(id)) => match self.m.ir.others[id].kind {
+                OtherKind::State { ty, .. } => ty,
+                _ => unreachable!(),
+            },
         }
     }
 
@@ -690,21 +824,25 @@ impl Body<'_> {
         match &e.kind {
             ExprKind::Lit(Lit::Str(_)) => true,
             ExprKind::Use {
-                place: Place {
-                    root: Root::Local(id),
-                },
+                place:
+                    Place {
+                        root: Root::Local(id),
+                        steps,
+                    },
                 ..
-            } => self
+            } if steps.is_empty() => self
                 .func
                 .params
                 .iter()
                 .any(|param| param.local == *id && param.mode == ParamMode::Read),
             ExprKind::Use {
-                place: Place {
-                    root: Root::State(_),
-                },
+                place:
+                    Place {
+                        root: Root::State(_),
+                        steps,
+                    },
                 ..
-            } => true,
+            } if steps.is_empty() => true,
             _ => false,
         }
     }
@@ -712,6 +850,26 @@ impl Body<'_> {
     /// The text before and after the form of a `string` value that gives what its context takes,
     /// with the copy of `Store(Copy(_))`: `.clone()` (`toolchain/ir.md`, section 12.4).
     fn around(&self, e: &Expr, want: Want) -> (&'static str, &'static str) {
+        if matches!(self.ty(e.ty), Type::Named { .. } | Type::Shape { .. }) {
+            if matches!(
+                e.kind,
+                ExprKind::Use {
+                    how: Use::Store(StoreMark::Copy(_)),
+                    ..
+                }
+            ) {
+                return if self.is_view(e) {
+                    ("::std::clone::Clone::clone(", ")")
+                } else {
+                    ("::std::clone::Clone::clone(&", ")")
+                };
+            }
+            return if want == Want::View && !self.is_view(e) {
+                ("&", "")
+            } else {
+                ("", "")
+            };
+        }
         if !matches!(self.ty(e.ty), Type::String) {
             return ("", "");
         }
@@ -783,7 +941,10 @@ impl Body<'_> {
             ExprKind::Lit(Lit::Int(value)) => *value >= 0,
             // NaN and the infinities are the constants of `f64`.
             ExprKind::Lit(Lit::Float(value)) => !value.is_sign_negative() || !value.is_finite(),
-            ExprKind::Lit(_) | ExprKind::Use { .. } | ExprKind::Template(_) => true,
+            ExprKind::Lit(_)
+            | ExprKind::Use { .. }
+            | ExprKind::Template(_)
+            | ExprKind::Record { .. } => true,
             ExprKind::Call(call) => match call.callee {
                 Callee::Fn(_) => true,
                 Callee::Intrinsic(key) => self.intrinsic_atomic(key, call),
@@ -831,6 +992,29 @@ impl Body<'_> {
     fn form(&self, w: &mut CodeWriter, e: &Expr) {
         match &e.kind {
             ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Record { ty, fields } => {
+                let declarations = self.m.ir.record_fields(*ty).expect("record constructor");
+                w.text(&match self.ty(*ty) {
+                    Type::Shape { shape, .. } => self.m.shape_name(*shape),
+                    _ => self.type_text(*ty, false),
+                });
+                w.text(" { ");
+                for (index, field) in fields.iter().enumerate() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    let declaration = &declarations[field.field as usize];
+                    w.text(&format!("{}: ", spell(declaration.name)));
+                    if declaration.indirect {
+                        w.text("::std::boxed::Box::new(");
+                    }
+                    self.expr(w, &field.value, At::Any, Want::Owned);
+                    if declaration.indirect {
+                        w.text(")");
+                    }
+                }
+                w.text(" }");
+            }
             ExprKind::Use { place, .. } => w.text(&self.place(place)),
             ExprKind::Call(call) => self.call(w, call),
             ExprKind::Unary { op, operand, .. } => {
@@ -1004,11 +1188,13 @@ impl Body<'_> {
     fn head(&self, item: ItemRef) -> &Func {
         match item {
             ItemRef::Own(id) => match &self.m.ir.items[id.index()].kind {
-                ItemKind::Fn(func) => func,
-                ItemKind::State(_) | ItemKind::Main(_) => panic!("a call names a function item"),
+                ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => func,
+                ItemKind::State(_) | ItemKind::Main(_) | ItemKind::Type(_) => {
+                    panic!("a call names a function item")
+                }
             },
             ItemRef::Other(id) => match &self.m.ir.others[id].kind {
-                OtherKind::Fn(func) => func,
+                OtherKind::Fn(func) | OtherKind::Derived(canoa_ir::Derived { func, .. }) => func,
                 OtherKind::State { .. } => panic!("a call names a function item"),
             },
         }
@@ -1110,14 +1296,15 @@ impl Body<'_> {
     /// A template as a value: `{ let mut cn_s = String::with_capacity(c); <parts into cn_s>; cn_s }`.
     fn template_value(&self, w: &mut CodeWriter, parts: &[Part], buffer: Option<LocalId>) {
         if parts.is_empty() {
-            w.text("String::new()");
+            w.text(&format!("{}::new()", self.m.native_type("String")));
             return;
         }
         let buffer =
             buffer.expect("`legalize` names the buffer `cn_s` of a template value (section 9.4)");
         let name = spell(&self.local(buffer).name);
         w.text(&format!(
-            "{{ let mut {name} = String::with_capacity({}); ",
+            "{{ let mut {name} = {}::with_capacity({}); ",
+            self.m.native_type("String"),
             capacity(parts)
         ));
         let out = Out {
@@ -1189,7 +1376,9 @@ impl Body<'_> {
                 self.cast(w, e, "f64");
                 w.text(")");
             }
-            other @ (Type::Void | Type::Never) => panic!("a template hole of type {other:?}"),
+            other @ (Type::Void | Type::Never | Type::Named { .. } | Type::Shape { .. }) => {
+                panic!("a template hole of type {other:?}")
+            }
         }
     }
 }

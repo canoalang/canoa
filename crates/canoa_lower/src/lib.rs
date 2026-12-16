@@ -6,6 +6,7 @@ mod cleanup;
 mod legalize;
 mod locals;
 mod lower;
+mod never;
 
 use canoa_base::{CfgExpr, FileId, Platform, Target};
 use canoa_check::{DeclIndex, Facts, FactsView, FileHir, FileTypes, Signatures};
@@ -81,11 +82,14 @@ pub fn lower_api(
         options: plain_options(),
         types: canoa_base::IdVec::new(),
         classes: canoa_base::IdVec::new(),
+        decls: Default::default(),
+        shapes: Default::default(),
         others: canoa_base::IdVec::new(),
         imports: Vec::new(),
         spawns: false,
         items: Vec::new(),
         copies: Vec::new(),
+        copy_fns: Vec::new(),
         warnings: Vec::new(),
         legal_for: None,
     }
@@ -173,6 +177,97 @@ mod source_tests {
             &plain_options(),
         )
     }
+    #[test]
+    fn record_declarations_keep_recursive_layouts_and_hidden_defaults() {
+        use canoa_ir as i;
+        let ir = from_source(
+            "export type Leaf = { value: int }; export type Deal = { title: string = \"pipeline\", amount: int = next(), leaf: Leaf }; type A = { b: B }; type B = { a: A }; fn next(): int { print(1); return 10 }; export fn main() { print(7) }",
+        );
+        canoa_ir::validate(&ir);
+        assert_eq!(ir.decls.len(), 4);
+        let i::DeclKind::Record { fields } = &ir.decls[i::DeclId(1)].kind;
+        assert!(matches!(
+            fields[0].default,
+            Some(i::FieldDefault::Constant(_))
+        ));
+        assert!(matches!(
+            fields[1].default,
+            Some(i::FieldDefault::Hidden(i::ItemRef::Own(_)))
+        ));
+        assert!(matches!(
+            ir.types[fields[2].ty],
+            i::Type::Named {
+                decl: i::DeclId(0),
+                ..
+            }
+        ));
+        for index in [2, 3] {
+            let i::DeclKind::Record { fields } = &ir.decls[i::DeclId(index)].kind;
+            assert!(fields[0].indirect);
+        }
+        assert_eq!(ir.items.iter().filter(|item| matches!(&item.kind, i::ItemKind::Fn(func) if matches!(func.name, i::Name::Made(i::MadeName::DefaultField { .. })))).count(), 2);
+        let mut wrong_default = ir.clone();
+        let main = ir.items.iter().position(|item| matches!(&item.kind, i::ItemKind::Fn(func) if func.name == i::Name::User("main".into()))).unwrap();
+        let i::DeclKind::Record { fields } = &mut wrong_default.decls[i::DeclId(1)].kind;
+        fields[1].default = Some(i::FieldDefault::Hidden(i::ItemRef::Own(i::ItemId(
+            main as u32,
+        ))));
+        assert!(std::panic::catch_unwind(|| canoa_ir::validate(&wrong_default)).is_err());
+        for target in Target::ALL {
+            let legalized = legalize(&ir, caps(target));
+            canoa_ir::validate(&legalized);
+            assert_eq!(
+                legalized.decls[i::DeclId(1)].native.rust_clone,
+                target == Target::Rust
+            );
+        }
+    }
+
+    #[test]
+    fn nested_record_stores_keep_field_paths_and_conservative_copy_functions() {
+        use canoa_ir as i;
+        let ir = from_source(
+            "type Inner = { amount: int }; type Outer = { inner: Inner }; export fn main() { const original: Outer = { inner: { amount: 10 } }; let copy = original; copy.inner.amount += 1; print(original.inner.amount); print(copy.inner.amount) }",
+        );
+        canoa_ir::validate(&ir);
+        assert_eq!(ir.copy_fns.len(), 2);
+        let mut missing_copy = ir.clone();
+        missing_copy.copy_fns.clear();
+        assert!(std::panic::catch_unwind(|| canoa_ir::validate(&missing_copy)).is_err());
+        let mut wrong_field = ir.clone();
+        let derived = wrong_field
+            .items
+            .iter_mut()
+            .find_map(|item| match &mut item.kind {
+                i::ItemKind::Derived(derived) => Some(derived),
+                _ => None,
+            })
+            .unwrap();
+        let i::StmtKind::Return(Some(i::Expr {
+            kind: i::ExprKind::Record { fields, .. },
+            ..
+        })) = &mut derived.func.body.stmts[0].kind
+        else {
+            panic!("copy constructor")
+        };
+        fields[0].field = u32::MAX;
+        assert!(std::panic::catch_unwind(|| canoa_ir::validate(&wrong_field)).is_err());
+        let main = ir
+            .items
+            .iter()
+            .find_map(|item| match &item.kind {
+                i::ItemKind::Fn(func) if func.name == i::Name::User("main".into()) => Some(func),
+                _ => None,
+            })
+            .unwrap();
+        assert!(main.body.stmts.iter().any(|statement| matches!(&statement.kind, i::StmtKind::Assign { place, .. } if place.steps == [i::Step::Field(0), i::Step::Field(0)])));
+        for target in Target::ALL {
+            let legalized = legalize(&ir, caps(target));
+            canoa_ir::validate(&legalized);
+            assert_eq!(legalized.copy_fns.len(), 2);
+        }
+    }
+
     #[test]
     fn named_imports_keep_module_and_source_paths() {
         let mut hirs: Vec<_> = declaration_files()
@@ -425,6 +520,132 @@ mod source_tests {
             );
             canoa_ir::validate(&legalized);
         }
+    }
+    #[test]
+    fn inline_records_share_field_shapes_and_keep_concrete_copy_types() {
+        use canoa_ir as i;
+        let ir = from_source(
+            "fn echo(value: { x: int }): { x: int } { return value }; export fn main() { const original = { x: 1 }; let copy = echo(original); copy.x += 1; print(original.x); print(copy.x); const text = { x: \"value\" }; const other = text; print(other.x) }",
+        );
+        assert_eq!(ir.shapes.len(), 1);
+        assert_eq!(ir.shapes[i::ShapeId(0)].native_name(), "CnRec_x");
+        assert_eq!(
+            ir.types
+                .iter()
+                .filter(|(_, ty)| matches!(ty, i::Type::Shape { .. }))
+                .count(),
+            2
+        );
+        assert_eq!(ir.copy_fns.len(), 2);
+        i::validate(&ir);
+        for target in Target::ALL {
+            i::validate(&legalize(&ir, caps(target)));
+        }
+        let mut invalid = ir.clone();
+        let id = invalid.copy_fns[0].of;
+        let i::Type::Shape { args, .. } = &mut invalid.types[id] else {
+            panic!("inline type")
+        };
+        args.clear();
+        assert!(std::panic::catch_unwind(|| i::validate(&invalid)).is_err());
+    }
+    #[test]
+    fn trapping_defaults_keep_the_field_type_and_native_bodies_stop_at_never() {
+        use canoa_ir as i;
+        let ir = from_source(
+            "type Entry = { value: int = fail() }; fn fail(): never { trap(\"stopped\") }; export fn main() { const entry: Entry = {}; print(entry.value) }",
+        );
+        i::validate(&ir);
+        let (_, declaration) = ir.decls.iter().next().unwrap();
+        let i::DeclKind::Record { fields } = &declaration.kind;
+        let Some(i::FieldDefault::Hidden(i::ItemRef::Own(default))) = fields[0].default else {
+            panic!("hidden default")
+        };
+        let i::ItemKind::Fn(func) = &ir.items[default.0 as usize].kind else {
+            panic!("default function")
+        };
+        assert_eq!(func.result, fields[0].ty);
+        for target in Target::ALL {
+            let mut legal = legalize(&ir, caps(target));
+            i::validate(&legal);
+            if matches!(target, Target::Rust | Target::Swift) {
+                let func = legal
+                    .items
+                    .iter_mut()
+                    .find_map(|item| match &mut item.kind {
+                        i::ItemKind::Fn(func)
+                            if matches!(
+                                func.name,
+                                i::Name::Made(i::MadeName::DefaultField { .. })
+                            ) =>
+                        {
+                            Some(func)
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                let Some(i::Stmt {
+                    kind: i::StmtKind::Expr(value),
+                    ..
+                }) = func.body.stmts.last_mut()
+                else {
+                    panic!("terminal never expression")
+                };
+                let value = value.clone();
+                assert_eq!(legal.types[value.ty], i::Type::Never);
+                let func = legal
+                    .items
+                    .iter_mut()
+                    .find_map(|item| match &mut item.kind {
+                        i::ItemKind::Fn(func)
+                            if matches!(
+                                func.name,
+                                i::Name::Made(i::MadeName::DefaultField { .. })
+                            ) =>
+                        {
+                            Some(func)
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                func.body.stmts.last_mut().unwrap().kind = i::StmtKind::Return(Some(value));
+                assert!(std::panic::catch_unwind(|| i::validate(&legal)).is_err());
+            }
+        }
+    }
+    #[test]
+    fn private_record_dependencies_follow_printed_types_and_calls() {
+        use canoa_ir as i;
+        let ir = from_source(
+            "type Unused = { value: int = effect() }; type Inner = { value: int }; type Outer = { inner: Inner, other: int = effect() }; fn effect(): int { print(7); return 2 }; export fn main() { const kept: Outer = { inner: { value: 1 }, other: 3 }; print(kept.inner.value) }",
+        );
+        let ts = legalize(&ir, caps(Target::Ts));
+        canoa_ir::validate(&ts);
+        let names: Vec<_> = ts
+            .items
+            .iter()
+            .filter_map(|item| match &item.kind {
+                i::ItemKind::Type(id) => Some(ts.decls[*id].name.clone()),
+                i::ItemKind::Fn(func) => Some(func.name.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            names,
+            ["Inner", "Outer", "main"].map(|name| i::Name::User(name.into()))
+        );
+        for (_, declaration) in ts.decls.iter() {
+            let i::DeclKind::Record { fields } = &declaration.kind;
+            assert!(fields.iter().all(|field| field.default.is_none()));
+        }
+
+        let ir = from_source(
+            "type Used = { value: int = effect() }; fn effect(): int { print(7); return 2 }; export fn main() { const kept: Used = {}; print(kept.value) }",
+        );
+        let ts = legalize(&ir, caps(Target::Ts));
+        canoa_ir::validate(&ts);
+        assert!(ts.items.iter().any(|item| matches!(&item.kind, i::ItemKind::Fn(func) if func.name == i::Name::User("effect".into()))));
+        assert!(ts.items.iter().any(|item| matches!(&item.kind, i::ItemKind::Fn(func) if matches!(func.name, i::Name::Made(i::MadeName::DefaultField { .. })))));
     }
     #[test]
     fn scalar_source_ir_snapshot() {

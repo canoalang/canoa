@@ -14,6 +14,20 @@ import Musl
 import Android
 #endif
 
+// A recursive record field stays a value. Swift's indirect enum supplies the box.
+nonisolated indirect enum CnIndirect<Value: Sendable>: Sendable {
+    case value(Value)
+
+    var value: Value {
+        get {
+            switch self {
+            case .value(let value): return value
+            }
+        }
+        set { self = .value(newValue) }
+    }
+}
+
 #if canImport(Darwin)
 @inline(__always) nonisolated private func cnCPow(_ a: Double, _ b: Double) -> Double { Darwin.pow(a, b) }
 #elseif canImport(Glibc)

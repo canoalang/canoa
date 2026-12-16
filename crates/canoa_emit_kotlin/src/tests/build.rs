@@ -214,6 +214,7 @@ pub(crate) fn state(item: ItemRef, ty: TypeId) -> Expr {
     expr(
         ExprKind::Use {
             place: Place {
+                steps: Vec::new(),
                 root: Root::State(item),
             },
             how: Use::Read,
@@ -247,7 +248,10 @@ pub(crate) fn run(value: Expr) -> Stmt {
 
 pub(crate) fn assign_marked(root: Root, op: Option<AssignOp>, value: Expr, mark: OpMark) -> Stmt {
     stmt(StmtKind::Assign {
-        place: Place { root },
+        place: Place {
+            root,
+            steps: Vec::new(),
+        },
         op,
         value,
         mark,
@@ -377,6 +381,7 @@ impl Body {
         expr(
             ExprKind::Use {
                 place: Place {
+                    steps: Vec::new(),
                     root: Root::Local(id),
                 },
                 how: Use::Read,
@@ -570,10 +575,13 @@ pub(crate) fn module_with(path: &str, others: Vec<OtherItem>, items: Vec<ItemKin
         },
         types,
         classes,
+        decls: Default::default(),
+        shapes: Default::default(),
         others: table,
         imports,
         items,
         copies: Vec::new(),
+        copy_fns: Vec::new(),
         warnings: Vec::new(),
         legal_for: Some(Target::Kotlin),
     }

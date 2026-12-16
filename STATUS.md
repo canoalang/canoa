@@ -1,6 +1,6 @@
 # Implementation status
 
-Audited at revision `4c36a1d17007f0713644e14d495a44f356f9f057`.
+M1 baseline audited at revision `4c36a1d17007f0713644e14d495a44f356f9f057`.
 
 ## R5 specification
 
@@ -12,7 +12,7 @@ false positives. The 113 issues without rulings remain undecided.
 
 The scalar pipeline, four emitters/runtimes, check/build commands, project model,
 JSON diagnostics and runner work together. Lowering retains arithmetic checks and
-uses plain forms. M2 has not started; the gate is not marked met.
+uses plain forms. The historical M1 gate is not marked met.
 
 The [M1-01 baseline audit](tests/README.md#m1-01-baseline-audit) replaces the
 historical counts with evidence for the audited revision:
@@ -36,6 +36,24 @@ The audit found missing evidence for corpus-wide fixed checks 1 and 2 and for
 L5's 20 distinct corpus programs. The runner self-test repeats two handmade
 programs into 20 namespaces. Its success establishes runner behavior. Fixed test
 8 also remains incomplete: 260 codes lack cases and pages. met.txt remains empty.
+
+## Shared records (M2-06)
+
+Private and exported nongeneric records now compile across all four targets,
+including inferred and written inline record types. Field identities survive
+imports, nested projections and stores. Conservative copies isolate mutations;
+spreads and defaults retain their evaluation order, including trapping values.
+Recursive layouts and native field-name escaping have executable fixtures.
+
+`tests/gates/records.txt` selects seven native programs and seven diagnostic
+fixtures. CI runs the programs in all three available modes on Linux/macOS and
+on the supported Windows targets. Diagnostics cover record fields, nominality,
+field order and spreads; inferred-record fixes edit the original literal.
+
+Optional fields, generic source declarations and native public APIs remain with
+M2-07, M2-10 and M4-02. The existing scalar import-shadowing defect is recorded
+in [C11](tests/diagnostics/conflicts/README.md#c11--imported-aliases-lose-their-binding-in-native-output)
+for M4-02. These feature checks do not mark the full M2 milestone met.
 
 ## CI and portability
 

@@ -1,0 +1,10 @@
+type Todo = { title: string }
+
+fn take(value: Todo) {
+  print(value.title)
+}
+
+export fn main() {
+  const todo = { title: "milk" }
+  take(todo) //~ inline-to-named
+}

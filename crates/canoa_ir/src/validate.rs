@@ -15,19 +15,49 @@ pub fn validate(ir: &FileIr) {
         require(seen.insert(t), "V2", origin);
         require(
             ir.classes[id]
-                == if *t == Type::String {
-                    TypeClass::SharedHeap
-                } else {
-                    TypeClass::Plain
+                == match t {
+                    Type::String => TypeClass::SharedHeap,
+                    Type::Named { .. } | Type::Shape { .. } => TypeClass::Owned,
+                    _ => TypeClass::Plain,
                 },
             "V2",
             origin,
         );
+        if let Type::Named { decl, args } = t {
+            require((decl.0 as usize) < ir.decls.len(), "V1", origin);
+            require(
+                args.iter().all(|id| (id.0 as usize) < ir.types.len()),
+                "V1",
+                origin,
+            );
+            require(args.is_empty(), "V3", origin);
+        }
+    }
+    let mut shapes = FxHashSet::default();
+    for (_, shape) in ir.shapes.iter() {
+        require(shapes.insert(&shape.fields), "V2", origin);
+        let mut names = FxHashSet::default();
+        require(
+            shape.fields.iter().all(|field| names.insert(field)),
+            "V2",
+            origin,
+        );
+    }
+    for (_, ty) in ir.types.iter() {
+        if let Type::Shape { shape, args } = ty {
+            require((shape.0 as usize) < ir.shapes.len(), "V1", origin);
+            require(args.len() == ir.shapes[*shape].fields.len(), "V3", origin);
+            require(
+                args.iter().all(|id| (id.0 as usize) < ir.types.len()),
+                "V1",
+                origin,
+            );
+        }
     }
     let mut others = FxHashSet::default();
     for (_, other) in ir.others.iter() {
         let n = match &other.kind {
-            OtherKind::Fn(f) => &f.name,
+            OtherKind::Fn(f) | OtherKind::Derived(Derived { func: f, .. }) => &f.name,
             OtherKind::State { name, .. } => name,
         };
         require(others.insert((&*other.module, n)), "V1", origin);
@@ -37,6 +67,10 @@ pub fn validate(ir: &FileIr) {
     for item in &ir.items {
         check_origin(item.origin);
         match &item.kind {
+            ItemKind::Type(decl) => {
+                require((decl.0 as usize) < ir.decls.len(), "V1", item.origin);
+                require(ir.decls[*decl].module == ir.module, "V1", item.origin);
+            }
             ItemKind::Main(m) => require(
                 matches!(
                     ir.items.get(m.main.0 as usize).map(|i| &i.kind),
@@ -45,7 +79,7 @@ pub fn validate(ir: &FileIr) {
                 "V1",
                 item.origin,
             ),
-            ItemKind::Fn(f) => {
+            ItemKind::Fn(f) | ItemKind::Derived(Derived { func: f, .. }) => {
                 let mut v = Visitor::new(
                     ir,
                     &f.locals,
@@ -91,15 +125,94 @@ pub fn validate(ir: &FileIr) {
         }
     }
     require(
+        ir.copy_fns.windows(2).all(|pair| pair[0].of < pair[1].of),
+        "V2",
+        origin,
+    );
+    for copy in &ir.copy_fns {
+        require((copy.of.0 as usize) < ir.types.len(), "V1", origin);
+        require(ir.classes[copy.of] == TypeClass::Owned, "V3", origin);
+        let empty_locals = IdVec::new();
+        let empty_labels = IdVec::new();
+        let mut visitor = Visitor::new(
+            ir,
+            &empty_locals,
+            &empty_labels,
+            None,
+            &mut visited,
+            &mut copies,
+        );
+        let Callee::Fn(reference) = copy.callee else {
+            require(false, "V3", origin);
+            unreachable!()
+        };
+        let ItemType::Fn(func) = visitor.item(reference, origin) else {
+            require(false, "V3", origin);
+            unreachable!()
+        };
+        require(
+            func.params.len() == 1 && func.result == copy.of,
+            "V3",
+            origin,
+        );
+        require(
+            func.locals[func.params[0].local].ty == copy.of,
+            "V3",
+            origin,
+        );
+    }
+    for (_, declaration) in ir.decls.iter() {
+        let DeclKind::Record { fields } = &declaration.kind;
+        let mut names = FxHashSet::default();
+        for field in fields {
+            require(names.insert(&field.name), "V2", origin);
+            require((field.ty.0 as usize) < ir.types.len(), "V1", origin);
+            if let Some(default) = &field.default {
+                let empty_locals = IdVec::new();
+                let empty_labels = IdVec::new();
+                let mut visitor = Visitor::new(
+                    ir,
+                    &empty_locals,
+                    &empty_labels,
+                    None,
+                    &mut visited,
+                    &mut copies,
+                );
+                match default {
+                    FieldDefault::Hidden(reference) => match visitor.item(*reference, origin) {
+                        ItemType::Fn(func) => require(
+                            func.params.is_empty() && func.result == field.ty,
+                            "V3",
+                            origin,
+                        ),
+                        ItemType::State(_) => require(false, "V3", origin),
+                    },
+                    FieldDefault::Constant(value) => {
+                        visitor.expr(value);
+                        visitor.same(value.ty, field.ty, value.origin);
+                    }
+                }
+            }
+        }
+    }
+    require(
         visited.len() == ir.others.len()
             && visited.iter().enumerate().all(|(n, id)| id.0 as usize == n),
         "V1",
         origin,
     );
     for import in &ir.imports {
-        for &ImportName::Item(id) in &import.names {
-            require((id.0 as usize) < ir.others.len(), "V1", origin);
-            require(ir.others[id].module == import.module, "V17", origin);
+        for name in &import.names {
+            match *name {
+                ImportName::Item(id) => {
+                    require((id.0 as usize) < ir.others.len(), "V1", origin);
+                    require(ir.others[id].module == import.module, "V17", origin);
+                }
+                ImportName::Type(id) => {
+                    require((id.0 as usize) < ir.decls.len(), "V1", origin);
+                    require(ir.decls[id].module == import.module, "V17", origin);
+                }
+            }
         }
     }
     // Copy reports are a multiset: two copies at one origin still have two entries.
@@ -209,7 +322,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             ItemRef::Own(id) => {
                 require((id.0 as usize) < self.ir.items.len(), "V1", o);
                 match &self.ir.items[id.0 as usize].kind {
-                    ItemKind::Fn(f) => ItemType::Fn(f),
+                    ItemKind::Fn(f) | ItemKind::Derived(Derived { func: f, .. }) => ItemType::Fn(f),
                     ItemKind::State(s) => ItemType::State(s.ty),
                     _ => {
                         require(false, "V3", o);
@@ -224,14 +337,17 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     self.others.push(id);
                 }
                 match &self.ir.others[id].kind {
-                    OtherKind::Fn(f) => ItemType::Fn(f),
+                    OtherKind::Fn(f) | OtherKind::Derived(Derived { func: f, .. }) => {
+                        ItemType::Fn(f)
+                    }
                     OtherKind::State { ty, .. } => ItemType::State(*ty),
                 }
             }
         }
     }
     fn place(&mut self, p: &Place, o: Origin, read: bool) -> TypeId {
-        match p.root {
+        let read = read || !p.steps.is_empty();
+        let mut ty = match p.root {
             Root::Local(l) => {
                 let ty = self.local(l, o).ty;
                 let n = l.0 as usize;
@@ -248,7 +364,13 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     unreachable!()
                 }
             },
+        };
+        for Step::Field(index) in &p.steps {
+            let field = self.ir.record_field(ty, *index as usize);
+            require(field.is_some(), "V3", o);
+            ty = field.expect("record field").ty;
         }
+        ty
     }
     fn scratch(&mut self, s: Scratch, o: Origin) {
         if self.ir.legal_for.is_none() {
@@ -291,6 +413,16 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         e.origin,
                     );
                     if let StoreMark::Copy(r) = mark {
+                        if class == TypeClass::Owned {
+                            require(
+                                self.ir
+                                    .copy_fns
+                                    .binary_search_by_key(&ty, |copy| copy.of)
+                                    .is_ok(),
+                                "V3",
+                                e.origin,
+                            );
+                        }
                         if *r == CopyReason::Unproved {
                             require(!self.ir.options.ownership, "V8", e.origin);
                         } else {
@@ -324,6 +456,40 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         self.same(e.ty, f.result, e.origin);
                     }
                     Callee::Intrinsic(key) => self.intrinsic(key, c, e),
+                }
+            }
+            ExprKind::Record { ty, fields } => {
+                self.same(*ty, e.ty, e.origin);
+                let declarations = self.ir.record_fields(*ty);
+                require(declarations.is_some(), "V3", e.origin);
+                let declarations = declarations.expect("record constructor");
+                if matches!(
+                    self.ir.legal_for,
+                    Some(canoa_base::Target::Ts | canoa_base::Target::Swift)
+                ) {
+                    require(
+                        fields
+                            .iter()
+                            .enumerate()
+                            .all(|(index, field)| field.field as usize == index),
+                        "V9",
+                        e.origin,
+                    );
+                }
+                require(fields.len() == declarations.len(), "V3", e.origin);
+                let mut seen = FxHashSet::default();
+                for field in fields {
+                    require(
+                        (field.field as usize) < declarations.len() && seen.insert(field.field),
+                        "V3",
+                        e.origin,
+                    );
+                    self.expr(&field.value);
+                    self.same(
+                        field.value.ty,
+                        declarations[field.field as usize].ty,
+                        field.value.origin,
+                    );
                 }
             }
             ExprKind::Unary {
@@ -510,6 +676,19 @@ impl<'a, 'b> Visitor<'a, 'b> {
         for st in &b.stmts {
             check_origin(st.origin);
             require(!st.split, "V8", st.origin);
+            if matches!(
+                self.ir.legal_for,
+                Some(canoa_base::Target::Rust | canoa_base::Target::Swift)
+            ) {
+                require(completes, "V9", st.origin);
+                if let StmtKind::Return(Some(value)) = &st.kind {
+                    require(
+                        self.ty(value.ty, value.origin) != &Type::Never,
+                        "V9",
+                        st.origin,
+                    );
+                }
+            }
             match &st.kind {
                 StmtKind::Let { local, init } => {
                     if let Some(e) = init {

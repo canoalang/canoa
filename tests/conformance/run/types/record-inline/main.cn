@@ -1,0 +1,49 @@
+import { make, read, token } from "./values"
+
+fn echo(value: { amount: int, title: string }): { amount: int, title: string } {
+  return value
+}
+
+export fn main() {
+  const original = make()
+  let copy = echo(original)
+  copy.amount += 1
+  copy.title = "copy"
+  print(original.amount)
+  print(original.title)
+  print(copy.amount)
+  print(copy.title)
+
+  let nested = { inner: original, first_name: "outer" }
+  const before = nested
+  nested.inner.amount += 2
+  print(before.inner.amount)
+  print(nested.inner.amount)
+  print(original.amount)
+  print(nested.first_name)
+  print(read(nested.inner))
+
+  const different = { amount: "text", title: false }
+  const other = different
+  print(other.amount)
+  print(other.title)
+
+  const nominal = { token: token() }
+  let changed = nominal
+  changed.token.value += 1
+  print(nominal.token.value)
+  print(changed.token.value)
+
+  const special = { __proto__: "original", class: 1, String: "text", self: true, inout: 2 }
+  let reserved = special
+  reserved.__proto__ = "copy"
+  print(special.__proto__)
+  print(reserved.__proto__)
+  print(reserved.class)
+  print(reserved.String)
+  print(reserved.self)
+  print(reserved.inout)
+
+  let empty = {}
+  empty = {}
+}

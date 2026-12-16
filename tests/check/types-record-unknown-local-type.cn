@@ -1,0 +1,6 @@
+type Deal = { amount: int }
+
+export fn main() {
+  const value: Deall = { amount: 1 } //~ unknown-type
+  print(value.amount)
+}

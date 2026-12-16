@@ -1,0 +1,4 @@
+export fn main() {
+  const value: { amount: int, amount: int } = { amount: 1 } //~ duplicate-member
+  print(value.amount)
+}

@@ -33,7 +33,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         // spec gap: TGT6 does not number the parts of the runtime; bit `n` is the `n`-th runtime function in the
         // order of the import, and the one runtime file holds them all.
         needs: RuntimeNeeds(u64::from(used)),
-        shapes: Vec::new(),
+        shapes: ir.shape_names(),
         has_main: ir
             .items
             .iter()
@@ -64,7 +64,7 @@ pub fn print_api(api: &FileIr) -> String {
     if !api.items.iter().any(|item| match &item.kind {
         ItemKind::Fn(func) => func.vis == canoa_ir::Vis::Public,
         ItemKind::State(cell) => cell.vis == canoa_ir::Vis::Public,
-        ItemKind::Main(_) => false,
+        ItemKind::Main(_) | ItemKind::Type(_) | ItemKind::Derived(_) => false,
     }) {
         return String::new();
     }

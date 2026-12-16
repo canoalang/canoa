@@ -62,3 +62,19 @@ pub struct TestMeta {
     pub line: u32,
     pub is_async: bool,
 }
+
+/// PRJ7 declarations, deduplicated across modules and sorted by their generated names.
+pub fn project_shapes(
+    modules: &[ModuleMeta],
+) -> std::collections::BTreeMap<String, Box<[Box<str>]>> {
+    modules
+        .iter()
+        .flat_map(|module| module.shapes.iter())
+        .map(|fields| {
+            (
+                crate::shape_name(fields.iter().map(|field| field.as_ref())),
+                fields.clone(),
+            )
+        })
+        .collect()
+}

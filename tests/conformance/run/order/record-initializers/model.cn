@@ -1,0 +1,7 @@
+export type Pair = { left: int, right: int }
+export type WithDefaults = { written: int, first: int = mark(3), second: int = mark(4) }
+
+fn mark(value: int): int {
+  print(value)
+  return value
+}

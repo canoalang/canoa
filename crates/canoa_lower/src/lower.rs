@@ -35,27 +35,17 @@ pub(crate) fn lower(
         options,
         types: IdVec::new(),
         classes: IdVec::new(),
+        decls: Default::default(),
+        shapes: Default::default(),
         others: IdVec::new(),
         imports: Vec::new(),
         spawns: false,
         items: Vec::new(),
         copies: Vec::new(),
+        copy_fns: Vec::new(),
         warnings: Vec::new(),
         legal_for: None,
     };
-    let mut type_ids = Vec::new();
-    for (_, ty) in types.types.iter() {
-        let ty = match ty {
-            h::TypeData::Void => i::Type::Void,
-            h::TypeData::Never => i::Type::Never,
-            h::TypeData::Bool => i::Type::Bool,
-            h::TypeData::Int => i::Type::Int,
-            h::TypeData::Float => i::Type::Float,
-            h::TypeData::String => i::Type::String,
-            _ => i::Type::Void,
-        };
-        type_ids.push(intern(&mut out, ty));
-    }
     for ty in [
         i::Type::Void,
         i::Type::Never,
@@ -67,9 +57,28 @@ pub(crate) fn lower(
         intern(&mut out, ty);
     }
     let mut own = FxHashMap::default();
+    let mut default_own = FxHashMap::default();
+    let mut copy_own = FxHashMap::default();
+    let mut record_items = FxHashMap::default();
     let mut index = 0;
-    for (_, item) in hir.items.iter() {
-        if matches!(
+    for (hir_id, item) in hir.items.iter() {
+        if let h::ItemKind::Record { fields, .. } = &item.kind {
+            let def = h::DefId {
+                file,
+                decl: item.decl.expect("record declaration"),
+            };
+            own.insert(def, i::ItemId(index));
+            record_items.insert(def, hir_id);
+            index += 1;
+            for (field_index, field) in fields.iter().enumerate() {
+                if field.default.is_some() {
+                    default_own.insert((def, field_index as u32), i::ItemId(index));
+                    index += 1;
+                }
+            }
+            copy_own.insert(def, i::ItemId(index));
+            index += 1;
+        } else if matches!(
             item.kind,
             h::ItemKind::Fn { .. } | h::ItemKind::Const { .. } | h::ItemKind::Let { .. }
         ) {
@@ -86,11 +95,106 @@ pub(crate) fn lower(
         sigs,
         facts,
         out,
-        type_ids,
+        type_ids: Vec::new(),
         own,
+        default_own,
+        copy_own,
+        copy_other: FxHashMap::default(),
+        default_other: FxHashMap::default(),
+        record_items,
+        decl_ids: FxHashMap::default(),
+        decl_order: Vec::new(),
         other: FxHashMap::default(),
     };
+    for (_, item) in hir.items.iter() {
+        if matches!(item.kind, h::ItemKind::Record { .. }) {
+            ctx.declaration(h::DefId {
+                file,
+                decl: item.decl.expect("record declaration"),
+            });
+        }
+    }
+    for (_, ty) in types.types.iter() {
+        let ty = match ty {
+            h::TypeData::Void => i::Type::Void,
+            h::TypeData::Never => i::Type::Never,
+            h::TypeData::Bool => i::Type::Bool,
+            h::TypeData::Int => i::Type::Int,
+            h::TypeData::Float => i::Type::Float,
+            h::TypeData::String => i::Type::String,
+            h::TypeData::Shape(fields) => {
+                let fields = fields
+                    .iter()
+                    .map(|(name, ty)| (name.clone(), ctx.type_ids[ty.index()]))
+                    .collect();
+                ctx.shape(fields)
+            }
+            h::TypeData::Named(def, _) => i::Type::Named {
+                decl: ctx.declaration(*def),
+                args: Vec::new(),
+            },
+            _ => i::Type::Void,
+        };
+        let id = intern(&mut ctx.out, ty);
+        ctx.type_ids.push(id);
+    }
+    ctx.finish_declarations();
     for (id, item) in hir.items.iter() {
+        if let h::ItemKind::Record { fields, .. } = &item.kind {
+            let def = h::DefId {
+                file,
+                decl: item.decl.expect("record declaration"),
+            };
+            let declaration = ctx.decl_ids[&def];
+            ctx.out.items.push(i::Item {
+                kind: i::ItemKind::Type(declaration),
+                origin: i::Origin::Source(hir.index.items[id]),
+            });
+            for (index, field) in fields.iter().enumerate() {
+                if let Some(body) = field.default {
+                    let i::DeclKind::Record { fields } = &ctx.out.decls[declaration].kind;
+                    let result = fields[index].ty;
+                    let mut body_ctx = Function::new(&mut ctx, body);
+                    let root = body_ctx.body.root;
+                    let origin = i::Origin::Made(body_ctx.spans.exprs[root]);
+                    let mut stmts = Vec::new();
+                    let value = body_ctx.expr(root, &mut stmts, true);
+                    stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
+                    let func = i::Func {
+                        name: default_name(hir.names.name(item.name), hir.names.name(field.name)),
+                        vis: if item.vis == h::Vis::Private {
+                            i::Vis::Private
+                        } else {
+                            i::Vis::Export
+                        },
+                        params: Vec::new(),
+                        result,
+                        is_async: false,
+                        isolation: i::Isolation::MainActor,
+                        kotlin_inline: false,
+                        locals: body_ctx.locals,
+                        labels: body_ctx.labels,
+                        body: i::Block { stmts },
+                    };
+                    assert_eq!(
+                        ctx.default_own[&(def, index as u32)].index(),
+                        ctx.out.items.len()
+                    );
+                    ctx.out.items.push(i::Item {
+                        kind: i::ItemKind::Fn(func),
+                        origin,
+                    });
+                }
+            }
+            let origin = i::Origin::Made(hir.index.items[id]);
+            let derived = ctx.copy_function(def, origin);
+            assert_eq!(ctx.copy_own[&def].index(), ctx.out.items.len());
+            ctx.out.items.push(i::Item {
+                kind: i::ItemKind::Derived(derived),
+                origin,
+            });
+            continue;
+        }
         let (body, result) = match &item.kind {
             h::ItemKind::Fn { body, .. } => (*body, ctx.type_ids[types.items[id].index()]),
             h::ItemKind::Const { init, .. } | h::ItemKind::Let { init, .. } => {
@@ -211,17 +315,22 @@ pub(crate) fn lower(
             origin: i::Origin::Made(hir.index.items[id]),
         });
     }
+    ctx.finish_copy_functions();
+    ctx.out.copy_fns.sort_by_key(|copy| copy.of);
     for item in &mut ctx.out.items {
         match &mut item.kind {
-            i::ItemKind::Fn(func) => crate::locals::renumber(&func.body, &mut func.locals),
+            i::ItemKind::Fn(func) | i::ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
+                crate::locals::renumber(&func.body, &mut func.locals)
+            }
             i::ItemKind::State(state) => {
                 if let i::StateInit::Lazy(body) = &state.init {
                     crate::locals::renumber(body, &mut state.locals);
                 }
             }
-            i::ItemKind::Main(_) => {}
+            i::ItemKind::Main(_) | i::ItemKind::Type(_) => {}
         }
     }
+    crate::cleanup::order_others(&mut ctx.out);
     ctx.out
 }
 fn visibility(vis: h::Vis) -> i::Vis {
@@ -235,10 +344,10 @@ fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
     if let Some((id, _)) = ir.types.iter().find(|(_, t)| **t == ty) {
         return id;
     }
-    ir.classes.push(if ty == i::Type::String {
-        i::TypeClass::SharedHeap
-    } else {
-        i::TypeClass::Plain
+    ir.classes.push(match ty {
+        i::Type::String => i::TypeClass::SharedHeap,
+        i::Type::Named { .. } | i::Type::Shape { .. } => i::TypeClass::Owned,
+        _ => i::TypeClass::Plain,
     });
     ir.types.push(ty)
 }
@@ -271,20 +380,314 @@ struct Module<'a> {
     type_ids: Vec<i::TypeId>,
     own: FxHashMap<h::DefId, i::ItemId>,
     other: FxHashMap<h::DefId, i::OtherId>,
+    default_own: FxHashMap<(h::DefId, u32), i::ItemId>,
+    copy_own: FxHashMap<h::DefId, i::ItemId>,
+    copy_other: FxHashMap<h::DefId, i::OtherId>,
+    default_other: FxHashMap<(h::DefId, u32), i::OtherId>,
+    record_items: FxHashMap<h::DefId, h::ItemId>,
+    decl_ids: FxHashMap<h::DefId, i::DeclId>,
+    decl_order: Vec<h::DefId>,
 }
 impl Module<'_> {
+    fn copy_function(&mut self, def: h::DefId, origin: i::Origin) -> i::Derived {
+        let ty = self.type_of(&h::Ty::Named(def, Box::new([])));
+        let declaration = &self.out.decls[self.decl_ids[&def]];
+        let func = copy_head(ty, &self.sigs.defs[&def].name, declaration.vis, origin);
+        self.fill_copy_function(ty, func, origin)
+    }
+
+    fn fill_copy_function(
+        &self,
+        ty: i::TypeId,
+        mut func: i::Func,
+        origin: i::Origin,
+    ) -> i::Derived {
+        let fields = self
+            .out
+            .record_fields(ty)
+            .expect("record copy")
+            .iter()
+            .enumerate()
+            .map(|(index, field)| i::FieldInit {
+                field: index as u32,
+                from: i::FieldFrom::Written,
+                value: i::Expr {
+                    kind: i::ExprKind::Use {
+                        place: i::Place {
+                            root: i::Root::Local(i::LocalId(0)),
+                            steps: vec![i::Step::Field(index as u32)],
+                        },
+                        how: i::Use::Store(if self.out.classes[field.ty] == i::TypeClass::Plain {
+                            i::StoreMark::Plain
+                        } else {
+                            i::StoreMark::Copy(i::CopyReason::Unproved)
+                        }),
+                    },
+                    ty: field.ty,
+                    origin,
+                },
+            })
+            .collect();
+        func.body.stmts.push(stmt(
+            i::StmtKind::Return(Some(i::Expr {
+                kind: i::ExprKind::Record { ty, fields },
+                ty,
+                origin,
+            })),
+            origin,
+        ));
+        i::Derived {
+            kind: i::DerivedKind::Copy,
+            of: ty,
+            func,
+            native: false,
+        }
+    }
+
+    fn finish_copy_functions(&mut self) {
+        let shapes: Vec<_> = self
+            .out
+            .types
+            .iter()
+            .filter_map(|(ty, kind)| matches!(kind, i::Type::Shape { .. }).then_some(ty))
+            .collect();
+        for (index, ty) in shapes.into_iter().enumerate() {
+            let origin = i::Origin::Made(Span::default());
+            let mut func = copy_head(ty, "", i::Vis::Private, origin);
+            func.name = i::Name::Made(i::MadeName::Derived {
+                kind: i::DerivedKind::Copy,
+                of: i::DerivedOf::Numbered(index as u32 + 1),
+            });
+            let derived = self.fill_copy_function(ty, func, origin);
+            let reference = i::ItemRef::Own(i::ItemId(self.out.items.len() as u32));
+            self.out.items.push(i::Item {
+                kind: i::ItemKind::Derived(derived),
+                origin,
+            });
+            self.out.copy_fns.push(i::CopyFn {
+                of: ty,
+                callee: i::Callee::Fn(reference),
+            });
+        }
+        let named: Vec<_> = self
+            .out
+            .types
+            .iter()
+            .filter_map(|(ty, kind)| match kind {
+                i::Type::Named { decl, .. } => Some((ty, *decl)),
+                _ => None,
+            })
+            .collect();
+        for (ty, declaration) in named {
+            let def = self.decl_order[declaration.index()];
+            let reference = if def.file == self.file {
+                i::ItemRef::Own(self.copy_own[&def])
+            } else if let Some(id) = self.copy_other.get(&def) {
+                i::ItemRef::Other(*id)
+            } else {
+                let declaration = &self.out.decls[declaration];
+                let func = copy_head(
+                    ty,
+                    &self.sigs.defs[&def].name,
+                    i::Vis::Export,
+                    i::Origin::Made(Span::default()),
+                );
+                let id = self.out.others.push(i::OtherItem {
+                    module: declaration.module.clone(),
+                    source: declaration.source.clone(),
+                    kind: i::OtherKind::Derived(i::Derived {
+                        kind: i::DerivedKind::Copy,
+                        of: ty,
+                        func,
+                        native: false,
+                    }),
+                });
+                self.copy_other.insert(def, id);
+                i::ItemRef::Other(id)
+            };
+            self.out.copy_fns.push(i::CopyFn {
+                of: ty,
+                callee: i::Callee::Fn(reference),
+            });
+        }
+    }
+
+    fn shape(&mut self, fields: Vec<(Box<str>, i::TypeId)>) -> i::Type {
+        let declaration = i::ShapeDecl {
+            fields: fields
+                .iter()
+                .map(|(name, _)| i::Name::User(name.clone()))
+                .collect(),
+        };
+        let found = self
+            .out
+            .shapes
+            .iter()
+            .find_map(|(id, value)| (*value == declaration).then_some(id));
+        let shape = found.unwrap_or_else(|| self.out.shapes.push(declaration));
+        i::Type::Shape {
+            shape,
+            args: fields.into_iter().map(|(_, ty)| ty).collect(),
+        }
+    }
+
+    fn declaration(&mut self, def: h::DefId) -> i::DeclId {
+        if let Some(id) = self.decl_ids.get(&def) {
+            return *id;
+        }
+        let signature = &self.sigs.defs[&def];
+        let (module, source) = self
+            .sigs
+            .modules
+            .get(&def.file)
+            .cloned()
+            .unwrap_or_else(|| (self.out.module.clone(), self.out.source.file.clone()));
+        let id = self.out.decls.push(i::TypeDecl {
+            name: i::Name::User(signature.name.clone()),
+            module,
+            source,
+            vis: visibility(signature.vis),
+            kind: i::DeclKind::Record { fields: Vec::new() },
+            native: i::NativeDerives::default(),
+        });
+        self.decl_ids.insert(def, id);
+        self.decl_order.push(def);
+        id
+    }
+
+    fn finish_declarations(&mut self) {
+        let mut index = 0;
+        while index < self.decl_order.len() {
+            let def = self.decl_order[index];
+            let h::DefKind::Record { fields, .. } = &self.sigs.defs[&def].kind else {
+                unreachable!("only implemented record declarations are lowered")
+            };
+            let fields = fields.clone();
+            let mut lowered = Vec::new();
+            for (field_index, field) in fields.iter().enumerate() {
+                let ty = self.type_of(&field.ty);
+                let default = if field.has_default {
+                    let constant = if def.file == self.file {
+                        let h::ItemKind::Record { fields, .. } =
+                            &self.hir.items[self.record_items[&def]].kind
+                        else {
+                            unreachable!()
+                        };
+                        let body = fields[field_index].default.expect("explicit default body");
+                        let origin = i::Origin::Made(
+                            self.hir.index.bodies[body].exprs[self.hir.bodies[body].root],
+                        );
+                        h::constant_value(
+                            self.hir,
+                            &self.hir.bodies[body],
+                            self.hir.bodies[body].root,
+                        )
+                        .map(|value| i::Expr {
+                            kind: i::ExprKind::Lit(constant_literal(value, &self.out.types[ty])),
+                            ty,
+                            origin,
+                        })
+                    } else {
+                        None
+                    };
+                    Some(match constant {
+                        Some(value) => i::FieldDefault::Constant(value),
+                        None => {
+                            i::FieldDefault::Hidden(self.field_default(def, field_index as u32))
+                        }
+                    })
+                } else {
+                    None
+                };
+                lowered.push(i::FieldDecl {
+                    name: i::Name::User(field.name.clone()),
+                    ty,
+                    optional: field.optional,
+                    default,
+                    indirect: field.indirect,
+                });
+            }
+            self.out.decls[i::DeclId(index as u32)].kind = i::DeclKind::Record { fields: lowered };
+            index += 1;
+        }
+    }
+
+    fn field_default(&mut self, def: h::DefId, field: u32) -> i::ItemRef {
+        if def.file == self.file {
+            return i::ItemRef::Own(self.default_own[&(def, field)]);
+        }
+        if let Some(id) = self.default_other.get(&(def, field)) {
+            return i::ItemRef::Other(*id);
+        }
+        let signature = &self.sigs.defs[&def];
+        let h::DefKind::Record { fields, .. } = &signature.kind else {
+            unreachable!()
+        };
+        let name = default_name(&signature.name, &fields[field as usize].name);
+        let result = fields[field as usize].ty.clone();
+        let result = self.type_of(&result);
+        let declaration = self.declaration(def);
+        let declaration = &self.out.decls[declaration];
+        let module = declaration.module.clone();
+        let source = declaration.source.clone();
+        let id = self.out.others.push(i::OtherItem {
+            module: module.clone(),
+            source: source.clone(),
+            kind: i::OtherKind::Fn(i::Func {
+                name,
+                vis: i::Vis::Export,
+                params: Vec::new(),
+                result,
+                is_async: false,
+                isolation: i::Isolation::MainActor,
+                kotlin_inline: false,
+                locals: IdVec::new(),
+                labels: IdVec::new(),
+                body: i::Block::default(),
+            }),
+        });
+        self.default_other.insert((def, field), id);
+        self.add_import(module, source, i::ImportName::Item(id));
+        i::ItemRef::Other(id)
+    }
+
+    fn add_import(&mut self, module: Box<str>, source: Box<str>, name: i::ImportName) {
+        if let Some(import) = self
+            .out
+            .imports
+            .iter_mut()
+            .find(|import| import.module == module)
+        {
+            import.names.push(name);
+        } else {
+            self.out.imports.push(i::Import {
+                module,
+                source,
+                names: vec![name],
+            });
+        }
+    }
     fn type_of(&mut self, ty: &h::Ty) -> i::TypeId {
-        intern(
-            &mut self.out,
-            match ty {
-                h::Ty::Int => i::Type::Int,
-                h::Ty::Float => i::Type::Float,
-                h::Ty::Bool => i::Type::Bool,
-                h::Ty::String => i::Type::String,
-                h::Ty::Never => i::Type::Never,
-                _ => i::Type::Void,
+        let ty = match ty {
+            h::Ty::Int => i::Type::Int,
+            h::Ty::Float => i::Type::Float,
+            h::Ty::Bool => i::Type::Bool,
+            h::Ty::String => i::Type::String,
+            h::Ty::Never => i::Type::Never,
+            h::Ty::Shape(fields) => {
+                let fields = fields
+                    .iter()
+                    .map(|(name, ty)| (name.clone(), self.type_of(ty)))
+                    .collect();
+                self.shape(fields)
+            }
+            h::Ty::Named(def, _) => i::Type::Named {
+                decl: self.declaration(*def),
+                args: Vec::new(),
             },
-        )
+            _ => i::Type::Void,
+        };
+        intern(&mut self.out, ty)
     }
     fn item(&mut self, def: h::DefId) -> i::ItemRef {
         if def.file == self.file {
@@ -363,21 +766,64 @@ impl Module<'_> {
             kind,
         });
         self.other.insert(def, id);
-        if let Some(import) = self
-            .out
-            .imports
-            .iter_mut()
-            .find(|import| import.module == module)
-        {
-            import.names.push(i::ImportName::Item(id));
-        } else {
-            self.out.imports.push(i::Import {
-                module,
-                source,
-                names: vec![i::ImportName::Item(id)],
-            });
-        }
+        self.add_import(module, source, i::ImportName::Item(id));
         i::ItemRef::Other(id)
+    }
+}
+
+fn default_name(ty: &str, field: &str) -> i::Name {
+    i::Name::Made(i::MadeName::DefaultField {
+        ty: ty.into(),
+        field: field.into(),
+    })
+}
+
+fn copy_head(ty: i::TypeId, name: &str, vis: i::Vis, origin: i::Origin) -> i::Func {
+    let mut locals = IdVec::new();
+    let local = locals.push(i::Local {
+        name: i::Name::Made(i::MadeName::DerivedValue),
+        ty,
+        kind: i::LocalKind::Param,
+        repr: i::LocalRepr::Plain,
+        changed: false,
+        unused: false,
+        counter: None,
+        origin,
+    });
+    i::Func {
+        name: i::Name::Made(i::MadeName::Derived {
+            kind: i::DerivedKind::Copy,
+            of: i::DerivedOf::Named(name.into()),
+        }),
+        vis: if vis == i::Vis::Private {
+            vis
+        } else {
+            i::Vis::Export
+        },
+        params: vec![i::Param {
+            local,
+            mode: i::ParamMode::Read,
+        }],
+        result: ty,
+        is_async: false,
+        isolation: i::Isolation::Nonisolated,
+        kotlin_inline: false,
+        locals,
+        labels: IdVec::new(),
+        body: i::Block::default(),
+    }
+}
+
+fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
+    match value {
+        h::Lit::Bool(value) => i::Lit::Bool(value),
+        h::Lit::Str(value) => i::Lit::Str(value),
+        h::Lit::Float(value) => i::Lit::Float(value.parse().expect("checked float")),
+        h::Lit::Int(value) if *ty == i::Type::Float => {
+            i::Lit::Float(h::whole_literal_float(&value).expect("exact floating literal"))
+        }
+        h::Lit::Int(value) => i::Lit::Int(parse_int(&value) as i64),
+        _ => unreachable!("only implemented scalar constants are folded"),
     }
 }
 struct Function<'a, 'b> {
@@ -402,7 +848,16 @@ impl<'a, 'b> Function<'a, 'b> {
             let unused = !typed.res.iter().any(|(_, r)| *r == Some(h::Res::Local(id)));
             let changed = hir.stmts.iter().any(|(_, stmt)| match stmt {
                 h::Stmt::Assign { place, .. } | h::Stmt::Step { place, .. } => {
-                    typed.res[*place] == Some(h::Res::Local(id))
+                    let mut root = *place;
+                    while let h::Expr::Member { receiver, .. } = hir.exprs[root]
+                        && matches!(
+                            typed.res[root],
+                            Some(h::Res::Field(..) | h::Res::ShapeField(_))
+                        )
+                    {
+                        root = receiver;
+                    }
+                    typed.res[root] == Some(h::Res::Local(id))
                 }
                 _ => false,
             });
@@ -486,6 +941,7 @@ impl<'a, 'b> Function<'a, 'b> {
         i::Expr {
             kind: i::ExprKind::Use {
                 place: i::Place {
+                    steps: Vec::new(),
                     root: i::Root::Local(local),
                 },
                 how: i::Use::Read,
@@ -496,7 +952,10 @@ impl<'a, 'b> Function<'a, 'b> {
     }
     fn store(&mut self, mut expr: i::Expr) -> i::Expr {
         if let i::ExprKind::Use { how, .. } = &mut expr.kind {
-            let mark = if self.ctx.out.types[expr.ty] == i::Type::String {
+            let mark = if matches!(
+                self.ctx.out.classes[expr.ty],
+                i::TypeClass::SharedHeap | i::TypeClass::Owned
+            ) {
                 i::StoreMark::Copy(i::CopyReason::Unproved)
             } else {
                 i::StoreMark::Plain
@@ -562,7 +1021,10 @@ impl<'a, 'b> Function<'a, 'b> {
                 };
                 let raw = i::Expr {
                     kind: i::ExprKind::Use {
-                        place: i::Place { root },
+                        place: i::Place {
+                            root,
+                            steps: Vec::new(),
+                        },
                         how: i::Use::Read,
                     },
                     ty: actual,
@@ -571,6 +1033,13 @@ impl<'a, 'b> Function<'a, 'b> {
                 return self.convert_and_store(raw, ty, store);
             }
             h::Expr::Member { receiver, name, .. } => {
+                if let Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) =
+                    self.typed.res[id]
+                {
+                    let receiver = self.expr(receiver, out, false);
+                    let value = self.project(receiver, index, out, origin);
+                    return self.convert_and_store(value, ty, store);
+                }
                 let name = self.ctx.hir.names.name(name);
                 let primitive = if let h::Expr::Name(owner) = self.body.exprs[receiver] {
                     self.ctx.hir.names.name(owner)
@@ -657,6 +1126,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 };
                 return self.convert_and_store(value, ty, store);
             }
+            h::Expr::Record(parts) => return self.record(parts, ty, out, origin),
             h::Expr::Unary(op, value) => {
                 let operand = self.expr(value, out, false);
                 if let i::ExprKind::Lit(i::Lit::Int(v)) = operand.kind
@@ -850,6 +1320,7 @@ impl<'a, 'b> Function<'a, 'b> {
         });
         out.push(stmt(i::StmtKind::Let { local, init: None }, origin));
         let place = || i::Place {
+            steps: Vec::new(),
             root: i::Root::Local(local),
         };
         a.push(stmt(
@@ -904,12 +1375,207 @@ impl<'a, 'b> Function<'a, 'b> {
         }
     }
     fn place(&mut self, id: h::ExprId) -> i::Place {
-        let root = match self.typed.res[id].expect("a checked place resolves") {
+        let mut root_id = id;
+        let mut steps = Vec::new();
+        while let h::Expr::Member { receiver, .. } = self.body.exprs[root_id]
+            && let Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) =
+                self.typed.res[root_id]
+        {
+            steps.push(i::Step::Field(index));
+            root_id = receiver;
+        }
+        steps.reverse();
+        let root = match self.typed.res[root_id].expect("a checked place resolves") {
             h::Res::Local(local) => i::Root::Local(i::LocalId(local.0)),
             h::Res::Def(def) => i::Root::State(self.ctx.item(def)),
-            _ => unreachable!("M1 places have a root only"),
+            _ => unreachable!("a record place ends at storage"),
         };
-        i::Place { root }
+        i::Place { root, steps }
+    }
+
+    fn project(
+        &mut self,
+        receiver: i::Expr,
+        index: u32,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let receiver = if matches!(receiver.kind, i::ExprKind::Use { .. }) {
+            receiver
+        } else {
+            self.temp(receiver, out)
+        };
+        let ty = self
+            .ctx
+            .out
+            .record_field(receiver.ty, index as usize)
+            .expect("record projection")
+            .ty;
+        let i::ExprKind::Use { mut place, .. } = receiver.kind else {
+            unreachable!()
+        };
+        place.steps.push(i::Step::Field(index));
+        i::Expr {
+            kind: i::ExprKind::Use {
+                place,
+                how: i::Use::Read,
+            },
+            ty,
+            origin,
+        }
+    }
+
+    fn field_value(&mut self, value: i::Expr, out: &mut Vec<i::Stmt>) -> i::Expr {
+        let mut value = self.temp(value, out);
+        let i::ExprKind::Use { how, .. } = &mut value.kind else {
+            unreachable!()
+        };
+        *how = i::Use::Store(if self.ctx.out.classes[value.ty] == i::TypeClass::Plain {
+            i::StoreMark::Plain
+        } else {
+            i::StoreMark::Move
+        });
+        value
+    }
+
+    fn record(
+        &mut self,
+        parts: Vec<h::RecordPart>,
+        ty: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let declarations = self
+            .ctx
+            .out
+            .record_fields(ty)
+            .expect("checked record constructor")
+            .into_iter()
+            .map(|field| i::FieldDecl {
+                name: field.name.clone(),
+                ty: field.ty,
+                optional: field.optional,
+                default: None,
+                indirect: field.indirect,
+            })
+            .collect::<Vec<_>>();
+        let ids: FxHashMap<_, _> = declarations
+            .iter()
+            .enumerate()
+            .map(|(index, field)| {
+                let i::Name::User(name) = &field.name else {
+                    unreachable!("source record field")
+                };
+                (name.as_ref(), index)
+            })
+            .collect();
+        let mut last = vec![None; declarations.len()];
+        let mut spread_fields = FxHashMap::default();
+        for (part_index, part) in parts.iter().enumerate() {
+            match part {
+                h::RecordPart::Field { name, .. } => {
+                    last[ids[self.ctx.hir.names.name(*name)]] = Some(part_index)
+                }
+                h::RecordPart::Spread(value) => {
+                    let source_ty = self.ctx.type_ids[self.typed.exprs[*value].index()];
+                    let fields: Vec<_> = self
+                        .ctx
+                        .out
+                        .record_fields(source_ty)
+                        .expect("record spread")
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(source_index, field)| {
+                            let i::Name::User(name) = &field.name else {
+                                unreachable!()
+                            };
+                            ids.get(name.as_ref())
+                                .map(|&destination| (source_index as u32, destination))
+                        })
+                        .collect();
+                    for &(_, destination) in &fields {
+                        last[destination] = Some(part_index);
+                    }
+                    spread_fields.insert(*value, fields);
+                }
+                h::RecordPart::Shorthand(_) => unreachable!("builder expands shorthand names"),
+            }
+        }
+        let mut fields = Vec::new();
+        for (part_index, part) in parts.into_iter().enumerate() {
+            match part {
+                h::RecordPart::Field { name, value } => {
+                    let index = ids[self.ctx.hir.names.name(name)];
+                    let value = self.expr(value, out, true);
+                    let value = self.field_value(value, out);
+                    fields.push(i::FieldInit {
+                        field: index as u32,
+                        value,
+                        from: i::FieldFrom::Written,
+                    });
+                }
+                h::RecordPart::Spread(value) => {
+                    let receiver = self.expr(value, out, false);
+                    let receiver = if matches!(receiver.kind, i::ExprKind::Use { .. }) {
+                        receiver
+                    } else {
+                        self.temp(receiver, out)
+                    };
+                    for &(source, destination) in &spread_fields[&value] {
+                        if last[destination] != Some(part_index) {
+                            continue;
+                        }
+                        let value = self.project(receiver.clone(), source, out, origin);
+                        let value =
+                            self.convert_and_store(value, declarations[destination].ty, true);
+                        let value = self.field_value(value, out);
+                        fields.push(i::FieldInit {
+                            field: destination as u32,
+                            value,
+                            from: i::FieldFrom::Spread,
+                        });
+                    }
+                }
+                h::RecordPart::Shorthand(_) => unreachable!(),
+            }
+        }
+        for (index, declaration) in declarations.iter().enumerate() {
+            if last[index].is_some() {
+                continue;
+            }
+            let mut value = match self
+                .ctx
+                .out
+                .record_field(ty, index)
+                .expect("record field")
+                .default
+                .expect("checker requires a value or default")
+            {
+                i::FieldDefault::Constant(value) => value.clone(),
+                i::FieldDefault::Hidden(reference) => i::Expr {
+                    kind: i::ExprKind::Call(call(
+                        i::Callee::Fn(*reference),
+                        Vec::new(),
+                        false,
+                        false,
+                    )),
+                    ty: declaration.ty,
+                    origin,
+                },
+            };
+            value.origin = i::Origin::Made(origin_span(origin));
+            let value = self.field_value(value, out);
+            fields.push(i::FieldInit {
+                field: index as u32,
+                value,
+                from: i::FieldFrom::Default,
+            });
+        }
+        i::Expr {
+            kind: i::ExprKind::Record { ty, fields },
+            ty,
+            origin,
+        }
     }
     fn statement(&mut self, id: h::StmtId, out: &mut Vec<i::Stmt>) {
         let origin = i::Origin::Source(self.spans.stmts[id]);

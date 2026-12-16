@@ -1,0 +1,12 @@
+export type Hidden = { value: int = hiddenDefault() }
+export type Envelope = { hidden: Hidden }
+export type FloatDefault = { value: float = 7 }
+
+fn hiddenDefault(): int {
+  print("a metadata default must not run")
+  return 0
+}
+
+export fn make(): Envelope {
+  return { hidden: { value: 1 } }
+}

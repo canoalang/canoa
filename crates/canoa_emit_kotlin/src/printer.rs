@@ -40,13 +40,22 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
     w.newline();
     w.newline();
     w.text(&format!("import {}.*", base(options)));
+    if !ir.shapes.is_empty()
+        && let Some(namespace) = &options.namespace
+    {
+        w.newline();
+        w.text(&format!("import {}.{namespace}.*", base(options)));
+    }
     printer.imports(&mut w);
     for item in &ir.items {
         w.newline();
         w.newline();
         printer.position(&mut w, item.origin);
         w.mapped(item.origin, |w| match &item.kind {
-            ItemKind::Fn(func) => printer.func(w, func),
+            ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
+                printer.func(w, func)
+            }
+            ItemKind::Type(id) => printer.record_type(w, &ir.decls[*id]),
             ItemKind::State(cell) => printer.state(w, cell),
             ItemKind::Main(main) => printer.main(w, main),
         });
@@ -65,7 +74,7 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
         "fun {}{}{}",
         camel(&raw(&func.name)),
         params(ir, func),
-        result(&ir.types[func.result])
+        result(ir, &ir.types[func.result])
     )
 }
 
@@ -78,7 +87,7 @@ fn params(ir: &FileIr, func: &Func) -> String {
             format!(
                 "{}: {}",
                 spell(&local.name),
-                kotlin_type(&ir.types[local.ty])
+                kotlin_type(ir, &ir.types[local.ty])
             )
         })
         .collect();
@@ -86,14 +95,14 @@ fn params(ir: &FileIr, func: &Func) -> String {
 }
 
 /// The result type of a head; none for `void`.
-fn result(ty: &Type) -> String {
+fn result(ir: &FileIr, ty: &Type) -> String {
     match ty {
         Type::Void => String::new(),
-        ty => format!(": {}", kotlin_type(ty)),
+        ty => format!(": {}", kotlin_type(ir, ty)),
     }
 }
 
-fn kotlin_type(ty: &Type) -> &'static str {
+fn kotlin_type(ir: &FileIr, ty: &Type) -> String {
     match ty {
         Type::Void => "Unit",
         Type::Never => "Nothing",
@@ -101,7 +110,23 @@ fn kotlin_type(ty: &Type) -> &'static str {
         Type::Int => "Long",
         Type::Float => "Double",
         Type::String => "String",
+        Type::Named { decl, .. } => return spell(&ir.decls[*decl].name),
+        Type::Shape { shape, args } => {
+            let name = ir.shapes[*shape].native_name();
+            return if args.is_empty() {
+                name
+            } else {
+                format!(
+                    "{name}<{}>",
+                    args.iter()
+                        .map(|ty| kotlin_type(ir, &ir.types[*ty]))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+        }
     }
+    .into()
 }
 
 fn visibility(vis: Vis) -> &'static str {
@@ -321,10 +346,24 @@ impl Printer<'_> {
 
     fn imports(&self, w: &mut CodeWriter) {
         for import in &self.ir.imports {
-            for &ImportName::Item(id) in &import.names {
+            for name in &import.names {
+                if let ImportName::Type(id) = name {
+                    w.newline();
+                    w.text(&format!(
+                        "import {}.{}",
+                        package(&import.module, self.options),
+                        spell(&self.ir.decls[*id].name)
+                    ));
+                    continue;
+                }
+                let ImportName::Item(id) = *name else {
+                    unreachable!()
+                };
                 let other = &self.ir.others[id];
                 let name = match &other.kind {
-                    OtherKind::Fn(func) => self.fn_name(func),
+                    OtherKind::Fn(func) | OtherKind::Derived(canoa_ir::Derived { func, .. }) => {
+                        self.fn_name(func)
+                    }
                     OtherKind::State { name, constant, .. } if *constant => spell(name),
                     OtherKind::State { name, .. } => format!("cn_get_{}", raw(name)),
                 };
@@ -339,6 +378,26 @@ impl Printer<'_> {
 
     // ----- Items -----
 
+    fn record_type(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
+        let canoa_ir::DeclKind::Record { fields } = &declaration.kind;
+        w.text(&format!(
+            "{}class {}(",
+            visibility(declaration.vis),
+            spell(&declaration.name)
+        ));
+        for (index, field) in fields.iter().enumerate() {
+            if index != 0 {
+                w.text(", ");
+            }
+            w.text(&format!(
+                "var {}: {}",
+                spell(&field.name),
+                kotlin_type(self.ir, self.ty(field.ty))
+            ));
+        }
+        w.text(")");
+    }
+
     /// The name of a function as Canoa code calls it: the body `cn_b_<name>` of a `public` function (CD-interop-37).
     fn fn_name(&self, func: &Func) -> String {
         if func.vis == Vis::Public {
@@ -351,13 +410,13 @@ impl Printer<'_> {
     fn func_of(&self, item: ItemRef) -> &Func {
         match item {
             ItemRef::Own(id) => match &self.ir.items[id.index()].kind {
-                ItemKind::Fn(func) => func,
-                ItemKind::State(_) | ItemKind::Main(_) => {
+                ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => func,
+                ItemKind::State(_) | ItemKind::Main(_) | ItemKind::Type(_) => {
                     panic!("CN0001: a call of an item that is not a function")
                 }
             },
             ItemRef::Other(id) => match &self.ir.others[id].kind {
-                OtherKind::Fn(func) => func,
+                OtherKind::Fn(func) | OtherKind::Derived(canoa_ir::Derived { func, .. }) => func,
                 OtherKind::State { .. } => {
                     panic!("CN0001: a call of an item that is not a function")
                 }
@@ -389,7 +448,7 @@ impl Printer<'_> {
             visibility(func.vis),
             self.fn_name(func),
             params(self.ir, func),
-            result(self.ty(func.result))
+            result(self.ir, self.ty(func.result))
         ));
         let fx = Fx {
             locals: &func.locals,
@@ -426,7 +485,7 @@ impl Printer<'_> {
             result: cell.ty,
             lazy: true,
         };
-        let ty = kotlin_type(self.ty(cell.ty));
+        let ty = kotlin_type(self.ir, self.ty(cell.ty));
         let vis = visibility(cell.vis);
         match &cell.init {
             StateInit::Constant(value) => {
@@ -504,7 +563,7 @@ impl Printer<'_> {
                     "{} {}: {}",
                     if local.changed { "var" } else { "val" },
                     spell(&local.name),
-                    kotlin_type(self.ty(local.ty))
+                    kotlin_type(self.ir, self.ty(local.ty))
                 ));
                 if let Some(init) = init {
                     w.text(" = ");
@@ -667,7 +726,7 @@ impl Printer<'_> {
                 ItemKind::State(cell) => {
                     (&cell.name, matches!(cell.init, StateInit::Lazy(_)), cell.ty)
                 }
-                ItemKind::Fn(_) | ItemKind::Main(_) => {
+                ItemKind::Fn(_) | ItemKind::Main(_) | ItemKind::Type(_) | ItemKind::Derived(_) => {
                     panic!("CN0001: a place whose root is not module state")
                 }
             },
@@ -675,22 +734,25 @@ impl Printer<'_> {
                 OtherKind::State {
                     name, constant, ty, ..
                 } => (name, !constant, *ty),
-                OtherKind::Fn(_) => panic!("CN0001: a place whose root is not module state"),
+                OtherKind::Fn(_) | OtherKind::Derived(_) => {
+                    panic!("CN0001: a place whose root is not module state")
+                }
             },
         }
     }
 
     fn place_type(&self, fx: Fx<'_>, place: &Place) -> TypeId {
-        match place.root {
+        let ty = match place.root {
             Root::Local(id) => fx.locals[id].ty,
             Root::State(item) => self.state_of(item).2,
-        }
+        };
+        self.ir.projected_type(ty, &place.steps)
     }
 
     /// The text of a place: a lazy cell through its access function (execution, section 4.7). A read of a `Counter32`
     /// counter is `i.toLong()`.
     fn access(&self, fx: Fx<'_>, place: &Place, read: bool) -> String {
-        match place.root {
+        let mut text = match place.root {
             Root::Local(id) => {
                 let local = &fx.locals[id];
                 let name = spell(&local.name);
@@ -707,7 +769,21 @@ impl Printer<'_> {
                 }
                 (name, false, _) => spell(name),
             },
+        };
+        let mut ty = match place.root {
+            Root::Local(id) => fx.locals[id].ty,
+            Root::State(item) => self.state_of(item).2,
+        };
+        for canoa_ir::Step::Field(index) in &place.steps {
+            let field = self
+                .ir
+                .record_field(ty, *index as usize)
+                .expect("record field");
+            text.push('.');
+            text.push_str(&spell(field.name));
+            ty = field.ty;
         }
+        text
     }
 
     fn place_shape(&self, fx: Fx<'_>, place: &Place) -> Shape {
@@ -722,7 +798,42 @@ impl Printer<'_> {
     fn expr(&self, w: &mut CodeWriter, fx: Fx<'_>, expr: &Expr) {
         w.mapped(expr.origin, |w| match &expr.kind {
             ExprKind::Lit(lit) => w.text(&literal(lit)),
-            ExprKind::Use { place, .. } => w.text(&self.access(fx, place, true)),
+            ExprKind::Record { ty, fields } => {
+                let declarations = self.ir.record_fields(*ty).expect("record constructor");
+                w.text(&kotlin_type(self.ir, self.ty(*ty)));
+                w.text("(");
+                for (index, field) in fields.iter().enumerate() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    w.text(&format!(
+                        "{} = ",
+                        spell(declarations[field.field as usize].name)
+                    ));
+                    self.expr(w, fx, &field.value);
+                }
+                w.text(")");
+            }
+            ExprKind::Use { place, how } => {
+                let copy = matches!(how, canoa_ir::Use::Store(canoa_ir::StoreMark::Copy(_)))
+                    && self.ir.classes[expr.ty] == canoa_ir::TypeClass::Owned;
+                if copy {
+                    let index = self
+                        .ir
+                        .copy_fns
+                        .binary_search_by_key(&expr.ty, |copy| copy.of)
+                        .expect("owned copy function");
+                    let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
+                        unreachable!()
+                    };
+                    w.text(&self.fn_name(self.func_of(reference)));
+                    w.text("(");
+                }
+                w.text(&self.access(fx, place, true));
+                if copy {
+                    w.text(")");
+                }
+            }
             ExprKind::Call(call) => self.call(w, fx, call),
             ExprKind::Unary {
                 op: UnOp::Neg,
@@ -769,6 +880,11 @@ impl Printer<'_> {
                 Shape::Negative
             }
             ExprKind::Lit(_) => Shape::Atom,
+            ExprKind::Record { .. } => Shape::Call,
+            ExprKind::Use {
+                how: canoa_ir::Use::Store(canoa_ir::StoreMark::Copy(_)),
+                ..
+            } if self.ir.classes[expr.ty] == canoa_ir::TypeClass::Owned => Shape::Call,
             ExprKind::Use { place, .. } => self.place_shape(fx, place),
             ExprKind::Call(call) => self.call_shape(fx, call),
             ExprKind::Unary { op: UnOp::Neg, .. } => Shape::Paren,
@@ -1023,7 +1139,12 @@ impl Printer<'_> {
                         self.expr(w, fx, value);
                         w.text(")");
                     }
-                    Type::Int | Type::Bool | Type::Void | Type::Never => {
+                    Type::Int
+                    | Type::Bool
+                    | Type::Void
+                    | Type::Never
+                    | Type::Named { .. }
+                    | Type::Shape { .. } => {
                         self.operand(w, fx, Opd::Expr(value), Ctx::Tight);
                         w.text(".toString()");
                     }

@@ -1,0 +1,14 @@
+export type Token = { value: int }
+export type Recursive = { nested: { parent: Recursive } }
+
+export fn token(): Token {
+  return { value: 21 }
+}
+
+export fn make(): { amount: int, title: string } {
+  return { title: "original", amount: 10 }
+}
+
+export fn read(value: { amount: int, title: string }): int {
+  return value.amount
+}

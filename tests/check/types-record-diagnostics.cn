@@ -1,0 +1,17 @@
+type Deal = { title: string, amount: int }
+
+export fn main() {
+  const missing: Deal = { title: "pipeline" } //~ missing-field
+  print(missing.title)
+  const unknown: Deal = { title: "pipeline", amount: 1, extra: 0 } //~ unknown-field
+  print(unknown.title)
+  const duplicate: Deal = { title: "pipeline", amount: 1, amount: 2 } //~ duplicate-field
+  print(duplicate.title)
+  const immutable: Deal = { title: "pipeline", amount: 1 }
+  immutable.amount = 2 //~ assign-to-read-only
+  print(immutable.amount)
+  print(immutable.missing) //~ unknown-member
+  immutable.missing = 0 //~ unknown-member
+  immutable.missing += 1 //~ unknown-member
+  immutable.missing++ //~ unknown-member
+}

@@ -77,6 +77,15 @@ pub(crate) fn swift_name(name: &str) -> String {
     }
 }
 
+/// Initializer call labels need no keyword escaping except `inout` (MOD5).
+pub(crate) fn argument_label(name: &str) -> String {
+    if name == "inout" {
+        "`inout`".into()
+    } else {
+        standard_name(name)
+    }
+}
+
 /// The canonical spelling of a name of the IR (`toolchain/ir.md`, section 12.5), with no escape.
 pub(crate) fn plain_name(name: &Name) -> String {
     match name {
@@ -92,6 +101,7 @@ pub(crate) fn plain_name(name: &Name) -> String {
             format!("cn_{prefix}{n}")
         }
         Name::Label(n) => format!("cn_l{n}"),
+        Name::Made(name) => name.canonical(),
     }
 }
 

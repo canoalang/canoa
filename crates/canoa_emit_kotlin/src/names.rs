@@ -61,6 +61,7 @@ pub(crate) fn raw(name: &Name) -> String {
             format!("cn_{letter}{n}")
         }
         Name::Label(n) => format!("cn_l{n}"),
+        Name::Made(name) => name.canonical(),
     }
 }
 

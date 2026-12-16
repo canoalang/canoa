@@ -8,9 +8,30 @@ pub fn dump(ir: &FileIr) -> String {
         if i > 0 {
             out.push('\n');
         }
+        if let ItemKind::Type(id) = &item.kind {
+            let declaration = &ir.decls[*id];
+            let DeclKind::Record { fields } = &declaration.kind;
+            out.push_str(&format!(
+                "{}type {} = {{\n",
+                vis(declaration.vis),
+                name(&declaration.name)
+            ));
+            for field in fields {
+                out.push_str(&format!(
+                    "  {}: {}{}{},\n",
+                    name(&field.name),
+                    ty(ir, field.ty),
+                    flag(field.indirect, "indirect"),
+                    flag(field.default.is_some(), "default")
+                ));
+            }
+            out.push_str("}\n");
+            continue;
+        }
         let locals = match &item.kind {
-            ItemKind::Fn(f) => &f.locals,
+            ItemKind::Fn(f) | ItemKind::Derived(Derived { func: f, .. }) => &f.locals,
             ItemKind::State(s) => &s.locals,
+            ItemKind::Type(_) => unreachable!("declarations have no locals"),
             ItemKind::Main(_) => {
                 let ItemKind::Main(main) = &item.kind else {
                     unreachable!()
@@ -26,12 +47,12 @@ pub fn dump(ir: &FileIr) -> String {
             }
         };
         let labels = match &item.kind {
-            ItemKind::Fn(f) => Some(&f.labels),
+            ItemKind::Fn(f) | ItemKind::Derived(Derived { func: f, .. }) => Some(&f.labels),
             _ => None,
         };
         let d = Dump { ir, locals, labels };
         match &item.kind {
-            ItemKind::Fn(f) => {
+            ItemKind::Fn(f) | ItemKind::Derived(Derived { func: f, .. }) => {
                 out.push_str(vis(f.vis));
                 out.push_str("fn ");
                 out.push_str(&name(&f.name));
@@ -82,7 +103,7 @@ pub fn dump(ir: &FileIr) -> String {
                     }
                 }
             }
-            ItemKind::Main(_) => unreachable!(),
+            ItemKind::Main(_) | ItemKind::Type(_) => unreachable!(),
         }
     }
     out
@@ -106,6 +127,7 @@ fn name(n: &Name) -> String {
     match n {
         Name::User(s) => s.to_string(),
         Name::Label(n) => format!("cn_l{n}"),
+        Name::Made(name) => name.canonical(),
         Name::Temp { prefix, n } => format!(
             "cn_{}{n}",
             match prefix {
@@ -118,7 +140,7 @@ fn name(n: &Name) -> String {
         ),
     }
 }
-fn ty(ir: &FileIr, id: TypeId) -> &'static str {
+fn ty(ir: &FileIr, id: TypeId) -> String {
     match ir.types[id] {
         Type::Void => "void",
         Type::Never => "never",
@@ -126,13 +148,28 @@ fn ty(ir: &FileIr, id: TypeId) -> &'static str {
         Type::Int => "int",
         Type::Float => "float",
         Type::String => "string",
+        Type::Named { decl, .. } => return name(&ir.decls[decl].name),
+        Type::Shape { ref args, shape } => {
+            return format!(
+                "{{ {} }}",
+                ir.shapes[shape]
+                    .fields
+                    .iter()
+                    .zip(args)
+                    .map(|(field, field_ty)| format!("{}: {}", name(field), ty(ir, *field_ty)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
     }
+    .into()
 }
 fn item_name(ir: &FileIr, r: ItemRef) -> String {
     match r {
         ItemRef::Own(i) => match &ir.items[i.0 as usize].kind {
-            ItemKind::Fn(f) => name(&f.name),
+            ItemKind::Fn(f) | ItemKind::Derived(Derived { func: f, .. }) => name(&f.name),
             ItemKind::State(s) => name(&s.name),
+            ItemKind::Type(id) => name(&ir.decls[*id].name),
             ItemKind::Main(_) => "cn_main".into(),
         },
         ItemRef::Other(i) => {
@@ -141,7 +178,7 @@ fn item_name(ir: &FileIr, r: ItemRef) -> String {
                 "{}::{}",
                 other.module,
                 match &other.kind {
-                    OtherKind::Fn(f) => name(&f.name),
+                    OtherKind::Fn(f) | OtherKind::Derived(Derived { func: f, .. }) => name(&f.name),
                     OtherKind::State { name: n, .. } => name(n),
                 }
             )
@@ -203,10 +240,34 @@ impl Dump<'_> {
         )
     }
     fn place(&self, p: &Place) -> String {
-        match p.root {
+        let mut text = match p.root {
             Root::Local(l) => name(&self.locals[l].name),
             Root::State(i) => item_name(self.ir, i),
+        };
+        if p.steps.is_empty() {
+            return text;
         }
+        let mut ty = match p.root {
+            Root::Local(local) => self.locals[local].ty,
+            Root::State(ItemRef::Own(id)) => match &self.ir.items[id.0 as usize].kind {
+                ItemKind::State(state) => state.ty,
+                _ => unreachable!(),
+            },
+            Root::State(ItemRef::Other(id)) => match self.ir.others[id].kind {
+                OtherKind::State { ty, .. } => ty,
+                _ => unreachable!(),
+            },
+        };
+        for Step::Field(index) in &p.steps {
+            let field = self
+                .ir
+                .record_field(ty, *index as usize)
+                .expect("record field");
+            text.push('.');
+            text.push_str(&name(field.name));
+            ty = field.ty;
+        }
+        text
     }
     fn scratch(&self, s: Scratch) -> String {
         let roles = [
@@ -309,6 +370,27 @@ impl Dump<'_> {
                     ),
                     11,
                 )
+            }
+            ExprKind::Record { ty: record, fields } => {
+                let declarations = self.ir.record_fields(*record).expect("record constructor");
+                let fields = fields
+                    .iter()
+                    .map(|field| {
+                        format!(
+                            "{}: {}{}",
+                            name(declarations[field.field as usize].name),
+                            self.expr(&field.value, 0),
+                            match field.from {
+                                FieldFrom::Written => "",
+                                FieldFrom::Default => " #default",
+                                FieldFrom::Absent => " #absent",
+                                FieldFrom::Spread => " #spread",
+                            }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                (format!("{} {{ {fields} }}", ty(self.ir, *record)), 12)
             }
             ExprKind::Unary {
                 op,

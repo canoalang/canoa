@@ -2,7 +2,7 @@
 use canoa_base::IdVec;
 use canoa_ir::*;
 
-pub(crate) fn run(ir: &mut FileIr) {
+pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
     let own: Vec<_> = ir
         .items
         .iter()
@@ -28,25 +28,34 @@ pub(crate) fn run(ir: &mut FileIr) {
     };
     for item in &mut ir.items {
         match &mut item.kind {
-            ItemKind::Fn(func) => clean(&mut func.body, &mut func.locals, &quiet),
+            ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
+                if trim_never {
+                    crate::never::block(&mut func.body, &ir.types, &quiet);
+                }
+                clean(&mut func.body, &mut func.locals, &quiet)
+            }
             ItemKind::State(state) => {
                 if let StateInit::Lazy(body) = &mut state.init {
+                    if trim_never {
+                        crate::never::block(body, &ir.types, &quiet);
+                    }
                     clean(body, &mut state.locals, &quiet);
                 }
             }
-            ItemKind::Main(_) => {}
+            ItemKind::Main(_) | ItemKind::Type(_) => {}
         }
     }
 }
-struct Quiet<'a> {
+pub(crate) struct Quiet<'a> {
     types: &'a IdVec<TypeId, Type>,
     own: Vec<bool>,
     others: Vec<bool>,
 }
 impl Quiet<'_> {
-    fn expr(&self, value: &Expr) -> bool {
+    pub(crate) fn expr(&self, value: &Expr) -> bool {
         match &value.kind {
             ExprKind::Lit(_) => true,
+            ExprKind::Record { fields, .. } => fields.iter().all(|field| self.expr(&field.value)),
             ExprKind::Use { place, .. } => match place.root {
                 Root::Local(_) => true,
                 Root::State(ItemRef::Own(id)) => self.own[id.0 as usize],
@@ -144,6 +153,11 @@ fn read_place(place: &Place, read: &mut impl FnMut(LocalId)) {
 }
 fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
     match &value.kind {
+        ExprKind::Record { fields, .. } => {
+            for field in fields {
+                read_expr(&field.value, read);
+            }
+        }
         ExprKind::Use { place, .. } => read_place(place, read),
         ExprKind::Call(call) => {
             for Arg::Value(value) in &call.args {
@@ -175,13 +189,15 @@ fn local_write(kind: &StmtKind) -> Option<(LocalId, Option<&Expr>)> {
     match kind {
         StmtKind::Let { local, init } => Some((*local, init.as_ref())),
         StmtKind::Assign {
-            place: Place {
-                root: Root::Local(local),
-            },
+            place:
+                Place {
+                    root: Root::Local(local),
+                    steps,
+                },
             value,
             op: None,
             ..
-        } => Some((*local, Some(value))),
+        } if steps.is_empty() => Some((*local, Some(value))),
         _ => None,
     }
 }
@@ -207,7 +223,7 @@ fn reads(body: &Block, quiet: &Quiet<'_>, counts: &mut [usize], removable: &mut 
             StmtKind::Assign {
                 place, value, op, ..
             } => {
-                if op.is_some() {
+                if op.is_some() || !place.steps.is_empty() {
                     read_place(place, &mut read);
                 }
                 read_expr(value, &mut read);

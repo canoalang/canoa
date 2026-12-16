@@ -83,10 +83,13 @@ impl Module {
                 },
                 types,
                 classes,
+                decls: Default::default(),
+                shapes: Default::default(),
                 others: IdVec::new(),
                 imports: Vec::new(),
                 items: Vec::new(),
                 copies: Vec::new(),
+                copy_fns: Vec::new(),
                 warnings: Vec::new(),
                 legal_for: Some(Target::Swift),
             },
@@ -266,6 +269,7 @@ impl FnB {
 
 fn place(local: LocalId) -> Place {
     Place {
+        steps: Vec::new(),
         root: Root::Local(local),
     }
 }
@@ -1009,6 +1013,7 @@ fn public_fn() -> FileIr {
     let read_size = ex(
         ExprKind::Use {
             place: Place {
+                steps: Vec::new(),
                 root: Root::State(ItemRef::Own(size)),
             },
             how: Use::Read,
@@ -1027,6 +1032,7 @@ fn state() -> FileIr {
     let limit = m.state("limit", Vis::Private, INT, false, int(3));
     let hits = m.state("hits", Vis::Export, INT, true, int(0));
     let state_place = |item: ItemId| Place {
+        steps: Vec::new(),
         root: Root::State(ItemRef::Own(item)),
     };
     let read = |item: ItemId| {
@@ -2036,11 +2042,10 @@ fn project_files_write_the_runtime_once() {
         namespace: Some("c0001".into()),
         ..EmitOptions::default()
     };
-    assert_eq!(
-        project_files(&[], &options),
-        files,
-        "every case of a conformance build shares one runtime"
-    );
+    let namespaced = project_files(&[], &options);
+    assert_eq!(namespaced[0], files[0], "cases share one runtime");
+    assert_eq!(&*namespaced[1].path, "c0001_cn_rec.swift");
+    assert_eq!(namespaced[1].text, files[1].text);
 }
 
 #[test]
@@ -2098,6 +2103,7 @@ fn aligned_forms() -> FileIr {
     let value = ex(
         ExprKind::Use {
             place: Place {
+                steps: Vec::new(),
                 root: Root::State(ItemRef::Own(answer)),
             },
             how: Use::Read,

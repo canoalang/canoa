@@ -1,0 +1,11 @@
+import { Entry } from "./model"
+
+fn mark(value: int): int {
+  print(value)
+  return value
+}
+
+export fn main() {
+  const entry: Entry = { first: mark(1) }
+  print(entry.first)
+}

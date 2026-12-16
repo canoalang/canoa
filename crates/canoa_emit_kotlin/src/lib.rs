@@ -49,7 +49,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         module: ir.module.clone(),
         source: ir.source.file.clone(),
         needs: RuntimeNeeds(needs),
-        shapes: Vec::new(),
+        shapes: ir.shape_names(),
         has_main: ir
             .items
             .iter()
@@ -86,7 +86,50 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
     w.newline();
     w.newline();
     w.text(&runtime(needs));
-    vec![w.finish("cn_rt.kt".into())]
+    let mut files = vec![w.finish("cn_rt.kt".into())];
+    let shapes = canoa_ir::project_shapes(modules);
+    if !shapes.is_empty() {
+        let mut records = CodeWriter::new(printer::INDENT);
+        records.text(&header_line("canoa.json"));
+        records.newline();
+        let namespace = options
+            .namespace
+            .as_deref()
+            .map_or(String::new(), |namespace| format!(".{namespace}"));
+        records.text(&format!("package {}{namespace}", names::base(options)));
+        records.newline();
+        for (name, fields) in shapes {
+            let params = (0..fields.len())
+                .map(|index| format!("F{index}"))
+                .collect::<Vec<_>>();
+            let generic = if params.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", params.join(", "))
+            };
+            records.newline();
+            records.text(&format!("class {name}{generic}("));
+            for (index, field) in fields.iter().enumerate() {
+                if index != 0 {
+                    records.text(", ");
+                }
+                records.text(&format!(
+                    "var {}: F{index}",
+                    names::spell(&canoa_ir::Name::User(field.clone()))
+                ));
+            }
+            records.text(")");
+            records.newline();
+        }
+        let path = options
+            .namespace
+            .as_deref()
+            .map_or(String::from("cn_rec.kt"), |namespace| {
+                format!("{namespace}/cn_rec.kt")
+            });
+        files.push(records.finish(path.into()));
+    }
+    files
 }
 
 /// The text of the runtime with the parts of `needs`: the lines outside the regions, the region `core`, and the
@@ -127,7 +170,11 @@ pub fn print_api(api: &FileIr) -> String {
             ItemKind::Fn(func) if func.vis == Vis::Public => {
                 Some((names::raw(&func.name), printer::entry_head(api, func)))
             }
-            ItemKind::Fn(_) | ItemKind::State(_) | ItemKind::Main(_) => None,
+            ItemKind::Fn(_)
+            | ItemKind::State(_)
+            | ItemKind::Main(_)
+            | ItemKind::Type(_)
+            | ItemKind::Derived(_) => None,
         })
         .collect();
     if entries.is_empty() {
