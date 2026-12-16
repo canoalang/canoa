@@ -1,0 +1,63 @@
+export fn main() {
+  let flags = [true, false]
+  for (&flag of flags) { flag = !flag }
+  assert(!flags[0]); assert(flags[1])
+  let numbers: float[] = [-0.0, 2.5]
+  for (&number of numbers) { number += 0.5 }
+  assert(numbers[0] == 0.5); assert(numbers[1] == 3.0)
+  let words = ["é", "😀"]
+  const before = words
+  for (&word of words) {
+    let copy = word
+    copy += "?"
+    assert(copy != word)
+    word += "!"
+  }
+  assert(words[0] == "é!"); assert(words[1] == "😀!")
+  assert(before[0] == "é")
+  let maybe_words: (string?)[] = [null, "a"]
+  for (&word of maybe_words) {
+    if (word == null) { word = "new"; continue }
+    let copy = word
+    copy += "?"
+    assert(word == "a")
+    word = word + "!"
+  }
+  assert(maybe_words[0]! == "new"); assert(maybe_words[1]! == "a!")
+  let rows: (int[]?)[] = [null, [1]]
+  for (&row of rows) {
+    if (row == null) { row = [2] }
+    let copy = row
+    copy.push(99)
+    row.push(3)
+    for (&n of row) { n++ }
+    assert(copy[copy.length - 1] == 99)
+  }
+  assert(rows[0]![0] == 3); assert(rows[0]![1] == 4)
+  assert(rows[1]![0] == 2); assert(rows[1]![1] == 4)
+  let pairs: [int, string][] = [[1, "a"], [2, "b"]]
+  for (&pair of pairs) {
+    const copy = pair
+    pair = [pair[0] + 1, pair[1] + "!"]
+    assert(copy[0] + 1 == pair[0]); assert(copy[1] != pair[1])
+  }
+  assert(pairs[0][0] == 2); assert(pairs[1][1] == "b!")
+  let optional_pairs: ([int, string]?)[] = [null, [1, "a"]]
+  for (&pair of optional_pairs) {
+    if (pair == null) { pair = [0, "new"] }
+    const copy = pair
+    pair = [pair[0] + 1, pair[1] + "!"]
+    assert(copy[0] + 1 == pair[0])
+  }
+  assert(optional_pairs[0]![0] == 1); assert(optional_pairs[1]![1] == "a!")
+  for (&pair of optional_pairs) { pair = null; break }
+  assert(optional_pairs[0] == null); assert(optional_pairs[1] != null)
+  let total = 0
+  for (const row of [[1, 2], [3]]) {
+    let copy = row
+    for (&n of copy) { n += 10 }
+    for (const n of row) { total += n }
+  }
+  assert(total == 6)
+  print("ok mutable values")
+}

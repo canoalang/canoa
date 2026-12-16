@@ -11,8 +11,11 @@ fn view_loops(block: &mut Block) -> usize {
     for statement in &mut block.stmts {
         match &mut statement.kind {
             StmtKind::ForEach { kind, body, .. } => {
-                *kind = LoopKind::View;
-                count += 1 + view_loops(body);
+                if *kind == LoopKind::Consume {
+                    *kind = LoopKind::View;
+                    count += 1;
+                }
+                count += view_loops(body);
             }
             StmtKind::ForRange { body, .. }
             | StmtKind::While { body, .. }

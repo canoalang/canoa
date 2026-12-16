@@ -1,5 +1,5 @@
 //! Step 12's unused-local forms. A discarded initializer still runs when it can act or trap.
-use canoa_base::IdVec;
+use canoa_base::{FxHashSet, IdVec};
 use canoa_ir::*;
 
 pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
@@ -115,7 +115,32 @@ impl Quiet<'_> {
 fn clean(body: &mut Block, locals: &mut IdVec<LocalId, Local>, quiet: &Quiet<'_>) {
     let mut read = vec![0; locals.len()];
     let mut removable = vec![Vec::new(); locals.len()];
-    reads(body, quiet, &mut read, &mut removable);
+    // Writing an element binding changes its array even when the binding is never read.
+    let mut protected = FxHashSet::default();
+    let mut blocks = vec![&*body];
+    while let Some(block) = blocks.pop() {
+        for statement in &block.stmts {
+            match &statement.kind {
+                StmtKind::ForEach {
+                    binding: LoopBinding::One(local),
+                    kind,
+                    body,
+                    ..
+                } => {
+                    if matches!(kind, LoopKind::Mut(_)) {
+                        protected.insert(*local);
+                    }
+                    blocks.push(body);
+                }
+                StmtKind::ForRange { body, .. }
+                | StmtKind::While { body, .. }
+                | StmtKind::Scope(body) => blocks.push(body),
+                StmtKind::If { then, els, .. } => blocks.extend([then, els]),
+                _ => {}
+            }
+        }
+    }
+    reads(body, quiet, &mut read, &mut removable, &protected);
     let mut work: Vec<_> = locals
         .iter()
         .filter_map(|(id, local)| {
@@ -198,6 +223,19 @@ impl Changes {
                 StmtKind::ForEach { over, .. } => vec![over],
                 _ => Vec::new(),
             };
+            if let StmtKind::ForEach {
+                over:
+                    Expr {
+                        kind: ExprKind::Use { place, .. },
+                        ..
+                    },
+                kind: LoopKind::Mut(_),
+                ..
+            } = &statement.kind
+                && let Root::Local(local) = place.root
+            {
+                locals[local].changed = true;
+            }
             while let Some(value) = pending.pop() {
                 if let ExprKind::Call(call) = &value.kind {
                     for arg in &call.args {
@@ -394,9 +432,16 @@ fn local_write(kind: &StmtKind) -> Option<(LocalId, Option<&Expr>)> {
         _ => None,
     }
 }
-fn reads(body: &Block, quiet: &Quiet<'_>, counts: &mut [usize], removable: &mut [Vec<LocalId>]) {
+fn reads(
+    body: &Block,
+    quiet: &Quiet<'_>,
+    counts: &mut [usize],
+    removable: &mut [Vec<LocalId>],
+    protected: &FxHashSet<LocalId>,
+) {
     for statement in &body.stmts {
         if let Some((local, Some(value))) = local_write(&statement.kind)
+            && !protected.contains(&local)
             && quiet.expr(value)
         {
             read_expr(value, &mut |id| {
@@ -416,30 +461,33 @@ fn reads(body: &Block, quiet: &Quiet<'_>, counts: &mut [usize], removable: &mut 
             StmtKind::Assign {
                 place, value, op, ..
             } => {
-                if op.is_some() || !place.steps.is_empty() {
+                if op.is_some()
+                    || !place.steps.is_empty()
+                    || matches!(place.root, Root::Local(local) if protected.contains(&local))
+                {
                     read_place(place, &mut read);
                 }
                 read_expr(value, &mut read);
             }
             StmtKind::If { cond, then, els } => {
                 read_expr(cond, &mut read);
-                reads(then, quiet, counts, removable);
-                reads(els, quiet, counts, removable);
+                reads(then, quiet, counts, removable, protected);
+                reads(els, quiet, counts, removable, protected);
             }
             StmtKind::While { cond, body, .. } => {
                 read_expr(cond, &mut read);
-                reads(body, quiet, counts, removable);
+                reads(body, quiet, counts, removable, protected);
             }
             StmtKind::ForRange { range, body, .. } => {
                 read_expr(&range.from, &mut read);
                 read_expr(&range.to, &mut read);
-                reads(body, quiet, counts, removable);
+                reads(body, quiet, counts, removable, protected);
             }
             StmtKind::ForEach { over, body, .. } => {
                 read_expr(over, &mut read);
-                reads(body, quiet, counts, removable);
+                reads(body, quiet, counts, removable, protected);
             }
-            StmtKind::Scope(body) => reads(body, quiet, counts, removable),
+            StmtKind::Scope(body) => reads(body, quiet, counts, removable, protected),
             _ => {}
         }
     }

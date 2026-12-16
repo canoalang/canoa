@@ -29,6 +29,8 @@ export fn main() {
     let copy = row
     copy.push(3)
     assert(copy.length == row.length + 1); assert(row.length == 1)
+    for (&n of copy) { n++ }
+    assert(copy[0] == row[0] + 1)
     for (const n of row) { assert(n > 0) }
   }
   const maybe_rows: (int[]?)[] = [null, [1]]

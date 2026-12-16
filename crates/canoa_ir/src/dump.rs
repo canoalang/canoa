@@ -685,10 +685,11 @@ impl Dump<'_> {
                         "for {} of {}{} {{\n",
                         name(&self.locals[*local].name),
                         self.expr(over, 0),
-                        if *kind == LoopKind::Consume {
-                            " #consume"
-                        } else {
-                            ""
+                        match kind {
+                            LoopKind::Consume => " #consume",
+                            LoopKind::View => "",
+                            LoopKind::Mut(MutPass::InPlace) => " #mut",
+                            LoopKind::Mut(MutPass::CopyInOut) => " #mut #copy-in-out",
                         }
                     ));
                     self.block(body, depth + 1, out);

@@ -292,6 +292,7 @@ struct Visitor<'a, 'b> {
     available: Vec<bool>,
     initialized: Vec<bool>,
     element_views: Vec<bool>,
+    mutable_elements: Vec<bool>,
     reads: Vec<bool>,
     writes: Vec<usize>,
     loops: Vec<Option<LabelId>>,
@@ -319,6 +320,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             available: vec![false; locals.len()],
             initialized: vec![false; locals.len()],
             element_views: vec![false; locals.len()],
+            mutable_elements: vec![false; locals.len()],
             reads: vec![false; locals.len()],
             writes: vec![0; locals.len()],
             loops: Vec::new(),
@@ -405,6 +407,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
             Root::Local(l) => {
                 let ty = self.local(l, o).ty;
                 let n = l.0 as usize;
+                // A mutable element write uses the initialized element address.
+                let read = read || self.mutable_elements[n];
                 require(self.available[n] && (!read || self.initialized[n]), "V4", o);
                 if read {
                     self.reads[n] = true;
@@ -1284,6 +1288,27 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             st.origin,
                         );
                         self.element_views[local.0 as usize] = true;
+                    } else if let LoopKind::Mut(pass) = kind {
+                        require(*pass == MutPass::InPlace, "V8", st.origin);
+                        let ExprKind::Use {
+                            place,
+                            how: Use::Read,
+                        } = &over.kind
+                        else {
+                            require(false, "V8", st.origin);
+                            unreachable!()
+                        };
+                        self.require_writable(place, st.origin);
+                        if let Root::Local(root) = place.root {
+                            require(
+                                self.locals[root].kind == LocalKind::Let
+                                    || self.mutable_elements[root.0 as usize],
+                                "V8",
+                                st.origin,
+                            );
+                            self.writes[root.0 as usize] += 1;
+                        }
+                        self.mutable_elements[local.0 as usize] = true;
                     } else {
                         // A consuming read takes its owner before the body begins.
                         if let ExprKind::Use {

@@ -553,7 +553,7 @@ impl<'a> Body<'a> {
                         body,
                         ..
                     } => {
-                        if *kind == canoa_ir::LoopKind::View {
+                        if *kind != canoa_ir::LoopKind::Consume {
                             element_views.insert(*local);
                         }
                         blocks.push(body);
@@ -738,7 +738,13 @@ impl<'a> Body<'a> {
                 };
                 w.text(&name);
                 w.text(" in ");
-                if *kind == canoa_ir::LoopKind::View {
+                if let canoa_ir::LoopKind::Mut(_) = kind {
+                    let ExprKind::Use { place, .. } = &over.kind else {
+                        unreachable!("mutable array place")
+                    };
+                    w.text(&self.place_mode(place, true));
+                    w.text(".iter_mut()");
+                } else if *kind == canoa_ir::LoopKind::View {
                     self.expr(w, over, At::Operand, Want::Natural);
                     w.text(".iter()");
                 } else {
@@ -963,6 +969,9 @@ impl<'a> Body<'a> {
         if place.steps.is_empty()
             && matches!(place.root, Root::Local(local) if self.element_views.contains(&local))
         {
+            if mutable {
+                return format!("(*{text})");
+            }
             match self.ty(ty) {
                 Type::String => text.push_str(".as_str()"),
                 Type::Array(_) => text.push_str(".as_slice()"),

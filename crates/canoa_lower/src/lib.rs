@@ -304,6 +304,78 @@ mod source_tests {
     }
 
     #[test]
+    fn mutable_array_iteration_keeps_write_only_element_updates() {
+        use canoa_ir::{ItemKind, LoopBinding, LoopKind, MutPass, Root, StmtKind};
+        let ir = from_source(
+            "export fn main() { let values = [1]; for (&value of values) { value = 9; break }; assert(values[0] == 9) }",
+        );
+        canoa_ir::validate(&ir);
+        for target in Target::ALL {
+            let prepared = legalize(&ir, caps(target));
+            canoa_ir::validate(&prepared);
+            let func = prepared
+                .items
+                .iter()
+                .find_map(|item| match &item.kind {
+                    ItemKind::Fn(func) => Some(func),
+                    _ => None,
+                })
+                .unwrap();
+            if target == Target::Rust {
+                let (local, body) = func
+                    .body
+                    .stmts
+                    .iter()
+                    .find_map(|statement| match &statement.kind {
+                        StmtKind::ForEach {
+                            binding: LoopBinding::One(local),
+                            body,
+                            kind,
+                            ..
+                        } => {
+                            assert_eq!(*kind, LoopKind::Mut(MutPass::InPlace));
+                            Some((*local, body))
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                assert!(!func.locals[local].unused);
+                assert!(body.stmts.iter().any(|statement| matches!(&statement.kind,
+                    StmtKind::Assign { place, .. } if place.root == Root::Local(local) && place.steps.is_empty())));
+                let mut wrong = prepared.clone();
+                let func = wrong
+                    .items
+                    .iter_mut()
+                    .find_map(|item| match &mut item.kind {
+                        ItemKind::Fn(func) => Some(func),
+                        _ => None,
+                    })
+                    .unwrap();
+                for statement in &mut func.body.stmts {
+                    if let StmtKind::ForEach { kind, .. } = &mut statement.kind {
+                        *kind = LoopKind::Mut(MutPass::CopyInOut);
+                    }
+                }
+                assert!(std::panic::catch_unwind(|| canoa_ir::validate(&wrong)).is_err());
+            } else {
+                assert!(
+                    func.body
+                        .stmts
+                        .iter()
+                        .any(|statement| matches!(statement.kind, StmtKind::ForRange { .. }))
+                );
+                assert!(
+                    !func
+                        .body
+                        .stmts
+                        .iter()
+                        .any(|statement| matches!(statement.kind, StmtKind::ForEach { .. }))
+                );
+            }
+        }
+    }
+
+    #[test]
     fn array_iteration_consumes_a_snapshot_and_scopes_its_binding() {
         use canoa_ir::{
             Expr, ExprKind, ItemKind, LoopBinding, LoopKind, Root, Stmt, StmtKind, Use,
