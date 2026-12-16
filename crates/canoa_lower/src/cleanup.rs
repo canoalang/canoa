@@ -422,12 +422,19 @@ fn printed_type_uses<'a>(
 fn refs(item: &mut Item, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl FnMut(TypeId)) {
     match &mut item.kind {
         ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
+            pattern_block_copies(&func.body, &func.locals, copy);
             block(&mut func.body, visit, copy)
         }
         ItemKind::Type(_) => {}
         ItemKind::State(state) => match &mut state.init {
-            StateInit::Constant(value) => expr(value, visit, copy),
-            StateInit::Lazy(body) => block(body, visit, copy),
+            StateInit::Constant(value) => {
+                pattern_expr_copies(value, &state.locals, copy);
+                expr(value, visit, copy);
+            }
+            StateInit::Lazy(body) => {
+                pattern_block_copies(body, &state.locals, copy);
+                block(body, visit, copy);
+            }
         },
         ItemKind::Main(main) => {
             let mut reference = ItemRef::Own(main.main);
@@ -608,6 +615,80 @@ fn block(body: &mut Block, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl
                 block(body, visit, copy);
             }
             StmtKind::Scope(body) | StmtKind::Labeled { body, .. } => block(body, visit, copy),
+            _ => {}
+        }
+    }
+}
+
+fn pattern_copy(pattern: &Pattern, locals: &IdVec<LocalId, Local>, copy: &mut impl FnMut(TypeId)) {
+    match pattern {
+        Pattern::Bind {
+            local,
+            mark: BindMark::Copied(_),
+        } => copy(locals[*local].ty),
+        Pattern::Tuple(parts)
+        | Pattern::Or(parts)
+        | Pattern::Variant {
+            payload: Some(parts),
+            ..
+        } => {
+            for part in parts {
+                pattern_copy(part, locals, copy);
+            }
+        }
+        Pattern::Record(fields) => {
+            for (_, part) in fields {
+                pattern_copy(part, locals, copy);
+            }
+        }
+        _ => {}
+    }
+}
+fn pattern_expr_copies(
+    value: &Expr,
+    locals: &IdVec<LocalId, Local>,
+    copy: &mut impl FnMut(TypeId),
+) {
+    if let ExprKind::Match { arms, .. } = &value.kind {
+        for arm in arms {
+            pattern_copy(&arm.pattern, locals, copy);
+            if let ArmValue::Leave(body) = &arm.value {
+                pattern_block_copies(body, locals, copy);
+            }
+        }
+    }
+    for child in crate::never::children(value, true) {
+        pattern_expr_copies(child, locals, copy);
+    }
+}
+fn pattern_block_copies(
+    body: &Block,
+    locals: &IdVec<LocalId, Local>,
+    copy: &mut impl FnMut(TypeId),
+) {
+    for statement in &body.stmts {
+        for value in crate::never::statement_values(statement) {
+            pattern_expr_copies(value, locals, copy);
+        }
+        match &statement.kind {
+            StmtKind::Match { arms, .. } => {
+                for arm in arms {
+                    pattern_copy(&arm.pattern, locals, copy);
+                    if let Some(guard) = &arm.guard {
+                        pattern_expr_copies(guard, locals, copy);
+                    }
+                    pattern_block_copies(&arm.body, locals, copy);
+                }
+            }
+            StmtKind::If { then, els, .. } => {
+                pattern_block_copies(then, locals, copy);
+                pattern_block_copies(els, locals, copy);
+            }
+            StmtKind::Scope(body)
+            | StmtKind::Labeled { body, .. }
+            | StmtKind::While { body, .. }
+            | StmtKind::ForRange { body, .. }
+            | StmtKind::ForEach { body, .. } => pattern_block_copies(body, locals, copy),
             _ => {}
         }
     }

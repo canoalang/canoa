@@ -128,6 +128,9 @@ fn clean(
     let mut blocks = vec![&*body];
     while let Some(block) = blocks.pop() {
         for statement in &block.stmts {
+            for value in crate::never::statement_values(statement) {
+                blocks.extend(crate::never::expr_blocks(value));
+            }
             match &statement.kind {
                 StmtKind::ForEach {
                     binding: LoopBinding::One(local),
@@ -145,6 +148,14 @@ fn clean(
                 | StmtKind::Scope(body)
                 | StmtKind::Labeled { body, .. } => blocks.push(body),
                 StmtKind::If { then, els, .. } => blocks.extend([then, els]),
+                StmtKind::Match { arms, .. } => {
+                    for arm in arms {
+                        blocks.push(&arm.body);
+                        if let Some(guard) = &arm.guard {
+                            blocks.extend(crate::never::expr_blocks(guard));
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -225,6 +236,71 @@ impl Changes {
             exits.push(self.journal[*start..].to_vec());
         }
     }
+    fn pattern(&mut self, pattern: &Pattern) {
+        pattern_locals(pattern, &mut |local| self.initialize(local));
+    }
+    fn join(&mut self, exits: &[Vec<LocalId>]) {
+        if let Some(first) = exits.first() {
+            for local in first {
+                if exits[1..].iter().all(|exit| exit.contains(local)) {
+                    self.initialize(*local);
+                }
+            }
+        }
+    }
+    fn expr(
+        &mut self,
+        value: &Expr,
+        locals: &mut IdVec<LocalId, Local>,
+        types: &IdVec<TypeId, Type>,
+    ) {
+        if let ExprKind::Match { subject, arms, .. } = &value.kind {
+            self.expr(subject, locals, types);
+            let checkpoint = self.journal.len();
+            let mut exits = Vec::new();
+            for arm in arms {
+                self.pattern(&arm.pattern);
+                if let Some(guard) = &arm.guard {
+                    self.expr(guard, locals, types);
+                }
+                match &arm.value {
+                    ArmValue::Expr(value) => {
+                        self.expr(value, locals, types);
+                        let changes = self.rollback(checkpoint);
+                        if types[value.ty] != Type::Never {
+                            exits.push(changes);
+                        }
+                    }
+                    ArmValue::Leave(body) => {
+                        self.block(body, locals, types);
+                        self.rollback(checkpoint);
+                    }
+                }
+            }
+            self.join(&exits);
+            return;
+        }
+        for child in crate::never::children(value, true) {
+            self.expr(child, locals, types);
+        }
+        if let ExprKind::Exit(Exit::Break(label)) = value.kind {
+            self.block_break(label);
+        }
+        if let ExprKind::Call(call) = &value.kind {
+            for arg in &call.args {
+                if let Arg::Mut(
+                    Place {
+                        root: Root::Local(local),
+                        ..
+                    },
+                    _,
+                ) = arg
+                {
+                    locals[*local].changed = true;
+                }
+            }
+        }
+    }
     fn block(
         &mut self,
         body: &Block,
@@ -235,40 +311,8 @@ impl Changes {
         let reachable = self.reachable;
         for statement in &body.stmts {
             self.reachable = reachable && completes;
-            let mut pending: Vec<&Expr> = match &statement.kind {
-                StmtKind::Let {
-                    init: Some(value), ..
-                }
-                | StmtKind::Return(Some(value))
-                | StmtKind::Expr(value)
-                | StmtKind::Drop(value) => vec![value],
-                StmtKind::Assign { place, value, .. } => {
-                    place.indices().chain(std::iter::once(value)).collect()
-                }
-                StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => vec![cond],
-                StmtKind::ForRange { range, .. } => vec![&range.from, &range.to],
-                StmtKind::ForEach { over, .. } => vec![over],
-                _ => Vec::new(),
-            };
-            while let Some(value) = pending.pop() {
-                if let ExprKind::Exit(Exit::Break(label)) = value.kind {
-                    self.block_break(label);
-                }
-                if let ExprKind::Call(call) = &value.kind {
-                    for arg in &call.args {
-                        if let Arg::Mut(
-                            Place {
-                                root: Root::Local(local),
-                                ..
-                            },
-                            _,
-                        ) = arg
-                        {
-                            locals[*local].changed = true;
-                        }
-                    }
-                }
-                pending.extend(crate::never::children(value, true));
+            for value in crate::never::statement_values(statement) {
+                self.expr(value, locals, types);
             }
             match &statement.kind {
                 StmtKind::Let {
@@ -306,6 +350,23 @@ impl Changes {
                         }
                     }
                     completes &= a || z;
+                }
+                StmtKind::Match { arms, .. } => {
+                    let checkpoint = self.journal.len();
+                    let mut exits = Vec::new();
+                    for arm in arms {
+                        self.pattern(&arm.pattern);
+                        if let Some(guard) = &arm.guard {
+                            self.expr(guard, locals, types);
+                        }
+                        let normal = self.block(&arm.body, locals, types);
+                        let changes = self.rollback(checkpoint);
+                        if normal {
+                            exits.push(changes);
+                        }
+                    }
+                    completes &= !exits.is_empty();
+                    self.join(&exits);
                 }
                 StmtKind::While { body, .. } => {
                     let checkpoint = self.journal.len();
@@ -424,12 +485,25 @@ fn breaks_to(body: &Block, label: LabelId) -> bool {
 fn strip_labels(body: &mut Block, locals: &IdVec<LocalId, Local>) {
     let mut kept = Vec::new();
     for mut statement in std::mem::take(&mut body.stmts) {
+        for value in crate::never::statement_values_mut(&mut statement) {
+            crate::never::expr_blocks_mut(value, &mut |body| strip_labels(body, locals));
+        }
         match &mut statement.kind {
             StmtKind::Scope(body)
             | StmtKind::Labeled { body, .. }
             | StmtKind::While { body, .. }
             | StmtKind::ForRange { body, .. }
             | StmtKind::ForEach { body, .. } => strip_labels(body, locals),
+            StmtKind::Match { arms, .. } => {
+                for arm in arms {
+                    if let Some(guard) = &mut arm.guard {
+                        crate::never::expr_blocks_mut(guard, &mut |body| {
+                            strip_labels(body, locals)
+                        });
+                    }
+                    strip_labels(&mut arm.body, locals);
+                }
+            }
             StmtKind::If { then, els, .. } => {
                 strip_labels(then, locals);
                 strip_labels(els, locals);
@@ -515,13 +589,85 @@ pub(crate) fn renumber(body: &Block, locals: &mut IdVec<LocalId, Local>) {
     let mut next = 0;
     numbers(body, locals, &mut next);
 }
+fn pattern_locals(pattern: &Pattern, visit: &mut impl FnMut(LocalId)) {
+    match pattern {
+        Pattern::Bind { local, .. } => visit(*local),
+        Pattern::Tuple(parts) => {
+            for part in parts {
+                pattern_locals(part, visit);
+            }
+        }
+        Pattern::Record(fields) => {
+            for (_, part) in fields {
+                pattern_locals(part, visit);
+            }
+        }
+        Pattern::Variant {
+            payload: Some(parts),
+            ..
+        } => {
+            for part in parts {
+                pattern_locals(part, visit);
+            }
+        }
+        Pattern::Or(parts) => {
+            if let Some(first) = parts.first() {
+                pattern_locals(first, visit);
+            }
+        }
+        _ => {}
+    }
+}
+fn number_pattern(pattern: &Pattern, locals: &mut IdVec<LocalId, Local>, next: &mut u32) {
+    let mut bindings = Vec::new();
+    pattern_locals(pattern, &mut |local| bindings.push(local));
+    bindings.sort_unstable_by_key(|local| local.0);
+    bindings.dedup();
+    for local in bindings {
+        if let Name::Temp { n, .. } = &mut locals[local].name {
+            *next += 1;
+            *n = *next;
+        }
+    }
+}
+fn number_expr(value: &Expr, locals: &mut IdVec<LocalId, Local>, next: &mut u32) {
+    if let ExprKind::Match { subject, arms, .. } = &value.kind {
+        number_expr(subject, locals, next);
+        for arm in arms {
+            number_pattern(&arm.pattern, locals, next);
+            if let Some(guard) = &arm.guard {
+                number_expr(guard, locals, next);
+            }
+            match &arm.value {
+                ArmValue::Expr(value) => number_expr(value, locals, next),
+                ArmValue::Leave(body) => numbers(body, locals, next),
+            }
+        }
+    } else {
+        for child in crate::never::children(value, true) {
+            number_expr(child, locals, next);
+        }
+    }
+}
 fn numbers(body: &Block, locals: &mut IdVec<LocalId, Local>, next: &mut u32) {
     for statement in &body.stmts {
+        for value in crate::never::statement_values(statement) {
+            number_expr(value, locals, next);
+        }
         match &statement.kind {
             StmtKind::Let { local, .. } => {
                 if let Name::Temp { n, .. } = &mut locals[*local].name {
                     *next += 1;
                     *n = *next;
+                }
+            }
+            StmtKind::Match { arms, .. } => {
+                for arm in arms {
+                    number_pattern(&arm.pattern, locals, next);
+                    if let Some(guard) = &arm.guard {
+                        number_expr(guard, locals, next);
+                    }
+                    numbers(&arm.body, locals, next);
                 }
             }
             StmtKind::If { then, els, .. } => {
@@ -693,6 +839,54 @@ fn local_write(kind: &StmtKind) -> Option<(LocalId, Option<&Expr>)> {
         _ => None,
     }
 }
+fn reads_value(
+    value: &Expr,
+    quiet: &Quiet<'_>,
+    counts: &mut [usize],
+    removable: &mut [Vec<LocalId>],
+    protected: &FxHashSet<LocalId>,
+) {
+    if let ExprKind::Match { subject, arms, .. } = &value.kind {
+        reads_value(subject, quiet, counts, removable, protected);
+        for arm in arms {
+            if let Some(guard) = &arm.guard {
+                reads_value(guard, quiet, counts, removable, protected);
+            }
+            match &arm.value {
+                ArmValue::Expr(value) => reads_value(value, quiet, counts, removable, protected),
+                ArmValue::Leave(body) => reads(body, quiet, counts, removable, protected),
+            }
+        }
+        return;
+    }
+    if let ExprKind::Use {
+        place: Place {
+            root: Root::Local(local),
+            ..
+        },
+        ..
+    } = value.kind
+    {
+        counts[local.0 as usize] += 1;
+    }
+    if let ExprKind::Call(call) = &value.kind {
+        for arg in &call.args {
+            if let Arg::Mut(
+                Place {
+                    root: Root::Local(local),
+                    ..
+                },
+                _,
+            ) = arg
+            {
+                counts[local.0 as usize] += 1;
+            }
+        }
+    }
+    for child in crate::never::children(value, true) {
+        reads_value(child, quiet, counts, removable, protected);
+    }
+}
 fn reads(
     body: &Block,
     quiet: &Quiet<'_>,
@@ -711,14 +905,13 @@ fn reads(
             });
             continue;
         }
-        let mut read = |id: LocalId| counts[id.0 as usize] += 1;
         match &statement.kind {
             StmtKind::Let {
                 init: Some(value), ..
             }
             | StmtKind::Return(Some(value))
             | StmtKind::Expr(value)
-            | StmtKind::Drop(value) => read_expr(value, &mut read),
+            | StmtKind::Drop(value) => reads_value(value, quiet, counts, removable, protected),
             StmtKind::Assign {
                 place, value, op, ..
             } => {
@@ -726,26 +919,40 @@ fn reads(
                     || !place.steps.is_empty()
                     || matches!(place.root, Root::Local(local) if protected.contains(&local))
                 {
-                    read_place(place, &mut read);
+                    for index in place.indices() {
+                        reads_value(index, quiet, counts, removable, protected);
+                    }
+                    if let Root::Local(local) = place.root {
+                        counts[local.0 as usize] += 1;
+                    }
                 }
-                read_expr(value, &mut read);
+                reads_value(value, quiet, counts, removable, protected);
             }
             StmtKind::If { cond, then, els } => {
-                read_expr(cond, &mut read);
+                reads_value(cond, quiet, counts, removable, protected);
                 reads(then, quiet, counts, removable, protected);
                 reads(els, quiet, counts, removable, protected);
             }
+            StmtKind::Match { subject, arms, .. } => {
+                reads_value(subject, quiet, counts, removable, protected);
+                for arm in arms {
+                    if let Some(guard) = &arm.guard {
+                        reads_value(guard, quiet, counts, removable, protected);
+                    }
+                    reads(&arm.body, quiet, counts, removable, protected);
+                }
+            }
             StmtKind::While { cond, body, .. } => {
-                read_expr(cond, &mut read);
+                reads_value(cond, quiet, counts, removable, protected);
                 reads(body, quiet, counts, removable, protected);
             }
             StmtKind::ForRange { range, body, .. } => {
-                read_expr(&range.from, &mut read);
-                read_expr(&range.to, &mut read);
+                reads_value(&range.from, quiet, counts, removable, protected);
+                reads_value(&range.to, quiet, counts, removable, protected);
                 reads(body, quiet, counts, removable, protected);
             }
             StmtKind::ForEach { over, body, .. } => {
-                read_expr(over, &mut read);
+                reads_value(over, quiet, counts, removable, protected);
                 reads(body, quiet, counts, removable, protected);
             }
             StmtKind::Scope(body) | StmtKind::Labeled { body, .. } => {
@@ -759,6 +966,9 @@ fn prune(body: &mut Block, locals: &IdVec<LocalId, Local>, quiet: &Quiet<'_>) {
     body.stmts = std::mem::take(&mut body.stmts)
         .into_iter()
         .filter_map(|mut statement| {
+            for value in crate::never::statement_values_mut(&mut statement) {
+                crate::never::expr_blocks_mut(value, &mut |body| prune(body, locals, quiet));
+            }
             if let Some((local, _)) = local_write(&statement.kind)
                 && locals[local].unused
             {
@@ -773,6 +983,16 @@ fn prune(body: &mut Block, locals: &IdVec<LocalId, Local>, quiet: &Quiet<'_>) {
                 });
             }
             match &mut statement.kind {
+                StmtKind::Match { arms, .. } => {
+                    for arm in arms {
+                        if let Some(guard) = &mut arm.guard {
+                            crate::never::expr_blocks_mut(guard, &mut |body| {
+                                prune(body, locals, quiet)
+                            });
+                        }
+                        prune(&mut arm.body, locals, quiet);
+                    }
+                }
                 StmtKind::If { then, els, .. } => {
                     prune(then, locals, quiet);
                     prune(els, locals, quiet);

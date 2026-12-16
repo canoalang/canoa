@@ -22,6 +22,7 @@ pub(crate) fn statement_values(statement: &Stmt) -> Vec<&Expr> {
         StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => vec![cond],
         StmtKind::ForRange { range, .. } => vec![&range.from, &range.to],
         StmtKind::ForEach { over, .. } => vec![over],
+        StmtKind::Match { subject, .. } => vec![subject],
         _ => Vec::new(),
     }
 }
@@ -35,6 +36,11 @@ fn trim(
     let mut kept = Vec::new();
     let mut ended = false;
     for mut statement in std::mem::take(&mut body.stmts) {
+        for value in statement_values_mut(&mut statement) {
+            expr_blocks_mut(value, &mut |body| {
+                trim(body, types, quiet, loops);
+            });
+        }
         let values = statement_values(&statement);
         let mut before = Vec::new();
         let mut stopped = None;
@@ -63,6 +69,19 @@ fn trim(
             break;
         }
         ended = match &mut statement.kind {
+            StmtKind::Match { arms, .. } => {
+                let mut all_leave = true;
+                for arm in arms {
+                    if let Some(guard) = &mut arm.guard {
+                        expr_blocks_mut(guard, &mut |body| {
+                            trim(body, types, quiet, loops);
+                        });
+                        note_breaks(guard, loops);
+                    }
+                    all_leave &= trim(&mut arm.body, types, quiet, loops);
+                }
+                all_leave
+            }
             StmtKind::If { then, els, .. } => {
                 let left = trim(then, types, quiet, loops);
                 let right = trim(els, types, quiet, loops);
@@ -185,4 +204,96 @@ pub(crate) fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
             .collect(),
         ExprKind::Lit(_) => Vec::new(),
     }
+}
+
+/// Mutable expression children, in evaluation order. Arm blocks keep their own scope.
+pub(crate) fn children_mut(value: &mut Expr) -> Vec<&mut Expr> {
+    match &mut value.kind {
+        ExprKind::Exit(Exit::Return(Some(value))) => vec![value],
+        ExprKind::Exit(_) | ExprKind::Lit(_) => Vec::new(),
+        ExprKind::Call(call) => call
+            .args
+            .iter_mut()
+            .flat_map(|arg| match arg {
+                Arg::Value(value) => vec![value],
+                Arg::Mut(place, _) => place.indices_mut().collect(),
+            })
+            .collect(),
+        ExprKind::Record { fields, .. } => {
+            fields.iter_mut().map(|field| &mut field.value).collect()
+        }
+        ExprKind::Tuple(parts) | ExprKind::Variant { payload: parts, .. } => {
+            parts.iter_mut().collect()
+        }
+        ExprKind::Array(parts) => parts.iter_mut().map(ArrayPart::value_mut).collect(),
+        ExprKind::Use { place, .. } => place.indices_mut().collect(),
+        ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => vec![operand],
+        ExprKind::Binary { lhs, rhs, .. }
+        | ExprKind::And(lhs, rhs)
+        | ExprKind::Or(lhs, rhs)
+        | ExprKind::Coalesce(lhs, rhs) => vec![lhs, rhs],
+        ExprKind::Match { subject, arms, .. } => {
+            let mut values = vec![&mut **subject];
+            for arm in arms {
+                values.extend(arm.guard.as_mut());
+                if let ArmValue::Expr(value) = &mut arm.value {
+                    values.push(value);
+                }
+            }
+            values
+        }
+        ExprKind::Cond { cond, then, els } => vec![cond, then, els],
+        ExprKind::Template(template) => template
+            .parts
+            .iter_mut()
+            .filter_map(|part| match part {
+                TemplatePart::Hole(value) => Some(value),
+                _ => None,
+            })
+            .collect(),
+    }
+}
+pub(crate) fn statement_values_mut(statement: &mut Stmt) -> Vec<&mut Expr> {
+    match &mut statement.kind {
+        StmtKind::Let {
+            init: Some(value), ..
+        }
+        | StmtKind::Expr(value)
+        | StmtKind::Drop(value)
+        | StmtKind::Return(Some(value)) => vec![value],
+        StmtKind::Assign { place, value, .. } => {
+            place.indices_mut().chain(std::iter::once(value)).collect()
+        }
+        StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => vec![cond],
+        StmtKind::ForRange { range, .. } => vec![&mut range.from, &mut range.to],
+        StmtKind::ForEach { over, .. } => vec![over],
+        StmtKind::Match { subject, .. } => vec![subject],
+        _ => Vec::new(),
+    }
+}
+/// Visit the directly nested block arms of an expression. The callback owns block recursion.
+pub(crate) fn expr_blocks_mut(value: &mut Expr, visit: &mut impl FnMut(&mut Block)) {
+    if let ExprKind::Match { arms, .. } = &mut value.kind {
+        for arm in arms {
+            if let ArmValue::Leave(body) = &mut arm.value {
+                visit(body);
+            }
+        }
+    }
+    for child in children_mut(value) {
+        expr_blocks_mut(child, visit);
+    }
+}
+pub(crate) fn expr_blocks(value: &Expr) -> Vec<&Block> {
+    let mut blocks = Vec::new();
+    if let ExprKind::Match { arms, .. } = &value.kind {
+        blocks.extend(arms.iter().filter_map(|arm| match &arm.value {
+            ArmValue::Leave(body) => Some(body),
+            _ => None,
+        }));
+    }
+    for child in children(value, true) {
+        blocks.extend(expr_blocks(child));
+    }
+    blocks
 }

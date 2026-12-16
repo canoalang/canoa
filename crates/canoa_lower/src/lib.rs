@@ -168,7 +168,7 @@ mod source_tests {
         }
     }
 
-    fn from_source(source: &str) -> FileIr {
+    pub(super) fn from_source(source: &str) -> FileIr {
         let mut hirs: Vec<_> = declaration_files()
             .iter()
             .enumerate()
@@ -1462,3 +1462,6 @@ mod source_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod match_pass_tests;
