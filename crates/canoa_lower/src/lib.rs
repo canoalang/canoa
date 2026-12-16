@@ -274,6 +274,81 @@ mod source_tests {
     }
 
     #[test]
+    fn enum_values_are_plain_and_variant_identity_is_validated() {
+        use canoa_ir as i;
+        let ir = from_source(
+            "export enum Stage { Zebra, Alpha }; export fn stage(): Stage { return .Alpha }; export fn main() { const values: Stage[] = [.Alpha, .Zebra]; assert(values.toSorted()[0] == .Zebra) }",
+        );
+        assert!(i::dump(&ir).contains("enum Stage { Zebra, Alpha }"));
+        for prepared in
+            std::iter::once(ir.clone()).chain(Target::ALL.map(|target| legalize(&ir, caps(target))))
+        {
+            i::validate(&prepared);
+            let (ty, _) = prepared
+                .types
+                .iter()
+                .find(|(ty, _)| prepared.is_plain_enum(*ty))
+                .unwrap();
+            assert_eq!(prepared.classes[ty], i::TypeClass::Plain);
+            let i::Type::Named { decl, .. } = prepared.types[ty] else {
+                unreachable!()
+            };
+            let native = prepared.decls[decl].native;
+            assert_eq!(native.rust_copy, prepared.legal_for == Some(Target::Rust));
+            assert_eq!(native.rust_partial_eq, native.rust_copy);
+            assert_eq!(native.rust_eq_hash, native.rust_copy);
+            assert_eq!(
+                native.swift_hashable,
+                prepared.legal_for == Some(Target::Swift)
+            );
+            for control in 0..5 {
+                let mut wrong = prepared.clone();
+                if control == 4 {
+                    wrong.decls[decl].native.rust_copy = !wrong.decls[decl].native.rust_copy;
+                } else if control == 3 {
+                    wrong.classes[ty] = i::TypeClass::Owned;
+                } else {
+                    let function = wrong
+                        .items
+                        .iter_mut()
+                        .find_map(|item| match &mut item.kind {
+                            i::ItemKind::Fn(func) if func.name == i::Name::User("stage".into()) => {
+                                Some(func)
+                            }
+                            _ => None,
+                        })
+                        .unwrap();
+                    let i::StmtKind::Return(Some(value)) = &mut function.body.stmts[0].kind else {
+                        panic!("variant return")
+                    };
+                    let i::ExprKind::Variant {
+                        ty: variant_type,
+                        variant,
+                        payload,
+                    } = &mut value.kind
+                    else {
+                        panic!("canonical variant")
+                    };
+                    match control {
+                        0 => *variant = 99,
+                        1 => *variant_type = i::TypeId(3),
+                        2 => payload.push(i::Expr {
+                            kind: i::ExprKind::Lit(i::Lit::Int(1)),
+                            ty: i::TypeId(3),
+                            origin: value.origin,
+                        }),
+                        _ => unreachable!(),
+                    }
+                }
+                assert!(
+                    std::panic::catch_unwind(|| i::validate(&wrong)).is_err(),
+                    "control {control}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn structural_equality_has_typed_derived_heads() {
         use canoa_ir::{DerivedKind, ItemKind, Type};
         let ir = from_source(
@@ -662,7 +737,9 @@ mod source_tests {
         );
         canoa_ir::validate(&ir);
         assert_eq!(ir.decls.len(), 4);
-        let i::DeclKind::Record { fields } = &ir.decls[i::DeclId(1)].kind;
+        let i::DeclKind::Record { fields } = &ir.decls[i::DeclId(1)].kind else {
+            panic!("record declaration")
+        };
         assert!(matches!(
             fields[0].default,
             Some(i::FieldDefault::Constant(_))
@@ -679,13 +756,17 @@ mod source_tests {
             }
         ));
         for index in [2, 3] {
-            let i::DeclKind::Record { fields } = &ir.decls[i::DeclId(index)].kind;
+            let i::DeclKind::Record { fields } = &ir.decls[i::DeclId(index)].kind else {
+                panic!("record declaration")
+            };
             assert!(fields[0].indirect);
         }
         assert_eq!(ir.items.iter().filter(|item| matches!(&item.kind, i::ItemKind::Fn(func) if matches!(func.name, i::Name::Made(i::MadeName::DefaultField { .. })))).count(), 2);
         let mut wrong_default = ir.clone();
         let main = ir.items.iter().position(|item| matches!(&item.kind, i::ItemKind::Fn(func) if func.name == i::Name::User("main".into()))).unwrap();
-        let i::DeclKind::Record { fields } = &mut wrong_default.decls[i::DeclId(1)].kind;
+        let i::DeclKind::Record { fields } = &mut wrong_default.decls[i::DeclId(1)].kind else {
+            panic!("record declaration")
+        };
         fields[1].default = Some(i::FieldDefault::Hidden(i::ItemRef::Own(i::ItemId(
             main as u32,
         ))));
@@ -1035,7 +1116,9 @@ mod source_tests {
         );
         i::validate(&ir);
         let (_, declaration) = ir.decls.iter().next().unwrap();
-        let i::DeclKind::Record { fields } = &declaration.kind;
+        let i::DeclKind::Record { fields } = &declaration.kind else {
+            panic!("record declaration")
+        };
         let Some(i::FieldDefault::Hidden(i::ItemRef::Own(default))) = fields[0].default else {
             panic!("hidden default")
         };
@@ -1113,7 +1196,9 @@ mod source_tests {
             ["Inner", "Outer", "main"].map(|name| i::Name::User(name.into()))
         );
         for (_, declaration) in ts.decls.iter() {
-            let i::DeclKind::Record { fields } = &declaration.kind;
+            let i::DeclKind::Record { fields } = &declaration.kind else {
+                panic!("record declaration")
+            };
             assert!(fields.iter().all(|field| field.default.is_none()));
         }
 

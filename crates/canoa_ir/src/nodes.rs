@@ -140,7 +140,7 @@ impl FileIr {
                 Type::Tuple(parts) => parts.clone(),
                 Type::Named { .. } | Type::Shape { .. } => self
                     .record_fields(ty)
-                    .expect("record order")
+                    .unwrap_or_default()
                     .iter()
                     .map(|field| field.ty)
                     .collect(),
@@ -181,10 +181,30 @@ impl FileIr {
             .collect()
     }
 
+    pub fn enum_variants(&self, ty: TypeId) -> Option<&[VariantDecl]> {
+        let Type::Named { decl, .. } = self.types[ty] else {
+            return None;
+        };
+        if decl.0 as usize >= self.decls.len() {
+            return None;
+        }
+        let DeclKind::Enum { variants, .. } = &self.decls[decl].kind else {
+            return None;
+        };
+        Some(variants)
+    }
+
+    pub fn is_plain_enum(&self, ty: TypeId) -> bool {
+        self.enum_variants(ty)
+            .is_some_and(|variants| variants.iter().all(|variant| variant.fields.is_empty()))
+    }
+
     pub fn record_fields(&self, ty: TypeId) -> Option<Vec<RecordField<'_>>> {
         let count = match &self.types[ty] {
             Type::Named { decl, .. } => {
-                let DeclKind::Record { fields } = &self.decls[*decl].kind;
+                let DeclKind::Record { fields } = &self.decls[*decl].kind else {
+                    return None;
+                };
                 fields.len()
             }
             Type::Shape { args, .. } => args.len(),
@@ -200,7 +220,9 @@ impl FileIr {
     pub fn record_field(&self, ty: TypeId, index: usize) -> Option<RecordField<'_>> {
         match &self.types[ty] {
             Type::Named { decl, .. } => {
-                let DeclKind::Record { fields } = &self.decls[*decl].kind;
+                let DeclKind::Record { fields } = &self.decls[*decl].kind else {
+                    return None;
+                };
                 let field = fields.get(index)?;
                 Some(RecordField {
                     name: &field.name,
@@ -395,7 +417,54 @@ pub struct TypeDecl {
 
 #[derive(Clone, Debug)]
 pub enum DeclKind {
-    Record { fields: Vec<FieldDecl> },
+    Record {
+        fields: Vec<FieldDecl>,
+    },
+    Enum {
+        variants: Vec<VariantDecl>,
+        raw: Option<RawKind>,
+        swift_moved_case: bool,
+    },
+}
+
+impl DeclKind {
+    pub fn fields(&self) -> impl Iterator<Item = &FieldDecl> {
+        let record = match self {
+            Self::Record { fields } => Some(fields.as_slice()),
+            _ => None,
+        };
+        let variants = match self {
+            Self::Enum { variants, .. } => variants.as_slice(),
+            _ => &[],
+        };
+        record
+            .into_iter()
+            .flatten()
+            .chain(variants.iter().flat_map(|variant| &variant.fields))
+    }
+    pub fn fields_mut(&mut self) -> impl Iterator<Item = &mut FieldDecl> {
+        let (record, variants) = match self {
+            Self::Record { fields } => (Some(fields.as_mut_slice()), &mut [][..]),
+            Self::Enum { variants, .. } => (None, variants.as_mut_slice()),
+        };
+        record
+            .into_iter()
+            .flatten()
+            .chain(variants.iter_mut().flat_map(|variant| &mut variant.fields))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct VariantDecl {
+    pub name: Name,
+    pub fields: Vec<FieldDecl>,
+    pub raw: Option<Lit>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RawKind {
+    String,
+    Int,
 }
 
 /// A resolved field without copying its name or default expression.
@@ -426,6 +495,11 @@ pub enum FieldDefault {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NativeDerives {
     pub rust_clone: bool,
+    pub rust_copy: bool,
+    pub rust_partial_eq: bool,
+    pub rust_eq_hash: bool,
+    pub swift_equatable: bool,
+    pub swift_hashable: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -670,6 +744,11 @@ pub enum ExprKind {
         how: Use,
     },
     Call(Call),
+    Variant {
+        ty: TypeId,
+        variant: u32,
+        payload: Vec<Expr>,
+    },
     /// Field values are in evaluation order, independently of their declaration indices.
     Record {
         ty: TypeId,

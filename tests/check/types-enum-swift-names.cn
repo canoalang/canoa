@@ -1,0 +1,2 @@
+enum Stage { Won, won } //~ swift-variant-collision
+enum Reserved { cn_hidden } //~ reserved-prefix

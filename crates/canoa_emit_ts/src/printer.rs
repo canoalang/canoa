@@ -435,7 +435,7 @@ impl<'a> Printer<'a> {
                 ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                     self.func(w, func)
                 }
-                ItemKind::Type(id) => self.record_type(w, &self.ir.decls[*id]),
+                ItemKind::Type(id) => self.type_declaration(w, &self.ir.decls[*id]),
                 ItemKind::State(cell) => self.state(w, cell),
                 ItemKind::Main(main) => self.main(w, main),
             });
@@ -504,8 +504,41 @@ impl<'a> Printer<'a> {
         Self::export_mangled(w, func.vis, &func.name);
     }
 
-    fn record_type(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
-        let canoa_ir::DeclKind::Record { fields } = &declaration.kind;
+    fn type_declaration(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
+        if let canoa_ir::DeclKind::Enum { variants, .. } = &declaration.kind {
+            w.type_text(|w| {
+                let vis = if declaration.vis == Vis::Private {
+                    ""
+                } else {
+                    "export "
+                };
+                let values = variants
+                    .iter()
+                    .map(|variant| literal(&Lit::Str(canonical(&variant.name).into())))
+                    .collect::<Vec<_>>();
+                w.text(&format!(
+                    "{vis}type {} = {};",
+                    spell(&declaration.name),
+                    if values.is_empty() {
+                        "never".into()
+                    } else {
+                        values.join(" | ")
+                    }
+                ));
+                let local = spell(&declaration.name);
+                if declaration.vis != Vis::Private && local != canonical(&declaration.name) {
+                    w.newline();
+                    w.text(&format!(
+                        "export type {{ {local} as {} }};",
+                        canonical(&declaration.name)
+                    ));
+                }
+            });
+            return;
+        }
+        let canoa_ir::DeclKind::Record { fields } = &declaration.kind else {
+            unreachable!()
+        };
         w.type_text(|w| {
             if declaration.vis != Vis::Private {
                 w.text("export ");
@@ -1210,6 +1243,14 @@ impl<'a> Printer<'a> {
                 }
                 w.text("] as const");
             }
+            ExprKind::Variant { ty, variant, .. } => {
+                w.text(&literal(&Lit::Str(
+                    canonical(
+                        &self.ir.enum_variants(*ty).expect("enum variant")[*variant as usize].name,
+                    )
+                    .into(),
+                )));
+            }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.ir.record_fields(*ty).expect("record constructor");
                 w.text("{ ");
@@ -1308,6 +1349,7 @@ impl<'a> Printer<'a> {
             | ExprKind::Use { .. }
             | ExprKind::Template(_)
             | ExprKind::Record { .. }
+            | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Tuple(_) => true,
             ExprKind::Unary { op, .. } => *op == UnOp::Neg,

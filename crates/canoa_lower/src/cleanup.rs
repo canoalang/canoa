@@ -85,7 +85,7 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
         }
     }
     for index in 0..ir.decls.len() {
-        let DeclKind::Record { fields } = &mut ir.decls[DeclId(index as u32)].kind;
+        let fields = ir.decls[DeclId(index as u32)].kind.fields_mut();
         for field in fields {
             if let Some(FieldDefault::Hidden(ItemRef::Own(id))) = field.default
                 && own[id.0 as usize].is_none()
@@ -235,6 +235,14 @@ fn printed_type_uses<'a>(
                     value(part, need, target);
                 }
             }
+            ExprKind::Variant { ty, payload, .. } => {
+                if target != Target::Ts {
+                    need(*ty, false);
+                }
+                for part in payload {
+                    value(part, need, target);
+                }
+            }
             ExprKind::Record { ty, fields } => {
                 if target != Target::Ts {
                     need(*ty, false);
@@ -352,7 +360,7 @@ fn printed_type_uses<'a>(
     for item in items {
         match &item.kind {
             ItemKind::Type(id) => {
-                let DeclKind::Record { fields } = &ir.decls[*id].kind;
+                let fields = ir.decls[*id].kind.fields();
                 for field in fields {
                     need(field.ty, true);
                 }
@@ -406,7 +414,7 @@ fn decl_refs(
     visit: &mut impl FnMut(&mut ItemRef),
     copy: &mut impl FnMut(TypeId),
 ) {
-    let DeclKind::Record { fields } = &mut declaration.kind;
+    let fields = declaration.kind.fields_mut();
     for field in fields {
         match &mut field.default {
             Some(FieldDefault::Hidden(reference)) => visit(reference),
@@ -432,7 +440,7 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
                 expr(part.value_mut(), visit, copy);
             }
         }
-        ExprKind::Tuple(parts) => {
+        ExprKind::Tuple(parts) | ExprKind::Variant { payload: parts, .. } => {
             for part in parts {
                 expr(part, visit, copy);
             }

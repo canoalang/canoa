@@ -409,17 +409,21 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        let expected = written.map(|ty| written_type(self.hir, ty, &mut self.table, self.sigs));
+        let error = self.table.put(TypeData::Error);
+        let result = self.body(body, Some(id), expected.unwrap_or(error), true);
+        let root = self.hir.bodies[body].root;
+        let enum_constant = self.bodies[body.index()]
+            .as_ref()
+            .is_some_and(|typed| matches!(typed.res[root], Some(Res::Variant(..))));
         if !self.file.is_declaration()
             && (matches!(item.kind, ItemKind::Let { .. })
-                || constant_value(self.hir, &self.hir.bodies[body], self.hir.bodies[body].root)
-                    .is_none())
+                || constant_value(self.hir, &self.hir.bodies[body], root).is_none()
+                    && !enum_constant)
         {
             self.diagnostics
                 .push(unsupported(self.hir.index.items[id], "Module state"));
         }
-        let expected = written.map(|ty| written_type(self.hir, ty, &mut self.table, self.sigs));
-        let error = self.table.put(TypeData::Error);
-        let result = self.body(body, Some(id), expected.unwrap_or(error), true);
         self.item_types[id] = result;
         if item.vis == crate::Vis::Export && written.is_none() && item.decl.is_some_and(|decl| matches!(&self.hir.summary.decls[decl.index()].kind, crate::DeclKind::Const(binding) | crate::DeclKind::Let(binding) if binding.ty.is_none())) && !matches!(self.table.values[result], TypeData::Error) {
             let name = self.hir.names.name(item.name);
@@ -531,7 +535,9 @@ impl<'a> Checker<'a> {
                 decl,
             });
         if let Some(def) = fact {
-            let constant = initializer && constant_value(self.hir, body, body.root).is_some();
+            let constant = initializer
+                && (constant_value(self.hir, body, body.root).is_some()
+                    || matches!(check.out.res[body.root], Some(Res::Variant(..))));
             let mut gates = IdVec::new();
             let no = gates.push(Gate::False);
             let conservative = !check.diagnostics.is_empty()
@@ -694,7 +700,7 @@ fn written_type(
                         Binding::Def(def)
                             if matches!(
                                 sigs.defs.get(def).map(|sig| &sig.kind),
-                                Some(DefKind::Record { .. })
+                                Some(DefKind::Record { .. } | DefKind::Enum { .. })
                             ) =>
                         {
                             Some(TypeData::Named(*def, Box::new([])))
@@ -1229,7 +1235,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let ty = match expr {
             Expr::Missing => self.table.put(TypeData::Error),
             Expr::Lit(lit) => self.literal(lit, id, expected),
-            Expr::Name(name) => self.lookup(name, id),
+            Expr::Name(name) => self.lookup(name, id, expected),
+            Expr::Variant(name) => self.contextual_variant(name, id, expected),
             Expr::Record(parts) => self.record(parts, id, expected),
             Expr::Array(parts) => self.collection_literal(parts, id, expected),
             Expr::Index {
@@ -1241,25 +1248,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 for part in parts {
                     if let TemplatePart::Value(value) = part {
                         let ty = self.value(value, None);
-                        let display = match self.table.values[ty] {
-                            TypeData::Optional(inner) => inner,
-                            _ => ty,
-                        };
-                        if !matches!(
-                            self.table.values[display],
-                            TypeData::Int
-                                | TypeData::Float
-                                | TypeData::Bool
-                                | TypeData::String
-                                | TypeData::Error
-                                | TypeData::Never
-                        ) {
-                            self.error(
-                                "not-display",
-                                self.spans.exprs[value],
-                                format!("`{}` has no text.", self.table.text(ty, self.sigs)),
-                            );
-                        }
+                        self.require_display(value, ty);
                     }
                 }
                 self.table.put(TypeData::String)
@@ -1354,7 +1343,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 if !optional && self.array_filled(callee).is_some() {
                     self.filled_call(callee, args, &type_args, id, expected)
                 } else {
-                    self.call(callee, args, &type_args, id, optional)
+                    self.call(callee, args, &type_args, id, optional, expected)
                 }
             }
             Expr::Range { from, to, .. } => {
@@ -1604,7 +1593,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
         }
     }
-    fn lookup(&mut self, name: Symbol, id: ExprId) -> TypeId {
+    fn lookup(&mut self, name: Symbol, id: ExprId, expected: Option<TypeId>) -> TypeId {
         let local = if self.typing.replay.is_some() {
             match self.out.res[id] {
                 Some(Res::Local(local)) => Some(local),
@@ -1689,11 +1678,32 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         format!("`{spelling}` is used before its declaration on line `{line}`."),
                     );
                 } else {
-                    self.error(
+                    let candidates = self.variant_candidates(&spelling);
+                    let mut diagnostic = diag(
                         "unknown-name",
                         self.spans.exprs[id],
                         format!("Cannot find `{spelling}`."),
                     );
+                    if let [(name, def)] = candidates.as_slice() {
+                        let contextual = expected.is_some_and(|ty| {
+                            let ty = match self.table.values[ty] { TypeData::Optional(inner) => inner, _ => ty };
+                            matches!(self.table.values[ty], TypeData::Named(found, _) if found == *def)
+                        });
+                        let suggestion = if contextual {
+                            format!(".{spelling}")
+                        } else {
+                            format!("{name}.{spelling}")
+                        };
+                        diagnostic.message =
+                            format!("`{spelling}` is a variant of `{name}`: write `{suggestion}`.");
+                        diagnostic.fixes.push(fix(
+                            self.file,
+                            format!("Write `{suggestion}`"),
+                            true,
+                            vec![(self.spans.exprs[id], suggestion)],
+                        ));
+                    }
+                    self.diagnostics.push(diagnostic);
                 }
                 self.table.put(TypeData::Error)
             }
@@ -2064,8 +2074,181 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.out.chains[id] = Some(chain);
         chain.inner
     }
+    fn require_display(&mut self, value: ExprId, ty: TypeId) {
+        let display = match self.table.values[ty] {
+            TypeData::Optional(inner) => inner,
+            _ => ty,
+        };
+        if let TypeData::Named(def, _) = self.table.values[display]
+            && matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. })
+        {
+            self.diagnostics
+                .push(unsupported(self.spans.exprs[value], "Enum text formatting"));
+            return;
+        }
+        if !matches!(
+            self.table.values[display],
+            TypeData::Int
+                | TypeData::Float
+                | TypeData::Bool
+                | TypeData::String
+                | TypeData::Error
+                | TypeData::Never
+        ) {
+            self.error(
+                "not-display",
+                self.spans.exprs[value],
+                format!("`{}` has no text.", self.table.text(ty, self.sigs)),
+            );
+        }
+    }
+
+    fn enum_values_supported(&self, def: DefId) -> bool {
+        !def.file.is_declaration()
+            && matches!(&self.sigs.defs[&def].kind,
+            DefKind::Enum { type_params, raw, variants } if type_params.is_empty()
+                && raw.is_none() && variants.iter().all(|variant| variant.fields.is_empty() && variant.raw.is_none()))
+    }
+
+    fn enum_variant(&mut self, def: DefId, name: Symbol, id: ExprId, qualified: bool) -> TypeId {
+        if !self.enum_values_supported(def) {
+            self.diagnostics
+                .push(unsupported(self.spans.exprs[id], "Values of this enum"));
+            return self.table.put(TypeData::Error);
+        }
+        let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind else {
+            unreachable!()
+        };
+        let spelling = self.name(name);
+        if let Some(index) = variants
+            .iter()
+            .position(|variant| variant.name.as_ref() == spelling)
+        {
+            self.out.res[id] = Some(Res::Variant(def, index as u32));
+            return self.table.ty(&Ty::Named(def, Box::new([])));
+        }
+        let (code, kind) = if qualified {
+            ("unknown-member", "member")
+        } else {
+            ("unknown-variant", "variant")
+        };
+        self.error(
+            code,
+            self.spans.exprs[id],
+            format!(
+                "`{}` has no {kind} `{spelling}`.",
+                self.sigs.defs[&def].name
+            ),
+        );
+        self.table.put(TypeData::Error)
+    }
+
+    fn variant_candidates(&self, variant: &str) -> Vec<(String, DefId)> {
+        let mut candidates: Vec<_> = self.sigs.scopes.get(&self.file).into_iter().flat_map(|scope| scope.iter())
+            .filter_map(|(name, bindings)| match bindings.first() {
+                Some(Binding::Def(def)) if self.enum_values_supported(*def) && matches!(&self.sigs.defs[def].kind, DefKind::Enum { variants, .. } if variants.iter().any(|item| item.name.as_ref() == variant))
+                    && !self.scopes.iter().any(|scope| scope.keys().any(|local| self.name(*local) == name.as_ref())) => Some((name.to_string(), *def)),
+                _ => None,
+            }).collect();
+        candidates.sort();
+        let mut seen = canoa_base::FxHashSet::default();
+        candidates.retain(|(_, def)| seen.insert(*def));
+        candidates
+    }
+
+    fn needs_variant_context(&self, root: ExprId) -> bool {
+        let mut pending = vec![root];
+        while let Some(id) = pending.pop() {
+            match &self.body.exprs[id] {
+                Expr::Variant(_) => return true,
+                Expr::Array(parts) => pending.extend(parts.iter().map(|part| match part {
+                    crate::ArrayPart::Item(value) | crate::ArrayPart::Spread(value) => *value,
+                })),
+                Expr::Record(parts) => pending.extend(parts.iter().filter_map(|part| match part {
+                    crate::RecordPart::Field { value, .. } | crate::RecordPart::Spread(value) => {
+                        Some(*value)
+                    }
+                    crate::RecordPart::Shorthand(_) => None,
+                })),
+                Expr::Cond {
+                    then, otherwise, ..
+                } => pending.extend([*then, *otherwise]),
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn contextual_variant(&mut self, name: Symbol, id: ExprId, expected: Option<TypeId>) -> TypeId {
+        let expected = expected.map(|ty| match self.table.values[ty] {
+            TypeData::Optional(inner) => inner,
+            _ => ty,
+        });
+        if let Some(ty) = expected
+            && let TypeData::Named(def, _) = self.table.values[ty]
+            && matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. })
+        {
+            return self.enum_variant(def, name, id, false);
+        }
+        if expected.is_some_and(|ty| matches!(self.table.values[ty], TypeData::Error)) {
+            return self.table.put(TypeData::Error);
+        }
+        let spelling = self.name(name);
+        let candidates = self.variant_candidates(spelling);
+        let suggestion = if candidates.len() == 1 {
+            format!("{}.{}", candidates[0].0, spelling)
+        } else {
+            String::new()
+        };
+        let mut diagnostic = diag(
+            "variant-no-type",
+            self.spans.exprs[id],
+            if candidates.len() == 1 {
+                format!("Cannot tell which enum `.{spelling}` belongs to. Write `{suggestion}`.")
+            } else {
+                format!(
+                    "Cannot tell which enum `.{spelling}` belongs to. Write the enum name before the dot."
+                )
+            },
+        );
+        if candidates.len() == 1 {
+            diagnostic.fixes.push(crate::diag::fix(
+                self.file,
+                format!("Write `{suggestion}`"),
+                true,
+                vec![(self.spans.exprs[id], suggestion)],
+            ));
+        }
+        self.diagnostics.push(diagnostic);
+        self.table.put(TypeData::Error)
+    }
+
     fn member(&mut self, receiver: ExprId, name: Symbol, id: ExprId, optional: bool) -> TypeId {
         let word = self.name(name).to_owned();
+        if let Expr::Name(owner) = self.body.exprs[receiver]
+            && !self.scopes.iter().any(|scope| scope.contains_key(&owner))
+            && let Some(Binding::Def(def)) = self
+                .sigs
+                .scopes
+                .get(&self.file)
+                .and_then(|scope| scope.get(self.name(owner)))
+                .and_then(|bindings| bindings.first())
+            && matches!(self.sigs.defs[def].kind, DefKind::Enum { .. })
+        {
+            let def = *def;
+            self.out.res[receiver] = Some(Res::Def(def));
+            let ty = self.table.ty(&Ty::Named(def, Box::new([])));
+            self.out.exprs[receiver] = ty;
+            self.out.uncoerced[receiver] = ty;
+            if optional {
+                self.error(
+                    "never-null",
+                    self.spans.exprs[id],
+                    "An enum type is never `null`; remove `?.`.",
+                );
+            }
+            return self.enum_variant(def, name, id, true);
+        }
         if let Expr::Name(owner) = self.body.exprs[receiver]
             && self.name(owner) == "Math"
         {
@@ -2215,6 +2398,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Float => "float",
             TypeData::String => "string",
             TypeData::Bool => "bool",
+            TypeData::Named(def, _) => &self.sigs.defs[&def].name,
             _ => "type",
         };
         if (owner == "int" && word == "div") || (owner == "string" && word == "count") {
@@ -2391,6 +2575,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         type_args: &[crate::TypeExprId],
         id: ExprId,
         optional: bool,
+        expected: Option<TypeId>,
     ) -> TypeId {
         let span = self.spans.exprs[id];
         if let Expr::Name(name) = self.body.exprs[callee]
@@ -2400,7 +2585,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return self.table.put(TypeData::Error);
         }
         let outer_callee = self.callee.replace(callee);
-        let ty = self.value(callee, None);
+        let context = matches!(self.body.exprs[callee], Expr::Variant(_))
+            .then_some(expected)
+            .flatten();
+        let ty = self.value(callee, context);
         let ty = self.chain_input(id, callee, ty, optional);
         self.callee = outer_callee;
         if !type_args.is_empty() {
@@ -2412,6 +2600,31 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.value(arg_expr(&a), Some(ty));
             }
             return ty;
+        }
+        if matches!(self.out.res[callee], Some(Res::Variant(..))) {
+            let mut diagnostic = diag(
+                "variant-args",
+                span,
+                "A variant without a payload is written without parentheses.",
+            );
+            let suffix = Span::new(self.spans.exprs[callee].end, span.end);
+            if args.is_empty()
+                && type_args.is_empty()
+                && self.hir.text[suffix.start as usize..suffix.end as usize].trim() == "()"
+            {
+                diagnostic.fixes.push(fix(
+                    self.file,
+                    "Remove the parentheses",
+                    true,
+                    vec![(suffix, String::new())],
+                ));
+            }
+            self.diagnostics.push(diagnostic);
+            let error = self.table.put(TypeData::Error);
+            for arg in args {
+                self.value(arg_expr(&arg), Some(error));
+            }
+            return error;
         }
         let TypeData::Fn { params, result, .. } = self.table.values[ty].clone() else {
             let array_length = if let Expr::Member { receiver, name, .. } = self.body.exprs[callee]
@@ -2653,7 +2866,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             } else {
                 expected
             };
-            self.value(value, expected);
+            let ty = self.value(value, expected);
+            if intrinsic == Some("core.print") {
+                let display = match self.table.values[ty] {
+                    TypeData::Optional(inner) => inner,
+                    _ => ty,
+                };
+                if let TypeData::Named(def, _) = self.table.values[display]
+                    && matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. })
+                {
+                    self.require_display(value, ty);
+                }
+            }
         }
         if let Some(def) = def
             && !def.file.is_declaration()
@@ -2954,8 +3178,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         // A context operand gets its type from the standalone operand (TYP8).
         let left_number = collections::numeric_literal(self.body, left).is_some();
         let right_number = collections::numeric_literal(self.body, right).is_some();
-        let left_context = left_number || self.empty_array(left);
-        let right_context = right_number || self.empty_array(right);
+        let left_context =
+            left_number || self.empty_array(left) || self.needs_variant_context(left);
+        let right_context =
+            right_number || self.empty_array(right) || self.needs_variant_context(right);
         let (left_ty, right_ty) = if left_context && !right_context {
             let right_ty = self.value(right, None);
             let expected = if left_number {
@@ -3062,6 +3288,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 op,
                 BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
             )
+        {
+            return self.table.put(TypeData::Bool);
+        }
+        if left_ty == right_ty
+            && matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
+            && let TypeData::Named(def, _) = a
+            && matches!(&self.sigs.defs[def].kind, DefKind::Enum { variants, .. } if variants.iter().all(|variant| variant.fields.is_empty()))
         {
             return self.table.put(TypeData::Bool);
         }
@@ -5270,6 +5503,89 @@ export fn main() {
                 name
             );
         }
+    }
+
+    #[test]
+    fn unsupported_enum_values_stay_gated() {
+        for declaration in [
+            "enum Pending<T> { Empty }",
+            "enum Pending { Some(value: int), Empty }",
+            "enum Pending: string { Empty = \"empty\" }",
+        ] {
+            let source = format!(
+                "{declaration}; export fn invalid() {{ const value = Pending.Empty; print(value) }}"
+            );
+            let (hir, sigs, typed) = checked(&source);
+            assert_eq!(hir.diagnostics.len(), 1, "{:?}", hir.diagnostics);
+            assert_eq!(hir.diagnostics[0].code, canoa_base::Code(2699));
+            assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+            assert_eq!(typed.diagnostics.len(), 1, "{:?}", typed.diagnostics);
+            assert_eq!(typed.diagnostics[0].code, canoa_base::Code(2699));
+        }
+    }
+
+    #[test]
+    fn enum_text_stays_gated_until_display_lowering() {
+        for expression in ["print(stage)", "print(`${stage}`)"] {
+            let source =
+                format!("enum Stage {{ New }}; export fn invalid(stage: Stage) {{ {expression} }}");
+            let (hir, sigs, typed) = checked(&source);
+            assert!(hir.diagnostics.is_empty() && sigs.errors.is_empty());
+            assert_eq!(typed.diagnostics.len(), 1, "{:?}", typed.diagnostics);
+            assert_eq!(typed.diagnostics[0].code, canoa_base::Code(2699));
+            assert!(
+                typed.diagnostics[0]
+                    .message
+                    .contains("Enum text formatting")
+            );
+        }
+    }
+
+    #[test]
+    fn enum_name_fixes_are_contextual_and_ambiguity_stays_explicit() {
+        for (source, code, replacement) in [
+            (
+                "enum Stage { New }; export fn main() { const value = .New; assert(value == Stage.New) }",
+                "variant-no-type",
+                "Stage.New",
+            ),
+            (
+                "enum Stage { New }; export fn main() { const value: Stage = New; assert(value == Stage.New) }",
+                "unknown-name",
+                ".New",
+            ),
+            (
+                "enum Stage { New }; export fn main() { const value: Stage = .New(); assert(value == Stage.New) }",
+                "variant-args",
+                "",
+            ),
+        ] {
+            let (hir, sigs, typed) = checked(source);
+            assert!(hir.diagnostics.is_empty() && sigs.errors.is_empty());
+            let diagnostics: Vec<_> = typed
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.code == crate::diag::row(code).0)
+                .collect();
+            assert_eq!(diagnostics.len(), 1, "{:?}", typed.diagnostics);
+            let fix = &diagnostics[0].fixes[0];
+            assert!(fix.safe);
+            assert_eq!(fix.edits[0].text, replacement);
+            let mut corrected = source.to_string();
+            let edit = &fix.edits[0];
+            corrected.replace_range(edit.span.start as usize..edit.span.end as usize, &edit.text);
+            let (_, _, typed) = checked(&corrected);
+            assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        }
+        let (_, _, typed) = checked(
+            "enum A { New }; enum B { New }; export fn main() { const value = .New; print(value) }",
+        );
+        let diagnostic = typed
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.code == crate::diag::row("variant-no-type").0)
+            .unwrap();
+        assert!(diagnostic.fixes.is_empty());
     }
 
     #[test]

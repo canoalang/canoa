@@ -21,3 +21,12 @@ pub use line_index::{Encoding, LineCol, LineIndex};
 pub use par::{STACK_SIZE, par_map};
 pub use rustc_hash::{FxHashMap, FxHashSet};
 pub use span::{FileId, Span};
+
+/// Swift enum cases lowercase their initial character, regardless of visibility (CD-swift-3).
+pub fn swift_variant_name(name: &str) -> String {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(first) => first.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}

@@ -350,7 +350,7 @@ impl Module<'_> {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                 Body::new(self, func).func(w)
             }
-            ItemKind::Type(id) => self.record_type(w, &self.ir.decls[*id]),
+            ItemKind::Type(id) => self.type_declaration(w, &self.ir.decls[*id]),
             ItemKind::State(cell) => {
                 let canoa_ir::StateInit::Constant(init) = &cell.init else {
                     panic!("lazy module state is outside M1")
@@ -449,18 +449,60 @@ impl Module<'_> {
                             .join(", ")
                     ));
                 }
-                return if view { format!("&{name}") } else { name };
+                return if view && self.ir.classes[ty] != canoa_ir::TypeClass::Plain {
+                    format!("&{name}")
+                } else {
+                    name
+                };
             }
             Type::Named { decl, .. } => {
                 let name = spell(&self.ir.decls[*decl].name);
-                return if view { format!("&{name}") } else { name };
+                return if view && self.ir.classes[ty] != canoa_ir::TypeClass::Plain {
+                    format!("&{name}")
+                } else {
+                    name
+                };
             }
         }
         .into()
     }
 
-    fn record_type(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
-        let canoa_ir::DeclKind::Record { fields } = &declaration.kind;
+    fn type_declaration(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
+        if let canoa_ir::DeclKind::Enum { variants, .. } = &declaration.kind {
+            let native = declaration.native;
+            let derives = [
+                (native.rust_clone, "Clone"),
+                (native.rust_copy, "Copy"),
+                (native.rust_partial_eq, "PartialEq"),
+                (native.rust_eq_hash, "Eq"),
+                (native.rust_eq_hash, "Hash"),
+            ]
+            .into_iter()
+            .filter_map(|(enabled, name)| enabled.then_some(name))
+            .collect::<Vec<_>>();
+            if !derives.is_empty() {
+                w.text(&format!("#[derive({})]", derives.join(", ")));
+                w.newline();
+            }
+            let vis = match declaration.vis {
+                Vis::Private => "",
+                Vis::Export => "pub(crate) ",
+                Vis::Public => "pub ",
+            };
+            w.text(&format!("{vis}enum {} {{", spell(&declaration.name)));
+            w.indented(|w| {
+                for variant in variants {
+                    w.newline();
+                    w.text(&format!("{},", spell(&variant.name)));
+                }
+            });
+            w.newline();
+            w.text("}");
+            return;
+        }
+        let canoa_ir::DeclKind::Record { fields } = &declaration.kind else {
+            unreachable!()
+        };
         if declaration.native.rust_clone {
             w.text("#[derive(Clone)]");
             w.newline();
@@ -997,6 +1039,9 @@ impl<'a> Body<'a> {
 
     /// A `string` value that is a `&str` as it stands: a literal or a read-only parameter.
     fn is_view(&self, e: &Expr) -> bool {
+        if self.m.ir.classes[e.ty] == canoa_ir::TypeClass::Plain {
+            return false;
+        }
         if let ExprKind::Use { place, .. } = &e.kind
             && matches!(place.steps.last(), Some(canoa_ir::Step::Unwrap { .. }))
             && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain
@@ -1115,9 +1160,10 @@ impl<'a> Body<'a> {
                 ("", "")
             };
         }
-        if matches!(self.ty(e.ty), Type::Named { .. } | Type::Shape { .. })
-            || matches!(self.ty(e.ty), Type::Tuple(_))
-                && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain
+        if matches!(
+            self.ty(e.ty),
+            Type::Named { .. } | Type::Shape { .. } | Type::Tuple(_)
+        ) && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain
         {
             if matches!(
                 e.kind,
@@ -1227,6 +1273,7 @@ impl<'a> Body<'a> {
             | ExprKind::Use { .. }
             | ExprKind::Template(_)
             | ExprKind::Record { .. }
+            | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Tuple(_) => true,
             ExprKind::Call(call) => match call.callee {
@@ -1388,6 +1435,16 @@ impl<'a> Body<'a> {
                     self.expected(w, value, At::Any, Want::Owned, *ty);
                 }
                 w.text(")");
+            }
+            ExprKind::Variant { ty, variant, .. } => {
+                w.text(&format!(
+                    "{}::{}",
+                    self.type_text(*ty, false),
+                    spell(
+                        &self.m.ir.enum_variants(*ty).expect("enum variant")[*variant as usize]
+                            .name
+                    )
+                ));
             }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.m.ir.record_fields(*ty).expect("record constructor");

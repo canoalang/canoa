@@ -25,6 +25,17 @@ impl Module<'_> {
         for (body_id, body) in self.hir.bodies.iter() {
             let typed = &self.types.bodies[body_id];
             for (id, expression) in body.exprs.iter() {
+                if let h::Expr::Binary(op, left, _) = expression
+                    && matches!(
+                        op,
+                        h::BinOp::Lt | h::BinOp::Le | h::BinOp::Gt | h::BinOp::Ge
+                    )
+                {
+                    let ty = self.type_ids[typed.exprs[*left].index()];
+                    if self.out.is_plain_enum(ty) {
+                        pending.push(ty);
+                    }
+                }
                 if let h::Expr::Member { receiver, .. } = expression
                     && let Some(h::Res::Def(def)) = typed.res[id]
                     && let h::DefKind::Fn {
@@ -59,7 +70,7 @@ impl Module<'_> {
                 i::Type::Named { .. } | i::Type::Shape { .. } => pending.extend(
                     self.out
                         .record_fields(ty)
-                        .expect("record order")
+                        .unwrap_or_default()
                         .iter()
                         .map(|field| field.ty),
                 ),
@@ -160,7 +171,7 @@ impl Module<'_> {
             body: i::Block::default(),
         }
     }
-    fn compare(&self, lhs: i::Expr, rhs: i::Expr, origin: i::Origin) -> i::Expr {
+    pub(super) fn compare(&self, lhs: i::Expr, rhs: i::Expr, origin: i::Origin) -> i::Expr {
         expr(
             i::ExprKind::Call(call(
                 i::Callee::Fn(self.cmp_fns[&lhs.ty]),
@@ -231,6 +242,35 @@ impl Module<'_> {
             func.body.stmts.push(stmt(i::StmtKind::Unreachable, origin));
         } else {
             match &self.out.types[ty] {
+                i::Type::Named { .. } if self.out.is_plain_enum(ty) => {
+                    func.body.stmts.push(conditional(
+                        binary(i::BinOp::Eq, lhs.clone(), rhs.clone(), origin),
+                        integer(0, origin),
+                        origin,
+                    ));
+                    let variants = self.out.enum_variants(ty).expect("plain enum");
+                    for variant in 0..variants.len().saturating_sub(1) {
+                        let value = expr(
+                            i::ExprKind::Variant {
+                                ty,
+                                variant: variant as u32,
+                                payload: Vec::new(),
+                            },
+                            ty,
+                            origin,
+                        );
+                        func.body.stmts.push(conditional(
+                            binary(i::BinOp::Eq, lhs.clone(), value.clone(), origin),
+                            integer(-1, origin),
+                            origin,
+                        ));
+                        func.body.stmts.push(conditional(
+                            binary(i::BinOp::Eq, rhs.clone(), value, origin),
+                            integer(1, origin),
+                            origin,
+                        ));
+                    }
+                }
                 i::Type::Void | i::Type::Never => {}
                 i::Type::Bool => {
                     // Kotlin and Swift do not have relational operators on Bool.
@@ -375,7 +415,7 @@ impl Module<'_> {
                         _ => self
                             .out
                             .record_fields(ty)
-                            .expect("record order")
+                            .unwrap_or_default()
                             .iter()
                             .enumerate()
                             .map(|(index, field)| (i::Step::Field(index as u32), field.ty))

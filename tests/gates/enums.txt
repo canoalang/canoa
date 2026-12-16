@@ -1,0 +1,4 @@
+conformance/run/types/enum-values
+check/types-enum-values.cn
+check/types-enum-swift-names.cn
+check/types-enum-empty.cn

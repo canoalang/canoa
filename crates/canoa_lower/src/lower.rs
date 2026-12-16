@@ -66,7 +66,12 @@ pub(crate) fn lower(
     let mut record_items = FxHashMap::default();
     let mut index = 0;
     for (hir_id, item) in hir.items.iter() {
-        if let h::ItemKind::Record { fields, .. } = &item.kind {
+        let fields = match &item.kind {
+            h::ItemKind::Record { fields, .. } => Some(fields.as_slice()),
+            h::ItemKind::Enum { .. } => Some(&[][..]),
+            _ => None,
+        };
+        if let Some(fields) = fields {
             let def = h::DefId {
                 file,
                 decl: item.decl.expect("record declaration"),
@@ -80,8 +85,10 @@ pub(crate) fn lower(
                     index += 1;
                 }
             }
-            copy_own.insert(def, i::ItemId(index));
-            index += 1;
+            if matches!(item.kind, h::ItemKind::Record { .. }) {
+                copy_own.insert(def, i::ItemId(index));
+                index += 1;
+            }
             eq_own.insert(def, i::ItemId(index));
             index += 1;
         } else if matches!(
@@ -119,7 +126,10 @@ pub(crate) fn lower(
         other: FxHashMap::default(),
     };
     for (_, item) in hir.items.iter() {
-        if matches!(item.kind, h::ItemKind::Record { .. }) {
+        if matches!(
+            item.kind,
+            h::ItemKind::Record { .. } | h::ItemKind::Enum { .. }
+        ) {
             ctx.declaration(h::DefId {
                 file,
                 decl: item.decl.expect("record declaration"),
@@ -162,7 +172,12 @@ pub(crate) fn lower(
     ctx.prepare_equality(index);
     ctx.prepare_comparison(index + ctx.eq_structural.len() as u32);
     for (id, item) in hir.items.iter() {
-        if let h::ItemKind::Record { fields, .. } = &item.kind {
+        let fields = match &item.kind {
+            h::ItemKind::Record { fields, .. } => Some(fields.as_slice()),
+            h::ItemKind::Enum { .. } => Some(&[][..]),
+            _ => None,
+        };
+        if let Some(fields) = fields {
             let def = h::DefId {
                 file,
                 decl: item.decl.expect("record declaration"),
@@ -174,7 +189,9 @@ pub(crate) fn lower(
             });
             for (index, field) in fields.iter().enumerate() {
                 if let Some(body) = field.default {
-                    let i::DeclKind::Record { fields } = &ctx.out.decls[declaration].kind;
+                    let i::DeclKind::Record { fields } = &ctx.out.decls[declaration].kind else {
+                        unreachable!("only records have defaults")
+                    };
                     let result = fields[index].ty;
                     let mut body_ctx = Function::new(&mut ctx, body);
                     let root = body_ctx.body.root;
@@ -209,12 +226,14 @@ pub(crate) fn lower(
                 }
             }
             let origin = i::Origin::Made(hir.index.items[id]);
-            let derived = ctx.copy_function(def, origin);
-            assert_eq!(ctx.copy_own[&def].index(), ctx.out.items.len());
-            ctx.out.items.push(i::Item {
-                kind: i::ItemKind::Derived(derived),
-                origin,
-            });
+            if matches!(item.kind, h::ItemKind::Record { .. }) {
+                let derived = ctx.copy_function(def, origin);
+                assert_eq!(ctx.copy_own[&def].index(), ctx.out.items.len());
+                ctx.out.items.push(i::Item {
+                    kind: i::ItemKind::Derived(derived),
+                    origin,
+                });
+            }
             let ty = ctx.type_of(&h::Ty::Named(def, Box::new([])));
             let derived = ctx.equality_function(ty);
             assert_eq!(ctx.eq_own[&def].index(), ctx.out.items.len());
@@ -376,6 +395,7 @@ fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
             .map(|part| ir.classes[*part])
             .max()
             .unwrap_or(i::TypeClass::Plain),
+        i::Type::Named { decl, .. } if matches!(ir.decls[decl].kind, i::DeclKind::Enum { ref variants, .. } if variants.iter().all(|variant| variant.fields.is_empty())) => i::TypeClass::Plain,
         i::Type::Array(_) | i::Type::Named { .. } | i::Type::Shape { .. } => i::TypeClass::Owned,
         _ => i::TypeClass::Plain,
     });
@@ -817,7 +837,9 @@ impl Module<'_> {
             .types
             .iter()
             .filter_map(|(ty, kind)| match kind {
-                i::Type::Named { decl, .. } => Some((ty, *decl)),
+                i::Type::Named { decl, .. } if self.out.classes[ty] == i::TypeClass::Owned => {
+                    Some((ty, *decl))
+                }
                 _ => None,
             })
             .collect();
@@ -890,7 +912,15 @@ impl Module<'_> {
             module,
             source,
             vis: visibility(signature.vis),
-            kind: i::DeclKind::Record { fields: Vec::new() },
+            kind: if matches!(signature.kind, h::DefKind::Enum { .. }) {
+                i::DeclKind::Enum {
+                    variants: Vec::new(),
+                    raw: None,
+                    swift_moved_case: false,
+                }
+            } else {
+                i::DeclKind::Record { fields: Vec::new() }
+            },
             native: i::NativeDerives::default(),
         });
         self.decl_ids.insert(def, id);
@@ -902,6 +932,22 @@ impl Module<'_> {
         let mut index = 0;
         while index < self.decl_order.len() {
             let def = self.decl_order[index];
+            if let h::DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind {
+                self.out.decls[self.decl_ids[&def]].kind = i::DeclKind::Enum {
+                    variants: variants
+                        .iter()
+                        .map(|variant| i::VariantDecl {
+                            name: i::Name::User(variant.name.clone()),
+                            fields: Vec::new(),
+                            raw: None,
+                        })
+                        .collect(),
+                    raw: None,
+                    swift_moved_case: false,
+                };
+                index += 1;
+                continue;
+            }
             let h::DefKind::Record { fields, .. } = &self.sigs.defs[&def].kind else {
                 unreachable!("only implemented record declarations are lowered")
             };
@@ -1575,6 +1621,18 @@ impl<'a, 'b> Function<'a, 'b> {
             self.ctx.type_ids[self.typed.uncoerced[id].index()]
         };
         let origin = i::Origin::Source(self.spans.exprs[id]);
+        if let Some(h::Res::Variant(_, variant)) = self.typed.res[id] {
+            let value = i::Expr {
+                kind: i::ExprKind::Variant {
+                    ty: original,
+                    variant,
+                    payload: Vec::new(),
+                },
+                ty: original,
+                origin,
+            };
+            return self.convert_and_store(value, ty, store);
+        }
         let expression = self.body.exprs[id].clone();
         let kind = match expression {
             h::Expr::Lit(lit) => i::ExprKind::Lit(match lit {
@@ -2088,6 +2146,28 @@ impl<'a, 'b> Function<'a, 'b> {
                             }
                         };
                         return self.convert_and_store(value, ty, store);
+                    }
+                    if matches!(
+                        op,
+                        h::BinOp::Lt | h::BinOp::Le | h::BinOp::Gt | h::BinOp::Ge
+                    ) && self.ctx.out.is_plain_enum(lhs.ty)
+                    {
+                        let comparison = self.ctx.compare(lhs, rhs, origin);
+                        return i::Expr {
+                            kind: i::ExprKind::Binary {
+                                op: binary(op),
+                                lhs: Box::new(comparison),
+                                rhs: Box::new(i::Expr {
+                                    kind: i::ExprKind::Lit(i::Lit::Int(0)),
+                                    ty: i::TypeId(3),
+                                    origin,
+                                }),
+                                mark: mark(false, false),
+                                scratch: i::Scratch::default(),
+                            },
+                            ty,
+                            origin,
+                        };
                     }
                     i::ExprKind::Binary {
                         op: binary(op),
@@ -3790,6 +3870,7 @@ pub(super) fn stable_place(expr: &i::Expr) -> bool {
 }
 fn simple(e: &i::Expr) -> bool {
     matches!(e.kind, i::ExprKind::Lit(_))
+        || matches!(&e.kind, i::ExprKind::Variant { payload, .. } if payload.is_empty())
 }
 fn call(callee: i::Callee, args: Vec<i::Arg>, int: bool, zero: bool) -> i::Call {
     i::Call {

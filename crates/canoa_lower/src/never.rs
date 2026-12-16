@@ -137,7 +137,7 @@ pub(crate) fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
         ExprKind::Exit(_) => Vec::new(),
         ExprKind::Call(call) => call.args.iter().flat_map(Arg::children).collect(),
         ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
-        ExprKind::Tuple(parts) => parts.iter().collect(),
+        ExprKind::Tuple(parts) | ExprKind::Variant { payload: parts, .. } => parts.iter().collect(),
         ExprKind::Array(parts) => parts.iter().map(ArrayPart::value).collect(),
         ExprKind::Use { place, .. } => place.indices().collect(),
         ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => vec![operand],

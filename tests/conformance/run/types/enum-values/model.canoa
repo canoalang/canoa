@@ -1,0 +1,5 @@
+export enum Stage { New, Qualified, Won }
+export const START: Stage = .New
+export fn identity(value: Stage): Stage { return value }
+export fn finish(): Stage { return .Won }
+export type Row = { stage: Stage = .New, history: Stage[], pair: [Stage, int] }

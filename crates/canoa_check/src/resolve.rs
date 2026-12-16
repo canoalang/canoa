@@ -621,6 +621,53 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                     sigs.errors.push(SigError{diagnostic:diag("main-form",Span::default(),"`main` of the entry module has one of eight forms: `export fn main()`, with `async` or not, with the parameter `args: string[]` or not, and with the result type `int` or none."),at:SigPlace::Decl(def,DeclPart::Name),label_at:Vec::new(),edit_at:Vec::new()});
                 }
             }
+            if !input.file.is_declaration()
+                && let DefKind::Enum { variants, .. } = &sig.kind
+            {
+                let swift = configs
+                    .list
+                    .iter()
+                    .any(|config| config.target == Target::Swift);
+                let mut names = FxHashMap::default();
+                for (index, variant) in variants.iter().enumerate() {
+                    let at = SigPlace::Decl(def, DeclPart::Variant(index as u32));
+                    if crate::diag::reserved_prefix(&variant.name) {
+                        sigs.errors.push(SigError {
+                            diagnostic: crate::diag::reserved_name(&variant.name, Span::default()),
+                            at,
+                            label_at: Vec::new(),
+                            edit_at: Vec::new(),
+                        });
+                    }
+                    let converted = canoa_base::swift_variant_name(&variant.name);
+                    let first = *names.entry(converted.clone()).or_insert(index);
+                    if swift && first != index && variants[first].name != variant.name {
+                        let mut diagnostic = diag(
+                            if sig.vis == Vis::Public {
+                                "public-name-collision"
+                            } else {
+                                "swift-variant-collision"
+                            },
+                            Span::default(),
+                            format!(
+                                "`{}` and `{}` have the same Swift variant name `{converted}`.",
+                                variants[first].name, variant.name
+                            ),
+                        );
+                        diagnostic.labels.push(crate::diag::label(
+                            def.file,
+                            Span::default(),
+                            "First variant with this Swift name.",
+                        ));
+                        sigs.errors.push(SigError {
+                            diagnostic,
+                            at,
+                            label_at: vec![SigPlace::Decl(def, DeclPart::Variant(first as u32))],
+                            edit_at: Vec::new(),
+                        });
+                    }
+                }
+            }
             sigs.defs.insert(def, sig);
         }
     }
@@ -1328,6 +1375,55 @@ mod tests {
                 lower_hir(FileId(n as u32), text, &parsed)
             })
             .collect()
+    }
+
+    #[test]
+    fn enum_variant_collisions_follow_the_requested_targets_and_visibility() {
+        for visibility in ["", "export ", "public "] {
+            let source = format!("{visibility}enum Stage {{ Won, won }}");
+            let hirs = sources(&[&source]);
+            let inputs: Vec<_> = hirs
+                .iter()
+                .map(|hir| ResolveInput {
+                    file: hir.file,
+                    path: "main.cn",
+                    summary: &hir.summary,
+                    imports: &[],
+                    entry: false,
+                    twin: None,
+                })
+                .collect();
+            for target in Target::ALL {
+                let configs = Configs {
+                    list: vec![canoa_base::Configuration {
+                        target,
+                        platform: canoa_base::Platform::Linux,
+                        debug: false,
+                    }],
+                };
+                let sigs = resolve(&inputs, &configs);
+                assert_eq!(
+                    sigs.errors.len(),
+                    usize::from(target == Target::Swift),
+                    "{visibility} {target:?}"
+                );
+                if target == Target::Swift {
+                    let diagnostic = sig_diagnostic(&sigs.errors[0], |file| &hirs[file.0 as usize]);
+                    let code = if visibility == "public " {
+                        "public-name-collision"
+                    } else {
+                        "swift-variant-collision"
+                    };
+                    assert_eq!(diagnostic.code, crate::diag::row(code).0);
+                    assert_eq!(
+                        &source[diagnostic.span.start as usize..diagnostic.span.end as usize],
+                        "won"
+                    );
+                    let first = diagnostic.labels[0].span;
+                    assert_eq!(&source[first.start as usize..first.end as usize], "Won");
+                }
+            }
+        }
     }
 
     #[test]

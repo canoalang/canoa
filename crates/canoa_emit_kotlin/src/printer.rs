@@ -55,7 +55,7 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                 printer.func(w, func)
             }
-            ItemKind::Type(id) => printer.record_type(w, &ir.decls[*id]),
+            ItemKind::Type(id) => printer.type_declaration(w, &ir.decls[*id]),
             ItemKind::State(cell) => printer.state(w, cell),
             ItemKind::Main(main) => printer.main(w, main),
         });
@@ -394,8 +394,29 @@ impl Printer<'_> {
 
     // ----- Items -----
 
-    fn record_type(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
-        let canoa_ir::DeclKind::Record { fields } = &declaration.kind;
+    fn type_declaration(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
+        if let canoa_ir::DeclKind::Enum { variants, .. } = &declaration.kind {
+            w.text(&format!(
+                "{}enum class {} {{",
+                visibility(declaration.vis),
+                spell(&declaration.name)
+            ));
+            w.indented(|w| {
+                for (index, variant) in variants.iter().enumerate() {
+                    w.newline();
+                    w.text(&spell(&variant.name));
+                    if index + 1 < variants.len() {
+                        w.text(",");
+                    }
+                }
+            });
+            w.newline();
+            w.text("}");
+            return;
+        }
+        let canoa_ir::DeclKind::Record { fields } = &declaration.kind else {
+            unreachable!()
+        };
         w.text(&format!(
             "{}class {}(",
             visibility(declaration.vis),
@@ -726,7 +747,7 @@ impl Printer<'_> {
         matches!(
             self.ty(ty),
             Type::Array(_) | Type::Named { .. } | Type::Shape { .. }
-        )
+        ) && self.ir.classes[ty] != canoa_ir::TypeClass::Plain
     }
 
     fn if_stmt(&self, w: &mut CodeWriter, fx: Fx<'_>, cond: &Expr, then: &Block, els: &Block) {
@@ -1050,6 +1071,15 @@ impl Printer<'_> {
                 }
                 w.text(")");
             }
+            ExprKind::Variant { ty, variant, .. } => {
+                w.text(&format!(
+                    "{}.{}",
+                    kotlin_type(self.ir, self.ty(*ty)),
+                    spell(
+                        &self.ir.enum_variants(*ty).expect("enum variant")[*variant as usize].name
+                    )
+                ));
+            }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.ir.record_fields(*ty).expect("record constructor");
                 w.text(&kotlin_type(self.ir, self.ty(*ty)));
@@ -1135,6 +1165,7 @@ impl Printer<'_> {
             ExprKind::Lit(_) => Shape::Atom,
             ExprKind::Coalesce(..) => Shape::Paren,
             ExprKind::Unwrap { .. } => Shape::Call,
+            ExprKind::Variant { .. } => Shape::Atom,
             ExprKind::Record { .. } | ExprKind::Array(_) | ExprKind::Tuple(_) => Shape::Call,
             ExprKind::Use {
                 how: canoa_ir::Use::Store(canoa_ir::StoreMark::Copy(_)),

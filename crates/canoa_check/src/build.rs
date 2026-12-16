@@ -1032,8 +1032,6 @@ impl<'a> Builder<'a> {
     }
 
     fn enum_decl(&mut self, node: NodeId) {
-        // Keep the declaration available to resolution while native enum support is incomplete.
-        self.later(node, "An `enum` declaration");
         let span = self.span(node);
         let vis = self.vis(node);
         let (name, name_text) = self.decl_name(node);
@@ -1089,6 +1087,14 @@ impl<'a> Builder<'a> {
                 }
             });
             variants.push(Variant { name, fields, raw });
+        }
+        if !type_params.is_empty()
+            || raw.is_some()
+            || variants
+                .iter()
+                .any(|variant| !variant.fields.is_empty() || variant.raw.is_some())
+        {
+            self.later(node, "An enum with payload, raw values or type parameters");
         }
         let texts = variants
             .iter()
@@ -2160,6 +2166,14 @@ impl<'a> Builder<'a> {
                     parts.push(RecordPart::Field { name, value });
                 }
                 Expr::Record(parts)
+            }
+            K::VariantExpr => {
+                if let Some(token) = self.node_member(node) {
+                    self.occ(self.syn.tok_span(token), Role::Member);
+                    Expr::Variant(self.sym(token))
+                } else {
+                    Expr::Missing
+                }
             }
             K::ReturnExpr => {
                 let value = self.syn.children(node).first().map(|&c| self.expr(b, c));

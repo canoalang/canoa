@@ -751,6 +751,13 @@ impl Parser<'_> {
         }
         if self.at(K::LBrace) {
             self.bump();
+            if self.at(K::RBrace) {
+                self.error(
+                    EXPECTED_TOKEN,
+                    self.after_prev(),
+                    "An enum needs at least one variant.",
+                );
+            }
             let first = TokenSet::new(&[K::Ident]).union(LATER).union(TYPESCRIPT);
             self.list(K::RBrace, first, EXPECTED_TOKEN, "a variant", |p| {
                 p.variant()

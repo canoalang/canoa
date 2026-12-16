@@ -10,7 +10,22 @@ pub fn dump(ir: &FileIr) -> String {
         }
         if let ItemKind::Type(id) = &item.kind {
             let declaration = &ir.decls[*id];
-            let DeclKind::Record { fields } = &declaration.kind;
+            if let DeclKind::Enum { variants, .. } = &declaration.kind {
+                out.push_str(&format!(
+                    "{}enum {} {{ {} }}\n",
+                    vis(declaration.vis),
+                    name(&declaration.name),
+                    variants
+                        .iter()
+                        .map(|variant| name(&variant.name))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+                continue;
+            }
+            let DeclKind::Record { fields } = &declaration.kind else {
+                unreachable!()
+            };
             out.push_str(&format!(
                 "{}type {} = {{\n",
                 vis(declaration.vis),
@@ -492,6 +507,31 @@ impl Dump<'_> {
                 ),
                 12,
             ),
+            ExprKind::Variant {
+                ty: enum_ty,
+                variant,
+                payload,
+            } => {
+                let name = name(
+                    &self.ir.enum_variants(*enum_ty).expect("enum variant")[*variant as usize].name,
+                );
+                (
+                    if payload.is_empty() {
+                        format!("{}.{name}", ty(self.ir, *enum_ty))
+                    } else {
+                        format!(
+                            "{}.{name}({})",
+                            ty(self.ir, *enum_ty),
+                            payload
+                                .iter()
+                                .map(|value| self.expr(value, 0))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    },
+                    12,
+                )
+            }
             ExprKind::Record { ty: record, fields } => {
                 let declarations = self.ir.record_fields(*record).expect("record constructor");
                 let fields = fields

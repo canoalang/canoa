@@ -59,7 +59,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             ItemKind::Fn(f) | ItemKind::Derived(canoa_ir::Derived { func: f, .. }) => {
                 file.func(&mut w, f, item.origin)
             }
-            ItemKind::Type(id) => file.record_type(&mut w, &ir.decls[*id], item.origin),
+            ItemKind::Type(id) => file.type_declaration(&mut w, &ir.decls[*id], item.origin),
             ItemKind::State(cell) => file.state(&mut w, cell, item.origin),
             ItemKind::Main(main) => file.start(&mut w, main, item.origin),
         }
@@ -230,8 +230,46 @@ impl<'a> File<'a> {
         .into()
     }
 
-    fn record_type(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl, origin: Origin) {
-        let canoa_ir::DeclKind::Record { fields } = &declaration.kind;
+    fn type_declaration(
+        &self,
+        w: &mut CodeWriter,
+        declaration: &canoa_ir::TypeDecl,
+        origin: Origin,
+    ) {
+        if let canoa_ir::DeclKind::Enum { variants, .. } = &declaration.kind {
+            self.position(w, origin);
+            let access = match declaration.vis {
+                Vis::Private => "private ",
+                Vis::Export => "",
+                Vis::Public => "public ",
+            };
+            let conformance = if declaration.native.swift_hashable {
+                "Hashable, Sendable"
+            } else if declaration.native.swift_equatable {
+                "Equatable, Sendable"
+            } else {
+                "Sendable"
+            };
+            w.text(&format!(
+                "nonisolated {access}enum {}: {conformance} {{",
+                self.top(&plain_name(&declaration.name))
+            ));
+            w.indented(|w| {
+                for variant in variants {
+                    w.newline();
+                    w.text(&format!(
+                        "case {}",
+                        swift_name(&canoa_base::swift_variant_name(&plain_name(&variant.name)))
+                    ));
+                }
+            });
+            w.newline();
+            w.text("}");
+            return;
+        }
+        let canoa_ir::DeclKind::Record { fields } = &declaration.kind else {
+            unreachable!()
+        };
         self.position(w, origin);
         let access = match declaration.vis {
             Vis::Private => "private ",
@@ -1017,6 +1055,15 @@ impl<'a> Body<'a> {
                     self.expr(w, value);
                 }
                 w.text(")");
+            }
+            ExprKind::Variant { ty, variant, .. } => {
+                let name =
+                    &self.file.ir.enum_variants(*ty).expect("enum variant")[*variant as usize].name;
+                w.text(&format!(
+                    "{}.{}",
+                    self.file.type_name(*ty),
+                    swift_name(&canoa_base::swift_variant_name(&plain_name(name)))
+                ));
             }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.file.ir.record_fields(*ty).expect("record constructor");

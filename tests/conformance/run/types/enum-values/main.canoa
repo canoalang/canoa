@@ -1,0 +1,52 @@
+import { Stage as SalesStage, START, identity, finish, Row } from "./model"
+enum Priority { Zebra, Alpha, Middle, Default }
+enum Signal { Only }
+fn priority(value: Priority): Priority { return value }
+fn maybe_stage(flag: bool): SalesStage? { if (flag) { return .Qualified }; return null }
+fn left(): Priority { print("left"); return .Zebra }
+fn right(): Priority { print("right"); return .Middle }
+export fn main() {
+  assert(left() < right()); assert(left() != right())
+  let stage: SalesStage = .New
+  assert(stage == SalesStage.New); assert(stage == START)
+  stage = .Won
+  assert(identity(stage) == SalesStage.Won); assert(finish() == .Won)
+  assert(SalesStage.New < .Qualified); assert(.Qualified < SalesStage.Won)
+  assert(SalesStage.Won >= .Won); assert(.New <= SalesStage.New)
+  assert(SalesStage.Won > .New); assert(!(.Won < SalesStage.Won))
+  const values: SalesStage[] = [.Won, .New, .Qualified]
+  let ordered = values.toSorted()
+  assert(ordered[0] == .New); assert(ordered[2] == .Won)
+  assert(values[0] == .Won); assert(values.includes(.Qualified))
+  assert(values.indexOf(.New) == 1); assert(values.lastIndexOf(.Won) == 0)
+  assert(values.min()! == .New); assert(values.max()! == .Won)
+  let copies = values; copies[0] = .New
+  assert(values[0] == .Won); assert(copies[0] == .New)
+  let count = 0
+  for (const value of values) { if (value != .New) { count += 1 } }
+  assert(count == 2)
+  for (&value of copies) { value = .Qualified }
+  assert(copies == [.Qualified, .Qualified, .Qualified])
+  assert(priority(.Zebra) == .Zebra); assert(priority(.Default) == .Default)
+  let priorities: Priority[] = [.Middle, .Alpha, .Zebra, .Default]
+  priorities.sort()
+  assert(priorities[0] == .Zebra); assert(priorities[1] == .Alpha)
+  assert(priorities[2] == .Middle); assert(priorities[3] == .Default)
+  let optional: SalesStage? = maybe_stage(count == 2)
+  assert(optional != null); assert(optional == .Qualified)
+  const absent: SalesStage? = null
+  assert(absent != .New); assert(absent == null)
+  let row: Row = { history: [.Won], pair: [.Qualified, 7] }
+  let snapshot = row
+  snapshot.stage = .Won; snapshot.history[0] = .New; snapshot.pair = [.New, snapshot.pair[1]]
+  assert(row.stage == .New); assert(row.history[0] == .Won)
+  assert(row.pair[0] == .Qualified); assert(snapshot.pair[1] == 7)
+  let rows: Row[] = [snapshot, row]
+  rows.sort(); assert(rows[0] == row); assert(rows[1] == snapshot)
+  let signals: Signal[] = [.Only, .Only]
+  signals.sort(); assert(signals.min()! == .Only); assert(Signal.Only >= .Only)
+  const empty: SalesStage[] = []
+  assert(empty.toSorted().length == 0); assert(empty.min() == null)
+  assert(empty == [])
+  print("ok enum values")
+}

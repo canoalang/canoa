@@ -1,0 +1,18 @@
+enum Stage { New, Won }
+enum Other { New }
+export fn invalid(stage: Stage) {
+  const a: Stage = .Missing //~ unknown-variant
+  const b = Stage.Missing //~ unknown-member
+  const c = .New //~ variant-no-type
+  const d: Other = stage //~ type-mismatch
+  const e: Stage = "New" //~ type-mismatch
+  const f = stage.New //~ unknown-member
+  const bad = Stage?.New //~ never-null
+  const g: Stage = Won //~ unknown-name
+  assert(bad == .New)
+  Stage.New() //~ variant-args
+  const h: Stage = .New() //~ variant-args
+  const i: Stage = .Won(1) //~ variant-args
+  const values: Stage[] = [stage]
+  values.join() //~ constraint-not-met
+}

@@ -57,6 +57,7 @@ impl Quiet<'_> {
         match &value.kind {
             ExprKind::Lit(_) => true,
             ExprKind::Record { fields, .. } => fields.iter().all(|field| self.expr(&field.value)),
+            ExprKind::Variant { payload, .. } => payload.iter().all(|value| self.expr(value)),
             ExprKind::Tuple(parts) => parts.iter().all(|part| self.expr(part)),
             ExprKind::Array(parts) => parts
                 .iter()
@@ -391,7 +392,7 @@ fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
                 read_expr(part.value(), read);
             }
         }
-        ExprKind::Tuple(parts) => {
+        ExprKind::Tuple(parts) | ExprKind::Variant { payload: parts, .. } => {
             for part in parts {
                 read_expr(part, read);
             }

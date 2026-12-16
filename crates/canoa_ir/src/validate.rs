@@ -45,6 +45,7 @@ pub fn validate(ir: &FileIr) {
                         .map(|part| ir.classes[*part])
                         .max()
                         .unwrap_or(TypeClass::Plain),
+                    Type::Named { .. } if ir.is_plain_enum(id) => TypeClass::Plain,
                     Type::Array(_) | Type::Named { .. } | Type::Shape { .. } => TypeClass::Owned,
                     _ => TypeClass::Plain,
                 },
@@ -73,11 +74,9 @@ pub fn validate(ir: &FileIr) {
         }
     }
     for (_, declaration) in ir.decls.iter() {
-        let DeclKind::Record { fields } = &declaration.kind;
+        let mut fields = declaration.kind.fields();
         require(
-            fields
-                .iter()
-                .all(|field| (field.ty.0 as usize) < ir.types.len()),
+            fields.all(|field| (field.ty.0 as usize) < ir.types.len()),
             "V1",
             origin,
         );
@@ -241,7 +240,38 @@ pub fn validate(ir: &FileIr) {
         );
     }
     for (_, declaration) in ir.decls.iter() {
-        let DeclKind::Record { fields } = &declaration.kind;
+        if let DeclKind::Enum {
+            variants,
+            raw,
+            swift_moved_case,
+        } = &declaration.kind
+        {
+            require(!variants.is_empty(), "V2", origin);
+            require(raw.is_none() && !swift_moved_case, "V3", origin);
+            let rust = ir.legal_for == Some(canoa_base::Target::Rust);
+            let swift = ir.legal_for == Some(canoa_base::Target::Swift);
+            let native = declaration.native;
+            require(
+                native.rust_clone == rust
+                    && native.rust_copy == rust
+                    && native.rust_partial_eq == rust
+                    && native.rust_eq_hash == rust
+                    && native.swift_equatable == swift
+                    && native.swift_hashable == swift,
+                "V7",
+                origin,
+            );
+            let mut names = FxHashSet::default();
+            for variant in variants {
+                require(names.insert(&variant.name), "V2", origin);
+                require(
+                    variant.fields.is_empty() && variant.raw.is_none(),
+                    "V3",
+                    origin,
+                );
+            }
+        }
+        let fields = declaration.kind.fields();
         let mut names = FxHashSet::default();
         for field in fields {
             require(names.insert(&field.name), "V2", origin);
@@ -731,6 +761,16 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     self.same(value.ty, ty, value.origin);
                 }
             }
+            ExprKind::Variant {
+                ty,
+                variant,
+                payload,
+            } => {
+                self.same(e.ty, *ty, e.origin);
+                let variants = self.ir.enum_variants(*ty).expect("V3: enum variant type");
+                require((*variant as usize) < variants.len(), "V3", e.origin);
+                require(payload.is_empty(), "V3", e.origin);
+            }
             ExprKind::Record { ty, fields } => {
                 self.same(*ty, e.ty, e.origin);
                 let declarations = self.ir.record_fields(*ty);
@@ -808,6 +848,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     if comparison {
                         if matches!(op, BinOp::Eq | BinOp::Ne) {
                             matches!(operand, Type::Bool | Type::Int | Type::Float | Type::String)
+                                || self.ir.is_plain_enum(lhs.ty)
                                 || matches!(operand, Type::Optional(_))
                                     && (matches!(lhs.kind, ExprKind::Lit(Lit::Null))
                                         || matches!(rhs.kind, ExprKind::Lit(Lit::Null)))
@@ -1403,7 +1444,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
                                 && !matches!(
                                     self.ty(self.local(*local, st.origin).ty, st.origin),
                                     Type::Array(_) | Type::Named { .. } | Type::Shape { .. }
-                                ));
+                                )
+                            || self.ir.legal_for == Some(canoa_base::Target::Ts)
+                                && self.ir.classes[self.local(*local, st.origin).ty]
+                                    == TypeClass::Plain);
                     if index_loop {
                         let index = scratch.i.expect("V15: mutable loop index");
                         require(

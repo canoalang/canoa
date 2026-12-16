@@ -5,9 +5,16 @@ use canoa_ir::*;
 pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     let mut ir = input.clone();
     let types = ir.types.clone();
+    let classes = ir.classes.clone();
     for index in 0..ir.decls.len() {
         let declaration = &mut ir.decls[DeclId(index as u32)];
         declaration.native.rust_clone = caps.target == Target::Rust;
+        let plain_enum = matches!(&declaration.kind, DeclKind::Enum { variants, .. } if variants.iter().all(|variant| variant.fields.is_empty()));
+        declaration.native.rust_copy = plain_enum && caps.target == Target::Rust;
+        declaration.native.rust_partial_eq = plain_enum && caps.target == Target::Rust;
+        declaration.native.rust_eq_hash = plain_enum && caps.target == Target::Rust;
+        declaration.native.swift_equatable = plain_enum && caps.target == Target::Swift;
+        declaration.native.swift_hashable = plain_enum && caps.target == Target::Swift;
     }
     for item in &mut ir.items {
         if let ItemKind::Derived(derived) = &mut item.kind {
@@ -19,6 +26,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                 let mut pass = Pass {
                     target: caps.target,
                     types: &types,
+                    classes: &classes,
                     locals: &mut func.locals,
                     next: 0,
                 };
@@ -42,6 +50,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                     let mut pass = Pass {
                         target: caps.target,
                         types: &types,
+                        classes: &classes,
                         locals: &mut state.locals,
                         next: 0,
                     };
@@ -56,6 +65,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                     let mut pass = Pass {
                         target: caps.target,
                         types: &types,
+                        classes: &classes,
                         locals: &mut state.locals,
                         next: 0,
                     };
@@ -80,6 +90,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
 struct Pass<'a> {
     target: Target,
     types: &'a IdVec<TypeId, Type>,
+    classes: &'a IdVec<TypeId, TypeClass>,
     locals: &'a mut IdVec<LocalId, Local>,
     next: u32,
 }
@@ -183,7 +194,9 @@ impl Pass<'_> {
                                 && !matches!(
                                     self.types[self.locals[*local].ty],
                                     Type::Array(_) | Type::Named { .. } | Type::Shape { .. }
-                                ))
+                                )
+                            || self.target == Target::Ts
+                                && self.classes[self.locals[*local].ty] == TypeClass::Plain)
                     {
                         let int = self
                             .types
@@ -263,6 +276,11 @@ impl Pass<'_> {
                     self.expr(part, prefix);
                 }
             }
+            ExprKind::Variant { payload, .. } => {
+                for value in payload {
+                    self.expr(value, prefix);
+                }
+            }
             ExprKind::Record { fields, .. } => {
                 let reorder = matches!(self.target, Target::Ts | Target::Swift)
                     && fields.windows(2).any(|pair| pair[0].field > pair[1].field);
@@ -311,19 +329,11 @@ impl Pass<'_> {
                                     root: Root::Local(local),
                                     steps: Vec::new(),
                                 },
-                                how: Use::Store(
-                                    if matches!(
-                                        self.types[ty],
-                                        Type::Named { .. }
-                                            | Type::Shape { .. }
-                                            | Type::Tuple(_)
-                                            | Type::String
-                                    ) {
-                                        StoreMark::Move
-                                    } else {
-                                        StoreMark::Plain
-                                    },
-                                ),
+                                how: Use::Store(if self.classes[ty] != TypeClass::Plain {
+                                    StoreMark::Move
+                                } else {
+                                    StoreMark::Plain
+                                }),
                             },
                             ty,
                             origin,

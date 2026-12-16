@@ -127,7 +127,7 @@ impl Module<'_> {
                 i::Type::Named { .. } | i::Type::Shape { .. } => self
                     .out
                     .record_fields(ty)
-                    .expect("record finite values")
+                    .unwrap_or_default()
                     .iter()
                     .map(|field| field.ty)
                     .collect(),
@@ -266,6 +266,11 @@ impl Module<'_> {
         let lhs = read(i::LocalId(0), ty, origin);
         let rhs = read(i::LocalId(1), ty, origin);
         match &self.out.types[ty] {
+            i::Type::Named { .. } if self.out.is_plain_enum(ty) => {
+                func.body
+                    .stmts
+                    .push(returned(binary(i::BinOp::Eq, lhs, rhs, origin), origin));
+            }
             i::Type::Optional(inner) => {
                 let null = expr(i::ExprKind::Lit(i::Lit::Null), ty, origin);
                 func.body.stmts.push(conditional(
