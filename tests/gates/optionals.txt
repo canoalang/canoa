@@ -32,3 +32,4 @@ conformance/run/traps/optional-assignment-never
 check/types-coalesce-assignment-never-null.cn
 check/values-coalesce-assignment-readonly.cn
 check/types-coalesce-assignment-value.cn
+check/types-optional-diagnostics.cn

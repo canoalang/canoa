@@ -1,0 +1,23 @@
+export fn missing_type() {
+  const missing = null //~ null-no-type
+  print(missing)
+}
+
+export fn arithmetic(value: int?) {
+  print(value + 1) //~ optional-operand
+}
+
+export fn comparison(value: int?) {
+  print(value < 1) //~ optional-compare
+}
+
+export fn branches(flag: bool) {
+  const value = flag ? 1 : "text" //~ branch-types
+  print(value)
+}
+
+export fn redundant(value: int): int {
+  return value! //~ redundant-null-check
+}
+
+export fn main() {}
