@@ -404,6 +404,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
         }
     }
     fn expr(&mut self, e: &Expr) {
+        require(!matches!(e.kind, ExprKind::Exit(_)), "V6", e.origin);
+        self.expr_inner(e);
+    }
+    fn expr_inner(&mut self, e: &Expr) {
         check_origin(e.origin);
         self.ty(e.ty, e.origin);
         match &e.kind {
@@ -591,7 +595,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
             }
             ExprKind::Coalesce(left, right) => {
                 self.expr(left);
-                self.expr(right);
+                // Only this immediate operand may be an Exit. Its children are
+                // checked through expr, including a return payload.
+                self.expr_inner(right);
                 let Type::Optional(inner) = *self.ty(left.ty, left.origin) else {
                     panic!("V3: coalesce needs an optional")
                 };
@@ -631,7 +637,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 self.is(e.ty, Type::Never, e.origin);
                 match exit {
                     Exit::Return(value) => {
-                        let result = self.result.expect("exit belongs to a function");
+                        require(self.result.is_some(), "V6", e.origin);
+                        let result = self.result.expect("checked exit result");
                         if let Some(value) = value {
                             self.expr(value);
                             self.same(value.ty, result, value.origin);

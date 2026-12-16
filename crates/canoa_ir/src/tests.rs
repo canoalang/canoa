@@ -339,3 +339,102 @@ fn validator_requires_initialization_in_every_completing_branch() {
     els.stmts.clear();
     assert!(std::panic::catch_unwind(|| validate(&ir)).is_err());
 }
+
+fn coalescing_exit() -> FileIr {
+    let mut ir = sample();
+    let optional = ir.types.push(Type::Optional(INT));
+    ir.classes.push(TypeClass::Plain);
+    let never = ir.types.push(Type::Never);
+    ir.classes.push(TypeClass::Plain);
+    let f = function(&mut ir);
+    let local = LocalId(0);
+    f.locals[local].ty = optional;
+    f.body.stmts = vec![
+        stmt(StmtKind::Let {
+            local,
+            init: Some(expr(ExprKind::Lit(Lit::Null), optional)),
+        }),
+        stmt(StmtKind::Return(Some(expr(
+            ExprKind::Coalesce(
+                Box::new(expr(
+                    ExprKind::Use {
+                        place: Place {
+                            root: Root::Local(local),
+                            steps: Vec::new(),
+                        },
+                        how: Use::Read,
+                    },
+                    optional,
+                )),
+                Box::new(expr(
+                    ExprKind::Exit(Exit::Return(Some(Box::new(lit(1))))),
+                    never,
+                )),
+            ),
+            INT,
+        )))),
+    ];
+    ir
+}
+
+#[test]
+fn coalescing_return_exits_validate_on_native_expression_targets() {
+    let mut ir = coalescing_exit();
+    validate(&ir);
+    for target in [canoa_base::Target::Rust, canoa_base::Target::Kotlin] {
+        ir.legal_for = Some(target);
+        validate(&ir);
+    }
+}
+
+#[test]
+#[should_panic(expected = "V6")]
+fn an_exit_cannot_be_a_statement_expression() {
+    let mut ir = coalescing_exit();
+    let StmtKind::Return(Some(value)) = &function(&mut ir).body.stmts[1].kind else {
+        unreachable!()
+    };
+    let ExprKind::Coalesce(_, exit) = &value.kind else {
+        unreachable!()
+    };
+    let exit = *exit.clone();
+    function(&mut ir).body.stmts[1] = stmt(StmtKind::Expr(exit));
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V6")]
+fn an_exit_cannot_be_nested_in_an_exit_payload() {
+    let mut ir = coalescing_exit();
+    let StmtKind::Return(Some(value)) = &mut function(&mut ir).body.stmts[1].kind else {
+        unreachable!()
+    };
+    let ExprKind::Coalesce(_, exit) = &mut value.kind else {
+        unreachable!()
+    };
+    let nested = exit.clone();
+    exit.kind = ExprKind::Exit(Exit::Return(Some(nested)));
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V6")]
+fn a_coalescing_break_requires_an_enclosing_loop() {
+    let mut ir = coalescing_exit();
+    let StmtKind::Return(Some(value)) = &mut function(&mut ir).body.stmts[1].kind else {
+        unreachable!()
+    };
+    let ExprKind::Coalesce(_, exit) = &mut value.kind else {
+        unreachable!()
+    };
+    exit.kind = ExprKind::Exit(Exit::Break(None));
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V9")]
+fn swift_legalization_must_remove_expression_exits() {
+    let mut ir = coalescing_exit();
+    ir.legal_for = Some(canoa_base::Target::Swift);
+    validate(&ir);
+}
