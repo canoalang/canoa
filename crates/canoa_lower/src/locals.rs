@@ -56,6 +56,14 @@ impl Quiet<'_> {
         match &value.kind {
             ExprKind::Lit(_) => true,
             ExprKind::Record { fields, .. } => fields.iter().all(|field| self.expr(&field.value)),
+            ExprKind::Use { place, .. }
+                if place
+                    .steps
+                    .iter()
+                    .any(|step| matches!(step, Step::Unwrap { proved: false })) =>
+            {
+                false
+            }
             ExprKind::Use { place, .. } => match place.root {
                 Root::Local(_) => true,
                 Root::State(ItemRef::Own(id)) => self.own[id.0 as usize],

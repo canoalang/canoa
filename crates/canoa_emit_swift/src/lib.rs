@@ -636,15 +636,26 @@ impl<'a> Body<'a> {
             Root::Local(id) => (self.local(id), self.locals[id].ty),
             Root::State(item) => self.file.state_of(item),
         };
-        for canoa_ir::Step::Field(index) in &place.steps {
-            let field = self
-                .file
-                .ir
-                .record_field(ty, *index as usize)
-                .expect("record field");
-            text.push('.');
-            text.push_str(&swift_name(&plain_name(field.name)));
-            ty = field.ty;
+        for step in &place.steps {
+            match step {
+                canoa_ir::Step::Field(index) => {
+                    let field = self
+                        .file
+                        .ir
+                        .record_field(ty, *index as usize)
+                        .expect("record field");
+                    text.push('.');
+                    text.push_str(&swift_name(&plain_name(field.name)));
+                    ty = field.ty;
+                }
+                canoa_ir::Step::Unwrap { proved } => {
+                    text.push_str(if *proved { "!" } else { ".cnPlace" });
+                    let Type::Optional(inner) = self.file.ir.types[ty] else {
+                        unreachable!()
+                    };
+                    ty = inner;
+                }
+            }
         }
         (text, ty)
     }

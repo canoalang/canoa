@@ -259,14 +259,26 @@ impl Dump<'_> {
                 _ => unreachable!(),
             },
         };
-        for Step::Field(index) in &p.steps {
-            let field = self
-                .ir
-                .record_field(ty, *index as usize)
-                .expect("record field");
-            text.push('.');
-            text.push_str(&name(field.name));
-            ty = field.ty;
+        for step in &p.steps {
+            match step {
+                Step::Field(index) => {
+                    let field = self
+                        .ir
+                        .record_field(ty, *index as usize)
+                        .expect("record field");
+                    text.push('.');
+                    text.push_str(&name(field.name));
+                    ty = field.ty;
+                }
+                Step::Unwrap { proved } => {
+                    text.push('!');
+                    text.push_str(&flag(*proved, "proved"));
+                    let Type::Optional(inner) = self.ir.types[ty] else {
+                        unreachable!()
+                    };
+                    ty = inner;
+                }
+            }
         }
         text
     }

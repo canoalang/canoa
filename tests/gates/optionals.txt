@@ -1,3 +1,7 @@
 conformance/run/traps/null-value
 conformance/run/types/optional-records
 conformance/run/types/optional-values
+conformance/run/traps/optional-store
+conformance/run/traps/optional-compound
+conformance/run/traps/optional-field-store
+conformance/run/types/optional-place

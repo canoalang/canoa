@@ -724,7 +724,7 @@ impl Body<'_> {
         mark: OpMark,
         at: Origin,
     ) {
-        w.text(&self.place(place));
+        w.text(&self.place_mode(place, true));
         let ty = self
             .m
             .ir
@@ -766,6 +766,10 @@ impl Body<'_> {
     }
 
     fn place(&self, place: &Place) -> String {
+        self.place_mode(place, false)
+    }
+
+    fn place_mode(&self, place: &Place, mutable: bool) -> String {
         let mut text = match place.root {
             Root::Local(id) => spell(&self.local(id).name),
             Root::State(item) => match item {
@@ -797,18 +801,56 @@ impl Body<'_> {
             },
         };
         let mut ty = self.root_type(place.root);
-        for canoa_ir::Step::Field(index) in &place.steps {
-            let field = self
-                .m
-                .ir
-                .record_field(ty, *index as usize)
-                .expect("record field");
-            text.push('.');
-            text.push_str(&spell(field.name));
-            if field.indirect {
-                text = format!("(*{text})");
+        let mut view = match place.root {
+            Root::Local(id) => self
+                .func
+                .params
+                .iter()
+                .any(|param| param.local == id && param.mode == ParamMode::Read),
+            Root::State(_) => true,
+        };
+        for (position, step) in place.steps.iter().enumerate() {
+            match step {
+                canoa_ir::Step::Field(index) => {
+                    let field = self
+                        .m
+                        .ir
+                        .record_field(ty, *index as usize)
+                        .expect("record field");
+                    text.push('.');
+                    text.push_str(&spell(field.name));
+                    if field.indirect {
+                        text = format!("(*{text})");
+                    }
+                    ty = field.ty;
+                    view = false;
+                }
+                canoa_ir::Step::Unwrap { proved } => {
+                    let Type::Optional(inner) = self.ty(ty) else {
+                        unreachable!()
+                    };
+                    let plain = self.m.ir.classes[*inner] == canoa_ir::TypeClass::Plain;
+                    if mutable {
+                        text.push_str(".as_mut()");
+                    } else if !plain && !view {
+                        text.push_str(if self.ty(*inner) == &Type::String {
+                            ".as_deref()"
+                        } else {
+                            ".as_ref()"
+                        });
+                    }
+                    text = if *proved {
+                        format!("{text}.unwrap()")
+                    } else {
+                        format!("{}({text})", self.rt("unwrap"))
+                    };
+                    if mutable && position + 1 == place.steps.len() {
+                        text = format!("(*{text})");
+                    }
+                    ty = *inner;
+                    view = !plain;
+                }
             }
-            ty = field.ty;
         }
         text
     }
@@ -829,6 +871,12 @@ impl Body<'_> {
 
     /// A `string` value that is a `&str` as it stands: a literal or a read-only parameter.
     fn is_view(&self, e: &Expr) -> bool {
+        if let ExprKind::Use { place, .. } = &e.kind
+            && matches!(place.steps.last(), Some(canoa_ir::Step::Unwrap { .. }))
+            && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain
+        {
+            return true;
+        }
         match &e.kind {
             ExprKind::Lit(Lit::Str(_)) => true,
             ExprKind::Use {

@@ -2383,13 +2383,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return;
         }
         let mut root = id;
-        while let Expr::Member { receiver, .. } = self.body.exprs[root]
-            && matches!(
-                self.out.res[root],
-                Some(Res::Field(..) | Res::ShapeField(_))
-            )
-        {
-            root = receiver;
+        loop {
+            match self.body.exprs[root] {
+                Expr::Member { receiver, .. }
+                    if matches!(
+                        self.out.res[root],
+                        Some(Res::Field(..) | Res::ShapeField(_))
+                    ) =>
+                {
+                    root = receiver
+                }
+                Expr::Force(value) => root = value,
+                _ => break,
+            }
         }
         if !matches!(self.body.exprs[root], Expr::Name(_)) {
             self.error(
@@ -2743,6 +2749,23 @@ mod tests {
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
     }
+    #[test]
+    fn checked_unwrap_places_keep_the_mutability_of_their_root() {
+        let (hir, _, typed) = checked(
+            "type Note = { text: string }; fn keep(value: Note?): Note? { return value }; export fn main() { let copy = keep({ text: \"original\" }); copy!.text = \"changed\"; print(copy!.text) }",
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let (_, _, readonly) = checked(
+            "type Note = { text: string }; export fn main() { const value: Note? = null; value!.text = \"changed\" }",
+        );
+        assert_eq!(readonly.diagnostics.len(), 1, "{:?}", readonly.diagnostics);
+        assert_eq!(
+            readonly.diagnostics[0].code,
+            crate::diag::row("assign-to-read-only").0
+        );
+    }
+
     #[test]
     fn a_null_constant_has_no_lazy_initializer() {
         let (hir, _, typed) =

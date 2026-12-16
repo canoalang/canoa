@@ -1,0 +1,23 @@
+type Holder = { value: int? }
+
+fn keep(value: int?): int? {
+  return value
+}
+
+fn rhs(): int {
+  print("rhs")
+  return 2
+}
+
+export fn main() {
+  let value = keep(1)
+  value! = rhs()
+  print(keep(value)!)
+  value! += rhs()
+  print(keep(value)!)
+  value!++
+  print(keep(value)!)
+  let holder: Holder = { value: 1 }
+  holder.value! = rhs()
+  print(keep(holder.value)!)
+}

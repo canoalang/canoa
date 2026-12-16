@@ -177,11 +177,18 @@ impl FileIr {
     }
 
     pub fn projected_type(&self, mut ty: TypeId, steps: &[Step]) -> TypeId {
-        for Step::Field(index) in steps {
-            ty = self
-                .record_field(ty, *index as usize)
-                .expect("record field")
-                .ty;
+        for step in steps {
+            ty = match step {
+                Step::Field(index) => {
+                    self.record_field(ty, *index as usize)
+                        .expect("record field")
+                        .ty
+                }
+                Step::Unwrap { .. } => match self.types[ty] {
+                    Type::Optional(inner) => inner,
+                    _ => panic!("unwrap place needs an optional"),
+                },
+            };
         }
         ty
     }
@@ -760,6 +767,7 @@ pub struct Place {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     Field(u32),
+    Unwrap { proved: bool },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -775,19 +775,41 @@ impl Printer<'_> {
             Root::Local(id) => fx.locals[id].ty,
             Root::State(item) => self.state_of(item).2,
         };
-        for canoa_ir::Step::Field(index) in &place.steps {
-            let field = self
-                .ir
-                .record_field(ty, *index as usize)
-                .expect("record field");
-            text.push('.');
-            text.push_str(&spell(field.name));
-            ty = field.ty;
+        for step in &place.steps {
+            match step {
+                canoa_ir::Step::Field(index) => {
+                    let field = self
+                        .ir
+                        .record_field(ty, *index as usize)
+                        .expect("record field");
+                    text.push('.');
+                    text.push_str(&spell(field.name));
+                    ty = field.ty;
+                }
+                canoa_ir::Step::Unwrap { proved } => {
+                    text = if *proved {
+                        format!("({text})!!")
+                    } else {
+                        format!("cnUnwrap({text})")
+                    };
+                    let Type::Optional(inner) = self.ir.types[ty] else {
+                        unreachable!()
+                    };
+                    ty = inner;
+                }
+            }
         }
         text
     }
 
     fn place_shape(&self, fx: Fx<'_>, place: &Place) -> Shape {
+        if place
+            .steps
+            .iter()
+            .any(|step| matches!(step, canoa_ir::Step::Unwrap { .. }))
+        {
+            return Shape::Call;
+        }
         match place.root {
             Root::Local(id) if fx.locals[id].counter == Some(CounterMark::Counter32) => Shape::Call,
             Root::Local(_) | Root::State(_) => Shape::Atom,

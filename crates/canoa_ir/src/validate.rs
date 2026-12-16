@@ -376,10 +376,21 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 }
             },
         };
-        for Step::Field(index) in &p.steps {
-            let field = self.ir.record_field(ty, *index as usize);
-            require(field.is_some(), "V3", o);
-            ty = field.expect("record field").ty;
+        for step in &p.steps {
+            ty = match step {
+                Step::Field(index) => {
+                    let field = self.ir.record_field(ty, *index as usize);
+                    require(field.is_some(), "V3", o);
+                    field.expect("record field").ty
+                }
+                Step::Unwrap { .. } => match self.ty(ty, o) {
+                    Type::Optional(inner) => *inner,
+                    _ => {
+                        require(false, "V3", o);
+                        unreachable!()
+                    }
+                },
+            };
         }
         ty
     }

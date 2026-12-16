@@ -949,13 +949,19 @@ impl<'a, 'b> Function<'a, 'b> {
             let changed = hir.stmts.iter().any(|(_, stmt)| match stmt {
                 h::Stmt::Assign { place, .. } | h::Stmt::Step { place, .. } => {
                     let mut root = *place;
-                    while let h::Expr::Member { receiver, .. } = hir.exprs[root]
-                        && matches!(
-                            typed.res[root],
-                            Some(h::Res::Field(..) | h::Res::ShapeField(_))
-                        )
-                    {
-                        root = receiver;
+                    loop {
+                        match hir.exprs[root] {
+                            h::Expr::Member { receiver, .. }
+                                if matches!(
+                                    typed.res[root],
+                                    Some(h::Res::Field(..) | h::Res::ShapeField(_))
+                                ) =>
+                            {
+                                root = receiver
+                            }
+                            h::Expr::Force(value) => root = value,
+                            _ => break,
+                        }
                     }
                     typed.res[root] == Some(h::Res::Local(id))
                 }
@@ -1236,6 +1242,21 @@ impl<'a, 'b> Function<'a, 'b> {
                 let operand = self.expr(value, out, false);
                 if !matches!(self.ctx.out.types[operand.ty], i::Type::Optional(_)) {
                     return self.convert_and_store(operand, ty, store);
+                }
+                if self.source_place(value) {
+                    let i::ExprKind::Use { mut place, .. } = operand.kind else {
+                        unreachable!("a source place lowers to a use")
+                    };
+                    place.steps.push(i::Step::Unwrap { proved: false });
+                    let value = i::Expr {
+                        kind: i::ExprKind::Use {
+                            place,
+                            how: i::Use::Read,
+                        },
+                        ty: original,
+                        origin,
+                    };
+                    return self.convert_and_store(value, ty, store);
                 }
                 i::ExprKind::Unwrap {
                     operand: Box::new(operand),
@@ -1557,15 +1578,50 @@ impl<'a, 'b> Function<'a, 'b> {
             )
         }
     }
+    fn source_place(&self, mut id: h::ExprId) -> bool {
+        loop {
+            match self.body.exprs[id] {
+                h::Expr::Member { receiver, .. }
+                    if matches!(
+                        self.typed.res[id],
+                        Some(h::Res::Field(..) | h::Res::ShapeField(_))
+                    ) =>
+                {
+                    id = receiver
+                }
+                h::Expr::Force(value) => id = value,
+                h::Expr::Name(_) => {
+                    return matches!(self.typed.res[id], Some(h::Res::Local(_) | h::Res::Def(_)));
+                }
+                _ => return false,
+            }
+        }
+    }
     fn place(&mut self, id: h::ExprId) -> i::Place {
         let mut root_id = id;
         let mut steps = Vec::new();
-        while let h::Expr::Member { receiver, .. } = self.body.exprs[root_id]
-            && let Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) =
-                self.typed.res[root_id]
-        {
-            steps.push(i::Step::Field(index));
-            root_id = receiver;
+        loop {
+            match self.body.exprs[root_id] {
+                h::Expr::Member { receiver, .. } => {
+                    let Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) =
+                        self.typed.res[root_id]
+                    else {
+                        break;
+                    };
+                    steps.push(i::Step::Field(index));
+                    root_id = receiver;
+                }
+                h::Expr::Force(value) => {
+                    if matches!(
+                        self.ctx.types.types[self.typed.exprs[value]],
+                        h::TypeData::Optional(_)
+                    ) {
+                        steps.push(i::Step::Unwrap { proved: false });
+                    }
+                    root_id = value;
+                }
+                _ => break,
+            }
         }
         steps.reverse();
         let root = match self.typed.res[root_id].expect("a checked place resolves") {
@@ -1760,6 +1816,46 @@ impl<'a, 'b> Function<'a, 'b> {
             origin,
         }
     }
+    fn store_assignment(
+        &mut self,
+        source: h::ExprId,
+        mut target: i::Place,
+        mut value: i::Expr,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) {
+        if target
+            .steps
+            .iter()
+            .any(|step| matches!(step, i::Step::Unwrap { .. }))
+        {
+            // VAL12: the complete value, including operation checks, precedes the store checks.
+            value = self.temp(value, out);
+            if matches!(target.steps.last(), Some(i::Step::Unwrap { .. })) {
+                let ty = self.ctx.type_ids[self.typed.exprs[source].index()];
+                let read = i::Expr {
+                    kind: i::ExprKind::Use {
+                        place: target.clone(),
+                        how: i::Use::Read,
+                    },
+                    ty,
+                    origin,
+                };
+                out.push(stmt(i::StmtKind::Drop(read), origin));
+                target.steps.pop();
+            }
+        }
+        out.push(stmt(
+            i::StmtKind::Assign {
+                place: target,
+                op: None,
+                value,
+                mark: mark(false, false),
+                scratch: i::Scratch::default(),
+            },
+            origin,
+        ));
+    }
     fn statement(&mut self, id: h::StmtId, out: &mut Vec<i::Stmt>) {
         let origin = i::Origin::Source(self.spans.stmts[id]);
         match self.body.stmts[id].clone() {
@@ -1804,16 +1900,7 @@ impl<'a, 'b> Function<'a, 'b> {
                         origin,
                     };
                 }
-                out.push(stmt(
-                    i::StmtKind::Assign {
-                        place: target,
-                        op: None,
-                        value,
-                        mark: mark(false, false),
-                        scratch: i::Scratch::default(),
-                    },
-                    origin,
-                ));
+                self.store_assignment(place, target, value, out, origin);
             }
             h::Stmt::Step { place, up } => {
                 let target = self.place(place);
@@ -1839,16 +1926,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     ty,
                     origin,
                 };
-                out.push(stmt(
-                    i::StmtKind::Assign {
-                        place: target,
-                        op: None,
-                        value,
-                        mark: mark(false, false),
-                        scratch: i::Scratch::default(),
-                    },
-                    origin,
-                ));
+                self.store_assignment(place, target, value, out, origin);
             }
             h::Stmt::Drop(id) => {
                 let value = self.expr(id, out, false);

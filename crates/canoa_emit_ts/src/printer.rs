@@ -956,14 +956,30 @@ impl<'a> Printer<'a> {
 
     fn project(&self, fx: Fx, place: &Place, mut text: String) -> String {
         let mut ty = self.root_type(fx, place.root);
-        for canoa_ir::Step::Field(index) in &place.steps {
-            let field = self
-                .ir
-                .record_field(ty, *index as usize)
-                .expect("record field");
-            text.push('.');
-            text.push_str(&canonical(field.name));
-            ty = field.ty;
+        for step in &place.steps {
+            match step {
+                canoa_ir::Step::Field(index) => {
+                    let field = self
+                        .ir
+                        .record_field(ty, *index as usize)
+                        .expect("record field");
+                    text.push('.');
+                    text.push_str(&canonical(field.name));
+                    ty = field.ty;
+                }
+                canoa_ir::Step::Unwrap { proved } => {
+                    if *proved {
+                        text.push('!');
+                    } else {
+                        self.used.set(self.used.get() | 1 << Rt::Unwrap as u32);
+                        text = format!("{}({text})", RT_NAMES[Rt::Unwrap as usize]);
+                    }
+                    let Type::Optional(inner) = self.ir.types[ty] else {
+                        unreachable!()
+                    };
+                    ty = inner;
+                }
+            }
         }
         text
     }
