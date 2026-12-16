@@ -3,6 +3,7 @@
 mod collections;
 mod equality;
 mod loops;
+mod matching;
 mod names;
 mod narrow;
 
@@ -491,6 +492,7 @@ impl<'a> Checker<'a> {
         };
         check.settle_types();
         check.run_narrow();
+        check.check_matches();
         let found = check.out.exprs[body.root];
         let incomplete_body = item.is_some_and(|item| {
             let span = self.hir.index.items[item];
@@ -956,6 +958,9 @@ struct BodyCheck<'a, 'b> {
     facts: NodeFacts,
     callee: Option<ExprId>,
     assignment: Option<(ExprId, LocalId)>,
+    statement_matches: canoa_base::FxHashSet<ExprId>,
+    match_patterns: FxHashMap<PatId, matching::Pattern>,
+    match_subjects: FxHashMap<ExprId, TypeId>,
 }
 // Preserve initializer-specific diagnostics for each name of a literal tuple.
 // A projection of an arbitrary tuple has no source initializer expression.
@@ -1011,6 +1016,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             globals,
             initializers_no_code,
             table,
+            statement_matches: matching::statement_matches(body),
+            match_patterns: FxHashMap::default(),
+            match_subjects: FxHashMap::default(),
             out: empty_body(body, error),
             diagnostics: BodyDiagnostics::new(body),
             typing: Typing::new(body),
@@ -1427,6 +1435,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 self.table.put(TypeData::Never)
             }
+            Expr::Match { on, arms } => self.match_type(id, on, &arms, expected),
             Expr::Block(stmts) => {
                 if self.typing.replay.is_some() {
                     self.out.exprs[id]
@@ -3631,6 +3640,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | Expr::Break(_)
                         | Expr::Continue(_)
                         | Expr::Block(_)
+                        | Expr::Match { .. }
                 ) && !matches!(self.table.values[ty], TypeData::Error)
                 {
                     self.error(
@@ -4242,6 +4252,20 @@ mod tests {
         checker.expr(body.root, None);
         checker.settle_types();
         run(&mut checker);
+    }
+
+    #[test]
+    fn match_coverage_reports_the_missing_boolean_case() {
+        let (_, _, typed) =
+            checked("export fn select(flag: bool): int { return match (flag) { true => 1, } }");
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == crate::diag::row("non-exhaustive").0),
+            "{:?}",
+            typed.diagnostics
+        );
     }
 
     #[test]

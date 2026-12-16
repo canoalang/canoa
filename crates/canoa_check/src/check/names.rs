@@ -14,9 +14,23 @@ impl BodyCheck<'_, '_> {
                     .expect("lexical scope")
                     .insert(self.body.locals[*local].name, *local);
             }
-            Pat::Tuple(parts) => {
+            Pat::Tuple(parts)
+            | Pat::Variant {
+                fields: Some(parts),
+                ..
+            } => {
                 for &part in parts {
                     self.resolve_names_bind(part, scopes);
+                }
+            }
+            Pat::Record(fields) => {
+                for (_, pat) in fields {
+                    self.resolve_names_bind(*pat, scopes);
+                }
+            }
+            Pat::Or(parts) => {
+                if let Some(first) = parts.first() {
+                    self.resolve_names_bind(*first, scopes);
                 }
             }
             _ => {}
@@ -46,9 +60,20 @@ impl BodyCheck<'_, '_> {
                     });
             }
             Expr::Block(statements) => self.resolve_names_block(&statements, scopes, false),
-            // These source forms still report not-supported-yet. Their owners
-            // add body binding and typing together (M2-09, M2-13, M5-03).
-            Expr::Lambda { .. } | Expr::Match { .. } | Expr::New { .. } => {}
+            Expr::Match { on, arms } => {
+                self.resolve_names_expr(on, scopes);
+                for arm in arms {
+                    scopes.push(FxHashMap::default());
+                    self.resolve_names_bind(arm.pat, scopes);
+                    if let Some(guard) = arm.guard {
+                        self.resolve_names_expr(guard, scopes);
+                    }
+                    self.resolve_names_expr(arm.body, scopes);
+                    scopes.pop();
+                }
+            }
+            // Body binding and typing are owned by M2-13 and M5-03.
+            Expr::Lambda { .. } | Expr::New { .. } => {}
             expression => {
                 for child in narrow::expression_children(&expression) {
                     self.resolve_names_expr(child, scopes);

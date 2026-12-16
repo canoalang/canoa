@@ -114,6 +114,21 @@ pub(super) struct Flow {
     write_blocks: Vec<Option<BlockId>>,
 }
 impl Flow {
+    pub(super) fn possible_cases(&self, expression: ExprId) -> Option<Vec<bool>> {
+        if self.suppressed[expression.index()] {
+            return None;
+        }
+        let value = &self.values[self.reads[expression.index()]?];
+        if value.cases.0.iter().all(|word| *word == 0) {
+            return None;
+        }
+        let count = self.paths[value.path].variants.len().max(1) + 1;
+        Some(
+            (0..count)
+                .map(|bit| value.cases.0[bit / 64] & (1 << (bit % 64)) != 0)
+                .collect(),
+        )
+    }
     fn enqueue(&mut self, version: Version) {
         if !self.queued[version] {
             self.queued[version] = true;
@@ -1357,9 +1372,35 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             Pat::Missing => (all.clone(), false),
         }
     }
+    fn is_snapshot(
+        &self,
+        version: Version,
+        snapshot: Version,
+        known: &mut FxHashMap<Version, bool>,
+    ) -> bool {
+        if version == snapshot {
+            return true;
+        }
+        if let Some(same) = known.get(&version) {
+            return *same;
+        }
+        // Tests restrict a value without replacing it. A guard can replace it;
+        // only joins whose every incoming value is still the snapshot qualify.
+        let same = match &self.flow.values[version].rule {
+            Rule::Restrict(input, _) => self.is_snapshot(*input, snapshot, known),
+            Rule::Join(inputs) => inputs
+                .iter()
+                .all(|input| self.is_snapshot(*input, snapshot, known)),
+            _ => false,
+        };
+        known.insert(version, same);
+        same
+    }
     fn match_arms(&mut self, subject: ExprId, arms: &[crate::Arm]) {
         self.expr(subject);
         let path = self.expression_paths[subject.index()];
+        let snapshot = path.map(|path| self.environment[path]);
+        let mut snapshots = FxHashMap::default();
         let mut remaining = Exit {
             live: self.live,
             block: self.current,
@@ -1370,12 +1411,19 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             let checkpoint = self.journal.len();
             let live = self.live;
             self.apply(&remaining);
+            let stable = path.filter(|path| {
+                self.is_snapshot(
+                    self.environment[*path],
+                    snapshot.expect("subject path"),
+                    &mut snapshots,
+                )
+            });
             let (mask, total) =
                 path.map_or((Cases::all(2), false), |path| self.pattern(path, arm.pat));
             let base = self.journal.len();
             let (matched_block, failure_block) = self.split();
             self.current = matched_block;
-            if let Some(path) = path {
+            if let Some(path) = stable {
                 self.refine(path, mask.clone());
             }
             let mut guard_failure = None;
@@ -1394,7 +1442,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             self.live = remaining.live;
             if self.covers_anything(arm.pat) {
                 self.live = false;
-            } else if total && let Some(path) = path {
+            } else if total && let Some(path) = stable {
                 let mut failure = self.flow.paths[path].all.clone();
                 for (word, matched) in failure.0.iter_mut().zip(mask.0) {
                     *word &= !matched;
