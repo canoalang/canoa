@@ -1,0 +1,18 @@
+7
+null
+1
+null
+false
+null
+hello
+
+null
+values: 3 1 false hi null
+effect
+effect: 1
+NaN
+Infinity
+0
+saved
+again: saved
+saved

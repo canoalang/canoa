@@ -1,0 +1,42 @@
+fn whole(value: int?): int? {
+  return value
+}
+
+fn fraction(value: float?): float? {
+  return value
+}
+
+fn choice(value: bool?): bool? {
+  return value
+}
+
+fn text(value: string?): string? {
+  return value
+}
+
+fn effect(): float? {
+  print("effect")
+  return 1
+}
+
+export fn main() {
+  print(whole(7))
+  print(whole(null))
+  print(fraction(1))
+  print(fraction(null))
+  print(choice(false))
+  print(choice(null))
+  print(text("hello"))
+  print(text(""))
+  print(text(null))
+  print(`values: ${whole(3)} ${fraction(1)} ${choice(false)} ${text("hi")} ${text(null)}`)
+  const message = `effect: ${effect()}`
+  print(message)
+  print(fraction(float.NaN))
+  print(fraction(float.Infinity))
+  print(fraction(-0.0))
+  const saved = text("saved")
+  print(saved)
+  print(`again: ${saved}`)
+  print(saved!)
+}

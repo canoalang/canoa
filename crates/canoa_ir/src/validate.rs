@@ -685,10 +685,16 @@ impl<'a, 'b> Visitor<'a, 'b> {
         for (n, a) in args.iter().enumerate() {
             let t = self.ty(a.ty, a.origin);
             let ok = match key {
-                Intrinsic::CorePrint | Intrinsic::StringConstruct => matches!(
-                    t,
-                    Type::Bool | Type::Int | Type::Float | Type::String | Type::Never
-                ),
+                Intrinsic::CorePrint | Intrinsic::StringConstruct => {
+                    let display = match t {
+                        Type::Optional(inner) => self.ty(*inner, a.origin),
+                        _ => t,
+                    };
+                    matches!(
+                        display,
+                        Type::Bool | Type::Int | Type::Float | Type::String | Type::Never
+                    )
+                }
                 Intrinsic::CoreAssert => {
                     if n == 0 {
                         *t == Type::Bool

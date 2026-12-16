@@ -778,8 +778,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 for part in parts {
                     if let TemplatePart::Value(value) = part {
                         let ty = self.value(value, None);
+                        let display = match self.table.values[ty] {
+                            TypeData::Optional(inner) => inner,
+                            _ => ty,
+                        };
                         if !matches!(
-                            self.table.values[ty],
+                            self.table.values[display],
                             TypeData::Int
                                 | TypeData::Float
                                 | TypeData::Bool

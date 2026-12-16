@@ -1242,11 +1242,19 @@ impl<'a> Body<'a> {
                     self.expr(w, e);
                     w.text("))");
                 }
-                Type::Void
-                | Type::Never
-                | Type::Named { .. }
-                | Type::Shape { .. }
-                | Type::Optional(_) => {
+                Type::Optional(inner) => {
+                    w.text("if let cn_v = ");
+                    self.expr(w, e);
+                    w.text(" { ");
+                    match self.ty(*inner) {
+                        Type::String | Type::Int => w.text(&format!("{out}.write(cn_v)")),
+                        Type::Float => w.text(&format!("cnWriteFloat(&{out}, cn_v)")),
+                        Type::Bool => w.text(&format!("{out}.write(String(cn_v))")),
+                        other => panic!("an optional template hole of type {other:?}"),
+                    }
+                    w.text(&format!(" }} else {{ {out}.write(\"null\") }}"));
+                }
+                Type::Void | Type::Never | Type::Named { .. } | Type::Shape { .. } => {
                     panic!("a hole of a template has a `Display` type")
                 }
             },

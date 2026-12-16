@@ -1182,8 +1182,10 @@ impl Printer<'_> {
                         self.expr(w, fx, value);
                         w.text(")");
                     }
+                    Type::Optional(_) => {
+                        self.template_value(w, fx, &[Part::Value(Opd::Expr(value))]);
+                    }
                     Type::Int
-                    | Type::Optional(_)
                     | Type::Bool
                     | Type::Void
                     | Type::Never
@@ -1251,6 +1253,21 @@ impl Printer<'_> {
 
     /// `.append(x)` of one part that is not a `float`.
     fn append(&self, w: &mut CodeWriter, fx: Fx<'_>, part: &Part<'_>) {
+        if let Part::Value(value) = part
+            && let Type::Optional(inner) = self.ty(value.ty())
+        {
+            w.text(".also { cn_o -> val cn_v = ");
+            self.operand(w, fx, *value, Ctx::Free);
+            w.text("; if (cn_v == null) cn_o.append(\"null\") else ");
+            if self.ty(*inner) == &Type::Float {
+                self.need(FLOAT);
+                w.text("cnAppendFloat(cn_o, cn_v)");
+            } else {
+                w.text("cn_o.append(cn_v)");
+            }
+            w.text(" }");
+            return;
+        }
         w.text(".append(");
         match part {
             Part::Text(text) => w.text(&string_literal(text)),

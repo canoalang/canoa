@@ -1519,11 +1519,30 @@ impl Body<'_> {
                 self.cast(w, e, "f64");
                 w.text(")");
             }
-            other @ (Type::Void
-            | Type::Never
-            | Type::Named { .. }
-            | Type::Shape { .. }
-            | Type::Optional(_)) => {
+            Type::Optional(inner) => {
+                w.text("match ");
+                self.expr(w, e, At::Any, Want::View);
+                w.text(" { Some(cn_v) => ");
+                match self.ty(*inner) {
+                    Type::String => w.text(&format!("{}.push_str(cn_v)", out.name)),
+                    Type::Bool => w.text(&format!(
+                        "{}.push_str(if cn_v {{ \"true\" }} else {{ \"false\" }})",
+                        out.name
+                    )),
+                    Type::Int | Type::Float => w.text(&format!(
+                        "{}({}, cn_v)",
+                        self.rt(if self.ty(*inner) == &Type::Int {
+                            "write_int"
+                        } else {
+                            "write_float"
+                        }),
+                        out.arg()
+                    )),
+                    other => panic!("an optional template hole of type {other:?}"),
+                }
+                w.text(&format!(", None => {}.push_str(\"null\") }}", out.name));
+            }
+            other @ (Type::Void | Type::Never | Type::Named { .. } | Type::Shape { .. }) => {
                 panic!("a template hole of type {other:?}")
             }
         }
