@@ -95,3 +95,6 @@ export fn filled_shadow() {
   const Array = { filled: 9 }
   print(Array.filled(1, 1)) //~ not-callable
 }
+export fn reversed_arguments(values: int[]) {
+  print(values.toReversed(1)) //~ argument-count
+}

@@ -441,7 +441,9 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
             // Native collection construction copies containers; TS and Kotlin also copy owned elements.
             if matches!(
                 call.callee,
-                Callee::Intrinsic(Intrinsic::ArraySlice | Intrinsic::ArrayConcat)
+                Callee::Intrinsic(
+                    Intrinsic::ArraySlice | Intrinsic::ArrayConcat | Intrinsic::ArrayToReversed
+                )
             ) {
                 copy(value.ty);
             }

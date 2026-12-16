@@ -801,6 +801,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 | Intrinsic::ArraySlice
                 | Intrinsic::ArraySplice
                 | Intrinsic::ArrayConcat
+                | Intrinsic::ArrayToReversed
         ) {
             let count = match key {
                 Intrinsic::ArrayAt
@@ -878,7 +879,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 );
             } else if matches!(
                 key,
-                Intrinsic::ArraySlice | Intrinsic::ArraySplice | Intrinsic::ArrayConcat
+                Intrinsic::ArraySlice
+                    | Intrinsic::ArraySplice
+                    | Intrinsic::ArrayConcat
+                    | Intrinsic::ArrayToReversed
             ) {
                 self.same(e.ty, array, e.origin);
             } else {
@@ -959,7 +963,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ArraySlice
             | Intrinsic::ArraySplice
             | Intrinsic::ArrayConcat
-            | Intrinsic::ArrayFilled => {
+            | Intrinsic::ArrayFilled
+            | Intrinsic::ArrayToReversed => {
                 unreachable!("array intrinsic handled above")
             }
         };

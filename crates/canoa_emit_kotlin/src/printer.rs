@@ -1211,7 +1211,8 @@ impl Printer<'_> {
             | Intrinsic::ArraySlice
             | Intrinsic::ArraySplice
             | Intrinsic::ArrayConcat
-            | Intrinsic::ArrayFilled => Shape::Call,
+            | Intrinsic::ArrayFilled
+            | Intrinsic::ArrayToReversed => Shape::Call,
             Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
             Intrinsic::FloatConstruct | Intrinsic::StringConstruct
                 if self.passes_through(key, call) =>
@@ -1343,25 +1344,27 @@ impl Printer<'_> {
                     }
                 }
             }
-            Intrinsic::ArraySlice | Intrinsic::ArrayConcat => {
+            Intrinsic::ArraySlice | Intrinsic::ArrayConcat | Intrinsic::ArrayToReversed => {
                 let array = arg(call, 0).ty;
                 let index = self
                     .ir
                     .copy_fns
                     .binary_search_by_key(&array, |copy| copy.of)
-                    .expect("slice array copy function");
+                    .expect("array result copy function");
                 let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
                     unreachable!()
                 };
                 w.text(&self.fn_name(self.func_of(reference)));
-                w.text(if key == Intrinsic::ArrayConcat {
-                    "(cnArrConcat("
-                } else {
-                    "(cnArrSlice("
+                w.text(match key {
+                    Intrinsic::ArrayConcat => "(cnArrConcat(",
+                    Intrinsic::ArrayToReversed => "(cnArrToReversed(",
+                    _ => "(cnArrSlice(",
                 });
                 self.expr(w, fx, arg(call, 0));
-                w.text(", ");
-                self.expr(w, fx, arg(call, 1));
+                if key != Intrinsic::ArrayToReversed {
+                    w.text(", ");
+                    self.expr(w, fx, arg(call, 1));
+                }
                 if key == Intrinsic::ArraySlice {
                     w.text(", ");
                     let end = arg(call, 2);

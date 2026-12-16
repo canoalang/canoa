@@ -1,0 +1,41 @@
+import { Note, make } from "./model"
+fn from_readonly(notes: Note[]): Note[] { return notes.toReversed() }
+fn source(): int[] { print("source"); return [4, 5] }
+fn selected(flag: bool): int[]? { if (flag) { return [1, 2] }; return null }
+export fn main() {
+  const original = [1, 2, 3]
+  let reversed = original.toReversed()
+  assert(reversed.length == 3); assert(reversed[0] == 3); assert(reversed[2] == 1)
+  reversed[0] = 8
+  assert(original[0] == 1); assert(original[2] == 3)
+  const twice = original.toReversed().toReversed()
+  assert(twice[0] == 1); assert(twice[2] == 3)
+  const empty: int[] = []
+  assert(empty.toReversed().length == 0)
+  assert([7].toReversed()[0] == 7)
+  assert(source().toReversed()[0] == 5)
+  let matrix = [[1], [2]]
+  let reversed_matrix = matrix.toReversed()
+  reversed_matrix[0].push(9)
+  assert(matrix[1].length == 1); assert(reversed_matrix[0].length == 2)
+  let repeated = Array.filled(2, [1])
+  let reversed_repeated = repeated.toReversed()
+  reversed_repeated[0].push(2)
+  assert(repeated[1].length == 1); assert(reversed_repeated[1].length == 1)
+  const notes = make()
+  let reversed_notes = from_readonly(notes)
+  reversed_notes[0].text = "changed"
+  assert(notes[1].text == "b"); assert(reversed_notes[1].text == "a")
+  const nullable: (Note?)[] = [null, { text: "present" }]
+  let reversed_nullable = nullable.toReversed()
+  reversed_nullable[0]!.text = "after"
+  assert(nullable[1]!.text == "present"); assert(reversed_nullable[1] == null)
+  const pairs: [int, string][] = [[1, "a"], [2, "b"]]
+  const reversed_pairs = pairs.toReversed()
+  assert(reversed_pairs[0][0] == 2); assert(reversed_pairs[0][1] == "b")
+  const present = selected(true)
+  assert((present?.toReversed()[0] ?? -1) == 2)
+  const absent = selected(false)
+  assert(absent?.toReversed() == null)
+  print("ok reversed")
+}

@@ -65,6 +65,9 @@ fun <T> cnArrConcat(values: MutableList<T>, others: MutableList<MutableList<T>>)
     return result
 }
 
+fun <T> cnArrToReversed(values: MutableList<T>): MutableList<T> =
+    values.asReversed().toMutableList()
+
 fun <T> cnArrFilled(count: Long, value: T, copy: (T) -> T): MutableList<T> {
     if (count < 0L) cnTrap("invalid argument")
     if (count > Int.MAX_VALUE.toLong()) throw OutOfMemoryError("canoa: array size limit")

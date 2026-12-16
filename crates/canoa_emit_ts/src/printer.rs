@@ -1250,7 +1250,8 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ArraySlice
                     | Intrinsic::ArraySplice
                     | Intrinsic::ArrayConcat
-                    | Intrinsic::ArrayFilled => false,
+                    | Intrinsic::ArrayFilled
+                    | Intrinsic::ArrayToReversed => false,
                     Intrinsic::ArrayPush => false,
                 },
             },
@@ -1571,13 +1572,13 @@ impl<'a> Printer<'a> {
                     }
                 }
             }
-            Intrinsic::ArraySlice | Intrinsic::ArrayConcat => {
+            Intrinsic::ArraySlice | Intrinsic::ArrayConcat | Intrinsic::ArrayToReversed => {
                 let array = arg(call, 0).ty;
                 let index = self
                     .ir
                     .copy_fns
                     .binary_search_by_key(&array, |copy| copy.of)
-                    .expect("slice array copy function");
+                    .expect("array result copy function");
                 let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
                     unreachable!()
                 };
@@ -1589,6 +1590,9 @@ impl<'a> Printer<'a> {
                     self.expr(w, fx, arg(call, 0));
                     w.text(", ");
                     self.expr(w, fx, arg(call, 1));
+                } else if key == Intrinsic::ArrayToReversed {
+                    self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                    w.text(".toReversed(");
                 } else {
                     self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
                     w.text(".slice(");

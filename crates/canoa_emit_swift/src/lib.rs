@@ -1280,6 +1280,11 @@ impl<'a> Body<'a> {
                 }
             }
             Intrinsic::ArrayFilled => self.call_form(w, "cnFilled", args),
+            Intrinsic::ArrayToReversed => {
+                w.text("Array((");
+                self.expr(w, arg(call, 0));
+                w.text(").reversed())");
+            }
             Intrinsic::ArrayConcat => {
                 w.text("cnSpread([");
                 self.expr(w, arg(call, 0));

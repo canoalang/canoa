@@ -2128,6 +2128,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | "slice"
                         | "splice"
                         | "concat"
+                        | "toReversed"
                 ) =>
             {
                 self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
@@ -2137,6 +2138,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let int = self.table.put(TypeData::Int);
                 let (params, result) = match word.as_str() {
                     "at" => (vec![int], self.table.optional(element)),
+                    "toReversed" => (Vec::new(), ty),
                     "slice" => (vec![int, self.table.optional(int)], ty),
                     "splice" => (vec![int, int, ty], ty),
                     "concat" => (vec![self.table.put(TypeData::Array(ty))], ty),
