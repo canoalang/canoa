@@ -33,3 +33,4 @@ check/types-coalesce-assignment-never-null.cn
 check/values-coalesce-assignment-readonly.cn
 check/types-coalesce-assignment-value.cn
 check/types-optional-diagnostics.cn
+check/types-narrow-unreachable.cn

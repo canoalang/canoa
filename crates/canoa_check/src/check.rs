@@ -547,7 +547,7 @@ impl<'a> Checker<'a> {
                 conservative,
             });
         }
-        self.diagnostics.append(&mut check.diagnostics);
+        self.diagnostics.extend(check.diagnostics.finish());
         check.out.cfg = crate::cfg::build(body, &check.out, &check.table.values);
         self.bodies[id.index()] = Some(check.out);
         if let Some(item) = item
@@ -672,6 +672,60 @@ fn written_type(
     table.put(ty)
 }
 
+/// Each NARROW node owns its last typing diagnostics; retyping one node
+/// replaces only those entries, without scanning or copying another node.
+#[derive(Clone, Copy, Debug)]
+enum TypingNode {
+    Expr(ExprId),
+    Stmt(StmtId),
+}
+struct BodyDiagnostics {
+    nodes: Vec<Vec<usize>>,
+    entries: Vec<Option<Diagnostic>>,
+    current: Option<usize>,
+    suppressed: bool,
+    expr_count: usize,
+}
+impl BodyDiagnostics {
+    fn new(body: &Body) -> Self {
+        Self {
+            nodes: vec![Vec::new(); body.exprs.len() + body.stmts.len()],
+            entries: Vec::new(),
+            current: None,
+            suppressed: false,
+            expr_count: body.exprs.len(),
+        }
+    }
+    fn enter(&mut self, node: TypingNode) -> Option<usize> {
+        let slot = match node {
+            TypingNode::Expr(id) => id.index(),
+            TypingNode::Stmt(id) => self.expr_count + id.index(),
+        };
+        for index in self.nodes[slot].drain(..) {
+            self.entries[index] = None;
+        }
+        self.current.replace(slot)
+    }
+    fn push(&mut self, diagnostic: Diagnostic) {
+        if self.suppressed {
+            return;
+        }
+        if let Some(slot) = self.current {
+            self.nodes[slot].push(self.entries.len());
+        }
+        self.entries.push(Some(diagnostic));
+    }
+    fn iter(&self) -> impl Iterator<Item = &Diagnostic> {
+        self.entries.iter().filter_map(Option::as_ref)
+    }
+    fn is_empty(&self) -> bool {
+        self.iter().next().is_none()
+    }
+    fn finish(self) -> Vec<Diagnostic> {
+        self.entries.into_iter().flatten().collect()
+    }
+}
+
 struct BodyCheck<'a, 'b> {
     file: FileId,
     hir: &'a FileHir,
@@ -681,7 +735,8 @@ struct BodyCheck<'a, 'b> {
     globals: &'a FxHashMap<DefId, TypeId>,
     table: &'b mut Table,
     out: BodyTypes,
-    diagnostics: Vec<Diagnostic>,
+    diagnostics: BodyDiagnostics,
+    unreachable: Vec<Span>,
     scopes: Vec<FxHashMap<Symbol, LocalId>>,
     declared: Vec<bool>,
     used: Vec<bool>,
@@ -722,7 +777,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             globals,
             table,
             out: empty_body(body, error),
-            diagnostics: Vec::new(),
+            diagnostics: BodyDiagnostics::new(body),
+            unreachable: Vec::new(),
             scopes: vec![FxHashMap::default()],
             declared: vec![false; n],
             used: vec![false; n],
@@ -767,7 +823,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             .push(Event { expr: id, kind });
     }
     fn value(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
+        let previous = self.diagnostics.current;
         let ty = self.expr(id, expected);
+        self.diagnostics.current = Some(id.index());
+        let ty = self.value_type(id, ty);
+        self.diagnostics.current = previous;
+        ty
+    }
+    fn value_type(&mut self, id: ExprId, ty: TypeId) -> TypeId {
         if matches!(self.table.values[ty], TypeData::Void) {
             self.error(
                 "void-value",
@@ -783,6 +846,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
 
     fn expr(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
+        let previous = self.diagnostics.enter(TypingNode::Expr(id));
+        let ty = self.expr_inner(id, expected);
+        self.diagnostics.current = previous;
+        ty
+    }
+    fn expr_inner(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
         let span = self.spans.exprs[id];
         let expr = self.body.exprs[id].clone();
         let ty = match expr {
@@ -2238,14 +2307,23 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let mut leaves = false;
         for &id in stmts {
+            let suppressed = self.diagnostics.suppressed;
+            if leaves && !suppressed {
+                self.unreachable.push(self.spans.stmts[id]);
+            }
+            self.diagnostics.suppressed |= leaves;
+            let next = self.stmt(id);
+            self.diagnostics.suppressed = suppressed;
             if leaves {
+                let previous = self.diagnostics.current;
+                self.diagnostics.current = Some(self.body.exprs.len() + id.index());
                 self.error(
                     "unreachable-code",
                     self.spans.stmts[id],
                     "This code is never reached.",
                 );
+                self.diagnostics.current = previous;
             }
-            let next = self.stmt(id);
             leaves |= next;
         }
         if new_scope {
@@ -2289,6 +2367,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         ty
     }
     fn stmt(&mut self, id: StmtId) -> bool {
+        let previous = self.diagnostics.enter(TypingNode::Stmt(id));
+        let leaves = self.stmt_inner(id);
+        self.diagnostics.current = previous;
+        leaves
+    }
+    fn stmt_inner(&mut self, id: StmtId) -> bool {
         match self.body.stmts[id].clone() {
             Stmt::Bind { pat, ty, init, .. } => {
                 let expected = ty.map(|t| self.local_type(t));
@@ -2531,6 +2615,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
     fn finish_warnings(&mut self) {
+        // Only outermost unreachable statements are recorded, in source order.
         for (id, local) in self.body.locals.iter() {
             if !self.declared[id.index()]
                 || self.name(local.name).starts_with('_')
@@ -2539,6 +2624,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 continue;
             }
             let span = self.spans.locals[id];
+            let at = self
+                .unreachable
+                .partition_point(|statement| statement.start <= span.start);
+            if at > 0 && span.end <= self.unreachable[at - 1].end {
+                continue;
+            }
             if !self.used[id.index()]
                 && matches!(
                     local.kind,
@@ -2839,6 +2930,81 @@ mod tests {
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
     }
+    #[test]
+    fn retyping_replaces_only_that_expression_diagnostics() {
+        let (hir, sigs, _) = checked("export fn main() { print(null); print(null) }");
+        let (body_id, body) = hir.bodies.iter().last().unwrap();
+        let nulls: Vec<_> = body
+            .exprs
+            .iter()
+            .filter_map(|(id, expr)| matches!(expr, Expr::Lit(Lit::Null)).then_some(id))
+            .collect();
+        let mut table = Table::default();
+        let int = table.put(TypeData::Int);
+        let optional = table.optional(int);
+        let globals = FxHashMap::default();
+        let mut checker = BodyCheck::new(
+            FileId(10),
+            &hir,
+            body,
+            &hir.index.bodies[body_id],
+            &sigs,
+            &globals,
+            &mut table,
+            int,
+            true,
+            None,
+        );
+        checker.value(nulls[0], None);
+        checker.value(nulls[1], None);
+        assert_eq!(checker.diagnostics.iter().count(), 2);
+        checker.value(nulls[0], Some(optional));
+        let errors = checker.diagnostics.finish();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, crate::diag::row("null-no-type").0);
+        assert_eq!(errors[0].span, hir.index.bodies[body_id].exprs[nulls[1]]);
+    }
+
+    #[test]
+    fn an_unreachable_statement_keeps_only_its_reachability_diagnostic() {
+        let (hir, _, typed) = checked(
+            r#"
+export fn main() {
+  return
+  const missing: int = "wrong"
+  if (true) { let unused = 1; print(unknown) }
+}
+"#,
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        let errors: Vec<_> = typed.diagnostics.iter().map(|error| error.code).collect();
+        assert_eq!(
+            errors,
+            vec![crate::diag::row("unreachable-code").0; 2],
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn unreachable_parts_of_a_reachable_statement_keep_their_diagnostics() {
+        let (_, _, typed) = checked(
+            r#"
+type User = { name: string }
+fn take(first: int, second: string) { print(first); print(second) }
+export fn check(value: User?) {
+  take(trap("stop"), value.name)
+}
+export fn main() {}
+"#,
+        );
+        assert_eq!(typed.diagnostics.len(), 1, "{:?}", typed.diagnostics);
+        assert_eq!(
+            typed.diagnostics[0].code,
+            crate::diag::row("optional-member").0
+        );
+    }
+
     #[test]
     fn optional_chain_parts_keep_field_resolutions_and_inner_types() {
         let (hir, _, typed) = checked(
