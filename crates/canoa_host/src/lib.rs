@@ -204,6 +204,20 @@ pub fn path_exists(path: &Path) -> Result<bool, HostError> {
     }
 }
 
+/// Resolves an existing path through symbolic links; a missing path is not an I/O failure.
+pub fn canonical_path(path: &Path) -> Result<Option<PathBuf>, HostError> {
+    match std::fs::canonicalize(path) {
+        Ok(path) => Ok(Some(path)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(io(path, error)),
+    }
+}
+
+/// A named process setting; callers choose which settings belong in their metadata.
+pub fn environment_variable(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
+}
+
 /// Entries of a folder in path order; `None` for a missing folder.
 /// The boolean identifies directories, without following symbolic links.
 pub fn folder_entries(path: &Path) -> Result<Option<Vec<(PathBuf, bool)>>, HostError> {

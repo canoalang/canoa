@@ -16,6 +16,7 @@ usage: canoa_conformance [options] [filter...]
   --case <name>                    only this case, or the cases below this folder, as the report
                                    names them: conformance/run/traps, check/types-unknown-name.cn (again for more)
   --list <file>                    select the gate list cases
+  --bench [workload...]            run release benchmarks (default: every workload)
   --random <file>                  replay seed file (generator awaits M2-15)
   --random-search <first> <count>  replay a seed range (generator awaits M2-15)
   --mode <mode>                   normal, ownership-off, facts-conservative (repeatable)
@@ -89,6 +90,7 @@ pub struct Options {
     /// Empty: every case.
     pub cases: Vec<String>,
     pub list: Option<PathBuf>,
+    pub bench: Option<Vec<String>>,
     pub random: Option<crate::random::Replay>,
     pub json: PathBuf,
     pub jobs: usize,
@@ -107,6 +109,7 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
         targets: Vec::new(),
         cases: Vec::new(),
         list: None,
+        bench: None,
         random: None,
         json: PathBuf::from("target/conformance/report.json"),
         jobs: canoa_host::threads(),
@@ -120,6 +123,10 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
         help: false,
     };
     let mut explicit_mode = false;
+    let mut explicit_case = false;
+    let mut explicit_timeout = false;
+    let mut explicit_json = false;
+    let mut explicit_work = false;
     let mut legacy_mode = None;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -147,9 +154,18 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
                     options.targets.push(target);
                 }
             }
-            "--case" => options
-                .cases
-                .push(value()?.trim_end_matches('/').to_string()),
+            "--case" => {
+                explicit_case = true;
+                options
+                    .cases
+                    .push(value()?.trim_end_matches('/').to_string());
+            }
+            "--bench" if inline.is_none() => {
+                if options.bench.is_some() {
+                    return Err("--bench may be given once".into());
+                }
+                options.bench = Some(Vec::new());
+            }
             "--ownership" if inline.as_deref() == Some("off") => {
                 select_legacy(&mut legacy_mode, explicit_mode, Mode::OwnershipOff)?;
             }
@@ -157,6 +173,7 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
                 select_legacy(&mut legacy_mode, explicit_mode, Mode::FactsConservative)?;
             }
             "--timeout" => {
+                explicit_timeout = true;
                 let value = value()?;
                 let seconds: f64 = value
                     .parse()
@@ -182,7 +199,10 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
                     crate::random::Replay::search(&first, &count)?
                 });
             }
-            "--json" => options.json = PathBuf::from(value()?),
+            "--json" => {
+                options.json = PathBuf::from(value()?);
+                explicit_json = true;
+            }
             "--jobs" => {
                 options.jobs = value()?
                     .parse()
@@ -202,7 +222,10 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
             }
             "--node" => options.node = PathBuf::from(value()?),
             "--kotlin-lib" => options.kotlin_lib = Some(PathBuf::from(value()?)),
-            "--work-dir" => options.work_dir = PathBuf::from(value()?),
+            "--work-dir" => {
+                options.work_dir = PathBuf::from(value()?);
+                explicit_work = true;
+            }
             "--bless" if inline.is_none() => options.bless = true,
             "--self-test" if inline.is_none() => options.self_test = true,
             "--help" | "-h" if inline.is_none() => options.help = true,
@@ -210,6 +233,37 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
                 options.cases.push(name.trim_end_matches('/').to_string())
             }
             _ => return Err(format!("unknown argument {}", show(&name, &inline))),
+        }
+    }
+    if let Some(workloads) = &mut options.bench {
+        if explicit_case
+            || options.list.is_some()
+            || options.random.is_some()
+            || options.bless
+            || options.self_test
+            || explicit_mode
+            || legacy_mode.is_some()
+            || explicit_timeout
+        {
+            return Err("cannot combine --bench with case selection, modes, random replay, --bless, --self-test or --timeout".into());
+        }
+        for name in &options.cases {
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+            {
+                return Err(format!("invalid benchmark workload {name:?}"));
+            }
+        }
+        workloads.append(&mut options.cases);
+        workloads.sort();
+        workloads.dedup();
+        if !explicit_json {
+            options.json = PathBuf::from("target/bench/report.json");
+        }
+        if !explicit_work {
+            options.work_dir = PathBuf::from("target/bench");
         }
     }
     if options.random.is_some()
@@ -282,6 +336,55 @@ mod tests {
         assert_eq!(options.timeout, Duration::from_secs(10));
         assert!(!options.bless);
         assert_eq!(options.modes, Mode::AVAILABLE);
+    }
+
+    #[test]
+    fn benchmarks_have_a_dedicated_runner_selection() {
+        let options = parse_all(&["--bench", "numeric-loop-int"]).unwrap();
+        assert_eq!(options.bench, Some(vec!["numeric-loop-int".into()]));
+        assert!(options.cases.is_empty());
+        assert_eq!(options.work_dir, PathBuf::from("target/bench"));
+        assert_eq!(options.json, PathBuf::from("target/bench/report.json"));
+    }
+
+    #[test]
+    fn benchmark_selection_is_order_independent_and_preserves_explicit_paths() {
+        let options = parse_all(&[
+            "numeric-loop-int",
+            "--bench",
+            "matmul",
+            "numeric-loop-int",
+            "--json=custom.json",
+            "--work-dir=custom-work",
+        ])
+        .unwrap();
+        assert_eq!(
+            options.bench,
+            Some(vec!["matmul".into(), "numeric-loop-int".into()])
+        );
+        assert_eq!(options.json, PathBuf::from("custom.json"));
+        assert_eq!(options.work_dir, PathBuf::from("custom-work"));
+        assert_eq!(parse_all(&["--bench"]).unwrap().bench, Some(Vec::new()));
+    }
+
+    #[test]
+    fn benchmarks_reject_case_modes_and_unused_execution_options() {
+        for args in [
+            vec!["--bench", "--mode=normal"],
+            vec!["--mode=normal", "--bench"],
+            vec!["--bench", "--case=conformance/run/traps"],
+            vec!["--case=check", "--bench"],
+            vec!["--bench", "--list=m1.txt"],
+            vec!["--bench", "--random=seeds.txt"],
+            vec!["--bench", "--bless"],
+            vec!["--bench", "--self-test"],
+            vec!["--bench", "--timeout=10"],
+            vec!["--bench", "--ownership=off"],
+            vec!["--bench", "--bench"],
+            vec!["--bench", "../escape"],
+        ] {
+            assert!(parse_all(&args).is_err(), "{args:?}");
+        }
     }
 
     #[test]

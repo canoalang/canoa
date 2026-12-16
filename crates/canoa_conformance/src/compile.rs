@@ -71,11 +71,30 @@ pub fn print_case(
     targets: &[Target],
     options: BuildOptions,
 ) -> Vec<Result<Printed, String>> {
+    print_cases(case, targets, options, true)
+}
+
+/// A benchmark goes through the production pipeline with release options and no case namespace.
+pub fn print_benchmark(case: &RunCase, target: Target) -> Result<Printed, String> {
+    let mut options = build_options(crate::options::Mode::Normal);
+    options.debug = false;
+    print_cases(case, &[target], options, false)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| Err("the compiler returned no benchmark output".into()))
+}
+
+fn print_cases(
+    case: &RunCase,
+    targets: &[Target],
+    options: BuildOptions,
+    namespaced: bool,
+) -> Vec<Result<Printed, String>> {
     let printed = guarded(|| {
         let snapshot = snapshot(&case.files);
         let print = |target| {
             let emit = EmitOptions {
-                namespace: Some(case.id.as_str().into()),
+                namespace: namespaced.then(|| case.id.as_str().into()),
                 ..EmitOptions::default()
             };
             // The native projects run TypeScript on Node and Kotlin on the JVM (TEST1).
@@ -111,7 +130,15 @@ pub fn print_case(
             }
             Ok(Printed {
                 id: case.id.clone(),
-                entry: entry_name(target, &case.id),
+                entry: if namespaced {
+                    entry_name(target, &case.id)
+                } else {
+                    match target {
+                        Target::Ts | Target::Rust => "cn_main",
+                        Target::Swift | Target::Kotlin => "cnMain",
+                    }
+                    .into()
+                },
                 files: built.outputs,
             })
         };
@@ -161,6 +188,56 @@ pub fn check_case(case: &CheckCase, options: BuildOptions) -> Result<Option<Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn benchmark_outputs_do_not_contain_the_conformance_namespace() {
+        let case = RunCase {
+            name: "benchmark-fixture".into(),
+            id: "c0001".into(),
+            files: vec![
+                ("canoa.json".into(), crate::cases::RUN_PROJECT.into()),
+                ("main.cn".into(), "export fn main() { print(7) }".into()),
+            ],
+            expected_out: None,
+            expected_end: "exit: 0".into(),
+            args: Vec::new(),
+            bun: false,
+            node: true,
+        };
+        for target in Target::ALL {
+            let printed = print_benchmark(&case, target).unwrap();
+            assert!(
+                printed
+                    .files
+                    .iter()
+                    .all(|file| !file.path.contains("c0001") && !file.text.contains("c0001")),
+                "{target:?}"
+            );
+            assert_eq!(
+                printed.entry,
+                if matches!(target, Target::Ts | Target::Rust) {
+                    "cn_main"
+                } else {
+                    "cnMain"
+                }
+            );
+            let namespaced = print_case(
+                &case,
+                &[target],
+                build_options(crate::options::Mode::Normal),
+            )
+            .pop()
+            .unwrap()
+            .unwrap();
+            assert!(
+                namespaced
+                    .files
+                    .iter()
+                    .any(|file| file.path.contains("c0001")),
+                "{target:?}"
+            );
+        }
+    }
 
     #[test]
     fn the_options_pass_the_modes_through() {
