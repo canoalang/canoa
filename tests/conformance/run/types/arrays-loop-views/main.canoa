@@ -1,0 +1,66 @@
+type Box = { value: int, text: string }
+export fn main() {
+  let sum = 0
+  for (const n of [1, 2, 3]) { sum += n }
+  assert(sum == 6)
+  for (const flag of [true, false]) { if (flag) { sum++ } }
+  assert(sum == 7)
+  const numbers: float[] = [-0.0, float.NaN]
+  for (const n of numbers) { assert(n == 0.0 || n != n) }
+  const maybe_numbers: (int?)[] = [null, 4, null]
+  for (const n of maybe_numbers) {
+    let copy = n
+    if (n != null) { assert(n + 1 == 5); copy = null }
+    assert(copy == null)
+  }
+  for (const word of ["é", "é"]) {
+    let copy = word
+    copy += "!"
+    assert(copy != word); assert(word < "😀")
+  }
+  const maybe_words: (string?)[] = [null, "hello"]
+  for (const word of maybe_words) {
+    let copy = word
+    if (word != null) { assert(word == "hello"); copy = "changed" }
+    assert(copy != "hello")
+  }
+  const rows = [[1], [2]]
+  for (const row of rows) {
+    let copy = row
+    copy.push(3)
+    assert(copy.length == row.length + 1); assert(row.length == 1)
+    for (const n of row) { assert(n > 0) }
+  }
+  const maybe_rows: (int[]?)[] = [null, [1]]
+  for (const row of maybe_rows) {
+    let copy = row
+    if (row != null && copy != null) { copy.push(2); assert(row.length == 1); assert(copy.length == 2) }
+  }
+  const pairs: [int, string][] = [[1, "a"], [2, "b"]]
+  for (const pair of pairs) {
+    const copy = pair
+    assert(copy == pair); assert(pair[0] > 0); assert(pair[1] != "")
+  }
+  const maybe_pairs: ([int, string]?)[] = [null, [1, "a"]]
+  for (const pair of maybe_pairs) {
+    const copy = pair
+    if (pair != null) { assert(pair[0] == 1); assert(copy == pair) }
+  }
+  const plain_pairs: [int, bool][] = [[1, true], [2, false]]
+  for (const pair of plain_pairs) { const copy = pair; assert(copy == pair) }
+  const maybe_plain: ([int, bool]?)[] = [null, [1, true]]
+  for (const pair of maybe_plain) { const copy = pair; assert(copy == pair) }
+  const boxes: Box[] = [{ value: 1, text: "a" }]
+  for (const box of boxes) {
+    let copy = box
+    copy.value = 9; assert(box.value == 1); assert(box.text == "a")
+  }
+  const maybe_boxes: (Box?)[] = [null, { value: 1, text: "a" }]
+  for (const box of maybe_boxes) {
+    let copy = box
+    if (box != null && copy != null) { copy.value = 9; assert(box.value == 1) }
+  }
+  for (const _ of [1, 2]) { sum++ }
+  assert(sum == 9)
+  print("ok loop views")
+}

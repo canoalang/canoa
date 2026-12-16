@@ -348,7 +348,7 @@ impl Module<'_> {
     fn item(&self, w: &mut CodeWriter, item: &Item) {
         match &item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
-                Body { m: self, func }.func(w)
+                Body::new(self, func).func(w)
             }
             ItemKind::Type(id) => self.record_type(w, &self.ir.decls[*id]),
             ItemKind::State(cell) => {
@@ -368,10 +368,7 @@ impl Module<'_> {
                     labels: Default::default(),
                     body: Block::default(),
                 };
-                let body = Body {
-                    m: self,
-                    func: &func,
-                };
+                let body = Body::new(self, &func);
                 w.text(match cell.vis {
                     Vis::Private => "",
                     Vis::Export => "pub(crate) ",
@@ -540,9 +537,46 @@ impl Module<'_> {
 struct Body<'a> {
     m: &'a Module<'a>,
     func: &'a Func,
+    element_views: FxHashSet<LocalId>,
 }
 
-impl Body<'_> {
+impl<'a> Body<'a> {
+    fn new(m: &'a Module<'a>, func: &'a Func) -> Self {
+        let mut element_views = FxHashSet::default();
+        let mut blocks = vec![&func.body];
+        while let Some(block) = blocks.pop() {
+            for statement in &block.stmts {
+                match &statement.kind {
+                    StmtKind::ForEach {
+                        binding: canoa_ir::LoopBinding::One(local),
+                        kind,
+                        body,
+                        ..
+                    } => {
+                        if *kind == canoa_ir::LoopKind::View {
+                            element_views.insert(*local);
+                        }
+                        blocks.push(body);
+                    }
+                    StmtKind::ForRange { body, .. }
+                    | StmtKind::While { body, .. }
+                    | StmtKind::Scope(body) => blocks.push(body),
+                    StmtKind::If { then, els, .. } => blocks.extend([then, els]),
+                    _ => {}
+                }
+            }
+        }
+        Self {
+            m,
+            func,
+            element_views,
+        }
+    }
+    fn element_view(&self, expr: &Expr) -> bool {
+        matches!(&expr.kind, ExprKind::Use { place: Place { root: Root::Local(local), steps }, .. }
+            if steps.is_empty() && self.element_views.contains(local))
+    }
+
     fn ty(&self, id: TypeId) -> &Type {
         &self.m.ir.types[id]
     }
@@ -690,7 +724,7 @@ impl Body<'_> {
                 label,
                 binding: canoa_ir::LoopBinding::One(local),
                 over,
-                kind: canoa_ir::LoopKind::Consume,
+                kind,
                 body,
                 ..
             } => {
@@ -704,7 +738,12 @@ impl Body<'_> {
                 };
                 w.text(&name);
                 w.text(" in ");
-                self.expr(w, over, At::Any, Want::Owned);
+                if *kind == canoa_ir::LoopKind::View {
+                    self.expr(w, over, At::Operand, Want::Natural);
+                    w.text(".iter()");
+                } else {
+                    self.expr(w, over, At::Any, Want::Owned);
+                }
                 w.text(" ");
                 self.block(w, body);
             }
@@ -921,6 +960,15 @@ impl Body<'_> {
                 }
             }
         }
+        if place.steps.is_empty()
+            && matches!(place.root, Root::Local(local) if self.element_views.contains(&local))
+        {
+            match self.ty(ty) {
+                Type::String => text.push_str(".as_str()"),
+                Type::Array(_) => text.push_str(".as_slice()"),
+                _ => {}
+            }
+        }
         text
     }
 
@@ -945,6 +993,10 @@ impl Body<'_> {
             && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain
         {
             return true;
+        }
+        if self.element_view(e) {
+            return self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain
+                && !matches!(self.ty(e.ty), Type::Optional(_));
         }
         match &e.kind {
             ExprKind::Lit(Lit::Str(_)) => true,
@@ -977,6 +1029,23 @@ impl Body<'_> {
     fn around(&self, e: &Expr, want: Want) -> (&'static str, &'static str) {
         if matches!(e.kind, ExprKind::Lit(Lit::Null)) {
             return ("", "");
+        }
+        if self.element_view(e) {
+            if self.m.ir.classes[e.ty] == canoa_ir::TypeClass::Plain {
+                return ("*", "");
+            }
+            if matches!(self.ty(e.ty), Type::Optional(_))
+                && (want == Want::Owned
+                    || matches!(
+                        e.kind,
+                        ExprKind::Use {
+                            how: Use::Store(StoreMark::Copy(_)),
+                            ..
+                        }
+                    ))
+            {
+                return ("::std::clone::Clone::clone(", ")");
+            }
         }
         if let Type::Optional(inner) = self.ty(e.ty)
             && self.m.ir.classes[*inner] != canoa_ir::TypeClass::Plain

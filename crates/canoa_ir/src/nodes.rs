@@ -594,6 +594,8 @@ pub enum LoopBinding {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LoopKind {
+    /// Each binding borrows an element of a stable collection.
+    View,
     /// The collection is an independent temporary; each element moves into the binding.
     Consume,
 }

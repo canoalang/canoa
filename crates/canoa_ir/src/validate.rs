@@ -291,6 +291,7 @@ struct Visitor<'a, 'b> {
     declared: Vec<bool>,
     available: Vec<bool>,
     initialized: Vec<bool>,
+    element_views: Vec<bool>,
     reads: Vec<bool>,
     writes: Vec<usize>,
     loops: Vec<Option<LabelId>>,
@@ -317,6 +318,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             declared: vec![false; locals.len()],
             available: vec![false; locals.len()],
             initialized: vec![false; locals.len()],
+            element_views: vec![false; locals.len()],
             reads: vec![false; locals.len()],
             writes: vec![0; locals.len()],
             loops: Vec::new(),
@@ -455,6 +457,12 @@ impl<'a, 'b> Visitor<'a, 'b> {
             };
         }
         ty
+    }
+    fn require_writable(&self, place: &Place, origin: Origin) {
+        if let Root::Local(local) = place.root {
+            self.local(local, origin);
+            require(!self.element_views[local.0 as usize], "V8", origin);
+        }
     }
     fn scratch(&mut self, s: Scratch, o: Origin) {
         if self.ir.legal_for.is_none() {
@@ -605,6 +613,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                                 "V3",
                                 e.origin,
                             );
+                            self.require_writable(place, e.origin);
                             self.place(place, e.origin, true);
                             if let Root::Local(local) = place.root {
                                 self.writes[local.0 as usize] += 1;
@@ -1178,6 +1187,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 } => {
                     self.scratch(*scratch, st.origin);
                     self.expr(value);
+                    self.require_writable(place, st.origin);
                     let t = self.place(place, st.origin, op.is_some());
                     self.same(value.ty, t, value.origin);
                     if let Root::Local(l) = place.root {
@@ -1243,7 +1253,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     label,
                     binding: LoopBinding::One(local),
                     over,
-                    kind: LoopKind::Consume,
+                    kind,
                     body,
                     scratch,
                 } => {
@@ -1261,29 +1271,45 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         "V3",
                         st.origin,
                     );
-                    // A consuming read takes its owner before the body begins.
-                    if let ExprKind::Use {
-                        place,
-                        how: Use::Read | Use::Store(StoreMark::Move),
-                    } = &over.kind
-                    {
-                        let Root::Local(owner) = place.root else {
-                            require(false, "V8", st.origin);
-                            unreachable!()
-                        };
+                    if *kind == LoopKind::View {
                         require(
-                            place.steps.is_empty() && self.locals[owner].kind != LocalKind::Param,
+                            matches!(
+                                over.kind,
+                                ExprKind::Use {
+                                    how: Use::Read | Use::Store(StoreMark::Alias),
+                                    ..
+                                }
+                            ),
                             "V8",
                             st.origin,
                         );
-                        self.available[owner.0 as usize] = false;
-                        self.initialized[owner.0 as usize] = false;
-                    } else if let ExprKind::Use { how, .. } = &over.kind {
-                        require(
-                            matches!(how, Use::Store(StoreMark::Copy(_))),
-                            "V8",
-                            st.origin,
-                        );
+                        self.element_views[local.0 as usize] = true;
+                    } else {
+                        // A consuming read takes its owner before the body begins.
+                        if let ExprKind::Use {
+                            place,
+                            how: Use::Read | Use::Store(StoreMark::Move),
+                        } = &over.kind
+                        {
+                            let Root::Local(owner) = place.root else {
+                                require(false, "V8", st.origin);
+                                unreachable!()
+                            };
+                            require(
+                                place.steps.is_empty()
+                                    && self.locals[owner].kind != LocalKind::Param,
+                                "V8",
+                                st.origin,
+                            );
+                            self.available[owner.0 as usize] = false;
+                            self.initialized[owner.0 as usize] = false;
+                        } else if let ExprKind::Use { how, .. } = &over.kind {
+                            require(
+                                matches!(how, Use::Store(StoreMark::Copy(_))),
+                                "V8",
+                                st.origin,
+                            );
+                        }
                     }
                     self.declare(*local, true, st.origin);
                     self.label(*label, st.origin);

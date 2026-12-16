@@ -69,3 +69,4 @@ conformance/run/types/tuple-parameters
 conformance/run/types/tuple-parameter-exit
 conformance/run/modules/args-wildcard
 conformance/run/types/arrays-iteration-values
+conformance/run/types/arrays-loop-views

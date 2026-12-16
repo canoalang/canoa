@@ -674,7 +674,7 @@ impl Dump<'_> {
                     label,
                     binding: LoopBinding::One(local),
                     over,
-                    kind: LoopKind::Consume,
+                    kind,
                     body,
                     ..
                 } => {
@@ -682,9 +682,14 @@ impl Dump<'_> {
                         out.push_str(&format!("{}: ", self.label(*label)));
                     }
                     out.push_str(&format!(
-                        "for consume {} in {} {{\n",
+                        "for {} of {}{} {{\n",
                         name(&self.locals[*local].name),
-                        self.expr(over, 0)
+                        self.expr(over, 0),
+                        if *kind == LoopKind::Consume {
+                            " #consume"
+                        } else {
+                            ""
+                        }
                     ));
                     self.block(body, depth + 1, out);
                     out.push_str(&format!("{}}}", "  ".repeat(depth)));
