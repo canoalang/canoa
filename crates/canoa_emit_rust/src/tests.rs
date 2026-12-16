@@ -1344,7 +1344,7 @@ fn hello_prints_each_type() {
             }
 
             // src/hello.cn:1
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1405,7 +1405,7 @@ fn int_forms_follow_section_6_1() {
             }
 
             // src/int_forms.cn:1
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1457,7 +1457,7 @@ fn comparisons_follow_sections_6_and_8_5() {
             }
 
             // src/comparisons.cn:1
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1514,7 +1514,7 @@ fn float_forms_follow_section_6_2() {
             }
 
             // src/floats.cn:1
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1549,7 +1549,7 @@ fn rounding_converts_to_int() {
             }
 
             // src/rounding.cn:1
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1597,7 +1597,7 @@ fn strings_escape_borrow_and_copy() {
             }
 
             // src/strings.cn:3
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1646,7 +1646,7 @@ fn templates_write_into_one_buffer() {
             }
 
             // src/templates.cn:1
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1727,7 +1727,7 @@ fn control_flow_and_loops() {
             }
 
             // src/control.cn:3
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1775,7 +1775,7 @@ fn locals_and_dropped_values() {
             }
 
             // src/locals.cn:2
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1805,7 +1805,7 @@ fn imports_name_the_module_path() {
             }
 
             // src/modules.cn:1
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1851,7 +1851,7 @@ fn rust_keywords_are_escaped() {
             }
 
             // src/keywords.cn:2
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1886,7 +1886,7 @@ fn unreachable_is_the_macro() {
             }
 
             // src/unreachable.cn:2
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1914,7 +1914,7 @@ fn main_returns_the_status() {
             }
 
             // src/main_int.cn:1
-            pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
                 cn_rt::cn_start();
                 crate::canoa::cn_isolate();
                 cn_rt::cn_set_args(args);
@@ -1948,7 +1948,7 @@ fn traps_call_the_runtime() {
         }
 
         // src/trap_overflow.cn:1
-        pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+        pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
             cn_rt::cn_start();
             crate::canoa::cn_isolate();
             cn_rt::cn_set_args(args);
@@ -1968,7 +1968,7 @@ fn traps_call_the_runtime() {
         }
 
         // src/trap_division.cn:1
-        pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+        pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
             cn_rt::cn_start();
             crate::canoa::cn_isolate();
             cn_rt::cn_set_args(args);
@@ -1987,7 +1987,7 @@ fn traps_call_the_runtime() {
         }
 
         // src/trap_assert.cn:1
-        pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+        pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
             cn_rt::cn_start();
             crate::canoa::cn_isolate();
             cn_rt::cn_set_args(args);
@@ -2007,7 +2007,7 @@ fn traps_call_the_runtime() {
         }
 
         // src/trap_message.cn:1
-        pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+        pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
             cn_rt::cn_start();
             crate::canoa::cn_isolate();
             cn_rt::cn_set_args(args);
@@ -2026,7 +2026,7 @@ fn traps_call_the_runtime() {
         }
 
         // src/trap_pow.cn:1
-        pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+        pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
             cn_rt::cn_start();
             crate::canoa::cn_isolate();
             cn_rt::cn_set_args(args);
@@ -2045,7 +2045,7 @@ fn traps_call_the_runtime() {
         }
 
         // src/trap_conversion.cn:1
-        pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+        pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
             cn_rt::cn_start();
             crate::canoa::cn_isolate();
             cn_rt::cn_set_args(args);
@@ -2064,7 +2064,7 @@ fn traps_call_the_runtime() {
         }
 
         // src/trap_status.cn:1
-        pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+        pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
             cn_rt::cn_start();
             crate::canoa::cn_isolate();
             cn_rt::cn_set_args(args);
@@ -2083,7 +2083,7 @@ fn traps_call_the_runtime() {
         }
 
         // src/trap_index.cn:1
-        pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+        pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
             cn_rt::cn_start();
             crate::canoa::cn_isolate();
             cn_rt::cn_set_args(args);
@@ -2107,7 +2107,7 @@ fn traps_call_the_runtime() {
         }
 
         // src/trap_native.cn:2
-        pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+        pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
             cn_rt::cn_start();
             crate::canoa::cn_isolate();
             cn_rt::cn_set_args(args);
@@ -2131,7 +2131,7 @@ fn traps_call_the_runtime() {
         }
 
         // src/trap_foreign.cn:2
-        pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+        pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
             cn_rt::cn_start();
             crate::canoa::cn_isolate();
             cn_rt::cn_set_args(args);
@@ -2170,7 +2170,7 @@ fn the_buffer_program() {
         }
 
         // src/buffer.cn:1
-        pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
+        pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
             cn_rt::cn_start();
             crate::canoa::cn_isolate();
             cn_rt::cn_set_args(args);
@@ -2199,7 +2199,7 @@ fn a_name_space_moves_the_module() {
     );
     assert!(
         text.contains(
-            "pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {"
+            "pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {"
         )
     );
     let tools = emit(&modules[1], &options);

@@ -1,5 +1,12 @@
 import { String as TextRecord, std as StdRecord, make } from "./model"
 
+type IntoIterator = { count: int }
+type str = { text: string }
+
+fn echo(text: string): string {
+  return text
+}
+
 export fn main() {
   const original: TextRecord = make("original")
   let copy = original
@@ -9,4 +16,5 @@ export fn main() {
   print(`record: ${copy.text}`)
   const library: StdRecord = { value: 4 }
   print(library.value)
+  print(echo(copy.text))
 }

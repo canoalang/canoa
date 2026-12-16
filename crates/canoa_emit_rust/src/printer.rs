@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::fmt::Write as _;
 
-use canoa_base::Idx;
+use canoa_base::{FxHashSet, Idx};
 use canoa_ir::{
     Arg, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind, FileIr,
     Func, Import, ImportName, Intrinsic, Item, ItemKind, ItemRef, LabelId, Lit, Local, LocalId,
@@ -24,7 +24,14 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions, path: String) -> 
         ir,
         options,
         uses_runtime: Cell::new(false),
-        string_shadowed: ir.decls.iter().any(|(_, declaration)| matches!(&declaration.name, Name::User(name) if name.as_ref() == "String")),
+        shadowed_types: ir
+            .decls
+            .iter()
+            .filter_map(|(_, declaration)| match &declaration.name {
+                Name::User(name) => Some(name.as_ref()),
+                _ => None,
+            })
+            .collect(),
     };
     // The first pass learns whether the module names `cn_rt`, so that the second writes the `use`
     // line only then: an unused import fails `-D warnings` (TEST3).
@@ -234,15 +241,21 @@ struct Module<'a> {
     options: &'a EmitOptions,
     /// The module names `cn_rt`.
     uses_runtime: Cell<bool>,
-    string_shadowed: bool,
+    shadowed_types: FxHashSet<&'a str>,
 }
 
 impl Module<'_> {
-    fn string_type(&self) -> &'static str {
-        if self.string_shadowed {
-            "::std::string::String"
-        } else {
-            "String"
+    fn native_type(&self, name: &'static str) -> &'static str {
+        if !self.shadowed_types.contains(name) {
+            return name;
+        }
+        match name {
+            "String" => "::std::string::String",
+            "str" => "::std::primitive::str",
+            "bool" => "::std::primitive::bool",
+            "i64" => "::std::primitive::i64",
+            "f64" => "::std::primitive::f64",
+            _ => name,
         }
     }
 
@@ -398,11 +411,11 @@ impl Module<'_> {
         match &self.ir.types[ty] {
             Type::Void => "()",
             Type::Never => "::std::convert::Infallible",
-            Type::Bool => "bool",
-            Type::Int => "i64",
-            Type::Float => "f64",
-            Type::String if view => "&str",
-            Type::String => self.string_type(),
+            Type::Bool => self.native_type("bool"),
+            Type::Int => self.native_type("i64"),
+            Type::Float => self.native_type("f64"),
+            Type::String if view => return format!("&{}", self.native_type("str")),
+            Type::String => self.native_type("String"),
             Type::Shape { shape, args } => {
                 let mut name = self.shape_name(*shape);
                 if !args.is_empty() {
@@ -463,7 +476,7 @@ impl Module<'_> {
         };
         let main_name = spell(&func.name);
         self.uses_runtime.set(true);
-        w.text("pub fn cn_main(args: impl IntoIterator<Item = ::std::ffi::OsString>) -> i32 {");
+        w.text("pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {");
         w.indented(|w| {
             w.newline();
             w.text("cn_rt::cn_start();");
@@ -1283,7 +1296,7 @@ impl Body<'_> {
     /// A template as a value: `{ let mut cn_s = String::with_capacity(c); <parts into cn_s>; cn_s }`.
     fn template_value(&self, w: &mut CodeWriter, parts: &[Part], buffer: Option<LocalId>) {
         if parts.is_empty() {
-            w.text(&format!("{}::new()", self.m.string_type()));
+            w.text(&format!("{}::new()", self.m.native_type("String")));
             return;
         }
         let buffer =
@@ -1291,7 +1304,7 @@ impl Body<'_> {
         let name = spell(&self.local(buffer).name);
         w.text(&format!(
             "{{ let mut {name} = {}::with_capacity({}); ",
-            self.m.string_type(),
+            self.m.native_type("String"),
             capacity(parts)
         ));
         let out = Out {
