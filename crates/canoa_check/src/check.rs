@@ -3271,7 +3271,7 @@ fn checked_int(value: i128) -> Option<Lit> {
 mod tests {
     use super::*;
     use crate::{ImportTarget, ResolveInput, declaration_files, lower_hir, resolve};
-    fn checked(source: &str) -> (FileHir, Signatures, FileTypes) {
+    pub(super) fn checked(source: &str) -> (FileHir, Signatures, FileTypes) {
         let mut files: Vec<_> = declaration_files()
             .iter()
             .enumerate()

@@ -648,6 +648,21 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         }
         paths
     }
+    fn call_effects(&mut self, expression: ExprId) {
+        let args = match &self.check.body.exprs[expression] {
+            Expr::Call { args, .. } | Expr::New { args, .. } => args,
+            _ => return,
+        };
+        for arg in args {
+            if let Arg::Mut(value) = arg {
+                self.mark_write(*value);
+            }
+        }
+        for path in self.call_writes(expression) {
+            self.kill(path);
+        }
+        self.call(None);
+    }
     fn discover_effects(&mut self, expression: ExprId, loops: &mut Vec<StmtId>) {
         match &self.check.body.exprs[expression] {
             Expr::Block(statements) => self.effects_block(statements, loops),
@@ -1227,15 +1242,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 for arg in &args {
                     self.expr(arg_expr(arg));
                 }
-                for arg in &args {
-                    if let Arg::Mut(value) = arg {
-                        self.mark_write(*value);
-                    }
-                }
-                for path in self.call_writes(expression) {
-                    self.kill(path);
-                }
-                self.call(None);
+                self.call_effects(expression);
                 self.mark(expression);
                 if self.never_call(callee) {
                     self.live = false;
@@ -1279,7 +1286,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 for child in expression_children(&self.check.body.exprs[expression]) {
                     self.expr(child);
                 }
-                if self.is_call(expression) {
+                if matches!(self.check.body.exprs[expression], Expr::New { .. }) {
+                    self.call_effects(expression);
+                } else if self.is_call(expression) {
                     let exempt = self.expression_paths[expression.index()]
                         .map(|path| self.flow.paths[path].root);
                     self.call(exempt);
@@ -1323,20 +1332,22 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         }
     }
     fn chain_step(&mut self, expression: ExprId) {
-        if let Expr::Call { callee, args, .. } = &self.check.body.exprs[expression] {
-            for arg in args {
-                self.expr(arg_expr(arg));
+        match &self.check.body.exprs[expression] {
+            Expr::Call { callee, args, .. } => {
+                for arg in args {
+                    self.expr(arg_expr(arg));
+                }
+                self.call_effects(expression);
+                self.mark(expression);
+                if self.never_call(*callee) {
+                    self.live = false;
+                }
             }
-            for path in self.call_writes(expression) {
-                self.kill(path);
+            Expr::Index { index, .. } => {
+                self.expr(*index);
+                self.mark(expression);
             }
-            self.call(None);
-            self.mark(expression);
-            if self.never_call(*callee) {
-                self.live = false;
-            }
-        } else {
-            self.mark(expression);
+            _ => self.mark(expression),
         }
     }
     fn mutable(&self, path: PathId) -> bool {
@@ -1354,16 +1365,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         if let Expr::Block(statements) = &self.check.body.exprs[expression] {
             self.lambda_block_writes(statements, cutoff, writes);
         } else {
-            if let Expr::Call { args, .. } | Expr::New { args, .. } =
-                &self.check.body.exprs[expression]
-            {
-                for argument in args {
-                    if let Arg::Mut(value) = argument
-                        && let Some(path) = self.write_paths[value.index()]
-                        && self.visible(path, cutoff)
-                    {
-                        writes.push(path);
-                    }
+            for path in self.call_writes(expression) {
+                if self.visible(path, cutoff) {
+                    writes.push(path);
                 }
             }
             for child in expression_children(&self.check.body.exprs[expression]) {
@@ -1814,7 +1818,107 @@ impl BodyCheck<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::Cases;
+    use super::*;
+
+    #[test]
+    fn constructor_and_optional_index_effects_feed_loop_backedges() {
+        // Source constructors and indexing have later owners. Exercise their
+        // canonical HIR with the same resolved paths and declared argument modes.
+        for (constructor, mutating) in [(true, true), (true, false), (false, true), (false, false)]
+        {
+            let (mut hir, sigs, mut typed) = super::super::tests::checked(
+                "fn clear(value: int?): int { return value ?? 0 }; fn ignore(value: int): int { return value }; export fn run(flag: bool) { let value: int? = 1; while (flag) { print(value + 1); _ = ignore?.(clear(value)) } }",
+            );
+            let (item, source_item) = hir.items.iter().last().unwrap();
+            let ItemKind::Fn { body, .. } = source_item.kind else {
+                panic!("function")
+            };
+            let error = typed
+                .types
+                .iter()
+                .find(|(_, ty)| **ty == TypeData::Error)
+                .unwrap()
+                .0;
+            let original = std::mem::replace(
+                &mut typed.bodies[body],
+                empty_body(&hir.bodies[body], error),
+            );
+            let source = &mut hir.bodies[body];
+            let mut read = None;
+            for index in 0..source.exprs.len() {
+                let id = ExprId::new(index);
+                match source.exprs[id].clone() {
+                    Expr::Binary(BinOp::Add, value, _) => read = Some(value),
+                    Expr::Call {
+                        callee,
+                        mut args,
+                        type_args,
+                        ..
+                    } => {
+                        let Expr::Name(name) = source.exprs[callee] else {
+                            continue;
+                        };
+                        if hir.names.name(name) == "clear" {
+                            if mutating {
+                                args[0] = Arg::Mut(arg_expr(&args[0]));
+                            }
+                            source.exprs[id] = if constructor {
+                                Expr::New {
+                                    class: callee,
+                                    args,
+                                }
+                            } else {
+                                Expr::Call {
+                                    callee,
+                                    args,
+                                    optional: false,
+                                    type_args,
+                                }
+                            };
+                        } else if !constructor && hir.names.name(name) == "ignore" {
+                            source.exprs[id] = Expr::Index {
+                                receiver: callee,
+                                index: arg_expr(&args[0]),
+                                optional: true,
+                            };
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let mut table = Table::default();
+            for (id, ty) in typed.types.iter() {
+                assert_eq!(table.put(ty.clone()), id);
+            }
+            let void = table.put(TypeData::Void);
+            let globals = FxHashMap::default();
+            let flags = initializer_flags(hir.file, &hir);
+            let mut checker = BodyCheck::new(
+                hir.file,
+                &hir,
+                &hir.bodies[body],
+                &hir.index.bodies[body],
+                &sigs,
+                &globals,
+                &flags,
+                &mut table,
+                void,
+                false,
+                Some(item),
+            );
+            checker.out = original;
+            let mut flow = Builder::new(&checker).build();
+            flow.propagate(&checker.out, &checker.table.values);
+            flow.start_writes();
+            flow.propagate(&checker.out, &checker.table.values);
+            assert_eq!(
+                flow.non_null(read.unwrap()),
+                !mutating,
+                "only a mutating argument kills the fact on the backedge; constructor={constructor}"
+            );
+        }
+    }
+
     #[test]
     fn variant_sets_cross_word_boundaries_without_losing_null_or_variants() {
         let all = Cases::all(132);
