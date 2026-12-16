@@ -50,6 +50,8 @@ pub struct FileTypes {
 #[derive(Debug)]
 pub struct BodyTypes {
     pub exprs: IdVec<ExprId, TypeId>,
+    /// The expression type before its contextual conversion (TYP8).
+    pub uncoerced: IdVec<ExprId, TypeId>,
     pub pats: IdVec<PatId, TypeId>,
     pub locals: IdVec<LocalId, TypeId>,
     /// What each name, member, variant and call resolves to.
@@ -252,6 +254,46 @@ impl Table {
             )
             || matches!(self.values[want], TypeData::Optional(inner)
                 if !matches!(self.values[got], TypeData::Optional(_)) && self.fits(got, inner))
+    }
+    fn optional(&mut self, ty: TypeId) -> TypeId {
+        if matches!(self.values[ty], TypeData::Optional(_) | TypeData::Error) {
+            ty
+        } else {
+            self.put(TypeData::Optional(ty))
+        }
+    }
+    fn join(&mut self, a: TypeId, b: TypeId) -> Option<TypeId> {
+        if matches!(self.values[a], TypeData::Error) || matches!(self.values[b], TypeData::Error) {
+            return Some(self.put(TypeData::Error));
+        }
+        if matches!(self.values[a], TypeData::Never) {
+            return Some(b);
+        }
+        if matches!(self.values[b], TypeData::Never) {
+            return Some(a);
+        }
+        let (a, optional_a) = match self.values[a] {
+            TypeData::Optional(inner) => (inner, true),
+            _ => (a, false),
+        };
+        let (b, optional_b) = match self.values[b] {
+            TypeData::Optional(inner) => (inner, true),
+            _ => (b, false),
+        };
+        let base = if a == b {
+            a
+        } else if matches!(self.values[a], TypeData::Int | TypeData::Float)
+            && matches!(self.values[b], TypeData::Int | TypeData::Float)
+        {
+            self.put(TypeData::Float)
+        } else {
+            return None;
+        };
+        Some(if optional_a || optional_b {
+            self.optional(base)
+        } else {
+            base
+        })
     }
 }
 
@@ -555,6 +597,7 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         succ: Vec::new(),
     });
     BodyTypes {
+        uncoerced: exprs.clone(),
         exprs,
         pats,
         locals,
@@ -793,6 +836,21 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
             }
             Expr::Binary(op, left, right) => self.binary(op, left, right, id, expected),
+            Expr::Force(value) => {
+                let ty = self.value(value, None);
+                match self.table.values[ty] {
+                    TypeData::Optional(inner) => inner,
+                    TypeData::Error | TypeData::Never | TypeData::Foreign => ty,
+                    _ => {
+                        self.error(
+                            "redundant-null-check",
+                            span,
+                            "This value is never `null`; remove `!`.",
+                        );
+                        ty
+                    }
+                }
+            }
             Expr::Cond {
                 cond,
                 then,
@@ -945,6 +1003,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             ty
         };
+        self.out.uncoerced[id] = ty;
         let result = if matches!(self.table.values[ty], TypeData::Void) {
             ty
         } else if let Some(want) = expected {
@@ -1697,13 +1756,80 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.event(id, EventKind::Call);
         result
     }
+    fn coalesce(
+        &mut self,
+        left: ExprId,
+        right: ExprId,
+        id: ExprId,
+        expected: Option<TypeId>,
+    ) -> TypeId {
+        let left_expected = expected
+            .filter(|ty| !matches!(self.table.values[*ty], TypeData::Error))
+            .map(|ty| self.table.optional(ty));
+        let left_ty = self.value(left, left_expected);
+        let original = self.out.uncoerced[left];
+        if !matches!(
+            self.table.values[original],
+            TypeData::Optional(_) | TypeData::Error | TypeData::Never | TypeData::Foreign
+        ) {
+            self.error(
+                "redundant-null-check",
+                self.spans.exprs[id],
+                "The left value is never `null`; remove `??` and its fallback.",
+            );
+        }
+        let base = match self.table.values[left_ty] {
+            TypeData::Optional(inner) => inner,
+            _ => left_ty,
+        };
+        let right_expected = if matches!(self.table.values[left_ty], TypeData::Error) {
+            Some(left_ty)
+        } else {
+            expected.or_else(|| match self.body.exprs[right] {
+                Expr::Lit(Lit::Null) => Some(self.table.optional(base)),
+                Expr::Lit(Lit::Int(_)) => Some(base),
+                _ => None,
+            })
+        };
+        let right_ty = self.value(right, right_expected);
+        if matches!(
+            self.table.values[left_ty],
+            TypeData::Error | TypeData::Never
+        ) {
+            return left_ty;
+        }
+        if let Some(expected) = expected {
+            return expected;
+        }
+        if let Some(joined) = self.table.join(base, right_ty)
+            && self.table.fits(right_ty, joined)
+        {
+            if !matches!(
+                self.table.values[right_ty],
+                TypeData::Never | TypeData::Error
+            ) {
+                self.out.exprs[right] = joined;
+            }
+            return joined;
+        }
+        self.error(
+            "branch-types",
+            self.spans.exprs[id],
+            format!(
+                "The branches give `{}` and `{}`.",
+                self.table.text(base, self.sigs),
+                self.table.text(right_ty, self.sigs)
+            ),
+        );
+        self.table.put(TypeData::Error)
+    }
     fn binary(
         &mut self,
         op: BinOp,
         left: ExprId,
         right: ExprId,
         id: ExprId,
-        _expected: Option<TypeId>,
+        expected: Option<TypeId>,
     ) -> TypeId {
         if matches!(
             op,
@@ -1720,9 +1846,35 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return self.table.put(TypeData::Error);
         }
         if op == BinOp::Coalesce {
-            self.diagnostics
-                .push(unsupported(self.spans.exprs[id], "An optional operator"));
-            return self.table.put(TypeData::Error);
+            return self.coalesce(left, right, id, expected);
+        }
+        if matches!(op, BinOp::Eq | BinOp::Ne)
+            && (matches!(self.body.exprs[left], Expr::Lit(Lit::Null))
+                || matches!(self.body.exprs[right], Expr::Lit(Lit::Null)))
+        {
+            let (value, null) = if matches!(self.body.exprs[left], Expr::Lit(Lit::Null)) {
+                (right, left)
+            } else {
+                (left, right)
+            };
+            let ty = self.value(value, None);
+            self.out.exprs[null] = ty;
+            self.out.uncoerced[null] = ty;
+            if !matches!(
+                self.table.values[ty],
+                TypeData::Optional(_) | TypeData::Foreign | TypeData::Error
+            ) {
+                self.error(
+                    "never-null",
+                    self.spans.exprs[id],
+                    format!(
+                        "`{}` is a `{}` and is never `null`.",
+                        self.text(value),
+                        self.table.text(ty, self.sigs)
+                    ),
+                );
+            }
+            return self.table.put(TypeData::Bool);
         }
         // The surrounding expected type does not reach arithmetic operands (TYP8).
         let (left_ty, right_ty) = if matches!(self.body.exprs[left], Expr::Lit(Lit::Int(_)))
@@ -2476,6 +2628,68 @@ mod tests {
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
     }
+    #[test]
+    fn optional_operator_errors_and_redundant_checks_do_not_cascade() {
+        for (function, error) in [
+            (
+                "export fn f(value: int): int { return value ?? 7 }",
+                "redundant-null-check",
+            ),
+            (
+                "export fn f(value: int): int { return value! }",
+                "redundant-null-check",
+            ),
+            (
+                "export fn f(value: int): bool { return value == null }",
+                "never-null",
+            ),
+            (
+                "export fn f(): bool { return null == null }",
+                "null-no-type",
+            ),
+            (
+                "export fn f(value: int?): int { return value ?? \"wrong\" }",
+                "type-mismatch",
+            ),
+            (
+                "export fn f(value: int?): int { return value ?? print(1) }",
+                "void-value",
+            ),
+        ] {
+            let source = format!("{function}\nexport fn main() {{}}");
+            let (hir, _, typed) = checked(&source);
+            assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+            assert_eq!(
+                typed.diagnostics.len(),
+                1,
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+            assert_eq!(
+                typed.diagnostics[0].code,
+                crate::diag::row(error).0,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn optional_operators_use_context_and_null_tests_work_in_both_orders() {
+        let source = r#"
+export fn fallback(value: int?): int { return value ?? 7 }
+export fn unwrap(value: int?): int { return value! }
+export fn absent(): int { return null ?? 7 }
+export fn stop(value: int?): int { return value ?? trap("missing") }
+export fn testLeft(value: int?): bool { return null == value }
+export fn testRight(value: int?): bool { return value != null }
+export fn main() {}
+"#;
+        let (hir, sigs, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+    }
+
     #[test]
     fn optional_conversion_does_not_convert_inside_an_optional() {
         let mut table = Table::default();

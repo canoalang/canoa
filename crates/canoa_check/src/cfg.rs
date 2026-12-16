@@ -94,8 +94,8 @@ impl Graph<'_> {
                     }
                 }
             }
-            Expr::Unary(_, operand) => self.expr(*operand),
-            Expr::Binary(BinOp::And | BinOp::Or, left, right) => {
+            Expr::Unary(_, operand) | Expr::Force(operand) => self.expr(*operand),
+            Expr::Binary(BinOp::And | BinOp::Or | BinOp::Coalesce, left, right) => {
                 self.expr(*left);
                 let (a, b, join) = self.fork();
                 self.current = Some(a);

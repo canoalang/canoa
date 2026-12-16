@@ -1817,6 +1817,7 @@ impl<'a> Builder<'a> {
             },
             K::ParenExpr => return self.expr_child(b, node),
             K::PrefixExpr => return self.prefix(b, node),
+            K::NonNullExpr => Expr::Force(self.expr_child(b, node)),
             K::BinaryExpr => return self.binary(b, node),
             K::MemberExpr => {
                 if self.token(node, K::QuestionDot).is_some() {
@@ -2061,6 +2062,7 @@ impl<'a> Builder<'a> {
             (Some(K::Gt), Some(K::Gt)) if tokens.len() == 2 => BinOp::Shr,
             (Some(K::Amp2), _) => BinOp::And,
             (Some(K::Pipe2), _) => BinOp::Or,
+            (Some(K::Question2), _) => BinOp::Coalesce,
             _ => {
                 let text: Vec<&str> = tokens.iter().map(|&t| self.syn.tok_text(t)).collect();
                 return Err(text.concat());
