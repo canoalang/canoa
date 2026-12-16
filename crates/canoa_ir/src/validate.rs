@@ -1,5 +1,7 @@
 //! Linear validation of the invariants that apply to the M1 node set.
 
+mod proofs;
+
 use crate::*;
 use canoa_base::{FxHashSet, IdVec};
 
@@ -232,6 +234,7 @@ pub fn validate(ir: &FileIr) {
         reports.swap_remove(at.expect("checked"));
     }
     require(reports.is_empty(), "V8", origin);
+    proofs::validate(ir);
 }
 
 // spec gap: SourceInfo has line starts but no byte length; V13 can check ordering, not the last line bound.

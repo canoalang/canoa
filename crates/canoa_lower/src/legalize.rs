@@ -83,6 +83,9 @@ struct Pass<'a> {
 }
 impl Pass<'_> {
     fn capture(&mut self, value: Expr, prefix: &mut Vec<Stmt>) -> Expr {
+        if crate::lower::stable_read(&value) {
+            return value;
+        }
         self.next += 1;
         let ty = value.ty;
         let origin = Origin::Made(span(value.origin));
@@ -341,7 +344,16 @@ impl Pass<'_> {
                     );
                     return;
                 };
-                let captured = self.capture((**left).clone(), prefix);
+                let mut source = (**left).clone();
+                let source_how = if crate::lower::stable_place(&source) {
+                    let ExprKind::Use { how, .. } = &mut source.kind else {
+                        unreachable!()
+                    };
+                    Some(std::mem::replace(how, Use::Read))
+                } else {
+                    None
+                };
+                let captured = self.capture(source, prefix);
                 branch.push(statement(leave, right.origin));
                 let boolean = self
                     .types
@@ -379,7 +391,10 @@ impl Pass<'_> {
                     unreachable!()
                 };
                 place.steps.push(Step::Unwrap { proved: true });
-                expr.kind = ExprKind::Use { place, how };
+                expr.kind = ExprKind::Use {
+                    place,
+                    how: source_how.unwrap_or(how),
+                };
                 expr.ty = inner;
             }
             ExprKind::Exit(Exit::Return(Some(value))) => self.expr(value, prefix),

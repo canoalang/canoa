@@ -1,0 +1,825 @@
+//! V5 for the implemented IR forms. TYP9(1) also establishes presence at a
+//! nonoptional assignment/declaration; decisions take precedence over the
+//! shorter list of examples in the V5 row.
+use super::require;
+use crate::*;
+use canoa_base::{FxHashMap, FxHashSet, IdVec, Idx};
+
+type Path = usize;
+type Version = usize;
+const UNKNOWN: Version = 0;
+const PRESENT: Version = 1;
+struct Value {
+    nullable: bool,
+    users: Vec<Version>,
+}
+#[derive(Default)]
+struct Effect {
+    writes: FxHashMap<Path, bool>,
+    // None: no call; Some(Some(root)): only that root's initializer; Some(None): any call.
+    calls: Option<Option<Root>>,
+    order: usize,
+}
+struct Node {
+    root: Root,
+    children: Vec<Path>,
+    shared: bool,
+}
+#[derive(Clone)]
+struct Exit {
+    live: bool,
+    changes: Vec<(Path, Version)>,
+}
+struct Branches {
+    yes: Exit,
+    no: Exit,
+}
+struct Loop {
+    label: Option<LabelId>,
+    checkpoint: usize,
+    depth: usize,
+    breaks: Vec<Exit>,
+    phis: Vec<(Path, Version)>,
+}
+struct Proofs<'a> {
+    ir: &'a FileIr,
+    roots: FxHashMap<Root, Path>,
+    fields: FxHashMap<(Path, u32), Path>,
+    nodes: Vec<Node>,
+    present: Vec<Version>,
+    values: Vec<Value>,
+    requirements: Vec<(Version, Origin)>,
+    journal: Vec<(Path, Version)>,
+    shared: FxHashSet<Path>,
+    live: bool,
+    depth: usize,
+    local_depth: Vec<usize>,
+    local_order: Vec<usize>,
+    order: usize,
+    effects: FxHashMap<usize, Effect>,
+    discovering: Vec<usize>,
+    loops: Vec<Loop>,
+}
+impl<'a> Proofs<'a> {
+    fn new(ir: &'a FileIr, locals: &'a IdVec<LocalId, Local>) -> Self {
+        Self {
+            ir,
+            roots: FxHashMap::default(),
+            fields: FxHashMap::default(),
+            nodes: Vec::new(),
+            present: Vec::new(),
+            values: vec![
+                Value {
+                    nullable: true,
+                    users: Vec::new(),
+                },
+                Value {
+                    nullable: false,
+                    users: Vec::new(),
+                },
+            ],
+            requirements: Vec::new(),
+            journal: Vec::new(),
+            shared: FxHashSet::default(),
+            live: true,
+            depth: 0,
+            local_depth: vec![0; locals.len()],
+            local_order: vec![0; locals.len()],
+            order: 0,
+            effects: FxHashMap::default(),
+            discovering: Vec::new(),
+            loops: Vec::new(),
+        }
+    }
+    fn state(&self, reference: ItemRef) -> (bool, bool) {
+        match reference {
+            ItemRef::Own(id) => match &self.ir.items[id.index()].kind {
+                ItemKind::State(cell) => (cell.is_let, matches!(cell.init, StateInit::Constant(_))),
+                _ => unreachable!("V3 checked the state reference"),
+            },
+            ItemRef::Other(id) => match self.ir.others[id].kind {
+                OtherKind::State {
+                    is_let, constant, ..
+                } => (is_let, constant),
+                _ => unreachable!("V3 checked the state reference"),
+            },
+        }
+    }
+    fn root(&mut self, root: Root) -> Path {
+        if let Some(&path) = self.roots.get(&root) {
+            return path;
+        }
+        let shared = matches!(root, Root::State(reference) if self.state(reference).0);
+        let path = self.nodes.len();
+        self.nodes.push(Node {
+            root,
+            children: Vec::new(),
+            shared,
+        });
+        self.present.push(UNKNOWN);
+        self.roots.insert(root, path);
+        path
+    }
+    fn field(&mut self, parent: Path, field: u32) -> Path {
+        if let Some(&path) = self.fields.get(&(parent, field)) {
+            return path;
+        }
+        let path = self.nodes.len();
+        self.nodes.push(Node {
+            root: self.nodes[parent].root,
+            children: Vec::new(),
+            shared: self.nodes[parent].shared,
+        });
+        self.present.push(UNKNOWN);
+        self.fields.insert((parent, field), path);
+        self.nodes[parent].children.push(path);
+        path
+    }
+    fn path(&mut self, place: &Place) -> Path {
+        let mut path = self.root(place.root);
+        for step in &place.steps {
+            if let Step::Field(field) = step {
+                path = self.field(path, *field);
+            }
+        }
+        path
+    }
+    fn stable(&mut self, expr: &Expr) -> Option<Path> {
+        match &expr.kind {
+            ExprKind::Use {
+                place,
+                how: Use::Read,
+            } if place
+                .steps
+                .iter()
+                .all(|step| !matches!(step, Step::Unwrap { proved: false })) =>
+            {
+                Some(self.path(place))
+            }
+            _ => None,
+        }
+    }
+    fn visible(&self, path: Path, depth: usize) -> bool {
+        match self.nodes[path].root {
+            Root::Local(local) => self.local_depth[local.index()] <= depth,
+            _ => true,
+        }
+    }
+    fn set(&mut self, path: Path, present: Version) {
+        if self.present[path] != present {
+            self.journal.push((path, self.present[path]));
+            self.present[path] = present;
+            if self.nodes[path].shared {
+                if present != UNKNOWN {
+                    self.shared.insert(path);
+                } else {
+                    self.shared.remove(&path);
+                }
+            }
+        }
+    }
+    fn rollback(&mut self, checkpoint: usize) {
+        while self.journal.len() > checkpoint {
+            let (path, present) = self.journal.pop().expect("proof journal");
+            self.present[path] = present;
+            if self.nodes[path].shared {
+                if present != UNKNOWN {
+                    self.shared.insert(path);
+                } else {
+                    self.shared.remove(&path);
+                }
+            }
+        }
+    }
+    fn capture(&self, checkpoint: usize, depth: usize) -> Exit {
+        let mut seen = FxHashSet::default();
+        Exit {
+            live: self.live,
+            changes: self.journal[checkpoint..]
+                .iter()
+                .filter_map(|&(path, before)| {
+                    (seen.insert(path) && self.visible(path, depth) && before != self.present[path])
+                        .then_some((path, self.present[path]))
+                })
+                .collect(),
+        }
+    }
+    fn apply(&mut self, exit: &Exit) {
+        self.live = exit.live;
+        for &(path, present) in &exit.changes {
+            self.set(path, present);
+        }
+    }
+    fn branch(&mut self, start: &Exit, run: impl FnOnce(&mut Self)) -> Exit {
+        let checkpoint = self.journal.len();
+        let live = self.live;
+        let depth = self.depth;
+        self.apply(start);
+        run(self);
+        let exit = self.capture(checkpoint, depth);
+        self.rollback(checkpoint);
+        self.live = live;
+        exit
+    }
+    fn merge(&mut self, exits: &[Exit]) {
+        let exits: Vec<_> = exits.iter().filter(|exit| exit.live).collect();
+        self.live = !exits.is_empty();
+        let mut paths = FxHashSet::default();
+        let maps: Vec<FxHashMap<_, _>> = exits
+            .iter()
+            .map(|exit| {
+                paths.extend(exit.changes.iter().map(|(path, _)| *path));
+                exit.changes.iter().copied().collect()
+            })
+            .collect();
+        for path in paths {
+            let mut seen = FxHashSet::default();
+            let inputs: Vec<_> = maps
+                .iter()
+                .map(|map| map.get(&path).copied().unwrap_or(self.present[path]))
+                .filter(|value| seen.insert(*value))
+                .collect();
+            let present = if inputs.contains(&UNKNOWN) {
+                UNKNOWN
+            } else if inputs.len() == 1 {
+                inputs[0]
+            } else {
+                self.value(&inputs)
+            };
+            self.set(path, present);
+        }
+    }
+    fn value(&mut self, inputs: &[Version]) -> Version {
+        let id = self.values.len();
+        self.values.push(Value {
+            nullable: false,
+            users: Vec::new(),
+        });
+        for &input in inputs {
+            self.values[input].users.push(id);
+        }
+        id
+    }
+    fn require_present(&mut self, path: Option<Path>, origin: Origin) {
+        require(self.live && path.is_some(), "V5", origin);
+        self.requirements
+            .push((self.present[path.expect("stable proof path")], origin));
+    }
+    fn finish(self) {
+        let mut values = self.values;
+        let mut pending = std::collections::VecDeque::from([UNKNOWN]);
+        while let Some(value) = pending.pop_front() {
+            for i in 0..values[value].users.len() {
+                let user = values[value].users[i];
+                if !values[user].nullable {
+                    values[user].nullable = true;
+                    pending.push_back(user);
+                }
+            }
+        }
+        for (value, origin) in self.requirements {
+            require(!values[value].nullable, "V5", origin);
+        }
+    }
+    fn backedge(&mut self, index: usize) {
+        if self.live {
+            for &(path, phi) in &self.loops[index].phis {
+                let value = self.present[path];
+                if value != phi {
+                    self.values[value].users.push(phi);
+                }
+            }
+        }
+    }
+    fn descendants(&self, path: Path) -> Vec<Path> {
+        let mut paths = vec![path];
+        let mut index = 0;
+        while index < paths.len() {
+            paths.extend(&self.nodes[paths[index]].children);
+            index += 1;
+        }
+        paths
+    }
+    fn kill(&mut self, path: Path, keep_root: bool) {
+        for child in self.descendants(path) {
+            if child != path || !keep_root {
+                self.set(child, UNKNOWN);
+            }
+        }
+    }
+    fn call(&mut self, exempt: Option<Root>) {
+        let paths: Vec<_> = self
+            .shared
+            .iter()
+            .copied()
+            .filter(|path| Some(self.nodes[*path].root) != exempt)
+            .collect();
+        for path in paths {
+            self.set(path, UNKNOWN);
+        }
+    }
+    fn effect_write(&mut self, path: Path, kill_root: bool) {
+        for &key in self.discovering.iter().rev() {
+            let effect = self.effects.get_mut(&key).expect("loop effect");
+            if let Root::Local(local) = self.nodes[path].root
+                && self.local_order[local.index()] > effect.order
+            {
+                break;
+            }
+            let prior = effect.writes.insert(path, kill_root);
+            if prior == Some(true) || prior == Some(kill_root) {
+                if prior == Some(true) {
+                    effect.writes.insert(path, true);
+                }
+                break;
+            }
+        }
+    }
+    fn effect_call(&mut self, exempt: Option<Root>) {
+        for &key in self.discovering.iter().rev() {
+            let effect = self.effects.get_mut(&key).expect("loop effect");
+            let next = match effect.calls {
+                None => Some(exempt),
+                Some(previous) => Some(if previous == exempt { exempt } else { None }),
+            };
+            if effect.calls == next {
+                break;
+            }
+            effect.calls = next;
+        }
+    }
+    fn discover_expr(&mut self, expr: &Expr) {
+        if let ExprKind::Use { place, .. } = &expr.kind {
+            self.path(place);
+            if let Root::State(reference) = place.root
+                && !self.state(reference).1
+            {
+                self.effect_call(Some(place.root));
+            }
+        }
+        if matches!(expr.kind, ExprKind::Call(_)) {
+            self.effect_call(None);
+        }
+        for child in children(expr) {
+            self.discover_expr(child);
+        }
+    }
+    fn discover(&mut self, block: &Block) {
+        self.depth += 1;
+        for statement in &block.stmts {
+            self.order += 1;
+            match &statement.kind {
+                StmtKind::Let { local, init } => {
+                    if let Some(init) = init {
+                        self.discover_expr(init);
+                    }
+                    self.local_depth[local.index()] = self.depth;
+                    self.local_order[local.index()] = self.order;
+                    self.root(Root::Local(*local));
+                }
+                StmtKind::Assign { place, value, .. } => {
+                    self.discover_expr(value);
+                    let path = self.path(place);
+                    self.effect_write(path, matches!(self.ir.types[value.ty], Type::Optional(_)));
+                }
+                StmtKind::Expr(expr) | StmtKind::Drop(expr) | StmtKind::Return(Some(expr)) => {
+                    self.discover_expr(expr)
+                }
+                StmtKind::Scope(block) => self.discover(block),
+                StmtKind::If { cond, then, els } => {
+                    self.discover_expr(cond);
+                    self.discover(then);
+                    self.discover(els);
+                }
+                StmtKind::While { cond, body, .. } => {
+                    let key = body as *const Block as usize;
+                    self.effects.insert(
+                        key,
+                        Effect {
+                            order: self.order,
+                            ..Effect::default()
+                        },
+                    );
+                    self.discovering.push(key);
+                    self.discover_expr(cond);
+                    self.discover(body);
+                    self.discovering.pop();
+                }
+                StmtKind::ForRange { range, body, .. } => {
+                    self.discover_expr(&range.from);
+                    self.discover_expr(&range.to);
+                    let key = body as *const Block as usize;
+                    self.effects.insert(
+                        key,
+                        Effect {
+                            order: self.order,
+                            ..Effect::default()
+                        },
+                    );
+                    self.discovering.push(key);
+                    self.discover(body);
+                    self.discovering.pop();
+                }
+                _ => {}
+            }
+        }
+        self.depth -= 1;
+    }
+    fn place(&mut self, place: &Place, origin: Origin) -> Path {
+        if let Root::State(reference) = place.root
+            && !self.state(reference).1
+        {
+            self.call(Some(place.root));
+        }
+        let mut path = self.root(place.root);
+        for step in &place.steps {
+            match step {
+                Step::Field(field) => path = self.field(path, *field),
+                Step::Unwrap { proved: true } => self.require_present(Some(path), origin),
+                Step::Unwrap { proved: false } => {}
+            }
+        }
+        path
+    }
+    fn test(&mut self, expr: &Expr) -> Branches {
+        match &expr.kind {
+            ExprKind::Unary {
+                op: UnOp::Not,
+                operand,
+                ..
+            } => {
+                let branches = self.test(operand);
+                Branches {
+                    yes: branches.no,
+                    no: branches.yes,
+                }
+            }
+            ExprKind::And(a, b) | ExprKind::Or(a, b) => {
+                let and = matches!(expr.kind, ExprKind::And(..));
+                let a = self.test(a);
+                let checkpoint = self.journal.len();
+                let live = self.live;
+                self.apply(if and { &a.yes } else { &a.no });
+                let b = self.test(b);
+                let base = self.journal.len();
+                self.apply(&b.yes);
+                let yes = self.capture(checkpoint, self.depth);
+                self.rollback(base);
+                self.apply(&b.no);
+                let no = self.capture(checkpoint, self.depth);
+                self.rollback(checkpoint);
+                self.live = live;
+                if and {
+                    let no = self.branch(
+                        &Exit {
+                            live,
+                            changes: Vec::new(),
+                        },
+                        |this| this.merge(&[a.no, no]),
+                    );
+                    Branches { yes, no }
+                } else {
+                    let yes = self.branch(
+                        &Exit {
+                            live,
+                            changes: Vec::new(),
+                        },
+                        |this| this.merge(&[a.yes, yes]),
+                    );
+                    Branches { yes, no }
+                }
+            }
+            _ => {
+                self.expr(expr);
+                let path = if let ExprKind::Binary {
+                    op: BinOp::Eq | BinOp::Ne,
+                    lhs,
+                    rhs,
+                    ..
+                } = &expr.kind
+                {
+                    if matches!(lhs.kind, ExprKind::Lit(Lit::Null)) {
+                        self.stable(rhs)
+                    } else if matches!(rhs.kind, ExprKind::Lit(Lit::Null)) {
+                        self.stable(lhs)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                let ne = matches!(expr.kind, ExprKind::Binary { op: BinOp::Ne, .. });
+                self.null_branches(path, ne)
+            }
+        }
+    }
+    fn null_branches(&mut self, path: Option<Path>, non_null: bool) -> Branches {
+        let start = Exit {
+            live: self.live,
+            changes: Vec::new(),
+        };
+        let yes = self.branch(&start, |this| {
+            if let Some(path) = path {
+                this.set(path, if non_null { PRESENT } else { UNKNOWN });
+            }
+        });
+        let no = self.branch(&start, |this| {
+            if let Some(path) = path {
+                this.set(path, if non_null { UNKNOWN } else { PRESENT });
+            }
+        });
+        Branches { yes, no }
+    }
+    fn expr(&mut self, expr: &Expr) {
+        match &expr.kind {
+            ExprKind::Use { place, .. } => {
+                self.place(place, expr.origin);
+            }
+            ExprKind::Unwrap { operand, proved } => {
+                self.expr(operand);
+                if *proved {
+                    let path = self.stable(operand);
+                    self.require_present(path, expr.origin);
+                }
+            }
+            ExprKind::Cond { cond, then, els } => {
+                let parts = self.test(cond);
+                let yes = self.branch(&parts.yes, |this| this.expr(then));
+                let no = self.branch(&parts.no, |this| this.expr(els));
+                self.merge(&[yes, no]);
+            }
+            ExprKind::And(..) | ExprKind::Or(..) => {
+                let parts = self.test(expr);
+                self.merge(&[parts.yes, parts.no]);
+            }
+            ExprKind::Coalesce(left, right) => {
+                self.expr(left);
+                // A coalescing store preserves the null presence of the read
+                // place; its copy runs before either branch and cannot change it.
+                let path = match &left.kind {
+                    ExprKind::Use { place, .. }
+                        if place
+                            .steps
+                            .iter()
+                            .all(|step| !matches!(step, Step::Unwrap { proved: false })) =>
+                    {
+                        Some(self.path(place))
+                    }
+                    _ => None,
+                };
+                let parts = self.null_branches(path, true);
+                let no = self.branch(&parts.no, |this| this.expr(right));
+                self.merge(&[parts.yes, no]);
+            }
+            ExprKind::Call(_) => {
+                for child in children(expr) {
+                    self.expr(child);
+                }
+                self.call(None);
+            }
+            ExprKind::Exit(exit) => {
+                if let crate::Exit::Return(Some(value)) = exit {
+                    self.expr(value);
+                }
+                self.leave(exit);
+            }
+            _ => {
+                for child in children(expr) {
+                    self.expr(child);
+                }
+            }
+        }
+        if self.ir.types[expr.ty] == Type::Never {
+            self.live = false;
+        }
+    }
+    fn leave(&mut self, exit: &crate::Exit) {
+        if let crate::Exit::Break(label) = exit
+            && self.live
+            && let Some(index) = self
+                .loops
+                .iter()
+                .rposition(|frame| label.is_none() || frame.label == *label)
+        {
+            let frame = &self.loops[index];
+            let exit = self.capture(frame.checkpoint, frame.depth);
+            self.loops[index].breaks.push(exit);
+        }
+        if let crate::Exit::Continue(label) = exit
+            && self.live
+            && let Some(index) = self
+                .loops
+                .iter()
+                .rposition(|frame| label.is_none() || frame.label == *label)
+        {
+            self.backedge(index);
+        }
+        self.live = false;
+    }
+    fn loop_body(&mut self, label: Option<LabelId>, cond: Option<&Expr>, body: &Block) {
+        let effect = self
+            .effects
+            .remove(&(body as *const Block as usize))
+            .expect("loop effect");
+        let checkpoint = self.journal.len();
+        let mut changed = FxHashSet::default();
+        for (path, kill_root) in effect.writes {
+            for child in self.descendants(path) {
+                if child != path || kill_root {
+                    changed.insert(child);
+                }
+            }
+        }
+        if let Some(exempt) = effect.calls {
+            changed.extend(
+                self.shared
+                    .iter()
+                    .copied()
+                    .filter(|path| Some(self.nodes[*path].root) != exempt),
+            );
+        }
+        let mut phis = Vec::new();
+        for path in changed {
+            if self.present[path] != UNKNOWN {
+                let phi = self.value(&[self.present[path]]);
+                self.set(path, phi);
+                phis.push((path, phi));
+            }
+        }
+        let start = Exit {
+            live: self.live,
+            changes: Vec::new(),
+        };
+        self.loops.push(Loop {
+            label,
+            checkpoint,
+            depth: self.depth,
+            breaks: Vec::new(),
+            phis,
+        });
+        let mut parts = cond.map_or(
+            Branches {
+                yes: start.clone(),
+                no: start,
+            },
+            |cond| self.test(cond),
+        );
+        if cond.is_some_and(|cond| matches!(cond.kind, ExprKind::Lit(Lit::Bool(true)))) {
+            parts.no.live = false;
+        }
+        // Condition effects run before either exit; retain their changes in both paths.
+        let base = self.journal.len();
+        self.apply(&parts.no);
+        let normal = self.capture(checkpoint, self.depth);
+        self.rollback(base);
+        self.apply(&parts.yes);
+        self.block(body);
+        self.backedge(self.loops.len() - 1);
+        let mut exits = self.loops.pop().expect("loop").breaks;
+        exits.push(normal);
+        self.rollback(checkpoint);
+        self.merge(&exits);
+    }
+    fn block(&mut self, block: &Block) {
+        self.depth += 1;
+        let mut declared = Vec::new();
+        for statement in &block.stmts {
+            match &statement.kind {
+                StmtKind::Let { local, init } => {
+                    if let Some(init) = init {
+                        self.expr(init);
+                    }
+                    let path = self.root(Root::Local(*local));
+                    declared.push(path);
+                    self.kill(path, false);
+                    if self.live
+                        && init.as_ref().is_some_and(|init| {
+                            !matches!(self.ir.types[init.ty], Type::Optional(_))
+                        })
+                    {
+                        self.set(path, PRESENT);
+                    }
+                }
+                StmtKind::Assign { place, value, .. } => {
+                    self.expr(value);
+                    let path = self.place(place, statement.origin);
+                    self.kill(path, false);
+                    if self.live && !matches!(self.ir.types[value.ty], Type::Optional(_)) {
+                        self.set(path, PRESENT);
+                    }
+                }
+                StmtKind::Expr(expr) | StmtKind::Drop(expr) => self.expr(expr),
+                StmtKind::Scope(block) => self.block(block),
+                StmtKind::If { cond, then, els } => {
+                    let parts = self.test(cond);
+                    let yes = self.branch(&parts.yes, |this| this.block(then));
+                    let no = self.branch(&parts.no, |this| this.block(els));
+                    self.merge(&[yes, no]);
+                }
+                StmtKind::While { label, cond, body } => self.loop_body(*label, Some(cond), body),
+                StmtKind::ForRange {
+                    label, range, body, ..
+                } => {
+                    self.expr(&range.from);
+                    self.expr(&range.to);
+                    self.loop_body(*label, None, body);
+                }
+                StmtKind::Return(value) => {
+                    if let Some(value) = value {
+                        self.expr(value);
+                    }
+                    self.live = false;
+                }
+                StmtKind::Break(label) => self.leave(&crate::Exit::Break(*label)),
+                StmtKind::Continue(label) => self.leave(&crate::Exit::Continue(*label)),
+                StmtKind::Unreachable => self.live = false,
+            }
+        }
+        for path in declared {
+            self.kill(path, false);
+        }
+        self.depth -= 1;
+    }
+}
+fn children(expr: &Expr) -> Vec<&Expr> {
+    match &expr.kind {
+        ExprKind::Call(call) => call.args.iter().map(|Arg::Value(value)| value).collect(),
+        ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
+        ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => vec![operand],
+        ExprKind::Binary { lhs, rhs, .. }
+        | ExprKind::And(lhs, rhs)
+        | ExprKind::Or(lhs, rhs)
+        | ExprKind::Coalesce(lhs, rhs) => vec![lhs, rhs],
+        ExprKind::Cond { cond, then, els } => vec![cond, then, els],
+        ExprKind::Template(template) => template
+            .parts
+            .iter()
+            .filter_map(|part| {
+                if let TemplatePart::Hole(value) = part {
+                    Some(value)
+                } else {
+                    None
+                }
+            })
+            .collect(),
+        ExprKind::Exit(crate::Exit::Return(Some(value))) => vec![value],
+        _ => Vec::new(),
+    }
+}
+pub(super) fn validate(ir: &FileIr) {
+    for item in &ir.items {
+        match &item.kind {
+            ItemKind::Fn(func) | ItemKind::Derived(Derived { func, .. }) => {
+                let mut proofs = Proofs::new(ir, &func.locals);
+                proofs.discover(&func.body);
+                proofs.block(&func.body);
+                proofs.finish();
+            }
+            ItemKind::State(cell) => {
+                let mut proofs = Proofs::new(ir, &cell.locals);
+                match &cell.init {
+                    StateInit::Constant(value) => {
+                        proofs.discover_expr(value);
+                        proofs.expr(value);
+                    }
+                    StateInit::Lazy(block) => {
+                        proofs.discover(block);
+                        proofs.block(block);
+                    }
+                }
+                proofs.finish();
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn path_index_stores_one_edge_per_field() {
+        let (ir, _) = crate::tests::optional_proof_ir();
+        let ItemKind::Fn(func) = &ir.items[0].kind else {
+            unreachable!()
+        };
+        for size in [1_000, 16_000] {
+            let mut proofs = Proofs::new(&ir, &func.locals);
+            let root = proofs.root(Root::Local(LocalId(0)));
+            let mut path = root;
+            for field in 0..size {
+                path = proofs.field(path, field);
+            }
+            assert_eq!(proofs.nodes.len(), size as usize + 1);
+            assert_eq!(
+                proofs
+                    .nodes
+                    .iter()
+                    .map(|node| node.children.len())
+                    .sum::<usize>(),
+                size as usize
+            );
+            assert_eq!(proofs.descendants(root).len(), size as usize + 1);
+        }
+    }
+}

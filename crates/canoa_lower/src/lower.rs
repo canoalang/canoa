@@ -1437,8 +1437,28 @@ impl<'a, 'b> Function<'a, 'b> {
                 }
             }
             h::Expr::Binary(op, left, right) => {
+                let null_test = matches!(op, h::BinOp::Eq | h::BinOp::Ne);
+                let tested = if null_test
+                    && matches!(self.body.exprs[right], h::Expr::Lit(h::Lit::Null))
+                {
+                    Some(left)
+                } else if null_test && matches!(self.body.exprs[left], h::Expr::Lit(h::Lit::Null)) {
+                    Some(right)
+                } else {
+                    None
+                };
+                if let Some(tested) = tested
+                    && let Some(value) =
+                        self.optional_path_test(tested, op == h::BinOp::Ne, out, origin)
+                {
+                    return self.convert_and_store(value, ty, store);
+                }
                 let lhs = self.expr(left, out, false);
-                let lhs = if simple(&lhs) {
+                // A stable test must keep the identity of its source place (V5).
+                // Lazy operands are evaluated once by their branch form itself.
+                let keep = matches!(op, h::BinOp::And | h::BinOp::Or)
+                    || (tested.is_some() || op == h::BinOp::Coalesce) && stable_read(&lhs);
+                let lhs = if simple(&lhs) || keep {
                     lhs
                 } else {
                     self.temp(lhs, out)
@@ -1526,6 +1546,7 @@ impl<'a, 'b> Function<'a, 'b> {
                             ty,
                         );
                     }
+                    let lhs = self.store(lhs);
                     i::ExprKind::Coalesce(Box::new(lhs), Box::new(rhs))
                 } else if matches!(op, h::BinOp::And | h::BinOp::Or) {
                     if matches!(lhs.kind, i::ExprKind::Lit(i::Lit::Bool(_))) {
@@ -1551,7 +1572,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     }
                 } else {
                     out.extend(right_prefix);
-                    let rhs = if simple(&rhs) {
+                    let rhs = if simple(&rhs) || tested.is_some() && stable_read(&rhs) {
                         rhs
                     } else {
                         self.temp(rhs, out)
@@ -1809,6 +1830,127 @@ impl<'a, 'b> Function<'a, 'b> {
                 _ => return false,
             }
         }
+    }
+    /// Compare a stable optional field path without losing the receiver facts
+    /// in a joined temporary: p?.child != null is p != null && p!.child != null.
+    fn optional_path_test(
+        &mut self,
+        source: h::ExprId,
+        non_null: bool,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> Option<i::Expr> {
+        let (base, steps) = self.body.optional_chain(source)?;
+        let mut at = base;
+        loop {
+            match self.body.exprs[at] {
+                h::Expr::Name(_)
+                | h::Expr::Member {
+                    optional: false, ..
+                } if matches!(self.typed.res[at], Some(h::Res::Local(_) | h::Res::Def(_))) => {
+                    break;
+                }
+                h::Expr::Member {
+                    receiver,
+                    optional: false,
+                    ..
+                } if matches!(
+                    self.typed.res[at],
+                    Some(h::Res::Field(..) | h::Res::ShapeField(_))
+                ) =>
+                {
+                    at = receiver
+                }
+                _ => return None,
+            }
+        }
+        for &step in &steps {
+            if !matches!(self.body.exprs[step], h::Expr::Member { .. })
+                || !matches!(
+                    self.typed.res[step],
+                    Some(h::Res::Field(..) | h::Res::ShapeField(_))
+                )
+            {
+                return None;
+            }
+        }
+        let boolean = self.primitive(i::Type::Bool);
+        let mut guards = Vec::new();
+        let mut value = self.expr(base, out, false);
+        for step in steps {
+            let h::Expr::Member { optional, .. } = self.body.exprs[step] else {
+                unreachable!()
+            };
+            if optional && let i::Type::Optional(inner) = self.ctx.out.types[value.ty] {
+                guards.push(i::Expr {
+                    kind: i::ExprKind::Binary {
+                        op: i::BinOp::Ne,
+                        lhs: Box::new(value.clone()),
+                        rhs: Box::new(i::Expr {
+                            kind: i::ExprKind::Lit(i::Lit::Null),
+                            ty: value.ty,
+                            origin,
+                        }),
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    ty: boolean,
+                    origin,
+                });
+                let i::ExprKind::Use { place, .. } = &mut value.kind else {
+                    unreachable!("stable path")
+                };
+                place.steps.push(i::Step::Unwrap { proved: true });
+                value.ty = inner;
+            }
+            let index = match self.typed.res[step] {
+                Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) => index,
+                _ => unreachable!(),
+            };
+            value = self.project(value, index, out, i::Origin::Source(self.spans.exprs[step]));
+        }
+        if matches!(self.ctx.out.types[value.ty], i::Type::Optional(_)) {
+            guards.push(i::Expr {
+                kind: i::ExprKind::Binary {
+                    op: i::BinOp::Ne,
+                    lhs: Box::new(value.clone()),
+                    rhs: Box::new(i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Null),
+                        ty: value.ty,
+                        origin,
+                    }),
+                    mark: mark(false, false),
+                    scratch: i::Scratch::default(),
+                },
+                ty: boolean,
+                origin,
+            });
+        }
+        let mut result = guards
+            .into_iter()
+            .reduce(|a, b| i::Expr {
+                kind: i::ExprKind::And(Box::new(a), Box::new(b)),
+                ty: boolean,
+                origin,
+            })
+            .unwrap_or(i::Expr {
+                kind: i::ExprKind::Lit(i::Lit::Bool(true)),
+                ty: boolean,
+                origin,
+            });
+        if !non_null {
+            result = i::Expr {
+                kind: i::ExprKind::Unary {
+                    op: i::UnOp::Not,
+                    operand: Box::new(result),
+                    mark: mark(false, false),
+                    scratch: i::Scratch::default(),
+                },
+                ty: boolean,
+                origin,
+            };
+        }
+        Some(result)
     }
     fn narrow_read(&mut self, id: h::ExprId, mut value: i::Expr) -> i::Expr {
         if self.typed.narrowed[id]
@@ -2100,9 +2242,10 @@ impl<'a, 'b> Function<'a, 'b> {
                         how: i::Use::Read,
                     },
                     ty,
-                    origin,
+                    origin: i::Origin::Source(self.spans.exprs[source]),
                 };
-                out.push(stmt(i::StmtKind::Drop(read), origin));
+                let check_origin = read.origin;
+                out.push(stmt(i::StmtKind::Drop(read), check_origin));
                 target.steps.pop();
             }
         }
@@ -2389,6 +2532,18 @@ fn origin_span(origin: i::Origin) -> Span {
     match origin {
         i::Origin::Source(s) | i::Origin::Made(s) | i::Origin::Raw(s) | i::Origin::Host(s) => s,
     }
+}
+pub(super) fn stable_read(expr: &i::Expr) -> bool {
+    matches!(
+        expr.kind,
+        i::ExprKind::Use {
+            how: i::Use::Read,
+            ..
+        }
+    ) && stable_place(expr)
+}
+pub(super) fn stable_place(expr: &i::Expr) -> bool {
+    matches!(&expr.kind, i::ExprKind::Use { place, .. } if place.steps.iter().all(|step| !matches!(step, i::Step::Unwrap { proved: false })))
 }
 fn simple(e: &i::Expr) -> bool {
     matches!(e.kind, i::ExprKind::Lit(_))

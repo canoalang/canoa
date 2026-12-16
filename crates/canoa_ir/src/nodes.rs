@@ -734,7 +734,7 @@ pub enum Callee {
 }
 
 /// An item of this file, or an item of another module by its entry in `FileIr::others`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ItemRef {
     Own(ItemId),
     Other(OtherId),
@@ -778,7 +778,7 @@ pub enum Step {
     Unwrap { proved: bool },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Root {
     Local(LocalId),
     State(ItemRef),

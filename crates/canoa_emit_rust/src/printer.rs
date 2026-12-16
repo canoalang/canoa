@@ -1115,7 +1115,7 @@ impl Body<'_> {
             ExprKind::Lit(lit) => w.text(&literal(lit)),
             ExprKind::Coalesce(left, right) => {
                 w.text("match ");
-                self.expr(w, left, At::Any, Want::Natural);
+                self.expr(w, left, At::Any, Want::Owned);
                 w.text(
                     " { ::std::option::Option::Some(cn_v) => cn_v, ::std::option::Option::None => ",
                 );

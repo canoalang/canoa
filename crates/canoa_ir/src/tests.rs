@@ -438,3 +438,314 @@ fn swift_legalization_must_remove_expression_exits() {
     ir.legal_for = Some(canoa_base::Target::Swift);
     validate(&ir);
 }
+
+pub(super) fn optional_proof_ir() -> (FileIr, TypeId) {
+    let mut ir = sample();
+    let optional = ir.types.push(Type::Optional(INT));
+    ir.classes.push(TypeClass::Plain);
+    let f = function(&mut ir);
+    f.locals[LocalId(0)].ty = optional;
+    f.locals[LocalId(0)].kind = LocalKind::Let;
+    f.body.stmts = vec![stmt(StmtKind::Let {
+        local: LocalId(0),
+        init: Some(expr(ExprKind::Lit(Lit::Null), optional)),
+    })];
+    (ir, optional)
+}
+fn optional_read(optional: TypeId) -> Expr {
+    expr(
+        ExprKind::Use {
+            place: Place {
+                root: Root::Local(LocalId(0)),
+                steps: Vec::new(),
+            },
+            how: Use::Read,
+        },
+        optional,
+    )
+}
+fn presence_test(optional: TypeId, ne: bool) -> Expr {
+    expr(
+        ExprKind::Binary {
+            op: if ne { BinOp::Ne } else { BinOp::Eq },
+            lhs: Box::new(optional_read(optional)),
+            rhs: Box::new(expr(ExprKind::Lit(Lit::Null), optional)),
+            mark: OpMark {
+                proof: Proof::NoCheck,
+                zero_test: false,
+                non_negative: false,
+                in_index: false,
+            },
+            scratch: Scratch::default(),
+        },
+        BOOL,
+    )
+}
+fn proved_read(optional: TypeId, step: bool) -> Expr {
+    if step {
+        expr(
+            ExprKind::Use {
+                place: Place {
+                    root: Root::Local(LocalId(0)),
+                    steps: vec![Step::Unwrap { proved: true }],
+                },
+                how: Use::Read,
+            },
+            INT,
+        )
+    } else {
+        expr(
+            ExprKind::Unwrap {
+                operand: Box::new(optional_read(optional)),
+                proved: true,
+            },
+            INT,
+        )
+    }
+}
+fn assign_optional(value: Expr) -> Stmt {
+    stmt(StmtKind::Assign {
+        place: Place {
+            root: Root::Local(LocalId(0)),
+            steps: Vec::new(),
+        },
+        op: None,
+        value,
+        mark: OpMark {
+            proof: Proof::NoCheck,
+            zero_test: false,
+            non_negative: false,
+            in_index: false,
+        },
+        scratch: Scratch::default(),
+    })
+}
+
+#[test]
+fn v5_accepts_test_assignment_and_scope_proofs() {
+    for step in [true, false] {
+        let (mut ir, optional) = optional_proof_ir();
+        function(&mut ir).body.stmts.extend([
+            stmt(StmtKind::Scope(Block {
+                stmts: vec![stmt(StmtKind::If {
+                    cond: presence_test(optional, false),
+                    then: Block {
+                        stmts: vec![stmt(StmtKind::Return(Some(lit(0))))],
+                    },
+                    els: Block::default(),
+                })],
+            })),
+            stmt(StmtKind::Return(Some(proved_read(optional, step)))),
+        ]);
+        validate(&ir);
+        let (mut ir, optional) = optional_proof_ir();
+        function(&mut ir).body.stmts.extend([
+            assign_optional(lit(1)),
+            stmt(StmtKind::Return(Some(proved_read(optional, step)))),
+        ]);
+        validate(&ir);
+    }
+}
+
+#[test]
+#[should_panic(expected = "V5")]
+fn v5_rejects_a_proved_read_without_a_proof() {
+    let (mut ir, optional) = optional_proof_ir();
+    function(&mut ir)
+        .body
+        .stmts
+        .push(stmt(StmtKind::Return(Some(proved_read(optional, true)))));
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V5")]
+fn v5_rejects_the_null_branch_as_a_presence_proof() {
+    let (mut ir, optional) = optional_proof_ir();
+    function(&mut ir).body.stmts.push(stmt(StmtKind::If {
+        cond: presence_test(optional, false),
+        then: Block {
+            stmts: vec![stmt(StmtKind::Return(Some(proved_read(optional, false))))],
+        },
+        els: Block {
+            stmts: vec![stmt(StmtKind::Return(Some(lit(0))))],
+        },
+    }));
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V5")]
+fn v5_rejects_a_proof_after_nullable_reassignment() {
+    let (mut ir, optional) = optional_proof_ir();
+    function(&mut ir).body.stmts.extend([
+        assign_optional(lit(1)),
+        assign_optional(expr(ExprKind::Lit(Lit::Null), optional)),
+        stmt(StmtKind::Return(Some(proved_read(optional, true)))),
+    ]);
+    validate(&ir);
+}
+
+#[test]
+fn v5_preserves_a_proof_from_a_surviving_loop_break() {
+    let (mut ir, optional) = optional_proof_ir();
+    function(&mut ir).body.stmts.extend([
+        stmt(StmtKind::While {
+            label: None,
+            cond: expr(ExprKind::Lit(Lit::Bool(true)), BOOL),
+            body: Block {
+                stmts: vec![
+                    stmt(StmtKind::If {
+                        cond: presence_test(optional, false),
+                        then: Block {
+                            stmts: vec![stmt(StmtKind::Return(Some(lit(0))))],
+                        },
+                        els: Block::default(),
+                    }),
+                    stmt(StmtKind::Break(None)),
+                ],
+            },
+        }),
+        stmt(StmtKind::Return(Some(proved_read(optional, true)))),
+    ]);
+    validate(&ir);
+}
+
+#[test]
+fn v5_uses_backedges_and_does_not_treat_a_return_as_a_backedge() {
+    for (nullable, returns) in [(false, false), (true, true)] {
+        let (mut ir, optional) = optional_proof_ir();
+        let mut body = vec![
+            stmt(StmtKind::Drop(proved_read(optional, true))),
+            assign_optional(if nullable {
+                expr(ExprKind::Lit(Lit::Null), optional)
+            } else {
+                lit(2)
+            }),
+        ];
+        if returns {
+            body.push(stmt(StmtKind::Return(Some(lit(0)))));
+        }
+        function(&mut ir).body.stmts.extend([
+            assign_optional(lit(1)),
+            stmt(StmtKind::While {
+                label: None,
+                cond: expr(ExprKind::Lit(Lit::Bool(false)), BOOL),
+                body: Block { stmts: body },
+            }),
+            stmt(StmtKind::Return(Some(proved_read(optional, false)))),
+        ]);
+        validate(&ir);
+    }
+}
+
+#[test]
+#[should_panic(expected = "V5")]
+fn v5_rejects_a_first_iteration_only_proof() {
+    let (mut ir, optional) = optional_proof_ir();
+    function(&mut ir).body.stmts.extend([
+        assign_optional(lit(1)),
+        stmt(StmtKind::While {
+            label: None,
+            cond: expr(ExprKind::Lit(Lit::Bool(false)), BOOL),
+            body: Block {
+                stmts: vec![
+                    stmt(StmtKind::Drop(proved_read(optional, true))),
+                    assign_optional(expr(ExprKind::Lit(Lit::Null), optional)),
+                ],
+            },
+        }),
+        stmt(StmtKind::Return(Some(lit(0)))),
+    ]);
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V5")]
+fn v5_continue_contributes_to_a_loop_proof() {
+    let (mut ir, optional) = optional_proof_ir();
+    function(&mut ir).body.stmts.extend([
+        assign_optional(lit(1)),
+        stmt(StmtKind::While {
+            label: None,
+            cond: expr(ExprKind::Lit(Lit::Bool(false)), BOOL),
+            body: Block {
+                stmts: vec![
+                    stmt(StmtKind::Drop(proved_read(optional, true))),
+                    assign_optional(expr(ExprKind::Lit(Lit::Null), optional)),
+                    stmt(StmtKind::Continue(None)),
+                ],
+            },
+        }),
+        stmt(StmtKind::Return(Some(lit(0)))),
+    ]);
+    validate(&ir);
+}
+
+#[test]
+fn v5_calls_invalidate_shared_state_but_keep_read_only_roots() {
+    for is_let in [false, true] {
+        let (mut ir, optional) = optional_proof_ir();
+        let state = ItemRef::Own(ItemId(ir.items.len() as u32));
+        ir.items.push(Item {
+            origin: ORIGIN,
+            kind: ItemKind::State(StateCell {
+                name: Name::User("current".into()),
+                vis: Vis::Private,
+                ty: optional,
+                is_let,
+                init: StateInit::Constant(expr(ExprKind::Lit(Lit::Null), optional)),
+                locals: IdVec::new(),
+            }),
+        });
+        let read = expr(
+            ExprKind::Use {
+                place: Place {
+                    root: Root::State(state),
+                    steps: Vec::new(),
+                },
+                how: Use::Read,
+            },
+            optional,
+        );
+        let mut test = presence_test(optional, true);
+        let ExprKind::Binary { lhs, .. } = &mut test.kind else {
+            unreachable!()
+        };
+        **lhs = read;
+        let mut value = proved_read(optional, true);
+        let ExprKind::Use { place, .. } = &mut value.kind else {
+            unreachable!()
+        };
+        place.root = Root::State(state);
+        function(&mut ir).body.stmts = vec![stmt(StmtKind::If {
+            cond: test,
+            then: Block {
+                stmts: vec![
+                    stmt(StmtKind::Expr(expr(
+                        ExprKind::Call(Call {
+                            callee: Callee::Intrinsic(Intrinsic::CorePrint),
+                            type_args: Vec::new(),
+                            args: vec![Arg::Value(lit(1))],
+                            mark: OpMark {
+                                proof: Proof::NoCheck,
+                                zero_test: false,
+                                non_negative: false,
+                                in_index: false,
+                            },
+                            fit_test: false,
+                            scratch: Scratch::default(),
+                        }),
+                        VOID,
+                    ))),
+                    stmt(StmtKind::Return(Some(value))),
+                ],
+            },
+            els: Block {
+                stmts: vec![stmt(StmtKind::Return(Some(lit(0))))],
+            },
+        })];
+        function(&mut ir).locals = IdVec::new();
+        assert_eq!(std::panic::catch_unwind(|| validate(&ir)).is_err(), is_let);
+    }
+}
