@@ -765,6 +765,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(unix)]
     fn changed_and_missing_inputs_preserve_their_initial_hashes() {
         let root = resolved(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
         let dir = root.join("target/benchmark-seal-fixture");
