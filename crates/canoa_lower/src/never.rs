@@ -105,9 +105,9 @@ fn first<'a>(
     let children: Vec<&Expr> = match &value.kind {
         ExprKind::Call(call) => call.args.iter().map(|Arg::Value(value)| value).collect(),
         ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
-        ExprKind::Unary { operand, .. } => vec![operand],
+        ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => vec![operand],
         ExprKind::Binary { lhs, rhs, .. } => vec![lhs, rhs],
-        ExprKind::And(lhs, _) | ExprKind::Or(lhs, _) => vec![lhs],
+        ExprKind::And(lhs, _) | ExprKind::Or(lhs, _) | ExprKind::Coalesce(lhs, _) => vec![lhs],
         ExprKind::Cond { cond, .. } => vec![cond],
         ExprKind::Template(template) => template
             .parts

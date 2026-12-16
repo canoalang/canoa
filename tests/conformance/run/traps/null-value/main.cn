@@ -1,0 +1,9 @@
+fn missing(): int? {
+  return null
+}
+
+export fn main() {
+  print("before")
+  print(missing()!)
+  print("after")
+}

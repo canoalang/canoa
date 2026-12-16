@@ -73,6 +73,7 @@ impl Quiet<'_> {
                 ) && call.args.iter().all(|Arg::Value(value)| self.expr(value))
             }
             ExprKind::Unary { operand, .. } => self.expr(operand),
+            ExprKind::Unwrap { operand, proved } => *proved && self.expr(operand),
             ExprKind::Binary {
                 op, lhs, rhs, mark, ..
             } => {
@@ -86,7 +87,9 @@ impl Quiet<'_> {
                     && self.expr(lhs)
                     && self.expr(rhs)
             }
-            ExprKind::And(lhs, rhs) | ExprKind::Or(lhs, rhs) => self.expr(lhs) && self.expr(rhs),
+            ExprKind::And(lhs, rhs) | ExprKind::Or(lhs, rhs) | ExprKind::Coalesce(lhs, rhs) => {
+                self.expr(lhs) && self.expr(rhs)
+            }
             ExprKind::Cond { cond, then, els } => {
                 self.expr(cond) && self.expr(then) && self.expr(els)
             }
@@ -164,8 +167,13 @@ fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
                 read_expr(value, read);
             }
         }
-        ExprKind::Unary { operand, .. } => read_expr(operand, read),
-        ExprKind::Binary { lhs, rhs, .. } | ExprKind::And(lhs, rhs) | ExprKind::Or(lhs, rhs) => {
+        ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => {
+            read_expr(operand, read)
+        }
+        ExprKind::Binary { lhs, rhs, .. }
+        | ExprKind::And(lhs, rhs)
+        | ExprKind::Or(lhs, rhs)
+        | ExprKind::Coalesce(lhs, rhs) => {
             read_expr(lhs, read);
             read_expr(rhs, read);
         }

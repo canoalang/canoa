@@ -13,10 +13,15 @@ pub fn validate(ir: &FileIr) {
     let mut seen = FxHashSet::default();
     for (id, t) in ir.types.iter() {
         require(seen.insert(t), "V2", origin);
+        if let Type::Optional(inner) = t {
+            require((inner.0 as usize) < ir.types.len(), "V1", origin);
+            require(!matches!(ir.types[*inner], Type::Optional(_)), "V2", origin);
+        }
         require(
             ir.classes[id]
                 == match t {
                     Type::String => TypeClass::SharedHeap,
+                    Type::Optional(inner) => ir.classes[*inner],
                     Type::Named { .. } | Type::Shape { .. } => TypeClass::Owned,
                     _ => TypeClass::Plain,
                 },
@@ -286,6 +291,12 @@ impl<'a, 'b> Visitor<'a, 'b> {
         &self.ir.types[t]
     }
     fn same(&self, actual: TypeId, want: TypeId, o: Origin) {
+        if let Type::Optional(inner) = self.ty(want, o)
+            && !matches!(self.ty(actual, o), Type::Optional(_))
+        {
+            self.same(actual, *inner, o);
+            return;
+        }
         require(
             self.ty(actual, o) == self.ty(want, o) || self.ty(actual, o) == &Type::Never,
             "V3",
@@ -385,9 +396,15 @@ impl<'a, 'b> Visitor<'a, 'b> {
         check_origin(e.origin);
         self.ty(e.ty, e.origin);
         match &e.kind {
+            ExprKind::Lit(Lit::Null) => require(
+                matches!(self.ty(e.ty, e.origin), Type::Optional(_)),
+                "V3",
+                e.origin,
+            ),
             ExprKind::Lit(l) => self.is(
                 e.ty,
                 match l {
+                    Lit::Null => unreachable!("null checked separately"),
                     Lit::Bool(_) => Type::Bool,
                     Lit::Int(_) => Type::Int,
                     Lit::Float(_) => Type::Float,
@@ -535,6 +552,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     if comparison {
                         if matches!(op, BinOp::Eq | BinOp::Ne) {
                             matches!(operand, Type::Bool | Type::Int | Type::Float | Type::String)
+                                || matches!(operand, Type::Optional(_))
+                                    && (matches!(lhs.kind, ExprKind::Lit(Lit::Null))
+                                        || matches!(rhs.kind, ExprKind::Lit(Lit::Null)))
                         } else {
                             matches!(operand, Type::Bool | Type::Int | Type::Float | Type::String)
                         }
@@ -557,6 +577,22 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 self.is(a.ty, Type::Bool, a.origin);
                 self.is(b.ty, Type::Bool, b.origin);
                 self.is(e.ty, Type::Bool, e.origin);
+            }
+            ExprKind::Coalesce(left, right) => {
+                self.expr(left);
+                self.expr(right);
+                let Type::Optional(inner) = *self.ty(left.ty, left.origin) else {
+                    panic!("V3: coalesce needs an optional")
+                };
+                self.same(inner, e.ty, e.origin);
+                self.same(right.ty, e.ty, e.origin);
+            }
+            ExprKind::Unwrap { operand, .. } => {
+                self.expr(operand);
+                let Type::Optional(inner) = *self.ty(operand.ty, operand.origin) else {
+                    panic!("V3: unwrap needs an optional")
+                };
+                self.same(inner, e.ty, e.origin);
             }
             ExprKind::Cond { cond, then, els } => {
                 self.expr(cond);

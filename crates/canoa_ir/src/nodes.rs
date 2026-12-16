@@ -605,6 +605,11 @@ pub enum ExprKind {
     },
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
+    Coalesce(Box<Expr>, Box<Expr>),
+    Unwrap {
+        operand: Box<Expr>,
+        proved: bool,
+    },
     Cond {
         cond: Box<Expr>,
         then: Box<Expr>,
@@ -630,6 +635,7 @@ pub enum FieldFrom {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Lit {
+    Null,
     Bool(bool),
     Int(i64),
     Float(f64),
@@ -815,6 +821,7 @@ pub enum Type {
     Int,
     Float,
     String,
+    Optional(TypeId),
     Shape { shape: ShapeId, args: Vec<TypeId> },
     Named { decl: DeclId, args: Vec<TypeId> },
 }

@@ -118,6 +118,43 @@ fn sample() -> FileIr {
         legal_for: None,
     }
 }
+#[test]
+#[should_panic(expected = "V2")]
+fn a_nested_optional_fails_validation() {
+    let mut ir = sample();
+    let optional = ir.types.push(Type::Optional(INT));
+    ir.classes.push(TypeClass::Plain);
+    ir.types.push(Type::Optional(optional));
+    ir.classes.push(TypeClass::Plain);
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V1")]
+fn an_optional_with_an_invalid_inner_id_fails_validation() {
+    let mut ir = sample();
+    ir.types.push(Type::Optional(TypeId(999)));
+    ir.classes.push(TypeClass::Plain);
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V3")]
+fn an_unwrap_requires_an_optional_operand() {
+    let mut ir = sample();
+    function(&mut ir).body.stmts.insert(
+        0,
+        stmt(StmtKind::Drop(expr(
+            ExprKind::Unwrap {
+                operand: Box::new(lit(1)),
+                proved: false,
+            },
+            INT,
+        ))),
+    );
+    validate(&ir);
+}
+
 fn function(ir: &mut FileIr) -> &mut Func {
     let ItemKind::Fn(f) = &mut ir.items[0].kind else {
         unreachable!()

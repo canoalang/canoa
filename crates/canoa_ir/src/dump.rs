@@ -148,6 +148,7 @@ fn ty(ir: &FileIr, id: TypeId) -> String {
         Type::Int => "int",
         Type::Float => "float",
         Type::String => "string",
+        Type::Optional(inner) => return format!("{}?", ty(ir, inner)),
         Type::Named { decl, .. } => return name(&ir.decls[decl].name),
         Type::Shape { ref args, shape } => {
             return format!(
@@ -305,6 +306,7 @@ impl Dump<'_> {
         let (text, prec) = match &e.kind {
             ExprKind::Lit(l) => (
                 match l {
+                    Lit::Null => "null".into(),
                     Lit::Bool(v) => v.to_string(),
                     Lit::Int(v) => v.to_string(),
                     Lit::Float(v) => {
@@ -317,6 +319,14 @@ impl Dump<'_> {
                     Lit::Str(s) => format!("{s:?}"),
                 },
                 12,
+            ),
+            ExprKind::Coalesce(left, right) => (
+                format!("{} ?? {}", self.expr(left, 2), self.expr(right, 1)),
+                1,
+            ),
+            ExprKind::Unwrap { operand, proved } => (
+                format!("{}!{}", self.expr(operand, 11), flag(*proved, "proved")),
+                11,
             ),
             ExprKind::Use { place, how } => (
                 format!(

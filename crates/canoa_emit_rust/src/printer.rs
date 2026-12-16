@@ -189,6 +189,7 @@ fn spell(name: &Name) -> String {
 /// A literal from its value and its type (`numbers-and-text.md`, sections 2.4 and 8.3).
 fn literal(lit: &Lit) -> String {
     match lit {
+        Lit::Null => "::std::option::Option::None".into(),
         Lit::Bool(value) => value.to_string(),
         Lit::Int(value) => format!("{value}i64"),
         Lit::Float(value) => float_literal(*value),
@@ -416,6 +417,9 @@ impl Module<'_> {
             Type::Float => self.native_type("f64"),
             Type::String if view => return format!("&{}", self.native_type("str")),
             Type::String => self.native_type("String"),
+            Type::Optional(inner) => {
+                return format!("::std::option::Option<{}>", self.type_text(*inner, view));
+            }
             Type::Shape { shape, args } => {
                 let mut name = self.shape_name(*shape);
                 if !args.is_empty() {
@@ -594,7 +598,7 @@ impl Body<'_> {
                 match init {
                     Some(init) => {
                         w.text(" = ");
-                        self.expr(w, init, At::Any, Want::Owned);
+                        self.expected(w, init, At::Any, Want::Owned, local.ty);
                     }
                     None => {
                         w.text(": ");
@@ -652,7 +656,7 @@ impl Body<'_> {
                 w.text("return");
                 if let Some(value) = value {
                     w.text(" ");
-                    self.expr(w, value, At::Any, Want::Owned);
+                    self.expected(w, value, At::Any, Want::Owned, self.func.result);
                 }
                 w.text(";");
             }
@@ -724,7 +728,7 @@ impl Body<'_> {
         let op = match op {
             None => {
                 w.text(" = ");
-                self.expr(w, value, At::Any, Want::Owned);
+                self.expected(w, value, At::Any, Want::Owned, ty);
                 w.text(";");
                 return;
             }
@@ -899,6 +903,18 @@ impl Body<'_> {
         }
     }
 
+    fn expected(&self, w: &mut CodeWriter, e: &Expr, at: At, want: Want, ty: TypeId) {
+        let wrap = matches!(self.ty(ty), Type::Optional(_))
+            && !matches!(self.ty(e.ty), Type::Optional(_) | Type::Never);
+        if wrap {
+            w.text("::std::option::Option::Some(");
+        }
+        self.expr(w, e, if wrap { At::Any } else { at }, want);
+        if wrap {
+            w.text(")");
+        }
+    }
+
     /// Prints `e` inside one mapped range; as an operand, in parentheses unless its form is atomic.
     fn expr(&self, w: &mut CodeWriter, e: &Expr, at: At, want: Want) {
         let (before, after) = self.around(e, want);
@@ -938,6 +954,7 @@ impl Body<'_> {
     /// parentheses as an operand (rule 1). A negative literal is a prefix form in Rust.
     fn atomic(&self, e: &Expr) -> bool {
         match &e.kind {
+            ExprKind::Coalesce(..) | ExprKind::Unwrap { .. } => true,
             ExprKind::Lit(Lit::Int(value)) => *value >= 0,
             // NaN and the infinities are the constants of `f64`.
             ExprKind::Lit(Lit::Float(value)) => !value.is_sign_negative() || !value.is_finite(),
@@ -992,6 +1009,26 @@ impl Body<'_> {
     fn form(&self, w: &mut CodeWriter, e: &Expr) {
         match &e.kind {
             ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Coalesce(left, right) => {
+                w.text("match ");
+                self.expr(w, left, At::Any, Want::Natural);
+                w.text(
+                    " { ::std::option::Option::Some(cn_v) => cn_v, ::std::option::Option::None => ",
+                );
+                self.expr(w, right, At::Any, Want::Owned);
+                w.text(" }");
+            }
+            ExprKind::Unwrap { operand, proved } => {
+                if *proved {
+                    self.expr(w, operand, At::Operand, Want::Natural);
+                    w.text(".unwrap()");
+                } else {
+                    w.text(&self.rt("unwrap"));
+                    w.text("(");
+                    self.expr(w, operand, At::Any, Want::Natural);
+                    w.text(")");
+                }
+            }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.m.ir.record_fields(*ty).expect("record constructor");
                 w.text(&match self.ty(*ty) {
@@ -1008,7 +1045,7 @@ impl Body<'_> {
                     if declaration.indirect {
                         w.text("::std::boxed::Box::new(");
                     }
-                    self.expr(w, &field.value, At::Any, Want::Owned);
+                    self.expected(w, &field.value, At::Any, Want::Owned, declaration.ty);
                     if declaration.indirect {
                         w.text(")");
                     }
@@ -1176,7 +1213,8 @@ impl Body<'_> {
                         Some(ParamMode::Read) => Want::View,
                         Some(ParamMode::Owned) | None => Want::Owned,
                     };
-                    self.expr(w, value, At::Any, want);
+                    let ty = head.locals[head.params[i].local].ty;
+                    self.expected(w, value, At::Any, want, ty);
                 }
                 w.text(")");
             }
@@ -1376,7 +1414,11 @@ impl Body<'_> {
                 self.cast(w, e, "f64");
                 w.text(")");
             }
-            other @ (Type::Void | Type::Never | Type::Named { .. } | Type::Shape { .. }) => {
+            other @ (Type::Void
+            | Type::Never
+            | Type::Named { .. }
+            | Type::Shape { .. }
+            | Type::Optional(_)) => {
                 panic!("a template hole of type {other:?}")
             }
         }

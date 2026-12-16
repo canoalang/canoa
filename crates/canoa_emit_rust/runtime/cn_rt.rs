@@ -19,6 +19,10 @@ const _: () = assert!(usize::BITS == 64);
 const MAX: i64 = 9_007_199_254_740_991;
 const MAX_F: f64 = 9_007_199_254_740_991.0;
 
+pub fn unwrap<T>(value: Option<T>) -> T {
+    value.unwrap_or_else(|| trap("null value"))
+}
+
 // ----- Traps (ERR2, ERR3; `execution.md`, sections 5.3 and 5.5) -----
 
 /// The payload of a trap. `line` is the first line that the trap writes, `canoa: trap: <kind>`,

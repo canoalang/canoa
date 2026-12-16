@@ -1,0 +1,18 @@
+fn keep(value: int?): int? {
+  return value
+}
+
+fn fallback(): int {
+  print("fallback")
+  return 9
+}
+
+export fn main() {
+  const present = keep(7)
+  const missing = keep(null)
+  print(present ?? fallback())
+  print(missing ?? fallback())
+  print(keep(5)!)
+  print(keep(null) == null)
+  print(keep(3) != null)
+}

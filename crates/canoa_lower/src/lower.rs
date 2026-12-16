@@ -122,6 +122,7 @@ pub(crate) fn lower(
             h::TypeData::Int => i::Type::Int,
             h::TypeData::Float => i::Type::Float,
             h::TypeData::String => i::Type::String,
+            h::TypeData::Optional(inner) => i::Type::Optional(ctx.type_ids[inner.index()]),
             h::TypeData::Shape(fields) => {
                 let fields = fields
                     .iter()
@@ -346,6 +347,7 @@ fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
     }
     ir.classes.push(match ty {
         i::Type::String => i::TypeClass::SharedHeap,
+        i::Type::Optional(inner) => ir.classes[inner],
         i::Type::Named { .. } | i::Type::Shape { .. } => i::TypeClass::Owned,
         _ => i::TypeClass::Plain,
     });
@@ -673,6 +675,7 @@ impl Module<'_> {
             h::Ty::Float => i::Type::Float,
             h::Ty::Bool => i::Type::Bool,
             h::Ty::String => i::Type::String,
+            h::Ty::Optional(inner) => i::Type::Optional(self.type_of(inner)),
             h::Ty::Never => i::Type::Never,
             h::Ty::Shape(fields) => {
                 let fields = fields
@@ -816,6 +819,7 @@ fn copy_head(ty: i::TypeId, name: &str, vis: i::Vis, origin: i::Origin) -> i::Fu
 
 fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
     match value {
+        h::Lit::Null => i::Lit::Null,
         h::Lit::Bool(value) => i::Lit::Bool(value),
         h::Lit::Str(value) => i::Lit::Str(value),
         h::Lit::Float(value) => i::Lit::Float(value.parse().expect("checked float")),
@@ -966,14 +970,16 @@ impl<'a, 'b> Function<'a, 'b> {
     }
     fn expr(&mut self, id: h::ExprId, out: &mut Vec<i::Stmt>, store: bool) -> i::Expr {
         let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
+        let original = self.ctx.type_ids[self.typed.uncoerced[id].index()];
         let origin = i::Origin::Source(self.spans.exprs[id]);
         let expression = self.body.exprs[id].clone();
         let kind = match expression {
             h::Expr::Lit(lit) => i::ExprKind::Lit(match lit {
+                h::Lit::Null => i::Lit::Null,
                 h::Lit::Bool(v) => i::Lit::Bool(v),
                 h::Lit::Str(s) => i::Lit::Str(s),
                 h::Lit::Int(s) => {
-                    if self.ctx.out.types[ty] == i::Type::Float {
+                    if self.ctx.out.types[original] == i::Type::Float {
                         i::Lit::Float(
                             h::whole_literal_float(&s)
                                 .expect("an exactly represented float literal"),
@@ -1126,7 +1132,20 @@ impl<'a, 'b> Function<'a, 'b> {
                 };
                 return self.convert_and_store(value, ty, store);
             }
-            h::Expr::Record(parts) => return self.record(parts, ty, out, origin),
+            h::Expr::Record(parts) => {
+                let value = self.record(parts, original, out, origin);
+                return self.convert_and_store(value, ty, store);
+            }
+            h::Expr::Force(value) => {
+                let operand = self.expr(value, out, false);
+                if !matches!(self.ctx.out.types[operand.ty], i::Type::Optional(_)) {
+                    return self.convert_and_store(operand, ty, store);
+                }
+                i::ExprKind::Unwrap {
+                    operand: Box::new(operand),
+                    proved: false,
+                }
+            }
             h::Expr::Unary(op, value) => {
                 let operand = self.expr(value, out, false);
                 if let i::ExprKind::Lit(i::Lit::Int(v)) = operand.kind
@@ -1167,7 +1186,50 @@ impl<'a, 'b> Function<'a, 'b> {
                 };
                 let mut right_prefix = Vec::new();
                 let rhs = self.expr(right, &mut right_prefix, false);
-                if matches!(op, h::BinOp::And | h::BinOp::Or) {
+                if op == h::BinOp::Coalesce {
+                    if !matches!(self.ctx.out.types[lhs.ty], i::Type::Optional(_)) {
+                        return self.convert_and_store(lhs, ty, store);
+                    }
+                    if !right_prefix.is_empty() {
+                        let bool_ty = self.primitive(i::Type::Bool);
+                        let cond = i::Expr {
+                            kind: i::ExprKind::Binary {
+                                op: i::BinOp::Ne,
+                                lhs: Box::new(lhs.clone()),
+                                rhs: Box::new(i::Expr {
+                                    kind: i::ExprKind::Lit(i::Lit::Null),
+                                    ty: lhs.ty,
+                                    origin,
+                                }),
+                                mark: mark(false, false),
+                                scratch: i::Scratch::default(),
+                            },
+                            ty: bool_ty,
+                            origin,
+                        };
+                        let i::Type::Optional(inner) = self.ctx.out.types[lhs.ty] else {
+                            unreachable!()
+                        };
+                        let present = i::Expr {
+                            kind: i::ExprKind::Unwrap {
+                                operand: Box::new(lhs),
+                                proved: true,
+                            },
+                            ty: inner,
+                            origin,
+                        };
+                        let present = self.convert_and_store(present, ty, store);
+                        return self.conditional(
+                            cond,
+                            (present, Vec::new()),
+                            (rhs, right_prefix),
+                            out,
+                            origin,
+                            ty,
+                        );
+                    }
+                    i::ExprKind::Coalesce(Box::new(lhs), Box::new(rhs))
+                } else if matches!(op, h::BinOp::And | h::BinOp::Or) {
                     if !right_prefix.is_empty() {
                         return self.lazy_bool(
                             lhs,
@@ -1233,11 +1295,18 @@ impl<'a, 'b> Function<'a, 'b> {
                 let then = self.expr(then, &mut a, store);
                 let mut b = Vec::new();
                 let els = self.expr(otherwise, &mut b, store);
-                return self.conditional(cond, (then, a), (els, b), out, origin);
+                return self.conditional(cond, (then, a), (els, b), out, origin, ty);
             }
             _ => unreachable!("unsupported source expressions never lower"),
         };
         let actual = match &kind {
+            i::ExprKind::Lit(lit) => match lit {
+                i::Lit::Null => original,
+                i::Lit::Bool(_) => self.primitive(i::Type::Bool),
+                i::Lit::Int(_) => self.primitive(i::Type::Int),
+                i::Lit::Float(_) => self.primitive(i::Type::Float),
+                i::Lit::Str(_) => self.primitive(i::Type::String),
+            },
             i::ExprKind::Binary { op, lhs, rhs, .. }
                 if !matches!(
                     op,
@@ -1263,7 +1332,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 op: i::UnOp::Neg,
                 ..
             } => operand.ty,
-            _ => ty,
+            _ => original,
         };
         let value = i::Expr {
             kind,
@@ -1273,9 +1342,13 @@ impl<'a, 'b> Function<'a, 'b> {
         self.convert_and_store(value, ty, store)
     }
     fn convert_and_store(&mut self, expr: i::Expr, want: i::TypeId, store: bool) -> i::Expr {
+        let base = match self.ctx.out.types[want] {
+            i::Type::Optional(inner) => inner,
+            _ => want,
+        };
         let expr = if expr.ty != want
             && self.ctx.out.types[expr.ty] == i::Type::Int
-            && self.ctx.out.types[want] == i::Type::Float
+            && self.ctx.out.types[base] == i::Type::Float
         {
             let origin = expr.origin;
             i::Expr {
@@ -1285,7 +1358,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     false,
                     false,
                 )),
-                ty: want,
+                ty: base,
                 origin,
             }
         } else {
@@ -1300,11 +1373,11 @@ impl<'a, 'b> Function<'a, 'b> {
         else_branch: (i::Expr, Vec<i::Stmt>),
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
+        ty: i::TypeId,
     ) -> i::Expr {
         let (then, mut a) = then_branch;
         let (els, mut b) = else_branch;
         self.temps += 1;
-        let ty = then.ty;
         let local = self.locals.push(i::Local {
             name: i::Name::Temp {
                 prefix: i::TempPrefix::T,
@@ -1369,9 +1442,23 @@ impl<'a, 'b> Function<'a, 'b> {
             origin,
         };
         if and {
-            self.conditional(lhs, (rhs, prefix), (fixed, Vec::new()), out, origin)
+            self.conditional(
+                lhs,
+                (rhs, prefix),
+                (fixed, Vec::new()),
+                out,
+                origin,
+                boolean,
+            )
         } else {
-            self.conditional(lhs, (fixed, Vec::new()), (rhs, prefix), out, origin)
+            self.conditional(
+                lhs,
+                (fixed, Vec::new()),
+                (rhs, prefix),
+                out,
+                origin,
+                boolean,
+            )
         }
     }
     fn place(&mut self, id: h::ExprId) -> i::Place {

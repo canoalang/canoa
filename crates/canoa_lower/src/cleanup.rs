@@ -232,9 +232,12 @@ fn printed_type_uses<'a>(
                     value(arg, need, target);
                 }
             }
-            ExprKind::Unary { operand, .. } => value(operand, need, target),
+            ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => {
+                value(operand, need, target)
+            }
             ExprKind::Binary { lhs, rhs, .. }
             | ExprKind::And(lhs, rhs)
+            | ExprKind::Coalesce(lhs, rhs)
             | ExprKind::Or(lhs, rhs) => {
                 value(lhs, need, target);
                 value(rhs, need, target);
@@ -302,6 +305,7 @@ fn printed_type_uses<'a>(
         let mut pending = vec![ty];
         while let Some(ty) = pending.pop() {
             match &ir.types[ty] {
+                Type::Optional(inner) => pending.push(*inner),
                 Type::Named { decl, args } => {
                     used.insert(*decl);
                     pending.extend(args);
@@ -403,8 +407,13 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
                 expr(value, visit, copy);
             }
         }
-        ExprKind::Unary { operand, .. } => expr(operand, visit, copy),
-        ExprKind::Binary { lhs, rhs, .. } | ExprKind::And(lhs, rhs) | ExprKind::Or(lhs, rhs) => {
+        ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => {
+            expr(operand, visit, copy)
+        }
+        ExprKind::Binary { lhs, rhs, .. }
+        | ExprKind::And(lhs, rhs)
+        | ExprKind::Or(lhs, rhs)
+        | ExprKind::Coalesce(lhs, rhs) => {
             expr(lhs, visit, copy);
             expr(rhs, visit, copy);
         }

@@ -110,6 +110,7 @@ fn kotlin_type(ir: &FileIr, ty: &Type) -> String {
         Type::Int => "Long",
         Type::Float => "Double",
         Type::String => "String",
+        Type::Optional(inner) => return format!("{}?", kotlin_type(ir, &ir.types[*inner])),
         Type::Named { decl, .. } => return spell(&ir.decls[*decl].name),
         Type::Shape { shape, args } => {
             let name = ir.shapes[*shape].native_name();
@@ -798,6 +799,24 @@ impl Printer<'_> {
     fn expr(&self, w: &mut CodeWriter, fx: Fx<'_>, expr: &Expr) {
         w.mapped(expr.origin, |w| match &expr.kind {
             ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Coalesce(left, right) => {
+                w.text("(");
+                self.expr(w, fx, left);
+                w.text(" ?: ");
+                self.expr(w, fx, right);
+                w.text(")");
+            }
+            ExprKind::Unwrap { operand, proved } => {
+                if *proved {
+                    w.text("(");
+                    self.expr(w, fx, operand);
+                    w.text(")!!");
+                } else {
+                    w.text("cnUnwrap(");
+                    self.expr(w, fx, operand);
+                    w.text(")");
+                }
+            }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.ir.record_fields(*ty).expect("record constructor");
                 w.text(&kotlin_type(self.ir, self.ty(*ty)));
@@ -880,6 +899,8 @@ impl Printer<'_> {
                 Shape::Negative
             }
             ExprKind::Lit(_) => Shape::Atom,
+            ExprKind::Coalesce(..) => Shape::Paren,
+            ExprKind::Unwrap { .. } => Shape::Call,
             ExprKind::Record { .. } => Shape::Call,
             ExprKind::Use {
                 how: canoa_ir::Use::Store(canoa_ir::StoreMark::Copy(_)),
@@ -1140,6 +1161,7 @@ impl Printer<'_> {
                         w.text(")");
                     }
                     Type::Int
+                    | Type::Optional(_)
                     | Type::Bool
                     | Type::Void
                     | Type::Never
@@ -1290,6 +1312,7 @@ fn text_shape(parts: &[Part<'_>]) -> Shape {
 /// A literal by numbers-and-text, section 2.4; a string by section 8.3.
 fn literal(lit: &Lit) -> String {
     match lit {
+        Lit::Null => "null".into(),
         Lit::Bool(value) => value.to_string(),
         Lit::Int(value) => format!("{value}L"),
         Lit::Float(value) if value.is_nan() => "Double.NaN".into(),

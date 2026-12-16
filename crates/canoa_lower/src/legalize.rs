@@ -249,7 +249,9 @@ impl Pass<'_> {
                     }
                 }
             }
-            ExprKind::Unary { operand, .. } => self.expr(operand, prefix),
+            ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => {
+                self.expr(operand, prefix)
+            }
             ExprKind::Binary {
                 op,
                 lhs,
@@ -274,7 +276,9 @@ impl Pass<'_> {
                     }
                 }
             }
-            ExprKind::And(left, right) | ExprKind::Or(left, right) => {
+            ExprKind::And(left, right)
+            | ExprKind::Or(left, right)
+            | ExprKind::Coalesce(left, right) => {
                 self.expr(left, prefix);
                 let mut later = Vec::new();
                 self.expr(right, &mut later);
