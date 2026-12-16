@@ -830,7 +830,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             && let Some(path) = self.write_paths[receiver.index()]
         {
             let replaces = !matches!(&self.check.sigs.defs[&def].kind,
-                DefKind::Fn { intrinsic: Some(key), .. } if key.as_ref() == "array.push");
+                DefKind::Fn { intrinsic: Some(key), .. } if key.starts_with("array."));
             paths.push((path, replaces));
         }
         paths

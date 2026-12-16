@@ -1209,6 +1209,71 @@ impl<'a> Body<'a> {
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call, args: &[Operand]) {
         match key {
+            Intrinsic::ArrayFirst | Intrinsic::ArrayLast => {
+                let Type::Array(element) = self.ty(arg(call, 0).ty) else {
+                    unreachable!()
+                };
+                let flat = matches!(self.ty(*element), Type::Optional(_));
+                if flat {
+                    w.text("cnFlat(");
+                }
+                w.text("(");
+                self.expr(w, arg(call, 0));
+                w.text(if key == Intrinsic::ArrayFirst {
+                    ").first"
+                } else {
+                    ").last"
+                });
+                if flat {
+                    w.text(")");
+                }
+            }
+            Intrinsic::ArrayPop
+            | Intrinsic::ArrayShift
+            | Intrinsic::ArrayUnshift
+            | Intrinsic::ArrayClear
+            | Intrinsic::ArraySwap
+            | Intrinsic::ArrayReverse => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let (name, array) = self.place_mode(place, true);
+                let Type::Array(element) = self.ty(array) else {
+                    unreachable!()
+                };
+                let flat = matches!(key, Intrinsic::ArrayPop | Intrinsic::ArrayShift)
+                    && matches!(self.ty(*element), Type::Optional(_));
+                if flat {
+                    w.text("cnFlat(");
+                }
+                match key {
+                    Intrinsic::ArrayShift | Intrinsic::ArrayUnshift | Intrinsic::ArraySwap => {
+                        w.text(match key {
+                            Intrinsic::ArrayShift => "cnShift(&",
+                            Intrinsic::ArrayUnshift => "cnUnshift(&",
+                            _ => "cnSwap(&",
+                        });
+                        w.text(&name);
+                        for argument in &call.args[1..] {
+                            w.text(", ");
+                            self.expr(w, argument.as_value().expect("value"));
+                        }
+                        w.text(")");
+                    }
+                    _ => {
+                        w.text(&name);
+                        w.text(match key {
+                            Intrinsic::ArrayPop => ".popLast()",
+                            Intrinsic::ArrayClear => ".removeAll()",
+                            Intrinsic::ArrayReverse => ".reverse()",
+                            _ => unreachable!(),
+                        });
+                    }
+                }
+                if flat {
+                    w.text(")");
+                }
+            }
             Intrinsic::ArrayAt => {
                 let Type::Array(element) = self.ty(arg(call, 0).ty) else {
                     unreachable!()

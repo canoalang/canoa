@@ -45,9 +45,11 @@ enum Rt {
     SizeLimit,
     Sized,
     PushAll,
+    SpliceAll,
+    Swap,
 }
 
-const RT_NAMES: [&str; 19] = [
+const RT_NAMES: [&str; 21] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -67,6 +69,8 @@ const RT_NAMES: [&str; 19] = [
     "cn_sizeLimit",
     "cn_sized",
     "cn_pushAll",
+    "cn_spliceAll",
+    "cn_swap",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -1230,7 +1234,15 @@ impl<'a> Printer<'a> {
                     | Intrinsic::MathRound
                     | Intrinsic::MathSqrt => true,
                     Intrinsic::StringCount | Intrinsic::ArrayLength => true,
-                    Intrinsic::ArrayAt => false,
+                    Intrinsic::ArrayAt
+                    | Intrinsic::ArrayFirst
+                    | Intrinsic::ArrayLast
+                    | Intrinsic::ArrayPop
+                    | Intrinsic::ArrayShift
+                    | Intrinsic::ArrayUnshift
+                    | Intrinsic::ArrayClear
+                    | Intrinsic::ArraySwap
+                    | Intrinsic::ArrayReverse => false,
                     Intrinsic::ArrayPush => false,
                 },
             },
@@ -1466,6 +1478,57 @@ impl<'a> Printer<'a> {
             Callee::Intrinsic(key) => key,
         };
         match key {
+            Intrinsic::ArrayFirst | Intrinsic::ArrayLast => {
+                w.text("(");
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                w.text(if key == Intrinsic::ArrayFirst {
+                    "[0] ?? null)"
+                } else {
+                    ".at(-1) ?? null)"
+                });
+            }
+            Intrinsic::ArrayPop
+            | Intrinsic::ArrayShift
+            | Intrinsic::ArrayUnshift
+            | Intrinsic::ArrayClear
+            | Intrinsic::ArraySwap
+            | Intrinsic::ArrayReverse => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let name = self.read_place(fx, place);
+                match key {
+                    Intrinsic::ArrayUnshift => {
+                        self.rt(w, Rt::SpliceAll);
+                        w.text("(");
+                        w.text(&name);
+                        w.text(", 0, 0, ");
+                        self.expr(w, fx, arg(call, 1));
+                        w.text(")");
+                    }
+                    Intrinsic::ArraySwap => {
+                        self.rt(w, Rt::Swap);
+                        w.text("(");
+                        w.text(&name);
+                        w.text(", ");
+                        self.expr(w, fx, arg(call, 1));
+                        w.text(", ");
+                        self.expr(w, fx, arg(call, 2));
+                        w.text(")");
+                    }
+                    _ => {
+                        w.text("(");
+                        w.text(&name);
+                        w.text(match key {
+                            Intrinsic::ArrayPop => ".pop() ?? null)",
+                            Intrinsic::ArrayShift => ".shift() ?? null)",
+                            Intrinsic::ArrayClear => ".length = 0)",
+                            Intrinsic::ArrayReverse => ".reverse())",
+                            _ => unreachable!(),
+                        });
+                    }
+                }
+            }
             Intrinsic::ArrayAt => {
                 w.text("(");
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), true);

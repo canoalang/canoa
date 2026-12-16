@@ -252,12 +252,13 @@ fn array_size_limits_cannot_be_caught_as_traps() {
             "push" => cn_rt::push(&mut values, ()),
             "spread" => cn_rt::spread(&mut values, &[()]),
             "move" => cn_rt::spread_move(&mut values, vec![()]),
+            "front" => cn_rt::arr_insert_front(&mut values, vec![()]),
             "size" => cn_rt::grow(2_147_483_648),
             _ => unreachable!(),
         }));
         return;
     }
-    for scene in ["push", "spread", "move", "size"] {
+    for scene in ["push", "spread", "move", "front", "size"] {
         let output = Command::new(std::env::current_exe().expect("test executable"))
             .args([
                 "--exact",

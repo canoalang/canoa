@@ -24,3 +24,7 @@ check/types-array-methods.cn
 conformance/run/types/arrays-methods
 conformance/run/types/arrays-push-outside
 conformance/run/types/arrays-push-exits
+conformance/run/types/arrays-reorder
+conformance/run/types/arrays-swap-outside
+conformance/run/types/arrays-swap-receiver-outside
+conformance/run/types/arrays-swap-wide

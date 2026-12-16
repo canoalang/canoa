@@ -1,0 +1,57 @@
+type Note = { text: string }
+fn mark(value: int): int { print(value); return value }
+fn selected(flag: bool): int[]? { if (flag) { return [5] }; return null }
+export fn main() {
+  let values = [1, 2, 3]
+  const saved = values
+  print(values.first() ?? -1); print(values.last() ?? -1)
+  print(values.pop() ?? -1); print(values.shift() ?? -1)
+  values.unshift(mark(4), mark(5))
+  values.swap(mark(0), mark(2))
+  values.swap(1, 1)
+  values.reverse()
+  print(values.first() ?? -1); print(values.last() ?? -1)
+  print(saved.first() ?? -1); print(saved.last() ?? -1)
+  values.clear()
+  print(values.length); print(values.pop() ?? -1); print(values.shift() ?? -1)
+  print(values.first() ?? -1); print(values.last() ?? -1)
+  let nullable: (int?)[] = [null, 7, null]
+  print(nullable.first() ?? -1); print(nullable.last() ?? -1)
+  print(nullable.pop() ?? -1); print(nullable.length)
+  print(nullable.shift() ?? -1); print(nullable.length)
+  print(nullable.first() ?? -1); print(nullable.last() ?? -1)
+  let notes: Note[] = [{ text: "a" }, { text: "b" }]
+  const old = notes
+  let view = notes.first()!
+  view.text = "view"
+  let removed = notes.shift()!
+  removed.text = "removed"
+  print(notes.first()!.text); print(old.first()!.text)
+  print(view.text); print(removed.text)
+  let nested = [[1], [2]]
+  const original = nested
+  nested[mark(0)].unshift(mark(3))
+  nested[0].reverse()
+  print(nested[0].first() ?? -1); print(nested[0].last() ?? -1)
+  print(original[0].length)
+  const moved = nested.pop()!
+  print(moved[0]); print(nested.length)
+  let maybe = selected(true)
+  maybe?.unshift(mark(6))
+  print(maybe?.first() ?? -1)
+  maybe?.clear(); maybe?.reverse()
+  print(maybe?.length ?? -1)
+  let absent = selected(false)
+  absent?.swap(mark(77), mark(88))
+  print(absent?.first() ?? -1)
+  let discarded = [1, 2, 3]
+  discarded.pop(); discarded.shift()
+  print(discarded.length)
+  discarded.unshift(); discarded.reverse(); discarded.swap(0, 0)
+  print(discarded.first() ?? -1)
+  let guarded = selected(true)
+  if (guarded != null) {
+    guarded.reverse(); guarded.clear()
+    print(guarded.length)
+  }
+}

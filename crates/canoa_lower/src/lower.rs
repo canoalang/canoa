@@ -1738,7 +1738,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     h::DefKind::Fn { intrinsic, .. } => intrinsic.as_deref(),
                     _ => None,
                 };
-                if matches!(key, Some("array.at" | "array.push")) {
+                if key.is_some_and(|key| key.starts_with("array.")) {
                     return self.array_call(
                         callee,
                         args,
@@ -2118,7 +2118,8 @@ impl<'a, 'b> Function<'a, 'b> {
         let h::Expr::Member { receiver, .. } = self.body.exprs[callee] else {
             unreachable!()
         };
-        if key == "array.push" {
+        let operation = intrinsic(key);
+        if i::info(operation).changes_receiver {
             let mut target = if let Some(place) = self.chain_places.get(&receiver) {
                 place.clone()
             } else {
@@ -2146,64 +2147,90 @@ impl<'a, 'b> Function<'a, 'b> {
                 });
                 array = inner;
             }
-            let mut parts = Vec::new();
-            for arg in args {
-                let (value, spread) = match arg {
-                    h::Arg::Value(value) => (value, false),
-                    h::Arg::Spread(value) => (value, true),
-                    h::Arg::Mut(_) => unreachable!("checked value argument"),
-                };
-                let value = self.expr(value, out, true);
-                let value = self.field_value(value, out);
-                parts.push(if spread {
-                    i::ArrayPart::Spread(value)
-                } else {
-                    i::ArrayPart::Elem(value)
-                });
+            let mut arguments = vec![i::Arg::Mut(target, i::MutPass::InPlace)];
+            if matches!(
+                operation,
+                i::Intrinsic::ArrayPush | i::Intrinsic::ArrayUnshift
+            ) {
+                let mut parts = Vec::new();
+                for arg in args {
+                    let (value, spread) = match arg {
+                        h::Arg::Value(value) => (value, false),
+                        h::Arg::Spread(value) => (value, true),
+                        h::Arg::Mut(_) => unreachable!("checked value argument"),
+                    };
+                    let value = self.expr(value, out, true);
+                    let value = self.field_value(value, out);
+                    parts.push(if spread {
+                        i::ArrayPart::Spread(value)
+                    } else {
+                        i::ArrayPart::Elem(value)
+                    });
+                }
+                let values = self.temp(
+                    i::Expr {
+                        kind: i::ExprKind::Array(parts),
+                        ty: array,
+                        origin,
+                    },
+                    out,
+                );
+                arguments.push(i::Arg::Value(values));
+            } else {
+                for arg in args {
+                    let h::Arg::Value(value) = arg else {
+                        unreachable!("checked value argument")
+                    };
+                    let value = self.expr(value, out, false);
+                    let value = self.temp(value, out);
+                    arguments.push(i::Arg::Value(value));
+                }
             }
-            let values = self.temp(
-                i::Expr {
-                    kind: i::ExprKind::Array(parts),
-                    ty: array,
-                    origin,
-                },
-                out,
-            );
-            return i::Expr {
+            let result = i::Expr {
                 kind: i::ExprKind::Call(call(
-                    i::Callee::Intrinsic(i::Intrinsic::ArrayPush),
-                    vec![
-                        i::Arg::Mut(target, i::MutPass::InPlace),
-                        i::Arg::Value(values),
-                    ],
+                    i::Callee::Intrinsic(operation),
+                    arguments,
                     false,
                     false,
                 )),
                 ty: actual,
                 origin,
             };
+            return self.convert_and_store(result, want, store);
         }
         let receiver = self.expr(receiver, out, false);
-        let [h::Arg::Value(index)] = args.as_slice() else {
-            unreachable!("checked at argument")
-        };
-        let mut prefix = Vec::new();
-        let index = self.expr(*index, &mut prefix, false);
-        let receiver = if prefix.is_empty()
-            && stable_read(&receiver)
-            && (simple(&index)
-                || matches!(&index.kind, i::ExprKind::Use { place, .. } if place.steps.is_empty()))
-        {
+        let mut arguments = Vec::new();
+        let receiver = if operation == i::Intrinsic::ArrayAt {
+            let [h::Arg::Value(index)] = args.as_slice() else {
+                unreachable!("checked at argument")
+            };
+            let mut prefix = Vec::new();
+            let index = self.expr(*index, &mut prefix, false);
+            let receiver = if prefix.is_empty()
+                && stable_read(&receiver)
+                && (simple(&index)
+                    || matches!(&index.kind, i::ExprKind::Use { place, .. } if place.steps.is_empty()))
+            {
+                receiver
+            } else {
+                self.temp(receiver, out)
+            };
+            out.extend(prefix);
+            arguments.push(i::Arg::Value(self.temp(index, out)));
             receiver
         } else {
-            self.temp(receiver, out)
+            assert!(args.is_empty(), "checked endpoint arguments");
+            if stable_read(&receiver) {
+                receiver
+            } else {
+                self.temp(receiver, out)
+            }
         };
-        out.extend(prefix);
-        let index = self.temp(index, out);
+        arguments.insert(0, i::Arg::Value(receiver));
         let result = i::Expr {
             kind: i::ExprKind::Call(call(
-                i::Callee::Intrinsic(i::Intrinsic::ArrayAt),
-                vec![i::Arg::Value(receiver), i::Arg::Value(index)],
+                i::Callee::Intrinsic(operation),
+                arguments,
                 false,
                 false,
             )),
@@ -3319,6 +3346,16 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "core.trap" => i::Intrinsic::CoreTrap,
         "int.div" => i::Intrinsic::IntDiv,
         "string.count" => i::Intrinsic::StringCount,
+        "array.at" => i::Intrinsic::ArrayAt,
+        "array.push" => i::Intrinsic::ArrayPush,
+        "array.first" => i::Intrinsic::ArrayFirst,
+        "array.last" => i::Intrinsic::ArrayLast,
+        "array.pop" => i::Intrinsic::ArrayPop,
+        "array.shift" => i::Intrinsic::ArrayShift,
+        "array.unshift" => i::Intrinsic::ArrayUnshift,
+        "array.clear" => i::Intrinsic::ArrayClear,
+        "array.swap" => i::Intrinsic::ArraySwap,
+        "array.reverse" => i::Intrinsic::ArrayReverse,
         _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),
     }
 }

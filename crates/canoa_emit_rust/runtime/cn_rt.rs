@@ -516,3 +516,26 @@ pub fn arr_at<T>(xs: &[T], index: i64) -> Option<&T> {
     };
     xs.get(index as usize)
 }
+
+#[inline(always)]
+pub fn arr_shift<T>(xs: &mut Vec<T>) -> Option<T> {
+    if xs.is_empty() {
+        None
+    } else {
+        Some(xs.remove(0))
+    }
+}
+
+#[inline(always)]
+pub fn arr_insert_front<T>(xs: &mut Vec<T>, items: Vec<T>) {
+    grow(xs.len() + items.len());
+    drop(xs.splice(0..0, items));
+}
+
+#[inline(always)]
+pub fn arr_swap<T>(xs: &mut [T], i: i64, j: i64) {
+    if i < 0 || j < 0 || i >= xs.len() as i64 || j >= xs.len() as i64 {
+        trap("index out of range");
+    }
+    xs.swap(i as usize, j as usize);
+}

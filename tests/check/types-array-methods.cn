@@ -27,3 +27,21 @@ export fn rest_position(values: int[]) {
   print(values.at(...values)) //~ spread-argument
   print(values.at(&values[0])) //~ amp-not-expected
 }
+export fn readonly_endpoints(values: int[]) {
+  values.clear() //~ X6
+  const fixed = [1]
+  fixed.reverse() //~ X6
+}
+export fn endpoint_views() {
+  let notes: Note[] = [{ text: "before" }]
+  notes.first()!.text = "first" //~ X6
+  notes.last()!.text = "last" //~ X6
+  notes[0].text = "direct"
+  print(notes[0].text)
+}
+export fn mutator_arguments(values: int[]) {
+  let local = values
+  local.swap(0, 0.5) //~ type-mismatch
+  local.unshift(...values, 0) //~ spread-argument
+  local.swap(&local[0], 0) //~ amp-not-expected
+}

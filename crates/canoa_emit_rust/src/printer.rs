@@ -1161,7 +1161,17 @@ impl Body<'_> {
             | Intrinsic::MathSqrt
             | Intrinsic::StringConstruct => true,
             Intrinsic::ArrayLength => false,
-            Intrinsic::StringCount | Intrinsic::ArrayPush | Intrinsic::ArrayAt => true,
+            Intrinsic::StringCount
+            | Intrinsic::ArrayPush
+            | Intrinsic::ArrayAt
+            | Intrinsic::ArrayFirst
+            | Intrinsic::ArrayLast
+            | Intrinsic::ArrayPop
+            | Intrinsic::ArrayShift
+            | Intrinsic::ArrayUnshift
+            | Intrinsic::ArrayClear
+            | Intrinsic::ArraySwap
+            | Intrinsic::ArrayReverse => true,
         }
     }
 
@@ -1484,6 +1494,68 @@ impl Body<'_> {
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
         match key {
+            Intrinsic::ArrayFirst | Intrinsic::ArrayLast => {
+                w.text("(");
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(if key == Intrinsic::ArrayFirst {
+                    ").first().cloned()"
+                } else {
+                    ").last().cloned()"
+                });
+                let Type::Array(element) = self.ty(arg(call, 0).ty) else {
+                    unreachable!()
+                };
+                if matches!(self.ty(*element), Type::Optional(_)) {
+                    w.text(".flatten()");
+                }
+            }
+            Intrinsic::ArrayPop
+            | Intrinsic::ArrayShift
+            | Intrinsic::ArrayUnshift
+            | Intrinsic::ArrayClear
+            | Intrinsic::ArraySwap
+            | Intrinsic::ArrayReverse => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let name = self.place_mode(place, true);
+                match key {
+                    Intrinsic::ArrayShift | Intrinsic::ArrayUnshift | Intrinsic::ArraySwap => {
+                        w.text(&self.rt(match key {
+                            Intrinsic::ArrayShift => "arr_shift(&mut ",
+                            Intrinsic::ArrayUnshift => "arr_insert_front(&mut ",
+                            _ => "arr_swap(&mut ",
+                        }));
+                        w.text(&name);
+                        for argument in &call.args[1..] {
+                            w.text(", ");
+                            self.expr(w, argument.as_value().expect("value"), At::Any, Want::Owned);
+                        }
+                        w.text(")");
+                    }
+                    _ => {
+                        w.text(&name);
+                        w.text(match key {
+                            Intrinsic::ArrayPop => ".pop()",
+                            Intrinsic::ArrayClear => ".clear()",
+                            Intrinsic::ArrayReverse => ".reverse()",
+                            _ => unreachable!(),
+                        });
+                    }
+                }
+                if matches!(key, Intrinsic::ArrayPop | Intrinsic::ArrayShift) {
+                    let array = self
+                        .m
+                        .ir
+                        .projected_type(self.root_type(place.root), &place.steps);
+                    let Type::Array(element) = self.ty(array) else {
+                        unreachable!()
+                    };
+                    if matches!(self.ty(*element), Type::Optional(_)) {
+                        w.text(".flatten()");
+                    }
+                }
+            }
             Intrinsic::ArrayAt => {
                 w.text(&self.rt("arr_at("));
                 self.expr(w, arg(call, 0), At::Any, Want::View);

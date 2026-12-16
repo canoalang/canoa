@@ -28,6 +28,14 @@ pub enum Intrinsic {
     ArrayLength,
     ArrayPush,
     ArrayAt,
+    ArrayFirst,
+    ArrayLast,
+    ArrayPop,
+    ArrayShift,
+    ArrayUnshift,
+    ArrayClear,
+    ArraySwap,
+    ArrayReverse,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -147,6 +155,54 @@ static ARRAY_PUSH: IntrinsicInfo = IntrinsicInfo {
     )
 };
 
+static ARRAY_FIRST: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    view_result: true,
+    ..global("array.first", &[], Effect::Pure)
+};
+static ARRAY_LAST: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    view_result: true,
+    ..global("array.last", &[], Effect::Pure)
+};
+static ARRAY_POP: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("array.pop", &[], Effect::Effect)
+};
+static ARRAY_SHIFT: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("array.shift", &[], Effect::Effect)
+};
+static ARRAY_UNSHIFT: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global(
+        "array.unshift",
+        &[ParamInfo {
+            called: false,
+            stored: true,
+        }],
+        Effect::Effect,
+    )
+};
+static ARRAY_CLEAR: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("array.clear", &[], Effect::Effect)
+};
+static ARRAY_SWAP: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("array.swap", &[PLAIN, PLAIN], Effect::Effect)
+};
+static ARRAY_REVERSE: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("array.reverse", &[], Effect::Effect)
+};
+
 /// One `match` with no `_` arm.
 pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
     match key {
@@ -170,6 +226,14 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::ArrayLength => &ARRAY_LENGTH,
         Intrinsic::ArrayPush => &ARRAY_PUSH,
         Intrinsic::ArrayAt => &ARRAY_AT,
+        Intrinsic::ArrayFirst => &ARRAY_FIRST,
+        Intrinsic::ArrayLast => &ARRAY_LAST,
+        Intrinsic::ArrayPop => &ARRAY_POP,
+        Intrinsic::ArrayShift => &ARRAY_SHIFT,
+        Intrinsic::ArrayUnshift => &ARRAY_UNSHIFT,
+        Intrinsic::ArrayClear => &ARRAY_CLEAR,
+        Intrinsic::ArraySwap => &ARRAY_SWAP,
+        Intrinsic::ArrayReverse => &ARRAY_REVERSE,
     }
 }
 
@@ -178,7 +242,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 20] = [
+    const ALL: [Intrinsic; 28] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTrap,
@@ -199,6 +263,14 @@ mod tests {
         I::ArrayLength,
         I::ArrayPush,
         I::ArrayAt,
+        I::ArrayFirst,
+        I::ArrayLast,
+        I::ArrayPop,
+        I::ArrayShift,
+        I::ArrayUnshift,
+        I::ArrayClear,
+        I::ArraySwap,
+        I::ArrayReverse,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.
@@ -230,14 +302,33 @@ mod tests {
                 I::StringCount,
                 I::ArrayLength,
                 I::ArrayPush,
-                I::ArrayAt
+                I::ArrayAt,
+                I::ArrayFirst,
+                I::ArrayLast,
+                I::ArrayPop,
+                I::ArrayShift,
+                I::ArrayUnshift,
+                I::ArrayClear,
+                I::ArraySwap,
+                I::ArrayReverse
             ]
         );
         let mutating: Vec<_> = ALL
             .into_iter()
             .filter(|&key| info(key).changes_receiver)
             .collect();
-        assert_eq!(mutating, [I::ArrayPush]);
+        assert_eq!(
+            mutating,
+            [
+                I::ArrayPush,
+                I::ArrayPop,
+                I::ArrayShift,
+                I::ArrayUnshift,
+                I::ArrayClear,
+                I::ArraySwap,
+                I::ArrayReverse
+            ]
+        );
         assert!(info(I::ArrayPush).params[0].stored);
     }
 }

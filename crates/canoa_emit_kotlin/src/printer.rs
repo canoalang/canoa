@@ -1197,7 +1197,17 @@ impl Printer<'_> {
             return Shape::Call;
         };
         match key {
-            Intrinsic::ArrayLength | Intrinsic::ArrayPush | Intrinsic::ArrayAt => Shape::Call,
+            Intrinsic::ArrayLength
+            | Intrinsic::ArrayPush
+            | Intrinsic::ArrayAt
+            | Intrinsic::ArrayFirst
+            | Intrinsic::ArrayLast
+            | Intrinsic::ArrayPop
+            | Intrinsic::ArrayShift
+            | Intrinsic::ArrayUnshift
+            | Intrinsic::ArrayClear
+            | Intrinsic::ArraySwap
+            | Intrinsic::ArrayReverse => Shape::Call,
             Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
             Intrinsic::FloatConstruct | Intrinsic::StringConstruct
                 if self.passes_through(key, call) =>
@@ -1256,6 +1266,48 @@ impl Printer<'_> {
             w.text(after);
         };
         match key {
+            Intrinsic::ArrayFirst | Intrinsic::ArrayLast => {
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), Ctx::Tight);
+                w.text(if key == Intrinsic::ArrayFirst {
+                    ".firstOrNull()"
+                } else {
+                    ".lastOrNull()"
+                });
+            }
+            Intrinsic::ArrayPop
+            | Intrinsic::ArrayShift
+            | Intrinsic::ArrayUnshift
+            | Intrinsic::ArrayClear
+            | Intrinsic::ArraySwap
+            | Intrinsic::ArrayReverse => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let name = self.access(fx, place, false);
+                if key == Intrinsic::ArraySwap {
+                    w.text("cnArrSwap(");
+                    w.text(&name);
+                    w.text(", ");
+                    self.expr(w, fx, arg(call, 1));
+                    w.text(", ");
+                    self.expr(w, fx, arg(call, 2));
+                    w.text(")");
+                } else {
+                    w.text(&name);
+                    w.text(match key {
+                        Intrinsic::ArrayPop => ".removeLastOrNull()",
+                        Intrinsic::ArrayShift => ".removeFirstOrNull()",
+                        Intrinsic::ArrayClear => ".clear()",
+                        Intrinsic::ArrayReverse => ".reverse()",
+                        Intrinsic::ArrayUnshift => ".addAll(0, ",
+                        _ => unreachable!(),
+                    });
+                    if key == Intrinsic::ArrayUnshift {
+                        self.expr(w, fx, arg(call, 1));
+                        w.text(")");
+                    }
+                }
+            }
             Intrinsic::ArrayAt => {
                 w.text("cnAt(");
                 self.expr(w, fx, arg(call, 0));

@@ -522,7 +522,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         Arg::Mut(place, pass) => {
                             require(
                                 *pass == MutPass::InPlace
-                                    && matches!(c.callee, Callee::Intrinsic(Intrinsic::ArrayPush)),
+                                    && matches!(c.callee, Callee::Intrinsic(key) if info(key).changes_receiver),
                                 "V3",
                                 e.origin,
                             );
@@ -760,68 +760,86 @@ impl<'a, 'b> Visitor<'a, 'b> {
         if let Some(target) = self.ir.legal_for {
             require(info(key).targets.contains(target), "V7", e.origin);
         }
-        if key == Intrinsic::ArrayAt {
-            require(c.args.len() == 2, "V3", e.origin);
-            let receiver = c.args[0].as_value();
-            require(receiver.is_some(), "V3", e.origin);
-            let Type::Array(element) = *self.ty(receiver.expect("array receiver").ty, e.origin)
-            else {
-                require(false, "V3", e.origin);
-                unreachable!()
+        if matches!(
+            key,
+            Intrinsic::ArrayLength
+                | Intrinsic::ArrayAt
+                | Intrinsic::ArrayPush
+                | Intrinsic::ArrayFirst
+                | Intrinsic::ArrayLast
+                | Intrinsic::ArrayPop
+                | Intrinsic::ArrayShift
+                | Intrinsic::ArrayUnshift
+                | Intrinsic::ArrayClear
+                | Intrinsic::ArraySwap
+                | Intrinsic::ArrayReverse
+        ) {
+            let count = match key {
+                Intrinsic::ArrayAt | Intrinsic::ArrayPush | Intrinsic::ArrayUnshift => 2,
+                Intrinsic::ArraySwap => 3,
+                _ => 1,
             };
-            let index = c.args[1].as_value();
-            require(index.is_some(), "V3", e.origin);
-            let index = index.expect("array index");
-            self.is(index.ty, Type::Int, index.origin);
-            require(
-                match self.ty(element, e.origin) {
-                    Type::Optional(_) => e.ty == element,
-                    _ => {
-                        matches!(self.ty(e.ty, e.origin), Type::Optional(inner) if *inner == element)
-                    }
-                },
-                "V3",
-                e.origin,
-            );
-            return;
-        }
-        if matches!(key, Intrinsic::ArrayLength | Intrinsic::ArrayPush) {
-            if key == Intrinsic::ArrayLength {
-                require(c.args.len() == 1, "V3", e.origin);
-                let receiver = c.args[0].as_value();
-                require(receiver.is_some(), "V3", e.origin);
-                require(
-                    matches!(
-                        self.ty(receiver.expect("array receiver").ty, e.origin),
-                        Type::Array(_)
-                    ),
-                    "V3",
-                    e.origin,
-                );
-                self.is(e.ty, Type::Int, e.origin);
-            } else {
-                require(c.args.len() == 2, "V3", e.origin);
+            require(c.args.len() == count, "V3", e.origin);
+            let array = if info(key).changes_receiver {
                 let Arg::Mut(place, MutPass::InPlace) = &c.args[0] else {
                     require(false, "V3", e.origin);
                     unreachable!()
                 };
-                let mut ty = match place.root {
+                let root = match place.root {
                     Root::Local(local) => self.local(local, e.origin).ty,
                     Root::State(reference) => match self.item(reference, e.origin) {
                         ItemType::State(ty) => ty,
                         _ => unreachable!(),
                     },
                 };
-                ty = self.ir.projected_type(ty, &place.steps);
-                let Type::Array(_) = *self.ty(ty, e.origin) else {
-                    require(false, "V3", e.origin);
-                    unreachable!()
-                };
-                let value = c.args[1].as_value();
+                self.ir.projected_type(root, &place.steps)
+            } else {
+                let receiver = c.args[0].as_value();
+                require(receiver.is_some(), "V3", e.origin);
+                receiver.expect("array receiver").ty
+            };
+            let Type::Array(element) = *self.ty(array, e.origin) else {
+                require(false, "V3", e.origin);
+                unreachable!()
+            };
+            for arg in &c.args[1..] {
+                let value = arg.as_value();
                 require(value.is_some(), "V3", e.origin);
-                let value = value.expect("array push value");
-                self.same(value.ty, ty, value.origin);
-                self.is(e.ty, Type::Void, e.origin);
+                let value = value.expect("array argument");
+                if matches!(key, Intrinsic::ArrayPush | Intrinsic::ArrayUnshift) {
+                    self.same(value.ty, array, value.origin);
+                } else {
+                    self.is(value.ty, Type::Int, value.origin);
+                }
+            }
+            if matches!(
+                key,
+                Intrinsic::ArrayAt
+                    | Intrinsic::ArrayFirst
+                    | Intrinsic::ArrayLast
+                    | Intrinsic::ArrayPop
+                    | Intrinsic::ArrayShift
+            ) {
+                require(
+                    match self.ty(element, e.origin) {
+                        Type::Optional(_) => e.ty == element,
+                        _ => {
+                            matches!(self.ty(e.ty, e.origin), Type::Optional(inner) if *inner == element)
+                        }
+                    },
+                    "V3",
+                    e.origin,
+                );
+            } else {
+                self.is(
+                    e.ty,
+                    if key == Intrinsic::ArrayLength {
+                        Type::Int
+                    } else {
+                        Type::Void
+                    },
+                    e.origin,
+                );
             }
             return;
         }
@@ -876,7 +894,17 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::FloatInfinity
             | Intrinsic::MathSqrt => Type::Float,
             Intrinsic::StringConstruct => Type::String,
-            Intrinsic::ArrayLength | Intrinsic::ArrayPush | Intrinsic::ArrayAt => {
+            Intrinsic::ArrayLength
+            | Intrinsic::ArrayPush
+            | Intrinsic::ArrayAt
+            | Intrinsic::ArrayFirst
+            | Intrinsic::ArrayLast
+            | Intrinsic::ArrayPop
+            | Intrinsic::ArrayShift
+            | Intrinsic::ArrayUnshift
+            | Intrinsic::ArrayClear
+            | Intrinsic::ArraySwap
+            | Intrinsic::ArrayReverse => {
                 unreachable!("array intrinsic handled above")
             }
         };

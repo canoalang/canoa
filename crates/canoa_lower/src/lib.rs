@@ -210,6 +210,7 @@ mod source_tests {
             include_str!("../../../tests/conformance/run/types/arrays-basic/main.cn"),
             include_str!("../../../tests/conformance/run/types/arrays-writes/main.cn"),
             include_str!("../../../tests/conformance/run/types/arrays-methods/main.cn"),
+            include_str!("../../../tests/conformance/run/types/arrays-reorder/main.cn"),
             include_str!("../../../tests/conformance/run/types/arrays-exits/main.cn"),
             include_str!("../../../tests/conformance/run/types/arrays-spread-joins/main.cn"),
             include_str!("../../../tests/conformance/run/types/arrays-index-add/main.cn"),

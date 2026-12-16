@@ -705,3 +705,18 @@ extension Array {
         }
     }
 }
+
+nonisolated public func cnShift<T>(_ xs: inout [T]) -> T? {
+    return xs.isEmpty ? nil : xs.removeFirst()
+}
+
+nonisolated public func cnUnshift<T>(_ xs: inout [T], _ items: [T]) {
+    cnArraySize(xs.count + items.count)
+    xs.insert(contentsOf: items, at: 0)
+}
+
+nonisolated public func cnSwap<T>(_ xs: inout [T], _ i: Int, _ j: Int) {
+    _ = cnIndex(i, xs.count)
+    _ = cnIndex(j, xs.count)
+    xs.swapAt(i, j)
+}

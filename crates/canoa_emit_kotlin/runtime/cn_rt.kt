@@ -6,12 +6,12 @@ import kotlin.system.exitProcess
 
 // region core
 
-/** An array index is checked as a Long before conversion to a native Int. */
 fun <T> cnAt(values: List<T>, index: Long): T? {
     val position = if (index < 0L) index + values.size.toLong() else index
     return if (position >= 0L && position < values.size.toLong()) values[position.toInt()] else null
 }
 
+/** An array index is checked as a Long before conversion to a native Int. */
 fun cnIndex(index: Long, count: Int): Int {
     if (index < 0L || index >= count.toLong()) cnTrap("index out of range")
     return index.toInt()
@@ -20,6 +20,14 @@ fun cnIndex(index: Long, count: Int): Int {
 fun cnIndex(index: Int, count: Int): Int {
     if (index < 0 || index >= count) cnTrap("index out of range")
     return index
+}
+
+fun <T> cnArrSwap(values: MutableList<T>, i: Long, j: Long) {
+    val first = cnIndex(i, values.size)
+    val second = cnIndex(j, values.size)
+    val old = values[first]
+    values[first] = values[second]
+    values[second] = old
 }
 
 /** The primitive-list growth path caps capacity before native Int arithmetic can wrap. */

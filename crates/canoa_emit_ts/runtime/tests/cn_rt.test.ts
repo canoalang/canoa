@@ -12,6 +12,8 @@ import {
   cn_sized,
   cn_sizeLimit,
   cn_pushAll,
+  cn_spliceAll,
+  cn_swap,
   cn_divTrap,
   cn_intPow,
   cn_isLimit,
@@ -143,6 +145,29 @@ const bigArray: number[] = [];
 cn_pushAll(bigArray, bigItems);
 check("large spread count", bigArray.length, 300000);
 check("large spread order", bigArray[299999], 299999);
+cn_spliceAll(bigArray, 0, 0, bigItems);
+check("large prepend count", bigArray.length, 600000);
+check("large prepend old suffix", bigArray[300000], 0);
+check("large prepend order", bigArray[599999], 299999);
+const spliced = [1, 2, 3, 4];
+check("splice removed content", cn_spliceAll(spliced, -3, 2, [7]).join(","), "2,3");
+check("splice shrinks", spliced.join(","), "1,7,4");
+cn_spliceAll(spliced, -100, -2, [0]);
+cn_spliceAll(spliced, 100, 100, [5]);
+check("splice clamps positions and counts", spliced.join(","), "0,1,7,4,5");
+const selfSplice = [1, 2];
+cn_spliceAll(selfSplice, 0, 0, selfSplice);
+check("splice fixes an aliased input", selfSplice.join(","), "1,2,1,2");
+const swapped: (number | null)[] = [null, 4];
+cn_swap(swapped, 0, 1);
+check("swap preserves null elements", swapped.join(","), "4,");
+for (const index of [-1, swapped.length, 4294967296, 9007199254740991]) {
+  let error: unknown;
+  try { cn_swap(swapped, 0, index); } catch (caught) { error = caught; }
+  check("swap checks before mutation", swapped.join(","), "4,");
+  check("swap raises an index trap", cn_isTrap(error), true);
+}
+
 for (const index of [-1, array.length, 4294967296, 9007199254740991]) {
   let error: unknown;
   try { array[index] ?? cn_indexTrap(); } catch (caught) { error = caught; }
@@ -163,7 +188,8 @@ const fullArray = new Proxy<number[]>([], {
 });
 check("maximum array size is accepted", cn_sized(fullArray) === fullArray, true);
 cn_pushAll(fullArray, []);
-for (const operation of [cn_sizeLimit, () => cn_pushAll(fullArray, [1]),
+check("maximum prepend without growth", cn_spliceAll(fullArray, 0, 0, []).length, 0);
+for (const operation of [cn_sizeLimit, () => cn_pushAll(fullArray, [1]), () => cn_spliceAll(fullArray, 0, 0, [1]),
   () => cn_sized(new Proxy<number[]>([], { get: () => 2147483648 }))]) {
   let error: unknown;
   try { operation(); } catch (caught) { error = caught; }
@@ -219,8 +245,8 @@ for (const [scene, stdout, stderr, status] of scenes) {
   check("limit: exit status", run.status, 70);
 }
 
-{
-  const run = spawn.spawnSync(proc.execPath, [child, "array-limit"], { encoding: "utf8" });
+for (const scene of ["array-limit", "array-splice-limit"]) {
+  const run = spawn.spawnSync(proc.execPath, [child, scene], { encoding: "utf8" });
   check("array limit: flushed output", run.stdout, "before\n");
   check("array limit: native text", run.stderr.startsWith("RangeError: Invalid array length"), true);
   check("array limit: process stopped", run.status !== 0, true);

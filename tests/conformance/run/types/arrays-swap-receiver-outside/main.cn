@@ -1,0 +1,4 @@
+fn index(): int { print("index"); return 1 }
+fn left(): int { print("left"); return 0 }
+fn right(): int { print("right"); return 0 }
+export fn main() { let rows = [[1]]; rows[index()].swap(left(), right()) }

@@ -262,3 +262,35 @@ export function cn_pushAll<T>(xs: T[], items: T[]): void {
   if (xs.length + count > 2147483647) cn_sizeLimit();
   for (let index = 0; index < count; index++) xs.push(items[index]!);
 }
+
+export function cn_swap<T>(xs: T[], i: number, j: number): void {
+  if (i < 0 || j < 0 || i >= xs.length || j >= xs.length) cn_indexTrap();
+  const old = xs[i]!;
+  xs[i] = xs[j]!;
+  xs[j] = old;
+}
+
+export function cn_spliceAll<T>(xs: T[], start: number, deleteCount: number, items: T[]): T[] {
+  const length = xs.length;
+  const position = start < 0 ? Math.max(0, length + start) : Math.min(start, length);
+  const removedCount = Math.min(Math.max(deleteCount, 0), length - position);
+  const count = items.length;
+  const size = length - removedCount + count;
+  if (size > 2147483647) cn_sizeLimit();
+  if (count === 0 && removedCount === 0) return [];
+  const part = items === xs ? items.slice() : items;
+  const removed = xs.slice(position, position + removedCount);
+  if (count > removedCount) {
+    xs.length = size;
+    for (let i = length - 1; i >= position + removedCount; --i) {
+      xs[i + count - removedCount] = xs[i]!;
+    }
+  } else {
+    for (let i = position + removedCount; i < length; ++i) {
+      xs[i + count - removedCount] = xs[i]!;
+    }
+    xs.length = size;
+  }
+  for (let i = 0; i < count; ++i) xs[position + i] = part[i]!;
+  return removed;
+}

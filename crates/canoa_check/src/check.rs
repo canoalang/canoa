@@ -2105,18 +2105,39 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return self.table.put(TypeData::Error);
         }
         match self.table.values[ty].clone() {
-            TypeData::Array(element) if matches!(word.as_str(), "length" | "at" | "push") => {
+            TypeData::Array(element)
+                if matches!(
+                    word.as_str(),
+                    "length"
+                        | "at"
+                        | "push"
+                        | "first"
+                        | "last"
+                        | "pop"
+                        | "shift"
+                        | "unshift"
+                        | "clear"
+                        | "swap"
+                        | "reverse"
+                ) =>
+            {
                 self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
                 if word == "length" {
                     return self.table.put(TypeData::Int);
                 }
-                let (param, result) = if word == "at" {
-                    (self.table.put(TypeData::Int), self.table.optional(element))
-                } else {
-                    (ty, self.table.put(TypeData::Void))
+                let int = self.table.put(TypeData::Int);
+                let (params, result) = match word.as_str() {
+                    "at" => (vec![int], self.table.optional(element)),
+                    "first" | "last" | "pop" | "shift" => {
+                        (Vec::new(), self.table.optional(element))
+                    }
+                    "push" | "unshift" => (vec![ty], self.table.put(TypeData::Void)),
+                    "swap" => (vec![int, int], self.table.put(TypeData::Void)),
+                    "clear" | "reverse" => (Vec::new(), self.table.put(TypeData::Void)),
+                    _ => unreachable!(),
                 };
                 return self.table.put(TypeData::Fn {
-                    params: vec![param].into_boxed_slice(),
+                    params: params.into_boxed_slice(),
                     result,
                     is_async: false,
                 });
@@ -2274,7 +2295,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             DefKind::Fn { intrinsic, .. } => intrinsic.as_deref(),
             _ => None,
         });
-        if intrinsic == Some("array.push") {
+        if matches!(intrinsic, Some("array.push" | "array.unshift")) {
             let Expr::Member { receiver, .. } = self.body.exprs[callee] else {
                 unreachable!()
             };
@@ -2304,7 +2325,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         self.error(
                             "amp-not-expected",
                             self.spans.exprs[value],
-                            "A push argument is a value, without `&`.",
+                            "An insertion argument is a value, without `&`.",
                         );
                     }
                 }
@@ -2312,6 +2333,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.out.res[id] = self.out.res[callee];
             self.event(id, EventKind::Call);
             return result;
+        }
+        if intrinsic.is_some_and(|key| key.starts_with("array."))
+            && let Some(def) = def
+            && matches!(
+                self.sigs.defs[&def].kind,
+                DefKind::Fn {
+                    receiver: Some(crate::Written::Mut),
+                    ..
+                }
+            )
+            && let Expr::Member { receiver, .. } = self.body.exprs[callee]
+        {
+            self.write_place(receiver, true);
         }
         let min = if intrinsic == Some("core.assert") {
             1
@@ -2332,14 +2366,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         for (n, arg) in args.iter().enumerate() {
             let value = arg_expr(arg);
             if !matches!(arg, Arg::Value(_)) {
-                if intrinsic == Some("array.at") {
+                if intrinsic.is_some_and(|key| key.starts_with("array.")) {
                     let (code, message) = if matches!(arg, Arg::Mut(_)) {
-                        (
-                            "amp-not-expected",
-                            "An index argument is a value, without `&`.",
-                        )
+                        ("amp-not-expected", "This argument is a value, without `&`.")
                     } else {
-                        ("spread-argument", "`at` takes one index, without a spread.")
+                        (
+                            "spread-argument",
+                            "This parameter takes one value, without a spread.",
+                        )
                     };
                     self.error(code, self.spans.exprs[value], message);
                     self.value(value, None);
@@ -3146,9 +3180,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 Expr::Call { callee, .. }
                     if matches!(self.out.res[callee], Some(Res::Def(def))
-                    if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: Some(key), .. } if key.as_ref() == "array.at")) =>
+                    if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: Some(key), .. } if matches!(key.as_ref(), "array.at" | "array.first" | "array.last"))) =>
                 {
-                    self.error("X6", self.spans.exprs[id], "`at` gives a view that cannot change. Find the index, then write the array element.");
+                    let Some(Res::Def(def)) = self.out.res[callee] else {
+                        unreachable!()
+                    };
+                    self.error("X6", self.spans.exprs[id], format!("`{}` gives a view that cannot change. Find the index, then write the array element.", self.sigs.defs[&def].name));
                     return;
                 }
                 Expr::Force(value) => root = value,

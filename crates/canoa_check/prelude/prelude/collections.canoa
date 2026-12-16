@@ -11,4 +11,28 @@ impl Array<T> {
 
   @intrinsic("array.push")
   fn push(&self, @stored ...values: T[])
+
+  @intrinsic("array.first") @view
+  fn first(self): T?
+
+  @intrinsic("array.last") @view
+  fn last(self): T?
+
+  @intrinsic("array.pop")
+  fn pop(&self): T?
+
+  @intrinsic("array.shift")
+  fn shift(&self): T?
+
+  @intrinsic("array.unshift")
+  fn unshift(&self, @stored ...values: T[])
+
+  @intrinsic("array.clear")
+  fn clear(&self)
+
+  @intrinsic("array.swap")
+  fn swap(&self, i: int, j: int)
+
+  @intrinsic("array.reverse")
+  fn reverse(&self)
 }
