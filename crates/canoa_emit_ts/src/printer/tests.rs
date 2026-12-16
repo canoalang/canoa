@@ -2044,7 +2044,9 @@ fn the_span_map_maps_items_statements_and_values() {
     let ExprKind::Call(Call { args, .. }) = &mut call.kind else {
         unreachable!("a call");
     };
-    let Arg::Value(literal) = &mut args[0];
+    let Arg::Value(literal) = &mut args[0] else {
+        unreachable!()
+    };
     literal.origin = Origin::Made(Span::new(26, 40));
     let (file, _) = print_module(&case.files[0], &EmitOptions::default());
     let offset = |part: &str| file.text.find(part).expect("a part of the text") as u32;

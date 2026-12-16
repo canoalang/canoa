@@ -1,0 +1,5 @@
+fn overflow(index: int) {
+  const values = [1]
+  print(values[index + 9007199254740991])
+}
+export fn main() { print("before"); overflow(1) }

@@ -25,6 +25,8 @@ pub enum Intrinsic {
     MathSqrt,
     StringConstruct,
     StringCount,
+    ArrayLength,
+    ArrayPush,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -121,6 +123,24 @@ static STRING_COUNT: IntrinsicInfo = IntrinsicInfo {
     ..global("string.count", &[], Effect::Pure)
 };
 
+static ARRAY_LENGTH: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    chain: ChainRole::Reducer,
+    ..global("array.length", &[], Effect::Pure)
+};
+static ARRAY_PUSH: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global(
+        "array.push",
+        &[ParamInfo {
+            called: false,
+            stored: true,
+        }],
+        Effect::Effect,
+    )
+};
+
 /// One `match` with no `_` arm.
 pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
     match key {
@@ -141,6 +161,8 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::MathSqrt => &MATH_SQRT,
         Intrinsic::StringConstruct => &STRING_CONSTRUCT,
         Intrinsic::StringCount => &STRING_COUNT,
+        Intrinsic::ArrayLength => &ARRAY_LENGTH,
+        Intrinsic::ArrayPush => &ARRAY_PUSH,
     }
 }
 
@@ -149,7 +171,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 17] = [
+    const ALL: [Intrinsic; 19] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTrap,
@@ -167,6 +189,8 @@ mod tests {
         I::MathSqrt,
         I::StringConstruct,
         I::StringCount,
+        I::ArrayLength,
+        I::ArrayPush,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.
@@ -191,7 +215,15 @@ mod tests {
     #[test]
     fn only_a_method_has_a_receiver() {
         let methods: Vec<_> = ALL.into_iter().filter(|&key| info(key).receiver).collect();
-        assert_eq!(methods, [I::IntDiv, I::StringCount]);
-        assert!(ALL.into_iter().all(|key| !info(key).changes_receiver));
+        assert_eq!(
+            methods,
+            [I::IntDiv, I::StringCount, I::ArrayLength, I::ArrayPush]
+        );
+        let mutating: Vec<_> = ALL
+            .into_iter()
+            .filter(|&key| info(key).changes_receiver)
+            .collect();
+        assert_eq!(mutating, [I::ArrayPush]);
+        assert!(info(I::ArrayPush).params[0].stored);
     }
 }

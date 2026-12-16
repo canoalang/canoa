@@ -57,11 +57,13 @@ impl Quiet<'_> {
             ExprKind::Lit(_) => true,
             ExprKind::Record { fields, .. } => fields.iter().all(|field| self.expr(&field.value)),
             ExprKind::Tuple(parts) => parts.iter().all(|part| self.expr(part)),
+            ExprKind::Array(parts) => parts
+                .iter()
+                .all(|part| matches!(part, ArrayPart::Elem(_)) && self.expr(part.value())),
             ExprKind::Use { place, .. }
-                if place
-                    .steps
-                    .iter()
-                    .any(|step| matches!(step, Step::Unwrap { proved: false })) =>
+                if place.steps.iter().any(|step| {
+                    matches!(step, Step::Unwrap { proved: false } | Step::Index { .. })
+                }) =>
             {
                 false
             }
@@ -74,12 +76,16 @@ impl Quiet<'_> {
                 matches!(
                     call.callee,
                     Callee::Intrinsic(
-                        Intrinsic::FloatNaN
+                        Intrinsic::ArrayLength
+                            | Intrinsic::FloatNaN
                             | Intrinsic::FloatInfinity
                             | Intrinsic::FloatConstruct
                             | Intrinsic::StringCount
                     )
-                ) && call.args.iter().all(|Arg::Value(value)| self.expr(value))
+                ) && call
+                    .args
+                    .iter()
+                    .all(|arg| arg.as_value().is_some_and(|value| self.expr(value)))
             }
             ExprKind::Unary { operand, .. } => self.expr(operand),
             ExprKind::Unwrap { operand, proved } => *proved && self.expr(operand),
@@ -177,6 +183,37 @@ impl Changes {
     ) -> bool {
         let mut completes = true;
         for statement in &body.stmts {
+            let mut pending: Vec<&Expr> = match &statement.kind {
+                StmtKind::Let {
+                    init: Some(value), ..
+                }
+                | StmtKind::Return(Some(value))
+                | StmtKind::Expr(value)
+                | StmtKind::Drop(value) => vec![value],
+                StmtKind::Assign { place, value, .. } => {
+                    place.indices().chain(std::iter::once(value)).collect()
+                }
+                StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => vec![cond],
+                StmtKind::ForRange { range, .. } => vec![&range.from, &range.to],
+                _ => Vec::new(),
+            };
+            while let Some(value) = pending.pop() {
+                if let ExprKind::Call(call) = &value.kind {
+                    for arg in &call.args {
+                        if let Arg::Mut(
+                            Place {
+                                root: Root::Local(local),
+                                ..
+                            },
+                            _,
+                        ) = arg
+                        {
+                            locals[*local].changed = true;
+                        }
+                    }
+                }
+                pending.extend(crate::never::children(value, true));
+            }
             match &statement.kind {
                 StmtKind::Let {
                     local,
@@ -256,14 +293,22 @@ fn numbers(body: &Block, locals: &mut IdVec<LocalId, Local>, next: &mut u32) {
                 numbers(then, locals, next);
                 numbers(els, locals, next);
             }
-            StmtKind::While { body, .. }
-            | StmtKind::ForRange { body, .. }
-            | StmtKind::Scope(body) => numbers(body, locals, next),
+            StmtKind::ForRange { counter, body, .. } => {
+                if let Name::Temp { n, .. } = &mut locals[*counter].name {
+                    *next += 1;
+                    *n = *next;
+                }
+                numbers(body, locals, next);
+            }
+            StmtKind::While { body, .. } | StmtKind::Scope(body) => numbers(body, locals, next),
             _ => {}
         }
     }
 }
 fn read_place(place: &Place, read: &mut impl FnMut(LocalId)) {
+    for index in place.indices() {
+        read_expr(index, read);
+    }
     if let Root::Local(local) = place.root {
         read(local);
     }
@@ -272,6 +317,11 @@ fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
     match &value.kind {
         ExprKind::Exit(Exit::Return(Some(value))) => read_expr(value, read),
         ExprKind::Exit(_) => {}
+        ExprKind::Array(parts) => {
+            for part in parts {
+                read_expr(part.value(), read);
+            }
+        }
         ExprKind::Tuple(parts) => {
             for part in parts {
                 read_expr(part, read);
@@ -284,8 +334,11 @@ fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
         }
         ExprKind::Use { place, .. } => read_place(place, read),
         ExprKind::Call(call) => {
-            for Arg::Value(value) in &call.args {
-                read_expr(value, read);
+            for arg in &call.args {
+                match arg {
+                    Arg::Value(value) => read_expr(value, read),
+                    Arg::Mut(place, _) => read_place(place, read),
+                }
             }
         }
         ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => {

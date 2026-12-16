@@ -1,0 +1,19 @@
+export fn no_context() {
+  const empty = [] //~ empty-array-no-type
+  print(empty)
+}
+
+export fn called_property(values: int[]) {
+  print(values.length()) //~ property-call
+}
+
+export fn untracked_element(values: (int?)[]) {
+  if (values[0] != null) {
+    print(values[0] + 1) //~ optional-operand
+  }
+}
+
+export fn no_conversion_inside_optional(values: (int?)[]) {
+  const invalid = [...values, 0.25] //~ mixed-array
+  print(invalid)
+}

@@ -141,6 +141,9 @@ impl<'a> Proofs<'a> {
     fn path(&mut self, place: &Place) -> Path {
         let mut path = self.root(place.root);
         for step in &place.steps {
+            if matches!(step, Step::Index { .. }) {
+                break;
+            }
             if let Step::Field(field) | Step::Elem(field) = step {
                 path = self.field(path, *field);
             }
@@ -152,10 +155,9 @@ impl<'a> Proofs<'a> {
             ExprKind::Use {
                 place,
                 how: Use::Read,
-            } if place
-                .steps
-                .iter()
-                .all(|step| !matches!(step, Step::Unwrap { proved: false })) =>
+            } if place.steps.iter().all(|step| {
+                !matches!(step, Step::Unwrap { proved: false } | Step::Index { .. })
+            }) =>
             {
                 Some(self.path(place))
             }
@@ -320,7 +322,12 @@ impl<'a> Proofs<'a> {
         }
     }
     fn stored_facts(&mut self, dest: Path, value: &Expr, facts: &mut Vec<(Path, Version)>) {
-        if let ExprKind::Use { place, .. } = &value.kind {
+        if let ExprKind::Use { place, .. } = &value.kind
+            && !place
+                .steps
+                .iter()
+                .any(|step| matches!(step, Step::Index { .. }))
+        {
             let source = self.path(place);
             self.copied_facts(dest, source, facts);
         }
@@ -398,7 +405,13 @@ impl<'a> Proofs<'a> {
                 self.effect_call(Some(place.root));
             }
         }
-        if matches!(expr.kind, ExprKind::Call(_)) {
+        if let ExprKind::Call(call) = &expr.kind {
+            for arg in &call.args {
+                if let Arg::Mut(place, _) = arg {
+                    let path = self.path(place);
+                    self.effect_write(path, false);
+                }
+            }
             self.effect_call(None);
         }
         for child in children(expr) {
@@ -466,17 +479,30 @@ impl<'a> Proofs<'a> {
         }
         self.depth -= 1;
     }
-    fn place(&mut self, place: &Place, origin: Origin) -> Path {
+    fn place(&mut self, place: &Place, origin: Origin, indices: bool) -> Path {
         if let Root::State(reference) = place.root
             && !self.state(reference).1
         {
             self.call(Some(place.root));
         }
         let mut path = self.root(place.root);
+        let mut tracked = true;
         for step in &place.steps {
             match step {
-                Step::Field(field) | Step::Elem(field) => path = self.field(path, *field),
-                Step::Unwrap { proved: true } => self.require_present(Some(path), origin),
+                Step::Field(field) | Step::Elem(field) => {
+                    if tracked {
+                        path = self.field(path, *field);
+                    }
+                }
+                Step::Index { index, .. } => {
+                    if indices {
+                        self.expr(index);
+                    }
+                    tracked = false;
+                }
+                Step::Unwrap { proved: true } => {
+                    self.require_present(tracked.then_some(path), origin)
+                }
                 Step::Unwrap { proved: false } => {}
             }
         }
@@ -574,7 +600,7 @@ impl<'a> Proofs<'a> {
     fn expr(&mut self, expr: &Expr) {
         match &expr.kind {
             ExprKind::Use { place, .. } => {
-                self.place(place, expr.origin);
+                self.place(place, expr.origin, true);
             }
             ExprKind::Unwrap { operand, proved } => {
                 self.expr(operand);
@@ -599,10 +625,9 @@ impl<'a> Proofs<'a> {
                 // place; its copy runs before either branch and cannot change it.
                 let path = match &left.kind {
                     ExprKind::Use { place, .. }
-                        if place
-                            .steps
-                            .iter()
-                            .all(|step| !matches!(step, Step::Unwrap { proved: false })) =>
+                        if place.steps.iter().all(|step| {
+                            !matches!(step, Step::Unwrap { proved: false } | Step::Index { .. })
+                        }) =>
                     {
                         Some(self.path(place))
                     }
@@ -612,9 +637,15 @@ impl<'a> Proofs<'a> {
                 let no = self.branch(&parts.no, |this| this.expr(right));
                 self.merge(&[parts.yes, no]);
             }
-            ExprKind::Call(_) => {
+            ExprKind::Call(call) => {
                 for child in children(expr) {
                     self.expr(child);
+                }
+                for arg in &call.args {
+                    if let Arg::Mut(place, _) = arg {
+                        let path = self.place(place, expr.origin, false);
+                        self.kill(path, true);
+                    }
                 }
                 self.call(None);
             }
@@ -736,7 +767,7 @@ impl<'a> Proofs<'a> {
                 }
                 StmtKind::Assign { place, value, .. } => {
                     self.expr(value);
-                    let path = self.place(place, statement.origin);
+                    let path = self.place(place, statement.origin, true);
                     self.store(path, Some(value));
                 }
                 StmtKind::Expr(expr) | StmtKind::Drop(expr) => self.expr(expr),
@@ -774,7 +805,9 @@ impl<'a> Proofs<'a> {
 }
 fn children(expr: &Expr) -> Vec<&Expr> {
     match &expr.kind {
-        ExprKind::Call(call) => call.args.iter().map(|Arg::Value(value)| value).collect(),
+        ExprKind::Call(call) => call.args.iter().flat_map(Arg::children).collect(),
+        ExprKind::Use { place, .. } => place.indices().collect(),
+        ExprKind::Array(parts) => parts.iter().map(ArrayPart::value).collect(),
         ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
         ExprKind::Tuple(parts) => parts.iter().collect(),
         ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => vec![operand],

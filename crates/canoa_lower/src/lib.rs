@@ -205,6 +205,24 @@ mod source_tests {
     }
 
     #[test]
+    fn array_values_copies_and_reads_validate_on_every_target() {
+        for source in [
+            include_str!("../../../tests/conformance/run/types/arrays-basic/main.cn"),
+            include_str!("../../../tests/conformance/run/types/arrays-exits/main.cn"),
+            include_str!("../../../tests/conformance/run/types/arrays-spread-joins/main.cn"),
+            include_str!("../../../tests/conformance/run/types/arrays-index-add/main.cn"),
+            include_str!("../../../tests/conformance/run/types/arrays-index-mul/main.cn"),
+            include_str!("../../../tests/conformance/run/types/arrays-negative/main.cn"),
+        ] {
+            let ir = from_source(source);
+            canoa_ir::validate(&ir);
+            for target in Target::ALL {
+                canoa_ir::validate(&legalize(&ir, caps(target)));
+            }
+        }
+    }
+
+    #[test]
     fn nested_tuple_bindings_validate_on_every_target() {
         let ir = from_source(include_str!(
             "../../../tests/conformance/run/types/tuples-patterns/main.cn"
@@ -319,7 +337,7 @@ mod source_tests {
                 _ => None,
             })
             .unwrap();
-        assert!(main.body.stmts.iter().any(|statement| matches!(&statement.kind, i::StmtKind::Assign { place, .. } if place.steps == [i::Step::Field(0), i::Step::Field(0)])));
+        assert!(main.body.stmts.iter().any(|statement| matches!(&statement.kind, i::StmtKind::Assign { place, .. } if matches!(place.steps.as_slice(), [i::Step::Field(0), i::Step::Field(0)]))));
         for target in Target::ALL {
             let legalized = legalize(&ir, caps(target));
             canoa_ir::validate(&legalized);

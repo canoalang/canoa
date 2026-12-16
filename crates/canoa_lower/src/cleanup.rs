@@ -221,6 +221,12 @@ fn printed_type_uses<'a>(
         match &expr.kind {
             ExprKind::Exit(Exit::Return(Some(expr))) => value(expr, need, target),
             ExprKind::Exit(_) => {}
+            ExprKind::Array(parts) => {
+                need(expr.ty, true);
+                for part in parts {
+                    value(part.value(), need, target);
+                }
+            }
             ExprKind::Tuple(parts) => {
                 if matches!(target, Target::Swift | Target::Kotlin) {
                     need(expr.ty, true);
@@ -238,7 +244,7 @@ fn printed_type_uses<'a>(
                 }
             }
             ExprKind::Call(call) => {
-                for Arg::Value(arg) in &call.args {
+                for arg in call.args.iter().flat_map(Arg::children) {
                     value(arg, need, target);
                 }
             }
@@ -264,7 +270,12 @@ fn printed_type_uses<'a>(
                     }
                 }
             }
-            ExprKind::Lit(_) | ExprKind::Use { .. } => {}
+            ExprKind::Use { place, .. } => {
+                for index in place.indices() {
+                    value(index, need, target);
+                }
+            }
+            ExprKind::Lit(_) => {}
         }
     }
     fn body(
@@ -322,6 +333,7 @@ fn printed_type_uses<'a>(
                 }
                 Type::Shape { args, .. } if include_args => pending.extend(args),
                 Type::Tuple(parts) if include_args => pending.extend(parts),
+                Type::Array(element) => pending.push(*element),
                 _ => {}
             }
         }
@@ -392,7 +404,10 @@ fn decl_refs(
         }
     }
 }
-fn place(place: &mut Place, visit: &mut impl FnMut(&mut ItemRef)) {
+fn place(place: &mut Place, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl FnMut(TypeId)) {
+    for index in place.indices_mut() {
+        expr(index, visit, copy);
+    }
     if let Root::State(reference) = &mut place.root {
         visit(reference);
     }
@@ -401,6 +416,11 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
     match &mut value.kind {
         ExprKind::Exit(Exit::Return(Some(value))) => expr(value, visit, copy),
         ExprKind::Exit(_) => {}
+        ExprKind::Array(parts) => {
+            for part in parts {
+                expr(part.value_mut(), visit, copy);
+            }
+        }
         ExprKind::Tuple(parts) => {
             for part in parts {
                 expr(part, visit, copy);
@@ -412,7 +432,7 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
             }
         }
         ExprKind::Use { place: target, how } => {
-            place(target, visit);
+            place(target, visit, copy);
             if matches!(how, Use::Store(StoreMark::Copy(_))) {
                 copy(value.ty);
             }
@@ -421,8 +441,11 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
             if let Callee::Fn(reference) = &mut call.callee {
                 visit(reference);
             }
-            for Arg::Value(value) in &mut call.args {
-                expr(value, visit, copy);
+            for arg in &mut call.args {
+                match arg {
+                    Arg::Value(value) => expr(value, visit, copy),
+                    Arg::Mut(target, _) => place(target, visit, copy),
+                }
             }
         }
         ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => {
@@ -464,7 +487,7 @@ fn block(body: &mut Block, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl
                 value,
                 ..
             } => {
-                place(target, visit);
+                place(target, visit, copy);
                 expr(value, visit, copy);
             }
             StmtKind::If { cond, then, els } => {

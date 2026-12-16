@@ -1,0 +1,9 @@
+fn mark(): int { print("mark"); return 1 }
+fn maybe(value: int?): int[]? { return [mark(), value ?? return null] }
+export fn main() {
+  const missing = maybe(null)
+  print(missing == null)
+  const present = maybe(2)
+  print(present?.length ?? -1)
+  print(present?.[1] ?? -1)
+}

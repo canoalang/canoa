@@ -42,9 +42,12 @@ enum Rt {
     Trap,
     Unreachable,
     Unwrap,
+    SizeLimit,
+    Sized,
+    PushAll,
 }
 
-const RT_NAMES: [&str; 16] = [
+const RT_NAMES: [&str; 19] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -61,6 +64,9 @@ const RT_NAMES: [&str; 16] = [
     "cn_trap",
     "cn_unreachable",
     "cn_unwrap",
+    "cn_sizeLimit",
+    "cn_sized",
+    "cn_pushAll",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -159,6 +165,7 @@ fn ts_type(ir: &FileIr, ty: &Type) -> String {
         Type::Int | Type::Float => "number",
         Type::String => "string",
         Type::Optional(inner) => return format!("{} | null", ts_type(ir, &ir.types[*inner])),
+        Type::Array(element) => return format!("({})[]", ts_type(ir, &ir.types[*element])),
         Type::Tuple(parts) => {
             return format!(
                 "readonly [{}]",
@@ -979,7 +986,21 @@ impl<'a> Printer<'a> {
                 }
                 canoa_ir::Step::Elem(index) => {
                     text.push_str(&format!("[{index}]"));
-                    ty = self.ir.projected_type(ty, &[*step]);
+                    ty = self.ir.projected_type(ty, std::slice::from_ref(step));
+                }
+                canoa_ir::Step::Index { index, check } => {
+                    let mut w = CodeWriter::new(INDENT);
+                    self.expr(&mut w, fx, index);
+                    let index = w.finish("".into()).text;
+                    self.used.set(self.used.get() | 1 << Rt::IndexTrap as u32);
+                    text = if check.elem_may_be_null {
+                        format!(
+                            "(({index}) >= 0 && ({index}) < {text}.length ? {text}[{index}]! : cn_indexTrap())"
+                        )
+                    } else {
+                        format!("({text}[{index}] ?? cn_indexTrap())")
+                    };
+                    ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
                 canoa_ir::Step::Unwrap { proved } => {
                     if *proved {
@@ -1032,6 +1053,20 @@ impl<'a> Printer<'a> {
                     self.expr(w, fx, operand);
                     w.text(")");
                 }
+            }
+            ExprKind::Array(parts) => {
+                self.rt(w, Rt::Sized);
+                w.text("([");
+                for (index, part) in parts.iter().enumerate() {
+                    if index > 0 {
+                        w.text(", ");
+                    }
+                    if matches!(part, canoa_ir::ArrayPart::Spread(_)) {
+                        w.text("...");
+                    }
+                    self.expr(w, fx, part.value());
+                }
+                w.text("])");
             }
             ExprKind::Tuple(values) => {
                 w.text("[");
@@ -1141,6 +1176,7 @@ impl<'a> Printer<'a> {
             | ExprKind::Use { .. }
             | ExprKind::Template(_)
             | ExprKind::Record { .. }
+            | ExprKind::Array(_)
             | ExprKind::Tuple(_) => true,
             ExprKind::Unary { op, .. } => *op == UnOp::Neg,
             ExprKind::And(..) | ExprKind::Or(..) => false,
@@ -1160,6 +1196,7 @@ impl<'a> Printer<'a> {
                         | Type::Optional(_)
                         | Type::Void
                         | Type::Never
+                        | Type::Array(_)
                         | Type::Tuple(_)
                         | Type::Named { .. }
                         | Type::Shape { .. } => true,
@@ -1188,7 +1225,8 @@ impl<'a> Printer<'a> {
                     | Intrinsic::MathTrunc
                     | Intrinsic::MathRound
                     | Intrinsic::MathSqrt => true,
-                    Intrinsic::StringCount => true,
+                    Intrinsic::StringCount | Intrinsic::ArrayLength => true,
+                    Intrinsic::ArrayPush => false,
                 },
             },
             ExprKind::Cond { .. } => true,
@@ -1423,6 +1461,41 @@ impl<'a> Printer<'a> {
             Callee::Intrinsic(key) => key,
         };
         match key {
+            Intrinsic::ArrayLength => {
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                w.text(".length");
+            }
+            Intrinsic::ArrayPush => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let values = arg(call, 1);
+                if let ExprKind::Array(parts) = &values.kind
+                    && parts
+                        .iter()
+                        .all(|part| matches!(part, canoa_ir::ArrayPart::Elem(_)))
+                {
+                    w.text("(");
+                    w.text(&self.read_place(fx, place));
+                    w.text(".push(");
+                    for (index, part) in parts.iter().enumerate() {
+                        if index > 0 {
+                            w.text(", ");
+                        }
+                        self.expr(w, fx, part.value());
+                    }
+                    w.text(") > 2147483647 && ");
+                    self.rt(w, Rt::SizeLimit);
+                    w.text("())");
+                } else {
+                    self.rt(w, Rt::PushAll);
+                    w.text("(");
+                    w.text(&self.read_place(fx, place));
+                    w.text(", ");
+                    self.expr(w, fx, values);
+                    w.text(")");
+                }
+            }
             Intrinsic::CorePrint => {
                 self.rt(w, Rt::Print);
                 w.text("(");
@@ -1503,7 +1576,8 @@ impl<'a> Printer<'a> {
     /// `(arg, arg)`: the arguments of a call, in order.
     fn args(&self, w: &mut CodeWriter, fx: Fx, call: &Call) {
         w.text("(");
-        for (index, Arg::Value(value)) in call.args.iter().enumerate() {
+        for (index, argument) in call.args.iter().enumerate() {
+            let value = argument.as_value().expect("value argument");
             if index > 0 {
                 w.text(", ");
             }
@@ -1526,6 +1600,7 @@ impl<'a> Printer<'a> {
             | Type::Never
             | Type::Named { .. }
             | Type::Shape { .. }
+            | Type::Array(_)
             | Type::Tuple(_)) => {
                 panic!("a value of type {ty:?} has no text")
             }
@@ -1600,7 +1675,7 @@ fn flatten<'a>(template: &'a Template, out: &mut Vec<Part<'a>>) {
 fn arg(call: &Call, index: usize) -> &Expr {
     match call.args.get(index) {
         Some(Arg::Value(value)) => value,
-        None => panic!("the call has an argument {index}"),
+        _ => panic!("the call has a value argument {index}"),
     }
 }
 

@@ -2207,15 +2207,47 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return ty;
         }
         let TypeData::Fn { params, result, .. } = self.table.values[ty].clone() else {
-            self.error(
-                "not-callable",
-                self.spans.exprs[callee],
-                format!(
-                    "`{}` is a `{}` and cannot be called.",
-                    self.text(callee),
-                    self.table.text(ty, self.sigs)
-                ),
-            );
+            let array_length = if let Expr::Member { receiver, name, .. } = self.body.exprs[callee]
+            {
+                let receiver = match self.table.values[self.out.exprs[receiver]] {
+                    TypeData::Optional(inner) => inner,
+                    _ => self.out.exprs[receiver],
+                };
+                self.name(name) == "length"
+                    && matches!(self.table.values[receiver], TypeData::Array(_))
+            } else {
+                false
+            };
+            if array_length {
+                let mut diagnostic = diag(
+                    "property-call",
+                    self.spans.exprs[callee],
+                    "`length` is a property. Read it without `()`.",
+                );
+                let suffix = Span::new(self.spans.exprs[callee].end, self.spans.exprs[id].end);
+                if args.is_empty()
+                    && type_args.is_empty()
+                    && self.hir.text[suffix.start as usize..suffix.end as usize].trim() == "()"
+                {
+                    diagnostic.fixes.push(fix(
+                        self.file,
+                        "Read the property",
+                        true,
+                        vec![(suffix, String::new())],
+                    ));
+                }
+                self.diagnostics.push(diagnostic);
+            } else {
+                self.error(
+                    "not-callable",
+                    self.spans.exprs[callee],
+                    format!(
+                        "`{}` is a `{}` and cannot be called.",
+                        self.text(callee),
+                        self.table.text(ty, self.sigs)
+                    ),
+                );
+            }
             let error = self.table.put(TypeData::Error);
             for arg in args {
                 self.value(arg_expr(&arg), Some(error));
@@ -5096,6 +5128,33 @@ export fn main() {
             (-0.0f64).to_bits()
         );
     }
+    #[test]
+    fn array_length_call_fixes_check_cleanly_and_preserve_comments() {
+        for (expression, fixable) in [
+            ("values.length()", true),
+            ("values.length /* keep */ ()", false),
+        ] {
+            let source = format!("export fn measure(values: int[]) {{ print({expression}) }}");
+            let (_, _, typed) = checked(&source);
+            assert_eq!(typed.diagnostics.len(), 1, "{:?}", typed.diagnostics);
+            let diagnostic = &typed.diagnostics[0];
+            assert_eq!(crate::diag::name_of(diagnostic.code), "property-call");
+            assert_eq!(!diagnostic.fixes.is_empty(), fixable);
+            if fixable {
+                let edit = &diagnostic.fixes[0].edits[0];
+                let mut corrected = source;
+                corrected
+                    .replace_range(edit.span.start as usize..edit.span.end as usize, &edit.text);
+                let (_, _, corrected) = checked(&corrected);
+                assert!(
+                    corrected.diagnostics.is_empty(),
+                    "{:?}",
+                    corrected.diagnostics
+                );
+            }
+        }
+    }
+
     #[test]
     fn tuple_pattern_fixes_preserve_mutable_siblings() {
         for (source, safe) in [

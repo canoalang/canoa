@@ -148,7 +148,10 @@ impl Pass<'_> {
                 | StmtKind::Expr(expr)
                 | StmtKind::Drop(expr)
                 | StmtKind::Return(Some(expr)) => self.expr(expr, &mut prefix),
-                StmtKind::Assign { value, .. } => self.expr(value, &mut prefix),
+                StmtKind::Assign { place, value, .. } => {
+                    self.indices(place, &mut prefix);
+                    self.expr(value, &mut prefix);
+                }
                 StmtKind::If { cond, then, els } => {
                     self.expr(cond, &mut prefix);
                     self.block(then);
@@ -184,6 +187,12 @@ impl Pass<'_> {
         body.stmts = declarations;
         crate::locals::renumber(body, self.locals);
     }
+    fn indices(&mut self, place: &mut Place, prefix: &mut Vec<Stmt>) {
+        for index in place.indices_mut() {
+            self.expr(index, prefix);
+            *index = self.capture(index.clone(), prefix);
+        }
+    }
     fn expr(&mut self, expr: &mut Expr, prefix: &mut Vec<Stmt>) {
         if self.target == Target::Rust
             && let ExprKind::Binary {
@@ -202,8 +211,16 @@ impl Pass<'_> {
                 scratch: Scratch::default(),
             });
         }
+        if let ExprKind::Use { place, .. } = &mut expr.kind {
+            self.indices(place, prefix);
+        }
         let logic_or = matches!(expr.kind, ExprKind::Or(..));
         match &mut expr.kind {
+            ExprKind::Array(parts) => {
+                for part in parts {
+                    self.expr(part.value_mut(), prefix);
+                }
+            }
             ExprKind::Tuple(parts) => {
                 for part in parts {
                     self.expr(part, prefix);
@@ -281,14 +298,17 @@ impl Pass<'_> {
                 }
             }
             ExprKind::Call(call) => {
-                for Arg::Value(arg) in &mut call.args {
-                    self.expr(arg, prefix);
+                for arg in &mut call.args {
+                    match arg {
+                        Arg::Value(value) => self.expr(value, prefix),
+                        Arg::Mut(place, _) => self.indices(place, prefix),
+                    }
                 }
                 if self.target == Target::Ts
                     && matches!(call.callee, Callee::Intrinsic(Intrinsic::IntDiv))
                 {
-                    let a = call.args.first().map(|Arg::Value(e)| e.ty);
-                    let b = call.args.get(1).map(|Arg::Value(e)| e.ty);
+                    let a = call.args.first().and_then(Arg::as_value).map(|e| e.ty);
+                    let b = call.args.get(1).and_then(Arg::as_value).map(|e| e.ty);
                     if let Some(ty) = a {
                         call.scratch.x = Some(self.scratch(ty, TempPrefix::T, expr.origin));
                     }

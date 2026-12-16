@@ -1,0 +1,43 @@
+type Note = { text: string }
+
+fn mark(value: int): int { print(value); return value }
+
+fn nullable(values: int[]?) {
+  print(values?.length ?? -1)
+  print(values?.[0] ?? -1)
+}
+
+fn first(values: int[]): int { return values[0] }
+
+export fn main() {
+  const empty: int[] = []
+  print(empty.length)
+  print(empty.length < 1)
+  const values = [mark(1), mark(2)]
+  const saved = values
+  print(first(saved))
+  const combined = [0, ...saved, 3]
+  print(combined.length)
+  print(combined[0])
+  print(combined[3])
+  const optional: (int?)[] = [null, 7]
+  print(optional[0] ?? -1)
+  print(optional[1] ?? -1)
+  const nested: int[][] = [[4, 5], [6]]
+  const nested_copy = nested
+  print(nested_copy[0][1])
+  const notes: Note[] = [{ text: "before" }]
+  const notes_copy = notes
+  let note = notes_copy[0]
+  note.text = "after"
+  print(notes[0].text)
+  print(notes_copy[0].text)
+  print(note.text)
+  const optional_notes: (Note?)[] = [{ text: "optional" }, null]
+  print(optional_notes[0]!.text)
+  print(optional_notes[1]?.text ?? "missing")
+  const optional_arrays: (int[]?)[] = [[9], null]
+  print(optional_arrays[0]![0])
+  nullable(null)
+  nullable([8])
+}

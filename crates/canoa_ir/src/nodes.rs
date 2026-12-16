@@ -188,6 +188,10 @@ impl FileIr {
                     Type::Tuple(parts) => parts[*index as usize],
                     _ => panic!("tuple element needs a tuple"),
                 },
+                Step::Index { .. } => match self.types[ty] {
+                    Type::Array(element) => element,
+                    _ => panic!("index needs an array"),
+                },
                 Step::Unwrap { .. } => match self.types[ty] {
                     Type::Optional(inner) => inner,
                     _ => panic!("unwrap place needs an optional"),
@@ -601,6 +605,7 @@ pub enum ExprKind {
         ty: TypeId,
         fields: Vec<FieldInit>,
     },
+    Array(Vec<ArrayPart>),
     Tuple(Vec<Expr>),
     Unary {
         op: UnOp,
@@ -748,6 +753,50 @@ pub enum ItemRef {
 #[derive(Clone, Debug)]
 pub enum Arg {
     Value(Expr),
+    Mut(Place, MutPass),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MutPass {
+    InPlace,
+    CopyInOut,
+}
+
+impl Arg {
+    pub fn as_value(&self) -> Option<&Expr> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Mut(..) => None,
+        }
+    }
+    pub fn children(&self) -> impl Iterator<Item = &Expr> {
+        let (value, place) = match self {
+            Self::Value(value) => (Some(value), None),
+            Self::Mut(place, _) => (None, Some(place)),
+        };
+        value
+            .into_iter()
+            .chain(place.into_iter().flat_map(Place::indices))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum ArrayPart {
+    Elem(Expr),
+    Spread(Expr),
+}
+
+impl ArrayPart {
+    pub fn value(&self) -> &Expr {
+        match self {
+            Self::Elem(value) | Self::Spread(value) => value,
+        }
+    }
+    pub fn value_mut(&mut self) -> &mut Expr {
+        match self {
+            Self::Elem(value) | Self::Spread(value) => value,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -777,14 +826,38 @@ pub struct Place {
     pub steps: Vec<Step>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Debug)]
 pub enum Step {
     Field(u32),
     /// A constant element of a tuple (TYP5).
     Elem(u32),
+    Index {
+        index: Box<Expr>,
+        check: IndexCheck,
+    },
     Unwrap {
         proved: bool,
     },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct IndexCheck {
+    pub elem_may_be_null: bool,
+}
+
+impl Place {
+    pub fn indices(&self) -> impl Iterator<Item = &Expr> {
+        self.steps.iter().filter_map(|step| match step {
+            Step::Index { index, .. } => Some(&**index),
+            _ => None,
+        })
+    }
+    pub fn indices_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+        self.steps.iter_mut().filter_map(|step| match step {
+            Step::Index { index, .. } => Some(&mut **index),
+            _ => None,
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -847,6 +920,7 @@ pub enum Type {
     Float,
     String,
     Optional(TypeId),
+    Array(TypeId),
     Tuple(Vec<TypeId>),
     Shape { shape: ShapeId, args: Vec<TypeId> },
     Named { decl: DeclId, args: Vec<TypeId> },

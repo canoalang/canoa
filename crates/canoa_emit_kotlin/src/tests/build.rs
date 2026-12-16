@@ -157,9 +157,10 @@ pub(crate) fn call(item: ItemRef, args: Vec<Expr>, ty: TypeId) -> Expr {
 /// A call of an intrinsic; its type follows from the key and its argument.
 pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
     let ty = match key {
-        Intrinsic::CorePrint | Intrinsic::CoreAssert => VOID,
+        Intrinsic::CorePrint | Intrinsic::CoreAssert | Intrinsic::ArrayPush => VOID,
         Intrinsic::CoreTrap => NEVER,
         Intrinsic::StringCount
+        | Intrinsic::ArrayLength
         | Intrinsic::IntConstruct
         | Intrinsic::IntMIN
         | Intrinsic::IntMAX

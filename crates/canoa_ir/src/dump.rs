@@ -149,6 +149,7 @@ fn ty(ir: &FileIr, id: TypeId) -> String {
         Type::Float => "float",
         Type::String => "string",
         Type::Optional(inner) => return format!("{}?", ty(ir, inner)),
+        Type::Array(element) => return format!("{}[]", ty(ir, element)),
         Type::Tuple(ref parts) => {
             return format!(
                 "[{}]",
@@ -282,7 +283,15 @@ impl Dump<'_> {
                 }
                 Step::Elem(index) => {
                     text.push_str(&format!("[{index}]"));
-                    ty = self.ir.projected_type(ty, &[*step]);
+                    ty = self.ir.projected_type(ty, std::slice::from_ref(step));
+                }
+                Step::Index { index, check } => {
+                    text.push_str(&format!(
+                        "[{}]{}",
+                        self.expr(index, 0),
+                        flag(check.elem_may_be_null, "nullable-element")
+                    ));
+                    ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
                 Step::Unwrap { proved } => {
                     text.push('!');
@@ -389,7 +398,14 @@ impl Dump<'_> {
                 let args = c
                     .args
                     .iter()
-                    .map(|Arg::Value(a)| self.expr(a, 0))
+                    .map(|arg| match arg {
+                        Arg::Value(value) => self.expr(value, 0),
+                        Arg::Mut(place, pass) => format!(
+                            "&{}{}",
+                            self.place(place),
+                            flag(*pass == MutPass::CopyInOut, "copy-in-out")
+                        ),
+                    })
                     .collect::<Vec<_>>()
                     .join(", ");
                 let type_args = if c.type_args.is_empty() {
@@ -420,6 +436,20 @@ impl Dump<'_> {
                     11,
                 )
             }
+            ExprKind::Array(parts) => (
+                format!(
+                    "[{}]",
+                    parts
+                        .iter()
+                        .map(|part| match part {
+                            ArrayPart::Elem(value) => self.expr(value, 0),
+                            ArrayPart::Spread(value) => format!("...{}", self.expr(value, 0)),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                12,
+            ),
             ExprKind::Tuple(parts) => (
                 format!(
                     "[{}]",

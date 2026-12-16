@@ -4,3 +4,13 @@ conformance/run/types/tuples-modules
 check/types-tuple-operations.cn
 conformance/run/types/tuples-patterns
 check/types-tuple-patterns.cn
+conformance/run/types/arrays-basic
+conformance/run/types/arrays-negative
+conformance/run/types/arrays-outside
+conformance/run/types/arrays-index-add
+conformance/run/types/arrays-index-mul
+conformance/run/types/arrays-dropped-index
+conformance/run/types/arrays-exits
+check/types-array-reads.cn
+conformance/run/types/arrays-modules
+conformance/run/types/arrays-spread-joins

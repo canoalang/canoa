@@ -956,3 +956,198 @@ fn v5_tuple_replacement_invalidates_element_presence() {
     );
     validate(&ir);
 }
+
+fn array_sample() -> FileIr {
+    let mut ir = sample();
+    let array = ir.types.push(Type::Array(INT));
+    ir.classes.push(TypeClass::Owned);
+    let func = function(&mut ir);
+    func.locals[LocalId(0)].ty = array;
+    let StmtKind::Let { init, .. } = &mut func.body.stmts[0].kind else {
+        unreachable!()
+    };
+    *init = Some(expr(
+        ExprKind::Array(vec![ArrayPart::Elem(lit(7)), ArrayPart::Elem(lit(8))]),
+        array,
+    ));
+    let StmtKind::Return(Some(value)) = &mut func.body.stmts[1].kind else {
+        unreachable!()
+    };
+    let ExprKind::Use { place, .. } = &mut value.kind else {
+        unreachable!()
+    };
+    place.steps.push(Step::Index {
+        index: Box::new(lit(0)),
+        check: IndexCheck {
+            elem_may_be_null: false,
+        },
+    });
+    ir
+}
+
+#[test]
+fn array_literal_and_checked_projection_validate() {
+    validate(&array_sample());
+}
+
+#[test]
+#[should_panic(expected = "V3")]
+fn array_index_requires_int() {
+    let mut ir = array_sample();
+    let StmtKind::Return(Some(value)) = &mut function(&mut ir).body.stmts[1].kind else {
+        unreachable!()
+    };
+    let ExprKind::Use { place, .. } = &mut value.kind else {
+        unreachable!()
+    };
+    let Step::Index { index, .. } = &mut place.steps[0] else {
+        unreachable!()
+    };
+    **index = expr(ExprKind::Lit(Lit::Bool(true)), BOOL);
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V3")]
+fn array_index_nullability_check_matches_element_type() {
+    let mut ir = array_sample();
+    let StmtKind::Return(Some(value)) = &mut function(&mut ir).body.stmts[1].kind else {
+        unreachable!()
+    };
+    let ExprKind::Use { place, .. } = &mut value.kind else {
+        unreachable!()
+    };
+    let Step::Index { check, .. } = &mut place.steps[0] else {
+        unreachable!()
+    };
+    check.elem_may_be_null = true;
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V3")]
+fn array_literal_elements_match_the_array_type() {
+    let mut ir = array_sample();
+    let StmtKind::Let {
+        init: Some(value), ..
+    } = &mut function(&mut ir).body.stmts[0].kind
+    else {
+        unreachable!()
+    };
+    let ExprKind::Array(parts) = &mut value.kind else {
+        unreachable!()
+    };
+    parts[0] = ArrayPart::Elem(expr(ExprKind::Lit(Lit::Bool(true)), BOOL));
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V2")]
+fn arrays_are_owned_even_with_plain_elements() {
+    let mut ir = array_sample();
+    ir.classes[TypeId(3)] = TypeClass::Plain;
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V5")]
+fn indexed_elements_cannot_supply_a_stable_presence_proof() {
+    let mut ir = array_sample();
+    let optional = ir.types.push(Type::Optional(INT));
+    ir.classes.push(TypeClass::Plain);
+    ir.types[TypeId(3)] = Type::Array(optional);
+    let func = function(&mut ir);
+    let StmtKind::Return(Some(value)) = &mut func.body.stmts[1].kind else {
+        unreachable!()
+    };
+    let ExprKind::Use { place, .. } = &mut value.kind else {
+        unreachable!()
+    };
+    let Step::Index { check, .. } = &mut place.steps[0] else {
+        unreachable!()
+    };
+    check.elem_may_be_null = true;
+    place.steps.push(Step::Unwrap { proved: true });
+    validate(&ir);
+}
+
+fn array_push_sample() -> FileIr {
+    let mut ir = array_sample();
+    let func = function(&mut ir);
+    func.locals[LocalId(0)].kind = LocalKind::Let;
+    func.locals[LocalId(0)].changed = true;
+    func.body.stmts.insert(
+        1,
+        stmt(StmtKind::Expr(expr(
+            ExprKind::Call(Call {
+                callee: Callee::Intrinsic(Intrinsic::ArrayPush),
+                type_args: Vec::new(),
+                args: vec![
+                    Arg::Mut(
+                        Place {
+                            root: Root::Local(LocalId(0)),
+                            steps: Vec::new(),
+                        },
+                        MutPass::InPlace,
+                    ),
+                    Arg::Value(expr(
+                        ExprKind::Array(vec![ArrayPart::Elem(lit(9))]),
+                        TypeId(3),
+                    )),
+                ],
+                mark: OpMark {
+                    proof: Proof::NoCheck,
+                    zero_test: false,
+                    non_negative: false,
+                    in_index: false,
+                },
+                fit_test: false,
+                scratch: Scratch::default(),
+            }),
+            VOID,
+        ))),
+    );
+    ir
+}
+
+#[test]
+fn array_push_has_a_mutable_receiver_and_a_rest_array() {
+    validate(&array_push_sample());
+}
+
+#[test]
+#[should_panic(expected = "V3")]
+fn array_push_rejects_a_scalar_in_place_of_its_rest_array() {
+    let mut ir = array_push_sample();
+    let StmtKind::Expr(value) = &mut function(&mut ir).body.stmts[1].kind else {
+        unreachable!()
+    };
+    let ExprKind::Call(call) = &mut value.kind else {
+        unreachable!()
+    };
+    call.args[1] = Arg::Value(lit(9));
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V3")]
+fn array_push_requires_a_mutable_receiver_argument() {
+    let mut ir = array_push_sample();
+    let StmtKind::Expr(value) = &mut function(&mut ir).body.stmts[1].kind else {
+        unreachable!()
+    };
+    let ExprKind::Call(call) = &mut value.kind else {
+        unreachable!()
+    };
+    call.args[0] = Arg::Value(expr(
+        ExprKind::Use {
+            place: Place {
+                root: Root::Local(LocalId(0)),
+                steps: Vec::new(),
+            },
+            how: Use::Read,
+        },
+        TypeId(3),
+    ));
+    validate(&ir);
+}

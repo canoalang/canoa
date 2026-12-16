@@ -1,0 +1,6 @@
+fn index(): int { print("index"); return -1 }
+export fn main() {
+  const values = [1]
+  print("before")
+  print(values[index()])
+}

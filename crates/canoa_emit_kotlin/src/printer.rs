@@ -111,6 +111,9 @@ fn kotlin_type(ir: &FileIr, ty: &Type) -> String {
         Type::Float => "Double",
         Type::String => "String",
         Type::Optional(inner) => return format!("{}?", kotlin_type(ir, &ir.types[*inner])),
+        Type::Array(element) => {
+            return format!("MutableList<{}>", kotlin_type(ir, &ir.types[*element]));
+        }
         Type::Tuple(parts) => {
             return format!(
                 "CnTuple{}<{}>",
@@ -156,8 +159,7 @@ fn span_of(origin: Origin) -> Span {
 
 /// Argument `index` of a call.
 fn arg(call: &Call, index: usize) -> &Expr {
-    let Arg::Value(value) = &call.args[index];
-    value
+    call.args[index].as_value().expect("value argument")
 }
 
 /// The precedence of the Kotlin operators that a form writes bare, from low to high (Kotlin grammar).
@@ -800,7 +802,13 @@ impl Printer<'_> {
                 }
                 canoa_ir::Step::Elem(index) => {
                     text.push_str(&format!(".v{index}"));
-                    ty = self.ir.projected_type(ty, &[*step]);
+                    ty = self.ir.projected_type(ty, std::slice::from_ref(step));
+                }
+                canoa_ir::Step::Index { index, .. } => {
+                    let mut w = CodeWriter::new(INDENT);
+                    self.expr(&mut w, fx, index);
+                    text = format!("{text}[cnIndex({}, {text}.size)]", w.finish("".into()).text);
+                    ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
                 canoa_ir::Step::Unwrap { proved } => {
                     text = if *proved {
@@ -863,6 +871,51 @@ impl Printer<'_> {
                 } else {
                     w.text("cnUnwrap(");
                     self.expr(w, fx, operand);
+                    w.text(")");
+                }
+            }
+            ExprKind::Array(parts) => {
+                let Type::Array(element) = self.ty(expr.ty) else {
+                    unreachable!()
+                };
+                let spread = parts
+                    .iter()
+                    .any(|part| matches!(part, canoa_ir::ArrayPart::Spread(_)));
+                if spread {
+                    w.text(&format!(
+                        "mutableListOf<{}>().also {{ cn_items -> ",
+                        kotlin_type(self.ir, self.ty(*element))
+                    ));
+                    for part in parts {
+                        w.text(if matches!(part, canoa_ir::ArrayPart::Elem(_)) {
+                            "cn_items.add("
+                        } else {
+                            "cn_items.addAll("
+                        });
+                        self.value(
+                            w,
+                            fx,
+                            part.value(),
+                            if matches!(part, canoa_ir::ArrayPart::Elem(_)) {
+                                self.ty(*element)
+                            } else {
+                                self.ty(expr.ty)
+                            },
+                        );
+                        w.text("); ");
+                    }
+                    w.text("}");
+                } else {
+                    w.text(&format!(
+                        "mutableListOf<{}>(",
+                        kotlin_type(self.ir, self.ty(*element))
+                    ));
+                    for (index, part) in parts.iter().enumerate() {
+                        if index > 0 {
+                            w.text(", ");
+                        }
+                        self.value(w, fx, part.value(), self.ty(*element));
+                    }
                     w.text(")");
                 }
             }
@@ -962,7 +1015,7 @@ impl Printer<'_> {
             ExprKind::Lit(_) => Shape::Atom,
             ExprKind::Coalesce(..) => Shape::Paren,
             ExprKind::Unwrap { .. } => Shape::Call,
-            ExprKind::Record { .. } | ExprKind::Tuple(_) => Shape::Call,
+            ExprKind::Record { .. } | ExprKind::Array(_) | ExprKind::Tuple(_) => Shape::Call,
             ExprKind::Use {
                 how: canoa_ir::Use::Store(canoa_ir::StoreMark::Copy(_)),
                 ..
@@ -1144,6 +1197,7 @@ impl Printer<'_> {
             return Shape::Call;
         };
         match key {
+            Intrinsic::ArrayLength | Intrinsic::ArrayPush => Shape::Call,
             Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
             Intrinsic::FloatConstruct | Intrinsic::StringConstruct
                 if self.passes_through(key, call) =>
@@ -1184,7 +1238,8 @@ impl Printer<'_> {
         };
         let func = self.func_of(item);
         w.text(&format!("{}(", self.fn_name(func)));
-        for (i, (Arg::Value(value), param)) in call.args.iter().zip(&func.params).enumerate() {
+        for (i, (argument, param)) in call.args.iter().zip(&func.params).enumerate() {
+            let value = argument.as_value().expect("value argument");
             w.text(if i == 0 { "" } else { ", " });
             let want = func.locals[param.local].ty;
             self.value(w, fx, value, self.ty(want));
@@ -1201,6 +1256,31 @@ impl Printer<'_> {
             w.text(after);
         };
         match key {
+            Intrinsic::ArrayLength => {
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(").size.toLong()");
+            }
+            Intrinsic::ArrayPush => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text(&self.access(fx, place, false));
+                let values = arg(call, 1);
+                if let ExprKind::Array(parts) = &values.kind
+                    && let [canoa_ir::ArrayPart::Elem(value)] = parts.as_slice()
+                {
+                    w.text(".add(");
+                    let Type::Array(element) = self.ty(self.place_type(fx, place)) else {
+                        unreachable!()
+                    };
+                    self.value(w, fx, value, self.ty(*element));
+                } else {
+                    w.text(".addAll(");
+                    self.expr(w, fx, values);
+                }
+                w.text(")");
+            }
             Intrinsic::CorePrint => {
                 let value = arg(call, 0);
                 w.text("cnPrint { cn_o ->");
@@ -1217,7 +1297,8 @@ impl Printer<'_> {
                 } else {
                     "cnTrap("
                 });
-                for (i, Arg::Value(value)) in call.args.iter().enumerate() {
+                for (i, argument) in call.args.iter().enumerate() {
+                    let value = argument.as_value().expect("value argument");
                     w.text(if i == 0 { "" } else { ", " });
                     self.expr(w, fx, value);
                 }
@@ -1268,6 +1349,7 @@ impl Printer<'_> {
                     | Type::Bool
                     | Type::Void
                     | Type::Never
+                    | Type::Array(_)
                     | Type::Tuple(_)
                     | Type::Named { .. }
                     | Type::Shape { .. } => {

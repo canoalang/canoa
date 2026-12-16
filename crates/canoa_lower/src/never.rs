@@ -21,10 +21,12 @@ fn trim(
             StmtKind::Let {
                 init: Some(value), ..
             }
-            | StmtKind::Assign { value, .. }
             | StmtKind::Expr(value)
             | StmtKind::Drop(value)
             | StmtKind::Return(Some(value)) => vec![value],
+            StmtKind::Assign { place, value, .. } => {
+                place.indices().chain(std::iter::once(value)).collect()
+            }
             StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => vec![cond],
             StmtKind::ForRange { range, .. } => vec![&range.from, &range.to],
             _ => Vec::new(),
@@ -128,13 +130,15 @@ fn note_breaks(value: &Expr, loops: &mut [(Option<LabelId>, bool)]) {
     }
 }
 
-fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
+pub(crate) fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
     match &value.kind {
         ExprKind::Exit(Exit::Return(Some(value))) => vec![value],
         ExprKind::Exit(_) => Vec::new(),
-        ExprKind::Call(call) => call.args.iter().map(|Arg::Value(value)| value).collect(),
+        ExprKind::Call(call) => call.args.iter().flat_map(Arg::children).collect(),
         ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
         ExprKind::Tuple(parts) => parts.iter().collect(),
+        ExprKind::Array(parts) => parts.iter().map(ArrayPart::value).collect(),
+        ExprKind::Use { place, .. } => place.indices().collect(),
         ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => vec![operand],
         ExprKind::Binary { lhs, rhs, .. } => vec![lhs, rhs],
         ExprKind::And(lhs, rhs) | ExprKind::Or(lhs, rhs) | ExprKind::Coalesce(lhs, rhs) => {
@@ -159,6 +163,6 @@ fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
                 _ => None,
             })
             .collect(),
-        ExprKind::Lit(_) | ExprKind::Use { .. } => Vec::new(),
+        ExprKind::Lit(_) => Vec::new(),
     }
 }

@@ -123,6 +123,7 @@ pub(crate) fn lower(
             h::TypeData::Float => i::Type::Float,
             h::TypeData::String => i::Type::String,
             h::TypeData::Optional(inner) => i::Type::Optional(ctx.type_ids[inner.index()]),
+            h::TypeData::Array(element) => i::Type::Array(ctx.type_ids[element.index()]),
             h::TypeData::Tuple(parts) => i::Type::Tuple(
                 parts
                     .iter()
@@ -363,7 +364,7 @@ fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
             .map(|part| ir.classes[*part])
             .max()
             .unwrap_or(i::TypeClass::Plain),
-        i::Type::Named { .. } | i::Type::Shape { .. } => i::TypeClass::Owned,
+        i::Type::Array(_) | i::Type::Named { .. } | i::Type::Shape { .. } => i::TypeClass::Owned,
         _ => i::TypeClass::Plain,
     });
     ir.types.push(ty)
@@ -510,6 +511,180 @@ impl Module<'_> {
                 native: false,
             };
         }
+        if let i::Type::Array(element) = self.out.types[ty] {
+            if self.out.classes[element] != i::TypeClass::Owned {
+                func.body.stmts.push(stmt(
+                    i::StmtKind::Return(Some(i::Expr {
+                        kind: i::ExprKind::Array(vec![i::ArrayPart::Spread(i::Expr {
+                            kind: i::ExprKind::Use {
+                                place: i::Place {
+                                    root: i::Root::Local(i::LocalId(0)),
+                                    steps: Vec::new(),
+                                },
+                                how: i::Use::Read,
+                            },
+                            ty,
+                            origin,
+                        })]),
+                        ty,
+                        origin,
+                    })),
+                    origin,
+                ));
+                return i::Derived {
+                    kind: i::DerivedKind::Copy,
+                    of: ty,
+                    func,
+                    native: false,
+                };
+            }
+            let primitive = |wanted| {
+                self.out
+                    .types
+                    .iter()
+                    .find_map(|(id, ty)| (*ty == wanted).then_some(id))
+                    .expect("primitive type")
+            };
+            let int = primitive(i::Type::Int);
+            let void = primitive(i::Type::Void);
+            let builder = func.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::T,
+                    n: 1,
+                },
+                ty,
+                kind: i::LocalKind::Let,
+                repr: i::LocalRepr::Plain,
+                changed: true,
+                unused: false,
+                counter: None,
+                origin,
+            });
+            let counter = func.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::I,
+                    n: 2,
+                },
+                ty: int,
+                kind: i::LocalKind::LoopVar,
+                repr: i::LocalRepr::Plain,
+                changed: false,
+                unused: false,
+                counter: Some(i::CounterMark::Counter64),
+                origin,
+            });
+            let read = |local, ty, how| i::Expr {
+                kind: i::ExprKind::Use {
+                    place: i::Place {
+                        root: i::Root::Local(local),
+                        steps: Vec::new(),
+                    },
+                    how,
+                },
+                ty,
+                origin,
+            };
+            func.body.stmts.push(stmt(
+                i::StmtKind::Let {
+                    local: builder,
+                    init: Some(i::Expr {
+                        kind: i::ExprKind::Array(Vec::new()),
+                        ty,
+                        origin,
+                    }),
+                },
+                origin,
+            ));
+            let index = read(counter, int, i::Use::Read);
+            let value = i::Expr {
+                kind: i::ExprKind::Use {
+                    place: i::Place {
+                        root: i::Root::Local(i::LocalId(0)),
+                        steps: vec![i::Step::Index {
+                            index: Box::new(index),
+                            check: i::IndexCheck {
+                                elem_may_be_null: matches!(
+                                    self.out.types[element],
+                                    i::Type::Optional(_)
+                                ),
+                            },
+                        }],
+                    },
+                    how: i::Use::Store(if self.out.classes[element] == i::TypeClass::Plain {
+                        i::StoreMark::Plain
+                    } else {
+                        i::StoreMark::Copy(i::CopyReason::Unproved)
+                    }),
+                },
+                ty: element,
+                origin,
+            };
+            func.body.stmts.push(stmt(
+                i::StmtKind::ForRange {
+                    label: None,
+                    counter,
+                    range: i::RangeExpr {
+                        from: Box::new(i::Expr {
+                            kind: i::ExprKind::Lit(i::Lit::Int(0)),
+                            ty: int,
+                            origin,
+                        }),
+                        to: Box::new(i::Expr {
+                            kind: i::ExprKind::Call(call(
+                                i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
+                                vec![i::Arg::Value(read(i::LocalId(0), ty, i::Use::Read))],
+                                false,
+                                false,
+                            )),
+                            ty: int,
+                            origin,
+                        }),
+                        closed: false,
+                    },
+                    body: i::Block {
+                        stmts: vec![stmt(
+                            i::StmtKind::Expr(i::Expr {
+                                kind: i::ExprKind::Call(call(
+                                    i::Callee::Intrinsic(i::Intrinsic::ArrayPush),
+                                    vec![
+                                        i::Arg::Mut(
+                                            i::Place {
+                                                root: i::Root::Local(builder),
+                                                steps: Vec::new(),
+                                            },
+                                            i::MutPass::InPlace,
+                                        ),
+                                        i::Arg::Value(i::Expr {
+                                            kind: i::ExprKind::Array(vec![i::ArrayPart::Elem(
+                                                value,
+                                            )]),
+                                            ty,
+                                            origin,
+                                        }),
+                                    ],
+                                    false,
+                                    false,
+                                )),
+                                ty: void,
+                                origin,
+                            }),
+                            origin,
+                        )],
+                    },
+                },
+                origin,
+            ));
+            func.body.stmts.push(stmt(
+                i::StmtKind::Return(Some(read(builder, ty, i::Use::Store(i::StoreMark::Move)))),
+                origin,
+            ));
+            return i::Derived {
+                kind: i::DerivedKind::Copy,
+                of: ty,
+                func,
+                native: false,
+            };
+        }
         if let i::Type::Tuple(parts) = &self.out.types[ty] {
             let values = parts
                 .iter()
@@ -593,7 +768,8 @@ impl Module<'_> {
             .types
             .iter()
             .filter_map(|(ty, kind)| {
-                (matches!(kind, i::Type::Tuple(_)) && self.out.classes[ty] == i::TypeClass::Owned
+                (matches!(kind, i::Type::Array(_) | i::Type::Tuple(_))
+                    && self.out.classes[ty] == i::TypeClass::Owned
                     || matches!(kind, i::Type::Shape { .. })
                     || matches!(kind, i::Type::Optional(_))
                         && self.out.classes[ty] == i::TypeClass::Owned)
@@ -832,6 +1008,7 @@ impl Module<'_> {
             h::Ty::Bool => i::Type::Bool,
             h::Ty::String => i::Type::String,
             h::Ty::Optional(inner) => i::Type::Optional(self.type_of(inner)),
+            h::Ty::Array(element) => i::Type::Array(self.type_of(element)),
             h::Ty::Tuple(parts) => {
                 i::Type::Tuple(parts.iter().map(|part| self.type_of(part)).collect())
             }
@@ -1220,6 +1397,9 @@ impl<'a, 'b> Function<'a, 'b> {
             // A method member is represented by the call's callee, not a function value.
             if matches!(self.body.exprs[id], h::Expr::Member { .. })
                 && matches!(self.typed.res[id], Some(h::Res::Def(_)))
+                && steps.get(index + 1).is_some_and(|next| {
+                    matches!(self.body.exprs[*next], h::Expr::Call { callee, .. } if callee == id)
+                })
             {
                 continue;
             }
@@ -1339,14 +1519,62 @@ impl<'a, 'b> Function<'a, 'b> {
                     .collect();
                 i::ExprKind::Tuple(values)
             }
+            h::Expr::Array(parts) => {
+                let mut values = Vec::new();
+                for part in parts {
+                    let (value, spread) = match part {
+                        h::ArrayPart::Item(value) => (value, false),
+                        h::ArrayPart::Spread(value) => (value, true),
+                    };
+                    let value = self.expr(value, out, true);
+                    let value = if spread && value.ty != original {
+                        self.convert_spread(value, original, out)
+                    } else {
+                        self.field_value(value, out)
+                    };
+                    values.push(if spread {
+                        i::ArrayPart::Spread(value)
+                    } else {
+                        i::ArrayPart::Elem(value)
+                    });
+                }
+                i::ExprKind::Array(values)
+            }
             h::Expr::Index {
                 receiver, index, ..
             } => {
                 let receiver = self.expr(receiver, out, false);
-                assert!(
-                    matches!(self.ctx.out.types[receiver.ty], i::Type::Tuple(_)),
-                    "array indexing remains pending"
-                );
+                if let i::Type::Array(element) = self.ctx.out.types[receiver.ty] {
+                    let mut index_prefix = Vec::new();
+                    let index = self.index_expr(index, &mut index_prefix);
+                    let plain_index = simple(&index)
+                        || matches!(&index.kind, i::ExprKind::Use {
+                        place: i::Place { root: i::Root::Local(_), steps }, ..
+                    } if steps.is_empty());
+                    let receiver =
+                        if index_prefix.is_empty() && plain_index && stable_read(&receiver) {
+                            receiver
+                        } else {
+                            self.temp(receiver, out)
+                        };
+                    out.extend(index_prefix);
+                    let index = self.temp(index, out);
+                    let value = self.project_step(
+                        receiver,
+                        i::Step::Index {
+                            index: Box::new(index),
+                            check: i::IndexCheck {
+                                elem_may_be_null: matches!(
+                                    self.ctx.out.types[element],
+                                    i::Type::Optional(_)
+                                ),
+                            },
+                        },
+                        out,
+                        origin,
+                    );
+                    return self.convert_and_store(value, ty, store);
+                }
                 let index = self.expr(index, out, false);
                 let i::ExprKind::Lit(i::Lit::Int(index)) = index.kind else {
                     unreachable!("tuple literal index checked")
@@ -1355,6 +1583,31 @@ impl<'a, 'b> Function<'a, 'b> {
                 return self.convert_and_store(value, ty, store);
             }
             h::Expr::Member { receiver, name, .. } => {
+                let receiver_ty = self
+                    .chain_inputs
+                    .get(&receiver)
+                    .map(|value| value.ty)
+                    .unwrap_or(self.ctx.type_ids[self.typed.exprs[receiver].index()]);
+                if self.ctx.hir.names.name(name) == "length"
+                    && matches!(self.ctx.out.types[receiver_ty], i::Type::Array(_))
+                {
+                    let receiver = self.expr(receiver, out, false);
+                    return self.convert_and_store(
+                        i::Expr {
+                            kind: i::ExprKind::Call(call(
+                                i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
+                                vec![i::Arg::Value(receiver)],
+                                false,
+                                false,
+                            )),
+                            ty: original,
+                            origin,
+                        },
+                        ty,
+                        store,
+                    );
+                }
+
                 if let Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) =
                     self.typed.res[id]
                 {
@@ -1462,6 +1715,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     return self.convert_and_store(operand, ty, store);
                 }
                 if self.source_place(value)
+                    || matches!(self.body.exprs[value], h::Expr::Index { .. })
                     || chain_part && matches!(operand.kind, i::ExprKind::Use { .. })
                 {
                     let i::ExprKind::Use { mut place, .. } = operand.kind else {
@@ -1887,6 +2141,157 @@ impl<'a, 'b> Function<'a, 'b> {
             )
         }
     }
+    fn convert_spread(
+        &mut self,
+        source: i::Expr,
+        target: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+    ) -> i::Expr {
+        let i::Type::Array(element) = self.ctx.out.types[source.ty] else {
+            unreachable!()
+        };
+        let i::Type::Array(wanted) = self.ctx.out.types[target] else {
+            unreachable!()
+        };
+        let origin = source.origin;
+        let source = self.temp(source, out);
+        let builder = self.temp(
+            i::Expr {
+                kind: i::ExprKind::Array(Vec::new()),
+                ty: target,
+                origin,
+            },
+            out,
+        );
+        let i::ExprKind::Use {
+            place: builder_place,
+            ..
+        } = builder.kind
+        else {
+            unreachable!()
+        };
+        let i::Root::Local(builder_local) = builder_place.root else {
+            unreachable!()
+        };
+        self.locals[builder_local].kind = i::LocalKind::Let;
+        self.locals[builder_local].changed = true;
+        self.temps += 1;
+        let int = self.primitive(i::Type::Int);
+        let counter = self.locals.push(i::Local {
+            name: i::Name::Temp {
+                prefix: i::TempPrefix::I,
+                n: self.temps,
+            },
+            ty: int,
+            kind: i::LocalKind::LoopVar,
+            repr: i::LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: Some(i::CounterMark::Counter64),
+            origin,
+        });
+        let length = i::Expr {
+            kind: i::ExprKind::Call(call(
+                i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
+                vec![i::Arg::Value(source.clone())],
+                false,
+                false,
+            )),
+            ty: int,
+            origin,
+        };
+        let mut body = Vec::new();
+        let value = self.project_step(
+            source,
+            i::Step::Index {
+                index: Box::new(self.read(counter, origin)),
+                check: i::IndexCheck {
+                    elem_may_be_null: matches!(self.ctx.out.types[element], i::Type::Optional(_)),
+                },
+            },
+            &mut body,
+            origin,
+        );
+        let value = self.convert_and_store(value, wanted, true);
+        let void = self.primitive(i::Type::Void);
+        body.push(stmt(
+            i::StmtKind::Expr(i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(i::Intrinsic::ArrayPush),
+                    vec![
+                        i::Arg::Mut(builder_place.clone(), i::MutPass::InPlace),
+                        i::Arg::Value(i::Expr {
+                            kind: i::ExprKind::Array(vec![i::ArrayPart::Elem(value)]),
+                            ty: target,
+                            origin,
+                        }),
+                    ],
+                    false,
+                    false,
+                )),
+                ty: void,
+                origin,
+            }),
+            origin,
+        ));
+        out.push(stmt(
+            i::StmtKind::ForRange {
+                label: None,
+                counter,
+                range: i::RangeExpr {
+                    from: Box::new(i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Int(0)),
+                        ty: int,
+                        origin,
+                    }),
+                    to: Box::new(length),
+                    closed: false,
+                },
+                body: i::Block { stmts: body },
+            },
+            origin,
+        ));
+        i::Expr {
+            kind: i::ExprKind::Use {
+                place: builder_place,
+                how: i::Use::Store(i::StoreMark::Move),
+            },
+            ty: target,
+            origin,
+        }
+    }
+
+    fn index_expr(&mut self, id: h::ExprId, out: &mut Vec<i::Stmt>) -> i::Expr {
+        if let h::Expr::Binary(op @ (h::BinOp::Add | h::BinOp::Mul), lhs, rhs) = self.body.exprs[id]
+            && matches!(
+                self.ctx.types.types[self.typed.uncoerced[id]],
+                h::TypeData::Int
+            )
+        {
+            let lhs = self.index_expr(lhs, out);
+            let lhs = if simple(&lhs) {
+                lhs
+            } else {
+                self.temp(lhs, out)
+            };
+            let rhs = self.index_expr(rhs, out);
+            let mut operation = mark(true, false);
+            operation.in_index = true;
+            return i::Expr {
+                kind: i::ExprKind::Binary {
+                    op: binary(op),
+                    lhs: Box::new(lhs),
+                    rhs: Box::new(rhs),
+                    mark: operation,
+                    scratch: i::Scratch::default(),
+                },
+                ty: self.primitive(i::Type::Int),
+                origin: i::Origin::Source(self.spans.exprs[id]),
+            };
+        }
+        self.expr(id, out, false)
+    }
+
     fn source_place(&self, mut id: h::ExprId) -> bool {
         loop {
             if self.typed.chains[id].is_some() {
@@ -2117,7 +2522,10 @@ impl<'a, 'b> Function<'a, 'b> {
         } else {
             self.temp(receiver, out)
         };
-        let ty = self.ctx.out.projected_type(receiver.ty, &[step]);
+        let ty = self
+            .ctx
+            .out
+            .projected_type(receiver.ty, std::slice::from_ref(&step));
         let i::ExprKind::Use { mut place, .. } = receiver.kind else {
             unreachable!()
         };
@@ -2659,7 +3067,7 @@ pub(super) fn stable_read(expr: &i::Expr) -> bool {
     ) && stable_place(expr)
 }
 pub(super) fn stable_place(expr: &i::Expr) -> bool {
-    matches!(&expr.kind, i::ExprKind::Use { place, .. } if place.steps.iter().all(|step| !matches!(step, i::Step::Unwrap { proved: false })))
+    matches!(&expr.kind, i::ExprKind::Use { place, .. } if place.steps.iter().all(|step| !matches!(step, i::Step::Unwrap { proved: false } | i::Step::Index { .. })))
 }
 fn simple(e: &i::Expr) -> bool {
     matches!(e.kind, i::ExprKind::Lit(_))

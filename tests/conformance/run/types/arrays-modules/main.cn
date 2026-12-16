@@ -1,0 +1,16 @@
+import { Note, make } from "./models"
+fn keep(values: Note[]): Note[] { return values }
+export fn main() {
+  const original = make()
+  const saved = keep(original)
+  const joined = [...saved, ...original]
+  print(joined.length)
+  let note = joined[0]
+  note.text = "after"
+  let current = saved
+  print(current[0].text)
+  current = [note]
+  print(original[0].text)
+  print(joined[0].text)
+  print(current[0].text)
+}

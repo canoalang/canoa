@@ -140,8 +140,7 @@ impl Out<'_> {
 }
 
 fn arg(call: &Call, i: usize) -> &Expr {
-    let Arg::Value(value) = &call.args[i];
-    value
+    call.args[i].as_value().expect("value argument")
 }
 
 /// The keywords of Rust 2024 that `r#` escapes (MOD5).
@@ -417,6 +416,13 @@ impl Module<'_> {
             Type::Float => self.native_type("f64"),
             Type::String if view => return format!("&{}", self.native_type("str")),
             Type::String => self.native_type("String"),
+            Type::Array(element) => {
+                return if view {
+                    format!("&[{}]", self.type_text(*element, false))
+                } else {
+                    format!("::std::vec::Vec<{}>", self.type_text(*element, false))
+                };
+            }
             Type::Tuple(parts) => {
                 let text = format!(
                     "({})",
@@ -845,7 +851,14 @@ impl Body<'_> {
                 }
                 canoa_ir::Step::Elem(index) => {
                     text.push_str(&format!(".{index}"));
-                    ty = self.m.ir.projected_type(ty, &[*step]);
+                    ty = self.m.ir.projected_type(ty, std::slice::from_ref(step));
+                    view = false;
+                }
+                canoa_ir::Step::Index { index, .. } => {
+                    let mut w = CodeWriter::new(UNIT);
+                    self.expr(&mut w, index, At::Any, Want::Natural);
+                    text.push_str(&format!("[({}) as usize]", w.finish("".into()).text));
+                    ty = self.m.ir.projected_type(ty, std::slice::from_ref(step));
                     view = false;
                 }
                 canoa_ir::Step::Unwrap { proved } => {
@@ -856,11 +869,13 @@ impl Body<'_> {
                     if mutable {
                         text.push_str(".as_mut()");
                     } else if !plain && !view {
-                        text.push_str(if self.ty(*inner) == &Type::String {
-                            ".as_deref()"
-                        } else {
-                            ".as_ref()"
-                        });
+                        text.push_str(
+                            if matches!(self.ty(*inner), Type::String | Type::Array(_)) {
+                                ".as_deref()"
+                            } else {
+                                ".as_ref()"
+                            },
+                        );
                     }
                     text = if *proved {
                         format!("{text}.unwrap()")
@@ -942,12 +957,12 @@ impl Body<'_> {
                     ..
                 }
             );
-            let string = self.ty(*inner) == &Type::String;
+            let borrowed_slice = matches!(self.ty(*inner), Type::String | Type::Array(_));
             if self.is_view(e) {
                 return if want == Want::Owned || copy {
                     (
                         "",
-                        if string {
+                        if borrowed_slice {
                             ".map(::std::borrow::ToOwned::to_owned)"
                         } else {
                             ".cloned()"
@@ -958,10 +973,35 @@ impl Body<'_> {
                 };
             }
             if want == Want::View {
-                return ("", if string { ".as_deref()" } else { ".as_ref()" });
+                return (
+                    "",
+                    if borrowed_slice {
+                        ".as_deref()"
+                    } else {
+                        ".as_ref()"
+                    },
+                );
             }
             return if copy {
                 ("::std::clone::Clone::clone(&", ")")
+            } else {
+                ("", "")
+            };
+        }
+        if matches!(self.ty(e.ty), Type::Array(_)) {
+            let copy = matches!(
+                e.kind,
+                ExprKind::Use {
+                    how: Use::Store(StoreMark::Copy(_)),
+                    ..
+                }
+            );
+            return if self.is_view(e) && (want == Want::Owned || copy) {
+                ("", ".to_vec()")
+            } else if copy {
+                ("::std::clone::Clone::clone(&", ")")
+            } else if want == Want::View && !self.is_view(e) {
+                ("&", "")
             } else {
                 ("", "")
             };
@@ -1078,6 +1118,7 @@ impl Body<'_> {
             | ExprKind::Use { .. }
             | ExprKind::Template(_)
             | ExprKind::Record { .. }
+            | ExprKind::Array(_)
             | ExprKind::Tuple(_) => true,
             ExprKind::Call(call) => match call.callee {
                 Callee::Fn(_) => true,
@@ -1119,7 +1160,8 @@ impl Body<'_> {
             | Intrinsic::MathRound
             | Intrinsic::MathSqrt
             | Intrinsic::StringConstruct => true,
-            Intrinsic::StringCount => true,
+            Intrinsic::ArrayLength => false,
+            Intrinsic::StringCount | Intrinsic::ArrayPush => true,
         }
     }
 
@@ -1155,6 +1197,50 @@ impl Body<'_> {
                     w.text("(");
                     self.expr(w, operand, At::Any, Want::Natural);
                     w.text(")");
+                }
+            }
+            ExprKind::Array(parts) => {
+                let Type::Array(element) = self.ty(e.ty) else {
+                    unreachable!()
+                };
+                if parts.is_empty() {
+                    w.text(&format!(
+                        "::std::vec::Vec::<{}>::new()",
+                        self.type_text(*element, false)
+                    ));
+                    return;
+                }
+                if parts
+                    .iter()
+                    .any(|part| matches!(part, canoa_ir::ArrayPart::Spread(_)))
+                {
+                    w.text(&format!(
+                        "{{ let mut cn_items: {} = ::std::vec::Vec::new(); ",
+                        self.type_text(e.ty, false)
+                    ));
+                    for part in parts {
+                        w.text(&self.rt(if matches!(part, canoa_ir::ArrayPart::Elem(_)) {
+                            "push(&mut cn_items, "
+                        } else {
+                            "spread_move(&mut cn_items, "
+                        }));
+                        if matches!(part, canoa_ir::ArrayPart::Elem(_)) {
+                            self.expected(w, part.value(), At::Any, Want::Owned, *element);
+                        } else {
+                            self.expr(w, part.value(), At::Any, Want::Owned);
+                        }
+                        w.text("); ");
+                    }
+                    w.text("cn_items }");
+                } else {
+                    w.text("::std::vec![");
+                    for (index, part) in parts.iter().enumerate() {
+                        if index > 0 {
+                            w.text(", ");
+                        }
+                        self.expected(w, part.value(), At::Any, Want::Owned, *element);
+                    }
+                    w.text("]");
                 }
             }
             ExprKind::Tuple(values) => {
@@ -1361,7 +1447,8 @@ impl Body<'_> {
                 let head = self.head(item);
                 w.text(&spell(&head.name));
                 w.text("(");
-                for (i, Arg::Value(value)) in call.args.iter().enumerate() {
+                for (i, argument) in call.args.iter().enumerate() {
+                    let value = argument.as_value().expect("value argument");
                     if i > 0 {
                         w.text(", ");
                     }
@@ -1397,6 +1484,38 @@ impl Body<'_> {
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
         match key {
+            Intrinsic::ArrayLength => {
+                w.text("(");
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(").len() as i64");
+            }
+            Intrinsic::ArrayPush => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let values = arg(call, 1);
+                if let ExprKind::Array(parts) = &values.kind
+                    && let [canoa_ir::ArrayPart::Elem(value)] = parts.as_slice()
+                {
+                    w.text(&self.rt("push(&mut "));
+                    w.text(&self.place_mode(place, true));
+                    w.text(", ");
+                    let ty = self
+                        .m
+                        .ir
+                        .projected_type(self.root_type(place.root), &place.steps);
+                    let Type::Array(element) = self.ty(ty) else {
+                        unreachable!()
+                    };
+                    self.expected(w, value, At::Any, Want::Owned, *element);
+                } else {
+                    w.text(&self.rt("spread_move(&mut "));
+                    w.text(&self.place_mode(place, true));
+                    w.text(", ");
+                    self.expr(w, values, At::Any, Want::Owned);
+                }
+                w.text(")");
+            }
             Intrinsic::CorePrint => self.print(w, arg(call, 0)),
             Intrinsic::CoreAssert => {
                 w.text(&self.rt("assert("));
@@ -1407,6 +1526,7 @@ impl Body<'_> {
                 match call.args.get(1) {
                     Some(Arg::Value(message)) => self.expr(w, message, At::Any, Want::View),
                     None => w.text("\"\""),
+                    Some(Arg::Mut(..)) => unreachable!("value argument"),
                 }
                 w.text(")");
             }
@@ -1598,6 +1718,7 @@ impl Body<'_> {
             | Type::Never
             | Type::Named { .. }
             | Type::Shape { .. }
+            | Type::Array(_)
             | Type::Tuple(_)) => {
                 panic!("a template hole of type {other:?}")
             }

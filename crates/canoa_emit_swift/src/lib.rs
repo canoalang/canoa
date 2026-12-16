@@ -199,6 +199,7 @@ impl<'a> File<'a> {
             Type::Float => "Double",
             Type::String => "String",
             Type::Optional(inner) => return format!("{}?", self.type_name(*inner)),
+            Type::Array(element) => return format!("[{}]", self.type_name(*element)),
             Type::Tuple(parts) => {
                 return format!(
                     "CnTuple{}<{}>",
@@ -643,6 +644,9 @@ impl<'a> Body<'a> {
 
     /// The name of a place and its type.
     fn place(&self, place: &Place) -> (String, TypeId) {
+        self.place_mode(place, false)
+    }
+    fn place_mode(&self, place: &Place, mutable: bool) -> (String, TypeId) {
         let (mut text, mut ty) = match place.root {
             Root::Local(id) => (self.local(id), self.locals[id].ty),
             Root::State(item) => self.file.state_of(item),
@@ -661,7 +665,18 @@ impl<'a> Body<'a> {
                 }
                 canoa_ir::Step::Elem(index) => {
                     text.push_str(&format!(".p{index}"));
-                    ty = self.file.ir.projected_type(ty, &[*step]);
+                    ty = self.file.ir.projected_type(ty, std::slice::from_ref(step));
+                }
+                canoa_ir::Step::Index { index, .. } => {
+                    let mut w = CodeWriter::new(INDENT);
+                    self.expr(&mut w, index);
+                    let index = w.finish("".into()).text;
+                    text = if mutable {
+                        format!("{text}[cnPlace: {index}]")
+                    } else {
+                        format!("{text}[cnIndex({index}, {text}.count)]")
+                    };
+                    ty = self.file.ir.projected_type(ty, std::slice::from_ref(step));
                 }
                 canoa_ir::Step::Unwrap { proved } => {
                     text.push_str(if *proved { "!" } else { ".cnPlace" });
@@ -917,6 +932,32 @@ impl<'a> Body<'a> {
                     w.text(")");
                 }
             }
+            ExprKind::Array(parts) => {
+                let spread = parts
+                    .iter()
+                    .any(|part| matches!(part, canoa_ir::ArrayPart::Spread(_)));
+                if spread {
+                    w.text("cnSpread(");
+                }
+                w.text("[");
+                for (index, part) in parts.iter().enumerate() {
+                    if index > 0 {
+                        w.text(", ");
+                    }
+                    let wrap = spread && matches!(part, canoa_ir::ArrayPart::Elem(_));
+                    if wrap {
+                        w.text("[");
+                    }
+                    self.expr(w, part.value());
+                    if wrap {
+                        w.text("]");
+                    }
+                }
+                w.text("]");
+                if spread {
+                    w.text(")");
+                }
+            }
             ExprKind::Tuple(values) => {
                 w.text(&self.file.type_name(e.ty));
                 w.text("(");
@@ -1151,7 +1192,8 @@ impl<'a> Body<'a> {
         let args: Vec<Operand> = call
             .args
             .iter()
-            .map(|Arg::Value(e)| Operand::Expr(e))
+            .filter_map(Arg::as_value)
+            .map(Operand::Expr)
             .collect();
         match call.callee {
             Callee::Fn(item) => {
@@ -1167,6 +1209,31 @@ impl<'a> Body<'a> {
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call, args: &[Operand]) {
         match key {
+            Intrinsic::ArrayLength => {
+                w.text("(");
+                self.expr(w, arg(call, 0));
+                w.text(").count");
+            }
+            Intrinsic::ArrayPush => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let values = arg(call, 1);
+                if let ExprKind::Array(parts) = &values.kind
+                    && let [canoa_ir::ArrayPart::Elem(value)] = parts.as_slice()
+                {
+                    w.text("cnPush(&");
+                    w.text(&self.place_mode(place, true).0);
+                    w.text(", ");
+                    self.expr(w, value);
+                } else {
+                    w.text("cnPushAll(&");
+                    w.text(&self.place_mode(place, true).0);
+                    w.text(", ");
+                    self.expr(w, values);
+                }
+                w.text(")");
+            }
             Intrinsic::CorePrint => self.print(w, arg(call, 0)),
             Intrinsic::CoreAssert => self.call_form(w, "cnAssert", args),
             Intrinsic::CoreTrap => self.call_form(w, "cnTrap", args),
@@ -1202,6 +1269,7 @@ impl<'a> Body<'a> {
                 Type::Bool => self.call_form(w, "String", args),
                 Type::Void
                 | Type::Never
+                | Type::Array(_)
                 | Type::Tuple(_)
                 | Type::Named { .. }
                 | Type::Shape { .. }
@@ -1286,6 +1354,7 @@ impl<'a> Body<'a> {
                 | Type::Never
                 | Type::Named { .. }
                 | Type::Shape { .. }
+                | Type::Array(_)
                 | Type::Tuple(_) => {
                     panic!("a hole of a template has a `Display` type")
                 }
@@ -1297,6 +1366,7 @@ impl<'a> Body<'a> {
 fn arg(call: &Call, i: usize) -> &Expr {
     match &call.args[i] {
         Arg::Value(e) => e,
+        Arg::Mut(..) => unreachable!("value argument"),
     }
 }
 

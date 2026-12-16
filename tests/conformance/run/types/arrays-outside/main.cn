@@ -1,0 +1,2 @@
+fn outside(values: (int?)[], index: int) { print(values[index] ?? -1) }
+export fn main() { print("before"); outside([null], 1) }

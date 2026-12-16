@@ -1,0 +1,13 @@
+export fn main() {
+  const ints = [1, 2]
+  const floats = [...ints, 0.5]
+  print(floats[0])
+  print(floats[2])
+  const nullable = [...ints, null]
+  print(nullable[0] ?? -1)
+  print(nullable[2] ?? -1)
+  const promoted = [...ints, 0.25, null]
+  print(promoted[0] ?? -1.0)
+  print(promoted[2] ?? -1.0)
+  print(promoted[3] ?? -1.0)
+}

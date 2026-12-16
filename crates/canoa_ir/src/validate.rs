@@ -19,6 +19,14 @@ pub fn validate(ir: &FileIr) {
             require((inner.0 as usize) < ir.types.len(), "V1", origin);
             require(!matches!(ir.types[*inner], Type::Optional(_)), "V2", origin);
         }
+        if let Type::Array(element) = t {
+            require((element.0 as usize) < ir.types.len(), "V1", origin);
+            require(
+                !matches!(ir.types[*element], Type::Void | Type::Never),
+                "V3",
+                origin,
+            );
+        }
         if let Type::Tuple(parts) = t {
             require((2..=6).contains(&parts.len()), "V2", origin);
             require(
@@ -37,7 +45,7 @@ pub fn validate(ir: &FileIr) {
                         .map(|part| ir.classes[*part])
                         .max()
                         .unwrap_or(TypeClass::Plain),
-                    Type::Named { .. } | Type::Shape { .. } => TypeClass::Owned,
+                    Type::Array(_) | Type::Named { .. } | Type::Shape { .. } => TypeClass::Owned,
                     _ => TypeClass::Plain,
                 },
             "V2",
@@ -406,6 +414,20 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         unreachable!()
                     }
                 },
+                Step::Index { index, check } => {
+                    let Type::Array(element) = *self.ty(ty, o) else {
+                        require(false, "V3", o);
+                        unreachable!()
+                    };
+                    self.expr(index);
+                    self.is(index.ty, Type::Int, index.origin);
+                    require(
+                        check.elem_may_be_null == matches!(self.ty(element, o), Type::Optional(_)),
+                        "V3",
+                        o,
+                    );
+                    element
+                }
                 Step::Unwrap { .. } => match self.ty(ty, o) {
                     Type::Optional(inner) => *inner,
                     _ => {
@@ -494,8 +516,22 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 if let Callee::Fn(r) = c.callee {
                     self.item(r, e.origin);
                 }
-                for Arg::Value(a) in &c.args {
-                    self.expr(a);
+                for arg in &c.args {
+                    match arg {
+                        Arg::Value(value) => self.expr(value),
+                        Arg::Mut(place, pass) => {
+                            require(
+                                *pass == MutPass::InPlace
+                                    && matches!(c.callee, Callee::Intrinsic(Intrinsic::ArrayPush)),
+                                "V3",
+                                e.origin,
+                            );
+                            self.place(place, e.origin, true);
+                            if let Root::Local(local) = place.root {
+                                self.writes[local.0 as usize] += 1;
+                            }
+                        }
+                    }
                 }
                 match c.callee {
                     Callee::Fn(r) => {
@@ -504,13 +540,33 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             unreachable!()
                         };
                         require(c.args.len() == f.params.len(), "V3", e.origin);
-                        for (Arg::Value(a), p) in c.args.iter().zip(&f.params) {
+                        for (arg, p) in c.args.iter().zip(&f.params) {
+                            let a = arg.as_value().expect("validated value argument");
                             require((p.local.0 as usize) < f.locals.len(), "V1", e.origin);
                             self.same(a.ty, f.locals[p.local].ty, a.origin);
                         }
                         self.same(e.ty, f.result, e.origin);
                     }
                     Callee::Intrinsic(key) => self.intrinsic(key, c, e),
+                }
+            }
+            ExprKind::Array(parts) => {
+                let Type::Array(element) = *self.ty(e.ty, e.origin) else {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                };
+                for part in parts {
+                    let value = part.value();
+                    self.expr(value);
+                    self.same(
+                        value.ty,
+                        if matches!(part, ArrayPart::Spread(_)) {
+                            e.ty
+                        } else {
+                            element
+                        },
+                        value.origin,
+                    );
                 }
             }
             ExprKind::Tuple(values) => {
@@ -704,7 +760,51 @@ impl<'a, 'b> Visitor<'a, 'b> {
         if let Some(target) = self.ir.legal_for {
             require(info(key).targets.contains(target), "V7", e.origin);
         }
-        let args = c.args.iter().map(|Arg::Value(a)| a).collect::<Vec<_>>();
+        if matches!(key, Intrinsic::ArrayLength | Intrinsic::ArrayPush) {
+            if key == Intrinsic::ArrayLength {
+                require(c.args.len() == 1, "V3", e.origin);
+                let receiver = c.args[0].as_value();
+                require(receiver.is_some(), "V3", e.origin);
+                require(
+                    matches!(
+                        self.ty(receiver.expect("array receiver").ty, e.origin),
+                        Type::Array(_)
+                    ),
+                    "V3",
+                    e.origin,
+                );
+                self.is(e.ty, Type::Int, e.origin);
+            } else {
+                require(c.args.len() == 2, "V3", e.origin);
+                let Arg::Mut(place, MutPass::InPlace) = &c.args[0] else {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                };
+                let mut ty = match place.root {
+                    Root::Local(local) => self.local(local, e.origin).ty,
+                    Root::State(reference) => match self.item(reference, e.origin) {
+                        ItemType::State(ty) => ty,
+                        _ => unreachable!(),
+                    },
+                };
+                ty = self.ir.projected_type(ty, &place.steps);
+                let Type::Array(_) = *self.ty(ty, e.origin) else {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                };
+                let value = c.args[1].as_value();
+                require(value.is_some(), "V3", e.origin);
+                let value = value.expect("array push value");
+                self.same(value.ty, ty, value.origin);
+                self.is(e.ty, Type::Void, e.origin);
+            }
+            return;
+        }
+        let args = c
+            .args
+            .iter()
+            .map(|arg| arg.as_value().expect("validated value argument"))
+            .collect::<Vec<_>>();
         let count = match key {
             Intrinsic::CorePrint
             | Intrinsic::IntConstruct
@@ -751,6 +851,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::FloatInfinity
             | Intrinsic::MathSqrt => Type::Float,
             Intrinsic::StringConstruct => Type::String,
+            Intrinsic::ArrayLength | Intrinsic::ArrayPush => {
+                unreachable!("array intrinsic handled above")
+            }
         };
         self.is(e.ty, result, e.origin);
         for (n, a) in args.iter().enumerate() {
