@@ -304,6 +304,85 @@ mod source_tests {
     }
 
     #[test]
+    fn array_iteration_consumes_a_snapshot_and_scopes_its_binding() {
+        use canoa_ir::{
+            Expr, ExprKind, ItemKind, LoopBinding, LoopKind, Root, Stmt, StmtKind, Use,
+        };
+        let ir = from_source(
+            "export fn each(values: int[]) { for (const value of values) { print(value) } }",
+        );
+        canoa_ir::validate(&ir);
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+        fn function(ir: &mut FileIr) -> &mut canoa_ir::Func {
+            ir.items
+                .iter_mut()
+                .find_map(|item| match &mut item.kind {
+                    ItemKind::Fn(func) => Some(func),
+                    _ => None,
+                })
+                .unwrap()
+        }
+        for damage in 0..3 {
+            let mut wrong = ir.clone();
+            let func = function(&mut wrong);
+            let formal = func.params[0].local;
+            let (binding, owner, origin) = func
+                .body
+                .stmts
+                .iter_mut()
+                .find_map(|statement| {
+                    if let StmtKind::ForEach {
+                        over,
+                        binding: LoopBinding::One(binding),
+                        kind,
+                        ..
+                    } = &mut statement.kind
+                    {
+                        assert_eq!(*kind, LoopKind::Consume);
+                        let ExprKind::Use {
+                            place,
+                            how: Use::Read,
+                        } = &mut over.kind
+                        else {
+                            panic!("snapshot read")
+                        };
+                        let Root::Local(owner) = place.root else {
+                            panic!("snapshot local")
+                        };
+                        if damage == 0 {
+                            place.root = Root::Local(formal);
+                        }
+                        Some((*binding, owner, statement.origin))
+                    } else {
+                        None
+                    }
+                })
+                .unwrap();
+            if damage != 0 {
+                let local = if damage == 1 { binding } else { owner };
+                func.body.stmts.push(Stmt {
+                    split: false,
+                    origin,
+                    kind: StmtKind::Drop(Expr {
+                        ty: func.locals[local].ty,
+                        origin,
+                        kind: ExprKind::Use {
+                            place: canoa_ir::Place {
+                                root: Root::Local(local),
+                                steps: Vec::new(),
+                            },
+                            how: Use::Read,
+                        },
+                    }),
+                });
+            }
+            assert!(std::panic::catch_unwind(|| canoa_ir::validate(&wrong)).is_err());
+        }
+    }
+
+    #[test]
     fn nonreturning_array_iterables_validate_on_every_target() {
         let ir = from_source(include_str!(
             "../../../tests/conformance/run/types/arrays-iteration-never/main.cn"

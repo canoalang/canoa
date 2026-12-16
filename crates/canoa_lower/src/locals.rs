@@ -195,6 +195,7 @@ impl Changes {
                 }
                 StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => vec![cond],
                 StmtKind::ForRange { range, .. } => vec![&range.from, &range.to],
+                StmtKind::ForEach { over, .. } => vec![over],
                 _ => Vec::new(),
             };
             while let Some(value) = pending.pop() {
@@ -256,7 +257,12 @@ impl Changes {
                     self.block(body, locals, types);
                     self.rollback(checkpoint);
                 }
-                StmtKind::ForRange { counter, body, .. } => {
+                StmtKind::ForRange { counter, body, .. }
+                | StmtKind::ForEach {
+                    binding: LoopBinding::One(counter),
+                    body,
+                    ..
+                } => {
                     self.initialize(*counter);
                     let checkpoint = self.journal.len();
                     self.block(body, locals, types);
@@ -293,7 +299,12 @@ fn numbers(body: &Block, locals: &mut IdVec<LocalId, Local>, next: &mut u32) {
                 numbers(then, locals, next);
                 numbers(els, locals, next);
             }
-            StmtKind::ForRange { counter, body, .. } => {
+            StmtKind::ForRange { counter, body, .. }
+            | StmtKind::ForEach {
+                binding: LoopBinding::One(counter),
+                body,
+                ..
+            } => {
                 if let Name::Temp { n, .. } = &mut locals[*counter].name {
                     *next += 1;
                     *n = *next;
@@ -424,6 +435,10 @@ fn reads(body: &Block, quiet: &Quiet<'_>, counts: &mut [usize], removable: &mut 
                 read_expr(&range.to, &mut read);
                 reads(body, quiet, counts, removable);
             }
+            StmtKind::ForEach { over, body, .. } => {
+                read_expr(over, &mut read);
+                reads(body, quiet, counts, removable);
+            }
             StmtKind::Scope(body) => reads(body, quiet, counts, removable),
             _ => {}
         }
@@ -453,6 +468,7 @@ fn prune(body: &mut Block, locals: &IdVec<LocalId, Local>, quiet: &Quiet<'_>) {
                 }
                 StmtKind::While { body, .. }
                 | StmtKind::ForRange { body, .. }
+                | StmtKind::ForEach { body, .. }
                 | StmtKind::Scope(body) => prune(body, locals, quiet),
                 _ => {}
             }

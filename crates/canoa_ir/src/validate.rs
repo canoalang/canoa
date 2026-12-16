@@ -1239,6 +1239,60 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     self.loops.pop();
                     self.available[counter.0 as usize] = false;
                 }
+                StmtKind::ForEach {
+                    label,
+                    binding: LoopBinding::One(local),
+                    over,
+                    kind: LoopKind::Consume,
+                    body,
+                    scratch,
+                } => {
+                    self.expr(over);
+                    self.scratch(*scratch, st.origin);
+                    require(*scratch == Scratch::default(), "V8", st.origin);
+                    let Type::Array(element) = *self.ty(over.ty, over.origin) else {
+                        require(false, "V3", st.origin);
+                        unreachable!()
+                    };
+                    require(self.local(*local, st.origin).ty == element, "V3", st.origin);
+                    require(
+                        self.locals[*local].kind == LocalKind::LoopVar
+                            && self.locals[*local].counter.is_none(),
+                        "V3",
+                        st.origin,
+                    );
+                    // A consuming read takes its owner before the body begins.
+                    if let ExprKind::Use {
+                        place,
+                        how: Use::Read | Use::Store(StoreMark::Move),
+                    } = &over.kind
+                    {
+                        let Root::Local(owner) = place.root else {
+                            require(false, "V8", st.origin);
+                            unreachable!()
+                        };
+                        require(
+                            place.steps.is_empty() && self.locals[owner].kind != LocalKind::Param,
+                            "V8",
+                            st.origin,
+                        );
+                        self.available[owner.0 as usize] = false;
+                        self.initialized[owner.0 as usize] = false;
+                    } else if let ExprKind::Use { how, .. } = &over.kind {
+                        require(
+                            matches!(how, Use::Store(StoreMark::Copy(_))),
+                            "V8",
+                            st.origin,
+                        );
+                    }
+                    self.declare(*local, true, st.origin);
+                    self.label(*label, st.origin);
+                    let before = self.initialized.clone();
+                    self.block(body);
+                    self.initialized = before;
+                    self.loops.pop();
+                    self.available[local.0 as usize] = false;
+                }
                 StmtKind::Return(value) => {
                     let result = self.result.expect("item has a result");
                     if let Some(e) = value {

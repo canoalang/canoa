@@ -1,0 +1,29 @@
+fn words(): string[] { print("words"); return ["é", "é", "😀"] }
+export fn main() {
+  let text = ""
+  for (const word of words()) { text += word }
+  assert(text == "éé😀")
+  let flags = 0
+  for (const flag of [true, false, true]) { if (flag) { flags++ } }
+  assert(flags == 2)
+  let finite = 0
+  const floats: float[] = [-0.0, float.NaN, float.Infinity]
+  for (const value of floats) {
+    if (value == 0.0) { finite++ }
+    if (value != value) { finite++ }
+    if (value == float.Infinity) { finite++ }
+  }
+  assert(finite == 3)
+  let count = 0
+  const optional: (float?)[] = [1, null, 2, null, float.NaN]
+  for (const value of optional) {
+    if (value == null) { continue }
+    if (value == value) { count++ }
+  }
+  assert(count == 2)
+  const empty: string[] = []
+  for (const value of empty) { print(value) }
+  for (const _ of ["ignored", "also ignored"]) { count++ }
+  assert(count == 4)
+  print("ok values")
+}

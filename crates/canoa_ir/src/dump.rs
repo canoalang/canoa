@@ -670,6 +670,25 @@ impl Dump<'_> {
                     self.block(body, depth + 1, out);
                     out.push_str(&format!("{}}}", "  ".repeat(depth)));
                 }
+                StmtKind::ForEach {
+                    label,
+                    binding: LoopBinding::One(local),
+                    over,
+                    kind: LoopKind::Consume,
+                    body,
+                    ..
+                } => {
+                    if let Some(label) = label {
+                        out.push_str(&format!("{}: ", self.label(*label)));
+                    }
+                    out.push_str(&format!(
+                        "for consume {} in {} {{\n",
+                        name(&self.locals[*local].name),
+                        self.expr(over, 0)
+                    ));
+                    self.block(body, depth + 1, out);
+                    out.push_str(&format!("{}}}", "  ".repeat(depth)));
+                }
                 StmtKind::Return(e) => {
                     out.push_str("return");
                     if let Some(e) = e {

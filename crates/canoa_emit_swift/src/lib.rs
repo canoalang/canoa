@@ -758,6 +758,25 @@ impl<'a> Body<'a> {
                 w.text(", by: 1)");
                 self.block(w, body);
             }
+            StmtKind::ForEach {
+                label,
+                binding: canoa_ir::LoopBinding::One(local),
+                over,
+                body,
+                ..
+            } => {
+                if let Some(label) = label {
+                    w.text(&format!("{}: ", self.label(*label)));
+                }
+                let name = if self.locals[*local].unused {
+                    "_".into()
+                } else {
+                    self.local(*local)
+                };
+                w.text(&format!("for {name} in "));
+                self.expr(w, over);
+                self.block(w, body);
+            }
             StmtKind::Return(value) => {
                 w.text("return");
                 if let Some(value) = value {

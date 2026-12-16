@@ -623,6 +623,19 @@ impl Printer<'_> {
                 w.text(") ");
                 self.block(w, fx, body);
             }
+            StmtKind::ForEach {
+                label,
+                binding: canoa_ir::LoopBinding::One(local),
+                over,
+                body,
+                ..
+            } => {
+                self.label(w, fx, *label);
+                w.text(&format!("for ({} in ", spell(&fx.locals[*local].name)));
+                self.expr(w, fx, over);
+                w.text(") ");
+                self.block(w, fx, body);
+            }
             StmtKind::Return(value) => {
                 w.text(if fx.lazy { "return@CnCell" } else { "return" });
                 if let Some(value) = value {

@@ -321,6 +321,12 @@ fn printed_type_uses<'a>(
                     value(&range.to, need, target);
                     body(block, locals, need, target);
                 }
+                StmtKind::ForEach {
+                    over, body: block, ..
+                } => {
+                    value(over, need, target);
+                    body(block, locals, need, target);
+                }
                 StmtKind::Scope(block) => body(block, locals, need, target),
                 _ => {}
             }
@@ -533,6 +539,10 @@ fn block(body: &mut Block, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl
             StmtKind::ForRange { range, body, .. } => {
                 expr(&mut range.from, visit, copy);
                 expr(&mut range.to, visit, copy);
+                block(body, visit, copy);
+            }
+            StmtKind::ForEach { over, body, .. } => {
+                expr(over, visit, copy);
                 block(body, visit, copy);
             }
             StmtKind::Scope(body) => block(body, visit, copy),

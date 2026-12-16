@@ -481,6 +481,29 @@ impl<'a> Proofs<'a> {
                     self.discover(body);
                     self.discovering.pop();
                 }
+                StmtKind::ForEach {
+                    over,
+                    binding: LoopBinding::One(local),
+                    body,
+                    ..
+                } => {
+                    self.discover_expr(over);
+                    self.local_depth[local.index()] = self.depth + 1;
+                    self.local_order[local.index()] = self.order;
+                    let binding = self.root(Root::Local(*local));
+                    let key = body as *const Block as usize;
+                    self.effects.insert(
+                        key,
+                        Effect {
+                            order: self.order,
+                            ..Effect::default()
+                        },
+                    );
+                    self.discovering.push(key);
+                    self.effect_write(binding, true);
+                    self.discover(body);
+                    self.discovering.pop();
+                }
                 _ => {}
             }
         }
@@ -799,6 +822,19 @@ impl<'a> Proofs<'a> {
                     self.expr(&range.from);
                     self.expr(&range.to);
                     self.loop_body(*label, None, body);
+                }
+                StmtKind::ForEach {
+                    label,
+                    over,
+                    binding: LoopBinding::One(local),
+                    body,
+                    ..
+                } => {
+                    self.expr(over);
+                    let path = self.root(Root::Local(*local));
+                    self.store(path, None);
+                    self.loop_body(*label, None, body);
+                    self.kill(path, false);
                 }
                 StmtKind::Return(value) => {
                     if let Some(value) = value {

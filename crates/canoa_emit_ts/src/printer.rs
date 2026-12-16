@@ -777,6 +777,21 @@ impl<'a> Printer<'a> {
                 w.text(&format!("; {counter}++) "));
                 self.block(w, fx, body);
             }
+            StmtKind::ForEach {
+                label,
+                binding: canoa_ir::LoopBinding::One(local),
+                over,
+                body,
+                ..
+            } => {
+                if let Some(label) = label {
+                    w.text(&format!("{}: ", fx.label(*label)));
+                }
+                w.text(&format!("for (const {} of ", fx.local(*local)));
+                self.expr(w, fx, over);
+                w.text(") ");
+                self.block(w, fx, body);
+            }
             StmtKind::Return(value) => {
                 w.text("return");
                 if let Some(value) = value {

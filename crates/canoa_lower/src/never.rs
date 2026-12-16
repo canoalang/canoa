@@ -29,6 +29,7 @@ fn trim(
             }
             StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => vec![cond],
             StmtKind::ForRange { range, .. } => vec![&range.from, &range.to],
+            StmtKind::ForEach { over, .. } => vec![over],
             _ => Vec::new(),
         };
         let mut before = Vec::new();
@@ -70,7 +71,7 @@ fn trim(
                 let (_, exits) = loops.pop().expect("loop scope");
                 matches!(cond.kind, ExprKind::Lit(Lit::Bool(true))) && !exits
             }
-            StmtKind::ForRange { label, body, .. } => {
+            StmtKind::ForRange { label, body, .. } | StmtKind::ForEach { label, body, .. } => {
                 loops.push((*label, false));
                 trim(body, types, quiet, loops);
                 loops.pop();

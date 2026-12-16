@@ -572,11 +572,30 @@ pub enum StmtKind {
         range: RangeExpr,
         body: Block,
     },
+    ForEach {
+        label: Option<LabelId>,
+        binding: LoopBinding,
+        over: Expr,
+        kind: LoopKind,
+        body: Block,
+        scratch: Scratch,
+    },
     Return(Option<Expr>),
     Break(Option<LabelId>),
     Continue(Option<LabelId>),
     /// A point that no execution reaches.
     Unreachable,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LoopBinding {
+    One(LocalId),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LoopKind {
+    /// The collection is an independent temporary; each element moves into the binding.
+    Consume,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

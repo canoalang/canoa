@@ -3268,6 +3268,65 @@ impl<'a, 'b> Function<'a, 'b> {
             store_origin,
         ));
     }
+    fn array_each(
+        &mut self,
+        label: Option<Symbol>,
+        pat: h::PatId,
+        source: i::Expr,
+        body: &[h::StmtId],
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) {
+        // The plain form consumes an independent snapshot. Ownership analysis
+        // can later retain a view when the loop cannot change its source.
+        let source = self.temp(source, out);
+        let i::Type::Array(element) = self.ctx.out.types[source.ty] else {
+            unreachable!("checked array iteration")
+        };
+        let binding = if let h::Pat::Bind(local) = self.body.pats[pat] {
+            let local = i::LocalId(local.0);
+            self.locals[local].kind = i::LocalKind::LoopVar;
+            self.locals[local].counter = None;
+            local
+        } else {
+            self.temps += 1;
+            self.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::T,
+                    n: self.temps,
+                },
+                ty: element,
+                kind: i::LocalKind::LoopVar,
+                repr: i::LocalRepr::Plain,
+                changed: false,
+                unused: false,
+                counter: None,
+                origin: i::Origin::Made(origin_span(origin)),
+            })
+        };
+        let label_id = self.label(label);
+        self.loop_labels.push((label, label_id));
+        let before = self.in_loop;
+        self.in_loop = true;
+        let mut stmts = Vec::new();
+        if !matches!(self.body.pats[pat], h::Pat::Bind(_)) {
+            self.bind_pattern(pat, self.read(binding, origin), &mut stmts, origin);
+        }
+        self.block(body, &mut stmts);
+        self.in_loop = before;
+        self.loop_labels.pop();
+        out.push(stmt(
+            i::StmtKind::ForEach {
+                label: label_id,
+                binding: i::LoopBinding::One(binding),
+                over: source,
+                kind: i::LoopKind::Consume,
+                body: i::Block { stmts },
+                scratch: i::Scratch::default(),
+            },
+            origin,
+        ));
+    }
     fn iteration_counter(&mut self, origin: i::Origin) -> i::LocalId {
         self.temps += 1;
         let int = self.primitive(i::Type::Int);
@@ -3610,11 +3669,10 @@ impl<'a, 'b> Function<'a, 'b> {
                         out.push(stmt(kind, origin));
                         return;
                     }
-                    let source = if in_place {
-                        source
-                    } else {
-                        self.temp(source, out)
-                    };
+                    if !in_place {
+                        self.array_each(label, pat, source, &body, out, origin);
+                        return;
+                    }
                     let i::Type::Array(element) = self.ctx.out.types[source.ty] else {
                         unreachable!("checked array iteration")
                     };

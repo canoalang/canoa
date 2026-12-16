@@ -168,6 +168,10 @@ impl Pass<'_> {
                     self.expr(&mut range.to, &mut prefix);
                     self.block(body);
                 }
+                StmtKind::ForEach { over, body, .. } => {
+                    self.expr(over, &mut prefix);
+                    self.block(body);
+                }
                 StmtKind::Scope(body) => self.block(body),
                 _ => {}
             }
