@@ -1169,6 +1169,7 @@ fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
 struct Function<'a, 'b> {
     chain_inputs: FxHashMap<h::ExprId, i::Expr>,
     chain_places: FxHashMap<h::ExprId, i::Place>,
+    loop_places: FxHashMap<h::LocalId, i::Place>,
     ctx: &'b mut Module<'a>,
     body: &'a h::Body,
     spans: &'a h::BodySpans,
@@ -1230,6 +1231,7 @@ impl<'a, 'b> Function<'a, 'b> {
         Self {
             chain_inputs: FxHashMap::default(),
             chain_places: FxHashMap::default(),
+            loop_places: FxHashMap::default(),
             ctx,
             body: hir,
             spans,
@@ -1399,7 +1401,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 let i::ExprKind::Use { mut place, .. } = captured.kind else {
                     unreachable!()
                 };
-                place.steps.push(i::Step::Unwrap { proved: true });
+                push_unwrap(&mut place, true);
                 let present = i::Expr {
                     kind: i::ExprKind::Use {
                         place,
@@ -1537,6 +1539,20 @@ impl<'a, 'b> Function<'a, 'b> {
                 _ => unreachable!("unsupported literals never lower"),
             }),
             h::Expr::Name(_) => {
+                if let Some(h::Res::Local(local)) = self.typed.res[id]
+                    && let Some(place) = self.loop_places.get(&local)
+                {
+                    let raw = i::Expr {
+                        kind: i::ExprKind::Use {
+                            place: place.clone(),
+                            how: i::Use::Read,
+                        },
+                        ty: self.locals[i::LocalId(local.0)].ty,
+                        origin,
+                    };
+                    let raw = self.narrow_read(id, raw);
+                    return self.convert_and_store(raw, ty, store);
+                }
                 let root = match self.typed.res[id].expect("a checked name resolves") {
                     h::Res::Local(local) => i::Root::Local(i::LocalId(local.0)),
                     h::Res::Def(def) => i::Root::State(self.ctx.item(def)),
@@ -1919,7 +1935,7 @@ impl<'a, 'b> Function<'a, 'b> {
                         let i::ExprKind::Use { mut place, .. } = lhs.kind else {
                             unreachable!("captured optional receiver")
                         };
-                        place.steps.push(i::Step::Unwrap { proved: true });
+                        push_unwrap(&mut place, true);
                         let present = i::Expr {
                             kind: i::ExprKind::Use {
                                 place,
@@ -2167,9 +2183,7 @@ impl<'a, 'b> Function<'a, 'b> {
             if let i::Type::Optional(inner) = self.ctx.out.types[array]
                 && self.typed.narrowed[receiver]
             {
-                target.steps.push(i::Step::Unwrap {
-                    proved: self.typed.store_narrowed[receiver],
-                });
+                push_unwrap(&mut target, self.typed.store_narrowed[receiver]);
                 array = inner;
             }
             let mut arguments = vec![i::Arg::Mut(target, i::MutPass::InPlace)];
@@ -2668,7 +2682,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 let i::ExprKind::Use { place, .. } = &mut value.kind else {
                     unreachable!("stable path")
                 };
-                place.steps.push(i::Step::Unwrap { proved: true });
+                push_unwrap(place, true);
                 value.ty = inner;
             }
             let index = match self.typed.res[step] {
@@ -2726,7 +2740,7 @@ impl<'a, 'b> Function<'a, 'b> {
         {
             let kind = match value.kind {
                 i::ExprKind::Use { mut place, how } => {
-                    place.steps.push(i::Step::Unwrap { proved: true });
+                    push_unwrap(&mut place, true);
                     i::ExprKind::Use { place, how }
                 }
                 _ => i::ExprKind::Unwrap {
@@ -2801,7 +2815,7 @@ impl<'a, 'b> Function<'a, 'b> {
             h::Res::Def(def) => i::Root::State(self.ctx.item(def)),
             _ => unreachable!("a record place ends at storage"),
         };
-        let steps = steps
+        let steps: Vec<_> = steps
             .into_iter()
             .map(|step| match step {
                 SourceStep::Projection(step) => step,
@@ -2815,7 +2829,17 @@ impl<'a, 'b> Function<'a, 'b> {
                 }
             })
             .collect();
-        i::Place { root, steps }
+        if let Some(h::Res::Local(local)) = self.typed.res[root_id]
+            && let Some(alias) = self.loop_places.get(&local)
+        {
+            let mut alias = alias.clone();
+            alias.steps.extend(steps);
+            check_indexed_unwraps(&mut alias);
+            return alias;
+        }
+        let mut place = i::Place { root, steps };
+        check_indexed_unwraps(&mut place);
+        place
     }
 
     fn project(
@@ -3369,7 +3393,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 pat,
                 over,
                 body,
-                ..
+                in_place,
             } => {
                 let int = self.primitive(i::Type::Int);
                 let mut binding = None;
@@ -3391,7 +3415,22 @@ impl<'a, 'b> Function<'a, 'b> {
                     };
                     (from, to, closed, counter)
                 } else {
-                    let source = self.expr(over, out, false);
+                    let source = if in_place {
+                        let mut place = self.place(over, out);
+                        if self.typed.narrowed[over] {
+                            push_unwrap(&mut place, true);
+                        }
+                        i::Expr {
+                            kind: i::ExprKind::Use {
+                                place,
+                                how: i::Use::Read,
+                            },
+                            ty: self.ctx.type_ids[self.typed.exprs[over].index()],
+                            origin,
+                        }
+                    } else {
+                        self.expr(over, out, false)
+                    };
                     if self.ctx.out.types[source.ty] == i::Type::Never {
                         // A nonreturning source never initializes its loop binding.
                         // A nonempty body is already rejected as unreachable.
@@ -3422,7 +3461,11 @@ impl<'a, 'b> Function<'a, 'b> {
                         out.push(stmt(kind, origin));
                         return;
                     }
-                    let source = self.temp(source, out);
+                    let source = if in_place {
+                        source
+                    } else {
+                        self.temp(source, out)
+                    };
                     let i::Type::Array(element) = self.ctx.out.types[source.ty] else {
                         unreachable!("checked array iteration")
                     };
@@ -3470,9 +3513,33 @@ impl<'a, 'b> Function<'a, 'b> {
                         &mut stmts,
                         origin,
                     );
-                    self.bind_pattern(pat, value, &mut stmts, origin);
+                    if in_place {
+                        let h::Pat::Bind(local) = self.body.pats[pat] else {
+                            unreachable!("checked in-place loop name")
+                        };
+                        let i::ExprKind::Use { place, .. } = value.kind else {
+                            unreachable!("array element place")
+                        };
+                        self.loop_places.insert(local, place);
+                        let local = i::LocalId(local.0);
+                        self.locals[local].kind = i::LocalKind::Const;
+                        self.locals[local].counter = None;
+                        // The source binding is represented by its element place.
+                        // Its unused declaration preserves the plain-IR local table.
+                        stmts.push(stmt(
+                            i::StmtKind::Scope(i::Block {
+                                stmts: vec![stmt(i::StmtKind::Let { local, init: None }, origin)],
+                            }),
+                            origin,
+                        ));
+                    } else {
+                        self.bind_pattern(pat, value, &mut stmts, origin);
+                    }
                 }
                 self.block(&body, &mut stmts);
+                if in_place && let h::Pat::Bind(local) = self.body.pats[pat] {
+                    self.loop_places.remove(&local);
+                }
                 self.in_loop = before;
                 self.loop_labels.pop();
                 out.push(stmt(
@@ -3498,6 +3565,21 @@ impl<'a, 'b> Function<'a, 'b> {
                 .push(i::Name::User(self.ctx.hir.names.name(name).into()))
         })
     }
+}
+// ponytail: IR proofs stop at indices; retain null checks until element-view proofs exist.
+fn check_indexed_unwraps(place: &mut i::Place) {
+    let mut indexed = false;
+    for step in &mut place.steps {
+        match step {
+            i::Step::Index { .. } => indexed = true,
+            i::Step::Unwrap { proved } if indexed => *proved = false,
+            _ => {}
+        }
+    }
+}
+fn push_unwrap(place: &mut i::Place, proved: bool) {
+    place.steps.push(i::Step::Unwrap { proved });
+    check_indexed_unwraps(place);
 }
 fn origin_span(origin: i::Origin) -> Span {
     match origin {

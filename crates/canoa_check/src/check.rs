@@ -1,6 +1,7 @@
 //! Step 3: the check of one file (architecture, section 9).
 
 mod collections;
+mod loops;
 mod names;
 mod narrow;
 
@@ -3334,12 +3335,24 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 in_place,
             } => {
                 self.label_name(label, id);
-                if in_place {
-                    self.diagnostics
-                        .push(unsupported(self.spans.stmts[id], "An in-place loop"));
-                }
                 let over_ty = self.value(over, None);
-                let element = if matches!(self.body.exprs[over], Expr::Range { .. }) {
+                if in_place {
+                    if matches!(self.table.values[over_ty], TypeData::Array(_)) {
+                        self.write_place(over, true);
+                    } else if !matches!(self.table.values[over_ty], TypeData::Error) {
+                        self.error(
+                            "X6",
+                            self.spans.exprs[over],
+                            "An in-place loop needs an array place that can change.",
+                        );
+                    }
+                }
+                let element = if in_place {
+                    match self.table.values[over_ty] {
+                        TypeData::Array(element) => element,
+                        _ => self.table.put(TypeData::Error),
+                    }
+                } else if matches!(self.body.exprs[over], Expr::Range { .. }) {
                     self.table.put(TypeData::Int)
                 } else {
                     match self.table.values[over_ty] {
@@ -3368,6 +3381,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.scopes.push(FxHashMap::default());
                 self.bind(pat, element, None);
                 self.block(&body, false);
+                if in_place {
+                    self.check_loop_uses(over, pat, &body);
+                }
                 self.scopes.pop();
                 self.loops.pop();
                 false

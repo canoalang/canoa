@@ -1,0 +1,88 @@
+type Note = { value: int }
+type Box = { items: int[], other: int[] }
+fn index(): int { print("index"); return 0 }
+fn optional(): int[]? { return [5, 6] }
+fn early(): int {
+  let values = [3, 4]
+  for (&value of values) { value += 10; return value }
+  return -1
+}
+export fn main() {
+  let values = [1, 2, 3]
+  const before = values
+  for (&value of values) {
+    value++
+    if (value == 3) { continue }
+    value *= 2
+  }
+  assert(values[0] == 4); assert(values[1] == 3); assert(values[2] == 8)
+  assert(before[0] == 1); assert(before[1] == 2); assert(before[2] == 3)
+  for (&value of values) { value = 9; break }
+  assert(values[0] == 9); assert(values[1] == 3)
+  let empty: int[] = []
+  for (&value of empty) { value++ }
+  assert(empty.length == 0)
+  let rows = [[1, 2], [3]]
+  for (&row of rows) {
+    row.push(9)
+    for (&value of row) { value *= 2 }
+  }
+  assert(rows[0][0] == 2); assert(rows[0][1] == 4); assert(rows[0][2] == 18)
+  assert(rows[1][0] == 6); assert(rows[1][1] == 18)
+  let notes: Note[] = [{ value: 1 }, { value: 2 }]
+  for (&note of notes) {
+    note.value += 3
+    let copy = note
+    copy.value = 99
+  }
+  assert(notes[0].value == 4); assert(notes[1].value == 5)
+  for (&note of notes) { note = { value: note.value + 1 } }
+  assert(notes[0].value == 5); assert(notes[1].value == 6)
+  let maybe = optional()
+  if (maybe != null) {
+    for (&value of maybe) { value++ }
+    assert(maybe![0] == 6); assert(maybe![1] == 7)
+  }
+  let nullable: (Note?)[] = [null, { value: 7 }]
+  for (&note of nullable) {
+    let chosen: Note = note ?? { value: 0 }
+    chosen.value += 10
+    assert(chosen.value >= 10)
+    assert((note?.value ?? 0) < 10)
+    if (note == null) { note = { value: 1 } }
+    note.value++
+  }
+  assert(nullable[0]!.value == 2); assert(nullable[1]!.value == 8)
+  let optional_values: (int?)[] = [null, 2]
+  for (&value of optional_values) {
+    const present = value ?? continue
+    value = present + 1
+  }
+  assert(optional_values[0] == null); assert(optional_values[1]! == 3)
+  let box: Box = { items: [1, 2], other: [] }
+  for (&value of box.items) { box.other.push(5); value += box.other.length }
+  assert(box.items[0] == 2); assert(box.items[1] == 4); assert(box.other.length == 2)
+  let groups = [[1, 2], [3]]
+  for (&value of groups[index()]) { value += 5 }
+  assert(groups[0][0] == 6); assert(groups[0][1] == 7); assert(groups[1][0] == 3)
+  let which = 0
+  for (&value of groups[which]) { which = 1; value += 10 }
+  assert(groups[0][0] == 16); assert(groups[0][1] == 17); assert(groups[1][0] == 3)
+  let pairs: [int, int][] = [[1, 2], [3, 4]]
+  for (&pair of pairs) { pair = [pair[1], pair[0]] }
+  assert(pairs[0][0] == 2); assert(pairs[1][1] == 3)
+  let left = [1, 2]
+  let right = [3, 4]
+  outer: for (&a of left) {
+    a++
+    for (&b of right) { b++; continue outer }
+  }
+  assert(left[0] == 2); assert(left[1] == 3)
+  assert(right[0] == 5); assert(right[1] == 4)
+  stop: for (&a of left) {
+    for (&b of right) { a = b; b = 0; break stop }
+  }
+  assert(left[0] == 5); assert(right[0] == 0)
+  assert(early() == 13)
+  print("ok in-place")
+}

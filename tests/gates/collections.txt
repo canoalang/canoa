@@ -51,3 +51,7 @@ conformance/run/modules/args-empty
 conformance/run/modules/args-values
 conformance/run/modules/args-status
 conformance/run/modules/args-status-invalid
+check/types-array-in-place.cn
+conformance/run/types/arrays-in-place
+conformance/run/types/arrays-in-place-null
+conformance/run/types/arrays-in-place-outside

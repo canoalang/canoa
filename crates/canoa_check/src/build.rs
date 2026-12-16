@@ -1816,9 +1816,7 @@ impl<'a> Builder<'a> {
 
     fn for_stmt(&mut self, b: &mut BodyB, node: NodeId, label: Option<Symbol>) -> Stmt {
         let span = self.span(node);
-        if self.token(node, K::Amp).is_some() {
-            self.later(node, "A `for (&x of ...)` loop");
-        }
+        let in_place = self.token(node, K::Amp).is_some() && !self.syn.broken(node);
         if let Some(t) = self
             .token(node, K::LetKw)
             .or_else(|| self.token(node, K::VarKw))
@@ -1839,12 +1837,17 @@ impl<'a> Builder<'a> {
                 false,
                 vec![(at, "const".into())],
             ));
-            error.fixes.push(fix(
-                self.file,
-                "Write `&` to change the elements",
-                false,
-                vec![(Span::new(at.start, pattern_start), "&".into())],
-            ));
+            if self
+                .child(node, is_pattern_kind)
+                .is_some_and(|pattern| self.kind(pattern) == K::BindPattern)
+            {
+                error.fixes.push(fix(
+                    self.file,
+                    "Write `&` to change the elements",
+                    false,
+                    vec![(Span::new(at.start, pattern_start), "&".into())],
+                ));
+            }
             self.report(node, error);
         }
         let over_node = self.node_after(node, K::OfKw);
@@ -1854,11 +1857,19 @@ impl<'a> Builder<'a> {
             None => b.expr(Expr::Missing, span),
         };
         // Invalid let/var heads bind writable copies to avoid secondary body errors.
-        let repaired = self.token(node, K::LetKw).is_some() || self.token(node, K::VarKw).is_some();
+        let repaired = self.token(node, K::LetKw).is_some()
+            || self.token(node, K::VarKw).is_some()
+            || self.syn.broken(node);
         let pat = match self.child(node, is_pattern_kind) {
-            Some(pattern) if self.kind(pattern) == K::BindPattern || !self.syn.broken(node) => {
-                self.local_pattern(b, pattern, LocalKind::LoopVar { in_place: repaired }, None)
-            }
+            Some(pattern) if self.kind(pattern) == K::BindPattern || !self.syn.broken(node) => self
+                .local_pattern(
+                    b,
+                    pattern,
+                    LocalKind::LoopVar {
+                        in_place: in_place || repaired,
+                    },
+                    None,
+                ),
             _ => {
                 b.pat_spans.push(span);
                 b.pats.push(Pat::Missing)
@@ -1871,7 +1882,7 @@ impl<'a> Builder<'a> {
         Stmt::For {
             label,
             pat,
-            in_place: false,
+            in_place,
             over,
             body,
         }

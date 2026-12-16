@@ -1,0 +1,6 @@
+fn none(): int[]? { return null }
+export fn main() {
+  let values = none()
+  print("before")
+  for (&value of values!) { value++ }
+}

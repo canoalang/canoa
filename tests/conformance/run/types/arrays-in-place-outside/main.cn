@@ -1,0 +1,5 @@
+export fn main() {
+  let rows = [[1]]
+  print("before")
+  for (&value of rows[2]) { value++ }
+}
