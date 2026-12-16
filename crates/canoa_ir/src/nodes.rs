@@ -67,6 +67,7 @@ impl MadeName {
                 match kind {
                     DerivedKind::Copy => "copy",
                     DerivedKind::Eq => "eq",
+                    DerivedKind::Cmp => "cmp",
                 },
                 match of {
                     DerivedOf::Named(name) => name.to_string(),
@@ -125,6 +126,45 @@ pub struct FileIr {
 }
 
 impl FileIr {
+    /// TYP7's greatest solution for Comparable on the implemented data types.
+    pub fn comparable_types(&self) -> Vec<bool> {
+        let mut capable = vec![true; self.types.len()];
+        let mut parents = vec![Vec::new(); self.types.len()];
+        let mut bad = Vec::new();
+        for (ty, kind) in self.types.iter() {
+            let parts = match kind {
+                Type::Void | Type::Never | Type::Bool | Type::Int | Type::Float | Type::String => {
+                    Vec::new()
+                }
+                Type::Array(element) => vec![*element],
+                Type::Tuple(parts) => parts.clone(),
+                Type::Named { .. } | Type::Shape { .. } => self
+                    .record_fields(ty)
+                    .expect("record order")
+                    .iter()
+                    .map(|field| field.ty)
+                    .collect(),
+                Type::Optional(_) => {
+                    capable[ty.0 as usize] = false;
+                    bad.push(ty);
+                    Vec::new()
+                }
+            };
+            for part in parts {
+                parents[part.0 as usize].push(ty);
+            }
+        }
+        while let Some(ty) = bad.pop() {
+            for parent in &parents[ty.0 as usize] {
+                if capable[parent.0 as usize] {
+                    capable[parent.0 as usize] = false;
+                    bad.push(*parent);
+                }
+            }
+        }
+        capable
+    }
+
     pub fn shape_names(&self) -> Vec<Box<[Box<str>]>> {
         self.shapes
             .iter()
@@ -392,6 +432,7 @@ pub struct NativeDerives {
 pub enum DerivedKind {
     Copy,
     Eq,
+    Cmp,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]

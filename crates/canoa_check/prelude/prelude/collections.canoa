@@ -65,3 +65,17 @@ impl Array<T extends Equatable> {
   @intrinsic("array.lastIndexOf")
   fn lastIndexOf(self, value: T): int?
 }
+
+impl Array<T extends Comparable> {
+  @intrinsic("array.sort")
+  fn sort(&self)
+
+  @intrinsic("array.toSorted") @consuming
+  fn toSorted(self): T[]
+
+  @intrinsic("array.min")
+  fn min(self): T?
+
+  @intrinsic("array.max")
+  fn max(self): T?
+}

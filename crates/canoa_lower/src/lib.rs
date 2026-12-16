@@ -304,6 +304,46 @@ mod source_tests {
     }
 
     #[test]
+    fn array_ordering_uses_checked_comparison_helpers() {
+        use canoa_ir::{DerivedKind, ExprKind, ItemKind, StmtKind};
+        let ir = from_source(
+            "type Tree = { children: Tree[] }; type Missing = { value: int? }; export fn main() { let xs = [2.0, float.NaN]; xs.sort(); assert(xs.min()! == 2.0); let trees: Tree[] = [{ children: [] }]; trees.sort() }",
+        );
+        for prepared in
+            std::iter::once(ir.clone()).chain(Target::ALL.map(|target| legalize(&ir, caps(target))))
+        {
+            canoa_ir::validate(&prepared);
+            let capable = prepared.comparable_types();
+            assert!(prepared.items.iter().any(|item| matches!(&item.kind, ItemKind::Derived(derived) if derived.kind == DerivedKind::Cmp)));
+            for item in &prepared.items {
+                if let ItemKind::Derived(derived) = &item.kind
+                    && derived.kind == DerivedKind::Cmp
+                {
+                    assert!(capable[derived.of.0 as usize]);
+                }
+            }
+            let mut wrong = prepared;
+            let mut changed = false;
+            for item in &mut wrong.items {
+                if let ItemKind::Fn(func) = &mut item.kind {
+                    for statement in &mut func.body.stmts {
+                        if let StmtKind::Expr(value) = &mut statement.kind
+                            && let ExprKind::Call(call) = &mut value.kind
+                            && !call.hidden.is_empty()
+                        {
+                            call.hidden[0].kind = canoa_ir::HiddenKind::Derived(DerivedKind::Eq);
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            assert!(changed);
+            assert!(std::panic::catch_unwind(|| canoa_ir::validate(&wrong)).is_err());
+        }
+    }
+
+    #[test]
     fn mutable_array_iteration_keeps_write_only_element_updates() {
         use canoa_ir::{ItemKind, LoopBinding, LoopKind, MutPass, Root, StmtKind};
         let ir = from_source(

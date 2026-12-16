@@ -6,6 +6,20 @@ import kotlin.system.exitProcess
 
 // region core
 
+fun <T> cnArrExtreme(values: List<T>, cmp: (T, T) -> Long, maximum: Boolean): T? {
+    if (values.isEmpty()) return null
+    var best = values[0]
+    for (i in 1 until values.size) {
+        val value = values[i]
+        val order = cmp(value, best)
+        if (if (maximum) order > 0L else order < 0L) best = value
+    }
+    return best
+}
+
+fun <T> cnArrToSorted(values: List<T>, cmp: (T, T) -> Long): MutableList<T> =
+    values.sortedWith(Comparator { a, b -> cmp(a, b).toInt() }).toMutableList()
+
 fun <T> cnArrIncludes(values: List<T>, value: T, eq: (T, T) -> Boolean): Boolean =
     values.any { eq(it, value) }
 

@@ -1258,6 +1258,39 @@ impl<'a> Body<'a> {
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call, args: &[Operand]) {
         match key {
+            Intrinsic::ArraySort | Intrinsic::ArrayToSorted => {
+                if key == Intrinsic::ArraySort {
+                    let Arg::Mut(place, _) = &call.args[0] else {
+                        unreachable!()
+                    };
+                    w.text(&self.place_mode(place, true).0);
+                    w.text(".sort(by: { ");
+                } else {
+                    w.text("(");
+                    self.expr(w, arg(call, 0));
+                    w.text(").sorted(by: { ");
+                }
+                let name = self.file.fn_name(
+                    self.file
+                        .func_of(call.hidden[0].item.expect("comparison helper")),
+                );
+                w.text(&format!("{name}($0, $1) < 0 }})"));
+            }
+            Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
+                w.text("cnArrayExtreme(");
+                self.expr(w, arg(call, 0));
+                w.text(", ");
+                let name = self.file.fn_name(
+                    self.file
+                        .func_of(call.hidden[0].item.expect("comparison helper")),
+                );
+                w.text(&name);
+                w.text(if key == Intrinsic::ArrayMax {
+                    ", true)"
+                } else {
+                    ", false)"
+                });
+            }
             Intrinsic::ArrayIncludes | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
                 let member = match key {
                     Intrinsic::ArrayIncludes => "contains",

@@ -45,6 +45,10 @@ pub enum Intrinsic {
     ArrayIncludes,
     ArrayIndexOf,
     ArrayLastIndexOf,
+    ArraySort,
+    ArrayToSorted,
+    ArrayMin,
+    ArrayMax,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -141,6 +145,26 @@ static STRING_COUNT: IntrinsicInfo = IntrinsicInfo {
     ..global("string.count", &[], Effect::Pure)
 };
 
+static ARRAY_SORT: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("array.sort", &[], Effect::Effect)
+};
+static ARRAY_TO_SORTED: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    consuming: true,
+    ..global("array.toSorted", &[], Effect::Pure)
+};
+static ARRAY_MIN: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    chain: ChainRole::Reducer,
+    ..global("array.min", &[], Effect::Pure)
+};
+static ARRAY_MAX: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    chain: ChainRole::Reducer,
+    ..global("array.max", &[], Effect::Pure)
+};
 static ARRAY_FILLED: IntrinsicInfo = global("array.filled", &[PLAIN, PLAIN], Effect::MayTrap);
 static ARRAY_TO_REVERSED: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
@@ -311,6 +335,10 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::ArrayIncludes => &ARRAY_INCLUDES,
         Intrinsic::ArrayIndexOf => &ARRAY_INDEX_OF,
         Intrinsic::ArrayLastIndexOf => &ARRAY_LAST_INDEX_OF,
+        Intrinsic::ArraySort => &ARRAY_SORT,
+        Intrinsic::ArrayToSorted => &ARRAY_TO_SORTED,
+        Intrinsic::ArrayMin => &ARRAY_MIN,
+        Intrinsic::ArrayMax => &ARRAY_MAX,
     }
 }
 
@@ -319,7 +347,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 37] = [
+    const ALL: [Intrinsic; 41] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTrap,
@@ -357,6 +385,10 @@ mod tests {
         I::ArrayIncludes,
         I::ArrayIndexOf,
         I::ArrayLastIndexOf,
+        I::ArraySort,
+        I::ArrayToSorted,
+        I::ArrayMin,
+        I::ArrayMax,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.
@@ -404,7 +436,11 @@ mod tests {
                 I::ArrayEntries,
                 I::ArrayIncludes,
                 I::ArrayIndexOf,
-                I::ArrayLastIndexOf
+                I::ArrayLastIndexOf,
+                I::ArraySort,
+                I::ArrayToSorted,
+                I::ArrayMin,
+                I::ArrayMax
             ]
         );
         let mutating: Vec<_> = ALL
@@ -421,7 +457,8 @@ mod tests {
                 I::ArrayClear,
                 I::ArraySwap,
                 I::ArrayReverse,
-                I::ArraySplice
+                I::ArraySplice,
+                I::ArraySort
             ]
         );
         assert!(info(I::ArrayPush).params[0].stored);

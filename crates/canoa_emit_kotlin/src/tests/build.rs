@@ -164,7 +164,10 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
             panic!("search result is optional int")
         }
-        Intrinsic::ArrayEntries
+        Intrinsic::ArrayToSorted
+        | Intrinsic::ArrayMin
+        | Intrinsic::ArrayMax
+        | Intrinsic::ArrayEntries
         | Intrinsic::ArrayToReversed
         | Intrinsic::ArrayFilled
         | Intrinsic::ArrayConcat
@@ -175,7 +178,8 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         | Intrinsic::ArrayLast
         | Intrinsic::ArrayPop
         | Intrinsic::ArrayShift => panic!("the array element gives the result type"),
-        Intrinsic::ArrayUnshift
+        Intrinsic::ArraySort
+        | Intrinsic::ArrayUnshift
         | Intrinsic::ArrayClear
         | Intrinsic::ArraySwap
         | Intrinsic::ArrayReverse => VOID,

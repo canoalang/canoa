@@ -2135,6 +2135,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | "includes"
                         | "indexOf"
                         | "lastIndexOf"
+                        | "sort"
+                        | "toSorted"
+                        | "min"
+                        | "max"
                 ) =>
             {
                 self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
@@ -2146,7 +2150,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     "at" => (vec![int], self.table.optional(element)),
                     "includes" => (vec![element], self.table.put(TypeData::Bool)),
                     "indexOf" | "lastIndexOf" => (vec![element], self.table.optional(int)),
-                    "toReversed" => (Vec::new(), ty),
+                    "toReversed" | "toSorted" => (Vec::new(), ty),
                     "entries" => {
                         let pair = self
                             .table
@@ -2156,12 +2160,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     "slice" => (vec![int, self.table.optional(int)], ty),
                     "splice" => (vec![int, int, ty], ty),
                     "concat" => (vec![self.table.put(TypeData::Array(ty))], ty),
-                    "first" | "last" | "pop" | "shift" => {
+                    "first" | "last" | "pop" | "shift" | "min" | "max" => {
                         (Vec::new(), self.table.optional(element))
                     }
                     "push" | "unshift" => (vec![ty], self.table.put(TypeData::Void)),
                     "swap" => (vec![int, int], self.table.put(TypeData::Void)),
-                    "clear" | "reverse" => (Vec::new(), self.table.put(TypeData::Void)),
+                    "clear" | "reverse" | "sort" => (Vec::new(), self.table.put(TypeData::Void)),
                     _ => unreachable!(),
                 };
                 return self.table.put(TypeData::Fn {
@@ -2553,6 +2557,27 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 span,
                 format!("The array element needs `Equatable`: {reason}."),
             );
+        }
+        if matches!(
+            intrinsic,
+            Some("array.sort" | "array.toSorted" | "array.min" | "array.max")
+        ) && let Expr::Member { receiver, .. } = self.body.exprs[callee]
+        {
+            let ty = self.out.exprs[receiver];
+            let ty = if let TypeData::Optional(inner) = self.table.values[ty] {
+                inner
+            } else {
+                ty
+            };
+            if let TypeData::Array(element) = self.table.values[ty]
+                && let Some(reason) = self.ordering_problem(element)
+            {
+                self.error(
+                    "constraint-not-met",
+                    span,
+                    format!("The array element needs `Comparable`: {reason}."),
+                );
+            }
         }
         let min = match intrinsic {
             Some("core.assert") => 1,

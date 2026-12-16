@@ -50,9 +50,10 @@ enum Rt {
     ConcatAll,
     Filled,
     Index,
+    ArrayExtreme,
 }
 
-const RT_NAMES: [&str; 24] = [
+const RT_NAMES: [&str; 25] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -77,6 +78,7 @@ const RT_NAMES: [&str; 24] = [
     "cn_concatAll",
     "cn_filled",
     "cn_index",
+    "cn_arrExtreme",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -1374,7 +1376,8 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ArrayIncludes
                     | Intrinsic::ArrayIndexOf
                     | Intrinsic::ArrayLastIndexOf => false,
-                    Intrinsic::ArrayPush => false,
+                    Intrinsic::ArrayPush | Intrinsic::ArraySort => false,
+                    Intrinsic::ArrayToSorted | Intrinsic::ArrayMin | Intrinsic::ArrayMax => true,
                 },
             },
             ExprKind::Cond { .. } => true,
@@ -1609,6 +1612,53 @@ impl<'a> Printer<'a> {
             Callee::Intrinsic(key) => key,
         };
         match key {
+            Intrinsic::ArraySort => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text("(");
+                w.text(&self.store_place(fx, place));
+                w.text(".sort(");
+                w.text(&self.callee_name(call.hidden[0].item.expect("comparison helper")));
+                w.text("), undefined)");
+            }
+            Intrinsic::ArrayToSorted | Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
+                let copied = key == Intrinsic::ArrayToSorted
+                    || self.ir.classes[result] == canoa_ir::TypeClass::Owned;
+                if copied {
+                    let index = self
+                        .ir
+                        .copy_fns
+                        .binary_search_by_key(&result, |copy| copy.of)
+                        .expect("ordering result copy");
+                    let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
+                        unreachable!()
+                    };
+                    w.text(&self.callee_name(reference));
+                    w.text("(");
+                }
+                if key == Intrinsic::ArrayToSorted {
+                    self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                    w.text(".toSorted(");
+                } else {
+                    self.rt(w, Rt::ArrayExtreme);
+                    w.text("(");
+                    self.expr(w, fx, arg(call, 0));
+                    w.text(", ");
+                }
+                w.text(&self.callee_name(call.hidden[0].item.expect("comparison helper")));
+                if key != Intrinsic::ArrayToSorted {
+                    w.text(if key == Intrinsic::ArrayMax {
+                        ", true"
+                    } else {
+                        ", false"
+                    });
+                }
+                w.text(")");
+                if copied {
+                    w.text(")");
+                }
+            }
             Intrinsic::ArrayIncludes | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
                 let element = call.type_args[0];
                 let scalar = matches!(

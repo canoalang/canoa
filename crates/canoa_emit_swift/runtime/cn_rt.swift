@@ -749,3 +749,12 @@ nonisolated public func cnFilled<T>(_ count: Int, _ value: T) -> [T] {
 nonisolated public func cnEntries<T>(_ values: [T]) -> [CnTuple2<Int, T>] {
     values.enumerated().map { CnTuple2($0.offset, $0.element) }
 }
+
+nonisolated public func cnArrayExtreme<T>(_ values: [T], _ cmp: (T, T) -> Int, _ maximum: Bool) -> T? {
+    guard var best = values.first else { return nil }
+    for value in values.dropFirst() {
+        let order = cmp(value, best)
+        if maximum ? order > 0 : order < 0 { best = value }
+    }
+    return best
+}

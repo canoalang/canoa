@@ -581,3 +581,25 @@ pub fn arr_filled<T: Clone>(count: i64, value: T) -> Vec<T> {
     grow(count as usize);
     vec![value; count as usize]
 }
+
+pub fn arr_to_sorted<T: Clone>(values: &[T], cmp: impl Fn(&T, &T) -> i64) -> Vec<T> {
+    let mut result = values.to_vec();
+    result.sort_by(|a, b| cmp(a, b).cmp(&0));
+    result
+}
+
+pub fn arr_extreme<T: Clone>(
+    values: &[T],
+    cmp: impl Fn(&T, &T) -> i64,
+    maximum: bool,
+) -> Option<T> {
+    let first = values.first()?;
+    let mut best = first;
+    for value in &values[1..] {
+        let order = cmp(value, best);
+        if if maximum { order > 0 } else { order < 0 } {
+            best = value;
+        }
+    }
+    Some(best.clone())
+}

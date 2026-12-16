@@ -1,0 +1,15 @@
+type Missing = { key: int, value: int? }
+export fn invalid(input: int[], maybe: (int?)[], missing: Missing[]) {
+  let values = input
+  let nullable = maybe
+  let nested = missing
+  values.sort(1) //~ argument-count
+  values.toSorted(1) //~ argument-count
+  values.min(0) //~ argument-count
+  values.max(0) //~ argument-count
+  nullable.sort() //~ constraint-not-met
+  nullable.toSorted() //~ constraint-not-met
+  nullable.min() //~ constraint-not-met
+  nullable.max() //~ constraint-not-met
+  nested.sort() //~ constraint-not-met
+}

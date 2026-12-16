@@ -425,6 +425,7 @@ impl Dump<'_> {
                     let name = match kind {
                         DerivedKind::Copy => "copy",
                         DerivedKind::Eq => "eq",
+                        DerivedKind::Cmp => "cmp",
                     };
                     let item = argument
                         .item

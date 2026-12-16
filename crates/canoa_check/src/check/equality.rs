@@ -9,6 +9,14 @@ enum Part {
 }
 impl BodyCheck<'_, '_> {
     pub(super) fn equality_problem(&mut self, ty: TypeId) -> Option<String> {
+        self.capability_problem(ty, false)
+    }
+    pub(super) fn ordering_problem(&mut self, ty: TypeId) -> Option<String> {
+        self.capability_problem(ty, true)
+    }
+    fn capability_problem(&mut self, ty: TypeId, ordered: bool) -> Option<String> {
+        let capability = if ordered { "Comparable" } else { "Equatable" };
+        let operation = if ordered { "order" } else { "equality" };
         let mut seen = canoa_base::FxHashSet::default();
         let mut paths: Vec<(Option<usize>, Part)> = Vec::new();
         let mut work = vec![(ty, None)];
@@ -28,7 +36,7 @@ impl BodyCheck<'_, '_> {
                 | TypeData::String
                 | TypeData::Char
                 | TypeData::Fixed(_) => continue,
-                TypeData::Optional(inner) => vec![(inner, None)],
+                TypeData::Optional(inner) if !ordered => vec![(inner, None)],
                 TypeData::Array(inner) => vec![(inner, Some(Part::Array))],
                 TypeData::Tuple(parts) => parts
                     .iter()
@@ -43,12 +51,14 @@ impl BodyCheck<'_, '_> {
                     .collect(),
                 kind => {
                     let mut reason = match kind {
-                        TypeData::Fn { .. } => "it is a function",
-                        TypeData::Foreign => "it is a foreign value",
-                        TypeData::Param(_) => "it is a type parameter without `Equatable`",
-                        _ => "this type has no equality",
-                    }
-                    .to_string();
+                        TypeData::Fn { .. } => "it is a function".to_string(),
+                        TypeData::Foreign => "it is a foreign value".to_string(),
+                        TypeData::Param(_) => {
+                            format!("it is a type parameter without `{capability}`")
+                        }
+                        TypeData::Optional(_) => "it can be null".to_string(),
+                        _ => format!("this type has no {operation}"),
+                    };
                     while let Some(index) = path {
                         let (parent, part) = &paths[index];
                         reason = match part {
@@ -56,13 +66,13 @@ impl BodyCheck<'_, '_> {
                                 if let Some(what) = reason.strip_prefix("it is ") {
                                     format!("its field `{name}` is {what}")
                                 } else {
-                                    format!("its field `{name}` has no equality: {reason}")
+                                    format!("its field `{name}` has no {operation}: {reason}")
                                 }
                             }
                             Part::Element(index) => {
-                                format!("its element {index} has no equality: {reason}")
+                                format!("its element {index} has no {operation}: {reason}")
                             }
-                            Part::Array => format!("its element has no equality: {reason}"),
+                            Part::Array => format!("its element has no {operation}: {reason}"),
                         };
                         path = *parent;
                     }

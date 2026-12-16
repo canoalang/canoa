@@ -1336,7 +1336,11 @@ impl Printer<'_> {
             | Intrinsic::ArrayEntries
             | Intrinsic::ArrayIncludes
             | Intrinsic::ArrayIndexOf
-            | Intrinsic::ArrayLastIndexOf => Shape::Call,
+            | Intrinsic::ArrayLastIndexOf
+            | Intrinsic::ArraySort
+            | Intrinsic::ArrayToSorted
+            | Intrinsic::ArrayMin
+            | Intrinsic::ArrayMax => Shape::Call,
             Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
             Intrinsic::FloatConstruct | Intrinsic::StringConstruct
                 if self.passes_through(key, call) =>
@@ -1402,6 +1406,53 @@ impl Printer<'_> {
             w.text(after);
         };
         match key {
+            Intrinsic::ArraySort => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text(&self.access(fx, place, true));
+                w.text(".sortWith(Comparator { cn_a, cn_b -> ");
+                let name =
+                    self.fn_name(self.func_of(call.hidden[0].item.expect("comparison helper")));
+                w.text(&format!("{name}(cn_a, cn_b).toInt() }})"));
+            }
+            Intrinsic::ArrayToSorted | Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
+                let copied = key == Intrinsic::ArrayToSorted
+                    || self.ir.classes[result] == canoa_ir::TypeClass::Owned;
+                if copied {
+                    let index = self
+                        .ir
+                        .copy_fns
+                        .binary_search_by_key(&result, |copy| copy.of)
+                        .expect("ordering result copy");
+                    let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
+                        unreachable!()
+                    };
+                    w.text(&self.fn_name(self.func_of(reference)));
+                    w.text("(");
+                }
+                w.text(if key == Intrinsic::ArrayToSorted {
+                    "cnArrToSorted("
+                } else {
+                    "cnArrExtreme("
+                });
+                self.expr(w, fx, arg(call, 0));
+                w.text(", ::");
+                w.text(
+                    &self.fn_name(self.func_of(call.hidden[0].item.expect("comparison helper"))),
+                );
+                if key != Intrinsic::ArrayToSorted {
+                    w.text(if key == Intrinsic::ArrayMax {
+                        ", true"
+                    } else {
+                        ", false"
+                    });
+                }
+                w.text(")");
+                if copied {
+                    w.text(")");
+                }
+            }
             Intrinsic::ArrayIncludes | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
                 let name = match key {
                     Intrinsic::ArrayIncludes => "cnArrIncludes",

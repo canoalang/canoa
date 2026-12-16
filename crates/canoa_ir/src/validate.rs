@@ -61,6 +61,28 @@ pub fn validate(ir: &FileIr) {
             require(args.is_empty(), "V3", origin);
         }
     }
+    // Validate graph edges before the shared capability analysis follows them.
+    for (_, kind) in ir.types.iter() {
+        if let Type::Shape { shape, args } = kind {
+            require((shape.0 as usize) < ir.shapes.len(), "V1", origin);
+            require(
+                args.iter().all(|ty| (ty.0 as usize) < ir.types.len()),
+                "V1",
+                origin,
+            );
+        }
+    }
+    for (_, declaration) in ir.decls.iter() {
+        let DeclKind::Record { fields } = &declaration.kind;
+        require(
+            fields
+                .iter()
+                .all(|field| (field.ty.0 as usize) < ir.types.len()),
+            "V1",
+            origin,
+        );
+    }
+    let comparable = ir.comparable_types();
     let mut shapes = FxHashSet::default();
     for (_, shape) in ir.shapes.iter() {
         require(shapes.insert(&shape.fields), "V2", origin);
@@ -110,6 +132,7 @@ pub fn validate(ir: &FileIr) {
             ItemKind::Fn(f) | ItemKind::Derived(Derived { func: f, .. }) => {
                 let mut v = Visitor::new(
                     ir,
+                    &comparable,
                     &f.locals,
                     &f.labels,
                     Some(f.result),
@@ -126,11 +149,20 @@ pub fn validate(ir: &FileIr) {
                     );
                 }
                 if let ItemKind::Derived(derived) = &item.kind
-                    && derived.kind == DerivedKind::Eq
+                    && matches!(derived.kind, DerivedKind::Eq | DerivedKind::Cmp)
                 {
                     v.ty(derived.of, item.origin);
+                    if derived.kind == DerivedKind::Cmp {
+                        require(comparable[derived.of.0 as usize], "V3", item.origin);
+                    }
                     require(
-                        f.params.len() == 2 && ir.types[f.result] == Type::Bool,
+                        f.params.len() == 2
+                            && ir.types[f.result]
+                                == if derived.kind == DerivedKind::Eq {
+                                    Type::Bool
+                                } else {
+                                    Type::Int
+                                },
                         "V3",
                         item.origin,
                     );
@@ -149,6 +181,7 @@ pub fn validate(ir: &FileIr) {
                 let labels = IdVec::new();
                 let mut v = Visitor::new(
                     ir,
+                    &comparable,
                     &s.locals,
                     &labels,
                     Some(s.ty),
@@ -181,6 +214,7 @@ pub fn validate(ir: &FileIr) {
         let empty_labels = IdVec::new();
         let mut visitor = Visitor::new(
             ir,
+            &comparable,
             &empty_locals,
             &empty_labels,
             None,
@@ -217,6 +251,7 @@ pub fn validate(ir: &FileIr) {
                 let empty_labels = IdVec::new();
                 let mut visitor = Visitor::new(
                     ir,
+                    &comparable,
                     &empty_locals,
                     &empty_labels,
                     None,
@@ -285,6 +320,7 @@ fn check_origin(origin: Origin) {
 
 struct Visitor<'a, 'b> {
     ir: &'a FileIr,
+    comparable: &'a [bool],
     locals: &'a IdVec<LocalId, Local>,
     labels: &'a IdVec<LabelId, Name>,
     result: Option<TypeId>,
@@ -305,6 +341,7 @@ struct Visitor<'a, 'b> {
 impl<'a, 'b> Visitor<'a, 'b> {
     fn new(
         ir: &'a FileIr,
+        comparable: &'a [bool],
         locals: &'a IdVec<LocalId, Local>,
         labels: &'a IdVec<LabelId, Name>,
         result: Option<TypeId>,
@@ -313,6 +350,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
     ) -> Self {
         Self {
             ir,
+            comparable,
             locals,
             labels,
             result,
@@ -553,11 +591,29 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             | Intrinsic::ArrayLastIndexOf
                     )
                 );
-                require(c.hidden.len() == usize::from(search), "V3", e.origin);
+                let ordering = matches!(
+                    c.callee,
+                    Callee::Intrinsic(
+                        Intrinsic::ArraySort
+                            | Intrinsic::ArrayToSorted
+                            | Intrinsic::ArrayMin
+                            | Intrinsic::ArrayMax
+                    )
+                );
+                let expected_kind = if ordering {
+                    DerivedKind::Cmp
+                } else {
+                    DerivedKind::Eq
+                };
+                require(
+                    c.hidden.len() == usize::from(search || ordering),
+                    "V3",
+                    e.origin,
+                );
                 for argument in &c.hidden {
                     self.ty(argument.of, e.origin);
                     require(
-                        argument.kind == HiddenKind::Derived(DerivedKind::Eq)
+                        argument.kind == HiddenKind::Derived(expected_kind)
                             && argument.hidden.is_empty(),
                         "V3",
                         e.origin,
@@ -576,7 +632,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         };
                         require(
                             derived.is_some_and(|derived| {
-                                derived.kind == DerivedKind::Eq && derived.of == argument.of
+                                derived.kind == expected_kind && derived.of == argument.of
                             }),
                             "V3",
                             e.origin,
@@ -584,7 +640,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         let derived = derived.expect("validated equality item");
                         let head = &derived.func;
                         require(
-                            head.params.len() == 2 && self.ir.types[head.result] == Type::Bool,
+                            head.params.len() == 2
+                                && self.ir.types[head.result]
+                                    == if ordering { Type::Int } else { Type::Bool },
                             "V3",
                             e.origin,
                         );
@@ -597,6 +655,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             e.origin,
                         );
                     } else {
+                        require(!ordering, "V3", e.origin);
                         require(
                             matches!(
                                 self.ir.types[argument.of],
@@ -854,6 +913,57 @@ impl<'a, 'b> Visitor<'a, 'b> {
         }
         if matches!(
             key,
+            Intrinsic::ArraySort
+                | Intrinsic::ArrayToSorted
+                | Intrinsic::ArrayMin
+                | Intrinsic::ArrayMax
+        ) {
+            require(c.args.len() == 1 && c.type_args.len() == 1, "V3", e.origin);
+            let element = c.type_args[0];
+            let array = match &c.args[0] {
+                Arg::Mut(place, MutPass::InPlace) if key == Intrinsic::ArraySort => {
+                    self.ir.projected_type(
+                        match place.root {
+                            Root::Local(local) => self.local(local, e.origin).ty,
+                            Root::State(item) => match self.item(item, e.origin) {
+                                ItemType::State(ty) => ty,
+                                _ => {
+                                    require(false, "V3", e.origin);
+                                    unreachable!()
+                                }
+                            },
+                        },
+                        &place.steps,
+                    )
+                }
+                Arg::Value(value) if key != Intrinsic::ArraySort => value.ty,
+                _ => {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                }
+            };
+            require(
+                matches!(self.ty(array, e.origin), Type::Array(inner) if *inner == element),
+                "V3",
+                e.origin,
+            );
+            self.same(c.hidden[0].of, element, e.origin);
+            require(self.comparable[element.0 as usize], "V3", e.origin);
+            if key == Intrinsic::ArraySort {
+                self.is(e.ty, Type::Void, e.origin);
+            } else if key == Intrinsic::ArrayToSorted {
+                self.same(e.ty, array, e.origin);
+            } else {
+                require(
+                    matches!(self.ty(e.ty, e.origin), Type::Optional(inner) if *inner == element),
+                    "V3",
+                    e.origin,
+                );
+            }
+            return;
+        }
+        if matches!(
+            key,
             Intrinsic::ArrayIncludes | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf
         ) {
             require(c.args.len() == 2 && c.type_args.len() == 1, "V3", e.origin);
@@ -1103,7 +1213,11 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ArrayEntries
             | Intrinsic::ArrayIncludes
             | Intrinsic::ArrayIndexOf
-            | Intrinsic::ArrayLastIndexOf => {
+            | Intrinsic::ArrayLastIndexOf
+            | Intrinsic::ArraySort
+            | Intrinsic::ArrayToSorted
+            | Intrinsic::ArrayMin
+            | Intrinsic::ArrayMax => {
                 unreachable!("array intrinsic handled above")
             }
         };

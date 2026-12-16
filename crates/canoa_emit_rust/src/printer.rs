@@ -1289,7 +1289,11 @@ impl<'a> Body<'a> {
             | Intrinsic::ArrayEntries
             | Intrinsic::ArrayIncludes
             | Intrinsic::ArrayIndexOf
-            | Intrinsic::ArrayLastIndexOf => true,
+            | Intrinsic::ArrayLastIndexOf
+            | Intrinsic::ArraySort
+            | Intrinsic::ArrayToSorted
+            | Intrinsic::ArrayMin
+            | Intrinsic::ArrayMax => true,
         }
     }
 
@@ -1610,8 +1614,60 @@ impl<'a> Body<'a> {
         }
     }
 
+    fn comparison_view(&self, element: TypeId, name: &str) -> String {
+        if self.m.ir.classes[element] == canoa_ir::TypeClass::Plain {
+            return format!("*{name}");
+        }
+        match self.ty(element) {
+            Type::String => format!("{name}.as_str()"),
+            Type::Array(_) => format!("{name}.as_slice()"),
+            _ => name.into(),
+        }
+    }
+    fn comparison_closure(&self, w: &mut CodeWriter, call: &Call, ordering: bool) {
+        let element = call.type_args[0];
+        let name = spell(
+            &self
+                .head(call.hidden[0].item.expect("comparison helper"))
+                .name,
+        );
+        w.text(&format!(
+            "|cn_a, cn_b| {name}({}, {}){}",
+            self.comparison_view(element, "cn_a"),
+            self.comparison_view(element, "cn_b"),
+            if ordering { ".cmp(&0)" } else { "" }
+        ));
+    }
+
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
         match key {
+            Intrinsic::ArraySort => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text(&self.place_mode(place, true));
+                w.text(".sort_by(");
+                self.comparison_closure(w, call, true);
+                w.text(")");
+            }
+            Intrinsic::ArrayToSorted | Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
+                w.text(if key == Intrinsic::ArrayToSorted {
+                    "cn_rt::arr_to_sorted("
+                } else {
+                    "cn_rt::arr_extreme("
+                });
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(", ");
+                self.comparison_closure(w, call, false);
+                if key != Intrinsic::ArrayToSorted {
+                    w.text(if key == Intrinsic::ArrayMax {
+                        ", true"
+                    } else {
+                        ", false"
+                    });
+                }
+                w.text(")");
+            }
             Intrinsic::ArrayIncludes | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
                 let element = call.type_args[0];
                 let member = match key {

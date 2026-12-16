@@ -316,3 +316,14 @@ export function cn_filled<T>(count: number, value: T, copy: (value: T) => T): T[
 
 /** A native search sentinel is an absent Canoa index. */
 export function cn_index(n: number): number | undefined { return n < 0 ? undefined : n; }
+
+export function cn_arrExtreme<T>(values: readonly T[], cmp: (a: T, b: T) => number, maximum: boolean): T | undefined {
+  if (values.length === 0) return undefined;
+  let best = values[0] as T;
+  for (let i = 1; i < values.length; i++) {
+    const value = values[i] as T;
+    const order = cmp(value, best);
+    if (maximum ? order > 0 : order < 0) best = value;
+  }
+  return best;
+}

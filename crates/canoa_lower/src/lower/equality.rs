@@ -4,13 +4,13 @@ use super::*;
 const BOOL: i::TypeId = i::TypeId(2);
 const INT: i::TypeId = i::TypeId(3);
 
-fn expr(kind: i::ExprKind, ty: i::TypeId, origin: i::Origin) -> i::Expr {
+pub(super) fn expr(kind: i::ExprKind, ty: i::TypeId, origin: i::Origin) -> i::Expr {
     i::Expr { kind, ty, origin }
 }
 fn boolean(value: bool, origin: i::Origin) -> i::Expr {
     expr(i::ExprKind::Lit(i::Lit::Bool(value)), BOOL, origin)
 }
-fn read(local: i::LocalId, ty: i::TypeId, origin: i::Origin) -> i::Expr {
+pub(super) fn read(local: i::LocalId, ty: i::TypeId, origin: i::Origin) -> i::Expr {
     expr(
         i::ExprKind::Use {
             place: i::Place {
@@ -23,7 +23,7 @@ fn read(local: i::LocalId, ty: i::TypeId, origin: i::Origin) -> i::Expr {
         origin,
     )
 }
-fn project(mut value: i::Expr, step: i::Step, ty: i::TypeId) -> i::Expr {
+pub(super) fn project(mut value: i::Expr, step: i::Step, ty: i::TypeId) -> i::Expr {
     let i::ExprKind::Use { place, .. } = &mut value.kind else {
         unreachable!()
     };
@@ -31,7 +31,7 @@ fn project(mut value: i::Expr, step: i::Step, ty: i::TypeId) -> i::Expr {
     value.ty = ty;
     value
 }
-fn binary(op: i::BinOp, lhs: i::Expr, rhs: i::Expr, origin: i::Origin) -> i::Expr {
+pub(super) fn binary(op: i::BinOp, lhs: i::Expr, rhs: i::Expr, origin: i::Origin) -> i::Expr {
     expr(
         i::ExprKind::Binary {
             op,
@@ -44,10 +44,10 @@ fn binary(op: i::BinOp, lhs: i::Expr, rhs: i::Expr, origin: i::Origin) -> i::Exp
         origin,
     )
 }
-fn returned(value: i::Expr, origin: i::Origin) -> i::Stmt {
+pub(super) fn returned(value: i::Expr, origin: i::Origin) -> i::Stmt {
     stmt(i::StmtKind::Return(Some(value)), origin)
 }
-fn conditional(cond: i::Expr, value: i::Expr, origin: i::Origin) -> i::Stmt {
+pub(super) fn conditional(cond: i::Expr, value: i::Expr, origin: i::Origin) -> i::Stmt {
     stmt(
         i::StmtKind::If {
             cond,

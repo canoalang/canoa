@@ -72,3 +72,5 @@ conformance/run/types/arrays-iteration-values
 conformance/run/types/arrays-loop-views
 conformance/run/types/arrays-in-place-values
 conformance/run/types/arrays-mutable-replacement
+conformance/run/types/arrays-ordering
+check/types-array-ordering.cn

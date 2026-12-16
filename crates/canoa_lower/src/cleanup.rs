@@ -457,6 +457,9 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
                         | Intrinsic::ArrayConcat
                         | Intrinsic::ArrayToReversed
                         | Intrinsic::ArrayEntries
+                        | Intrinsic::ArrayToSorted
+                        | Intrinsic::ArrayMin
+                        | Intrinsic::ArrayMax
                 )
             ) {
                 copy(value.ty);

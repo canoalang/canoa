@@ -1,3 +1,4 @@
+mod comparison;
 mod equality;
 
 use canoa_base::{FileId, FxHashMap, IdVec, Idx, Span, Symbol};
@@ -108,6 +109,8 @@ pub(crate) fn lower(
         eq_fns: FxHashMap::default(),
         eq_structural: Vec::new(),
         eq_finite: Vec::new(),
+        cmp_fns: FxHashMap::default(),
+        cmp_types: Vec::new(),
         copy_other: FxHashMap::default(),
         default_other: FxHashMap::default(),
         record_items,
@@ -157,6 +160,7 @@ pub(crate) fn lower(
     }
     ctx.finish_declarations();
     ctx.prepare_equality(index);
+    ctx.prepare_comparison(index + ctx.eq_structural.len() as u32);
     for (id, item) in hir.items.iter() {
         if let h::ItemKind::Record { fields, .. } = &item.kind {
             let def = h::DefId {
@@ -310,6 +314,7 @@ pub(crate) fn lower(
         }
     }
     ctx.finish_equality();
+    ctx.finish_comparison();
     if sigs.entry == Some(file)
         && let Some((id, item)) = hir.items.iter().find(|(_, item)| {
             item.parent.is_none()
@@ -411,6 +416,8 @@ struct Module<'a> {
     eq_fns: FxHashMap<i::TypeId, i::ItemRef>,
     eq_structural: Vec<i::TypeId>,
     eq_finite: Vec<bool>,
+    cmp_fns: FxHashMap<i::TypeId, i::ItemRef>,
+    cmp_types: Vec<i::TypeId>,
     copy_other: FxHashMap<h::DefId, i::OtherId>,
     default_other: FxHashMap<(h::DefId, u32), i::OtherId>,
     record_items: FxHashMap<h::DefId, h::ItemId>,
@@ -2316,13 +2323,21 @@ impl<'a, 'b> Function<'a, 'b> {
                     arguments.push(i::Arg::Value(value));
                 }
             }
+            let mut invocation = call(i::Callee::Intrinsic(operation), arguments, false, false);
+            if operation == i::Intrinsic::ArraySort {
+                let i::Type::Array(element) = self.ctx.out.types[array] else {
+                    unreachable!()
+                };
+                invocation.type_args.push(element);
+                invocation.hidden.push(i::HiddenArg {
+                    kind: i::HiddenKind::Derived(i::DerivedKind::Cmp),
+                    of: element,
+                    item: Some(self.ctx.cmp_fns[&element]),
+                    hidden: Vec::new(),
+                });
+            }
             let result = i::Expr {
-                kind: i::ExprKind::Call(call(
-                    i::Callee::Intrinsic(operation),
-                    arguments,
-                    false,
-                    false,
-                )),
+                kind: i::ExprKind::Call(invocation),
                 ty: actual,
                 origin,
             };
@@ -2452,14 +2467,26 @@ impl<'a, 'b> Function<'a, 'b> {
                 }));
             }
         }
+        let receiver_ty = receiver.ty;
         arguments.insert(0, i::Arg::Value(receiver));
+        let mut invocation = call(i::Callee::Intrinsic(operation), arguments, false, false);
+        if matches!(
+            operation,
+            i::Intrinsic::ArrayToSorted | i::Intrinsic::ArrayMin | i::Intrinsic::ArrayMax
+        ) {
+            let i::Type::Array(element) = self.ctx.out.types[receiver_ty] else {
+                unreachable!()
+            };
+            invocation.type_args.push(element);
+            invocation.hidden.push(i::HiddenArg {
+                kind: i::HiddenKind::Derived(i::DerivedKind::Cmp),
+                of: element,
+                item: Some(self.ctx.cmp_fns[&element]),
+                hidden: Vec::new(),
+            });
+        }
         let result = i::Expr {
-            kind: i::ExprKind::Call(call(
-                i::Callee::Intrinsic(operation),
-                arguments,
-                false,
-                false,
-            )),
+            kind: i::ExprKind::Call(invocation),
             ty: actual,
             origin,
         };
@@ -3774,6 +3801,10 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "array.includes" => i::Intrinsic::ArrayIncludes,
         "array.indexOf" => i::Intrinsic::ArrayIndexOf,
         "array.lastIndexOf" => i::Intrinsic::ArrayLastIndexOf,
+        "array.sort" => i::Intrinsic::ArraySort,
+        "array.toSorted" => i::Intrinsic::ArrayToSorted,
+        "array.min" => i::Intrinsic::ArrayMin,
+        "array.max" => i::Intrinsic::ArrayMax,
         "array.push" => i::Intrinsic::ArrayPush,
         "array.first" => i::Intrinsic::ArrayFirst,
         "array.last" => i::Intrinsic::ArrayLast,
