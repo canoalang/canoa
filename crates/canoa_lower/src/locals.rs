@@ -33,7 +33,8 @@ pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
                 if trim_never {
                     crate::never::block(&mut func.body, &ir.types, &quiet);
                 }
-                clean(&mut func.body, &mut func.locals, &quiet, swift_indices)
+                clean(&mut func.body, &mut func.locals, &quiet, swift_indices);
+                number_labels(&func.body, &mut func.labels, &mut 0);
             }
             ItemKind::State(state) => {
                 if let StateInit::Lazy(body) = &mut state.init {
@@ -141,7 +142,8 @@ fn clean(
                 }
                 StmtKind::ForRange { body, .. }
                 | StmtKind::While { body, .. }
-                | StmtKind::Scope(body) => blocks.push(body),
+                | StmtKind::Scope(body)
+                | StmtKind::Labeled { body, .. } => blocks.push(body),
                 StmtKind::If { then, els, .. } => blocks.extend([then, els]),
                 _ => {}
             }
@@ -170,6 +172,7 @@ fn clean(
         local.unused = local.kind != LocalKind::Scratch && count == 0;
     }
     prune(body, locals, quiet);
+    strip_labels(body, locals);
     for index in 0..locals.len() {
         let local = &mut locals[LocalId(index as u32)];
         if local.kind != LocalKind::Scratch {
@@ -183,6 +186,8 @@ fn clean(
             .map(|(_, local)| local.kind == LocalKind::Param)
             .collect(),
         journal: Vec::new(),
+        blocks: Vec::new(),
+        reachable: true,
     };
     changes.block(body, locals, quiet.types);
     renumber(body, locals);
@@ -194,6 +199,8 @@ struct Changes {
     swift_indices: bool,
     initialized: Vec<bool>,
     journal: Vec<LocalId>,
+    blocks: Vec<(LabelId, usize, Vec<Vec<LocalId>>)>,
+    reachable: bool,
 }
 impl Changes {
     fn initialize(&mut self, local: LocalId) {
@@ -209,6 +216,15 @@ impl Changes {
         }
         changes
     }
+    fn block_break(&mut self, label: Option<LabelId>) {
+        if self.reachable
+            && let Some(label) = label
+            && let Some((_, start, exits)) =
+                self.blocks.iter_mut().rev().find(|(id, _, _)| *id == label)
+        {
+            exits.push(self.journal[*start..].to_vec());
+        }
+    }
     fn block(
         &mut self,
         body: &Block,
@@ -216,7 +232,9 @@ impl Changes {
         types: &IdVec<TypeId, Type>,
     ) -> bool {
         let mut completes = true;
+        let reachable = self.reachable;
         for statement in &body.stmts {
+            self.reachable = reachable && completes;
             let mut pending: Vec<&Expr> = match &statement.kind {
                 StmtKind::Let {
                     init: Some(value), ..
@@ -233,6 +251,9 @@ impl Changes {
                 _ => Vec::new(),
             };
             while let Some(value) = pending.pop() {
+                if let ExprKind::Exit(Exit::Break(label)) = value.kind {
+                    self.block_break(label);
+                }
                 if let ExprKind::Call(call) = &value.kind {
                     for arg in &call.args {
                         if let Arg::Mut(
@@ -302,14 +323,38 @@ impl Changes {
                     self.block(body, locals, types);
                     self.rollback(checkpoint);
                 }
+                StmtKind::Labeled { label, body } => {
+                    let checkpoint = self.journal.len();
+                    self.blocks.push((*label, checkpoint, Vec::new()));
+                    let normal = self.block(body, locals, types);
+                    let changes = self.rollback(checkpoint);
+                    let (_, _, mut exits) = self.blocks.pop().expect("block scope");
+                    if normal {
+                        exits.push(changes);
+                    }
+                    completes &= !exits.is_empty();
+                    if let Some(first) = exits.first() {
+                        let mut guaranteed: FxHashSet<_> = first.iter().copied().collect();
+                        for incoming in &exits[1..] {
+                            let incoming: FxHashSet<_> = incoming.iter().copied().collect();
+                            guaranteed.retain(|local| incoming.contains(local));
+                        }
+                        for local in guaranteed {
+                            self.initialize(local);
+                        }
+                    }
+                }
+                StmtKind::Break(label) => {
+                    self.block_break(*label);
+                    completes = false;
+                }
                 StmtKind::Scope(body) => completes &= self.block(body, locals, types),
                 StmtKind::Expr(value) | StmtKind::Drop(value) if types[value.ty] == Type::Never => {
                     completes = false
                 }
-                StmtKind::Return(_)
-                | StmtKind::Break(_)
-                | StmtKind::Continue(_)
-                | StmtKind::Unreachable => completes = false,
+                StmtKind::Return(_) | StmtKind::Continue(_) | StmtKind::Unreachable => {
+                    completes = false
+                }
                 _ => {}
             }
             // Swift indices do not borrow mutably; only element writes change its root.
@@ -329,9 +374,143 @@ impl Changes {
                 locals[local].changed = true;
             }
         }
+        self.reachable = reachable;
         completes
     }
 }
+fn expr_breaks_to(value: &Expr, label: LabelId) -> bool {
+    if matches!(value.kind, ExprKind::Exit(Exit::Break(Some(target))) if target == label) {
+        return true;
+    }
+    if let ExprKind::Match { arms, .. } = &value.kind
+        && arms
+            .iter()
+            .any(|arm| matches!(&arm.value, ArmValue::Leave(body) if breaks_to(body, label)))
+    {
+        return true;
+    }
+    crate::never::children(value, true)
+        .into_iter()
+        .any(|value| expr_breaks_to(value, label))
+}
+fn breaks_to(body: &Block, label: LabelId) -> bool {
+    body.stmts.iter().any(|statement| {
+        if matches!(statement.kind, StmtKind::Break(Some(target)) if target == label) {
+            return true;
+        }
+        if crate::never::statement_values(statement)
+            .into_iter()
+            .any(|value| expr_breaks_to(value, label))
+        {
+            return true;
+        }
+        match &statement.kind {
+            StmtKind::Scope(body)
+            | StmtKind::Labeled { body, .. }
+            | StmtKind::While { body, .. }
+            | StmtKind::ForRange { body, .. }
+            | StmtKind::ForEach { body, .. } => breaks_to(body, label),
+            StmtKind::If { then, els, .. } => breaks_to(then, label) || breaks_to(els, label),
+            StmtKind::Match { arms, .. } => arms.iter().any(|arm| {
+                arm.guard
+                    .as_ref()
+                    .is_some_and(|guard| expr_breaks_to(guard, label))
+                    || breaks_to(&arm.body, label)
+            }),
+            _ => false,
+        }
+    })
+}
+fn strip_labels(body: &mut Block, locals: &IdVec<LocalId, Local>) {
+    let mut kept = Vec::new();
+    for mut statement in std::mem::take(&mut body.stmts) {
+        match &mut statement.kind {
+            StmtKind::Scope(body)
+            | StmtKind::Labeled { body, .. }
+            | StmtKind::While { body, .. }
+            | StmtKind::ForRange { body, .. }
+            | StmtKind::ForEach { body, .. } => strip_labels(body, locals),
+            StmtKind::If { then, els, .. } => {
+                strip_labels(then, locals);
+                strip_labels(els, locals);
+            }
+            _ => {}
+        }
+        if let StmtKind::Labeled { label, body } = &mut statement.kind
+            && !breaks_to(body, *label)
+        {
+            let scoped = body.stmts.iter().any(|statement| matches!(statement.kind, StmtKind::Let { local, .. } if matches!(locals[local].name, Name::User(_))));
+            if scoped {
+                statement.kind = StmtKind::Scope(std::mem::take(body));
+            } else {
+                kept.append(&mut body.stmts);
+                continue;
+            }
+        }
+        kept.push(statement);
+    }
+    body.stmts = kept;
+}
+fn number_expr_labels(value: &Expr, labels: &mut IdVec<LabelId, Name>, next: &mut u32) {
+    if let ExprKind::Match { subject, arms, .. } = &value.kind {
+        number_expr_labels(subject, labels, next);
+        for arm in arms {
+            if let Some(guard) = &arm.guard {
+                number_expr_labels(guard, labels, next);
+            }
+            match &arm.value {
+                ArmValue::Expr(value) => number_expr_labels(value, labels, next),
+                ArmValue::Leave(body) => number_labels(body, labels, next),
+            }
+        }
+    } else {
+        for value in crate::never::children(value, true) {
+            number_expr_labels(value, labels, next);
+        }
+    }
+}
+fn number_labels(body: &Block, labels: &mut IdVec<LabelId, Name>, next: &mut u32) {
+    for statement in &body.stmts {
+        for value in crate::never::statement_values(statement) {
+            number_expr_labels(value, labels, next);
+        }
+        match &statement.kind {
+            StmtKind::Labeled { label, body } => {
+                if let Name::Label(number) = &mut labels[*label] {
+                    *next += 1;
+                    *number = *next;
+                }
+                number_labels(body, labels, next);
+            }
+            StmtKind::While { label, body, .. }
+            | StmtKind::ForRange { label, body, .. }
+            | StmtKind::ForEach { label, body, .. } => {
+                if let Some(label) = label
+                    && let Name::Label(number) = &mut labels[*label]
+                {
+                    *next += 1;
+                    *number = *next;
+                }
+                number_labels(body, labels, next);
+            }
+            StmtKind::Scope(body) => number_labels(body, labels, next),
+            StmtKind::If { then, els, .. } => {
+                number_labels(then, labels, next);
+                number_labels(els, labels, next);
+            }
+            StmtKind::Match { arms, .. } => {
+                for arm in arms {
+                    if let Some(guard) = &arm.guard {
+                        number_expr_labels(guard, labels, next);
+                    }
+                    number_labels(&arm.body, labels, next);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 pub(crate) fn renumber(body: &Block, locals: &mut IdVec<LocalId, Local>) {
     let mut next = 0;
     numbers(body, locals, &mut next);
@@ -370,7 +549,9 @@ fn numbers(body: &Block, locals: &mut IdVec<LocalId, Local>, next: &mut u32) {
                 }
                 numbers(body, locals, next);
             }
-            StmtKind::While { body, .. } | StmtKind::Scope(body) => numbers(body, locals, next),
+            StmtKind::While { body, .. }
+            | StmtKind::Scope(body)
+            | StmtKind::Labeled { body, .. } => numbers(body, locals, next),
             _ => {}
         }
     }
@@ -490,7 +671,7 @@ fn read_block(body: &Block, read: &mut impl FnMut(LocalId)) {
                 read_expr(over, read);
                 read_block(body, read);
             }
-            StmtKind::Scope(body) => read_block(body, read),
+            StmtKind::Scope(body) | StmtKind::Labeled { body, .. } => read_block(body, read),
             _ => {}
         }
     }
@@ -567,7 +748,9 @@ fn reads(
                 read_expr(over, &mut read);
                 reads(body, quiet, counts, removable, protected);
             }
-            StmtKind::Scope(body) => reads(body, quiet, counts, removable, protected),
+            StmtKind::Scope(body) | StmtKind::Labeled { body, .. } => {
+                reads(body, quiet, counts, removable, protected)
+            }
             _ => {}
         }
     }
@@ -597,7 +780,8 @@ fn prune(body: &mut Block, locals: &IdVec<LocalId, Local>, quiet: &Quiet<'_>) {
                 StmtKind::While { body, .. }
                 | StmtKind::ForRange { body, .. }
                 | StmtKind::ForEach { body, .. }
-                | StmtKind::Scope(body) => prune(body, locals, quiet),
+                | StmtKind::Scope(body)
+                | StmtKind::Labeled { body, .. } => prune(body, locals, quiet),
                 _ => {}
             }
             Some(statement)

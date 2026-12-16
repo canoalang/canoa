@@ -602,7 +602,8 @@ impl<'a> Body<'a> {
                     }
                     StmtKind::ForRange { body, .. }
                     | StmtKind::While { body, .. }
-                    | StmtKind::Scope(body) => blocks.push(body),
+                    | StmtKind::Scope(body)
+                    | StmtKind::Labeled { body, .. } => blocks.push(body),
                     StmtKind::If { then, els, .. } => blocks.extend([then, els]),
                     _ => {}
                 }
@@ -813,6 +814,10 @@ impl<'a> Body<'a> {
                 w.text("let _ = ");
                 self.expr(w, e, At::Any, Want::Natural);
                 w.text(";");
+            }
+            StmtKind::Labeled { label, body } => {
+                self.label(w, Some(*label));
+                self.block(w, body);
             }
             StmtKind::Scope(block) => self.block(w, block),
         }

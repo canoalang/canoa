@@ -6,7 +6,7 @@ mod proofs;
 pub use patterns::validate_pattern;
 
 use crate::*;
-use canoa_base::{FxHashSet, IdVec};
+use canoa_base::{FxHashMap, FxHashSet, IdVec};
 
 fn require(ok: bool, check: &str, origin: Origin) {
     assert!(ok, "{check} at {origin:?}");
@@ -365,6 +365,8 @@ struct Visitor<'a, 'b> {
     reads: Vec<bool>,
     writes: Vec<usize>,
     loops: Vec<Option<LabelId>>,
+    block_exits: FxHashMap<LabelId, Vec<Vec<bool>>>,
+    reachable: bool,
     scratch: FxHashSet<LocalId>,
     next_temp: u32,
     next_label: u32,
@@ -395,6 +397,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
             reads: vec![false; locals.len()],
             writes: vec![0; locals.len()],
             loops: Vec::new(),
+            block_exits: FxHashMap::default(),
+            reachable: true,
             scratch: FxHashSet::default(),
             next_temp: 1,
             next_label: 1,
@@ -1051,12 +1055,16 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             self.is(result, Type::Void, e.origin);
                         }
                     }
-                    Exit::Break(label) | Exit::Continue(label) => require(
-                        !self.loops.is_empty()
-                            && label.is_none_or(|label| self.loops.contains(&Some(label))),
-                        "V6",
-                        e.origin,
-                    ),
+                    Exit::Break(label) | Exit::Continue(label) => {
+                        require(
+                            self.valid_jump(*label, matches!(exit, Exit::Continue(_))),
+                            "V6",
+                            e.origin,
+                        );
+                        if matches!(exit, Exit::Break(_)) {
+                            self.block_break(*label);
+                        }
+                    }
                 }
                 if let Some(target) = self.ir.legal_for {
                     require(
@@ -1436,6 +1444,26 @@ impl<'a, 'b> Visitor<'a, 'b> {
             require(ok, "V3", a.origin);
         }
     }
+    fn valid_jump(&self, label: Option<LabelId>, continuing: bool) -> bool {
+        match label {
+            Some(label) => {
+                self.loops.contains(&Some(label))
+                    && (!continuing || !self.block_exits.contains_key(&label))
+            }
+            None => self
+                .loops
+                .iter()
+                .any(|label| label.is_none_or(|label| !self.block_exits.contains_key(&label))),
+        }
+    }
+    fn block_break(&mut self, label: Option<LabelId>) {
+        if self.reachable
+            && let Some(label) = label
+            && let Some(exits) = self.block_exits.get_mut(&label)
+        {
+            exits.push(self.initialized.clone());
+        }
+    }
     fn label(&mut self, label: Option<LabelId>, o: Origin) {
         if let Some(l) = label {
             require((l.0 as usize) < self.labels.len(), "V1", o);
@@ -1451,8 +1479,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
     }
     fn block_names(&mut self, b: &Block, mut names: FxHashSet<Name>) -> bool {
         let outside = self.available.clone();
+        let reachable = self.reachable;
         let mut completes = true;
         for st in &b.stmts {
+            self.reachable = reachable && completes;
             check_origin(st.origin);
             require(!st.split, "V8", st.origin);
             if matches!(
@@ -1504,6 +1534,28 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     if self.ty(e.ty, e.origin) == &Type::Never {
                         completes = false;
                     }
+                }
+                StmtKind::Labeled { label, body } => {
+                    require(matches!(st.origin, Origin::Made(_)), "V6", st.origin);
+                    self.label(Some(*label), st.origin);
+                    require(
+                        self.block_exits.insert(*label, Vec::new()).is_none(),
+                        "V6",
+                        st.origin,
+                    );
+                    let before = self.initialized.clone();
+                    let normal = self.block(body);
+                    let mut exits = self.block_exits.remove(label).expect("active block");
+                    if normal {
+                        exits.push(self.initialized.clone());
+                    }
+                    let mut joined = None;
+                    for exit in exits {
+                        Self::join_initialization(&mut joined, &exit);
+                    }
+                    completes &= joined.is_some();
+                    self.initialized = joined.unwrap_or(before);
+                    self.loops.pop();
                 }
                 StmtKind::Scope(inner) => {
                     completes &= self.block(inner);
@@ -1740,17 +1792,20 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 }
                 StmtKind::Break(label) | StmtKind::Continue(label) => {
                     require(
-                        !self.loops.is_empty()
-                            && label.is_none_or(|l| self.loops.contains(&Some(l))),
+                        self.valid_jump(*label, matches!(st.kind, StmtKind::Continue(_))),
                         "V6",
                         st.origin,
                     );
+                    if matches!(st.kind, StmtKind::Break(_)) {
+                        self.block_break(*label);
+                    }
                     completes = false;
                 }
                 StmtKind::Unreachable => completes = false,
             }
         }
         self.available = outside;
+        self.reachable = reachable;
         completes
     }
     fn finish(&self) {

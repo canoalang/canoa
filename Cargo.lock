@@ -90,7 +90,13 @@ name = "canoa_conformance"
 version = "0.1.0"
 dependencies = [
  "canoa_base",
+ "canoa_emit_kotlin",
+ "canoa_emit_rust",
+ "canoa_emit_swift",
+ "canoa_emit_ts",
  "canoa_host",
+ "canoa_ir",
+ "canoa_lower",
  "canoa_project",
  "expect-test",
  "serde_json",

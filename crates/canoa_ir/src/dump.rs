@@ -809,6 +809,11 @@ impl Dump<'_> {
                     }
                     out.push_str(&format!("{}}}", "  ".repeat(depth)));
                 }
+                StmtKind::Labeled { label, body } => {
+                    out.push_str(&format!("{}: {{\n", self.label(*label)));
+                    self.block(body, depth + 1, out);
+                    out.push_str(&format!("{}}}", "  ".repeat(depth)));
+                }
                 StmtKind::Scope(b) => {
                     out.push_str("scope {\n");
                     self.block(b, depth + 1, out);

@@ -363,7 +363,9 @@ fn printed_type_uses<'a>(
                     value(over, locals, need, target);
                     body(block, locals, need, target);
                 }
-                StmtKind::Scope(block) => body(block, locals, need, target),
+                StmtKind::Scope(block) | StmtKind::Labeled { body: block, .. } => {
+                    body(block, locals, need, target)
+                }
                 _ => {}
             }
         }
@@ -605,7 +607,7 @@ fn block(body: &mut Block, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl
                 expr(over, visit, copy);
                 block(body, visit, copy);
             }
-            StmtKind::Scope(body) => block(body, visit, copy),
+            StmtKind::Scope(body) | StmtKind::Labeled { body, .. } => block(body, visit, copy),
             _ => {}
         }
     }

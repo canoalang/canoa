@@ -672,6 +672,11 @@ pub enum StmtKind {
     Drop(Expr),
     /// A block that preserves lexical scope.
     Scope(Block),
+    /// A compiler-made block whose named break exits the block.
+    Labeled {
+        label: LabelId,
+        body: Block,
+    },
     If {
         cond: Expr,
         then: Block,

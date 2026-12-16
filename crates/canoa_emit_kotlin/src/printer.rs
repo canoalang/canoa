@@ -327,6 +327,7 @@ struct Fx<'a> {
     lazy: bool,
     /// Object element bindings whose whole assignments update their existing content.
     native_mut: &'a [LocalId],
+    block_labels: &'a [LabelId],
 }
 
 struct Printer<'a> {
@@ -493,6 +494,7 @@ impl Printer<'_> {
             result: func.result,
             lazy: false,
             native_mut: &[],
+            block_labels: &[],
         };
         let changed: Vec<String> = func
             .params
@@ -523,6 +525,7 @@ impl Printer<'_> {
             result: cell.ty,
             lazy: true,
             native_mut: &[],
+            block_labels: &[],
         };
         let ty = kotlin_type(self.ir, self.ty(cell.ty));
         let vis = visibility(cell.vis);
@@ -683,6 +686,19 @@ impl Printer<'_> {
                 self.expr(w, fx, expr);
                 w.text(")");
             }
+            StmtKind::Labeled { label, body } => {
+                let mut labels = fx.block_labels.to_vec();
+                labels.push(*label);
+                w.text(&format!("run {}@ ", spell(&fx.labels[*label])));
+                self.block(
+                    w,
+                    Fx {
+                        block_labels: &labels,
+                        ..fx
+                    },
+                    body,
+                );
+            }
             StmtKind::Scope(block) => {
                 w.text("when { else -> ");
                 self.block(w, fx, block);
@@ -795,7 +811,13 @@ impl Printer<'_> {
     }
 
     fn jump(&self, w: &mut CodeWriter, fx: Fx<'_>, word: &str, label: Option<LabelId>) {
-        w.text(word);
+        w.text(
+            if word == "break" && label.is_some_and(|label| fx.block_labels.contains(&label)) {
+                "return"
+            } else {
+                word
+            },
+        );
         if let Some(label) = label {
             w.text(&format!("@{}", spell(&fx.labels[label])));
         }

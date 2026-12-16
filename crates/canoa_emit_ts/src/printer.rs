@@ -896,6 +896,10 @@ impl<'a> Printer<'a> {
                 }
                 w.text(";");
             }
+            StmtKind::Labeled { label, body } => {
+                self.label(w, fx, Some(*label));
+                self.block(w, fx, body);
+            }
             StmtKind::Scope(block) => self.block(w, fx, block),
         });
     }

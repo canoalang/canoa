@@ -8,30 +8,34 @@ pub(crate) fn block(body: &mut Block, types: &IdVec<TypeId, Type>, quiet: &Quiet
     trim(body, types, quiet, &mut Vec::new());
 }
 
+pub(crate) fn statement_values(statement: &Stmt) -> Vec<&Expr> {
+    match &statement.kind {
+        StmtKind::Let {
+            init: Some(value), ..
+        }
+        | StmtKind::Expr(value)
+        | StmtKind::Drop(value)
+        | StmtKind::Return(Some(value)) => vec![value],
+        StmtKind::Assign { place, value, .. } => {
+            place.indices().chain(std::iter::once(value)).collect()
+        }
+        StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => vec![cond],
+        StmtKind::ForRange { range, .. } => vec![&range.from, &range.to],
+        StmtKind::ForEach { over, .. } => vec![over],
+        _ => Vec::new(),
+    }
+}
+
 fn trim(
     body: &mut Block,
     types: &IdVec<TypeId, Type>,
     quiet: &Quiet<'_>,
-    loops: &mut Vec<(Option<LabelId>, bool)>,
+    loops: &mut Vec<(Option<LabelId>, bool, bool)>,
 ) -> bool {
     let mut kept = Vec::new();
     let mut ended = false;
     for mut statement in std::mem::take(&mut body.stmts) {
-        let values: Vec<&Expr> = match &statement.kind {
-            StmtKind::Let {
-                init: Some(value), ..
-            }
-            | StmtKind::Expr(value)
-            | StmtKind::Drop(value)
-            | StmtKind::Return(Some(value)) => vec![value],
-            StmtKind::Assign { place, value, .. } => {
-                place.indices().chain(std::iter::once(value)).collect()
-            }
-            StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => vec![cond],
-            StmtKind::ForRange { range, .. } => vec![&range.from, &range.to],
-            StmtKind::ForEach { over, .. } => vec![over],
-            _ => Vec::new(),
-        };
+        let values = statement_values(&statement);
         let mut before = Vec::new();
         let mut stopped = None;
         for value in values {
@@ -64,25 +68,29 @@ fn trim(
                 let right = trim(els, types, quiet, loops);
                 left && right
             }
+            StmtKind::Labeled { label, body } => {
+                loops.push((Some(*label), false, false));
+                let ended = trim(body, types, quiet, loops);
+                let (_, exits, _) = loops.pop().expect("block scope");
+                ended && !exits
+            }
             StmtKind::Scope(body) => trim(body, types, quiet, loops),
             StmtKind::While { label, cond, body } => {
-                loops.push((*label, false));
+                loops.push((*label, false, true));
                 trim(body, types, quiet, loops);
-                let (_, exits) = loops.pop().expect("loop scope");
+                let (_, exits, _) = loops.pop().expect("loop scope");
                 matches!(cond.kind, ExprKind::Lit(Lit::Bool(true))) && !exits
             }
             StmtKind::ForRange { label, body, .. } | StmtKind::ForEach { label, body, .. } => {
-                loops.push((*label, false));
+                loops.push((*label, false, true));
                 trim(body, types, quiet, loops);
                 loops.pop();
                 false
             }
             StmtKind::Break(label) => {
-                if let Some((_, exits)) = loops
-                    .iter_mut()
-                    .rev()
-                    .find(|(current, _)| label.is_none() || current == label)
-                {
+                if let Some((_, exits, _)) = loops.iter_mut().rev().find(|(current, _, is_loop)| {
+                    label.map_or(*is_loop, |label| *current == Some(label))
+                }) {
                     *exits = true;
                 }
                 true
@@ -116,14 +124,13 @@ fn first<'a>(
     (types[value.ty] == Type::Never).then_some(value)
 }
 
-fn note_breaks(value: &Expr, loops: &mut [(Option<LabelId>, bool)]) {
+fn note_breaks(value: &Expr, loops: &mut [(Option<LabelId>, bool, bool)]) {
     let mut pending = vec![value];
     while let Some(value) = pending.pop() {
         if let ExprKind::Exit(Exit::Break(label)) = &value.kind
-            && let Some((_, exits)) = loops
-                .iter_mut()
-                .rev()
-                .find(|(current, _)| label.is_none() || current == label)
+            && let Some((_, exits, _)) = loops.iter_mut().rev().find(|(current, _, is_loop)| {
+                label.map_or(*is_loop, |label| *current == Some(label))
+            })
         {
             *exits = true;
         }

@@ -28,6 +28,9 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                     types: &types,
                     classes: &classes,
                     locals: &mut func.locals,
+                    labels: Some(&mut func.labels),
+                    loops: Vec::new(),
+                    block_depth: 0,
                     next: 0,
                 };
                 pass.next = pass
@@ -52,6 +55,9 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         types: &types,
                         classes: &classes,
                         locals: &mut state.locals,
+                        labels: None,
+                        loops: Vec::new(),
+                        block_depth: 0,
                         next: 0,
                     };
                     let mut prefix = Vec::new();
@@ -67,6 +73,9 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         types: &types,
                         classes: &classes,
                         locals: &mut state.locals,
+                        labels: None,
+                        loops: Vec::new(),
+                        block_depth: 0,
                         next: 0,
                     };
                     pass.block(body);
@@ -93,8 +102,59 @@ struct Pass<'a> {
     classes: &'a IdVec<TypeId, TypeClass>,
     locals: &'a mut IdVec<LocalId, Local>,
     next: u32,
+    labels: Option<&'a mut IdVec<LabelId, Name>>,
+    loops: Vec<(Option<LabelId>, usize)>,
+    block_depth: usize,
+}
+// Rust requires a named loop jump when a labeled block intervenes.
+fn block_jump(body: &Block, depth: usize) -> bool {
+    fn value_jump(value: &Expr) -> bool {
+        matches!(
+            value.kind,
+            ExprKind::Exit(Exit::Break(None) | Exit::Continue(None))
+        ) || crate::never::children(value, true)
+            .into_iter()
+            .any(value_jump)
+    }
+    body.stmts.iter().any(|statement| {
+        if depth > 0
+            && (matches!(
+                statement.kind,
+                StmtKind::Break(None) | StmtKind::Continue(None)
+            ) || crate::never::statement_values(statement)
+                .into_iter()
+                .any(value_jump))
+        {
+            return true;
+        }
+        match &statement.kind {
+            StmtKind::Labeled { body, .. } => block_jump(body, depth + 1),
+            StmtKind::Scope(body) => block_jump(body, depth),
+            StmtKind::If { then, els, .. } => block_jump(then, depth) || block_jump(els, depth),
+            _ => false,
+        }
+    })
 }
 impl Pass<'_> {
+    fn jump(&self, label: &mut Option<LabelId>) {
+        if self.target == Target::Rust
+            && label.is_none()
+            && let Some((target, depth)) = self.loops.last()
+            && self.block_depth > *depth
+        {
+            *label = *target;
+        }
+    }
+    fn loop_body(&mut self, label: &mut Option<LabelId>, body: &mut Block) {
+        if self.target == Target::Rust && label.is_none() && block_jump(body, 0) {
+            let labels = self.labels.as_mut().expect("function labels");
+            *label = Some(labels.push(Name::Label(labels.len() as u32 + 1)));
+        }
+        self.loops.push((*label, self.block_depth));
+        self.block(body);
+        self.loops.pop();
+    }
+
     fn capture(&mut self, value: Expr, prefix: &mut Vec<Stmt>) -> Expr {
         if crate::lower::stable_read(&value) {
             return value;
@@ -173,16 +233,19 @@ impl Pass<'_> {
                     self.block(then);
                     self.block(els);
                 }
-                StmtKind::While { cond, body, .. } => {
+                StmtKind::While { label, cond, body } => {
                     self.expr(cond, &mut prefix);
-                    self.block(body);
+                    self.loop_body(label, body);
                 }
-                StmtKind::ForRange { range, body, .. } => {
+                StmtKind::ForRange {
+                    label, range, body, ..
+                } => {
                     self.expr(&mut range.from, &mut prefix);
                     self.expr(&mut range.to, &mut prefix);
-                    self.block(body);
+                    self.loop_body(label, body);
                 }
                 StmtKind::ForEach {
+                    label,
                     binding: LoopBinding::One(local),
                     over,
                     kind,
@@ -208,9 +271,15 @@ impl Pass<'_> {
                             .expect("integer type");
                         scratch.i = Some(self.scratch(int, TempPrefix::I, statement.origin));
                     }
+                    self.loop_body(label, body);
+                }
+                StmtKind::Labeled { body, .. } => {
+                    self.block_depth += 1;
                     self.block(body);
+                    self.block_depth -= 1;
                 }
                 StmtKind::Scope(body) => self.block(body),
+                StmtKind::Break(label) | StmtKind::Continue(label) => self.jump(label),
                 _ => {}
             }
             // An unused declaration still evaluates its initializer, in its original order.
@@ -247,6 +316,9 @@ impl Pass<'_> {
         }
     }
     fn expr(&mut self, expr: &mut Expr, prefix: &mut Vec<Stmt>) {
+        if let ExprKind::Exit(Exit::Break(label) | Exit::Continue(label)) = &mut expr.kind {
+            self.jump(label);
+        }
         if self.target == Target::Rust
             && let ExprKind::Binary {
                 op: BinOp::Add,

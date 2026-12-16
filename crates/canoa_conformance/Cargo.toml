@@ -12,6 +12,12 @@ canoa_host.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+canoa_ir.workspace = true
+canoa_lower.workspace = true
+canoa_emit_ts.workspace = true
+canoa_emit_rust.workspace = true
+canoa_emit_swift.workspace = true
+canoa_emit_kotlin.workspace = true
 expect-test.workspace = true
 
 [lints]

@@ -36,6 +36,7 @@ struct Branches {
     no: Exit,
 }
 struct Loop {
+    is_loop: bool,
     label: Option<LabelId>,
     checkpoint: usize,
     depth: usize,
@@ -500,7 +501,9 @@ impl<'a> Proofs<'a> {
                         self.depth -= 1;
                     }
                 }
-                StmtKind::Scope(block) => self.discover(block),
+                StmtKind::Scope(block) | StmtKind::Labeled { body: block, .. } => {
+                    self.discover(block)
+                }
                 StmtKind::If { cond, then, els } => {
                     self.discover_expr(cond);
                     self.discover(then);
@@ -961,7 +964,7 @@ impl<'a> Proofs<'a> {
             && let Some(index) = self
                 .loops
                 .iter()
-                .rposition(|frame| label.is_none() || frame.label == *label)
+                .rposition(|frame| label.map_or(frame.is_loop, |label| frame.label == Some(label)))
         {
             let frame = &self.loops[index];
             let exit = self.capture(frame.checkpoint, frame.depth);
@@ -969,10 +972,9 @@ impl<'a> Proofs<'a> {
         }
         if let crate::Exit::Continue(label) = exit
             && self.live
-            && let Some(index) = self
-                .loops
-                .iter()
-                .rposition(|frame| label.is_none() || frame.label == *label)
+            && let Some(index) = self.loops.iter().rposition(|frame| {
+                frame.is_loop && label.is_none_or(|label| frame.label == Some(label))
+            })
         {
             self.backedge(index);
         }
@@ -1013,6 +1015,7 @@ impl<'a> Proofs<'a> {
             changes: Vec::new(),
         };
         self.loops.push(Loop {
+            is_loop: true,
             label,
             checkpoint,
             depth: self.depth,
@@ -1073,6 +1076,22 @@ impl<'a> Proofs<'a> {
                     arms.iter()
                         .map(|arm| (&arm.pattern, arm.guard.as_ref(), None, Some(&arm.body))),
                 ),
+                StmtKind::Labeled { label, body } => {
+                    let checkpoint = self.journal.len();
+                    self.loops.push(Loop {
+                        is_loop: false,
+                        label: Some(*label),
+                        checkpoint,
+                        depth: self.depth,
+                        breaks: Vec::new(),
+                        phis: Vec::new(),
+                    });
+                    self.block(body);
+                    let mut exits = self.loops.pop().expect("labeled block").breaks;
+                    exits.push(self.capture(checkpoint, self.depth));
+                    self.rollback(checkpoint);
+                    self.merge(&exits);
+                }
                 StmtKind::Scope(block) => self.block(block),
                 StmtKind::If { cond, then, els } => {
                     let parts = self.test(cond);

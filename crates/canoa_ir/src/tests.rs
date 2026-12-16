@@ -2039,3 +2039,121 @@ mod matches {
         }
     }
 }
+
+fn labeled_sample(body: Vec<Stmt>) -> FileIr {
+    let mut ir = sample();
+    let f = function(&mut ir);
+    let label = f.labels.push(Name::Label(1));
+    let mut block = stmt(StmtKind::Labeled {
+        label,
+        body: Block { stmts: body },
+    });
+    block.origin = Origin::Made(Span { start: 0, end: 0 });
+    f.body.stmts.insert(1, block);
+    ir
+}
+
+#[test]
+fn labeled_blocks_accept_named_exits_and_require_generated_origin() {
+    let mut ir = labeled_sample(vec![stmt(StmtKind::Break(Some(LabelId(0))))]);
+    validate(&ir);
+    function(&mut ir).body.stmts[1].origin = ORIGIN;
+    assert!(std::panic::catch_unwind(|| validate(&ir)).is_err());
+}
+
+#[test]
+fn labeled_blocks_do_not_supply_bare_loop_jump_targets() {
+    for jump in [
+        StmtKind::Break(None),
+        StmtKind::Continue(None),
+        StmtKind::Continue(Some(LabelId(0))),
+    ] {
+        let ir = labeled_sample(vec![stmt(jump)]);
+        assert!(std::panic::catch_unwind(|| validate(&ir)).is_err());
+    }
+}
+
+#[test]
+fn labeled_blocks_merge_initialization_at_every_reachable_exit() {
+    let assign = stmt(StmtKind::Assign {
+        place: Place {
+            root: Root::Local(LocalId(0)),
+            steps: Vec::new(),
+        },
+        op: None,
+        value: lit(1),
+        mark: OpMark {
+            proof: Proof::Checked,
+            zero_test: false,
+            non_negative: false,
+            in_index: false,
+        },
+        scratch: Scratch::default(),
+    });
+    let early = stmt(StmtKind::If {
+        cond: expr(ExprKind::Lit(Lit::Bool(true)), BOOL),
+        then: Block {
+            stmts: vec![assign.clone(), stmt(StmtKind::Break(Some(LabelId(0))))],
+        },
+        els: Block::default(),
+    });
+    let mut ir = labeled_sample(vec![early, assign]);
+    let StmtKind::Let { init, .. } = &mut function(&mut ir).body.stmts[0].kind else {
+        unreachable!()
+    };
+    *init = None;
+    validate(&ir);
+    let StmtKind::Labeled { body, .. } = &mut function(&mut ir).body.stmts[1].kind else {
+        unreachable!()
+    };
+    // A dead break after a return cannot contribute an uninitialized exit.
+    let StmtKind::If { then, .. } = &mut body.stmts[0].kind else {
+        unreachable!()
+    };
+    then.stmts = vec![
+        stmt(StmtKind::Return(Some(lit(0)))),
+        stmt(StmtKind::Break(Some(LabelId(0)))),
+    ];
+    validate(&ir);
+    let StmtKind::Labeled { body, .. } = &mut function(&mut ir).body.stmts[1].kind else {
+        unreachable!()
+    };
+    let StmtKind::If { then, .. } = &mut body.stmts[0].kind else {
+        unreachable!()
+    };
+    then.stmts.remove(0);
+    assert!(std::panic::catch_unwind(|| validate(&ir)).is_err());
+}
+
+#[test]
+fn labeled_block_presence_proofs_join_named_and_normal_exits() {
+    let (mut ir, optional) = optional_proof_ir();
+    let f = function(&mut ir);
+    let label = f.labels.push(Name::Label(1));
+    let mut labeled = stmt(StmtKind::Labeled {
+        label,
+        body: Block {
+            stmts: vec![
+                stmt(StmtKind::If {
+                    cond: presence_test(optional, true),
+                    then: Block {
+                        stmts: vec![stmt(StmtKind::Break(Some(label)))],
+                    },
+                    els: Block::default(),
+                }),
+                assign_optional(lit(1)),
+            ],
+        },
+    });
+    labeled.origin = Origin::Made(Span { start: 0, end: 0 });
+    f.body.stmts.extend([
+        labeled,
+        stmt(StmtKind::Return(Some(proved_read(optional, true)))),
+    ]);
+    validate(&ir);
+    let StmtKind::Labeled { body, .. } = &mut function(&mut ir).body.stmts[1].kind else {
+        unreachable!()
+    };
+    body.stmts.pop();
+    assert!(std::panic::catch_unwind(|| validate(&ir)).is_err());
+}

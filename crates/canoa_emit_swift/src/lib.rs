@@ -872,6 +872,10 @@ impl<'a> Body<'a> {
                 w.text("_ = ");
                 self.expr(w, e);
             }
+            StmtKind::Labeled { label, body } => {
+                w.text(&format!("{}: do", self.label(*label)));
+                self.block(w, body);
+            }
             StmtKind::Scope(block) => {
                 w.text("do");
                 self.block(w, block);

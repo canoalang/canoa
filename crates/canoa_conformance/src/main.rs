@@ -19,6 +19,8 @@ mod bench_measure;
 mod cases;
 mod compile;
 mod json;
+#[cfg(test)]
+mod labeled_tests;
 mod marks;
 mod native;
 mod options;
