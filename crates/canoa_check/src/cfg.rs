@@ -227,6 +227,17 @@ impl Graph<'_> {
                 if op.is_some() {
                     self.expr(*place);
                 }
+                if *op == Some(BinOp::Coalesce) {
+                    let (missing, present, join) = self.fork();
+                    self.current = Some(missing);
+                    self.expr(*value);
+                    self.event(*place, true);
+                    self.edge(join);
+                    self.current = Some(present);
+                    self.edge(join);
+                    self.current = Some(join);
+                    return;
+                }
                 self.expr(*value);
                 self.event(*place, true);
             }

@@ -131,7 +131,112 @@ fn clean(body: &mut Block, locals: &mut IdVec<LocalId, Local>, quiet: &Quiet<'_>
         local.unused = local.kind != LocalKind::Scratch && count == 0;
     }
     prune(body, locals, quiet);
+    for index in 0..locals.len() {
+        let local = &mut locals[LocalId(index as u32)];
+        if local.kind != LocalKind::Scratch {
+            local.changed = false;
+        }
+    }
+    let mut changes = Changes {
+        initialized: locals
+            .iter()
+            .map(|(_, local)| local.kind == LocalKind::Param)
+            .collect(),
+        journal: Vec::new(),
+    };
+    changes.block(body, locals, quiet.types);
     renumber(body, locals);
+}
+
+// Deferred initialization does not require a mutable native binding. Record only
+// initialized locals changed by each branch, so joins do not copy the local table.
+struct Changes {
+    initialized: Vec<bool>,
+    journal: Vec<LocalId>,
+}
+impl Changes {
+    fn initialize(&mut self, local: LocalId) {
+        if !self.initialized[local.0 as usize] {
+            self.initialized[local.0 as usize] = true;
+            self.journal.push(local);
+        }
+    }
+    fn rollback(&mut self, checkpoint: usize) -> Vec<LocalId> {
+        let changes: Vec<_> = self.journal.drain(checkpoint..).collect();
+        for local in &changes {
+            self.initialized[local.0 as usize] = false;
+        }
+        changes
+    }
+    fn block(
+        &mut self,
+        body: &Block,
+        locals: &mut IdVec<LocalId, Local>,
+        types: &IdVec<TypeId, Type>,
+    ) -> bool {
+        let mut completes = true;
+        for statement in &body.stmts {
+            match &statement.kind {
+                StmtKind::Let {
+                    local,
+                    init: Some(_),
+                } => self.initialize(*local),
+                StmtKind::Assign {
+                    place:
+                        Place {
+                            root: Root::Local(local),
+                            ..
+                        },
+                    ..
+                } => {
+                    if self.initialized[local.0 as usize] {
+                        locals[*local].changed = true;
+                    }
+                    self.initialize(*local);
+                }
+                StmtKind::If { then, els, .. } => {
+                    let checkpoint = self.journal.len();
+                    let a = self.block(then, locals, types);
+                    let then_changes = self.rollback(checkpoint);
+                    let z = self.block(els, locals, types);
+                    // Keep the else branch when both branches terminate, matching
+                    // validation of the remaining unreachable statements on TS/Kotlin.
+                    if a {
+                        let else_changes = self.rollback(checkpoint);
+                        let other: std::collections::HashSet<_> =
+                            else_changes.into_iter().collect();
+                        for local in then_changes {
+                            if !z || other.contains(&local) {
+                                self.initialize(local);
+                            }
+                        }
+                    }
+                    completes &= a || z;
+                }
+                StmtKind::While { body, .. } => {
+                    let checkpoint = self.journal.len();
+                    self.block(body, locals, types);
+                    self.rollback(checkpoint);
+                }
+                StmtKind::ForRange { counter, body, .. } => {
+                    self.initialize(*counter);
+                    let checkpoint = self.journal.len();
+                    self.block(body, locals, types);
+                    self.rollback(checkpoint);
+                }
+                StmtKind::Scope(body) => completes &= self.block(body, locals, types),
+                StmtKind::Expr(value) | StmtKind::Drop(value) if types[value.ty] == Type::Never => {
+                    completes = false
+                }
+                StmtKind::Return(_)
+                | StmtKind::Break(_)
+                | StmtKind::Continue(_)
+                | StmtKind::Unreachable => completes = false,
+                _ => {}
+            }
+        }
+        completes
+    }
 }
 pub(crate) fn renumber(body: &Block, locals: &mut IdVec<LocalId, Local>) {
     let mut next = 0;

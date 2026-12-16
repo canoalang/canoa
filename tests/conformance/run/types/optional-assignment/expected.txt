@@ -1,0 +1,16 @@
+none
+number
+7
+3
+4
+1
+false
+false
+
+word
+word
+note
+original
+changed
+3
+9

@@ -2050,6 +2050,10 @@ impl<'a, 'b> Function<'a, 'b> {
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
     ) {
+        if self.ctx.out.types[value.ty] == i::Type::Never {
+            out.push(stmt(i::StmtKind::Expr(value), origin));
+            return;
+        }
         if target
             .steps
             .iter()
@@ -2101,6 +2105,38 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             h::Stmt::Assign { place, op, value } => {
                 let target = self.place(place);
+                if op == Some(h::BinOp::Coalesce) {
+                    let old = self.expr(place, out, false);
+                    let boolean = self.primitive(i::Type::Bool);
+                    let null = i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Null),
+                        ty: old.ty,
+                        origin,
+                    };
+                    let cond = i::Expr {
+                        kind: i::ExprKind::Binary {
+                            op: i::BinOp::Eq,
+                            lhs: Box::new(old),
+                            rhs: Box::new(null),
+                            mark: mark(false, false),
+                            scratch: i::Scratch::default(),
+                        },
+                        ty: boolean,
+                        origin,
+                    };
+                    let mut branch = Vec::new();
+                    let value = self.expr(value, &mut branch, true);
+                    self.store_assignment(place, target, value, &mut branch, origin);
+                    out.push(stmt(
+                        i::StmtKind::If {
+                            cond,
+                            then: i::Block { stmts: branch },
+                            els: i::Block::default(),
+                        },
+                        origin,
+                    ));
+                    return;
+                }
                 let old = if op.is_some() {
                     let expr = self.expr(place, out, false);
                     Some(self.temp(expr, out))

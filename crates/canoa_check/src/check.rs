@@ -2299,6 +2299,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Stmt::Assign { place, op, value } => {
                 let ty = self.value(place, None);
                 self.write(place);
+                if op == Some(BinOp::Coalesce) {
+                    if !matches!(
+                        self.table.values[ty],
+                        TypeData::Optional(_) | TypeData::Error
+                    ) {
+                        self.error("never-null", self.spans.exprs[place], "This place is never `null`; use an ordinary assignment instead of `??=`.");
+                    }
+                    self.value(value, Some(ty));
+                    return false;
+                }
                 let outer_assignment = self.assignment;
                 self.assignment = match self.out.res[place] {
                     Some(Res::Local(local)) if matches!(self.body.locals[local].kind, crate::LocalKind::Let) && self.body.stmts.iter().any(|(_, st)| matches!(st, Stmt::Bind{pat,ty:None,init,..} if matches!(self.body.pats[*pat], Pat::Bind(id) if id == local) && matches!(self.body.exprs[*init], Expr::Lit(Lit::Int(_))))) => Some((value,local)),

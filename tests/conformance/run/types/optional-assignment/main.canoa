@@ -1,0 +1,87 @@
+type Note = { text: string }
+type Holder = { note?: Note }
+
+fn whole(value: int?): int? {
+  return value
+}
+
+fn fraction(value: float?): float? {
+  return value
+}
+
+fn choice(value: bool?): bool? {
+  return value
+}
+
+fn text(value: string?): string? {
+  return value
+}
+
+fn holder(value: Holder?): Holder? {
+  return value
+}
+
+fn number(): int {
+  print("number")
+  return 7
+}
+
+fn none(): int? {
+  print("none")
+  return null
+}
+
+fn word(): string {
+  print("word")
+  return "word"
+}
+
+fn note(): Note {
+  print("note")
+  return { text: "original" }
+}
+
+fn fill(value: int?): int? {
+  let result = value
+  result ??= whole(null) ?? return whole(9)
+  return result
+}
+
+export fn main() {
+  let missing = whole(null)
+  missing ??= none()
+  missing ??= number()
+  missing ??= number()
+  print(missing)
+  let present = whole(3)
+  present ??= number()
+  print(present)
+  let kept = whole(4)
+  kept ??= trap("must skip")
+  print(kept)
+  let decimal = fraction(null)
+  decimal ??= 1
+  print(decimal)
+  let flag = choice(false)
+  flag ??= true
+  print(flag)
+  let nullableFlag = choice(null)
+  nullableFlag ??= choice(false)
+  nullableFlag ??= true
+  print(nullableFlag)
+  let label = text("")
+  label ??= word()
+  print(label)
+  label = null
+  label ??= word()
+  print(label)
+  let box = holder({})
+  box!.note ??= note()
+  box!.note ??= note()
+  const saved = box
+  box!.note!.text = "changed"
+  print(saved!.note!.text)
+  print(box!.note!.text)
+  print(fill(whole(3)))
+  print(fill(whole(null)))
+}

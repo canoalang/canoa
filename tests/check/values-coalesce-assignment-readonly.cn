@@ -1,0 +1,5 @@
+export fn main() {
+  const number: int? = null
+  number ??= 2 //~ assign-to-read-only
+  print(number)
+}

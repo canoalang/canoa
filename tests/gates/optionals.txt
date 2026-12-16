@@ -26,3 +26,9 @@ check/loops-coalesce-exit-label.cn
 check/functions-coalesce-exit-type.cn
 conformance/run/traps/optional-exit-and-never
 conformance/run/traps/optional-exit-or-never
+conformance/run/types/optional-assignment
+conformance/run/traps/optional-assignment-receiver
+conformance/run/traps/optional-assignment-never
+check/types-coalesce-assignment-never-null.cn
+check/values-coalesce-assignment-readonly.cn
+check/types-coalesce-assignment-value.cn

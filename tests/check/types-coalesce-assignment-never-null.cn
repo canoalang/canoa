@@ -1,0 +1,5 @@
+export fn main() {
+  let number = 1
+  number ??= 2 //~ never-null
+  print(number)
+}

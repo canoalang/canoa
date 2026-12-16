@@ -1586,6 +1586,7 @@ impl<'a> Builder<'a> {
             Some(K::SlashEq) => Some(BinOp::Div),
             Some(K::PercentEq) => Some(BinOp::Rem),
             Some(K::Star2Eq) => Some(BinOp::Pow),
+            Some(K::Question2Eq) => Some(BinOp::Coalesce),
             Some(_) => {
                 let t = op_token.unwrap_or_default();
                 let what = format!("The operator `{}`", self.syn.tok_text(t));

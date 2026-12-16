@@ -1013,6 +1013,46 @@ impl Printer<'_> {
         b: Opd<'_>,
         mark: OpMark,
     ) {
+        if matches!(op, BinOp::Eq | BinOp::Ne) {
+            let null = |value: Opd<'_>| {
+                matches!(
+                    value,
+                    Opd::Expr(Expr {
+                        kind: ExprKind::Lit(Lit::Null),
+                        ..
+                    })
+                )
+            };
+            if null(a) || null(b) {
+                let (value, first) = if null(a) { (b, true) } else { (a, false) };
+                if matches!(self.ty(value.ty()), Type::Optional(_)) {
+                    // Kotlin's smart casts may be stronger than the IR's declared nullability.
+                    w.text("(");
+                    if first {
+                        w.text(if op == BinOp::Eq {
+                            "null == "
+                        } else {
+                            "null != "
+                        });
+                    }
+                    w.text("(");
+                    self.operand(w, fx, value, Ctx::Free);
+                    w.text(&format!(
+                        " as {})",
+                        kotlin_type(self.ir, self.ty(value.ty()))
+                    ));
+                    if !first {
+                        w.text(if op == BinOp::Eq {
+                            " == null"
+                        } else {
+                            " != null"
+                        });
+                    }
+                    w.text(")");
+                    return;
+                }
+            }
+        }
         let (form, float) = self.form(op, a.ty(), b.ty(), mark);
         match form {
             Form::Fn(name, part) => {
