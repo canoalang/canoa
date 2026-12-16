@@ -619,6 +619,7 @@ pub enum LocalKind {
     Const,
     Let,
     LoopVar,
+    PatternBind,
     Temp,
     Scratch,
 }
@@ -724,6 +725,56 @@ pub enum AssignOp {
     Mul,
     Rem,
     Div,
+}
+
+// ----- Patterns (section 4.10) -----
+
+/// A checked pattern. Variant and record field indices are declaration indices.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Pattern {
+    Wild,
+    Bind {
+        local: LocalId,
+        mark: BindMark,
+    },
+    Lit(Lit),
+    Null,
+    /// `None` accepts any payload; `Some` matches every payload field in order.
+    Variant {
+        variant: u32,
+        payload: Option<Vec<Pattern>>,
+    },
+    Tuple(Vec<Pattern>),
+    Record(Vec<(u32, Pattern)>),
+    Or(Vec<Pattern>),
+}
+
+impl Pattern {
+    /// The flat forms of IR4.10, used by the native pattern capability rows.
+    pub fn is_flat(&self) -> bool {
+        let binding = |part: &Self| matches!(part, Self::Wild | Self::Bind { .. });
+        match self {
+            Self::Wild | Self::Bind { .. } | Self::Lit(_) | Self::Null => true,
+            Self::Variant { payload, .. } => payload
+                .as_ref()
+                .is_none_or(|parts| parts.iter().all(binding)),
+            Self::Tuple(parts) => parts.iter().all(binding),
+            Self::Record(fields) => fields.iter().all(|(_, part)| binding(part)),
+            Self::Or(parts) => parts.iter().all(|part| {
+                matches!(
+                    part,
+                    Self::Lit(_) | Self::Null | Self::Variant { payload: None, .. }
+                )
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BindMark {
+    View,
+    Moved,
+    Copied(CopyReason),
 }
 
 // ----- Expressions (section 4.8) -----

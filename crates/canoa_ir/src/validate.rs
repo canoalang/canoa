@@ -1,6 +1,9 @@
 //! Linear validation of the invariants that apply to the M1 node set.
 
+mod patterns;
 mod proofs;
+
+pub use patterns::validate_pattern;
 
 use crate::*;
 use canoa_base::{FxHashSet, IdVec};

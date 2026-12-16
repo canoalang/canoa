@@ -11,7 +11,7 @@ mod writer;
 
 use canoa_base::ids;
 pub use dump::dump;
-pub use validate::validate;
+pub use validate::{validate, validate_pattern};
 
 pub use float_text::{float_literal, float_text};
 pub use intrinsic::*;

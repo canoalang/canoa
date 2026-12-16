@@ -1154,3 +1154,389 @@ fn array_push_requires_a_mutable_receiver_argument() {
     ));
     validate(&ir);
 }
+
+mod patterns {
+    use super::*;
+
+    fn binding(locals: &mut IdVec<LocalId, Local>, name: &str, ty: TypeId) -> Pattern {
+        let local = locals.push(Local {
+            name: Name::User(name.into()),
+            ty,
+            kind: LocalKind::PatternBind,
+            repr: LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: None,
+            origin: ORIGIN,
+        });
+        Pattern::Bind {
+            local,
+            mark: BindMark::View,
+        }
+    }
+    fn field(name: &str, ty: TypeId) -> FieldDecl {
+        FieldDecl {
+            name: Name::User(name.into()),
+            ty,
+            optional: false,
+            default: None,
+            indirect: false,
+        }
+    }
+    fn named(ir: &mut FileIr, name: &str, kind: DeclKind) -> TypeId {
+        let decl = ir.decls.push(TypeDecl {
+            name: Name::User(name.into()),
+            module: "main".into(),
+            source: "src/main.cn".into(),
+            vis: Vis::Private,
+            kind,
+            native: NativeDerives::default(),
+        });
+        let ty = ir.types.push(Type::Named {
+            decl,
+            args: Vec::new(),
+        });
+        ir.classes.push(if ir.is_plain_enum(ty) {
+            TypeClass::Plain
+        } else {
+            TypeClass::Owned
+        });
+        ty
+    }
+    fn rejects(
+        ir: &FileIr,
+        locals: &IdVec<LocalId, Local>,
+        pattern: Pattern,
+        ty: TypeId,
+        consumed: bool,
+        rule: &str,
+    ) {
+        let panic = std::panic::catch_unwind(|| {
+            validate_pattern(ir, locals, &pattern, ty, consumed, ORIGIN)
+        })
+        .expect_err("invalid pattern accepted");
+        let message = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        assert!(message.contains(rule), "wanted {rule}, got {message}");
+    }
+
+    #[test]
+    fn canonical_patterns_keep_positions_and_alternatives_share_bindings() {
+        let mut ir = sample();
+        let record = named(
+            &mut ir,
+            "R",
+            DeclKind::Record {
+                fields: vec![field("number", INT), field("flag", BOOL)],
+            },
+        );
+        let sum = named(
+            &mut ir,
+            "E",
+            DeclKind::Enum {
+                variants: vec![
+                    VariantDecl {
+                        name: Name::User("Empty".into()),
+                        fields: Vec::new(),
+                        raw: None,
+                    },
+                    VariantDecl {
+                        name: Name::User("Data".into()),
+                        fields: vec![field("record", record)],
+                        raw: None,
+                    },
+                ],
+                raw: None,
+                swift_moved_case: false,
+            },
+        );
+        let mut locals = IdVec::new();
+        let x = binding(&mut locals, "x", INT);
+        let case = Pattern::Variant {
+            variant: 1,
+            payload: Some(vec![Pattern::Record(vec![
+                (0, x.clone()),
+                (1, Pattern::Lit(Lit::Bool(true))),
+            ])]),
+        };
+        assert_eq!(
+            validate_pattern(
+                &ir,
+                &locals,
+                &Pattern::Or(vec![case.clone(), case]),
+                sum,
+                false,
+                ORIGIN
+            ),
+            [LocalId(0)]
+        );
+        assert!(
+            validate_pattern(
+                &ir,
+                &locals,
+                &Pattern::Variant {
+                    variant: 0,
+                    payload: None
+                },
+                sum,
+                false,
+                ORIGIN
+            )
+            .is_empty()
+        );
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Variant {
+                variant: 0,
+                payload: Some(Vec::new()),
+            },
+            sum,
+            false,
+            "V3",
+        );
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Variant {
+                variant: 2,
+                payload: None,
+            },
+            sum,
+            false,
+            "V1",
+        );
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Variant {
+                variant: 1,
+                payload: Some(vec![x.clone()]),
+            },
+            sum,
+            false,
+            "V3",
+        );
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Record(vec![(0, x.clone()), (0, Pattern::Wild)]),
+            record,
+            false,
+            "V3",
+        );
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Record(vec![(2, Pattern::Wild)]),
+            record,
+            false,
+            "V1",
+        );
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Or(vec![x, Pattern::Wild]),
+            INT,
+            false,
+            "V4",
+        );
+    }
+    #[test]
+    fn optional_bindings_keep_the_declared_type_and_parts_use_the_inner_type() {
+        let mut ir = sample();
+        let optional = ir.types.push(Type::Optional(INT));
+        ir.classes.push(TypeClass::Plain);
+        let tuple = ir.types.push(Type::Tuple(vec![optional, BOOL]));
+        ir.classes.push(TypeClass::Plain);
+        let mut locals = IdVec::new();
+        let whole = binding(&mut locals, "whole", optional);
+        assert_eq!(
+            validate_pattern(&ir, &locals, &whole, optional, false, ORIGIN),
+            [LocalId(0)]
+        );
+        assert!(
+            validate_pattern(
+                &ir,
+                &locals,
+                &Pattern::Lit(Lit::Int(1)),
+                optional,
+                false,
+                ORIGIN
+            )
+            .is_empty()
+        );
+        assert!(
+            validate_pattern(
+                &ir,
+                &locals,
+                &Pattern::Tuple(vec![Pattern::Null, Pattern::Wild]),
+                tuple,
+                false,
+                ORIGIN
+            )
+            .is_empty()
+        );
+        rejects(&ir, &locals, whole, INT, false, "V3");
+        rejects(&ir, &locals, Pattern::Null, INT, false, "V3");
+        rejects(&ir, &locals, Pattern::Lit(Lit::Null), optional, false, "V3");
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Tuple(vec![Pattern::Wild]),
+            tuple,
+            false,
+            "V3",
+        );
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Tuple(vec![Pattern::Wild, Pattern::Wild]),
+            INT,
+            false,
+            "V3",
+        );
+    }
+    #[test]
+    fn duplicate_bindings_and_wrong_alternative_local_ids_are_rejected() {
+        let mut ir = sample();
+        let tuple = ir.types.push(Type::Tuple(vec![INT, INT]));
+        ir.classes.push(TypeClass::Plain);
+        let mut locals = IdVec::new();
+        let x = binding(&mut locals, "x", INT);
+        let other_x = binding(&mut locals, "x", INT);
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Tuple(vec![x.clone(), x.clone()]),
+            tuple,
+            false,
+            "V4",
+        );
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Or(vec![x.clone(), other_x]),
+            INT,
+            false,
+            "V4",
+        );
+        rejects(&ir, &locals, Pattern::Or(vec![x.clone()]), INT, false, "V3");
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Bind {
+                local: LocalId(999),
+                mark: BindMark::View,
+            },
+            INT,
+            false,
+            "V1",
+        );
+        locals[LocalId(0)].kind = LocalKind::Const;
+        rejects(&ir, &locals, x, INT, false, "V4");
+    }
+    #[test]
+    fn ownership_marks_obey_consumption_and_plain_ownership_mode() {
+        let mut ir = sample();
+        let mut locals = IdVec::new();
+        binding(&mut locals, "x", INT);
+        let moved = Pattern::Bind {
+            local: LocalId(0),
+            mark: BindMark::Moved,
+        };
+        rejects(&ir, &locals, moved.clone(), INT, false, "V8");
+        assert_eq!(
+            validate_pattern(&ir, &locals, &moved, INT, true, ORIGIN),
+            [LocalId(0)]
+        );
+        let copied = Pattern::Bind {
+            local: LocalId(0),
+            mark: BindMark::Copied(CopyReason::Unproved),
+        };
+        assert_eq!(
+            validate_pattern(&ir, &locals, &copied, INT, false, ORIGIN),
+            [LocalId(0)]
+        );
+        ir.options.ownership = true;
+        rejects(&ir, &locals, copied, INT, false, "V8");
+    }
+    #[test]
+    fn literals_are_canonical_finite_values_and_void_has_no_binding() {
+        let mut ir = sample();
+        let float = ir.types.push(Type::Float);
+        ir.classes.push(TypeClass::Plain);
+        let mut locals = IdVec::new();
+        let empty = binding(&mut locals, "empty", VOID);
+        rejects(&ir, &locals, empty, VOID, false, "V3");
+        assert!(validate_pattern(&ir, &locals, &Pattern::Wild, VOID, false, ORIGIN).is_empty());
+        for literal in [Lit::Float(f64::INFINITY), Lit::Float(f64::NAN), Lit::Int(1)] {
+            rejects(&ir, &locals, Pattern::Lit(literal), float, false, "V3");
+        }
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Lit(Lit::Int(9_007_199_254_740_992)),
+            INT,
+            false,
+            "V3",
+        );
+        rejects(
+            &ir,
+            &locals,
+            Pattern::Lit(Lit::Bool(true)),
+            INT,
+            false,
+            "V3",
+        );
+        assert!(
+            validate_pattern(
+                &ir,
+                &locals,
+                &Pattern::Lit(Lit::Float(-0.0)),
+                float,
+                false,
+                ORIGIN
+            )
+            .is_empty()
+        );
+    }
+    #[test]
+    fn flat_classification_follows_the_native_capability_rows() {
+        let x = Pattern::Bind {
+            local: LocalId(0),
+            mark: BindMark::View,
+        };
+        assert!(Pattern::Tuple(vec![x.clone(), Pattern::Wild]).is_flat());
+        assert!(Pattern::Record(vec![(0, x.clone())]).is_flat());
+        assert!(
+            Pattern::Variant {
+                variant: 0,
+                payload: Some(vec![x])
+            }
+            .is_flat()
+        );
+        assert!(
+            Pattern::Or(vec![
+                Pattern::Null,
+                Pattern::Variant {
+                    variant: 0,
+                    payload: None
+                }
+            ])
+            .is_flat()
+        );
+        assert!(!Pattern::Tuple(vec![Pattern::Lit(Lit::Int(1)), Pattern::Wild]).is_flat());
+        assert!(
+            !Pattern::Variant {
+                variant: 0,
+                payload: Some(vec![Pattern::Lit(Lit::Int(1))])
+            }
+            .is_flat()
+        );
+        assert!(!Pattern::Or(vec![Pattern::Wild, Pattern::Null]).is_flat());
+    }
+}
