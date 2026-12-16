@@ -1,0 +1,6 @@
+type Entry = { first: int, stopped: int }
+
+export fn main() {
+  const entry: Entry = { first: 1, stopped: trap("stop") }
+  print(entry.first) //~ unreachable-code
+}

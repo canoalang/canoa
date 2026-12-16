@@ -34,3 +34,7 @@ check/values-coalesce-assignment-readonly.cn
 check/types-coalesce-assignment-value.cn
 check/types-optional-diagnostics.cn
 check/types-narrow-unreachable.cn
+conformance/run/types/optional-narrowing
+check/types-narrow-loop-inference.cn
+check/types-narrow-record-never.cn
+check/types-narrow-non-path.cn

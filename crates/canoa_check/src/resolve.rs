@@ -77,6 +77,8 @@ pub struct Capabilities(pub u8);
 
 #[derive(Debug, Default)]
 pub struct Signatures {
+    /// Syntax-only initializer classification from exported/public summaries (TYP9).
+    pub initializers_run_no_code: canoa_base::FxHashSet<DefId>,
     pub defs: FxHashMap<DefId, DefSig>,
     /// The top-level names that each file sees: its own declarations, its imports, the prelude.
     pub scopes: FxHashMap<FileId, FxHashMap<Box<str>, Vec<Binding>>>,
@@ -401,6 +403,17 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
             .map(|input| input.file),
         ..Signatures::default()
     };
+    for input in files {
+        for (index, declaration) in input.summary.decls.iter().enumerate() {
+            if matches!(&declaration.kind, DeclKind::Const(binding) | DeclKind::Let(binding) if binding.literal)
+            {
+                sigs.initializers_run_no_code.insert(DefId {
+                    file: input.file,
+                    decl: DeclIndex(index as u32),
+                });
+            }
+        }
+    }
     for input in files {
         if let Some(twin) = input.twin {
             let other = by_file.get(&twin).map(|i| i.path).unwrap_or("module.canoa");

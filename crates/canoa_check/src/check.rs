@@ -1,5 +1,7 @@
 //! Step 3: the check of one file (architecture, section 9).
 
+mod narrow;
+
 use std::sync::Arc;
 
 use canoa_base::{Configs, Diagnostic, FileId, IdVec};
@@ -49,6 +51,8 @@ pub struct FileTypes {
 
 #[derive(Debug)]
 pub struct BodyTypes {
+    /// This source path read excludes null in the least flow solution.
+    pub narrowed: IdVec<ExprId, bool>,
     /// The part type before the enclosing optional chain lifts its result.
     pub chains: IdVec<ExprId, Option<ChainType>>,
     pub exprs: IdVec<ExprId, TypeId>,
@@ -305,6 +309,20 @@ impl Table {
     }
 }
 
+fn initializer_flags(file: FileId, hir: &FileHir) -> canoa_base::FxHashSet<DefId> {
+    hir.items
+        .iter()
+        .filter_map(|(_, item)| match item.kind {
+            ItemKind::Const { init, .. } | ItemKind::Let { init, .. }
+                if hir.bodies[init].initializer_runs_no_code =>
+            {
+                item.decl.map(|decl| DefId { file, decl })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 struct Checker<'a> {
     file: FileId,
     hir: &'a FileHir,
@@ -313,6 +331,7 @@ struct Checker<'a> {
     bodies: Vec<Option<BodyTypes>>,
     item_types: IdVec<ItemId, TypeId>,
     globals: FxHashMap<DefId, TypeId>,
+    initializers_no_code: canoa_base::FxHashSet<DefId>,
     visiting: Vec<bool>,
     diagnostics: Vec<Diagnostic>,
     facts: Vec<FnLocalFacts>,
@@ -333,6 +352,7 @@ impl<'a> Checker<'a> {
             bodies: (0..hir.bodies.len()).map(|_| None).collect(),
             item_types,
             globals: FxHashMap::default(),
+            initializers_no_code: initializer_flags(file, hir),
             visiting: vec![false; hir.items.len()],
             diagnostics: Vec::new(),
             facts: Vec::new(),
@@ -421,6 +441,7 @@ impl<'a> Checker<'a> {
             &self.hir.index.bodies[id],
             self.sigs,
             &self.globals,
+            &self.initializers_no_code,
             &mut self.table,
             result,
             written_result,
@@ -443,12 +464,14 @@ impl<'a> Checker<'a> {
         let expected = initializer
             .then_some(result)
             .filter(|t| !matches!(check.table.values[*t], TypeData::Error));
-        let found = if initializer {
+        if initializer {
             check.value(body.root, expected)
         } else {
             check.expr(body.root, expected)
         };
         check.settle_types();
+        check.run_narrow();
+        let found = check.out.exprs[body.root];
         let incomplete_body = item.is_some_and(|item| {
             let span = self.hir.index.items[item];
             self.hir
@@ -608,6 +631,14 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         succ: Vec::new(),
     });
     BodyTypes {
+        narrowed: body
+            .exprs
+            .iter()
+            .map(|_| false)
+            .fold(IdVec::new(), |mut entries, value| {
+                entries.push(value);
+                entries
+            }),
         chains,
         uncoerced: exprs.clone(),
         exprs,
@@ -705,6 +736,7 @@ struct TypingContext {
     loops: Option<Vec<Option<Symbol>>>,
     suppressed: bool,
     unreachable_statement: bool,
+    unreachable_span: Option<Span>,
 }
 /// Syntactic facts belong to their typing node too. Flatten in the original
 /// postorder, so a replay cannot duplicate a call or reorder initializer effects.
@@ -865,10 +897,12 @@ struct BodyCheck<'a, 'b> {
     spans: &'a BodySpans,
     sigs: &'a Signatures,
     globals: &'a FxHashMap<DefId, TypeId>,
+    initializers_no_code: &'a canoa_base::FxHashSet<DefId>,
     table: &'b mut Table,
     out: BodyTypes,
     diagnostics: BodyDiagnostics,
     typing: Typing,
+    flow: Option<narrow::Flow>,
     unreachable: Vec<Span>,
     scopes: Vec<FxHashMap<Symbol, LocalId>>,
     declared: Vec<bool>,
@@ -896,6 +930,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         spans: &'a BodySpans,
         sigs: &'a Signatures,
         globals: &'a FxHashMap<DefId, TypeId>,
+        initializers_no_code: &'a canoa_base::FxHashSet<DefId>,
         table: &'b mut Table,
         result: TypeId,
         written_result: bool,
@@ -923,10 +958,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             spans,
             sigs,
             globals,
+            initializers_no_code,
             table,
             out: empty_body(body, error),
             diagnostics: BodyDiagnostics::new(body),
             typing: Typing::new(body),
+            flow: None,
             unreachable: Vec::new(),
             scopes: vec![FxHashMap::default()],
             declared: vec![false; n],
@@ -983,6 +1020,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         )
                     {
                         self.typing.changed(slot);
+                        self.flow_type_changed(id);
                     }
                 }
                 TypingNode::Stmt(id) => {
@@ -998,11 +1036,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let TypingNode::Stmt(id) = node else {
                     unreachable!("statement reachability")
                 };
-                self.error(
-                    "unreachable-code",
-                    self.spans.stmts[id],
-                    "This code is never reached.",
-                );
+                let span = context.unreachable_span.unwrap_or(self.spans.stmts[id]);
+                let mut diagnostic = diag("unreachable-code", span, "This code is never reached.");
+                diagnostic.fixes.push(fix(
+                    self.file,
+                    "Remove unreachable code",
+                    true,
+                    vec![(span, String::new())],
+                ));
+                self.diagnostics.push(diagnostic);
             }
             self.typing.replay = None;
             self.diagnostics.current = previous;
@@ -1382,6 +1424,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             ty
         };
+        let ty = self.narrowed_type(id, ty);
         self.out.uncoerced[id] = ty;
         let result = if matches!(self.table.values[ty], TypeData::Void) {
             ty
@@ -2256,7 +2299,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             && self.table.fits(b, common)
         {
             for (expr, ty) in [(left, a), (right, b)] {
-                if !matches!(self.table.values[ty], TypeData::Error | TypeData::Never) {
+                if !matches!(self.table.values[common], TypeData::Error)
+                    && !matches!(self.table.values[ty], TypeData::Error | TypeData::Never)
+                {
                     self.out.exprs[expr] = common;
                 }
             }
@@ -3268,6 +3313,7 @@ mod tests {
             None => table.put(TypeData::Void),
         };
         let globals = FxHashMap::default();
+        let initializers_no_code = initializer_flags(FileId(10), &hir);
         let mut checker = BodyCheck::new(
             FileId(10),
             &hir,
@@ -3275,6 +3321,7 @@ mod tests {
             spans,
             &sigs,
             &globals,
+            &initializers_no_code,
             &mut table,
             result,
             sig.result.is_some(),
@@ -3287,6 +3334,198 @@ mod tests {
         checker.expr(body.root, None);
         checker.settle_types();
         run(&mut checker);
+    }
+
+    #[test]
+    fn flow_loop_phis_include_mutating_argument_writes() {
+        let (mut hir, signatures, _) = checked(
+            "fn clear(&value: int?) { print(value ?? 0) }; export fn run(flag: bool) { let value: int? = 1; while (flag) { print(value + 1); clear(value) } }; export fn main() {}",
+        );
+        // Native & passing has a later owner. Supply its canonical HIR argument
+        // directly; the write must be inferred from the contract, not the body.
+        for body_index in 0..hir.bodies.len() {
+            let body = &mut hir.bodies[BodyId::new(body_index)];
+            for index in 0..body.exprs.len() {
+                let id = ExprId::new(index);
+                let call = matches!(body.exprs[id], Expr::Call { callee, .. } if matches!(body.exprs[callee], Expr::Name(name) if hir.names.name(name) == "clear"));
+                if call
+                    && let Expr::Call { args, .. } = &mut body.exprs[id]
+                    && let Arg::Value(value) = args[0]
+                {
+                    args[0] = Arg::Mut(value);
+                }
+            }
+        }
+        let typed = check(FileId(10), &hir, &signatures, &Configs::default());
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == crate::diag::row("optional-operand").0),
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn a_redundant_optional_call_of_a_named_never_function_still_cuts_flow() {
+        let (_, _, typed) = checked("export fn main() { trap?.(\"stop\"); print(1) }");
+        let codes: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect();
+        assert!(codes.contains(&crate::diag::row("redundant-null-check").0));
+        assert!(codes.contains(&crate::diag::row("unreachable-code").0));
+        assert_eq!(codes.len(), 2);
+    }
+
+    #[test]
+    fn flow_graph_size_does_not_multiply_reads_by_loop_edges() {
+        let mut counts = Vec::new();
+        for size in [1_000, 16_000] {
+            let source = format!(
+                "export fn run(flag: bool, value: int?) {{ if (value != null) {{ while (flag) {{ {} }} }} }}",
+                "print(value + 1);".repeat(size)
+            );
+            with_body_checker(&source, |checker| {
+                checker.run_narrow();
+                assert!(checker.diagnostics.is_empty());
+                let (versions, phis) = checker.flow.as_ref().unwrap().version_counts();
+                assert_eq!(phis, 0, "a loop with no relevant writes needs no phi");
+                counts.push(versions);
+            });
+        }
+        assert_eq!(counts[0], counts[1]);
+    }
+
+    #[test]
+    fn flow_graph_scoped_bindings_grow_linearly_in_nested_loops() {
+        for depth in [8, 32] {
+            let mut source = "export fn run(flag: bool) {".to_owned();
+            for level in 0..depth {
+                source.push_str(&format!("const value{level}: int? = 1; if (flag) {{ while (flag) {{ print(value{level} + 1);"));
+            }
+            source.push_str(&"}}".repeat(depth));
+            source.push('}');
+            with_body_checker(&source, |checker| {
+                checker.run_narrow();
+                assert!(checker.diagnostics.is_empty());
+                let (versions, phis) = checker.flow.as_ref().unwrap().version_counts();
+                assert_eq!(phis, 0);
+                assert!(
+                    versions <= depth * 3 + 2,
+                    "{versions} versions for {depth} scopes"
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn flow_retypes_a_conditional_without_poisoning_its_valid_branch() {
+        let (hir, _, typed) = checked(
+            "type User = { name: string }; export fn choose(value: User?): string { return value == null ? \"missing\" : value.name }; export fn main() {}",
+        );
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        for (body, source) in hir.bodies.iter() {
+            for (id, expression) in source.exprs.iter() {
+                if matches!(expression, Expr::Cond { .. }) {
+                    assert_eq!(typed.types[typed.bodies[body].exprs[id]], TypeData::String);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn flow_narrows_guards_logic_and_early_exit() {
+        for body in [
+            "if (value != null) { print(value.name) }",
+            "if (value != null && value.name == \"Ada\") { print(value.name) }",
+            "if (value == null || value.name == \"Ada\") { print(value?.name) }",
+            "_ = value ?? return; print(value.name)",
+        ] {
+            let source = format!(
+                "type User = {{ name: string }}; export fn show(value: User?) {{ {body} }}; export fn main() {{}}"
+            );
+            let (_, _, typed) = checked(&source);
+            assert!(
+                typed.diagnostics.is_empty(),
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+        }
+    }
+
+    #[test]
+    fn flow_loop_phis_and_inferred_types_reach_the_least_solution() {
+        let (_, _, typed) = checked(
+            r#"
+fn show(value: int?) { print(value ?? 0) }
+export fn count(flag: bool) {
+  let x: int? = 1
+  while (flag) {
+    const y = x
+    x = 5
+    show(x)
+    print(y + 1)
+    x = null
+  }
+}
+export fn main() {}
+"#,
+        );
+        let codes: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect();
+        assert_eq!(
+            codes,
+            [crate::diag::row("optional-operand").0],
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn flow_keeps_parent_and_sibling_facts_but_kills_written_descendants() {
+        for (assignment, expected) in [
+            ("copy.count = 1", None),
+            ("copy = { child: null, count: 0 }", Some("optional-member")),
+        ] {
+            let source = format!(
+                "type User = {{ name: string }}; type Root = {{ child?: User, count: int }}; export fn show(root: Root) {{ let copy = root; if (copy.child != null) {{ {assignment}; print(copy.child.name) }} }}; export fn main() {{}}"
+            );
+            let (_, _, typed) = checked(&source);
+            let codes: Vec<_> = typed
+                .diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code)
+                .collect();
+            let expected: Vec<_> = expected
+                .into_iter()
+                .map(|name| crate::diag::row(name).0)
+                .collect();
+            assert_eq!(codes, expected, "{source}: {:?}", typed.diagnostics);
+        }
+    }
+
+    #[test]
+    fn flow_loop_break_exit_preserves_its_surviving_non_null_fact() {
+        let (_, _, typed) = checked(
+            r#"
+type User = { name: string }
+export fn show(value: User?) {
+  while (true) {
+    if (value == null) { return }
+    break
+  }
+  print(value.name)
+}
+export fn main() {}
+"#,
+        );
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
     }
 
     #[test]
@@ -3546,6 +3785,7 @@ export fn run() {
         let int = table.put(TypeData::Int);
         let optional = table.optional(int);
         let globals = FxHashMap::default();
+        let initializers_no_code = initializer_flags(FileId(10), &hir);
         let mut checker = BodyCheck::new(
             FileId(10),
             &hir,
@@ -3553,6 +3793,7 @@ export fn run() {
             &hir.index.bodies[body_id],
             &sigs,
             &globals,
+            &initializers_no_code,
             &mut table,
             int,
             true,
@@ -3583,9 +3824,19 @@ export fn main() {
         let errors: Vec<_> = typed.diagnostics.iter().map(|error| error.code).collect();
         assert_eq!(
             errors,
-            vec![crate::diag::row("unreachable-code").0; 2],
+            vec![crate::diag::row("unreachable-code").0],
             "{:?}",
             typed.diagnostics
+        );
+        let edit = &typed.diagnostics[0].fixes[0].edits[0];
+        assert!(typed.diagnostics[0].fixes[0].safe);
+        let mut repaired = hir.text.to_string();
+        repaired.replace_range(edit.span.start as usize..edit.span.end as usize, &edit.text);
+        let (_, _, repaired) = checked(&repaired);
+        assert!(
+            repaired.diagnostics.is_empty(),
+            "{:?}",
+            repaired.diagnostics
         );
     }
 

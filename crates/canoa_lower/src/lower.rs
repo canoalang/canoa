@@ -1273,6 +1273,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     ty: actual,
                     origin,
                 };
+                let raw = self.narrow_read(id, raw);
                 return self.convert_and_store(raw, ty, store);
             }
             h::Expr::Member { receiver, name, .. } => {
@@ -1281,6 +1282,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 {
                     let receiver = self.expr(receiver, out, false);
                     let value = self.project(receiver, index, out, origin);
+                    let value = self.narrow_read(id, value);
                     return self.convert_and_store(value, ty, store);
                 }
                 let name = self.ctx.hir.names.name(name);
@@ -1808,10 +1810,36 @@ impl<'a, 'b> Function<'a, 'b> {
             }
         }
     }
+    fn narrow_read(&mut self, id: h::ExprId, mut value: i::Expr) -> i::Expr {
+        if self.typed.narrowed[id]
+            && let i::Type::Optional(inner) = self.ctx.out.types[value.ty]
+        {
+            let kind = match value.kind {
+                i::ExprKind::Use { mut place, how } => {
+                    place.steps.push(i::Step::Unwrap { proved: true });
+                    i::ExprKind::Use { place, how }
+                }
+                _ => i::ExprKind::Unwrap {
+                    operand: Box::new(value.clone()),
+                    proved: true,
+                },
+            };
+            value.kind = kind;
+            value.ty = inner;
+        }
+        value
+    }
     fn place(&mut self, id: h::ExprId) -> i::Place {
         let mut root_id = id;
         let mut steps = Vec::new();
+        let mut explicit = false;
         loop {
+            if root_id != id && self.typed.narrowed[root_id] && !explicit {
+                // A RHS may invalidate a shared receiver before the store. Keep
+                // its canonical presence check until store-point proofs are recorded.
+                steps.push(i::Step::Unwrap { proved: false });
+            }
+            explicit = false;
             match self.body.exprs[root_id] {
                 h::Expr::Member { receiver, .. } => {
                     let Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) =
@@ -1823,12 +1851,15 @@ impl<'a, 'b> Function<'a, 'b> {
                     root_id = receiver;
                 }
                 h::Expr::Force(value) => {
-                    if matches!(
-                        self.ctx.types.types[self.typed.exprs[value]],
-                        h::TypeData::Optional(_)
-                    ) {
+                    if self.typed.narrowed[value]
+                        || matches!(
+                            self.ctx.types.types[self.typed.exprs[value]],
+                            h::TypeData::Optional(_)
+                        )
+                    {
                         steps.push(i::Step::Unwrap { proved: false });
                     }
+                    explicit = true;
                     root_id = value;
                 }
                 _ => break,

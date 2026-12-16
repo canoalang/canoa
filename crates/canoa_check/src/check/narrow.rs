@@ -1,0 +1,1705 @@
+//! Sparse path versions for NARROW. Branches journal changed paths; loops get
+//! phis only for paths written in the loop. No edge stores a whole environment.
+use super::*;
+use canoa_base::FxHashSet;
+
+type PathId = usize;
+type Version = usize;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Root {
+    Local(LocalId),
+    Global(DefId),
+}
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct Cases(Vec<u64>);
+impl Cases {
+    fn all(count: usize) -> Self {
+        let mut words = vec![u64::MAX; count.div_ceil(64)];
+        if !count.is_multiple_of(64) {
+            *words.last_mut().expect("at least null and value") = (1 << (count % 64)) - 1;
+        }
+        Self(words)
+    }
+    fn empty(&self) -> Self {
+        Self(vec![0; self.0.len()])
+    }
+    fn only(&self, bit: usize) -> Self {
+        let mut result = self.empty();
+        result.0[bit / 64] |= 1 << (bit % 64);
+        result
+    }
+    fn without(&self, bit: usize) -> Self {
+        let mut result = self.clone();
+        result.0[bit / 64] &= !(1 << (bit % 64));
+        result
+    }
+    fn has_null(&self) -> bool {
+        self.0[0] & 1 != 0
+    }
+    fn intersect(&self, mask: &Self) -> Self {
+        Self(self.0.iter().zip(&mask.0).map(|(a, b)| a & b).collect())
+    }
+    fn grow(&mut self, other: &Self) -> bool {
+        let mut changed = false;
+        for (a, b) in self.0.iter_mut().zip(&other.0) {
+            changed |= *a | *b != *a;
+            *a |= *b;
+        }
+        changed
+    }
+}
+struct Path {
+    root: Root,
+    parent: Option<PathId>,
+    field: Option<Symbol>,
+    descendants: Vec<PathId>,
+    tracked: bool,
+    shared: bool,
+    variants: Vec<Box<str>>,
+    all: Cases,
+    initial: Version,
+}
+enum Rule {
+    All,
+    Join(Vec<Version>),
+    LoopPhi(Vec<Version>),
+    Restrict(Version, Cases),
+    Write(ExprId),
+}
+struct Value {
+    path: PathId,
+    rule: Rule,
+    cases: Cases,
+    users: Vec<Version>,
+    reads: Vec<ExprId>,
+}
+/// Type checking and flow propagation have separate sparse work lists. Each
+/// queues only the actual users of an input that changed.
+pub(super) struct Flow {
+    paths: Vec<Path>,
+    values: Vec<Value>,
+    reads: Vec<Option<Version>>,
+    type_users: Vec<Vec<Version>>,
+    pending: std::collections::VecDeque<Version>,
+    queued: Vec<bool>,
+    writes_started: bool,
+    storage: Vec<bool>,
+    suppressed: Vec<bool>,
+    unreachable: Vec<Option<Span>>,
+    pub(super) completes: bool,
+}
+impl Flow {
+    fn enqueue(&mut self, version: Version) {
+        if !self.queued[version] {
+            self.queued[version] = true;
+            self.pending.push_back(version);
+        }
+    }
+    fn value(&mut self, path: PathId, rule: Rule) -> Version {
+        let id = self.values.len();
+        let cases = if matches!(rule, Rule::All) {
+            self.paths[path].all.clone()
+        } else {
+            self.paths[path].all.empty()
+        };
+        match &rule {
+            Rule::Join(inputs) | Rule::LoopPhi(inputs) => {
+                for &input in inputs {
+                    self.values[input].users.push(id);
+                }
+            }
+            Rule::Restrict(input, _) => self.values[*input].users.push(id),
+            Rule::Write(expr) => self.type_users[expr.index()].push(id),
+            Rule::All => {}
+        }
+        self.values.push(Value {
+            path,
+            rule,
+            cases,
+            users: Vec::new(),
+            reads: Vec::new(),
+        });
+        self.queued.push(false);
+        self.enqueue(id);
+        id
+    }
+    fn join(&mut self, path: PathId, mut inputs: Vec<Version>) -> Version {
+        let all = self.paths[path].initial;
+        if inputs.contains(&all) {
+            return all;
+        }
+        let mut seen = FxHashSet::default();
+        inputs.retain(|input| seen.insert(*input));
+        if inputs.len() == 1 {
+            return inputs[0];
+        }
+        self.value(path, Rule::Join(inputs))
+    }
+    fn add_input(&mut self, phi: Version, input: Version) {
+        let Rule::LoopPhi(inputs) = &mut self.values[phi].rule else {
+            unreachable!("loop phi")
+        };
+        if input != phi && !inputs.contains(&input) {
+            inputs.push(input);
+            self.values[input].users.push(phi);
+            self.enqueue(phi);
+        }
+    }
+    fn start_writes(&mut self) {
+        self.writes_started = true;
+        for version in 0..self.values.len() {
+            if matches!(self.values[version].rule, Rule::Write(_)) {
+                self.enqueue(version);
+            }
+        }
+    }
+    fn type_changed(&mut self, expression: ExprId) {
+        for i in 0..self.type_users[expression.index()].len() {
+            self.enqueue(self.type_users[expression.index()][i]);
+        }
+    }
+    fn propagate(&mut self, typed: &BodyTypes, types: &IdVec<TypeId, TypeData>) -> Vec<ExprId> {
+        let mut reads = Vec::new();
+        while let Some(id) = self.pending.pop_front() {
+            self.queued[id] = false;
+            let value = &self.values[id];
+            let all = &self.paths[value.path].all;
+            let next = match &value.rule {
+                Rule::All => all.clone(),
+                Rule::Join(inputs) | Rule::LoopPhi(inputs) => {
+                    let mut result = all.empty();
+                    for &input in inputs {
+                        result.grow(&self.values[input].cases);
+                    }
+                    result
+                }
+                Rule::Restrict(input, mask) => self.values[*input].cases.intersect(mask),
+                Rule::Write(_) if !self.writes_started => continue,
+                Rule::Write(expr) => match types[typed.uncoerced[*expr]] {
+                    TypeData::Optional(_) | TypeData::Error | TypeData::Foreign => all.clone(),
+                    _ => all.without(0),
+                },
+            };
+            if self.values[id].cases.grow(&next) {
+                reads.extend_from_slice(&self.values[id].reads);
+                for i in 0..self.values[id].users.len() {
+                    self.enqueue(self.values[id].users[i]);
+                }
+            }
+        }
+        reads
+    }
+    #[cfg(test)]
+    pub(super) fn version_counts(&self) -> (usize, usize) {
+        (
+            self.values.len(),
+            self.values
+                .iter()
+                .filter(|value| matches!(value.rule, Rule::LoopPhi(_)))
+                .count(),
+        )
+    }
+    fn non_null(&self, expression: ExprId) -> bool {
+        !self.storage[expression.index()]
+            && self.reads[expression.index()]
+                .is_some_and(|value| !self.values[value].cases.has_null())
+    }
+}
+
+#[derive(Clone)]
+struct Exit {
+    live: bool,
+    changes: Vec<(PathId, Version)>,
+}
+struct Branches {
+    yes: Exit,
+    no: Exit,
+}
+#[derive(Default)]
+struct LoopEffect {
+    writes: FxHashSet<PathId>,
+    calls: bool,
+}
+struct Loop {
+    label: Option<Symbol>,
+    checkpoint: usize,
+    cutoff: u32,
+    phis: Vec<(PathId, Version)>,
+    breaks: Vec<Exit>,
+}
+struct Builder<'a, 'b, 'c> {
+    check: &'a BodyCheck<'b, 'c>,
+    flow: Flow,
+    roots: FxHashMap<Root, PathId>,
+    fields: FxHashMap<(PathId, Symbol), PathId>,
+    expression_paths: Vec<Option<PathId>>,
+    write_paths: Vec<Option<PathId>>,
+    environment: Vec<Version>,
+    journal: Vec<(PathId, Version)>,
+    refined_shared: FxHashSet<PathId>,
+    live: bool,
+    suppressed: bool,
+    loops: Vec<Loop>,
+    effects: FxHashMap<StmtId, LoopEffect>,
+    hidden_calls: FxHashSet<Span>,
+}
+impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
+    fn new(check: &'a BodyCheck<'b, 'c>) -> Self {
+        let body = check.body;
+        let hidden_calls = check
+            .calls
+            .iter()
+            .filter_map(|(key, span)| matches!(key, FnKey::Default(..)).then_some(*span))
+            .collect();
+        Self {
+            check,
+            hidden_calls,
+            flow: Flow {
+                paths: Vec::new(),
+                values: Vec::new(),
+                reads: vec![None; body.exprs.len()],
+                type_users: vec![Vec::new(); body.exprs.len()],
+                pending: std::collections::VecDeque::new(),
+                queued: Vec::new(),
+                writes_started: false,
+                storage: vec![false; body.exprs.len()],
+                suppressed: vec![false; body.exprs.len() + body.stmts.len()],
+                unreachable: vec![None; body.stmts.len()],
+                completes: true,
+            },
+            roots: FxHashMap::default(),
+            fields: FxHashMap::default(),
+            expression_paths: vec![None; body.exprs.len()],
+            write_paths: vec![None; body.exprs.len()],
+            environment: Vec::new(),
+            journal: Vec::new(),
+            refined_shared: FxHashSet::default(),
+            live: true,
+            suppressed: false,
+            loops: Vec::new(),
+            effects: FxHashMap::default(),
+        }
+    }
+    fn root(&mut self, root: Root) -> PathId {
+        if let Some(&path) = self.roots.get(&root) {
+            return path;
+        }
+        let shared = matches!(root, Root::Global(def) if matches!(self.check.sigs.defs[&def].kind, DefKind::Let(_)));
+        let id = self.flow.paths.len();
+        self.flow.paths.push(Path {
+            root,
+            parent: None,
+            field: None,
+            descendants: Vec::new(),
+            tracked: false,
+            shared,
+            variants: Vec::new(),
+            all: Cases::all(2),
+            initial: 0,
+        });
+        self.roots.insert(root, id);
+        id
+    }
+    fn field(&mut self, parent: PathId, field: Symbol) -> PathId {
+        if let Some(&path) = self.fields.get(&(parent, field)) {
+            return path;
+        }
+        let id = self.flow.paths.len();
+        let root = self.flow.paths[parent].root;
+        let shared = self.flow.paths[parent].shared;
+        self.flow.paths.push(Path {
+            root,
+            parent: Some(parent),
+            field: Some(field),
+            descendants: Vec::new(),
+            tracked: false,
+            shared,
+            variants: Vec::new(),
+            all: Cases::all(2),
+            initial: 0,
+        });
+        self.fields.insert((parent, field), id);
+        id
+    }
+    fn path(&mut self, expression: ExprId, strip_unwrap: bool, optional: bool) -> Option<PathId> {
+        let global_read = match self.check.body.exprs[expression] {
+            Expr::Name(_) => true,
+            Expr::Member {
+                optional: marker, ..
+            } => !marker || optional,
+            _ => false,
+        };
+        if global_read
+            && let Some(Res::Def(def)) = self.check.out.res[expression]
+            && matches!(
+                self.check.sigs.defs[&def].kind,
+                DefKind::Const(_) | DefKind::Let(_)
+            )
+        {
+            return Some(self.root(Root::Global(def)));
+        }
+        match self.check.body.exprs[expression] {
+            Expr::Name(_) => match self.check.out.res[expression] {
+                Some(Res::Local(local)) => Some(self.root(Root::Local(local))),
+                _ => None,
+            },
+            Expr::Member {
+                receiver,
+                name,
+                optional: marker,
+            } if (!marker || optional)
+                && !matches!(
+                    self.check.out.res[expression],
+                    Some(Res::Def(_) | Res::Module(_) | Res::Variant(..) | Res::Foreign)
+                ) =>
+            {
+                let parent = self.path(receiver, strip_unwrap, optional)?;
+                Some(self.field(parent, name))
+            }
+            Expr::Force(value) if strip_unwrap => self.path(value, true, optional),
+            Expr::Index { receiver, .. } if strip_unwrap => self.path(receiver, true, optional),
+            _ => None,
+        }
+    }
+    fn track(&mut self, path: PathId) {
+        if self.flow.paths[path].tracked {
+            return;
+        }
+        self.flow.paths[path].tracked = true;
+        let mut ancestor = Some(path);
+        while let Some(id) = ancestor {
+            self.flow.paths[id].descendants.push(path);
+            ancestor = self.flow.paths[id].parent;
+        }
+    }
+    fn tested_paths(&mut self, expression: ExprId) -> Vec<PathId> {
+        let Some(path) = self.path(expression, false, true) else {
+            return Vec::new();
+        };
+        let mut result = vec![path];
+        let mut expr = expression;
+        while let Expr::Member {
+            receiver, optional, ..
+        } = self.check.body.exprs[expr]
+        {
+            if optional && let Some(parent) = self.path(receiver, false, true) {
+                result.push(parent);
+            }
+            expr = receiver;
+        }
+        result
+    }
+    fn discover(&mut self) {
+        for (id, _) in self.check.body.exprs.iter() {
+            self.expression_paths[id.index()] = self.path(id, false, false);
+            self.write_paths[id.index()] = self.path(id, true, false);
+        }
+        for (_, statement) in self.check.body.stmts.iter() {
+            match statement {
+                Stmt::Bind { pat, ty, .. } => {
+                    if let Pat::Bind(local) = self.check.body.pats[*pat] {
+                        let path = self.root(Root::Local(local));
+                        if ty.is_some() {
+                            self.track(path);
+                        }
+                    }
+                }
+                Stmt::Assign { place, op, .. } => {
+                    if let Some(path) = self.write_paths[place.index()] {
+                        self.track(path);
+                    }
+                    self.flow.storage[place.index()] = op.is_none() || *op == Some(BinOp::Coalesce);
+                }
+                Stmt::Step { place, .. } => {
+                    if let Some(path) = self.write_paths[place.index()] {
+                        self.track(path);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (_, expression) in self.check.body.exprs.iter() {
+            match expression {
+                Expr::Binary(BinOp::Eq | BinOp::Ne, a, b) => {
+                    let value = if matches!(self.check.body.exprs[*a], Expr::Lit(Lit::Null)) {
+                        Some(*b)
+                    } else if matches!(self.check.body.exprs[*b], Expr::Lit(Lit::Null)) {
+                        Some(*a)
+                    } else {
+                        None
+                    };
+                    if let Some(value) = value {
+                        for path in self.tested_paths(value) {
+                            self.track(path);
+                        }
+                    }
+                }
+                Expr::Binary(BinOp::Coalesce, a, _)
+                | Expr::Is { value: a, .. }
+                | Expr::Match { on: a, .. } => {
+                    if let Some(path) = self.expression_paths[a.index()] {
+                        self.track(path);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for path in 0..self.flow.paths.len() {
+            let variants = self.variants(path);
+            self.flow.paths[path].all = Cases::all(1 + variants.len().max(1));
+            self.flow.paths[path].variants = variants;
+            let initial = self.flow.value(path, Rule::All);
+            self.flow.paths[path].initial = initial;
+            self.environment.push(initial);
+        }
+        self.discover_effects(self.check.body.root, &mut Vec::new());
+    }
+    fn variants(&self, path: PathId) -> Vec<Box<str>> {
+        enum Type<'a> {
+            Checked(TypeId),
+            Signature(&'a Ty),
+        }
+        let mut ty = match self.flow.paths[path].root {
+            Root::Local(local) => Type::Checked(self.check.out.locals[local]),
+            Root::Global(def) => match &self.check.sigs.defs[&def].kind {
+                DefKind::Const(Some(ty)) | DefKind::Let(Some(ty)) => Type::Signature(ty),
+                _ => return Vec::new(),
+            },
+        };
+        let mut fields = Vec::new();
+        let mut at = path;
+        while let Some(parent) = self.flow.paths[at].parent {
+            fields.push(self.flow.paths[at].field.expect("field"));
+            at = parent;
+        }
+        for field in fields.into_iter().rev() {
+            let word = self.check.name(field);
+            loop {
+                ty = match ty {
+                    Type::Checked(id) => {
+                        if let TypeData::Optional(inner) = self.check.table.values[id] {
+                            Type::Checked(inner)
+                        } else {
+                            break;
+                        }
+                    }
+                    Type::Signature(Ty::Optional(inner)) => Type::Signature(inner),
+                    _ => break,
+                };
+            }
+            ty = match ty {
+                Type::Checked(id) => match &self.check.table.values[id] {
+                    TypeData::Named(def, _) => match &self.check.sigs.defs[def].kind {
+                        DefKind::Record { fields, .. } => {
+                            match fields.iter().find(|field| field.name.as_ref() == word) {
+                                Some(field) => Type::Signature(&field.ty),
+                                None => return Vec::new(),
+                            }
+                        }
+                        _ => return Vec::new(),
+                    },
+                    TypeData::Shape(fields) => {
+                        match fields.iter().find(|(name, _)| name.as_ref() == word) {
+                            Some((_, ty)) => Type::Checked(*ty),
+                            None => return Vec::new(),
+                        }
+                    }
+                    _ => return Vec::new(),
+                },
+                Type::Signature(Ty::Named(def, _)) => match &self.check.sigs.defs[def].kind {
+                    DefKind::Record { fields, .. } => {
+                        match fields.iter().find(|field| field.name.as_ref() == word) {
+                            Some(field) => Type::Signature(&field.ty),
+                            None => return Vec::new(),
+                        }
+                    }
+                    _ => return Vec::new(),
+                },
+                Type::Signature(Ty::Shape(fields)) => {
+                    match fields.iter().find(|(name, _)| name.as_ref() == word) {
+                        Some((_, ty)) => Type::Signature(ty),
+                        None => return Vec::new(),
+                    }
+                }
+                _ => return Vec::new(),
+            };
+        }
+        loop {
+            ty = match ty {
+                Type::Checked(id) => {
+                    if let TypeData::Optional(inner) = self.check.table.values[id] {
+                        Type::Checked(inner)
+                    } else {
+                        break;
+                    }
+                }
+                Type::Signature(Ty::Optional(inner)) => Type::Signature(inner),
+                _ => break,
+            };
+        }
+        let def = match ty {
+            Type::Checked(id) => match self.check.table.values[id] {
+                TypeData::Named(def, _) => def,
+                _ => return Vec::new(),
+            },
+            Type::Signature(Ty::Named(def, _)) => *def,
+            _ => return Vec::new(),
+        };
+        match &self.check.sigs.defs[&def].kind {
+            DefKind::Enum { variants, .. } => variants
+                .iter()
+                .map(|variant| variant.name.clone())
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+    fn visible(&self, path: PathId, cutoff: u32) -> bool {
+        match self.flow.paths[path].root {
+            Root::Global(_) => true,
+            Root::Local(local) => self.check.spans.locals[local].start < cutoff,
+        }
+    }
+    fn effects_write(&mut self, path: PathId, loops: &[StmtId]) {
+        for i in 0..self.flow.paths[path].descendants.len() {
+            let written = self.flow.paths[path].descendants[i];
+            for &statement in loops.iter().rev() {
+                if !self.visible(written, self.check.spans.stmts[statement].start) {
+                    break;
+                }
+                if !self
+                    .effects
+                    .entry(statement)
+                    .or_default()
+                    .writes
+                    .insert(written)
+                {
+                    break;
+                }
+            }
+        }
+    }
+    fn call_writes(&self, expression: ExprId) -> Vec<PathId> {
+        let (callee, args) = match &self.check.body.exprs[expression] {
+            Expr::Call { callee, args, .. } => (Some(*callee), args),
+            Expr::New { args, .. } => (None, args),
+            _ => return Vec::new(),
+        };
+        let mut paths: Vec<_> = args
+            .iter()
+            .filter_map(|arg| match arg {
+                Arg::Mut(value) => self.write_paths[value.index()],
+                _ => None,
+            })
+            .collect();
+        if let Some(callee) = callee
+            && let Some(Res::Def(def)) = self.check.out.res[callee]
+            && matches!(
+                self.check.sigs.defs[&def].kind,
+                DefKind::Fn {
+                    receiver: Some(crate::Written::Mut),
+                    ..
+                }
+            )
+            && let Expr::Member { receiver, .. } = self.check.body.exprs[callee]
+            && let Some(path) = self.write_paths[receiver.index()]
+        {
+            paths.push(path);
+        }
+        paths
+    }
+    fn discover_effects(&mut self, expression: ExprId, loops: &mut Vec<StmtId>) {
+        match &self.check.body.exprs[expression] {
+            Expr::Block(statements) => self.effects_block(statements, loops),
+            _ => {
+                for path in self.call_writes(expression) {
+                    self.effects_write(path, loops);
+                }
+                if self.is_call(expression) {
+                    for &id in loops.iter().rev() {
+                        let effect = self.effects.entry(id).or_default();
+                        if effect.calls {
+                            break;
+                        }
+                        effect.calls = true;
+                    }
+                }
+                for child in expression_children(&self.check.body.exprs[expression]) {
+                    self.discover_effects(child, loops);
+                }
+            }
+        }
+    }
+    fn effects_block(&mut self, statements: &[StmtId], loops: &mut Vec<StmtId>) {
+        // Statement blocks have no synthetic expression in the HIR.
+        for &statement in statements {
+            match &self.check.body.stmts[statement] {
+                Stmt::While { cond, body, .. } => {
+                    loops.push(statement);
+                    self.discover_effects(*cond, loops);
+                    self.effects_block(body, loops);
+                    loops.pop();
+                }
+                Stmt::For {
+                    over,
+                    body,
+                    in_place,
+                    ..
+                } => {
+                    if *in_place && let Some(path) = self.write_paths[over.index()] {
+                        self.effects_write(path, loops);
+                    }
+                    self.discover_effects(*over, loops);
+                    loops.push(statement);
+                    self.effects_block(body, loops);
+                    loops.pop();
+                }
+                Stmt::If {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    self.discover_effects(*cond, loops);
+                    self.effects_block(then, loops);
+                    if let Some(block) = otherwise {
+                        self.effects_block(block, loops);
+                    }
+                }
+                Stmt::CfgIf {
+                    then, otherwise, ..
+                } => {
+                    self.effects_block(then, loops);
+                    self.effects_block(otherwise, loops);
+                }
+                Stmt::Assign { place, value, .. } => {
+                    if let Some(path) = self.write_paths[place.index()] {
+                        self.effects_write(path, loops);
+                    }
+                    self.discover_effects(*place, loops);
+                    self.discover_effects(*value, loops);
+                }
+                Stmt::Step { place, .. } => {
+                    if let Some(path) = self.write_paths[place.index()] {
+                        self.effects_write(path, loops);
+                    }
+                }
+                Stmt::Bind { init, .. } => self.discover_effects(*init, loops),
+                Stmt::Expr(value) | Stmt::Drop(value) => self.discover_effects(*value, loops),
+            }
+        }
+    }
+    fn set(&mut self, path: PathId, value: Version) {
+        if self.environment[path] == value {
+            return;
+        }
+        self.journal.push((path, self.environment[path]));
+        self.environment[path] = value;
+        if self.flow.paths[path].shared {
+            if value == self.flow.paths[path].initial {
+                self.refined_shared.remove(&path);
+            } else {
+                self.refined_shared.insert(path);
+            }
+        }
+    }
+    fn rollback(&mut self, checkpoint: usize) {
+        while self.journal.len() > checkpoint {
+            let (path, value) = self.journal.pop().expect("journal entry");
+            self.environment[path] = value;
+            if self.flow.paths[path].shared {
+                if value == self.flow.paths[path].initial {
+                    self.refined_shared.remove(&path);
+                } else {
+                    self.refined_shared.insert(path);
+                }
+            }
+        }
+    }
+    fn capture(&self, checkpoint: usize, cutoff: u32) -> Exit {
+        let mut seen = FxHashSet::default();
+        Exit {
+            live: self.live,
+            changes: self.journal[checkpoint..]
+                .iter()
+                .filter_map(|(path, _)| {
+                    (self.visible(*path, cutoff) && seen.insert(*path))
+                        .then_some((*path, self.environment[*path]))
+                })
+                .collect(),
+        }
+    }
+    fn apply(&mut self, exit: &Exit) {
+        self.live = exit.live;
+        for &(path, value) in &exit.changes {
+            self.set(path, value);
+        }
+    }
+    fn branch(&mut self, start: &Exit, cutoff: u32, run: impl FnOnce(&mut Self)) -> Exit {
+        let checkpoint = self.journal.len();
+        let live = self.live;
+        self.apply(start);
+        run(self);
+        let result = self.capture(checkpoint, cutoff);
+        self.rollback(checkpoint);
+        self.live = live;
+        result
+    }
+    fn merge(&mut self, exits: &[Exit]) -> Exit {
+        let live: Vec<_> = exits.iter().filter(|exit| exit.live).collect();
+        if live.is_empty() {
+            return Exit {
+                live: false,
+                changes: Vec::new(),
+            };
+        }
+        let mut keys = Vec::new();
+        let mut seen = FxHashSet::default();
+        let maps: Vec<FxHashMap<_, _>> = live
+            .iter()
+            .map(|exit| {
+                for &(path, _) in &exit.changes {
+                    if seen.insert(path) {
+                        keys.push(path);
+                    }
+                }
+                exit.changes.iter().copied().collect()
+            })
+            .collect();
+        let changes = keys
+            .into_iter()
+            .filter_map(|path| {
+                let inputs = maps
+                    .iter()
+                    .map(|map| map.get(&path).copied().unwrap_or(self.environment[path]))
+                    .collect();
+                let value = self.flow.join(path, inputs);
+                (value != self.environment[path]).then_some((path, value))
+            })
+            .collect();
+        Exit {
+            live: true,
+            changes,
+        }
+    }
+    fn refine(&mut self, path: PathId, mask: Cases) {
+        if self.live && self.flow.paths[path].tracked {
+            let version = self
+                .flow
+                .value(path, Rule::Restrict(self.environment[path], mask));
+            self.set(path, version);
+        }
+    }
+    fn kill(&mut self, path: PathId) {
+        if !self.live {
+            return;
+        }
+        for i in 0..self.flow.paths[path].descendants.len() {
+            let child = self.flow.paths[path].descendants[i];
+            self.set(child, self.flow.paths[child].initial);
+        }
+    }
+    fn write(&mut self, path: PathId, value: Option<ExprId>) {
+        self.kill(path);
+        if self.live
+            && self.flow.paths[path].tracked
+            && let Some(value) = value
+        {
+            let version = self.flow.value(path, Rule::Write(value));
+            self.set(path, version);
+        }
+    }
+    fn call(&mut self, exempt: Option<Root>) {
+        if !self.live {
+            return;
+        }
+        let paths: Vec<_> = self
+            .refined_shared
+            .iter()
+            .copied()
+            .filter(|path| Some(self.flow.paths[*path].root) != exempt)
+            .collect();
+        for path in paths {
+            self.set(path, self.flow.paths[path].initial);
+        }
+    }
+    fn is_call(&self, expression: ExprId) -> bool {
+        if matches!(
+            self.check.body.exprs[expression],
+            Expr::Call { .. } | Expr::New { .. } | Expr::Await(_)
+        ) {
+            return true;
+        }
+        if self
+            .hidden_calls
+            .contains(&self.check.spans.exprs[expression])
+        {
+            return true;
+        }
+        if let Some(Res::Def(def)) = self.check.out.res[expression]
+            && matches!(
+                self.check.sigs.defs[&def].kind,
+                DefKind::Const(_) | DefKind::Let(_)
+            )
+        {
+            return !def.file.is_declaration()
+                && if def.file == self.check.file {
+                    !self.check.initializers_no_code.contains(&def)
+                } else {
+                    !self.check.sigs.initializers_run_no_code.contains(&def)
+                };
+        }
+        false
+    }
+    fn mark(&mut self, expression: ExprId) {
+        self.flow.suppressed[expression.index()] = self.suppressed;
+        if self.live
+            && let Some(path) = self.expression_paths[expression.index()]
+            && self.flow.paths[path].tracked
+        {
+            let value = self.environment[path];
+            self.flow.reads[expression.index()] = Some(value);
+            self.flow.values[value].reads.push(expression);
+        }
+    }
+    fn test(&mut self, expression: ExprId) -> Branches {
+        match self.check.body.exprs[expression].clone() {
+            Expr::Unary(UnOp::Not, value) => {
+                let parts = self.test(value);
+                self.mark(expression);
+                Branches {
+                    yes: parts.no,
+                    no: parts.yes,
+                }
+            }
+            Expr::Binary(op @ (BinOp::And | BinOp::Or), a, b) => {
+                let a = self.test(a);
+                let checkpoint = self.journal.len();
+                let live = self.live;
+                self.apply(if op == BinOp::And { &a.yes } else { &a.no });
+                let b = self.test(b);
+                let base = self.journal.len();
+                self.apply(&b.yes);
+                let yes = self.capture(checkpoint, u32::MAX);
+                self.rollback(base);
+                self.apply(&b.no);
+                let no = self.capture(checkpoint, u32::MAX);
+                self.rollback(checkpoint);
+                self.live = live;
+                let result = if op == BinOp::And {
+                    Branches {
+                        yes,
+                        no: self.merge(&[a.no, no]),
+                    }
+                } else {
+                    Branches {
+                        yes: self.merge(&[a.yes, yes]),
+                        no,
+                    }
+                };
+                self.mark(expression);
+                result
+            }
+            _ => {
+                self.expr(expression);
+                let checkpoint = self.journal.len();
+                let live = self.live;
+                let mut refinements = Vec::new();
+                match self.check.body.exprs[expression] {
+                    Expr::Binary(op @ (BinOp::Eq | BinOp::Ne), a, b) => {
+                        let value = if matches!(self.check.body.exprs[a], Expr::Lit(Lit::Null)) {
+                            Some(b)
+                        } else if matches!(self.check.body.exprs[b], Expr::Lit(Lit::Null)) {
+                            Some(a)
+                        } else {
+                            None
+                        };
+                        if let Some(value) = value {
+                            let chain = self.check.body.optional_chain(value).is_some();
+                            for path in self.tested_paths(value) {
+                                let all = &self.flow.paths[path].all;
+                                let non_null = all.without(0);
+                                let null = (!chain).then(|| all.only(0));
+                                refinements.push((
+                                    path,
+                                    if op == BinOp::Ne {
+                                        Some(non_null.clone())
+                                    } else {
+                                        null.clone()
+                                    },
+                                    if op == BinOp::Ne {
+                                        null
+                                    } else {
+                                        Some(non_null)
+                                    },
+                                ));
+                            }
+                        }
+                    }
+                    Expr::Is { value, variant } => {
+                        if let Some(path) = self.expression_paths[value.index()]
+                            && let Some(index) = self.flow.paths[path]
+                                .variants
+                                .iter()
+                                .position(|name| name.as_ref() == self.check.name(variant))
+                        {
+                            let all = &self.flow.paths[path].all;
+                            refinements.push((
+                                path,
+                                Some(all.only(index + 1)),
+                                Some(all.without(index + 1)),
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
+                for (path, yes, _) in &refinements {
+                    if let Some(yes) = yes {
+                        self.refine(*path, yes.clone());
+                    }
+                }
+                let yes = self.capture(checkpoint, u32::MAX);
+                self.rollback(checkpoint);
+                self.live = live;
+                for (path, _, no) in refinements {
+                    if let Some(no) = no {
+                        self.refine(path, no);
+                    }
+                }
+                let no = self.capture(checkpoint, u32::MAX);
+                self.rollback(checkpoint);
+                self.live = live;
+                Branches { yes, no }
+            }
+        }
+    }
+    fn coalesce_branches(&mut self, left: ExprId) -> Branches {
+        let checkpoint = self.journal.len();
+        let live = self.live;
+        if let Some(path) = self.expression_paths[left.index()] {
+            self.refine(path, self.flow.paths[path].all.without(0));
+        }
+        let yes = self.capture(checkpoint, u32::MAX);
+        self.rollback(checkpoint);
+        self.live = live;
+        if let Some(path) = self.expression_paths[left.index()] {
+            self.refine(path, self.flow.paths[path].all.only(0));
+        }
+        let no = self.capture(checkpoint, u32::MAX);
+        self.rollback(checkpoint);
+        self.live = live;
+        Branches { yes, no }
+    }
+    fn irrefutable(&self, pattern: PatId) -> bool {
+        match &self.check.body.pats[pattern] {
+            Pat::Wild | Pat::Bind(_) => true,
+            Pat::Tuple(parts) => parts.iter().all(|part| self.irrefutable(*part)),
+            Pat::Record(fields) => fields.iter().all(|(_, part)| self.irrefutable(*part)),
+            Pat::Or(parts) => parts.iter().any(|part| self.irrefutable(*part)),
+            _ => false,
+        }
+    }
+    fn covers_anything(&self, pattern: PatId) -> bool {
+        match &self.check.body.pats[pattern] {
+            Pat::Wild | Pat::Bind(_) => true,
+            Pat::Or(parts) => parts.iter().any(|part| self.covers_anything(*part)),
+            _ => false,
+        }
+    }
+    fn pattern(&self, path: PathId, pattern: PatId) -> (Cases, bool) {
+        let all = &self.flow.paths[path].all;
+        match &self.check.body.pats[pattern] {
+            Pat::Wild | Pat::Bind(_) => (all.clone(), true),
+            Pat::Lit(Lit::Null) => (all.only(0), true),
+            Pat::Variant { name, fields } => {
+                let mask = self.flow.paths[path]
+                    .variants
+                    .iter()
+                    .position(|variant| variant.as_ref() == self.check.name(*name))
+                    .map_or_else(|| all.clone(), |index| all.only(index + 1));
+                (
+                    mask,
+                    fields
+                        .as_ref()
+                        .is_none_or(|fields| fields.iter().all(|field| self.irrefutable(*field))),
+                )
+            }
+            Pat::Tuple(_) | Pat::Record(_) => (all.without(0), self.irrefutable(pattern)),
+            Pat::Lit(_) => (all.without(0), false),
+            Pat::Or(parts) => {
+                let mut mask = all.empty();
+                let mut total = true;
+                for part in parts {
+                    let (cases, covers) = self.pattern(path, *part);
+                    mask.grow(&cases);
+                    total &= covers;
+                }
+                (mask, total)
+            }
+            Pat::Missing => (all.clone(), false),
+        }
+    }
+    fn match_arms(&mut self, subject: ExprId, arms: &[crate::Arm]) {
+        self.expr(subject);
+        let path = self.expression_paths[subject.index()];
+        let mut remaining = Exit {
+            live: self.live,
+            changes: Vec::new(),
+        };
+        let mut exits = Vec::new();
+        for arm in arms {
+            let checkpoint = self.journal.len();
+            let live = self.live;
+            self.apply(&remaining);
+            let (mask, total) =
+                path.map_or((Cases::all(2), false), |path| self.pattern(path, arm.pat));
+            let base = self.journal.len();
+            if let Some(path) = path {
+                self.refine(path, mask.clone());
+            }
+            let mut guard_failure = None;
+            if let Some(guard) = arm.guard {
+                let branches = self.test(guard);
+                let guard_base = self.journal.len();
+                self.apply(&branches.no);
+                guard_failure = Some(self.capture(checkpoint, u32::MAX));
+                self.rollback(guard_base);
+                self.apply(&branches.yes);
+            }
+            self.expr(arm.body);
+            exits.push(self.capture(checkpoint, u32::MAX));
+            self.rollback(base);
+            self.live = remaining.live;
+            if self.covers_anything(arm.pat) {
+                self.live = false;
+            } else if total && let Some(path) = path {
+                let mut failure = self.flow.paths[path].all.clone();
+                for (word, matched) in failure.0.iter_mut().zip(mask.0) {
+                    *word &= !matched;
+                }
+                self.refine(path, failure);
+            }
+            let failure = self.capture(checkpoint, u32::MAX);
+            self.rollback(checkpoint);
+            self.live = live;
+            remaining = if let Some(guard_failure) = guard_failure {
+                self.merge(&[failure, guard_failure])
+            } else {
+                failure
+            };
+        }
+        // There is no normal edge for failure of the last arm, even for a broken match.
+        let joined = self.merge(&exits);
+        self.apply(&joined);
+    }
+    fn expr(&mut self, expression: ExprId) {
+        if self.check.out.chains[expression].is_some()
+            && let Some((base, steps)) = self.check.body.optional_chain(expression)
+        {
+            self.expr(base);
+            self.chain(&steps);
+            self.mark(expression);
+            return;
+        }
+        match self.check.body.exprs[expression].clone() {
+            Expr::Block(statements) => self.block(&statements),
+            Expr::Binary(BinOp::And | BinOp::Or, _, _) => {
+                let parts = self.test(expression);
+                let joined = self.merge(&[parts.yes, parts.no]);
+                self.apply(&joined);
+                return;
+            }
+            Expr::Binary(BinOp::Coalesce, left, right) => {
+                self.expr(left);
+                let parts = self.coalesce_branches(left);
+                let right = self.branch(&parts.no, u32::MAX, |this| this.expr(right));
+                let joined = self.merge(&[parts.yes, right]);
+                self.apply(&joined);
+            }
+            Expr::Cond {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let parts = self.test(cond);
+                let yes = self.branch(&parts.yes, u32::MAX, |this| this.expr(then));
+                let no = self.branch(&parts.no, u32::MAX, |this| this.expr(otherwise));
+                let joined = self.merge(&[yes, no]);
+                self.apply(&joined);
+            }
+            Expr::Match { on, arms } => self.match_arms(on, &arms),
+            Expr::Return(value) => {
+                if let Some(value) = value {
+                    self.expr(value);
+                }
+                self.mark(expression);
+                self.live = false;
+                return;
+            }
+            Expr::Break(label) | Expr::Continue(label) => {
+                self.mark(expression);
+                if self.live
+                    && let Some(index) = self
+                        .loops
+                        .iter()
+                        .rposition(|frame| label.is_none() || frame.label == label)
+                {
+                    if matches!(self.check.body.exprs[expression], Expr::Break(_)) {
+                        let exit =
+                            self.capture(self.loops[index].checkpoint, self.loops[index].cutoff);
+                        self.loops[index].breaks.push(exit);
+                    } else {
+                        self.backedge(index);
+                    }
+                }
+                self.live = false;
+                return;
+            }
+            Expr::Call { callee, args, .. } => {
+                self.expr(callee);
+                for arg in &args {
+                    self.expr(arg_expr(arg));
+                }
+                for path in self.call_writes(expression) {
+                    self.kill(path);
+                }
+                self.call(None);
+                self.mark(expression);
+                if self.never_call(callee) {
+                    self.live = false;
+                }
+                return;
+            }
+            Expr::Lambda { body, .. } => {
+                // Lambda graph entry is separate. Mutable captures start at All;
+                // read-only captures inherit versions from the lambda node.
+                let checkpoint = self.journal.len();
+                let live = self.live;
+                let loops = std::mem::take(&mut self.loops);
+                let cutoff = self.check.spans.exprs[expression].start;
+                for path in 0..self.flow.paths.len() {
+                    if self.flow.paths[path].tracked
+                        && self.visible(path, cutoff)
+                        && self.mutable(path)
+                    {
+                        self.set(path, self.flow.paths[path].initial);
+                    }
+                }
+                self.expr(body);
+                self.rollback(checkpoint);
+                self.live = live;
+                self.loops = loops;
+                // Writes in this lambda and nested lambdas end outer facts here.
+                let mut written = Vec::new();
+                self.lambda_writes(body, cutoff, &mut written);
+                for path in written {
+                    self.kill(path);
+                }
+            }
+            _ => {
+                for child in expression_children(&self.check.body.exprs[expression]) {
+                    self.expr(child);
+                }
+                if self.is_call(expression) {
+                    let exempt = self.expression_paths[expression.index()]
+                        .map(|path| self.flow.paths[path].root);
+                    self.call(exempt);
+                }
+            }
+        }
+        self.mark(expression);
+    }
+    fn named_function(&self, expression: ExprId) -> bool {
+        matches!(self.check.out.res[expression], Some(Res::Def(def)) if matches!(self.check.sigs.defs[&def].kind, DefKind::Fn { receiver: None, .. } | DefKind::ExternFn { .. }))
+    }
+    fn never_call(&self, callee: ExprId) -> bool {
+        matches!(self.check.out.res[callee], Some(Res::Def(def)) if matches!(self.check.sigs.defs[&def].kind, DefKind::Fn { result: Ty::Never, receiver: None, .. } | DefKind::ExternFn { result: Ty::Never, .. }))
+    }
+    fn chain(&mut self, steps: &[ExprId]) {
+        let Some((&step, rest)) = steps.split_first() else {
+            return;
+        };
+        let (input, optional) = self.check.body.postfix_input(step).expect("chain step");
+        if optional && !self.named_function(input) {
+            let initial = Exit {
+                live: self.live,
+                changes: Vec::new(),
+            };
+            let present = self.branch(&initial, u32::MAX, |this| {
+                this.chain_step(step);
+                this.chain(rest);
+            });
+            let joined = self.merge(&[initial, present]);
+            self.apply(&joined);
+        } else {
+            self.chain_step(step);
+            self.chain(rest);
+        }
+    }
+    fn chain_step(&mut self, expression: ExprId) {
+        if let Expr::Call { callee, args, .. } = &self.check.body.exprs[expression] {
+            for arg in args {
+                self.expr(arg_expr(arg));
+            }
+            for path in self.call_writes(expression) {
+                self.kill(path);
+            }
+            self.call(None);
+            self.mark(expression);
+            if self.never_call(*callee) {
+                self.live = false;
+            }
+        } else {
+            self.mark(expression);
+        }
+    }
+    fn mutable(&self, path: PathId) -> bool {
+        match self.flow.paths[path].root {
+            Root::Global(def) => matches!(self.check.sigs.defs[&def].kind, DefKind::Let(_)),
+            Root::Local(local) => matches!(
+                self.check.body.locals[local].kind,
+                crate::LocalKind::Let
+                    | crate::LocalKind::Param(crate::Written::Mut)
+                    | crate::LocalKind::LoopVar { in_place: true }
+            ),
+        }
+    }
+    fn lambda_writes(&self, expression: ExprId, cutoff: u32, writes: &mut Vec<PathId>) {
+        if let Expr::Block(statements) = &self.check.body.exprs[expression] {
+            self.lambda_block_writes(statements, cutoff, writes);
+        } else {
+            if let Expr::Call { args, .. } | Expr::New { args, .. } =
+                &self.check.body.exprs[expression]
+            {
+                for argument in args {
+                    if let Arg::Mut(value) = argument
+                        && let Some(path) = self.write_paths[value.index()]
+                        && self.visible(path, cutoff)
+                    {
+                        writes.push(path);
+                    }
+                }
+            }
+            for child in expression_children(&self.check.body.exprs[expression]) {
+                self.lambda_writes(child, cutoff, writes);
+            }
+        }
+    }
+    fn lambda_block_writes(&self, statements: &[StmtId], cutoff: u32, writes: &mut Vec<PathId>) {
+        for &statement in statements {
+            match &self.check.body.stmts[statement] {
+                Stmt::Assign { place, value, .. } => {
+                    if let Some(path) = self.write_paths[place.index()]
+                        && self.visible(path, cutoff)
+                    {
+                        writes.push(path);
+                    }
+                    self.lambda_writes(*place, cutoff, writes);
+                    self.lambda_writes(*value, cutoff, writes);
+                }
+                Stmt::Step { place, .. } => {
+                    if let Some(path) = self.write_paths[place.index()]
+                        && self.visible(path, cutoff)
+                    {
+                        writes.push(path);
+                    }
+                }
+                Stmt::Expr(value) | Stmt::Drop(value) | Stmt::Bind { init: value, .. } => {
+                    self.lambda_writes(*value, cutoff, writes)
+                }
+                Stmt::If {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    self.lambda_writes(*cond, cutoff, writes);
+                    self.lambda_block_writes(then, cutoff, writes);
+                    if let Some(block) = otherwise {
+                        self.lambda_block_writes(block, cutoff, writes);
+                    }
+                }
+                Stmt::While { cond, body, .. } => {
+                    self.lambda_writes(*cond, cutoff, writes);
+                    self.lambda_block_writes(body, cutoff, writes);
+                }
+                Stmt::For {
+                    over,
+                    body,
+                    in_place,
+                    ..
+                } => {
+                    if *in_place
+                        && let Some(path) = self.write_paths[over.index()]
+                        && self.visible(path, cutoff)
+                    {
+                        writes.push(path);
+                    }
+                    self.lambda_writes(*over, cutoff, writes);
+                    self.lambda_block_writes(body, cutoff, writes);
+                }
+                Stmt::CfgIf {
+                    then, otherwise, ..
+                } => {
+                    self.lambda_block_writes(then, cutoff, writes);
+                    self.lambda_block_writes(otherwise, cutoff, writes);
+                }
+            }
+        }
+    }
+    fn backedge(&mut self, index: usize) {
+        if self.live {
+            for i in 0..self.loops[index].phis.len() {
+                let (path, phi) = self.loops[index].phis[i];
+                self.flow.add_input(phi, self.environment[path]);
+            }
+        }
+    }
+    fn loop_body(
+        &mut self,
+        statement: StmtId,
+        label: Option<Symbol>,
+        cond: Option<ExprId>,
+        body: &[StmtId],
+    ) {
+        let checkpoint = self.journal.len();
+        let cutoff = self.check.spans.stmts[statement].start;
+        let effect = self.effects.remove(&statement).unwrap_or_default();
+        let mut changed: Vec<_> = effect.writes.into_iter().collect();
+        if effect.calls {
+            changed.extend(self.refined_shared.iter().copied());
+        }
+        changed.sort_unstable();
+        changed.dedup();
+        let mut phis = Vec::new();
+        for path in changed {
+            if self.environment[path] != self.flow.paths[path].initial {
+                let phi = self
+                    .flow
+                    .value(path, Rule::LoopPhi(vec![self.environment[path]]));
+                self.set(path, phi);
+                phis.push((path, phi));
+            }
+        }
+        self.loops.push(Loop {
+            label,
+            checkpoint,
+            cutoff,
+            phis,
+            breaks: Vec::new(),
+        });
+        let parts = match cond {
+            Some(cond) => self.test(cond),
+            None => Branches {
+                yes: Exit {
+                    live: self.live,
+                    changes: Vec::new(),
+                },
+                no: Exit {
+                    live: self.live,
+                    changes: Vec::new(),
+                },
+            },
+        };
+        let base = self.journal.len();
+        let initial_live = self.live;
+        self.apply(&parts.no);
+        if cond
+            .is_some_and(|cond| matches!(self.check.body.exprs[cond], Expr::Lit(Lit::Bool(true))))
+        {
+            self.live = false;
+        }
+        let normal_exit = self.capture(checkpoint, cutoff);
+        self.rollback(base);
+        self.live = initial_live;
+        self.apply(&parts.yes);
+        self.block(body);
+        let index = self.loops.len() - 1;
+        self.backedge(index);
+        let frame = self.loops.pop().expect("loop frame");
+        let mut exits = frame.breaks;
+        exits.push(normal_exit);
+        self.rollback(checkpoint);
+        self.live = initial_live;
+        let joined = self.merge(&exits);
+        self.apply(&joined);
+    }
+    fn block(&mut self, statements: &[StmtId]) {
+        let mut run: Option<StmtId> = None;
+        for &statement in statements {
+            let old_suppressed = self.suppressed;
+            if !self.live && !self.suppressed {
+                if let Some(first) = run {
+                    self.flow.unreachable[first.index()]
+                        .as_mut()
+                        .expect("unreachable run")
+                        .end = self.check.spans.stmts[statement].end;
+                } else {
+                    self.flow.unreachable[statement.index()] =
+                        Some(self.check.spans.stmts[statement]);
+                    run = Some(statement);
+                }
+                self.suppressed = true;
+            } else if self.live {
+                run = None;
+            }
+            self.flow.suppressed[self.check.body.exprs.len() + statement.index()] = self.suppressed;
+            self.stmt(statement);
+            self.suppressed = old_suppressed;
+        }
+    }
+    fn stmt(&mut self, statement: StmtId) {
+        match self.check.body.stmts[statement].clone() {
+            Stmt::Bind { pat, init, .. } => {
+                self.expr(init);
+                if let Pat::Bind(local) = self.check.body.pats[pat] {
+                    let path = self.roots[&Root::Local(local)];
+                    self.write(path, Some(init));
+                }
+            }
+            Stmt::Assign { place, op, value } => {
+                self.expr(place);
+                if op == Some(BinOp::Coalesce) {
+                    let parts = self.coalesce_branches(place);
+                    let missing = self.branch(&parts.no, u32::MAX, |this| {
+                        this.expr(value);
+                        if let Some(path) = this.write_paths[place.index()] {
+                            this.write(path, Some(value));
+                        }
+                    });
+                    let joined = self.merge(&[parts.yes, missing]);
+                    self.apply(&joined);
+                } else {
+                    self.expr(value);
+                    if let Some(path) = self.write_paths[place.index()] {
+                        self.write(path, Some(value));
+                    }
+                }
+            }
+            Stmt::Step { place, .. } => {
+                self.expr(place);
+                if let Some(path) = self.write_paths[place.index()] {
+                    self.kill(path);
+                    self.refine(path, self.flow.paths[path].all.without(0));
+                }
+            }
+            Stmt::Expr(value) | Stmt::Drop(value) => self.expr(value),
+            Stmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let parts = self.test(cond);
+                let cutoff = self.check.spans.stmts[statement].start;
+                let yes = self.branch(&parts.yes, cutoff, |this| this.block(&then));
+                let no = self.branch(&parts.no, cutoff, |this| {
+                    if let Some(block) = otherwise {
+                        this.block(&block);
+                    }
+                });
+                let joined = self.merge(&[yes, no]);
+                self.apply(&joined);
+            }
+            Stmt::While { label, cond, body } => {
+                self.loop_body(statement, label, Some(cond), &body)
+            }
+            Stmt::For {
+                label,
+                over,
+                body,
+                in_place,
+                ..
+            } => {
+                self.expr(over);
+                if in_place && let Some(path) = self.write_paths[over.index()] {
+                    self.kill(path);
+                }
+                self.loop_body(statement, label, None, &body);
+            }
+            Stmt::CfgIf {
+                then, otherwise, ..
+            } => {
+                let start = Exit {
+                    live: self.live,
+                    changes: Vec::new(),
+                };
+                let cutoff = self.check.spans.stmts[statement].start;
+                let yes = self.branch(&start, cutoff, |this| this.block(&then));
+                let no = self.branch(&start, cutoff, |this| this.block(&otherwise));
+                let joined = self.merge(&[yes, no]);
+                self.apply(&joined);
+            }
+        }
+    }
+    fn build(mut self) -> Flow {
+        self.discover();
+        self.expr(self.check.body.root);
+        self.flow.completes = self.live;
+        self.flow
+    }
+}
+fn expression_children(expression: &Expr) -> Vec<ExprId> {
+    match expression {
+        Expr::Template(parts) => parts
+            .iter()
+            .filter_map(|part| {
+                if let TemplatePart::Value(value) = part {
+                    Some(*value)
+                } else {
+                    None
+                }
+            })
+            .collect(),
+        Expr::Member { receiver, .. }
+        | Expr::Force(receiver)
+        | Expr::Unary(_, receiver)
+        | Expr::Await(receiver)
+        | Expr::Spawn(receiver)
+        | Expr::Try(receiver)
+        | Expr::As {
+            value: receiver, ..
+        }
+        | Expr::Is {
+            value: receiver, ..
+        } => vec![*receiver],
+        Expr::Index {
+            receiver, index, ..
+        }
+        | Expr::Binary(_, receiver, index)
+        | Expr::Range {
+            from: receiver,
+            to: index,
+            ..
+        } => vec![*receiver, *index],
+        Expr::Call { callee, args, .. }
+        | Expr::New {
+            class: callee,
+            args,
+        } => std::iter::once(*callee)
+            .chain(args.iter().map(arg_expr))
+            .collect(),
+        Expr::Cond {
+            cond,
+            then,
+            otherwise,
+        } => vec![*cond, *then, *otherwise],
+        Expr::Record(parts) => parts
+            .iter()
+            .filter_map(|part| match part {
+                crate::RecordPart::Field { value, .. } | crate::RecordPart::Spread(value) => {
+                    Some(*value)
+                }
+                _ => None,
+            })
+            .collect(),
+        Expr::Array(parts) => parts
+            .iter()
+            .map(|part| match part {
+                crate::ArrayPart::Item(value) | crate::ArrayPart::Spread(value) => *value,
+            })
+            .collect(),
+        Expr::Lambda { body, .. } => vec![*body],
+        Expr::Return(value) => value.iter().copied().collect(),
+        Expr::Match { on, arms } => std::iter::once(*on)
+            .chain(
+                arms.iter()
+                    .flat_map(|arm| arm.guard.iter().copied().chain(std::iter::once(arm.body))),
+            )
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+impl BodyCheck<'_, '_> {
+    pub(super) fn run_narrow(&mut self) {
+        let mut flow = Builder::new(self).build();
+        flow.propagate(&self.out, &self.table.values);
+        self.unreachable = flow.unreachable.iter().flatten().copied().collect();
+        self.unreachable.sort_by_key(|span| span.start);
+        for slot in 0..self.typing.contexts.len() {
+            let context = &mut self.typing.contexts[slot];
+            let changed = context.suppressed != flow.suppressed[slot];
+            context.suppressed = flow.suppressed[slot];
+            if slot >= self.body.exprs.len() {
+                let span = flow.unreachable[slot - self.body.exprs.len()];
+                let changed_run = context.unreachable_statement != span.is_some() || span.is_some();
+                context.unreachable_statement = span.is_some();
+                context.unreachable_span = span;
+                if changed || changed_run {
+                    self.typing.enqueue(slot);
+                }
+            } else if changed || flow.reads[slot].is_some() {
+                self.typing.enqueue(slot);
+                if flow.reads[slot].is_some() {
+                    self.typing.changed(slot);
+                }
+            }
+        }
+        self.flow = Some(flow);
+        // Initial optimistic typing precedes the first RHS-driven write facts.
+        self.settle_types();
+        self.flow.as_mut().expect("flow graph").start_writes();
+        loop {
+            let reads = self
+                .flow
+                .as_mut()
+                .expect("flow graph")
+                .propagate(&self.out, &self.table.values);
+            for expression in reads {
+                self.typing.enqueue(expression.index());
+                self.typing.changed(expression.index());
+            }
+            if self.typing.pending.is_empty() {
+                break;
+            }
+            self.settle_types();
+        }
+        if matches!(self.body.exprs[self.body.root], Expr::Block(_)) {
+            let completes = self.flow.as_ref().expect("flow graph").completes;
+            let ty = self.table.put(if completes {
+                TypeData::Void
+            } else {
+                TypeData::Never
+            });
+            self.out.exprs[self.body.root] = ty;
+            self.out.uncoerced[self.body.root] = ty;
+        }
+    }
+    pub(super) fn narrowed_type(&mut self, expression: ExprId, ty: TypeId) -> TypeId {
+        self.out.narrowed[expression] = false;
+        if self
+            .flow
+            .as_ref()
+            .is_some_and(|flow| flow.non_null(expression))
+            && let TypeData::Optional(inner) = self.table.values[ty]
+        {
+            self.out.narrowed[expression] = true;
+            inner
+        } else {
+            ty
+        }
+    }
+    pub(super) fn flow_type_changed(&mut self, expression: ExprId) {
+        if let Some(flow) = &mut self.flow {
+            flow.type_changed(expression);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Cases;
+    #[test]
+    fn variant_sets_cross_word_boundaries_without_losing_null_or_variants() {
+        let all = Cases::all(132);
+        let non_null = all.without(0);
+        let mut joined = all.only(65);
+        joined.grow(&all.only(131));
+        joined.grow(&all.only(0));
+        assert!(joined.has_null());
+        assert_eq!(joined.intersect(&non_null), {
+            let mut expected = all.only(65);
+            expected.grow(&all.only(131));
+            expected
+        });
+        assert_eq!(all.0.last().copied(), Some(15));
+    }
+}

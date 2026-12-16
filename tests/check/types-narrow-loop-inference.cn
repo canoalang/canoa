@@ -1,0 +1,16 @@
+fn show(value: int?) {
+  print(value ?? 0)
+}
+
+export fn count(flag: bool) {
+  let x: int? = 1
+  while (flag) {
+    const y = x
+    x = 5
+    show(x)
+    print(y + 1) //~ optional-operand
+    x = null
+  }
+}
+
+export fn main() {}

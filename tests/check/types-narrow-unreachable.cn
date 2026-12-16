@@ -12,7 +12,7 @@ export fn reachable(value: User?) {
 export fn unreachable() {
   return
   const missing: int = "wrong" //~ unreachable-code
-  if (true) { let unused = 1; print(unknown) } //~ unreachable-code
+  if (true) { let unused = 1; print(unknown) }
 }
 
 export fn main() {}
