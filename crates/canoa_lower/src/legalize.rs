@@ -1,5 +1,5 @@
 use crate::Caps;
-use canoa_base::{FxHashMap, IdVec, Span, Target};
+use canoa_base::{IdVec, Span, Target};
 use canoa_ir::*;
 
 pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
@@ -21,7 +21,6 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                     types: &types,
                     locals: &mut func.locals,
                     next: 0,
-                    loop_places: FxHashMap::default(),
                 };
                 pass.next = pass
                     .locals
@@ -45,7 +44,6 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         types: &types,
                         locals: &mut state.locals,
                         next: 0,
-                        loop_places: FxHashMap::default(),
                     };
                     let mut prefix = Vec::new();
                     pass.expr(expr, &mut prefix);
@@ -60,7 +58,6 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         types: &types,
                         locals: &mut state.locals,
                         next: 0,
-                        loop_places: FxHashMap::default(),
                     };
                     pass.block(body);
                     pass.finish(body);
@@ -75,9 +72,9 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                 && matches!(caps.target, Target::Rust | Target::Swift);
         }
     }
+    ir.legal_for = Some(caps.target);
     crate::locals::run(&mut ir, !caps.code_after_never);
     crate::cleanup::run(&mut ir, caps.target);
-    ir.legal_for = Some(caps.target);
     ir
 }
 struct Pass<'a> {
@@ -85,7 +82,6 @@ struct Pass<'a> {
     types: &'a IdVec<TypeId, Type>,
     locals: &'a mut IdVec<LocalId, Local>,
     next: u32,
-    loop_places: FxHashMap<LocalId, Place>,
 }
 impl Pass<'_> {
     fn capture(&mut self, value: Expr, prefix: &mut Vec<Stmt>) -> Expr {
@@ -147,30 +143,6 @@ impl Pass<'_> {
         let mut result = Vec::new();
         for mut statement in std::mem::take(&mut block.stmts) {
             let mut prefix = Vec::new();
-            if !matches!(self.target, Target::Rust | Target::Kotlin)
-                && let StmtKind::ForEach {
-                    label,
-                    binding: LoopBinding::One(local),
-                    over,
-                    kind: LoopKind::Mut(MutPass::InPlace),
-                    body,
-                    ..
-                } = &mut statement.kind
-            {
-                self.expr(over, &mut prefix);
-                let replacement = self.indexed_mut_loop(
-                    *label,
-                    *local,
-                    over.clone(),
-                    std::mem::take(body),
-                    statement.origin,
-                    &mut prefix,
-                );
-                statement.kind = replacement;
-                result.extend(prefix);
-                result.push(statement);
-                continue;
-            }
             match &mut statement.kind {
                 StmtKind::Let {
                     init: Some(expr), ..
@@ -196,8 +168,30 @@ impl Pass<'_> {
                     self.expr(&mut range.to, &mut prefix);
                     self.block(body);
                 }
-                StmtKind::ForEach { over, body, .. } => {
+                StmtKind::ForEach {
+                    binding: LoopBinding::One(local),
+                    over,
+                    kind,
+                    body,
+                    scratch,
+                    ..
+                } => {
                     self.expr(over, &mut prefix);
+                    if matches!(kind, LoopKind::Mut(MutPass::InPlace))
+                        && (self.target == Target::Swift
+                            || self.target == Target::Ts
+                                && !matches!(
+                                    self.types[self.locals[*local].ty],
+                                    Type::Array(_) | Type::Named { .. } | Type::Shape { .. }
+                                ))
+                    {
+                        let int = self
+                            .types
+                            .iter()
+                            .find_map(|(id, ty)| (*ty == Type::Int).then_some(id))
+                            .expect("integer type");
+                        scratch.i = Some(self.scratch(int, TempPrefix::I, statement.origin));
+                    }
                     self.block(body);
                 }
                 StmtKind::Scope(body) => self.block(body),
@@ -210,114 +204,20 @@ impl Pass<'_> {
         }
         block.stmts = result;
     }
-    fn indexed_mut_loop(
-        &mut self,
-        label: Option<LabelId>,
-        binding: LocalId,
-        over: Expr,
-        mut body: Block,
-        origin: Origin,
-        prefix: &mut Vec<Stmt>,
-    ) -> StmtKind {
-        let ExprKind::Use { mut place, .. } = over.kind.clone() else {
-            unreachable!("mutable array place")
-        };
-        let int = self
-            .types
-            .iter()
-            .find_map(|(ty, kind)| (*kind == Type::Int).then_some(ty))
-            .expect("integer type");
-        let length = Expr {
-            origin,
-            ty: int,
-            kind: ExprKind::Call(Call {
-                callee: Callee::Intrinsic(Intrinsic::ArrayLength),
-                type_args: Vec::new(),
-                hidden: Vec::new(),
-                args: vec![Arg::Value(over)],
-                mark: OpMark {
-                    proof: Proof::NoCheck,
-                    zero_test: false,
-                    non_negative: false,
-                    in_index: false,
-                },
-                fit_test: false,
-                scratch: Scratch::default(),
-            }),
-        };
-        let end = self.capture(length, prefix);
-        self.next += 1;
-        let counter = self.locals.push(Local {
-            name: Name::Temp {
-                prefix: TempPrefix::I,
-                n: self.next,
-            },
-            ty: int,
-            kind: LocalKind::LoopVar,
-            repr: LocalRepr::Plain,
-            changed: false,
-            unused: false,
-            counter: Some(CounterMark::Counter64),
-            origin: Origin::Made(span(origin)),
-        });
-        place.steps.push(Step::Index {
-            index: Box::new(Expr {
-                origin,
-                ty: int,
-                kind: ExprKind::Use {
-                    place: Place {
-                        root: Root::Local(counter),
-                        steps: Vec::new(),
-                    },
-                    how: Use::Read,
-                },
-            }),
-            check: IndexCheck {
-                elem_may_be_null: matches!(self.types[self.locals[binding].ty], Type::Optional(_)),
-            },
-        });
-        self.locals[binding].kind = LocalKind::Const;
-        body.stmts.insert(
-            0,
-            statement(
-                StmtKind::Scope(Block {
-                    stmts: vec![statement(
-                        StmtKind::Let {
-                            local: binding,
-                            init: None,
-                        },
-                        origin,
-                    )],
-                }),
-                origin,
-            ),
-        );
-        let previous = self.loop_places.insert(binding, place);
-        self.block(&mut body);
-        self.loop_places.remove(&binding);
-        if let Some(previous) = previous {
-            self.loop_places.insert(binding, previous);
-        }
-        StmtKind::ForRange {
-            label,
-            counter,
-            range: RangeExpr {
-                from: Box::new(Expr {
-                    origin,
-                    ty: int,
-                    kind: ExprKind::Lit(Lit::Int(0)),
-                }),
-                to: Box::new(end),
-                closed: false,
-            },
-            body,
-        }
-    }
     fn finish(&mut self, body: &mut Block) {
         let mut declarations: Vec<_> = self
             .locals
             .iter()
-            .filter(|(_, l)| l.kind == LocalKind::Scratch)
+            .filter(|(_, l)| {
+                l.kind == LocalKind::Scratch
+                    && !matches!(
+                        l.name,
+                        Name::Temp {
+                            prefix: TempPrefix::I,
+                            ..
+                        }
+                    )
+            })
             .map(|(local, l)| statement(StmtKind::Let { local, init: None }, l.origin))
             .collect();
         declarations.append(&mut body.stmts);
@@ -325,14 +225,6 @@ impl Pass<'_> {
         crate::locals::renumber(body, self.locals);
     }
     fn indices(&mut self, place: &mut Place, prefix: &mut Vec<Stmt>) {
-        if let Root::Local(local) = place.root
-            && let Some(alias) = self.loop_places.get(&local)
-        {
-            let mut rewritten = alias.clone();
-            rewritten.steps.append(&mut place.steps);
-            *place = rewritten;
-        }
-        crate::lower::check_indexed_unwraps(place);
         for index in place.indices_mut() {
             self.expr(index, prefix);
             *index = self.capture(index.clone(), prefix);

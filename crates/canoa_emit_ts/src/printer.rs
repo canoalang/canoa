@@ -266,6 +266,8 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
 struct Fx<'a> {
     locals: &'a IdVec<LocalId, Local>,
     labels: Option<&'a IdVec<LabelId, Name>>,
+    element_places: &'a [(LocalId, String)],
+    native_mut: &'a [LocalId],
 }
 
 impl Fx<'_> {
@@ -476,6 +478,8 @@ impl<'a> Printer<'a> {
         let fx = Fx {
             locals: &func.locals,
             labels: Some(&func.labels),
+            element_places: &[],
+            native_mut: &[],
         };
         Self::export_keyword(w, func.vis, &func.name);
         w.text("function ");
@@ -538,6 +542,8 @@ impl<'a> Printer<'a> {
         let fx = Fx {
             locals: &cell.locals,
             labels: None,
+            element_places: &[],
+            native_mut: &[],
         };
         match &cell.init {
             StateInit::Constant(init) => {
@@ -781,16 +787,51 @@ impl<'a> Printer<'a> {
                 label,
                 binding: canoa_ir::LoopBinding::One(local),
                 over,
+                kind,
+                scratch,
                 body,
-                ..
             } => {
                 if let Some(label) = label {
                     w.text(&format!("{}: ", fx.label(*label)));
                 }
-                w.text(&format!("for (const {} of ", fx.local(*local)));
-                self.expr(w, fx, over);
-                w.text(") ");
-                self.block(w, fx, body);
+                if let Some(index) = scratch.i {
+                    let ExprKind::Use { place, .. } = &over.kind else {
+                        unreachable!("mutable array place")
+                    };
+                    let receiver = self.read_place(fx, place);
+                    let index = fx.local(index);
+                    w.text(&format!(
+                        "for (let {index}: number = 0; {index} < {receiver}.length; {index}++) "
+                    ));
+                    let mut aliases = fx.element_places.to_vec();
+                    aliases.push((*local, format!("{receiver}[{index}]")));
+                    self.block(
+                        w,
+                        Fx {
+                            element_places: &aliases,
+                            ..fx
+                        },
+                        body,
+                    );
+                } else {
+                    w.text(&format!("for (const {} of ", fx.local(*local)));
+                    self.expr(w, fx, over);
+                    w.text(") ");
+                    if matches!(kind, canoa_ir::LoopKind::Mut(canoa_ir::MutPass::InPlace)) {
+                        let mut native_mut = fx.native_mut.to_vec();
+                        native_mut.push(*local);
+                        self.block(
+                            w,
+                            Fx {
+                                native_mut: &native_mut,
+                                ..fx
+                            },
+                            body,
+                        );
+                    } else {
+                        self.block(w, fx, body);
+                    }
+                }
             }
             StmtKind::Return(value) => {
                 w.text("return");
@@ -873,6 +914,43 @@ impl<'a> Printer<'a> {
         scratch: Scratch,
     ) {
         let ty = self.place_type(fx, place);
+        if op.is_none()
+            && place.steps.is_empty()
+            && matches!(place.root, Root::Local(local) if fx.native_mut.contains(&local))
+        {
+            let receiver = self.store_place(fx, place);
+            if matches!(ty, Type::Array(_)) {
+                w.text("{ const cn_v");
+                self.annotation(w, value.ty);
+                w.text(" = ");
+                self.expr(w, fx, value);
+                w.text(&format!("; {receiver}.length = 0; "));
+                self.rt(w, Rt::PushAll);
+                w.text(&format!("({receiver}, cn_v); }}"));
+            } else {
+                let fields = self
+                    .ir
+                    .record_fields(value.ty)
+                    .expect("native mutable record");
+                if fields.is_empty() {
+                    w.text(&format!("void {receiver}; void ("));
+                    self.expr(w, fx, value);
+                    w.text(");");
+                } else {
+                    w.text("{ const cn_v");
+                    self.annotation(w, value.ty);
+                    w.text(" = ");
+                    self.expr(w, fx, value);
+                    w.text(";");
+                    for field in fields {
+                        let field = canonical(field.name);
+                        w.text(&format!(" {receiver}.{field} = cn_v.{field};"));
+                    }
+                    w.text(" }");
+                }
+            }
+            return;
+        }
         let native = match (op, ty, mark.proof) {
             (Some(AssignOp::Add), Type::String, _)
             | (Some(AssignOp::Add), Type::Int, Proof::In53) => Some(" += "),
@@ -941,7 +1019,19 @@ impl<'a> Printer<'a> {
     /// A read of a place: a name, or the access function of a lazy cell.
     fn read_place(&self, fx: Fx, place: &Place) -> String {
         let text = match place.root {
-            Root::Local(id) => fx.local(id),
+            Root::Local(id) => fx
+                .element_places
+                .iter()
+                .find(|(local, _)| *local == id)
+                .map_or_else(
+                    || fx.local(id),
+                    |(_, text)| {
+                        format!(
+                            "({text} as {})",
+                            ts_type(self.ir, self.ty(fx.locals[id].ty))
+                        )
+                    },
+                ),
             Root::State(ItemRef::Own(id)) => match self.item(id) {
                 ItemKind::State(cell) => match cell.init {
                     StateInit::Constant(_) => spell(&cell.name),
@@ -969,7 +1059,11 @@ impl<'a> Printer<'a> {
     /// The target of a store: the variable itself.
     fn store_place(&self, fx: Fx, place: &Place) -> String {
         let text = match place.root {
-            Root::Local(id) => fx.local(id),
+            Root::Local(id) => fx
+                .element_places
+                .iter()
+                .find(|(local, _)| *local == id)
+                .map_or_else(|| fx.local(id), |(_, text)| text.clone()),
             Root::State(ItemRef::Own(id)) => match self.item(id) {
                 ItemKind::State(cell) => spell(&cell.name),
                 ItemKind::Fn(_) | ItemKind::Main(_) | ItemKind::Type(_) | ItemKind::Derived(_) => {

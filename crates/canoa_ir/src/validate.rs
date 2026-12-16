@@ -1263,7 +1263,40 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 } => {
                     self.expr(over);
                     self.scratch(*scratch, st.origin);
-                    require(*scratch == Scratch::default(), "V8", st.origin);
+                    let index_loop = matches!(kind, LoopKind::Mut(MutPass::InPlace))
+                        && (self.ir.legal_for == Some(canoa_base::Target::Swift)
+                            || self.ir.legal_for == Some(canoa_base::Target::Ts)
+                                && !matches!(
+                                    self.ty(self.local(*local, st.origin).ty, st.origin),
+                                    Type::Array(_) | Type::Named { .. } | Type::Shape { .. }
+                                ));
+                    if index_loop {
+                        let index = scratch.i.expect("V15: mutable loop index");
+                        require(
+                            *scratch
+                                == Scratch {
+                                    i: Some(index),
+                                    ..Scratch::default()
+                                },
+                            "V15",
+                            st.origin,
+                        );
+                        require(
+                            matches!(
+                                self.locals[index].name,
+                                Name::Temp {
+                                    prefix: TempPrefix::I,
+                                    ..
+                                }
+                            ),
+                            "V15",
+                            st.origin,
+                        );
+                        self.is(self.locals[index].ty, Type::Int, st.origin);
+                        self.declare(index, true, st.origin);
+                    } else {
+                        require(*scratch == Scratch::default(), "V8", st.origin);
+                    }
                     let Type::Array(element) = *self.ty(over.ty, over.origin) else {
                         require(false, "V3", st.origin);
                         unreachable!()
@@ -1306,7 +1339,6 @@ impl<'a, 'b> Visitor<'a, 'b> {
                                 "V8",
                                 st.origin,
                             );
-                            self.writes[root.0 as usize] += 1;
                         }
                         self.mutable_elements[local.0 as usize] = true;
                     } else {
@@ -1342,7 +1374,24 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     self.block(body);
                     self.initialized = before;
                     self.loops.pop();
+                    if matches!(kind, LoopKind::Mut(_))
+                        && (self.ir.legal_for != Some(canoa_base::Target::Swift)
+                            || self.writes[local.0 as usize] > 0)
+                        && let ExprKind::Use {
+                            place:
+                                Place {
+                                    root: Root::Local(root),
+                                    ..
+                                },
+                            ..
+                        } = &over.kind
+                    {
+                        self.writes[root.0 as usize] += 1;
+                    }
                     self.available[local.0 as usize] = false;
+                    if let Some(index) = scratch.i {
+                        self.available[index.0 as usize] = false;
+                    }
                 }
                 StmtKind::Return(value) => {
                     let result = self.result.expect("item has a result");

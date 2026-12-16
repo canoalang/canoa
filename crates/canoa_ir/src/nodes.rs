@@ -86,7 +86,7 @@ pub enum TempPrefix {
     B,
     /// `cn_s`: the buffer of a Rust template value, or the string of a loop over code points.
     S,
-    /// `cn_i`: the index of a loop over code points or of a join into a buffer.
+    /// `cn_i`: the index of an element loop, a loop over code points or a join into a buffer.
     I,
     /// `cn_w`: the writer of a Swift template value.
     W,
@@ -749,7 +749,7 @@ pub struct Scratch {
     pub y: Option<LocalId>,
     /// The buffer `cn_s` of a Rust template value.
     pub s: Option<LocalId>,
-    /// The index of a loop over code points or of a join into a buffer.
+    /// The index of a mutable element loop, a loop over code points or a join into a buffer.
     pub i: Option<LocalId>,
 }
 

@@ -26,20 +26,21 @@ pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
         own,
         others,
     };
+    let swift_indices = ir.legal_for == Some(canoa_base::Target::Swift);
     for item in &mut ir.items {
         match &mut item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                 if trim_never {
                     crate::never::block(&mut func.body, &ir.types, &quiet);
                 }
-                clean(&mut func.body, &mut func.locals, &quiet)
+                clean(&mut func.body, &mut func.locals, &quiet, swift_indices)
             }
             ItemKind::State(state) => {
                 if let StateInit::Lazy(body) = &mut state.init {
                     if trim_never {
                         crate::never::block(body, &ir.types, &quiet);
                     }
-                    clean(body, &mut state.locals, &quiet);
+                    clean(body, &mut state.locals, &quiet, swift_indices);
                 }
             }
             ItemKind::Main(_) | ItemKind::Type(_) => {}
@@ -112,7 +113,12 @@ impl Quiet<'_> {
         }
     }
 }
-fn clean(body: &mut Block, locals: &mut IdVec<LocalId, Local>, quiet: &Quiet<'_>) {
+fn clean(
+    body: &mut Block,
+    locals: &mut IdVec<LocalId, Local>,
+    quiet: &Quiet<'_>,
+    swift_indices: bool,
+) {
     let mut read = vec![0; locals.len()];
     let mut removable = vec![Vec::new(); locals.len()];
     // Writing an element binding changes its array even when the binding is never read.
@@ -170,6 +176,7 @@ fn clean(body: &mut Block, locals: &mut IdVec<LocalId, Local>, quiet: &Quiet<'_>
         }
     }
     let mut changes = Changes {
+        swift_indices,
         initialized: locals
             .iter()
             .map(|(_, local)| local.kind == LocalKind::Param)
@@ -183,6 +190,7 @@ fn clean(body: &mut Block, locals: &mut IdVec<LocalId, Local>, quiet: &Quiet<'_>
 // Deferred initialization does not require a mutable native binding. Record only
 // initialized locals changed by each branch, so joins do not copy the local table.
 struct Changes {
+    swift_indices: bool,
     initialized: Vec<bool>,
     journal: Vec<LocalId>,
 }
@@ -223,19 +231,6 @@ impl Changes {
                 StmtKind::ForEach { over, .. } => vec![over],
                 _ => Vec::new(),
             };
-            if let StmtKind::ForEach {
-                over:
-                    Expr {
-                        kind: ExprKind::Use { place, .. },
-                        ..
-                    },
-                kind: LoopKind::Mut(_),
-                ..
-            } = &statement.kind
-                && let Root::Local(local) = place.root
-            {
-                locals[local].changed = true;
-            }
             while let Some(value) = pending.pop() {
                 if let ExprKind::Call(call) = &value.kind {
                     for arg in &call.args {
@@ -316,6 +311,22 @@ impl Changes {
                 | StmtKind::Unreachable => completes = false,
                 _ => {}
             }
+            // Swift indices do not borrow mutably; only element writes change its root.
+            if let StmtKind::ForEach {
+                binding: LoopBinding::One(binding),
+                over:
+                    Expr {
+                        kind: ExprKind::Use { place, .. },
+                        ..
+                    },
+                kind: LoopKind::Mut(_),
+                ..
+            } = &statement.kind
+                && (!self.swift_indices || locals[*binding].changed)
+                && let Root::Local(local) = place.root
+            {
+                locals[local].changed = true;
+            }
         }
         completes
     }
@@ -337,15 +348,24 @@ fn numbers(body: &Block, locals: &mut IdVec<LocalId, Local>, next: &mut u32) {
                 numbers(then, locals, next);
                 numbers(els, locals, next);
             }
-            StmtKind::ForRange { counter, body, .. }
-            | StmtKind::ForEach {
-                binding: LoopBinding::One(counter),
-                body,
-                ..
-            } => {
+            StmtKind::ForRange { counter, body, .. } => {
                 if let Name::Temp { n, .. } = &mut locals[*counter].name {
                     *next += 1;
                     *n = *next;
+                }
+                numbers(body, locals, next);
+            }
+            StmtKind::ForEach {
+                binding: LoopBinding::One(local),
+                scratch,
+                body,
+                ..
+            } => {
+                for id in scratch.i.iter().chain(std::iter::once(local)) {
+                    if let Name::Temp { n, .. } = &mut locals[*id].name {
+                        *next += 1;
+                        *n = *next;
+                    }
                 }
                 numbers(body, locals, next);
             }

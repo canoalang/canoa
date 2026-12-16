@@ -426,6 +426,7 @@ impl<'a> File<'a> {
                 file: *self,
                 locals: &f.locals,
                 labels: Some(&f.labels),
+                element_places: &[],
             };
             w.indented(|w| {
                 for p in &f.params {
@@ -509,6 +510,7 @@ impl<'a> File<'a> {
                         file: *self,
                         locals: &cell.locals,
                         labels: None,
+                        element_places: &[],
                     };
                     body.expr(w, init);
                 }
@@ -625,6 +627,7 @@ struct Body<'a> {
     file: File<'a>,
     locals: &'a IdVec<LocalId, Local>,
     labels: Option<&'a IdVec<LabelId, Name>>,
+    element_places: &'a [(LocalId, String)],
 }
 
 impl<'a> Body<'a> {
@@ -648,7 +651,13 @@ impl<'a> Body<'a> {
     }
     fn place_mode(&self, place: &Place, mutable: bool) -> (String, TypeId) {
         let (mut text, mut ty) = match place.root {
-            Root::Local(id) => (self.local(id), self.locals[id].ty),
+            Root::Local(id) => (
+                self.element_places
+                    .iter()
+                    .find(|(local, _)| *local == id)
+                    .map_or_else(|| self.local(id), |(_, text)| text.clone()),
+                self.locals[id].ty,
+            ),
             Root::State(item) => self.file.state_of(item),
         };
         for step in &place.steps {
@@ -762,11 +771,32 @@ impl<'a> Body<'a> {
                 label,
                 binding: canoa_ir::LoopBinding::One(local),
                 over,
+                kind,
+                scratch,
                 body,
-                ..
             } => {
                 if let Some(label) = label {
                     w.text(&format!("{}: ", self.label(*label)));
+                }
+                if matches!(kind, canoa_ir::LoopKind::Mut(canoa_ir::MutPass::InPlace)) {
+                    let ExprKind::Use { place, .. } = &over.kind else {
+                        unreachable!("mutable array place")
+                    };
+                    let receiver = self.place_mode(place, true).0;
+                    let index = if self.locals[*local].unused {
+                        "_".into()
+                    } else {
+                        self.local(scratch.i.expect("mutable loop index"))
+                    };
+                    w.text(&format!("for {index} in {receiver}.indices"));
+                    let mut aliases = self.element_places.to_vec();
+                    aliases.push((*local, format!("{receiver}[{index}]")));
+                    Body {
+                        element_places: &aliases,
+                        ..*self
+                    }
+                    .block(w, body);
+                    return;
                 }
                 let name = if self.locals[*local].unused {
                     "_".into()

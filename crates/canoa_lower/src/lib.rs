@@ -321,56 +321,95 @@ mod source_tests {
                     _ => None,
                 })
                 .unwrap();
-            if matches!(target, Target::Rust | Target::Kotlin) {
-                let (local, body) = func
-                    .body
-                    .stmts
-                    .iter()
-                    .find_map(|statement| match &statement.kind {
-                        StmtKind::ForEach {
-                            binding: LoopBinding::One(local),
-                            body,
-                            kind,
-                            ..
-                        } => {
-                            assert_eq!(*kind, LoopKind::Mut(MutPass::InPlace));
-                            Some((*local, body))
-                        }
-                        _ => None,
-                    })
-                    .unwrap();
-                assert!(!func.locals[local].unused);
-                assert!(body.stmts.iter().any(|statement| matches!(&statement.kind,
-                    StmtKind::Assign { place, .. } if place.root == Root::Local(local) && place.steps.is_empty())));
+            let (local, body) = func
+                .body
+                .stmts
+                .iter()
+                .find_map(|statement| match &statement.kind {
+                    StmtKind::ForEach {
+                        binding: LoopBinding::One(local),
+                        body,
+                        kind,
+                        ..
+                    } => {
+                        assert_eq!(*kind, LoopKind::Mut(MutPass::InPlace));
+                        Some((*local, body))
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            assert!(!func.locals[local].unused);
+            assert!(body.stmts.iter().any(|statement| matches!(&statement.kind,
+                StmtKind::Assign { place, .. } if place.root == Root::Local(local) && place.steps.is_empty())));
+            let mut wrong = prepared.clone();
+            let func = wrong
+                .items
+                .iter_mut()
+                .find_map(|item| match &mut item.kind {
+                    ItemKind::Fn(func) => Some(func),
+                    _ => None,
+                })
+                .unwrap();
+            for statement in &mut func.body.stmts {
+                if let StmtKind::ForEach { kind, .. } = &mut statement.kind {
+                    *kind = LoopKind::Mut(MutPass::CopyInOut);
+                }
+            }
+            assert!(std::panic::catch_unwind(|| canoa_ir::validate(&wrong)).is_err());
+        }
+    }
+
+    #[test]
+    fn mutable_loop_indices_are_target_specific_and_checked() {
+        use canoa_ir::{ItemKind, StmtKind};
+        for (source, writes, object) in [
+            (
+                "export fn main() { let values = [true]; for (&value of values) { value = false } }",
+                true,
+                false,
+            ),
+            (
+                "export fn main() { let values = [`a`]; for (&value of values) { value = `b` } }",
+                true,
+                false,
+            ),
+            (
+                "export fn main() { let values = [true]; for (&value of values) { print(value) } }",
+                false,
+                false,
+            ),
+            (
+                "export fn main() { let values = [[true]]; for (&row of values) { for (&value of row) { print(value) } } }",
+                false,
+                true,
+            ),
+        ] {
+            let ir = from_source(source);
+            for target in Target::ALL {
+                let prepared = legalize(&ir, caps(target));
+                canoa_ir::validate(&prepared);
                 let mut wrong = prepared.clone();
-                let func = wrong
-                    .items
-                    .iter_mut()
-                    .find_map(|item| match &mut item.kind {
-                        ItemKind::Fn(func) => Some(func),
-                        _ => None,
-                    })
-                    .unwrap();
-                for statement in &mut func.body.stmts {
-                    if let StmtKind::ForEach { kind, .. } = &mut statement.kind {
-                        *kind = LoopKind::Mut(MutPass::CopyInOut);
+                for item in &mut wrong.items {
+                    if let ItemKind::Fn(func) = &mut item.kind {
+                        for (_, local) in func.locals.iter() {
+                            if local.name == canoa_ir::Name::User("values".into()) {
+                                assert_eq!(local.changed, writes || target != Target::Swift);
+                            }
+                        }
+                        for statement in &mut func.body.stmts {
+                            if let StmtKind::ForEach { scratch, .. } = &mut statement.kind {
+                                assert_eq!(
+                                    scratch.i.is_some(),
+                                    target == Target::Swift || target == Target::Ts && !object
+                                );
+                                scratch.i = None;
+                            }
+                        }
                     }
                 }
-                assert!(std::panic::catch_unwind(|| canoa_ir::validate(&wrong)).is_err());
-            } else {
-                assert!(
-                    func.body
-                        .stmts
-                        .iter()
-                        .any(|statement| matches!(statement.kind, StmtKind::ForRange { .. }))
-                );
-                assert!(
-                    !func
-                        .body
-                        .stmts
-                        .iter()
-                        .any(|statement| matches!(statement.kind, StmtKind::ForEach { .. }))
-                );
+                if target == Target::Swift || target == Target::Ts && !object {
+                    assert!(std::panic::catch_unwind(|| canoa_ir::validate(&wrong)).is_err());
+                }
             }
         }
     }

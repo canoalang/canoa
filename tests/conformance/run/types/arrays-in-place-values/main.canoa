@@ -59,5 +59,11 @@ export fn main() {
     for (const n of row) { total += n }
   }
   assert(total == 6)
+  let observed = [1]
+  for (&value of observed) { assert(value == 1) }
+  let nested = [[2]]
+  for (&row of nested) { for (&value of row) { assert(value == 2) } }
+  let unused = [true]
+  for (&value of unused) {}
   print("ok mutable values")
 }

@@ -3718,7 +3718,7 @@ impl<'a, 'b> Function<'a, 'b> {
     }
 }
 // ponytail: IR proofs stop at indices; retain null checks until element-view proofs exist.
-pub(crate) fn check_indexed_unwraps(place: &mut i::Place) {
+fn check_indexed_unwraps(place: &mut i::Place) {
     let mut indexed = false;
     for step in &mut place.steps {
         match step {
