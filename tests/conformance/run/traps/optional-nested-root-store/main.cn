@@ -1,0 +1,16 @@
+type Leaf = { value: int }
+type Root = { child?: Leaf }
+
+fn keep(value: Root?): Root? {
+  return value
+}
+
+fn rhs(): int {
+  print("rhs")
+  return 2
+}
+
+export fn main() {
+  let value = keep(null)
+  value!.child!.value = rhs()
+}

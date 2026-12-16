@@ -148,6 +148,7 @@ fn ty(ir: &FileIr, id: TypeId) -> String {
         Type::Int => "int",
         Type::Float => "float",
         Type::String => "string",
+        Type::Optional(inner) => return format!("{}?", ty(ir, inner)),
         Type::Named { decl, .. } => return name(&ir.decls[decl].name),
         Type::Shape { ref args, shape } => {
             return format!(
@@ -258,14 +259,26 @@ impl Dump<'_> {
                 _ => unreachable!(),
             },
         };
-        for Step::Field(index) in &p.steps {
-            let field = self
-                .ir
-                .record_field(ty, *index as usize)
-                .expect("record field");
-            text.push('.');
-            text.push_str(&name(field.name));
-            ty = field.ty;
+        for step in &p.steps {
+            match step {
+                Step::Field(index) => {
+                    let field = self
+                        .ir
+                        .record_field(ty, *index as usize)
+                        .expect("record field");
+                    text.push('.');
+                    text.push_str(&name(field.name));
+                    ty = field.ty;
+                }
+                Step::Unwrap { proved } => {
+                    text.push('!');
+                    text.push_str(&flag(*proved, "proved"));
+                    let Type::Optional(inner) = self.ir.types[ty] else {
+                        unreachable!()
+                    };
+                    ty = inner;
+                }
+            }
         }
         text
     }
@@ -305,6 +318,7 @@ impl Dump<'_> {
         let (text, prec) = match &e.kind {
             ExprKind::Lit(l) => (
                 match l {
+                    Lit::Null => "null".into(),
                     Lit::Bool(v) => v.to_string(),
                     Lit::Int(v) => v.to_string(),
                     Lit::Float(v) => {
@@ -317,6 +331,27 @@ impl Dump<'_> {
                     Lit::Str(s) => format!("{s:?}"),
                 },
                 12,
+            ),
+            ExprKind::Coalesce(left, right) => (
+                format!("{} ?? {}", self.expr(left, 2), self.expr(right, 1)),
+                1,
+            ),
+            ExprKind::Exit(exit) => (
+                match exit {
+                    Exit::Return(Some(value)) => format!("return {}", self.expr(value, 0)),
+                    Exit::Return(None) => "return".into(),
+                    Exit::Break(label) => label.map_or("break".into(), |label| {
+                        format!("break {}", self.label(label))
+                    }),
+                    Exit::Continue(label) => label.map_or("continue".into(), |label| {
+                        format!("continue {}", self.label(label))
+                    }),
+                },
+                0,
+            ),
+            ExprKind::Unwrap { operand, proved } => (
+                format!("{}!{}", self.expr(operand, 11), flag(*proved, "proved")),
+                11,
             ),
             ExprKind::Use { place, how } => (
                 format!(

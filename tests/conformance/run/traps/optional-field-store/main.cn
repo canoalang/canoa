@@ -1,0 +1,15 @@
+type Note = { value: int }
+
+fn keep(value: Note?): Note? {
+  return value
+}
+
+fn rhs(): int {
+  print("rhs")
+  return 2
+}
+
+export fn main() {
+  let value = keep(null)
+  value!.value = rhs()
+}

@@ -177,11 +177,18 @@ impl FileIr {
     }
 
     pub fn projected_type(&self, mut ty: TypeId, steps: &[Step]) -> TypeId {
-        for Step::Field(index) in steps {
-            ty = self
-                .record_field(ty, *index as usize)
-                .expect("record field")
-                .ty;
+        for step in steps {
+            ty = match step {
+                Step::Field(index) => {
+                    self.record_field(ty, *index as usize)
+                        .expect("record field")
+                        .ty
+                }
+                Step::Unwrap { .. } => match self.types[ty] {
+                    Type::Optional(inner) => inner,
+                    _ => panic!("unwrap place needs an optional"),
+                },
+            };
         }
         ty
     }
@@ -605,12 +612,25 @@ pub enum ExprKind {
     },
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
+    Coalesce(Box<Expr>, Box<Expr>),
+    Unwrap {
+        operand: Box<Expr>,
+        proved: bool,
+    },
     Cond {
         cond: Box<Expr>,
         then: Box<Expr>,
         els: Box<Expr>,
     },
     Template(Template),
+    Exit(Exit),
+}
+
+#[derive(Clone, Debug)]
+pub enum Exit {
+    Return(Option<Box<Expr>>),
+    Break(Option<LabelId>),
+    Continue(Option<LabelId>),
 }
 
 #[derive(Clone, Debug)]
@@ -630,6 +650,7 @@ pub enum FieldFrom {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Lit {
+    Null,
     Bool(bool),
     Int(i64),
     Float(f64),
@@ -713,7 +734,7 @@ pub enum Callee {
 }
 
 /// An item of this file, or an item of another module by its entry in `FileIr::others`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ItemRef {
     Own(ItemId),
     Other(OtherId),
@@ -754,9 +775,10 @@ pub struct Place {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     Field(u32),
+    Unwrap { proved: bool },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Root {
     Local(LocalId),
     State(ItemRef),
@@ -815,6 +837,7 @@ pub enum Type {
     Int,
     Float,
     String,
+    Optional(TypeId),
     Shape { shape: ShapeId, args: Vec<TypeId> },
     Named { decl: DeclId, args: Vec<TypeId> },
 }

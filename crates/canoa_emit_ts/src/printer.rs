@@ -41,9 +41,10 @@ enum Rt {
     StrCount,
     Trap,
     Unreachable,
+    Unwrap,
 }
 
-const RT_NAMES: [&str; 15] = [
+const RT_NAMES: [&str; 16] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -59,6 +60,7 @@ const RT_NAMES: [&str; 15] = [
     "cn_strCount",
     "cn_trap",
     "cn_unreachable",
+    "cn_unwrap",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -156,6 +158,7 @@ fn ts_type(ir: &FileIr, ty: &Type) -> String {
         Type::Bool => "boolean",
         Type::Int | Type::Float => "number",
         Type::String => "string",
+        Type::Optional(inner) => return format!("{} | null", ts_type(ir, &ir.types[*inner])),
         Type::Named { decl, .. } => return spell(&ir.decls[*decl].name),
         Type::Shape { shape, args } => {
             return format!(
@@ -953,14 +956,30 @@ impl<'a> Printer<'a> {
 
     fn project(&self, fx: Fx, place: &Place, mut text: String) -> String {
         let mut ty = self.root_type(fx, place.root);
-        for canoa_ir::Step::Field(index) in &place.steps {
-            let field = self
-                .ir
-                .record_field(ty, *index as usize)
-                .expect("record field");
-            text.push('.');
-            text.push_str(&canonical(field.name));
-            ty = field.ty;
+        for step in &place.steps {
+            match step {
+                canoa_ir::Step::Field(index) => {
+                    let field = self
+                        .ir
+                        .record_field(ty, *index as usize)
+                        .expect("record field");
+                    text.push('.');
+                    text.push_str(&canonical(field.name));
+                    ty = field.ty;
+                }
+                canoa_ir::Step::Unwrap { proved } => {
+                    if *proved {
+                        text.push('!');
+                    } else {
+                        self.used.set(self.used.get() | 1 << Rt::Unwrap as u32);
+                        text = format!("{}({text})", RT_NAMES[Rt::Unwrap as usize]);
+                    }
+                    let Type::Optional(inner) = self.ir.types[ty] else {
+                        unreachable!()
+                    };
+                    ty = inner;
+                }
+            }
         }
         text
     }
@@ -979,7 +998,27 @@ impl<'a> Printer<'a> {
 
     fn expr_text(&self, w: &mut CodeWriter, fx: Fx, expr: &Expr) {
         match &expr.kind {
+            ExprKind::Exit(_) => unreachable!("legalize splits expression exits for TypeScript"),
             ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Coalesce(left, right) => {
+                w.text("(");
+                self.expr(w, fx, left);
+                w.text(" ?? ");
+                self.expr(w, fx, right);
+                w.text(")");
+            }
+            ExprKind::Unwrap { operand, proved } => {
+                if *proved {
+                    w.text("(");
+                    self.expr(w, fx, operand);
+                    w.text(")!");
+                } else {
+                    self.rt(w, Rt::Unwrap);
+                    w.text("(");
+                    self.expr(w, fx, operand);
+                    w.text(")");
+                }
+            }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.ir.record_fields(*ty).expect("record constructor");
                 w.text("{ ");
@@ -1069,9 +1108,12 @@ impl<'a> Printer<'a> {
     /// It follows `expr_text`.
     fn atomic(&self, expr: &Expr) -> bool {
         match &expr.kind {
+            ExprKind::Exit(_) => unreachable!("legalize splits expression exits for TypeScript"),
             ExprKind::Lit(Lit::Int(value)) => *value >= 0,
             ExprKind::Lit(Lit::Float(value)) => !value.is_sign_negative() || value.is_nan(),
-            ExprKind::Lit(Lit::Bool(_) | Lit::Str(_))
+            ExprKind::Lit(Lit::Null | Lit::Bool(_) | Lit::Str(_))
+            | ExprKind::Coalesce(..)
+            | ExprKind::Unwrap { .. }
             | ExprKind::Use { .. }
             | ExprKind::Template(_)
             | ExprKind::Record { .. } => true,
@@ -1090,6 +1132,7 @@ impl<'a> Printer<'a> {
                         }
                         Type::String => *op != BinOp::Add,
                         Type::Bool
+                        | Type::Optional(_)
                         | Type::Void
                         | Type::Never
                         | Type::Named { .. }
@@ -1448,7 +1491,7 @@ impl<'a> Printer<'a> {
     fn text_of(&self, w: &mut CodeWriter, fx: Fx, value: &Expr) {
         match self.ty(value.ty) {
             Type::String => self.expr(w, fx, value),
-            Type::Int | Type::Float | Type::Bool => {
+            Type::Int | Type::Float | Type::Bool | Type::Optional(_) => {
                 w.text("String(");
                 self.expr(w, fx, value);
                 w.text(")");
@@ -1554,6 +1597,7 @@ fn is_scratch_let(fx: Fx, stmt: &Stmt) -> bool {
 
 fn literal(lit: &Lit) -> String {
     match lit {
+        Lit::Null => "null".into(),
         Lit::Bool(value) => value.to_string(),
         Lit::Int(value) => value.to_string(),
         Lit::Float(value) => float_literal(*value),

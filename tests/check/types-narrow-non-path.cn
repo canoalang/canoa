@@ -1,0 +1,20 @@
+type User = { name: string }
+type Root = { child?: User }
+
+fn get(value: User?): User? {
+  return value
+}
+
+export fn calls(value: User?) {
+  if (get(value) != null) {
+    print(get(value).name) //~ optional-member
+  }
+}
+
+export fn unwrap(value: Root?) {
+  if (value!.child != null) {
+    print(value!.child.name) //~ optional-member
+  }
+}
+
+export fn main() {}

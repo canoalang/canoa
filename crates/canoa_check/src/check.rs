@@ -1,5 +1,8 @@
 //! Step 3: the check of one file (architecture, section 9).
 
+mod names;
+mod narrow;
+
 use std::sync::Arc;
 
 use canoa_base::{Configs, Diagnostic, FileId, IdVec};
@@ -49,12 +52,26 @@ pub struct FileTypes {
 
 #[derive(Debug)]
 pub struct BodyTypes {
+    /// This source path read excludes null in the least flow solution.
+    pub narrowed: IdVec<ExprId, bool>,
+    /// Presence of a destination receiver after RHS effects, before the store.
+    pub store_narrowed: IdVec<ExprId, bool>,
+    /// The part type before the enclosing optional chain lifts its result.
+    pub chains: IdVec<ExprId, Option<ChainType>>,
     pub exprs: IdVec<ExprId, TypeId>,
+    /// The expression type before its contextual conversion (TYP8).
+    pub uncoerced: IdVec<ExprId, TypeId>,
     pub pats: IdVec<PatId, TypeId>,
     pub locals: IdVec<LocalId, TypeId>,
     /// What each name, member, variant and call resolves to.
     pub res: IdVec<ExprId, Option<Res>>,
     pub cfg: Cfg,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ChainType {
+    pub inner: TypeId,
+    pub nullable: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -81,7 +98,7 @@ pub struct CfgBlock {
     pub succ: Vec<BlockId>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Event {
     pub expr: ExprId,
     pub kind: EventKind,
@@ -250,7 +267,63 @@ impl Table {
                 (&self.values[got], &self.values[want]),
                 (TypeData::Int, TypeData::Float)
             )
+            || matches!(self.values[want], TypeData::Optional(inner)
+                if !matches!(self.values[got], TypeData::Optional(_)) && self.fits(got, inner))
     }
+    fn optional(&mut self, ty: TypeId) -> TypeId {
+        if matches!(self.values[ty], TypeData::Optional(_) | TypeData::Error) {
+            ty
+        } else {
+            self.put(TypeData::Optional(ty))
+        }
+    }
+    fn join(&mut self, a: TypeId, b: TypeId) -> Option<TypeId> {
+        if matches!(self.values[a], TypeData::Error) || matches!(self.values[b], TypeData::Error) {
+            return Some(self.put(TypeData::Error));
+        }
+        if matches!(self.values[a], TypeData::Never) {
+            return Some(b);
+        }
+        if matches!(self.values[b], TypeData::Never) {
+            return Some(a);
+        }
+        let (a, optional_a) = match self.values[a] {
+            TypeData::Optional(inner) => (inner, true),
+            _ => (a, false),
+        };
+        let (b, optional_b) = match self.values[b] {
+            TypeData::Optional(inner) => (inner, true),
+            _ => (b, false),
+        };
+        let base = if a == b {
+            a
+        } else if matches!(self.values[a], TypeData::Int | TypeData::Float)
+            && matches!(self.values[b], TypeData::Int | TypeData::Float)
+        {
+            self.put(TypeData::Float)
+        } else {
+            return None;
+        };
+        Some(if optional_a || optional_b {
+            self.optional(base)
+        } else {
+            base
+        })
+    }
+}
+
+fn initializer_flags(file: FileId, hir: &FileHir) -> canoa_base::FxHashSet<DefId> {
+    hir.items
+        .iter()
+        .filter_map(|(_, item)| match item.kind {
+            ItemKind::Const { init, .. } | ItemKind::Let { init, .. }
+                if hir.bodies[init].initializer_runs_no_code =>
+            {
+                item.decl.map(|decl| DefId { file, decl })
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 struct Checker<'a> {
@@ -261,6 +334,7 @@ struct Checker<'a> {
     bodies: Vec<Option<BodyTypes>>,
     item_types: IdVec<ItemId, TypeId>,
     globals: FxHashMap<DefId, TypeId>,
+    initializers_no_code: canoa_base::FxHashSet<DefId>,
     visiting: Vec<bool>,
     diagnostics: Vec<Diagnostic>,
     facts: Vec<FnLocalFacts>,
@@ -281,6 +355,7 @@ impl<'a> Checker<'a> {
             bodies: (0..hir.bodies.len()).map(|_| None).collect(),
             item_types,
             globals: FxHashMap::default(),
+            initializers_no_code: initializer_flags(file, hir),
             visiting: vec![false; hir.items.len()],
             diagnostics: Vec::new(),
             facts: Vec::new(),
@@ -369,6 +444,7 @@ impl<'a> Checker<'a> {
             &self.hir.index.bodies[id],
             self.sigs,
             &self.globals,
+            &self.initializers_no_code,
             &mut self.table,
             result,
             written_result,
@@ -391,11 +467,15 @@ impl<'a> Checker<'a> {
         let expected = initializer
             .then_some(result)
             .filter(|t| !matches!(check.table.values[*t], TypeData::Error));
-        let found = if initializer {
+        check.prepare_control();
+        if initializer {
             check.value(body.root, expected)
         } else {
             check.expr(body.root, expected)
         };
+        check.settle_types();
+        check.run_narrow();
+        let found = check.out.exprs[body.root];
         let incomplete_body = item.is_some_and(|item| {
             let span = self.hir.index.items[item];
             self.hir
@@ -495,8 +575,8 @@ impl<'a> Checker<'a> {
                 conservative,
             });
         }
-        self.diagnostics.append(&mut check.diagnostics);
-        check.out.cfg = crate::cfg::build(body, &check.out, &check.table.values);
+        check.finish_flow_graph();
+        self.diagnostics.extend(check.diagnostics.finish());
         self.bodies[id.index()] = Some(check.out);
         if let Some(item) = item
             && !initializer
@@ -535,9 +615,11 @@ impl<'a> Checker<'a> {
 fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
     let mut exprs = IdVec::new();
     let mut res = IdVec::new();
+    let mut chains = IdVec::new();
     for _ in body.exprs.iter() {
         exprs.push(error);
         res.push(None);
+        chains.push(None);
     }
     let mut pats = IdVec::new();
     for _ in body.pats.iter() {
@@ -553,6 +635,23 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         succ: Vec::new(),
     });
     BodyTypes {
+        store_narrowed: body.exprs.iter().map(|_| false).fold(
+            IdVec::new(),
+            |mut entries, value| {
+                entries.push(value);
+                entries
+            },
+        ),
+        narrowed: body
+            .exprs
+            .iter()
+            .map(|_| false)
+            .fold(IdVec::new(), |mut entries, value| {
+                entries.push(value);
+                entries
+            }),
+        chains,
+        uncoerced: exprs.clone(),
         exprs,
         pats,
         locals,
@@ -597,9 +696,14 @@ fn written_type(
             fields
                 .iter()
                 .map(|field| {
+                    let ty = written_type(hir, field.ty, table, sigs);
                     (
                         hir.names.name(field.name).into(),
-                        written_type(hir, field.ty, table, sigs),
+                        if field.optional {
+                            table.optional(ty)
+                        } else {
+                            ty
+                        },
                     )
                 })
                 .collect(),
@@ -611,6 +715,192 @@ fn written_type(
     table.put(ty)
 }
 
+/// Each NARROW node owns its last typing diagnostics; retyping one node
+/// replaces only those entries, without scanning or copying another node.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TypingNode {
+    Expr(ExprId),
+    Stmt(StmtId),
+}
+impl TypingNode {
+    fn slot(self, expressions: usize) -> usize {
+        match self {
+            Self::Expr(id) => id.index(),
+            Self::Stmt(id) => expressions + id.index(),
+        }
+    }
+    fn from_slot(slot: usize, expressions: usize) -> Self {
+        if slot < expressions {
+            Self::Expr(ExprId::new(slot))
+        } else {
+            Self::Stmt(StmtId::new(slot - expressions))
+        }
+    }
+}
+#[derive(Clone, Default)]
+struct TypingContext {
+    expected: Option<TypeId>,
+    value: bool,
+    callee: Option<ExprId>,
+    assignment: Option<(ExprId, LocalId)>,
+    // Only exits need their enclosing labels during node-local replay.
+    loops: Option<Vec<Option<Symbol>>>,
+    suppressed: bool,
+    unreachable_statement: bool,
+    unreachable_span: Option<Span>,
+}
+/// Syntactic facts belong to their typing node too. Flatten in the original
+/// postorder, so a replay cannot duplicate a call or reorder initializer effects.
+#[derive(Clone, Copy)]
+enum BodyFact {
+    Read(DefId, Span),
+    Write(DefId, Span),
+    ConstRead(DefId),
+    Call(FnKey, Span),
+    Event(Event),
+}
+struct NodeFacts {
+    nodes: Vec<Vec<BodyFact>>,
+    outside: Vec<BodyFact>,
+}
+impl NodeFacts {
+    fn new(nodes: usize) -> Self {
+        Self {
+            nodes: vec![Vec::new(); nodes],
+            outside: Vec::new(),
+        }
+    }
+    fn clear(&mut self, slot: usize) {
+        self.nodes[slot].clear();
+    }
+    fn push(&mut self, slot: Option<usize>, fact: BodyFact) {
+        match slot {
+            Some(slot) => self.nodes[slot].push(fact),
+            None => self.outside.push(fact),
+        }
+    }
+    fn ordered(&self, order: &[usize]) -> Vec<BodyFact> {
+        self.outside
+            .iter()
+            .chain(order.iter().flat_map(|slot| &self.nodes[*slot]))
+            .copied()
+            .collect()
+    }
+}
+struct Typing {
+    contexts: Vec<TypingContext>,
+    parents: Vec<Vec<usize>>,
+    local_reads: Vec<Vec<ExprId>>,
+    local_of_expr: Vec<Option<LocalId>>,
+    pending: std::collections::VecDeque<usize>,
+    queued: Vec<bool>,
+    leaves: Vec<bool>,
+    replay: Option<usize>,
+    order: Vec<usize>,
+    seen: Vec<bool>,
+    #[cfg(test)]
+    visits: Vec<usize>,
+}
+impl Typing {
+    fn new(body: &Body) -> Self {
+        let nodes = body.exprs.len() + body.stmts.len();
+        Self {
+            contexts: vec![TypingContext::default(); nodes],
+            parents: vec![Vec::new(); nodes],
+            local_reads: vec![Vec::new(); body.locals.len()],
+            local_of_expr: vec![None; body.exprs.len()],
+            pending: std::collections::VecDeque::new(),
+            queued: vec![false; nodes],
+            leaves: vec![false; body.stmts.len()],
+            replay: None,
+            order: Vec::new(),
+            seen: vec![false; nodes],
+            #[cfg(test)]
+            visits: vec![0; nodes],
+        }
+    }
+    fn finish(&mut self, slot: usize) {
+        if !self.seen[slot] {
+            self.seen[slot] = true;
+            self.order.push(slot);
+        }
+    }
+    fn depend(&mut self, parent: Option<usize>, child: usize) {
+        if let Some(parent) = parent
+            && parent != child
+            && !self.parents[child].contains(&parent)
+        {
+            self.parents[child].push(parent);
+        }
+    }
+    fn enqueue(&mut self, node: usize) {
+        if !self.queued[node] {
+            self.queued[node] = true;
+            self.pending.push_back(node);
+        }
+    }
+    fn changed(&mut self, node: usize) {
+        for index in 0..self.parents[node].len() {
+            self.enqueue(self.parents[node][index]);
+        }
+    }
+    fn read_local(&mut self, local: LocalId, expression: ExprId) {
+        let slot = &mut self.local_of_expr[expression.index()];
+        if *slot != Some(local) {
+            *slot = Some(local);
+            self.local_reads[local.index()].push(expression);
+        }
+    }
+    fn local_changed(&mut self, local: LocalId) {
+        for index in 0..self.local_reads[local.index()].len() {
+            self.enqueue(self.local_reads[local.index()][index].index());
+        }
+    }
+}
+struct BodyDiagnostics {
+    nodes: Vec<Vec<usize>>,
+    entries: Vec<Option<Diagnostic>>,
+    current: Option<usize>,
+    suppressed: bool,
+    expr_count: usize,
+}
+impl BodyDiagnostics {
+    fn new(body: &Body) -> Self {
+        Self {
+            nodes: vec![Vec::new(); body.exprs.len() + body.stmts.len()],
+            entries: Vec::new(),
+            current: None,
+            suppressed: false,
+            expr_count: body.exprs.len(),
+        }
+    }
+    fn enter(&mut self, node: TypingNode) -> Option<usize> {
+        let slot = node.slot(self.expr_count);
+        for index in self.nodes[slot].drain(..) {
+            self.entries[index] = None;
+        }
+        self.current.replace(slot)
+    }
+    fn push(&mut self, diagnostic: Diagnostic) {
+        if self.suppressed {
+            return;
+        }
+        if let Some(slot) = self.current {
+            self.nodes[slot].push(self.entries.len());
+        }
+        self.entries.push(Some(diagnostic));
+    }
+    fn iter(&self) -> impl Iterator<Item = &Diagnostic> {
+        self.entries.iter().filter_map(Option::as_ref)
+    }
+    fn is_empty(&self) -> bool {
+        self.iter().next().is_none()
+    }
+    fn finish(self) -> Vec<Diagnostic> {
+        self.entries.into_iter().flatten().collect()
+    }
+}
+
 struct BodyCheck<'a, 'b> {
     file: FileId,
     hir: &'a FileHir,
@@ -618,13 +908,19 @@ struct BodyCheck<'a, 'b> {
     spans: &'a BodySpans,
     sigs: &'a Signatures,
     globals: &'a FxHashMap<DefId, TypeId>,
+    initializers_no_code: &'a canoa_base::FxHashSet<DefId>,
     table: &'b mut Table,
     out: BodyTypes,
-    diagnostics: Vec<Diagnostic>,
+    diagnostics: BodyDiagnostics,
+    typing: Typing,
+    flow: Option<narrow::Flow>,
+    control: Option<narrow::Control>,
+    unreachable: Vec<Span>,
     scopes: Vec<FxHashMap<Symbol, LocalId>>,
     declared: Vec<bool>,
     used: Vec<bool>,
     changed: Vec<bool>,
+    inferred_initializers: Vec<Option<ExprId>>,
     result: TypeId,
     written_result: bool,
     item: Option<ItemId>,
@@ -633,6 +929,7 @@ struct BodyCheck<'a, 'b> {
     writes: Vec<(DefId, Span)>,
     const_reads: Vec<DefId>,
     calls: Vec<(FnKey, Span)>,
+    facts: NodeFacts,
     callee: Option<ExprId>,
     assignment: Option<(ExprId, LocalId)>,
 }
@@ -645,6 +942,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         spans: &'a BodySpans,
         sigs: &'a Signatures,
         globals: &'a FxHashMap<DefId, TypeId>,
+        initializers_no_code: &'a canoa_base::FxHashSet<DefId>,
         table: &'b mut Table,
         result: TypeId,
         written_result: bool,
@@ -652,6 +950,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     ) -> Self {
         let error = table.put(TypeData::Error);
         let n = body.locals.len();
+        let mut inferred_initializers = vec![None; n];
+        for (_, statement) in body.stmts.iter() {
+            if let Stmt::Bind {
+                pat,
+                ty: None,
+                init,
+                ..
+            } = statement
+                && let Pat::Bind(local) = body.pats[*pat]
+            {
+                inferred_initializers[local.index()] = Some(*init);
+            }
+        }
         Self {
             file,
             hir,
@@ -659,13 +970,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             spans,
             sigs,
             globals,
+            initializers_no_code,
             table,
             out: empty_body(body, error),
-            diagnostics: Vec::new(),
+            diagnostics: BodyDiagnostics::new(body),
+            typing: Typing::new(body),
+            flow: None,
+            control: None,
+            unreachable: Vec::new(),
             scopes: vec![FxHashMap::default()],
             declared: vec![false; n],
             used: vec![false; n],
             changed: vec![false; n],
+            inferred_initializers,
             result,
             written_result,
             item,
@@ -674,9 +991,104 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             writes: Vec::new(),
             const_reads: Vec::new(),
             calls: Vec::new(),
+            facts: NodeFacts::new(body.exprs.len() + body.stmts.len()),
             callee: None,
             assignment: None,
         }
+    }
+    fn settle_types(&mut self) {
+        while let Some(slot) = self.typing.pending.pop_front() {
+            self.typing.queued[slot] = false;
+            #[cfg(test)]
+            {
+                self.typing.visits[slot] += 1;
+            }
+            let node = TypingNode::from_slot(slot, self.body.exprs.len());
+            let context = self.typing.contexts[slot].clone();
+            let previous = self.enter_typing(node);
+            let suppressed = self.diagnostics.suppressed;
+            self.diagnostics.suppressed = context.suppressed;
+            let callee = std::mem::replace(&mut self.callee, context.callee);
+            let assignment = std::mem::replace(&mut self.assignment, context.assignment);
+            let loops = context
+                .loops
+                .map(|loops| std::mem::replace(&mut self.loops, loops));
+            self.typing.replay = Some(slot);
+            match node {
+                TypingNode::Expr(id) => {
+                    let old = (
+                        self.out.exprs[id],
+                        self.out.uncoerced[id],
+                        self.out.chains[id],
+                    );
+                    let ty = self.expr_inner(id, context.expected);
+                    if context.value {
+                        self.value_type(id, ty);
+                    }
+                    if old
+                        != (
+                            self.out.exprs[id],
+                            self.out.uncoerced[id],
+                            self.out.chains[id],
+                        )
+                    {
+                        self.typing.changed(slot);
+                        self.flow_type_changed(id);
+                    }
+                }
+                TypingNode::Stmt(id) => {
+                    let leaves = self.stmt_inner(id);
+                    if leaves != self.typing.leaves[id.index()] {
+                        self.typing.leaves[id.index()] = leaves;
+                        self.typing.changed(slot);
+                    }
+                }
+            }
+            if context.unreachable_statement {
+                self.diagnostics.suppressed = false;
+                let TypingNode::Stmt(id) = node else {
+                    unreachable!("statement reachability")
+                };
+                let span = context.unreachable_span.unwrap_or(self.spans.stmts[id]);
+                let mut diagnostic = diag("unreachable-code", span, "This code is never reached.");
+                diagnostic.fixes.push(fix(
+                    self.file,
+                    "Remove unreachable code",
+                    true,
+                    vec![(span, String::new())],
+                ));
+                self.diagnostics.push(diagnostic);
+            }
+            self.typing.replay = None;
+            self.diagnostics.current = previous;
+            self.diagnostics.suppressed = suppressed;
+            self.callee = callee;
+            self.assignment = assignment;
+            if let Some(loops) = loops {
+                self.loops = loops;
+            }
+        }
+        self.reads.clear();
+        self.writes.clear();
+        self.const_reads.clear();
+        self.calls.clear();
+        self.out.cfg.blocks[self.out.cfg.entry].events.clear();
+        for fact in self.facts.ordered(&self.typing.order) {
+            match fact {
+                BodyFact::Read(def, span) => self.reads.push((def, span)),
+                BodyFact::Write(def, span) => self.writes.push((def, span)),
+                BodyFact::ConstRead(def) => self.const_reads.push(def),
+                BodyFact::Call(key, span) => self.calls.push((key, span)),
+                BodyFact::Event(event) => {
+                    self.out.cfg.blocks[self.out.cfg.entry].events.push(event)
+                }
+            }
+        }
+    }
+    fn enter_typing(&mut self, node: TypingNode) -> Option<usize> {
+        let slot = node.slot(self.body.exprs.len());
+        self.facts.clear(slot);
+        self.diagnostics.enter(node)
     }
     fn function_name(&self) -> &str {
         self.item
@@ -700,13 +1112,45 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             _ => "this expression".into(),
         }
     }
+    fn read_fact(&mut self, (def, span): (DefId, Span)) {
+        self.facts
+            .push(self.diagnostics.current, BodyFact::Read(def, span));
+    }
+    fn write_fact(&mut self, (def, span): (DefId, Span)) {
+        self.facts
+            .push(self.diagnostics.current, BodyFact::Write(def, span));
+    }
+    fn const_read_fact(&mut self, def: DefId) {
+        self.facts
+            .push(self.diagnostics.current, BodyFact::ConstRead(def));
+    }
+    fn call_fact(&mut self, (key, span): (FnKey, Span)) {
+        self.facts
+            .push(self.diagnostics.current, BodyFact::Call(key, span));
+    }
     fn event(&mut self, id: ExprId, kind: EventKind) {
-        self.out.cfg.blocks[self.out.cfg.entry]
-            .events
-            .push(Event { expr: id, kind });
+        self.facts.push(
+            self.diagnostics.current,
+            BodyFact::Event(Event { expr: id, kind }),
+        );
     }
     fn value(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
+        let first_value_use = !self.typing.contexts[id.index()].value;
+        self.typing.contexts[id.index()].value = true;
+        if self.typing.replay.is_some() {
+            if first_value_use {
+                self.typing.enqueue(id.index());
+            }
+            return self.expr(id, expected);
+        }
+        let previous = self.diagnostics.current;
         let ty = self.expr(id, expected);
+        self.diagnostics.current = Some(id.index());
+        let ty = self.value_type(id, ty);
+        self.diagnostics.current = previous;
+        ty
+    }
+    fn value_type(&mut self, id: ExprId, ty: TypeId) -> TypeId {
         if matches!(self.table.values[ty], TypeData::Void) {
             self.error(
                 "void-value",
@@ -722,7 +1166,32 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
 
     fn expr(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
+        let slot = id.index();
+        self.typing.depend(self.diagnostics.current, slot);
+        let context = &mut self.typing.contexts[slot];
+        if self.typing.replay.is_some() {
+            if context.expected != expected {
+                context.expected = expected;
+                self.typing.enqueue(slot);
+            }
+            return self.out.exprs[id];
+        }
+        context.expected = expected;
+        context.callee = self.callee;
+        context.assignment = self.assignment;
+        context.suppressed = self.diagnostics.suppressed;
+        if matches!(self.body.exprs[id], Expr::Break(_) | Expr::Continue(_)) {
+            context.loops = Some(self.loops.clone());
+        }
+        let previous = self.enter_typing(TypingNode::Expr(id));
+        let ty = self.expr_inner(id, expected);
+        self.typing.finish(slot);
+        self.diagnostics.current = previous;
+        ty
+    }
+    fn expr_inner(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
         let span = self.spans.exprs[id];
+        self.out.chains[id] = None;
         let expr = self.body.exprs[id].clone();
         let ty = match expr {
             Expr::Missing => self.table.put(TypeData::Error),
@@ -733,8 +1202,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 for part in parts {
                     if let TemplatePart::Value(value) = part {
                         let ty = self.value(value, None);
+                        let display = match self.table.values[ty] {
+                            TypeData::Optional(inner) => inner,
+                            _ => ty,
+                        };
                         if !matches!(
-                            self.table.values[ty],
+                            self.table.values[display],
                             TypeData::Int
                                 | TypeData::Float
                                 | TypeData::Bool
@@ -772,6 +1245,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     {
                         t
                     }
+                    UnOp::Neg if matches!(self.table.values[t], TypeData::Optional(_)) => {
+                        self.error(
+                            "optional-operand",
+                            span,
+                            format!(
+                                "`{}` can be `null`. Test it first, or write `{} ?? 0`.",
+                                self.text(value),
+                                self.text(value)
+                            ),
+                        );
+                        self.table.put(TypeData::Error)
+                    }
                     _ => {
                         self.error(
                             if op == UnOp::BitNot {
@@ -791,6 +1276,22 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
             }
             Expr::Binary(op, left, right) => self.binary(op, left, right, id, expected),
+            Expr::Force(value) => {
+                let ty = self.value(value, None);
+                let ty = self.chain_input(id, value, ty, false);
+                match self.table.values[ty] {
+                    TypeData::Optional(inner) => inner,
+                    TypeData::Error | TypeData::Never | TypeData::Foreign => ty,
+                    _ => {
+                        self.error(
+                            "redundant-null-check",
+                            span,
+                            "This value is never `null`; remove `!`.",
+                        );
+                        ty
+                    }
+                }
+            }
             Expr::Cond {
                 cond,
                 then,
@@ -798,42 +1299,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             } => {
                 let t = self.value(cond, None);
                 self.bool(cond, t);
-                let a = self.value(then, expected);
-                let b = self.value(otherwise, expected);
-                if self.table.fits(b, a) {
-                    if !matches!(self.table.values[b], TypeData::Never | TypeData::Error) {
-                        self.out.exprs[otherwise] = a;
-                    }
-                    a
-                } else if self.table.fits(a, b) {
-                    if !matches!(self.table.values[a], TypeData::Never | TypeData::Error) {
-                        self.out.exprs[then] = b;
-                    }
-                    b
-                } else {
-                    self.error(
-                        "branch-types",
-                        span,
-                        format!(
-                            "The branches give `{}` and `{}`.",
-                            self.table.text(a, self.sigs),
-                            self.table.text(b, self.sigs)
-                        ),
-                    );
-                    self.table.put(TypeData::Error)
-                }
+                self.branches(then, otherwise, id, expected)
             }
             Expr::Member {
                 receiver,
                 name,
-                optional: false,
-            } => self.member(receiver, name, id),
+                optional,
+            } => self.member(receiver, name, id, optional),
             Expr::Call {
                 callee,
                 args,
                 type_args,
-                optional: false,
-            } => self.call(callee, args, &type_args, id),
+                optional,
+            } => self.call(callee, args, &type_args, id, optional),
             Expr::Range { from, to, .. } => {
                 let int = self.table.put(TypeData::Int);
                 self.value(from, Some(int));
@@ -915,7 +1393,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 self.table.put(TypeData::Never)
             }
-            Expr::Block(stmts) => self.block(&stmts, false),
+            Expr::Block(stmts) => {
+                if self.typing.replay.is_some() {
+                    self.out.exprs[id]
+                } else {
+                    self.block(&stmts, false)
+                }
+            }
             _ => {
                 if !self
                     .hir
@@ -943,6 +1427,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             ty
         };
+        let ty = if let Some(chain) = &mut self.out.chains[id] {
+            chain.inner = ty;
+            if chain.nullable && !matches!(self.table.values[ty], TypeData::Void) {
+                self.table.optional(ty)
+            } else {
+                ty
+            }
+        } else {
+            ty
+        };
+        let ty = self.narrowed_type(id, ty);
+        self.out.uncoerced[id] = ty;
         let result = if matches!(self.table.values[ty], TypeData::Void) {
             ty
         } else if let Some(want) = expected {
@@ -989,11 +1485,41 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return self.table.put(TypeData::Error);
         }
         match lit {
+            Lit::Null => match expected {
+                Some(ty)
+                    if matches!(
+                        self.table.values[ty],
+                        TypeData::Optional(_) | TypeData::Error
+                    ) =>
+                {
+                    ty
+                }
+                Some(ty) => {
+                    self.error(
+                        "type-mismatch",
+                        span,
+                        format!(
+                            "Expected `{}`, found `null`.",
+                            self.table.text(ty, self.sigs)
+                        ),
+                    );
+                    self.table.put(TypeData::Error)
+                }
+                None => {
+                    self.error("null-no-type", span, "Cannot tell the type of `null`. Write the type: `let name: string? = null`.");
+                    self.table.put(TypeData::Error)
+                }
+            },
             Lit::Bool(_) => self.table.put(TypeData::Bool),
             Lit::Str(_) => self.table.put(TypeData::String),
             Lit::Int(text) => {
-                let float =
-                    expected.is_some_and(|t| matches!(self.table.values[t], TypeData::Float));
+                let float = expected.is_some_and(|t| {
+                    let base = match self.table.values[t] {
+                        TypeData::Optional(inner) => inner,
+                        _ => t,
+                    };
+                    matches!(self.table.values[base], TypeData::Float)
+                });
                 if float {
                     if whole_literal_float(&text).is_some() {
                         self.table.put(TypeData::Float)
@@ -1034,7 +1560,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
     fn lookup(&mut self, name: Symbol, id: ExprId) -> TypeId {
-        if let Some(local) = self.scopes.iter().rev().find_map(|s| s.get(&name)).copied() {
+        let local = if self.typing.replay.is_some() {
+            match self.out.res[id] {
+                Some(Res::Local(local)) => Some(local),
+                _ => None,
+            }
+        } else {
+            self.scopes.iter().rev().find_map(|s| s.get(&name)).copied()
+        };
+        if let Some(local) = local {
+            self.typing.read_local(local, id);
             self.used[local.index()] = true;
             self.out.res[id] = Some(Res::Local(local));
             self.event(id, EventKind::Read);
@@ -1068,11 +1603,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         })
                     }
                     DefKind::Const(ty) | DefKind::Let(ty) => {
-                        self.calls.push((FnKey::Def(def), self.spans.exprs[id]));
+                        self.call_fact((FnKey::Def(def), self.spans.exprs[id]));
                         if matches!(sig.kind, DefKind::Let(_)) {
-                            self.reads.push((def, self.spans.exprs[id]));
+                            self.read_fact((def, self.spans.exprs[id]));
                         } else {
-                            self.const_reads.push(def);
+                            self.const_read_fact(def);
                         }
                         self.globals
                             .get(&def)
@@ -1124,21 +1659,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let Some(Res::Local(local)) = self.out.res[id] else {
                 return None;
             };
-            let init = self
-                .body
-                .stmts
-                .iter()
-                .find_map(|(_, statement)| match statement {
-                    Stmt::Bind {
-                        pat,
-                        ty: None,
-                        init,
-                        ..
-                    } if matches!(self.body.pats[*pat], Pat::Bind(found) if found == local) => {
-                        Some(*init)
-                    }
-                    _ => None,
-                })?;
+            let init = self.inferred_initializers[local.index()]?;
             if matches!(self.body.exprs[init], Expr::Record(_)) {
                 return Some((local, init));
             }
@@ -1281,7 +1802,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             (
                                 field.name.clone(),
                                 self.table.ty(&field.ty),
-                                field.has_default || field.optional,
+                                field.has_default || matches!(field.ty, Ty::Optional(_)),
                             )
                         })
                         .collect(),
@@ -1291,7 +1812,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Shape(fields) => Some(
                 fields
                     .iter()
-                    .map(|(name, ty)| (name.clone(), *ty, false))
+                    .map(|(name, ty)| {
+                        (
+                            name.clone(),
+                            *ty,
+                            matches!(self.table.values[*ty], TypeData::Optional(_)),
+                        )
+                    })
                     .collect(),
             ),
             _ => None,
@@ -1325,6 +1852,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
         }
         let context = expected
+            .map(|ty| match self.table.values[ty] {
+                TypeData::Optional(inner) => inner,
+                _ => ty,
+            })
             .filter(|ty| self.record_fields(*ty).is_some())
             .or_else(|| {
                 let first = spreads.values().next().copied()?;
@@ -1443,8 +1974,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     && let DefKind::Record { fields, .. } = &self.sigs.defs[&def].kind
                     && fields[index].has_default
                 {
-                    self.calls
-                        .push((FnKey::Default(def, index as u32), self.spans.exprs[id]));
+                    self.call_fact((FnKey::Default(def, index as u32), self.spans.exprs[id]));
                 }
             }
             context.expect("contextual fields")
@@ -1460,7 +1990,36 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
 
-    fn member(&mut self, receiver: ExprId, name: Symbol, id: ExprId) -> TypeId {
+    fn chain_input(&mut self, id: ExprId, input: ExprId, ty: TypeId, optional: bool) -> TypeId {
+        let previous = (!self.body.parenthesized.contains(&input))
+            .then_some(self.out.chains[input])
+            .flatten();
+        if !optional && previous.is_none() {
+            return ty;
+        }
+        let mut chain = previous.unwrap_or(ChainType {
+            inner: ty,
+            nullable: false,
+        });
+        if optional {
+            if let TypeData::Optional(inner) = self.table.values[chain.inner] {
+                chain.inner = inner;
+                chain.nullable = true;
+            } else if !matches!(
+                self.table.values[chain.inner],
+                TypeData::Error | TypeData::Never
+            ) {
+                self.error(
+                    "redundant-null-check",
+                    self.spans.exprs[id],
+                    "This value is never `null`; remove `?.`.",
+                );
+            }
+        }
+        self.out.chains[id] = Some(chain);
+        chain.inner
+    }
+    fn member(&mut self, receiver: ExprId, name: Symbol, id: ExprId, optional: bool) -> TypeId {
         let word = self.name(name).to_owned();
         if let Expr::Name(owner) = self.body.exprs[receiver]
             && self.name(owner) == "Math"
@@ -1493,8 +2052,20 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
         }
         let ty = self.value(receiver, None);
+        let ty = self.chain_input(id, receiver, ty, optional);
         if matches!(self.table.values[ty], TypeData::Error) {
             return ty;
+        }
+        if matches!(self.table.values[ty], TypeData::Optional(_)) {
+            self.error(
+                "optional-member",
+                self.spans.exprs[id],
+                format!(
+                    "`{}` can be `null`. Test for `null` before reading `{word}`.",
+                    self.text(receiver)
+                ),
+            );
+            return self.table.put(TypeData::Error);
         }
         match self.table.values[ty].clone() {
             TypeData::Named(def, _) => {
@@ -1571,6 +2142,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         args: Vec<Arg>,
         type_args: &[crate::TypeExprId],
         id: ExprId,
+        optional: bool,
     ) -> TypeId {
         let span = self.spans.exprs[id];
         if let Expr::Name(name) = self.body.exprs[callee]
@@ -1581,6 +2153,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let outer_callee = self.callee.replace(callee);
         let ty = self.value(callee, None);
+        let ty = self.chain_input(id, callee, ty, optional);
         self.callee = outer_callee;
         if !type_args.is_empty() {
             self.diagnostics
@@ -1602,7 +2175,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     self.table.text(ty, self.sigs)
                 ),
             );
-            return self.table.put(TypeData::Error);
+            let error = self.table.put(TypeData::Error);
+            for arg in args {
+                self.value(arg_expr(&arg), Some(error));
+            }
+            return error;
         };
         let def = match self.out.res[callee] {
             Some(Res::Def(def)) => Some(def),
@@ -1648,7 +2225,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if let Some(def) = def
             && !def.file.is_declaration()
         {
-            self.calls.push((FnKey::Def(def), span));
+            self.call_fact((FnKey::Def(def), span));
         }
         if intrinsic == Some("int.div")
             && args
@@ -1665,13 +2242,169 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.event(id, EventKind::Call);
         result
     }
+    fn number_context(&mut self, other: TypeId, literal: ExprId) -> Option<TypeId> {
+        let (base, optional) = match self.table.values[other] {
+            TypeData::Optional(inner) => (inner, true),
+            _ => (other, false),
+        };
+        if matches!(self.table.values[base], TypeData::Error) {
+            return Some(base);
+        }
+        if !matches!(self.table.values[base], TypeData::Int | TypeData::Float) {
+            return None;
+        }
+        let base = if matches!(self.body.exprs[literal], Expr::Lit(Lit::Float(_))) {
+            self.table.put(TypeData::Float)
+        } else {
+            base
+        };
+        Some(if optional {
+            self.table.optional(base)
+        } else {
+            base
+        })
+    }
+    fn branches(
+        &mut self,
+        left: ExprId,
+        right: ExprId,
+        id: ExprId,
+        expected: Option<TypeId>,
+    ) -> TypeId {
+        let number = |expr: &Expr| matches!(expr, Expr::Lit(Lit::Int(_) | Lit::Float(_)));
+        let (a, b) = if expected.is_some() {
+            (self.value(left, expected), self.value(right, expected))
+        } else if matches!(self.body.exprs[left], Expr::Lit(Lit::Null)) {
+            let b = self.value(right, None);
+            let context = self.table.optional(b);
+            (self.value(left, Some(context)), b)
+        } else if matches!(self.body.exprs[right], Expr::Lit(Lit::Null)) {
+            let a = self.value(left, None);
+            let context = self.table.optional(a);
+            (a, self.value(right, Some(context)))
+        } else if number(&self.body.exprs[left]) && number(&self.body.exprs[right]) {
+            let common = self.table.put(
+                if matches!(self.body.exprs[left], Expr::Lit(Lit::Float(_)))
+                    || matches!(self.body.exprs[right], Expr::Lit(Lit::Float(_)))
+                {
+                    TypeData::Float
+                } else {
+                    TypeData::Int
+                },
+            );
+            (
+                self.value(left, Some(common)),
+                self.value(right, Some(common)),
+            )
+        } else if number(&self.body.exprs[left]) {
+            let b = self.value(right, None);
+            let context = self.number_context(b, left);
+            (self.value(left, context), b)
+        } else if number(&self.body.exprs[right]) {
+            let a = self.value(left, None);
+            let context = self.number_context(a, right);
+            (a, self.value(right, context))
+        } else {
+            (self.value(left, None), self.value(right, None))
+        };
+        if let Some(common) = self.table.join(a, b)
+            && self.table.fits(a, common)
+            && self.table.fits(b, common)
+        {
+            for (expr, ty) in [(left, a), (right, b)] {
+                if !matches!(self.table.values[common], TypeData::Error)
+                    && !matches!(self.table.values[ty], TypeData::Error | TypeData::Never)
+                {
+                    self.out.exprs[expr] = common;
+                }
+            }
+            return common;
+        }
+        self.error(
+            "branch-types",
+            self.spans.exprs[id],
+            format!(
+                "The branches give `{}` and `{}`.",
+                self.table.text(a, self.sigs),
+                self.table.text(b, self.sigs)
+            ),
+        );
+        self.table.put(TypeData::Error)
+    }
+    fn coalesce(
+        &mut self,
+        left: ExprId,
+        right: ExprId,
+        id: ExprId,
+        expected: Option<TypeId>,
+    ) -> TypeId {
+        let left_expected = expected
+            .filter(|ty| !matches!(self.table.values[*ty], TypeData::Error))
+            .map(|ty| self.table.optional(ty));
+        let left_ty = self.value(left, left_expected);
+        let original = self.out.uncoerced[left];
+        if !matches!(
+            self.table.values[original],
+            TypeData::Optional(_) | TypeData::Error | TypeData::Never | TypeData::Foreign
+        ) {
+            self.error(
+                "redundant-null-check",
+                self.spans.exprs[id],
+                "The left value is never `null`; remove `??` and its fallback.",
+            );
+        }
+        let base = match self.table.values[left_ty] {
+            TypeData::Optional(inner) => inner,
+            _ => left_ty,
+        };
+        let right_expected = if matches!(self.table.values[left_ty], TypeData::Error) {
+            Some(left_ty)
+        } else {
+            expected.or_else(|| match self.body.exprs[right] {
+                Expr::Lit(Lit::Null) => Some(self.table.optional(base)),
+                Expr::Lit(Lit::Int(_) | Lit::Float(_)) => self.number_context(base, right),
+                _ => None,
+            })
+        };
+        let right_ty = self.value(right, right_expected);
+        if matches!(
+            self.table.values[left_ty],
+            TypeData::Error | TypeData::Never
+        ) {
+            return left_ty;
+        }
+        if let Some(expected) = expected {
+            return expected;
+        }
+        if let Some(joined) = self.table.join(base, right_ty)
+            && self.table.fits(right_ty, joined)
+        {
+            if !matches!(
+                self.table.values[right_ty],
+                TypeData::Never | TypeData::Error
+            ) {
+                self.out.exprs[right] = joined;
+            }
+            return joined;
+        }
+        self.error(
+            "branch-types",
+            self.spans.exprs[id],
+            format!(
+                "The branches give `{}` and `{}`.",
+                self.table.text(base, self.sigs),
+                self.table.text(right_ty, self.sigs)
+            ),
+        );
+        self.table.put(TypeData::Error)
+    }
     fn binary(
         &mut self,
         op: BinOp,
         left: ExprId,
         right: ExprId,
         id: ExprId,
-        _expected: Option<TypeId>,
+        expected: Option<TypeId>,
     ) -> TypeId {
         if matches!(
             op,
@@ -1688,9 +2421,35 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return self.table.put(TypeData::Error);
         }
         if op == BinOp::Coalesce {
-            self.diagnostics
-                .push(unsupported(self.spans.exprs[id], "An optional operator"));
-            return self.table.put(TypeData::Error);
+            return self.coalesce(left, right, id, expected);
+        }
+        if matches!(op, BinOp::Eq | BinOp::Ne)
+            && (matches!(self.body.exprs[left], Expr::Lit(Lit::Null))
+                || matches!(self.body.exprs[right], Expr::Lit(Lit::Null)))
+        {
+            let (value, null) = if matches!(self.body.exprs[left], Expr::Lit(Lit::Null)) {
+                (right, left)
+            } else {
+                (left, right)
+            };
+            let ty = self.value(value, None);
+            self.out.exprs[null] = ty;
+            self.out.uncoerced[null] = ty;
+            if !matches!(
+                self.table.values[ty],
+                TypeData::Optional(_) | TypeData::Foreign | TypeData::Error
+            ) {
+                self.error(
+                    "never-null",
+                    self.spans.exprs[id],
+                    format!(
+                        "`{}` is a `{}` and is never `null`.",
+                        self.text(value),
+                        self.table.text(ty, self.sigs)
+                    ),
+                );
+            }
+            return self.table.put(TypeData::Bool);
         }
         // The surrounding expected type does not reach arithmetic operands (TYP8).
         let (left_ty, right_ty) = if matches!(self.body.exprs[left], Expr::Lit(Lit::Int(_)))
@@ -1719,6 +2478,30 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.bool(left, left_ty);
             self.bool(right, right_ty);
             return self.table.put(TypeData::Bool);
+        }
+        if !matches!(op, BinOp::Eq | BinOp::Ne)
+            && (matches!(self.table.values[left_ty], TypeData::Optional(_))
+                || matches!(self.table.values[right_ty], TypeData::Optional(_)))
+        {
+            let value = if matches!(self.table.values[left_ty], TypeData::Optional(_)) {
+                left
+            } else {
+                right
+            };
+            let compare = matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge);
+            self.error(
+                if compare {
+                    "optional-compare"
+                } else {
+                    "optional-operand"
+                },
+                self.spans.exprs[value],
+                format!(
+                    "`{}` can be `null`. Test for `null` first.",
+                    self.text(value)
+                ),
+            );
+            return self.table.put(TypeData::Error);
         }
         if matches!(self.table.values[left_ty], TypeData::Int) {
             let trap = if op == BinOp::Rem && self.literal_int(right) == Some(0) {
@@ -1822,6 +2605,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.diagnostics.push(d);
         }
     }
+    fn set_local_type(&mut self, local: LocalId, ty: TypeId) {
+        if self.out.locals[local] != ty {
+            self.out.locals[local] = ty;
+            self.typing.local_changed(local);
+        }
+    }
     fn bind(&mut self, pat: PatId, mut ty: TypeId, mutable: Option<bool>) {
         self.out.pats[pat] = ty;
         if let Pat::Bind(local) = self.body.pats[pat] {
@@ -1833,6 +2622,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 ));
                 ty = self.table.put(TypeData::Error);
                 self.out.pats[pat] = ty;
+            }
+            if self.typing.replay.is_some() {
+                self.set_local_type(local, ty);
+                return;
             }
             let previous = self
                 .scopes
@@ -1857,7 +2650,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.diagnostics.push(d);
             }
             self.declared[local.index()] = true;
-            self.out.locals[local] = ty;
+            self.set_local_type(local, ty);
             let _ = mutable;
         } else if !matches!(self.body.pats[pat], Pat::Wild | Pat::Missing) {
             self.diagnostics
@@ -1870,14 +2663,25 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let mut leaves = false;
         for &id in stmts {
+            let suppressed = self.diagnostics.suppressed;
+            if leaves && !suppressed {
+                self.unreachable.push(self.spans.stmts[id]);
+                self.typing.contexts[TypingNode::Stmt(id).slot(self.body.exprs.len())]
+                    .unreachable_statement = true;
+            }
+            self.diagnostics.suppressed |= leaves;
+            let next = self.stmt(id);
+            self.diagnostics.suppressed = suppressed;
             if leaves {
+                let previous = self.diagnostics.current;
+                self.diagnostics.current = Some(self.body.exprs.len() + id.index());
                 self.error(
                     "unreachable-code",
                     self.spans.stmts[id],
                     "This code is never reached.",
                 );
+                self.diagnostics.current = previous;
             }
-            let next = self.stmt(id);
             leaves |= next;
         }
         if new_scope {
@@ -1921,6 +2725,20 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         ty
     }
     fn stmt(&mut self, id: StmtId) -> bool {
+        let slot = TypingNode::Stmt(id).slot(self.body.exprs.len());
+        self.typing.depend(self.diagnostics.current, slot);
+        if self.typing.replay.is_some() {
+            return self.typing.leaves[id.index()];
+        }
+        self.typing.contexts[slot].suppressed = self.diagnostics.suppressed;
+        let previous = self.enter_typing(TypingNode::Stmt(id));
+        let leaves = self.stmt_inner(id);
+        self.typing.leaves[id.index()] = leaves;
+        self.typing.finish(slot);
+        self.diagnostics.current = previous;
+        leaves
+    }
+    fn stmt_inner(&mut self, id: StmtId) -> bool {
         match self.body.stmts[id].clone() {
             Stmt::Bind { pat, ty, init, .. } => {
                 let expected = ty.map(|t| self.local_type(t));
@@ -1931,9 +2749,26 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Stmt::Assign { place, op, value } => {
                 let ty = self.value(place, None);
                 self.write(place);
+                if op == Some(BinOp::Coalesce) {
+                    if !matches!(
+                        self.table.values[ty],
+                        TypeData::Optional(_) | TypeData::Error
+                    ) {
+                        self.error("never-null", self.spans.exprs[place], "This place is never `null`; use an ordinary assignment instead of `??=`.");
+                    }
+                    self.value(value, Some(ty));
+                    return false;
+                }
                 let outer_assignment = self.assignment;
                 self.assignment = match self.out.res[place] {
-                    Some(Res::Local(local)) if matches!(self.body.locals[local].kind, crate::LocalKind::Let) && self.body.stmts.iter().any(|(_, st)| matches!(st, Stmt::Bind{pat,ty:None,init,..} if matches!(self.body.pats[*pat], Pat::Bind(id) if id == local) && matches!(self.body.exprs[*init], Expr::Lit(Lit::Int(_))))) => Some((value,local)),
+                    Some(Res::Local(local))
+                        if self.body.locals[local].kind == crate::LocalKind::Let
+                            && self.inferred_initializers[local.index()].is_some_and(|init| {
+                                matches!(self.body.exprs[init], Expr::Lit(Lit::Int(_)))
+                            }) =>
+                    {
+                        Some((value, local))
+                    }
                     _ => None,
                 };
                 if let Some(op) = op {
@@ -2011,6 +2846,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             } => {
                 let t = self.value(cond, None);
                 self.bool(cond, t);
+                if self.typing.replay.is_some() {
+                    return self.typing.leaves[id.index()];
+                }
                 let a = self.block(&then, true);
                 let b = otherwise.map(|b| self.block(&b, true));
                 matches!(self.table.values[a], TypeData::Never)
@@ -2020,6 +2858,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.label_name(label, id);
                 let t = self.value(cond, None);
                 self.bool(cond, t);
+                if self.typing.replay.is_some() {
+                    return false;
+                }
                 self.loops.push(label);
                 self.block(&body, true);
                 self.loops.pop();
@@ -2043,6 +2884,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 let int = self.table.put(TypeData::Int);
                 self.value(over, None);
+                if self.typing.replay.is_some() {
+                    return false;
+                }
                 self.loops.push(label);
                 self.scopes.push(FxHashMap::default());
                 self.bind(pat, int, None);
@@ -2083,14 +2927,31 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if matches!(self.table.values[self.out.exprs[id]], TypeData::Error) {
             return;
         }
+        if self.out.chains[id].is_some() {
+            self.error(
+                "assign-through-optional-chain",
+                self.spans.exprs[id],
+                "Test the receiver for `null` before assigning its field.",
+            );
+            return;
+        }
         let mut root = id;
-        while let Expr::Member { receiver, .. } = self.body.exprs[root]
-            && matches!(
-                self.out.res[root],
-                Some(Res::Field(..) | Res::ShapeField(_))
-            )
-        {
-            root = receiver;
+        loop {
+            if self.out.chains[root].is_some() {
+                break;
+            }
+            match self.body.exprs[root] {
+                Expr::Member { receiver, .. }
+                    if matches!(
+                        self.out.res[root],
+                        Some(Res::Field(..) | Res::ShapeField(_))
+                    ) =>
+                {
+                    root = receiver
+                }
+                Expr::Force(value) => root = value,
+                _ => break,
+            }
         }
         if !matches!(self.body.exprs[root], Expr::Name(_)) {
             self.error(
@@ -2126,7 +2987,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         format!("`{}` is read-only.", self.sigs.defs[&def].name),
                     );
                 }
-                self.writes.push((def, self.spans.exprs[id]));
+                self.write_fact((def, self.spans.exprs[id]));
             }
             _ => self.error(
                 "not-a-place",
@@ -2136,6 +2997,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
     fn finish_warnings(&mut self) {
+        // Only outermost unreachable statements are recorded, in source order.
         for (id, local) in self.body.locals.iter() {
             if !self.declared[id.index()]
                 || self.name(local.name).starts_with('_')
@@ -2144,6 +3006,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 continue;
             }
             let span = self.spans.locals[id];
+            let at = self
+                .unreachable
+                .partition_point(|statement| statement.start <= span.start);
+            if at > 0 && span.end <= self.unreachable[at - 1].end {
+                continue;
+            }
             if !self.used[id.index()]
                 && matches!(
                     local.kind,
@@ -2225,7 +3093,7 @@ pub fn constant_value(hir: &FileHir, body: &Body, id: ExprId) -> Option<Lit> {
         }
     };
     match &body.exprs[id] {
-        Expr::Lit(lit @ (Lit::Int(_) | Lit::Float(_) | Lit::Bool(_) | Lit::Str(_))) => {
+        Expr::Lit(lit @ (Lit::Null | Lit::Int(_) | Lit::Float(_) | Lit::Bool(_) | Lit::Str(_))) => {
             Some(lit.clone())
         }
         Expr::Template(parts) if parts.iter().all(|p| matches!(p, TemplatePart::Text(_))) => {
@@ -2416,7 +3284,7 @@ fn checked_int(value: i128) -> Option<Lit> {
 mod tests {
     use super::*;
     use crate::{ImportTarget, ResolveInput, declaration_files, lower_hir, resolve};
-    fn checked(source: &str) -> (FileHir, Signatures, FileTypes) {
+    pub(super) fn checked(source: &str) -> (FileHir, Signatures, FileTypes) {
         let mut files: Vec<_> = declaration_files()
             .iter()
             .enumerate()
@@ -2444,6 +3312,1006 @@ mod tests {
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
     }
+    fn with_body_checker(source: &str, run: impl FnOnce(&mut BodyCheck<'_, '_>)) {
+        let (hir, sigs, _) = checked(source);
+        let (item_id, item) = hir.items.iter().last().unwrap();
+        let ItemKind::Fn { sig, body } = &item.kind else {
+            panic!("function")
+        };
+        let spans = &hir.index.bodies[*body];
+        let body = &hir.bodies[*body];
+        let mut table = Table::default();
+        let result = match sig.result {
+            Some(ty) => written_type(&hir, ty, &mut table, &sigs),
+            None => table.put(TypeData::Void),
+        };
+        let globals = FxHashMap::default();
+        let initializers_no_code = initializer_flags(FileId(10), &hir);
+        let mut checker = BodyCheck::new(
+            FileId(10),
+            &hir,
+            body,
+            spans,
+            &sigs,
+            &globals,
+            &initializers_no_code,
+            &mut table,
+            result,
+            sig.result.is_some(),
+            Some(item_id),
+        );
+        for (pat, param) in body.params.iter().zip(&sig.params) {
+            let ty = written_type(&hir, param.ty, checker.table, &sigs);
+            checker.bind(*pat, ty, None);
+        }
+        checker.prepare_control();
+        checker.expr(body.root, None);
+        checker.settle_types();
+        run(&mut checker);
+    }
+
+    #[test]
+    fn control_names_respect_a_nested_shadow_of_a_never_function() {
+        let (_, _, typed) = checked(
+            "fn stop(): never { trap(\"stop\") }; export fn run(flag: bool) { if (flag) { const stop = 1; stop(); print(1) }; stop(); print(2) }",
+        );
+        let unreachable: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .filter(|error| error.code == crate::diag::row("unreachable-code").0)
+            .collect();
+        assert_eq!(unreachable.len(), 1, "{:?}", typed.diagnostics);
+        let text = "fn stop(): never { trap(\"stop\") }; export fn run(flag: bool) { if (flag) { const stop = 1; stop(); print(1) }; stop(); print(2) }";
+        assert_eq!(
+            &text[unreachable[0].span.start as usize..unreachable[0].span.end as usize],
+            "print(2)"
+        );
+    }
+
+    #[test]
+    fn a_lost_narrowing_fact_names_the_test_and_assignment() {
+        let (_, _, typed) = checked(
+            "type Note = { value: int }\nexport fn run(input: Note?) {\n  let current = input\n  if (current != null) {\n    current = null\n    print(current.value)\n  }\n}",
+        );
+        let error = typed
+            .diagnostics
+            .iter()
+            .find(|error| error.code == crate::diag::row("optional-member").0)
+            .unwrap();
+        assert_eq!(
+            error.notes,
+            ["The test on line 4 ends at the assignment on line 5."]
+        );
+    }
+
+    #[test]
+    fn ended_fact_notes_follow_field_paths_and_optional_arguments() {
+        for use_value in [
+            "print(current.value + 1)",
+            "accept(current.value)",
+            "print(-current.value)",
+        ] {
+            let source = format!(
+                "type Note = {{ value?: int }}\nfn accept(value: int) {{ print(value) }}\nexport fn run(input: Note) {{\n  let current = input\n  if (current.value != null) {{\n    current.value = null\n    {use_value}\n  }}\n}}"
+            );
+            let (_, _, typed) = checked(&source);
+            let error = typed.diagnostics.iter().find(|error| matches!(error.code, code if code == crate::diag::row("optional-operand").0 || code == crate::diag::row("type-mismatch").0)).unwrap();
+            assert_eq!(
+                error.notes,
+                ["The test on line 5 ends at the assignment on line 6."],
+                "{use_value}: {:?}",
+                typed.diagnostics
+            );
+        }
+    }
+
+    #[test]
+    fn shared_root_notes_name_normal_and_hidden_calls() {
+        for (setup, effect, expected) in [
+            (
+                "",
+                "touch()",
+                "`current` can change in the call to `touch`. Take a `const` first: `const user = current ?? return`",
+            ),
+            (
+                "const total: int = number();",
+                "_ = total",
+                "When `total` is first used, its initializer runs and can change `current`.",
+            ),
+            (
+                "type Box = { count: int = number() };",
+                "const box: Box = {}; print(box.count)",
+                "The default of the field `count` runs here and can change `current`.",
+            ),
+        ] {
+            let source = format!(
+                "type Note = {{ value: int }}; let current: Note? = null; fn touch() {{}}; fn number(): int {{ return 3 }}; {setup} export fn run() {{ if (current != null) {{ {effect}; print(current.value) }} }}"
+            );
+            let (_, _, typed) = checked(&source);
+            let error = typed
+                .diagnostics
+                .iter()
+                .find(|error| error.code == crate::diag::row("optional-member").0)
+                .unwrap();
+            assert_eq!(error.notes, [expected]);
+        }
+        let (_, _, typed) = checked(
+            "type Note = { value: int }; let current: Note? = null; const total: int = 1 + 2; export fn run() { if (current != null) { _ = total; print(current.value) } }",
+        );
+        assert!(
+            !typed
+                .diagnostics
+                .iter()
+                .any(|error| error.code == crate::diag::row("optional-member").0)
+        );
+    }
+
+    #[test]
+    fn receiver_store_proofs_are_taken_after_rhs_call_effects() {
+        for (binding, body, expected) in [
+            (
+                "",
+                "let current = input; if (current != null) { current.value = number() }",
+                true,
+            ),
+            (
+                "let current: Note? = null;",
+                "if (current != null) { current.value = number() }",
+                false,
+            ),
+        ] {
+            // M2-13 enables module-state source programs. Its HIR already lets
+            // this control distinguish a shared root from a local root.
+            let source = format!(
+                "type Note = {{ value: int }}; {binding} fn number(): int {{ return 3 }}; export fn run(input: Note?) {{ {body} }}"
+            );
+            let (hir, _, typed) = checked(&source);
+            let (_, item) = hir.items.iter().last().unwrap();
+            let ItemKind::Fn { body, .. } = item.kind else {
+                unreachable!()
+            };
+            let mut receivers = 0;
+            for (_, statement) in hir.bodies[body].stmts.iter() {
+                if let Stmt::Assign { place, .. } = statement
+                    && let Expr::Member { receiver, .. } = hir.bodies[body].exprs[*place]
+                {
+                    assert!(
+                        typed.bodies[body].narrowed[receiver],
+                        "the guard proves the receiver before the RHS"
+                    );
+                    assert_eq!(typed.bodies[body].store_narrowed[receiver], expected);
+                    receivers += 1;
+                }
+            }
+            assert_eq!(receivers, 1);
+        }
+    }
+
+    #[test]
+    fn flow_loop_phis_include_mutating_argument_writes() {
+        let (mut hir, signatures, _) = checked(
+            "fn clear(&value: int?) { print(value ?? 0) }; export fn run(flag: bool) { let value: int? = 1; while (flag) { print(value + 1); clear(value) } }; export fn main() {}",
+        );
+        // Native & passing has a later owner. Supply its canonical HIR argument
+        // directly; the write must be inferred from the contract, not the body.
+        for body_index in 0..hir.bodies.len() {
+            let body = &mut hir.bodies[BodyId::new(body_index)];
+            for index in 0..body.exprs.len() {
+                let id = ExprId::new(index);
+                let call = matches!(body.exprs[id], Expr::Call { callee, .. } if matches!(body.exprs[callee], Expr::Name(name) if hir.names.name(name) == "clear"));
+                if call
+                    && let Expr::Call { args, .. } = &mut body.exprs[id]
+                    && let Arg::Value(value) = args[0]
+                {
+                    args[0] = Arg::Mut(value);
+                }
+            }
+        }
+        let typed = check(FileId(10), &hir, &signatures, &Configs::default());
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == crate::diag::row("optional-operand").0),
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn a_redundant_optional_call_of_a_named_never_function_still_cuts_flow() {
+        let (_, _, typed) = checked("export fn main() { trap?.(\"stop\"); print(1) }");
+        let codes: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect();
+        assert!(codes.contains(&crate::diag::row("redundant-null-check").0));
+        assert!(codes.contains(&crate::diag::row("unreachable-code").0));
+        assert_eq!(codes.len(), 2);
+    }
+
+    #[test]
+    fn flow_graph_size_does_not_multiply_reads_by_loop_edges() {
+        let mut counts = Vec::new();
+        for size in [1_000, 16_000] {
+            let source = format!(
+                "export fn run(flag: bool, value: int?) {{ if (value != null) {{ while (flag) {{ {} }} }} }}",
+                "print(value + 1);".repeat(size)
+            );
+            with_body_checker(&source, |checker| {
+                checker.run_narrow();
+                assert!(checker.diagnostics.is_empty());
+                let (versions, phis) = checker.flow.as_ref().unwrap().version_counts();
+                assert_eq!(phis, 0, "a loop with no relevant writes needs no phi");
+                counts.push(versions);
+            });
+        }
+        assert_eq!(counts[0], counts[1]);
+    }
+
+    #[test]
+    fn flow_graph_scoped_bindings_grow_linearly_in_nested_loops() {
+        for depth in [8, 32] {
+            let mut source = "export fn run(flag: bool) {".to_owned();
+            for level in 0..depth {
+                source.push_str(&format!("const value{level}: int? = 1; if (flag) {{ while (flag) {{ print(value{level} + 1);"));
+            }
+            source.push_str(&"}}".repeat(depth));
+            source.push('}');
+            with_body_checker(&source, |checker| {
+                checker.run_narrow();
+                assert!(checker.diagnostics.is_empty());
+                let (versions, phis) = checker.flow.as_ref().unwrap().version_counts();
+                assert_eq!(phis, 0);
+                assert!(
+                    versions <= depth * 3 + 2,
+                    "{versions} versions for {depth} scopes"
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn flow_retypes_a_conditional_without_poisoning_its_valid_branch() {
+        let (hir, _, typed) = checked(
+            "type User = { name: string }; export fn choose(value: User?): string { return value == null ? \"missing\" : value.name }; export fn main() {}",
+        );
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        for (body, source) in hir.bodies.iter() {
+            for (id, expression) in source.exprs.iter() {
+                if matches!(expression, Expr::Cond { .. }) {
+                    assert_eq!(typed.types[typed.bodies[body].exprs[id]], TypeData::String);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn flow_narrows_guards_logic_and_early_exit() {
+        for body in [
+            "if (value != null) { print(value.name) }",
+            "if (value != null && value.name == \"Ada\") { print(value.name) }",
+            "if (value == null || value.name == \"Ada\") { print(value?.name) }",
+            "_ = value ?? return; print(value.name)",
+        ] {
+            let source = format!(
+                "type User = {{ name: string }}; export fn show(value: User?) {{ {body} }}; export fn main() {{}}"
+            );
+            let (_, _, typed) = checked(&source);
+            assert!(
+                typed.diagnostics.is_empty(),
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+        }
+    }
+
+    #[test]
+    fn flow_loop_phis_and_inferred_types_reach_the_least_solution() {
+        let (_, _, typed) = checked(
+            r#"
+fn show(value: int?) { print(value ?? 0) }
+export fn count(flag: bool) {
+  let x: int? = 1
+  while (flag) {
+    const y = x
+    x = 5
+    show(x)
+    print(y + 1)
+    x = null
+  }
+}
+export fn main() {}
+"#,
+        );
+        let codes: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect();
+        assert_eq!(
+            codes,
+            [crate::diag::row("optional-operand").0],
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn flow_keeps_parent_and_sibling_facts_but_kills_written_descendants() {
+        for (assignment, expected) in [
+            ("copy.count = 1", None),
+            ("copy = { child: null, count: 0 }", Some("optional-member")),
+        ] {
+            let source = format!(
+                "type User = {{ name: string }}; type Root = {{ child?: User, count: int }}; export fn show(root: Root) {{ let copy = root; if (copy.child != null) {{ {assignment}; print(copy.child.name) }} }}; export fn main() {{}}"
+            );
+            let (_, _, typed) = checked(&source);
+            let codes: Vec<_> = typed
+                .diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code)
+                .collect();
+            let expected: Vec<_> = expected
+                .into_iter()
+                .map(|name| crate::diag::row(name).0)
+                .collect();
+            assert_eq!(codes, expected, "{source}: {:?}", typed.diagnostics);
+        }
+    }
+
+    #[test]
+    fn flow_loop_break_exit_preserves_its_surviving_non_null_fact() {
+        let (_, _, typed) = checked(
+            r#"
+type User = { name: string }
+export fn show(value: User?) {
+  while (true) {
+    if (value == null) { return }
+    break
+  }
+  print(value.name)
+}
+export fn main() {}
+"#,
+        );
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+    }
+
+    #[test]
+    fn a_bad_callee_still_resolves_its_argument_nodes() {
+        let (_, _, typed) = checked("export fn main() { const value = 1; value(unknown) }");
+        let codes: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                crate::diag::row("not-callable").0,
+                crate::diag::row("unknown-name").0
+            ]
+        );
+    }
+
+    #[test]
+    fn exit_retyping_uses_its_saved_loop_context() {
+        with_body_checker(
+            r#"
+export fn run(flag: bool, value: int?): int {
+  outer: while (flag) {
+    print(value ?? break outer)
+  }
+  return value ?? 0
+}
+"#,
+            |checker| {
+                assert!(checker.diagnostics.is_empty());
+                for (id, expression) in checker.body.exprs.iter() {
+                    if matches!(expression, Expr::Break(_)) {
+                        checker.typing.enqueue(id.index());
+                    }
+                }
+                checker.settle_types();
+                assert!(checker.diagnostics.is_empty());
+            },
+        );
+    }
+
+    #[test]
+    fn type_wakeups_do_not_replay_unrelated_loop_statements() {
+        let mut counts = Vec::new();
+        for size in [1_000, 16_000] {
+            let source = format!(
+                "export fn run(flag: bool) {{ let x = 1; while (flag) {{ const y = x; x = 5; print(y + 1); {} x = 2 }} }}",
+                "print(0);".repeat(size)
+            );
+            with_body_checker(&source, |checker| {
+                let x = checker
+                    .body
+                    .locals
+                    .iter()
+                    .find(|(_, local)| checker.name(local.name) == "x")
+                    .unwrap()
+                    .0;
+                let optional = checker.table.optional(checker.out.locals[x]);
+                checker.set_local_type(x, optional);
+                checker.settle_types();
+                let errors: Vec<_> = checker.diagnostics.iter().map(|error| error.code).collect();
+                assert_eq!(errors, [crate::diag::row("optional-operand").0]);
+                for (id, expression) in checker.body.exprs.iter() {
+                    if matches!(expression, Expr::Lit(Lit::Int(text)) if text.as_ref() == "0") {
+                        assert_eq!(
+                            checker.typing.visits[id.index()],
+                            0,
+                            "unrelated literal was retyped"
+                        );
+                    }
+                }
+                counts.push(checker.typing.visits.iter().sum::<usize>());
+            });
+        }
+        assert!(counts[0] > 0);
+        assert_eq!(
+            counts[0], counts[1],
+            "loop size changed the affected dependency graph"
+        );
+    }
+
+    #[test]
+    fn type_wakeups_replace_optional_chain_types_and_redundancy_diagnostics() {
+        with_body_checker(
+            "export fn run() { let x = \"hi\"; print(x?.count()); x = \"bye\" }",
+            |checker| {
+                let errors: Vec<_> = checker.diagnostics.iter().map(|error| error.code).collect();
+                assert_eq!(errors, [crate::diag::row("redundant-null-check").0]);
+                let x = checker
+                    .body
+                    .locals
+                    .iter()
+                    .find(|(_, local)| checker.name(local.name) == "x")
+                    .unwrap()
+                    .0;
+                let optional = checker.table.optional(checker.out.locals[x]);
+                checker.set_local_type(x, optional);
+                checker.settle_types();
+                assert!(checker.diagnostics.is_empty());
+                let call = checker
+                    .body
+                    .exprs
+                    .iter()
+                    .find_map(|(id, expression)| match expression {
+                        Expr::Call { callee, .. }
+                            if matches!(checker.body.exprs[*callee], Expr::Member { .. }) =>
+                        {
+                            Some(id)
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                assert!(
+                    matches!(checker.table.values[checker.out.exprs[call]], TypeData::Optional(inner) if checker.table.values[inner] == TypeData::Int)
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn inferred_type_changes_wake_transitive_reads_past_an_intervening_write() {
+        with_body_checker(
+            r#"
+export fn run(flag: bool) {
+  let x = 1
+  while (flag) {
+    const y = x
+    x = 5
+    print(y + 1)
+    x = 2
+  }
+}
+"#,
+            |checker| {
+                assert!(checker.diagnostics.is_empty());
+                let x = checker
+                    .body
+                    .locals
+                    .iter()
+                    .find(|(_, local)| checker.name(local.name) == "x")
+                    .unwrap()
+                    .0;
+                let y = checker
+                    .body
+                    .locals
+                    .iter()
+                    .find(|(_, local)| checker.name(local.name) == "y")
+                    .unwrap()
+                    .0;
+                let int = checker.out.locals[x];
+                let optional = checker.table.optional(int);
+                let facts = (
+                    checker.calls.clone(),
+                    checker.out.cfg.blocks[checker.out.cfg.entry].events.len(),
+                );
+                checker.set_local_type(x, optional);
+                checker.settle_types();
+                assert_eq!(checker.out.locals[y], optional);
+                let errors: Vec<_> = checker.diagnostics.iter().map(|error| error.code).collect();
+                assert_eq!(errors, [crate::diag::row("optional-operand").0]);
+                assert_eq!(checker.calls.clone(), facts.0);
+                assert_eq!(
+                    checker.out.cfg.blocks[checker.out.cfg.entry].events.len(),
+                    facts.1
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn node_retyping_retains_closed_scope_binding_identities() {
+        with_body_checker(
+            r#"
+export fn run() {
+  let x = 1
+  if (true) { const y = x; print(y + 1) }
+  if (true) { const x = "shadow"; print(x) }
+  x = 2
+}
+"#,
+            |checker| {
+                let x = checker
+                    .body
+                    .locals
+                    .iter()
+                    .find(|(_, local)| checker.name(local.name) == "x")
+                    .unwrap()
+                    .0;
+                let optional = checker.table.optional(checker.out.locals[x]);
+                checker.set_local_type(x, optional);
+                checker.settle_types();
+                let errors: Vec<_> = checker.diagnostics.iter().collect();
+                assert_eq!(errors.len(), 1, "{errors:?}");
+                assert_eq!(errors[0].code, crate::diag::row("optional-operand").0);
+                let at = errors[0].span;
+                assert_eq!(&checker.hir.text[at.start as usize..at.end as usize], "y");
+            },
+        );
+    }
+
+    #[test]
+    fn node_retyping_preserves_value_and_callee_contexts_and_reachability() {
+        with_body_checker(
+            r#"
+fn take(value: int) { print(value) }
+fn next(): int { return 3 }
+export fn run() {
+  let x = 1
+  take(x)
+  print(next())
+  x = 2
+  return
+  print(x + 1)
+}
+"#,
+            |checker| {
+                let x = checker
+                    .body
+                    .locals
+                    .iter()
+                    .find(|(_, local)| checker.name(local.name) == "x")
+                    .unwrap()
+                    .0;
+                let optional = checker.table.optional(checker.out.locals[x]);
+                let calls = checker.calls.clone();
+                // Force a named callee to be revisited as well as the value reads.
+                for (id, expr) in checker.body.exprs.iter() {
+                    if matches!(expr, Expr::Name(name) if checker.name(*name) == "take")
+                        && matches!(checker.out.res[id], Some(Res::Def(_)))
+                    {
+                        checker.typing.enqueue(id.index());
+                    }
+                }
+                checker.set_local_type(x, optional);
+                checker.settle_types();
+                let errors: Vec<_> = checker.diagnostics.iter().map(|error| error.code).collect();
+                assert_eq!(errors.len(), 2, "{errors:?}");
+                assert!(errors.contains(&crate::diag::row("type-mismatch").0));
+                assert!(errors.contains(&crate::diag::row("unreachable-code").0));
+                assert_eq!(checker.calls.clone(), calls);
+            },
+        );
+    }
+
+    #[test]
+    fn retyping_replaces_only_that_expression_diagnostics() {
+        let (hir, sigs, _) = checked("export fn main() { print(null); print(null) }");
+        let (body_id, body) = hir.bodies.iter().last().unwrap();
+        let nulls: Vec<_> = body
+            .exprs
+            .iter()
+            .filter_map(|(id, expr)| matches!(expr, Expr::Lit(Lit::Null)).then_some(id))
+            .collect();
+        let mut table = Table::default();
+        let int = table.put(TypeData::Int);
+        let optional = table.optional(int);
+        let globals = FxHashMap::default();
+        let initializers_no_code = initializer_flags(FileId(10), &hir);
+        let mut checker = BodyCheck::new(
+            FileId(10),
+            &hir,
+            body,
+            &hir.index.bodies[body_id],
+            &sigs,
+            &globals,
+            &initializers_no_code,
+            &mut table,
+            int,
+            true,
+            None,
+        );
+        checker.value(nulls[0], None);
+        checker.value(nulls[1], None);
+        assert_eq!(checker.diagnostics.iter().count(), 2);
+        checker.value(nulls[0], Some(optional));
+        let errors = checker.diagnostics.finish();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, crate::diag::row("null-no-type").0);
+        assert_eq!(errors[0].span, hir.index.bodies[body_id].exprs[nulls[1]]);
+    }
+
+    #[test]
+    fn an_unreachable_statement_keeps_only_its_reachability_diagnostic() {
+        let (hir, _, typed) = checked(
+            r#"
+export fn main() {
+  return
+  const missing: int = "wrong"
+  if (true) { let unused = 1; print(unknown) }
+}
+"#,
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        let errors: Vec<_> = typed.diagnostics.iter().map(|error| error.code).collect();
+        assert_eq!(
+            errors,
+            vec![crate::diag::row("unreachable-code").0],
+            "{:?}",
+            typed.diagnostics
+        );
+        let edit = &typed.diagnostics[0].fixes[0].edits[0];
+        assert!(typed.diagnostics[0].fixes[0].safe);
+        let mut repaired = hir.text.to_string();
+        repaired.replace_range(edit.span.start as usize..edit.span.end as usize, &edit.text);
+        let (_, _, repaired) = checked(&repaired);
+        assert!(
+            repaired.diagnostics.is_empty(),
+            "{:?}",
+            repaired.diagnostics
+        );
+    }
+
+    #[test]
+    fn unreachable_parts_of_a_reachable_statement_keep_their_diagnostics() {
+        let (_, _, typed) = checked(
+            r#"
+type User = { name: string }
+fn take(first: int, second: string) { print(first); print(second) }
+export fn check(value: User?) {
+  take(trap("stop"), value.name)
+}
+export fn main() {}
+"#,
+        );
+        assert_eq!(typed.diagnostics.len(), 1, "{:?}", typed.diagnostics);
+        assert_eq!(
+            typed.diagnostics[0].code,
+            crate::diag::row("optional-member").0
+        );
+    }
+
+    #[test]
+    fn optional_chain_parts_keep_field_resolutions_and_inner_types() {
+        let (hir, _, typed) = checked(
+            "type Leaf = { text: string }; type Root = { leaf?: Leaf }; fn root(value: Root?): Root? { return value }; export fn main() { print(root(null)?.leaf!.text) }",
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let (body_id, body) = hir.bodies.iter().last().unwrap();
+        let checked = &typed.bodies[body_id];
+        for (id, expression) in body.exprs.iter() {
+            if let Expr::Member { name, .. } = expression {
+                assert!(checked.res[id].is_some(), "{id:?}: {expression:?}");
+                let chain = checked.chains[id].expect("member belongs to the chain");
+                assert!(chain.nullable);
+                if hir.names.name(*name) == "text" {
+                    assert_eq!(typed.types[chain.inner], TypeData::String);
+                    assert_eq!(
+                        typed.types[checked.exprs[id]],
+                        TypeData::Optional(chain.inner)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn checked_unwrap_places_keep_the_mutability_of_their_root() {
+        let (hir, _, typed) = checked(
+            "type Note = { text: string }; fn keep(value: Note?): Note? { return value }; export fn main() { let copy = keep({ text: \"original\" }); copy!.text = \"changed\"; print(copy!.text) }",
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let (_, _, readonly) = checked(
+            "type Note = { text: string }; export fn main() { const value: Note? = null; value!.text = \"changed\" }",
+        );
+        assert_eq!(readonly.diagnostics.len(), 1, "{:?}", readonly.diagnostics);
+        assert_eq!(
+            readonly.diagnostics[0].code,
+            crate::diag::row("assign-to-read-only").0
+        );
+    }
+
+    #[test]
+    fn a_null_constant_has_no_lazy_initializer() {
+        let (hir, _, typed) =
+            checked("export const missing: int? = null; export fn main() { print(missing ?? 7) }");
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let declaration = hir
+            .summary
+            .decls
+            .iter()
+            .find(|declaration| declaration.name.as_ref() == "missing")
+            .unwrap();
+        let crate::DeclKind::Const(binding) = &declaration.kind else {
+            panic!("constant summary")
+        };
+        assert!(
+            binding.literal,
+            "null cannot execute a shared-state initializer"
+        );
+        let (_, item) = hir
+            .items
+            .iter()
+            .find(|(_, item)| hir.names.name(item.name) == "missing")
+            .unwrap();
+        let ItemKind::Const { init, .. } = item.kind else {
+            panic!("constant")
+        };
+        assert_eq!(
+            constant_value(&hir, &hir.bodies[init], hir.bodies[init].root),
+            Some(Lit::Null)
+        );
+        assert!(
+            typed
+                .local_facts
+                .fns
+                .iter()
+                .any(|function| function.constant)
+        );
+    }
+
+    #[test]
+    fn conditional_joins_are_independent_of_branch_order() {
+        let source = r#"
+export fn choose(flag: bool) {
+  const a = flag ? null : 1
+  const b = flag ? 1 : null
+  const c = flag ? 9007199254740992 : 0.0
+  const d = flag ? 0.0 : 9007199254740992
+  print(a ?? 0)
+  print(b ?? 0)
+  print(c)
+  print(d)
+}
+export fn main() {}
+"#;
+        let (hir, _, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let (_, item) = hir
+            .items
+            .iter()
+            .find(|(_, item)| hir.names.name(item.name) == "choose")
+            .unwrap();
+        let ItemKind::Fn { body, .. } = item.kind else {
+            panic!("function")
+        };
+        for (local, binding) in hir.bodies[body].locals.iter() {
+            let ty = typed.bodies[body].locals[local];
+            match hir.names.name(binding.name) {
+                "a" | "b" => assert!(
+                    matches!(typed.types[ty], TypeData::Optional(inner) if typed.types[inner] == TypeData::Int)
+                ),
+                "c" | "d" => assert_eq!(typed.types[ty], TypeData::Float),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn optional_record_context_reaches_the_record_literal() {
+        let (hir, sigs, typed) = checked(
+            "type User = { name: string }; export fn user(): User? { return { name: \"Ada\" } }; export fn main() {}",
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+    }
+
+    #[test]
+    fn optional_uses_require_a_non_null_value() {
+        for (function, error) in [
+            (
+                "export fn f(value: User?) { print(value.name) }",
+                "optional-member",
+            ),
+            (
+                "export fn f(value: int?) { print(value + 1) }",
+                "optional-operand",
+            ),
+            (
+                "export fn f(value: int?) { print(-value) }",
+                "optional-operand",
+            ),
+            (
+                "export fn f(value: int?) { print(value < 1) }",
+                "optional-compare",
+            ),
+        ] {
+            let source =
+                format!("type User = {{ name: string }}; {function}; export fn main() {{}}");
+            let (hir, _, typed) = checked(&source);
+            assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+            assert_eq!(
+                typed.diagnostics.len(),
+                1,
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+            assert_eq!(
+                typed.diagnostics[0].code,
+                crate::diag::row(error).0,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn optional_operator_errors_and_redundant_checks_do_not_cascade() {
+        for (function, error) in [
+            (
+                "export fn f(value: int): int { return value ?? 7 }",
+                "redundant-null-check",
+            ),
+            (
+                "export fn f(value: int): int { return value! }",
+                "redundant-null-check",
+            ),
+            (
+                "export fn f(value: int): bool { return value == null }",
+                "never-null",
+            ),
+            (
+                "export fn f(): bool { return null == null }",
+                "null-no-type",
+            ),
+            (
+                "export fn f(value: int?): int { return value ?? \"wrong\" }",
+                "type-mismatch",
+            ),
+            (
+                "export fn f(value: int?): int { return value ?? print(1) }",
+                "void-value",
+            ),
+        ] {
+            let source = format!("{function}\nexport fn main() {{}}");
+            let (hir, _, typed) = checked(&source);
+            assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+            assert_eq!(
+                typed.diagnostics.len(),
+                1,
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+            assert_eq!(
+                typed.diagnostics[0].code,
+                crate::diag::row(error).0,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn optional_operators_use_context_and_null_tests_work_in_both_orders() {
+        let source = r#"
+export fn fallback(value: int?): int { return value ?? 7 }
+export fn unwrap(value: int?): int { return value! }
+export fn absent(): int { return null ?? 7 }
+export fn stop(value: int?): int { return value ?? trap("missing") }
+export fn testLeft(value: int?): bool { return null == value }
+export fn testRight(value: int?): bool { return value != null }
+export fn main() {}
+"#;
+        let (hir, sigs, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+    }
+
+    #[test]
+    fn optional_conversion_does_not_convert_inside_an_optional() {
+        let mut table = Table::default();
+        let int = table.put(TypeData::Int);
+        let float = table.put(TypeData::Float);
+        let string = table.put(TypeData::String);
+        let optional_int = table.put(TypeData::Optional(int));
+        let optional_float = table.put(TypeData::Optional(float));
+        assert!(table.fits(int, optional_int));
+        assert!(table.fits(int, optional_float));
+        assert!(table.fits(float, optional_float));
+        assert!(!table.fits(optional_int, optional_float));
+        assert!(!table.fits(optional_int, int));
+        assert!(!table.fits(string, optional_int));
+    }
+
+    #[test]
+    fn null_requires_optional_context_and_reports_one_error_per_literal() {
+        let (hir, _, typed) = checked(
+            "export fn main() { const missing = null; const bad: int = null; print(missing); print(bad) }",
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        let codes: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                crate::diag::row("null-no-type").0,
+                crate::diag::row("type-mismatch").0
+            ]
+        );
+    }
+
+    #[test]
+    fn optional_literals_take_the_expected_type_and_values_lift_once() {
+        let source = r#"
+fn keep(value: int?): int? { return value }
+fn number(value: float?): float? { return value }
+export fn main() {
+  let value: int? = null
+  value = 1
+  keep(value)
+  number(1)
+  number(null)
+}
+"#;
+        let (hir, sigs, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let (_, main) = hir
+            .items
+            .iter()
+            .find(|(_, item)| hir.names.name(item.name) == "main")
+            .unwrap();
+        let ItemKind::Fn { body, .. } = main.kind else {
+            panic!("main function")
+        };
+        let body_types = &typed.bodies[body];
+        for (id, expr) in hir.bodies[body].exprs.iter() {
+            if let Expr::Lit(Lit::Null) = expr {
+                assert!(matches!(
+                    typed.types[body_types.exprs[id]],
+                    TypeData::Optional(_)
+                ));
+            }
+        }
+    }
+
     #[test]
     fn named_records_check_construction_projection_calls_and_nested_writes() {
         let source = r#"
@@ -2769,6 +4637,85 @@ export fn main() {
         assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
         assert!(types.diagnostics.is_empty(), "{:?}", types.diagnostics);
     }
+    fn reachable_call_count(body: &BodyTypes) -> usize {
+        let mut seen = vec![false; body.cfg.blocks.len()];
+        let mut pending = vec![body.cfg.entry];
+        let mut calls = 0;
+        while let Some(block) = pending.pop() {
+            if std::mem::replace(&mut seen[block.index()], true) {
+                continue;
+            }
+            calls += body.cfg.blocks[block]
+                .events
+                .iter()
+                .filter(|event| event.kind == EventKind::Call)
+                .count();
+            pending.extend(&body.cfg.blocks[block].succ);
+        }
+        calls
+    }
+
+    #[test]
+    fn the_reused_graph_keeps_syntax_edges_and_literal_true_loop_exits() {
+        for (source, calls) in [
+            (
+                "export fn main() { while (true) { print(1) }; print(2) }",
+                1,
+            ),
+            (
+                "export fn main() { while (true) { print(1); break }; print(2) }",
+                2,
+            ),
+            (
+                "export fn main() { while (false) { print(1) }; print(2) }",
+                2,
+            ),
+            (
+                "export fn main() { if (true) { print(1) } else { print(2) } }",
+                2,
+            ),
+            ("export fn main() { trap(\"stop\"); print(2) }", 1),
+            (
+                "export fn main() { _ = false && (trap(\"stop\") == 0); print(2) }",
+                2,
+            ),
+        ] {
+            let (_, _, typed) = checked(source);
+            let (_, body) = typed.bodies.iter().last().unwrap();
+            assert_eq!(reachable_call_count(body), calls, "{source}");
+        }
+    }
+
+    #[test]
+    fn inferred_expression_types_do_not_change_source_graph_edges() {
+        let source =
+            "export fn run(value: int?) { if (value != null) { print(value + 1) }; print(0) }";
+        let mut shapes = Vec::new();
+        for poison in [false, true] {
+            with_body_checker(source, |checker| {
+                if poison {
+                    let never = checker.table.put(TypeData::Never);
+                    for index in 0..checker.body.exprs.len() {
+                        checker.out.exprs[ExprId::new(index)] = never;
+                        checker.out.uncoerced[ExprId::new(index)] = never;
+                    }
+                }
+                checker.run_narrow();
+                checker.finish_flow_graph();
+                shapes.push(
+                    checker
+                        .out
+                        .cfg
+                        .blocks
+                        .iter()
+                        .map(|(_, block)| block.succ.clone())
+                        .collect::<Vec<_>>(),
+                );
+            });
+        }
+        assert_eq!(shapes[0], shapes[1]);
+    }
+
     #[test]
     fn scalar_cfg_has_branches_backedges_and_ordered_writes() {
         let (_, _, typed) = checked(

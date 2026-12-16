@@ -108,6 +108,12 @@ export function cn_flush(): void {
 
 const CN_MARK: symbol = Symbol.for("canoa.trap");
 
+/** Checked unwrap of an optional (ERR2). */
+export function cn_unwrap<T>(value: T | null): T {
+  if (value == null) cn_trap("null value");
+  return value;
+}
+
 /** Raises the trap with the line `canoa: trap: <text>`: an `Error` marked with `Symbol.for("canoa.trap")`. */
 export function cn_trap(text: string): never {
   throw Object.assign(new Error("canoa: trap: " + text), { [CN_MARK]: true });

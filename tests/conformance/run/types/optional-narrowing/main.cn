@@ -1,0 +1,107 @@
+type User = { name: string }
+type Root = { child?: User, count: int }
+
+fn next(value: int?): int {
+  if (value == null) {
+    return -1
+  }
+  return value + 1
+}
+
+fn name(value: User?): string {
+  if (value == null) {
+    return "missing"
+  }
+  return value.name
+}
+
+fn assigned(value: int?): int {
+  let current = value
+  current = 3
+  return current + 1
+}
+
+fn loop_exit(value: User?): string {
+  let current = value
+  while (true) {
+    if (current == null) {
+      current = { name: "replacement" }
+    }
+    break
+  }
+  return current.name
+}
+
+fn continues(value: int?, limit: int): int {
+  let current = value
+  let count = 0
+  while (count < limit) {
+    if (current == null) {
+      current = 2
+      count += 1
+      continue
+    }
+    count += current
+    current = null
+  }
+  return count
+}
+
+fn logic(value: User?): bool {
+  return value != null && value.name == "Ada"
+}
+
+fn either(value: User?): bool {
+  return value == null || value.name == "Ada"
+}
+
+fn choose(value: User?): string {
+  return value == null ? "missing" : value.name
+}
+
+fn chain(value: Root?): string {
+  if (value?.child != null) {
+    return value.child.name
+  }
+  return "none"
+}
+
+fn copied(value: Root) {
+  let copy = value
+  const saved = copy
+  if (copy.child != null) {
+    copy.count = 2
+    copy.child.name = "changed"
+    print(saved.child?.name)
+    print(copy.child.name)
+  }
+}
+
+fn early(value: User?) {
+  _ = value ?? return
+  print(value.name)
+}
+
+export fn main() {
+  print(next(null))
+  print(next(2))
+  print(name(null))
+  print(name({ name: "Ada" }))
+  print(assigned(null))
+  print(loop_exit(null))
+  print(loop_exit({ name: "present" }))
+  print(continues(null, 4))
+  print(continues(3, 4))
+  print(logic(null))
+  print(logic({ name: "Ada" }))
+  print(either(null))
+  print(either({ name: "Bob" }))
+  print(choose(null))
+  print(choose({ name: "choice" }))
+  print(chain(null))
+  print(chain({ count: 0 }))
+  print(chain({ child: { name: "chain" }, count: 0 }))
+  copied({ child: { name: "original" }, count: 0 })
+  early(null)
+  early({ name: "early" })
+}

@@ -1,0 +1,35 @@
+import {
+  missing,
+  whole,
+  fraction,
+  choice,
+  word,
+  empty,
+  noText,
+  Note,
+  missingRecord,
+  large,
+} from "./values"
+
+fn keep(value: string?): string? {
+  return value
+}
+
+fn keepNote(value: Note?): Note? {
+  return value
+}
+
+export fn main() {
+  print(missing)
+  print(keepNote(missingRecord) == null)
+  print(large)
+  print(whole)
+  print(fraction)
+  print(choice)
+  print(word)
+  print(empty)
+  print(noText)
+  const saved = keep(word)
+  print(saved)
+  print(word)
+}

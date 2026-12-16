@@ -1,0 +1,9 @@
+fn flag(value: bool): bool {
+  return value
+}
+
+export fn main() {
+  print("before")
+  print(flag(false) || trap("or fallback"))
+  print("after")
+}

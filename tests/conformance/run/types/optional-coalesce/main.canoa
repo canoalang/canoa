@@ -1,0 +1,44 @@
+type Note = { text: string }
+
+fn note(value: Note?): Note? {
+  return value
+}
+
+fn text(value: string?): string? {
+  return value
+}
+
+fn whole(value: int?): int? {
+  return value
+}
+
+fn fallback(): string {
+  print("fallback")
+  return "fallback"
+}
+
+export fn main() {
+  const original = note({ text: "original" })
+  let copy: Note = original ?? { text: "fallback" }
+  copy.text = "changed"
+  print(original!.text)
+  print(copy.text)
+  const missing = note(null)
+  let fresh: Note = missing ?? { text: "fresh" }
+  fresh.text = "new"
+  print(missing == null)
+  print(fresh.text)
+  const saved = text("saved")
+  print(saved ?? "fallback")
+  print(saved!)
+  print(saved ?? `value: ${fallback()}`)
+  print(text(null) ?? `value: ${fallback()}`)
+  print(whole(7) ?? 2.5)
+  print(whole(null) ?? 2.5)
+  print(whole(7) ?? whole(9))
+  print(whole(null) ?? whole(null))
+  print(saved ?? `number: ${7}`)
+  print(text(null) ?? `number: ${7}`)
+  print(saved ?? text(null))
+  print(saved!)
+}

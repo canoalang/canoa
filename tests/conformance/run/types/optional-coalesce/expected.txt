@@ -1,0 +1,17 @@
+original
+changed
+true
+new
+saved
+saved
+saved
+fallback
+value: fallback
+7
+2.5
+7
+null
+saved
+number: 7
+saved
+saved

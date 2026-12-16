@@ -1,0 +1,10 @@
+fn whole(value: int?): int? {
+  return value
+}
+
+export fn main() {
+  let value = whole(null)
+  print("before")
+  value ??= trap("assignment fallback")
+  print(value)
+}

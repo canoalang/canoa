@@ -12,6 +12,8 @@ class CnTrap(val line: String) : RuntimeException(line)
 /** Raises the trap whose first line is `canoa: trap: <text>` (ERR2). */
 fun cnTrap(text: String): Nothing = throw CnTrap("canoa: trap: $text")
 
+fun <T> cnUnwrap(value: T?): T = value ?: cnTrap("null value")
+
 /** `assert(condition, message)` outside a test: the trap `assertion failed`; the message is not written (MOD4). */
 fun cnAssert(condition: Boolean, message: String = "") {
     if (!condition) cnTrap("assertion failed")

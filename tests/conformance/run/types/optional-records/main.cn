@@ -1,0 +1,17 @@
+type Note = { text: string }
+
+fn keep(value: Note?): Note? {
+  return value
+}
+
+export fn main() {
+  const original = keep({ text: "original" })
+  let copy = keep(original)
+  copy!.text = "changed"
+  const missing = keep(null)
+  print(original != null)
+  print(copy != null)
+  print(missing == null)
+  print(original!.text)
+  print(copy!.text)
+}

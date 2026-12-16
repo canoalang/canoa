@@ -32,6 +32,7 @@ fn trim(
         let mut before = Vec::new();
         let mut stopped = None;
         for value in values {
+            note_breaks(value, loops);
             if let Some(never) = first(value, types, &mut before) {
                 stopped = Some(never);
                 break;
@@ -102,13 +103,53 @@ fn first<'a>(
     before: &mut Vec<&'a Expr>,
 ) -> Option<&'a Expr> {
     let start = before.len();
-    let children: Vec<&Expr> = match &value.kind {
+    for child in children(value, false) {
+        if let Some(never) = first(child, types, before) {
+            return Some(never);
+        }
+        before.push(child);
+    }
+    before.truncate(start);
+    (types[value.ty] == Type::Never).then_some(value)
+}
+
+fn note_breaks(value: &Expr, loops: &mut [(Option<LabelId>, bool)]) {
+    let mut pending = vec![value];
+    while let Some(value) = pending.pop() {
+        if let ExprKind::Exit(Exit::Break(label)) = &value.kind
+            && let Some((_, exits)) = loops
+                .iter_mut()
+                .rev()
+                .find(|(current, _)| label.is_none() || current == label)
+        {
+            *exits = true;
+        }
+        pending.extend(children(value, true));
+    }
+}
+
+fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
+    match &value.kind {
+        ExprKind::Exit(Exit::Return(Some(value))) => vec![value],
+        ExprKind::Exit(_) => Vec::new(),
         ExprKind::Call(call) => call.args.iter().map(|Arg::Value(value)| value).collect(),
         ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
-        ExprKind::Unary { operand, .. } => vec![operand],
+        ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => vec![operand],
         ExprKind::Binary { lhs, rhs, .. } => vec![lhs, rhs],
-        ExprKind::And(lhs, _) | ExprKind::Or(lhs, _) => vec![lhs],
-        ExprKind::Cond { cond, .. } => vec![cond],
+        ExprKind::And(lhs, rhs) | ExprKind::Or(lhs, rhs) | ExprKind::Coalesce(lhs, rhs) => {
+            if conditional {
+                vec![lhs, rhs]
+            } else {
+                vec![lhs]
+            }
+        }
+        ExprKind::Cond { cond, then, els } => {
+            if conditional {
+                vec![cond, then, els]
+            } else {
+                vec![cond]
+            }
+        }
         ExprKind::Template(template) => template
             .parts
             .iter()
@@ -118,13 +159,5 @@ fn first<'a>(
             })
             .collect(),
         ExprKind::Lit(_) | ExprKind::Use { .. } => Vec::new(),
-    };
-    for child in children {
-        if let Some(never) = first(child, types, before) {
-            return Some(never);
-        }
-        before.push(child);
     }
-    before.truncate(start);
-    (types[value.ty] == Type::Never).then_some(value)
 }

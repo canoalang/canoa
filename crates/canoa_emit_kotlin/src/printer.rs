@@ -110,6 +110,7 @@ fn kotlin_type(ir: &FileIr, ty: &Type) -> String {
         Type::Int => "Long",
         Type::Float => "Double",
         Type::String => "String",
+        Type::Optional(inner) => return format!("{}?", kotlin_type(ir, &ir.types[*inner])),
         Type::Named { decl, .. } => return spell(&ir.decls[*decl].name),
         Type::Shape { shape, args } => {
             let name = ir.shapes[*shape].native_name();
@@ -491,6 +492,7 @@ impl Printer<'_> {
             StateInit::Constant(value) => {
                 let keyword = match &value.kind {
                     _ if cell.is_let => "var",
+                    _ if matches!(self.ty(cell.ty), Type::Optional(_)) => "val",
                     ExprKind::Lit(Lit::Str(text)) if text.encode_utf16().count() > 21845 => "val",
                     ExprKind::Lit(_) => "const val",
                     _ => "val",
@@ -774,19 +776,41 @@ impl Printer<'_> {
             Root::Local(id) => fx.locals[id].ty,
             Root::State(item) => self.state_of(item).2,
         };
-        for canoa_ir::Step::Field(index) in &place.steps {
-            let field = self
-                .ir
-                .record_field(ty, *index as usize)
-                .expect("record field");
-            text.push('.');
-            text.push_str(&spell(field.name));
-            ty = field.ty;
+        for step in &place.steps {
+            match step {
+                canoa_ir::Step::Field(index) => {
+                    let field = self
+                        .ir
+                        .record_field(ty, *index as usize)
+                        .expect("record field");
+                    text.push('.');
+                    text.push_str(&spell(field.name));
+                    ty = field.ty;
+                }
+                canoa_ir::Step::Unwrap { proved } => {
+                    text = if *proved {
+                        format!("({text})!!")
+                    } else {
+                        format!("cnUnwrap({text})")
+                    };
+                    let Type::Optional(inner) = self.ir.types[ty] else {
+                        unreachable!()
+                    };
+                    ty = inner;
+                }
+            }
         }
         text
     }
 
     fn place_shape(&self, fx: Fx<'_>, place: &Place) -> Shape {
+        if place
+            .steps
+            .iter()
+            .any(|step| matches!(step, canoa_ir::Step::Unwrap { .. }))
+        {
+            return Shape::Call;
+        }
         match place.root {
             Root::Local(id) if fx.locals[id].counter == Some(CounterMark::Counter32) => Shape::Call,
             Root::Local(_) | Root::State(_) => Shape::Atom,
@@ -797,7 +821,36 @@ impl Printer<'_> {
 
     fn expr(&self, w: &mut CodeWriter, fx: Fx<'_>, expr: &Expr) {
         w.mapped(expr.origin, |w| match &expr.kind {
+            ExprKind::Exit(exit) => match exit {
+                canoa_ir::Exit::Return(value) => {
+                    w.text(if fx.lazy { "return@CnCell" } else { "return" });
+                    if let Some(value) = value {
+                        w.text(" ");
+                        self.value(w, fx, value, self.ty(fx.result));
+                    }
+                }
+                canoa_ir::Exit::Break(label) => self.jump(w, fx, "break", *label),
+                canoa_ir::Exit::Continue(label) => self.jump(w, fx, "continue", *label),
+            },
             ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Coalesce(left, right) => {
+                w.text("(");
+                self.expr(w, fx, left);
+                w.text(" ?: ");
+                self.expr(w, fx, right);
+                w.text(")");
+            }
+            ExprKind::Unwrap { operand, proved } => {
+                if *proved {
+                    w.text("(");
+                    self.expr(w, fx, operand);
+                    w.text(")!!");
+                } else {
+                    w.text("cnUnwrap(");
+                    self.expr(w, fx, operand);
+                    w.text(")");
+                }
+            }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.ir.record_fields(*ty).expect("record constructor");
                 w.text(&kotlin_type(self.ir, self.ty(*ty)));
@@ -875,11 +928,14 @@ impl Printer<'_> {
 
     fn shape(&self, fx: Fx<'_>, expr: &Expr) -> Shape {
         match &expr.kind {
+            ExprKind::Exit(_) => Shape::Atom,
             ExprKind::Lit(Lit::Int(value)) if *value < 0 => Shape::Negative,
             ExprKind::Lit(Lit::Float(value)) if value.is_finite() && value.is_sign_negative() => {
                 Shape::Negative
             }
             ExprKind::Lit(_) => Shape::Atom,
+            ExprKind::Coalesce(..) => Shape::Paren,
+            ExprKind::Unwrap { .. } => Shape::Call,
             ExprKind::Record { .. } => Shape::Call,
             ExprKind::Use {
                 how: canoa_ir::Use::Store(canoa_ir::StoreMark::Copy(_)),
@@ -957,6 +1013,46 @@ impl Printer<'_> {
         b: Opd<'_>,
         mark: OpMark,
     ) {
+        if matches!(op, BinOp::Eq | BinOp::Ne) {
+            let null = |value: Opd<'_>| {
+                matches!(
+                    value,
+                    Opd::Expr(Expr {
+                        kind: ExprKind::Lit(Lit::Null),
+                        ..
+                    })
+                )
+            };
+            if null(a) || null(b) {
+                let (value, first) = if null(a) { (b, true) } else { (a, false) };
+                if matches!(self.ty(value.ty()), Type::Optional(_)) {
+                    // Kotlin's smart casts may be stronger than the IR's declared nullability.
+                    w.text("(");
+                    if first {
+                        w.text(if op == BinOp::Eq {
+                            "null == "
+                        } else {
+                            "null != "
+                        });
+                    }
+                    w.text("(");
+                    self.operand(w, fx, value, Ctx::Free);
+                    w.text(&format!(
+                        " as {})",
+                        kotlin_type(self.ir, self.ty(value.ty()))
+                    ));
+                    if !first {
+                        w.text(if op == BinOp::Eq {
+                            " == null"
+                        } else {
+                            " != null"
+                        });
+                    }
+                    w.text(")");
+                    return;
+                }
+            }
+        }
         let (form, float) = self.form(op, a.ty(), b.ty(), mark);
         match form {
             Form::Fn(name, part) => {
@@ -1139,6 +1235,9 @@ impl Printer<'_> {
                         self.expr(w, fx, value);
                         w.text(")");
                     }
+                    Type::Optional(_) => {
+                        self.template_value(w, fx, &[Part::Value(Opd::Expr(value))]);
+                    }
                     Type::Int
                     | Type::Bool
                     | Type::Void
@@ -1207,6 +1306,21 @@ impl Printer<'_> {
 
     /// `.append(x)` of one part that is not a `float`.
     fn append(&self, w: &mut CodeWriter, fx: Fx<'_>, part: &Part<'_>) {
+        if let Part::Value(value) = part
+            && let Type::Optional(inner) = self.ty(value.ty())
+        {
+            w.text(".also { cn_o -> val cn_v = ");
+            self.operand(w, fx, *value, Ctx::Free);
+            w.text("; if (cn_v == null) cn_o.append(\"null\") else ");
+            if self.ty(*inner) == &Type::Float {
+                self.need(FLOAT);
+                w.text("cnAppendFloat(cn_o, cn_v)");
+            } else {
+                w.text("cn_o.append(cn_v)");
+            }
+            w.text(" }");
+            return;
+        }
         w.text(".append(");
         match part {
             Part::Text(text) => w.text(&string_literal(text)),
@@ -1290,6 +1404,7 @@ fn text_shape(parts: &[Part<'_>]) -> Shape {
 /// A literal by numbers-and-text, section 2.4; a string by section 8.3.
 fn literal(lit: &Lit) -> String {
     match lit {
+        Lit::Null => "null".into(),
         Lit::Bool(value) => value.to_string(),
         Lit::Int(value) => format!("{value}L"),
         Lit::Float(value) if value.is_nan() => "Double.NaN".into(),

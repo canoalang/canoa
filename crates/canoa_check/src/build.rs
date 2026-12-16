@@ -109,6 +109,7 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
 /// One body while it is built: the vectors of `Body` and `BodySpans`.
 #[derive(Default)]
 struct BodyB {
+    parenthesized: canoa_base::FxHashSet<ExprId>,
     params: Vec<PatId>,
     exprs: IdVec<ExprId, Expr>,
     expr_spans: IdVec<ExprId, Span>,
@@ -775,8 +776,10 @@ impl<'a> Builder<'a> {
             path: vec![Box::<str>::from(name)].into(),
             args: Box::new([]),
         });
-        let literal = inferred.is_some();
+        let runs_no_code = init.is_some_and(|node| self.initializer_runs_no_code(node));
+        let literal = vis != Vis::Private && runs_no_code;
         let init = self.finish(body, root);
+        self.bodies[init].initializer_runs_no_code = runs_no_code;
         let binding = BindingText {
             ty: ty.map(|ty| self.text(ty)).or(inferred),
             literal,
@@ -811,6 +814,43 @@ impl<'a> Builder<'a> {
             },
             span,
         ))
+    }
+
+    /// TYP9's syntax-only predicate. A named value or a record literal may
+    /// initialize a lazy cell or call a field default, even if it later folds.
+    fn initializer_runs_no_code(&self, root: NodeId) -> bool {
+        let mut pending = vec![root];
+        while let Some(node) = pending.pop() {
+            match self.kind(node) {
+                K::LiteralExpr | K::VariantExpr => {}
+                K::TemplateExpr if self.syn.children(node).is_empty() => {}
+                K::ParenExpr
+                | K::PrefixExpr
+                | K::NonNullExpr
+                | K::BinaryExpr
+                | K::CondExpr
+                | K::RangeExpr
+                | K::ArrayExpr
+                | K::SpreadExpr => {
+                    pending.extend(self.syn.children(node));
+                }
+                K::CallExpr => {
+                    let parts = self.syn.children(node);
+                    let [callee, args] = parts.as_slice() else {
+                        return false;
+                    };
+                    if self.kind(*callee) != K::VariantExpr
+                        || self.kind(*args) != K::ArgList
+                        || self.token(node, K::QuestionDot).is_some()
+                    {
+                        return false;
+                    }
+                    pending.extend(self.syn.children(*args));
+                }
+                _ => return false,
+            }
+        }
+        true
     }
 
     /// `export const f = (x: int) => ...`: the error `exported-lambda`, with the `fn` form when every
@@ -900,10 +940,18 @@ impl<'a> Builder<'a> {
                 None => self.names.intern(""),
             };
             let optional = self.token(field, K::Question).is_some();
-            let ty = self
+            let mut ty = self
                 .child(field, is_type_kind)
                 .map(|ty| self.ty(ty))
                 .unwrap_or_else(|| self.new_type(TypeExpr::Missing, self.span(field)));
+            if optional && matches!(self.types[ty], TypeExpr::Optional(_)) {
+                self.diagnostics.push(diag(
+                    "nested-optional",
+                    self.span(field),
+                    "An optional field cannot have an optional inner type.",
+                ));
+                ty = self.new_type(TypeExpr::Missing, self.span(field));
+            }
             let default = self.node_after(field, K::Eq).and_then(|value| {
                 if inline {
                     self.report(
@@ -917,9 +965,6 @@ impl<'a> Builder<'a> {
                     Some(self.finish(body, root))
                 }
             });
-            if optional && !self.prelude {
-                self.later(field, "An optional field");
-            }
             fields.push(Field {
                 name,
                 ty,
@@ -1330,12 +1375,22 @@ impl<'a> Builder<'a> {
                 let fields = self.record_type_fields(node, true);
                 self.new_type(TypeExpr::Shape(fields), span)
             }
-            K::OptionalType | K::ArrayType if !user => {
+            K::OptionalType | K::ArrayType if !user || self.kind(node) == K::OptionalType => {
                 let inner = match self.child(node, is_type_kind) {
                     Some(inner) => self.ty(inner),
                     None => self.new_type(TypeExpr::Missing, span),
                 };
                 let ty = if self.kind(node) == K::OptionalType {
+                    if self.token(node, K::Question2).is_some()
+                        || matches!(self.types[inner], TypeExpr::Optional(_))
+                    {
+                        self.diagnostics.push(diag(
+                            "nested-optional",
+                            span,
+                            "An optional type cannot contain another optional type.",
+                        ));
+                        return self.new_type(TypeExpr::Missing, span);
+                    }
                     TypeExpr::Optional(inner)
                 } else {
                     TypeExpr::Array(inner)
@@ -1394,6 +1449,8 @@ impl<'a> Builder<'a> {
             local_keywords: b.local_keywords,
         });
         self.bodies.push(Body {
+            initializer_runs_no_code: false,
+            parenthesized: b.parenthesized,
             params: b.params,
             exprs: b.exprs,
             stmts: b.stmts,
@@ -1569,6 +1626,7 @@ impl<'a> Builder<'a> {
             Some(K::SlashEq) => Some(BinOp::Div),
             Some(K::PercentEq) => Some(BinOp::Rem),
             Some(K::Star2Eq) => Some(BinOp::Pow),
+            Some(K::Question2Eq) => Some(BinOp::Coalesce),
             Some(_) => {
                 let t = op_token.unwrap_or_default();
                 let what = format!("The operator `{}`", self.syn.tok_text(t));
@@ -1805,13 +1863,16 @@ impl<'a> Builder<'a> {
                 }
                 None => Expr::Missing,
             },
-            K::ParenExpr => return self.expr_child(b, node),
+            K::ParenExpr => {
+                let value = self.expr_child(b, node);
+                b.parenthesized.insert(value);
+                return value;
+            }
             K::PrefixExpr => return self.prefix(b, node),
+            K::NonNullExpr => Expr::Force(self.expr_child(b, node)),
             K::BinaryExpr => return self.binary(b, node),
             K::MemberExpr => {
-                if self.token(node, K::QuestionDot).is_some() {
-                    return self.missing(b, node, "`?.`");
-                }
+                let optional = self.token(node, K::QuestionDot).is_some();
                 let receiver = self.expr_child(b, node);
                 let name = self.node_member(node);
                 match name {
@@ -1820,7 +1881,7 @@ impl<'a> Builder<'a> {
                         Expr::Member {
                             receiver,
                             name: self.sym(t),
-                            optional: false,
+                            optional,
                         }
                     }
                     None => Expr::Missing,
@@ -1912,9 +1973,9 @@ impl<'a> Builder<'a> {
     /// The member name of `q.name`: the word after the dot.
     fn node_member(&self, node: NodeId) -> Option<u32> {
         let elems = self.syn.elems(node);
-        let dot = elems
-            .iter()
-            .position(|el| matches!(el, El::Token(t) if self.syn.tok(*t) == K::Dot))?;
+        let dot = elems.iter().position(
+            |el| matches!(el, El::Token(t) if matches!(self.syn.tok(*t), K::Dot | K::QuestionDot)),
+        )?;
         elems[dot + 1..].iter().find_map(|el| match el {
             El::Token(t) => Some(*t),
             El::Node(_) => None,
@@ -1939,10 +2000,7 @@ impl<'a> Builder<'a> {
             K::StringLit => Lit::Str(string_value(text).into()),
             K::TrueKw => Lit::Bool(true),
             K::FalseKw => Lit::Bool(false),
-            K::NullKw => {
-                self.later(node, "`null`");
-                return None;
-            }
+            K::NullKw => Lit::Null,
             K::CharLit => {
                 self.later(node, "A `char` literal");
                 return None;
@@ -2054,6 +2112,7 @@ impl<'a> Builder<'a> {
             (Some(K::Gt), Some(K::Gt)) if tokens.len() == 2 => BinOp::Shr,
             (Some(K::Amp2), _) => BinOp::And,
             (Some(K::Pipe2), _) => BinOp::Or,
+            (Some(K::Question2), _) => BinOp::Coalesce,
             _ => {
                 let text: Vec<&str> = tokens.iter().map(|&t| self.syn.tok_text(t)).collect();
                 return Err(text.concat());
@@ -2102,9 +2161,7 @@ impl<'a> Builder<'a> {
 
     fn call(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
         let span = self.span(node);
-        if self.token(node, K::QuestionDot).is_some() {
-            return self.missing(b, node, "`?.`");
-        }
+        let optional = self.token(node, K::QuestionDot).is_some();
         if let Some(args) = self.child(node, |k| k == K::TypeArgList) {
             self.later(args, "A type argument");
         }
@@ -2125,7 +2182,7 @@ impl<'a> Builder<'a> {
                 callee,
                 type_args: Vec::new(),
                 args,
-                optional: false,
+                optional,
             },
             span,
         )
@@ -2162,6 +2219,97 @@ mod tests {
             }
         }
         expect.assert_eq(&out);
+    }
+
+    fn initializer(source: &str) -> FileHir {
+        let parsed = canoa_syntax::parse(source);
+        assert!(parsed.errors.is_empty(), "{source}: {:?}", parsed.errors);
+        build(FileId(10), source, &parsed)
+    }
+
+    #[test]
+    fn initializer_summaries_recognize_every_syntax_only_no_code_form() {
+        for value in [
+            "null",
+            "true",
+            "'a'",
+            "-3",
+            "1 + 2 * 3",
+            "!false",
+            "(1 < 2) ? 3 : 4",
+            "[]",
+            "[1, 2]",
+            "[1, true]",
+            "[null, [1, 2]]",
+            "[...[1, 2], 3]",
+            ".All",
+            ".Some(1 + 2)",
+            ".Pair(.Some(null), [false])",
+            "`text`",
+        ] {
+            let hir = initializer(&format!("export const value: int = {value}"));
+            let DeclKind::Const(binding) = &hir.summary.decls[0].kind else {
+                panic!("constant")
+            };
+            assert!(binding.literal, "{value}");
+            let ItemKind::Const { init, .. } = hir.items[ItemId(0)].kind else {
+                panic!("constant")
+            };
+            assert!(hir.bodies[init].initializer_runs_no_code, "{value}");
+        }
+        for value in [
+            "other",
+            "other + 1",
+            "make()",
+            "Map<string, int>()",
+            "{ field: 1 }",
+            ".Some(other)",
+            ".Some(make())",
+            "[make()]",
+            "[...[other]]",
+            "Type.All",
+            "`value ${1}`",
+            "false ? make() : 1",
+            "new Item()",
+            "[1][0]",
+        ] {
+            let hir = initializer(&format!("export const value: int = {value}"));
+            let DeclKind::Const(binding) = &hir.summary.decls[0].kind else {
+                panic!("constant")
+            };
+            assert!(!binding.literal, "{value}");
+            let ItemKind::Const { init, .. } = hir.items[ItemId(0)].kind else {
+                panic!("constant")
+            };
+            assert!(!hir.bodies[init].initializer_runs_no_code, "{value}");
+        }
+    }
+
+    #[test]
+    fn no_code_summaries_ignore_values_but_change_with_calling_forms() {
+        let original = initializer("export const value: int = 1 + 2");
+        let changed = initializer("export const value: int = (4 * 5)");
+        let calling = initializer("export const value: int = make()");
+        assert_eq!(original.summary, changed.summary);
+        assert_ne!(original.summary, calling.summary);
+        let unannotated = initializer("export const value = 1 + 2");
+        let DeclKind::Const(binding) = &unannotated.summary.decls[0].kind else {
+            panic!("constant")
+        };
+        assert!(binding.literal);
+        assert!(
+            binding.ty.is_none(),
+            "the no-code flag does not infer exported expression types"
+        );
+    }
+
+    #[test]
+    fn private_initializer_classification_stays_in_hir() {
+        let literal = initializer("const value: int = 1");
+        let calling = initializer("const value: int = make()");
+        assert_eq!(literal.summary, calling.summary);
+        assert!(literal.bodies[BodyId(0)].initializer_runs_no_code);
+        assert!(!calling.bodies[BodyId(0)].initializer_runs_no_code);
     }
 
     #[test]
@@ -2363,6 +2511,41 @@ mod tests {
     }
 
     #[test]
+    fn nested_optionals_are_rejected_in_signatures_fields_and_locals() {
+        for source in [
+            "export fn f(value: int??) {}",
+            "type R = { value: int?? }",
+            "export fn main() { const value: int?? = null }",
+        ] {
+            let parse = canoa_syntax::parse(source);
+            assert!(parse.errors.is_empty(), "{:?}", parse.errors);
+            let hir = build(FileId(10), source, &parse);
+            assert_eq!(hir.diagnostics.len(), 1, "{:?}", hir.diagnostics);
+            let diagnostic = &hir.diagnostics[0];
+            assert_eq!(diagnostic.code, crate::diag::row("nested-optional").0);
+            assert_eq!(
+                &source[diagnostic.span.start as usize..diagnostic.span.end as usize],
+                "int??"
+            );
+        }
+        for source in [
+            "export type Bad = { value?: int? }",
+            "export type Bad = { inner: { value?: int? } }",
+        ] {
+            let parse = canoa_syntax::parse(source);
+            assert!(parse.errors.is_empty(), "{:?}", parse.errors);
+            let hir = build(FileId(10), source, &parse);
+            assert_eq!(hir.diagnostics.len(), 1, "{:?}", hir.diagnostics);
+            let diagnostic = &hir.diagnostics[0];
+            assert_eq!(diagnostic.code, crate::diag::row("nested-optional").0);
+            assert_eq!(
+                &source[diagnostic.span.start as usize..diagnostic.span.end as usize],
+                "value?: int?"
+            );
+        }
+    }
+
+    #[test]
     fn forms_outside_m1_get_one_diagnostic_each() {
         check(
             "import * as m from \"./m\"\ntype P = { x: int }\nexport fn f(xs: int[], c: char) {\n  const g = (x: int) => x\n  print(null)\n}\n",
@@ -2371,7 +2554,6 @@ mod tests {
                 CN2699 not-supported-yet `int[]`: An array type is not supported yet in this version.
                 CN2699 not-supported-yet `char`: The type `char` is not supported yet in this version.
                 CN2699 not-supported-yet `(x: int) => x`: A lambda is not supported yet in this version.
-                CN2699 not-supported-yet `null`: `null` is not supported yet in this version.
             "#]],
         );
     }

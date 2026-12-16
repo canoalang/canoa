@@ -2118,7 +2118,8 @@ fn project_files_write_the_one_runtime_copy() {
     );
     for name in RT_NAMES {
         assert!(
-            runtime.text.contains(&format!("export function {name}(")),
+            runtime.text.contains(&format!("export function {name}("))
+                || runtime.text.contains(&format!("export function {name}<")),
             "the runtime exports {name}"
         );
     }

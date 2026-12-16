@@ -122,6 +122,7 @@ pub(crate) fn lower(
             h::TypeData::Int => i::Type::Int,
             h::TypeData::Float => i::Type::Float,
             h::TypeData::String => i::Type::String,
+            h::TypeData::Optional(inner) => i::Type::Optional(ctx.type_ids[inner.index()]),
             h::TypeData::Shape(fields) => {
                 let fields = fields
                     .iter()
@@ -238,9 +239,13 @@ pub(crate) fn lower(
                 let root = body_ctx.body.root;
                 let constant = def.is_some_and(|def| facts.constants.contains(&def));
                 let expr = if let Some(value) = h::constant_value(hir, body_ctx.body, root) {
-                    let ty = result;
+                    let ty = match body_ctx.ctx.out.types[result] {
+                        i::Type::Optional(inner) if !matches!(value, h::Lit::Null) => inner,
+                        _ => result,
+                    };
                     let origin = i::Origin::Source(body_ctx.spans.exprs[root]);
                     let kind = i::ExprKind::Lit(match value {
+                        h::Lit::Null => i::Lit::Null,
                         h::Lit::Int(s) => {
                             if body_ctx.ctx.out.types[ty] == i::Type::Float {
                                 i::Lit::Float(
@@ -346,6 +351,7 @@ fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
     }
     ir.classes.push(match ty {
         i::Type::String => i::TypeClass::SharedHeap,
+        i::Type::Optional(inner) => ir.classes[inner],
         i::Type::Named { .. } | i::Type::Shape { .. } => i::TypeClass::Owned,
         _ => i::TypeClass::Plain,
     });
@@ -402,6 +408,97 @@ impl Module<'_> {
         mut func: i::Func,
         origin: i::Origin,
     ) -> i::Derived {
+        if let i::Type::Optional(inner) = self.out.types[ty] {
+            let read = || i::Expr {
+                kind: i::ExprKind::Use {
+                    place: i::Place {
+                        root: i::Root::Local(i::LocalId(0)),
+                        steps: Vec::new(),
+                    },
+                    how: i::Use::Read,
+                },
+                ty,
+                origin,
+            };
+            let null = i::Expr {
+                kind: i::ExprKind::Lit(i::Lit::Null),
+                ty,
+                origin,
+            };
+            let boolean = self
+                .out
+                .types
+                .iter()
+                .find_map(|(id, ty)| (*ty == i::Type::Bool).then_some(id))
+                .expect("bool type");
+            func.body.stmts.push(stmt(
+                i::StmtKind::If {
+                    cond: i::Expr {
+                        kind: i::ExprKind::Binary {
+                            op: i::BinOp::Eq,
+                            lhs: Box::new(read()),
+                            rhs: Box::new(null.clone()),
+                            mark: mark(false, false),
+                            scratch: i::Scratch::default(),
+                        },
+                        ty: boolean,
+                        origin,
+                    },
+                    then: i::Block {
+                        stmts: vec![stmt(i::StmtKind::Return(Some(null)), origin)],
+                    },
+                    els: i::Block::default(),
+                },
+                origin,
+            ));
+            let local = func.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::T,
+                    n: 1,
+                },
+                ty: inner,
+                kind: i::LocalKind::Temp,
+                repr: i::LocalRepr::Plain,
+                changed: false,
+                unused: false,
+                counter: None,
+                origin,
+            });
+            func.body.stmts.push(stmt(
+                i::StmtKind::Let {
+                    local,
+                    init: Some(i::Expr {
+                        kind: i::ExprKind::Unwrap {
+                            operand: Box::new(read()),
+                            proved: true,
+                        },
+                        ty: inner,
+                        origin,
+                    }),
+                },
+                origin,
+            ));
+            func.body.stmts.push(stmt(
+                i::StmtKind::Return(Some(i::Expr {
+                    kind: i::ExprKind::Use {
+                        place: i::Place {
+                            root: i::Root::Local(local),
+                            steps: Vec::new(),
+                        },
+                        how: i::Use::Store(i::StoreMark::Copy(i::CopyReason::Unproved)),
+                    },
+                    ty: inner,
+                    origin,
+                })),
+                origin,
+            ));
+            return i::Derived {
+                kind: i::DerivedKind::Copy,
+                of: ty,
+                func,
+                native: false,
+            };
+        }
         let fields = self
             .out
             .record_fields(ty)
@@ -449,7 +546,12 @@ impl Module<'_> {
             .out
             .types
             .iter()
-            .filter_map(|(ty, kind)| matches!(kind, i::Type::Shape { .. }).then_some(ty))
+            .filter_map(|(ty, kind)| {
+                (matches!(kind, i::Type::Shape { .. })
+                    || matches!(kind, i::Type::Optional(_))
+                        && self.out.classes[ty] == i::TypeClass::Owned)
+                    .then_some(ty)
+            })
             .collect();
         for (index, ty) in shapes.into_iter().enumerate() {
             let origin = i::Origin::Made(Span::default());
@@ -582,10 +684,19 @@ impl Module<'_> {
                             &self.hir.bodies[body],
                             self.hir.bodies[body].root,
                         )
-                        .map(|value| i::Expr {
-                            kind: i::ExprKind::Lit(constant_literal(value, &self.out.types[ty])),
-                            ty,
-                            origin,
+                        .map(|value| {
+                            let ty = match self.out.types[ty] {
+                                i::Type::Optional(inner) if !matches!(value, h::Lit::Null) => inner,
+                                _ => ty,
+                            };
+                            i::Expr {
+                                kind: i::ExprKind::Lit(constant_literal(
+                                    value,
+                                    &self.out.types[ty],
+                                )),
+                                ty,
+                                origin,
+                            }
                         })
                     } else {
                         None
@@ -673,6 +784,7 @@ impl Module<'_> {
             h::Ty::Float => i::Type::Float,
             h::Ty::Bool => i::Type::Bool,
             h::Ty::String => i::Type::String,
+            h::Ty::Optional(inner) => i::Type::Optional(self.type_of(inner)),
             h::Ty::Never => i::Type::Never,
             h::Ty::Shape(fields) => {
                 let fields = fields
@@ -816,6 +928,7 @@ fn copy_head(ty: i::TypeId, name: &str, vis: i::Vis, origin: i::Origin) -> i::Fu
 
 fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
     match value {
+        h::Lit::Null => i::Lit::Null,
         h::Lit::Bool(value) => i::Lit::Bool(value),
         h::Lit::Str(value) => i::Lit::Str(value),
         h::Lit::Float(value) => i::Lit::Float(value.parse().expect("checked float")),
@@ -827,6 +940,7 @@ fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
     }
 }
 struct Function<'a, 'b> {
+    chain_inputs: FxHashMap<h::ExprId, i::Expr>,
     ctx: &'b mut Module<'a>,
     body: &'a h::Body,
     spans: &'a h::BodySpans,
@@ -849,13 +963,19 @@ impl<'a, 'b> Function<'a, 'b> {
             let changed = hir.stmts.iter().any(|(_, stmt)| match stmt {
                 h::Stmt::Assign { place, .. } | h::Stmt::Step { place, .. } => {
                     let mut root = *place;
-                    while let h::Expr::Member { receiver, .. } = hir.exprs[root]
-                        && matches!(
-                            typed.res[root],
-                            Some(h::Res::Field(..) | h::Res::ShapeField(_))
-                        )
-                    {
-                        root = receiver;
+                    loop {
+                        match hir.exprs[root] {
+                            h::Expr::Member { receiver, .. }
+                                if matches!(
+                                    typed.res[root],
+                                    Some(h::Res::Field(..) | h::Res::ShapeField(_))
+                                ) =>
+                            {
+                                root = receiver
+                            }
+                            h::Expr::Force(value) => root = value,
+                            _ => break,
+                        }
                     }
                     typed.res[root] == Some(h::Res::Local(id))
                 }
@@ -879,6 +999,7 @@ impl<'a, 'b> Function<'a, 'b> {
             });
         }
         Self {
+            chain_inputs: FxHashMap::default(),
             ctx,
             body: hir,
             spans,
@@ -965,15 +1086,137 @@ impl<'a, 'b> Function<'a, 'b> {
         expr
     }
     fn expr(&mut self, id: h::ExprId, out: &mut Vec<i::Stmt>, store: bool) -> i::Expr {
-        let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
+        if let Some(value) = self.chain_inputs.get(&id).cloned() {
+            return if store { self.store(value) } else { value };
+        }
+        if self.typed.chains[id].is_some() {
+            let (base, steps) = self
+                .body
+                .optional_chain(id)
+                .expect("checked optional chain");
+            let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
+            let (value, rest) = if matches!(self.body.exprs[steps[0]], h::Expr::Call { .. })
+                && matches!(
+                    self.ctx.types.types[self.typed.uncoerced[base]],
+                    h::TypeData::Fn { .. }
+                ) {
+                // Redundant `?.` on a known function still calls it; no function value is materialized.
+                (self.plain_expr(steps[0], out, false, true), &steps[1..])
+            } else {
+                (self.expr(base, out, false), &steps[..])
+            };
+            let value = self.chain_tail(value, rest, out, ty);
+            return self.convert_and_store(value, ty, store);
+        }
+        self.plain_expr(id, out, store, false)
+    }
+    fn chain_tail(
+        &mut self,
+        mut value: i::Expr,
+        steps: &[h::ExprId],
+        out: &mut Vec<i::Stmt>,
+        result: i::TypeId,
+    ) -> i::Expr {
+        for (index, &id) in steps.iter().enumerate() {
+            let (input, optional) = self.body.postfix_input(id).expect("chain step");
+            let origin = i::Origin::Source(self.spans.exprs[id]);
+            if optional && let i::Type::Optional(inner) = self.ctx.out.types[value.ty] {
+                // Capture the receiver once, before any effects in the remaining chain.
+                let captured = self.temp(value, out);
+                let boolean = self.primitive(i::Type::Bool);
+                let cond = i::Expr {
+                    kind: i::ExprKind::Binary {
+                        op: i::BinOp::Ne,
+                        lhs: Box::new(captured.clone()),
+                        rhs: Box::new(i::Expr {
+                            kind: i::ExprKind::Lit(i::Lit::Null),
+                            ty: captured.ty,
+                            origin,
+                        }),
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    ty: boolean,
+                    origin,
+                };
+                let i::ExprKind::Use { mut place, .. } = captured.kind else {
+                    unreachable!()
+                };
+                place.steps.push(i::Step::Unwrap { proved: true });
+                let present = i::Expr {
+                    kind: i::ExprKind::Use {
+                        place,
+                        how: i::Use::Read,
+                    },
+                    ty: inner,
+                    origin,
+                };
+                let mut branch = Vec::new();
+                let then = self.chain_tail(present, &steps[index..], &mut branch, result);
+                let missing = i::Expr {
+                    kind: i::ExprKind::Lit(i::Lit::Null),
+                    ty: result,
+                    origin,
+                };
+                return self.conditional(
+                    cond,
+                    (then, branch),
+                    (missing, Vec::new()),
+                    out,
+                    origin,
+                    result,
+                );
+            }
+            // A method member is represented by the call's callee, not a function value.
+            if matches!(self.body.exprs[id], h::Expr::Member { .. })
+                && matches!(self.typed.res[id], Some(h::Res::Def(_)))
+            {
+                continue;
+            }
+            let input = match self.body.exprs[id] {
+                h::Expr::Call { callee, .. } => match self.body.exprs[callee] {
+                    h::Expr::Member { receiver, .. } => receiver,
+                    _ => input,
+                },
+                _ => input,
+            };
+            let previous = self.chain_inputs.insert(input, value);
+            value = self.plain_expr(id, out, false, true);
+            if let Some(previous) = previous {
+                self.chain_inputs.insert(input, previous);
+            } else {
+                self.chain_inputs.remove(&input);
+            }
+        }
+        self.convert_and_store(value, result, true)
+    }
+    fn plain_expr(
+        &mut self,
+        id: h::ExprId,
+        out: &mut Vec<i::Stmt>,
+        store: bool,
+        chain_part: bool,
+    ) -> i::Expr {
+        let ty = self.ctx.type_ids[if chain_part {
+            self.typed.chains[id].expect("chain part").inner
+        } else {
+            self.typed.exprs[id]
+        }
+        .index()];
+        let original = if chain_part {
+            ty
+        } else {
+            self.ctx.type_ids[self.typed.uncoerced[id].index()]
+        };
         let origin = i::Origin::Source(self.spans.exprs[id]);
         let expression = self.body.exprs[id].clone();
         let kind = match expression {
             h::Expr::Lit(lit) => i::ExprKind::Lit(match lit {
+                h::Lit::Null => i::Lit::Null,
                 h::Lit::Bool(v) => i::Lit::Bool(v),
                 h::Lit::Str(s) => i::Lit::Str(s),
                 h::Lit::Int(s) => {
-                    if self.ctx.out.types[ty] == i::Type::Float {
+                    if self.ctx.out.types[original] == i::Type::Float {
                         i::Lit::Float(
                             h::whole_literal_float(&s)
                                 .expect("an exactly represented float literal"),
@@ -1030,6 +1273,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     ty: actual,
                     origin,
                 };
+                let raw = self.narrow_read(id, raw);
                 return self.convert_and_store(raw, ty, store);
             }
             h::Expr::Member { receiver, name, .. } => {
@@ -1038,6 +1282,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 {
                     let receiver = self.expr(receiver, out, false);
                     let value = self.project(receiver, index, out, origin);
+                    let value = self.narrow_read(id, value);
                     return self.convert_and_store(value, ty, store);
                 }
                 let name = self.ctx.hir.names.name(name);
@@ -1073,7 +1318,10 @@ impl<'a, 'b> Function<'a, 'b> {
                         false,
                         false,
                     )),
-                    _ => unreachable!("a standalone M1 member is a primitive constant"),
+                    _ => unreachable!(
+                        "unresolved member {id:?}: {receiver:?}.{name}, resolution {:?}",
+                        self.typed.res[id]
+                    ),
                 }
             }
             h::Expr::Call { callee, args, .. } => {
@@ -1126,7 +1374,37 @@ impl<'a, 'b> Function<'a, 'b> {
                 };
                 return self.convert_and_store(value, ty, store);
             }
-            h::Expr::Record(parts) => return self.record(parts, ty, out, origin),
+            h::Expr::Record(parts) => {
+                let value = self.record(parts, original, out, origin);
+                return self.convert_and_store(value, ty, store);
+            }
+            h::Expr::Force(value) => {
+                let operand = self.expr(value, out, false);
+                if !matches!(self.ctx.out.types[operand.ty], i::Type::Optional(_)) {
+                    return self.convert_and_store(operand, ty, store);
+                }
+                if self.source_place(value)
+                    || chain_part && matches!(operand.kind, i::ExprKind::Use { .. })
+                {
+                    let i::ExprKind::Use { mut place, .. } = operand.kind else {
+                        unreachable!("a source place lowers to a use")
+                    };
+                    place.steps.push(i::Step::Unwrap { proved: false });
+                    let value = i::Expr {
+                        kind: i::ExprKind::Use {
+                            place,
+                            how: i::Use::Read,
+                        },
+                        ty: original,
+                        origin,
+                    };
+                    return self.convert_and_store(value, ty, store);
+                }
+                i::ExprKind::Unwrap {
+                    operand: Box::new(operand),
+                    proved: false,
+                }
+            }
             h::Expr::Unary(op, value) => {
                 let operand = self.expr(value, out, false);
                 if let i::ExprKind::Lit(i::Lit::Int(v)) = operand.kind
@@ -1159,15 +1437,124 @@ impl<'a, 'b> Function<'a, 'b> {
                 }
             }
             h::Expr::Binary(op, left, right) => {
+                let null_test = matches!(op, h::BinOp::Eq | h::BinOp::Ne);
+                let tested = if null_test
+                    && matches!(self.body.exprs[right], h::Expr::Lit(h::Lit::Null))
+                {
+                    Some(left)
+                } else if null_test && matches!(self.body.exprs[left], h::Expr::Lit(h::Lit::Null)) {
+                    Some(right)
+                } else {
+                    None
+                };
+                if let Some(tested) = tested
+                    && let Some(value) =
+                        self.optional_path_test(tested, op == h::BinOp::Ne, out, origin)
+                {
+                    return self.convert_and_store(value, ty, store);
+                }
                 let lhs = self.expr(left, out, false);
-                let lhs = if simple(&lhs) {
+                // A stable test must keep the identity of its source place (V5).
+                // Lazy operands are evaluated once by their branch form itself.
+                let keep = matches!(op, h::BinOp::And | h::BinOp::Or)
+                    || (tested.is_some() || op == h::BinOp::Coalesce) && stable_read(&lhs);
+                let lhs = if simple(&lhs) || keep {
                     lhs
                 } else {
                     self.temp(lhs, out)
                 };
+                if let i::ExprKind::Lit(i::Lit::Bool(value)) = lhs.kind
+                    && (op == h::BinOp::And && !value || op == h::BinOp::Or && value)
+                {
+                    return self.convert_and_store(lhs, ty, store);
+                }
                 let mut right_prefix = Vec::new();
                 let rhs = self.expr(right, &mut right_prefix, false);
-                if matches!(op, h::BinOp::And | h::BinOp::Or) {
+                if op == h::BinOp::Coalesce {
+                    let i::Type::Optional(inner) = self.ctx.out.types[lhs.ty] else {
+                        return self.convert_and_store(lhs, ty, store);
+                    };
+                    if !right_prefix.is_empty()
+                        || inner != ty
+                        || matches!(rhs.kind, i::ExprKind::Template(_))
+                    {
+                        let lhs = if matches!(lhs.kind, i::ExprKind::Use { .. }) {
+                            lhs
+                        } else {
+                            self.temp(lhs, out)
+                        };
+                        let bool_ty = self.primitive(i::Type::Bool);
+                        let mut cond = i::Expr {
+                            kind: i::ExprKind::Binary {
+                                op: i::BinOp::Ne,
+                                lhs: Box::new(lhs.clone()),
+                                rhs: Box::new(i::Expr {
+                                    kind: i::ExprKind::Lit(i::Lit::Null),
+                                    ty: lhs.ty,
+                                    origin,
+                                }),
+                                mark: mark(false, false),
+                                scratch: i::Scratch::default(),
+                            },
+                            ty: bool_ty,
+                            origin,
+                        };
+                        let i::ExprKind::Use { mut place, .. } = lhs.kind else {
+                            unreachable!("captured optional receiver")
+                        };
+                        place.steps.push(i::Step::Unwrap { proved: true });
+                        let present = i::Expr {
+                            kind: i::ExprKind::Use {
+                                place,
+                                how: i::Use::Read,
+                            },
+                            ty: inner,
+                            origin,
+                        };
+                        let present = self.convert_and_store(present, ty, true);
+                        if let i::ExprKind::Exit(exit) = rhs.kind {
+                            let leave = match exit {
+                                i::Exit::Return(value) => {
+                                    i::StmtKind::Return(value.map(|value| *value))
+                                }
+                                i::Exit::Break(label) => i::StmtKind::Break(label),
+                                i::Exit::Continue(label) => i::StmtKind::Continue(label),
+                            };
+                            right_prefix.push(stmt(leave, rhs.origin));
+                            let i::ExprKind::Binary { op, .. } = &mut cond.kind else {
+                                unreachable!()
+                            };
+                            *op = i::BinOp::Eq;
+                            out.push(stmt(
+                                i::StmtKind::If {
+                                    cond,
+                                    then: i::Block {
+                                        stmts: right_prefix,
+                                    },
+                                    els: i::Block::default(),
+                                },
+                                origin,
+                            ));
+                            return self.convert_and_store(present, ty, store);
+                        }
+                        return self.conditional(
+                            cond,
+                            (present, Vec::new()),
+                            (rhs, right_prefix),
+                            out,
+                            origin,
+                            ty,
+                        );
+                    }
+                    let lhs = self.store(lhs);
+                    i::ExprKind::Coalesce(Box::new(lhs), Box::new(rhs))
+                } else if matches!(op, h::BinOp::And | h::BinOp::Or) {
+                    if matches!(lhs.kind, i::ExprKind::Lit(i::Lit::Bool(_))) {
+                        out.append(&mut right_prefix);
+                        if self.ctx.out.types[rhs.ty] != i::Type::Never {
+                            return self.convert_and_store(rhs, ty, store);
+                        }
+                    }
                     if !right_prefix.is_empty() {
                         return self.lazy_bool(
                             lhs,
@@ -1185,7 +1572,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     }
                 } else {
                     out.extend(right_prefix);
-                    let rhs = if simple(&rhs) {
+                    let rhs = if simple(&rhs) || tested.is_some() && stable_read(&rhs) {
                         rhs
                     } else {
                         self.temp(rhs, out)
@@ -1233,11 +1620,41 @@ impl<'a, 'b> Function<'a, 'b> {
                 let then = self.expr(then, &mut a, store);
                 let mut b = Vec::new();
                 let els = self.expr(otherwise, &mut b, store);
-                return self.conditional(cond, (then, a), (els, b), out, origin);
+                return self.conditional(cond, (then, a), (els, b), out, origin, ty);
             }
-            _ => unreachable!("unsupported source expressions never lower"),
+            h::Expr::Return(value) => {
+                let value = value.map(|id| self.expr(id, out, true));
+                if let Some(value) = &value
+                    && self.ctx.out.types[value.ty] == i::Type::Never
+                {
+                    return value.clone();
+                }
+                i::ExprKind::Exit(i::Exit::Return(value.map(Box::new)))
+            }
+            h::Expr::Break(name) | h::Expr::Continue(name) => {
+                let label = name.and_then(|name| {
+                    self.loop_labels
+                        .iter()
+                        .rev()
+                        .find(|(n, _)| *n == Some(name))
+                        .and_then(|(_, label)| *label)
+                });
+                i::ExprKind::Exit(if matches!(self.body.exprs[id], h::Expr::Break(_)) {
+                    i::Exit::Break(label)
+                } else {
+                    i::Exit::Continue(label)
+                })
+            }
+            other => unreachable!("unsupported source expression {id:?}: {other:?}"),
         };
         let actual = match &kind {
+            i::ExprKind::Lit(lit) => match lit {
+                i::Lit::Null => original,
+                i::Lit::Bool(_) => self.primitive(i::Type::Bool),
+                i::Lit::Int(_) => self.primitive(i::Type::Int),
+                i::Lit::Float(_) => self.primitive(i::Type::Float),
+                i::Lit::Str(_) => self.primitive(i::Type::String),
+            },
             i::ExprKind::Binary { op, lhs, rhs, .. }
                 if !matches!(
                     op,
@@ -1263,7 +1680,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 op: i::UnOp::Neg,
                 ..
             } => operand.ty,
-            _ => ty,
+            _ => original,
         };
         let value = i::Expr {
             kind,
@@ -1273,9 +1690,13 @@ impl<'a, 'b> Function<'a, 'b> {
         self.convert_and_store(value, ty, store)
     }
     fn convert_and_store(&mut self, expr: i::Expr, want: i::TypeId, store: bool) -> i::Expr {
+        let base = match self.ctx.out.types[want] {
+            i::Type::Optional(inner) => inner,
+            _ => want,
+        };
         let expr = if expr.ty != want
             && self.ctx.out.types[expr.ty] == i::Type::Int
-            && self.ctx.out.types[want] == i::Type::Float
+            && self.ctx.out.types[base] == i::Type::Float
         {
             let origin = expr.origin;
             i::Expr {
@@ -1285,7 +1706,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     false,
                     false,
                 )),
-                ty: want,
+                ty: base,
                 origin,
             }
         } else {
@@ -1300,11 +1721,11 @@ impl<'a, 'b> Function<'a, 'b> {
         else_branch: (i::Expr, Vec<i::Stmt>),
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
+        ty: i::TypeId,
     ) -> i::Expr {
         let (then, mut a) = then_branch;
         let (els, mut b) = else_branch;
         self.temps += 1;
-        let ty = then.ty;
         let local = self.locals.push(i::Local {
             name: i::Name::Temp {
                 prefix: i::TempPrefix::T,
@@ -1369,20 +1790,224 @@ impl<'a, 'b> Function<'a, 'b> {
             origin,
         };
         if and {
-            self.conditional(lhs, (rhs, prefix), (fixed, Vec::new()), out, origin)
+            self.conditional(
+                lhs,
+                (rhs, prefix),
+                (fixed, Vec::new()),
+                out,
+                origin,
+                boolean,
+            )
         } else {
-            self.conditional(lhs, (fixed, Vec::new()), (rhs, prefix), out, origin)
+            self.conditional(
+                lhs,
+                (fixed, Vec::new()),
+                (rhs, prefix),
+                out,
+                origin,
+                boolean,
+            )
         }
+    }
+    fn source_place(&self, mut id: h::ExprId) -> bool {
+        loop {
+            if self.typed.chains[id].is_some() {
+                return false;
+            }
+            match self.body.exprs[id] {
+                h::Expr::Member { receiver, .. }
+                    if matches!(
+                        self.typed.res[id],
+                        Some(h::Res::Field(..) | h::Res::ShapeField(_))
+                    ) =>
+                {
+                    id = receiver
+                }
+                h::Expr::Force(value) => id = value,
+                h::Expr::Name(_) => {
+                    return matches!(self.typed.res[id], Some(h::Res::Local(_) | h::Res::Def(_)));
+                }
+                _ => return false,
+            }
+        }
+    }
+    /// Compare a stable optional field path without losing the receiver facts
+    /// in a joined temporary: p?.child != null is p != null && p!.child != null.
+    fn optional_path_test(
+        &mut self,
+        source: h::ExprId,
+        non_null: bool,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> Option<i::Expr> {
+        let (base, steps) = self.body.optional_chain(source)?;
+        let mut at = base;
+        loop {
+            match self.body.exprs[at] {
+                h::Expr::Name(_)
+                | h::Expr::Member {
+                    optional: false, ..
+                } if matches!(self.typed.res[at], Some(h::Res::Local(_) | h::Res::Def(_))) => {
+                    break;
+                }
+                h::Expr::Member {
+                    receiver,
+                    optional: false,
+                    ..
+                } if matches!(
+                    self.typed.res[at],
+                    Some(h::Res::Field(..) | h::Res::ShapeField(_))
+                ) =>
+                {
+                    at = receiver
+                }
+                _ => return None,
+            }
+        }
+        for &step in &steps {
+            if !matches!(self.body.exprs[step], h::Expr::Member { .. })
+                || !matches!(
+                    self.typed.res[step],
+                    Some(h::Res::Field(..) | h::Res::ShapeField(_))
+                )
+            {
+                return None;
+            }
+        }
+        let boolean = self.primitive(i::Type::Bool);
+        let mut guards = Vec::new();
+        let mut value = self.expr(base, out, false);
+        for step in steps {
+            let h::Expr::Member { optional, .. } = self.body.exprs[step] else {
+                unreachable!()
+            };
+            if optional && let i::Type::Optional(inner) = self.ctx.out.types[value.ty] {
+                guards.push(i::Expr {
+                    kind: i::ExprKind::Binary {
+                        op: i::BinOp::Ne,
+                        lhs: Box::new(value.clone()),
+                        rhs: Box::new(i::Expr {
+                            kind: i::ExprKind::Lit(i::Lit::Null),
+                            ty: value.ty,
+                            origin,
+                        }),
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    ty: boolean,
+                    origin,
+                });
+                let i::ExprKind::Use { place, .. } = &mut value.kind else {
+                    unreachable!("stable path")
+                };
+                place.steps.push(i::Step::Unwrap { proved: true });
+                value.ty = inner;
+            }
+            let index = match self.typed.res[step] {
+                Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) => index,
+                _ => unreachable!(),
+            };
+            value = self.project(value, index, out, i::Origin::Source(self.spans.exprs[step]));
+        }
+        if matches!(self.ctx.out.types[value.ty], i::Type::Optional(_)) {
+            guards.push(i::Expr {
+                kind: i::ExprKind::Binary {
+                    op: i::BinOp::Ne,
+                    lhs: Box::new(value.clone()),
+                    rhs: Box::new(i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Null),
+                        ty: value.ty,
+                        origin,
+                    }),
+                    mark: mark(false, false),
+                    scratch: i::Scratch::default(),
+                },
+                ty: boolean,
+                origin,
+            });
+        }
+        let mut result = guards
+            .into_iter()
+            .reduce(|a, b| i::Expr {
+                kind: i::ExprKind::And(Box::new(a), Box::new(b)),
+                ty: boolean,
+                origin,
+            })
+            .unwrap_or(i::Expr {
+                kind: i::ExprKind::Lit(i::Lit::Bool(true)),
+                ty: boolean,
+                origin,
+            });
+        if !non_null {
+            result = i::Expr {
+                kind: i::ExprKind::Unary {
+                    op: i::UnOp::Not,
+                    operand: Box::new(result),
+                    mark: mark(false, false),
+                    scratch: i::Scratch::default(),
+                },
+                ty: boolean,
+                origin,
+            };
+        }
+        Some(result)
+    }
+    fn narrow_read(&mut self, id: h::ExprId, mut value: i::Expr) -> i::Expr {
+        if self.typed.narrowed[id]
+            && let i::Type::Optional(inner) = self.ctx.out.types[value.ty]
+        {
+            let kind = match value.kind {
+                i::ExprKind::Use { mut place, how } => {
+                    place.steps.push(i::Step::Unwrap { proved: true });
+                    i::ExprKind::Use { place, how }
+                }
+                _ => i::ExprKind::Unwrap {
+                    operand: Box::new(value.clone()),
+                    proved: true,
+                },
+            };
+            value.kind = kind;
+            value.ty = inner;
+        }
+        value
     }
     fn place(&mut self, id: h::ExprId) -> i::Place {
         let mut root_id = id;
         let mut steps = Vec::new();
-        while let h::Expr::Member { receiver, .. } = self.body.exprs[root_id]
-            && let Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) =
-                self.typed.res[root_id]
-        {
-            steps.push(i::Step::Field(index));
-            root_id = receiver;
+        let mut explicit = false;
+        loop {
+            if root_id != id && self.typed.narrowed[root_id] && !explicit {
+                steps.push(i::Step::Unwrap {
+                    proved: self.typed.store_narrowed[root_id],
+                });
+            }
+            explicit = false;
+            match self.body.exprs[root_id] {
+                h::Expr::Member { receiver, .. } => {
+                    let Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) =
+                        self.typed.res[root_id]
+                    else {
+                        break;
+                    };
+                    steps.push(i::Step::Field(index));
+                    root_id = receiver;
+                }
+                h::Expr::Force(value) => {
+                    if self.typed.narrowed[value]
+                        || matches!(
+                            self.ctx.types.types[self.typed.exprs[value]],
+                            h::TypeData::Optional(_)
+                        )
+                    {
+                        steps.push(i::Step::Unwrap {
+                            proved: self.typed.store_narrowed[value],
+                        });
+                    }
+                    explicit = true;
+                    root_id = value;
+                }
+                _ => break,
+            }
         }
         steps.reverse();
         let root = match self.typed.res[root_id].expect("a checked place resolves") {
@@ -1543,16 +2168,20 @@ impl<'a, 'b> Function<'a, 'b> {
             if last[index].is_some() {
                 continue;
             }
-            let mut value = match self
+            let default = self
                 .ctx
                 .out
                 .record_field(ty, index)
                 .expect("record field")
-                .default
-                .expect("checker requires a value or default")
-            {
-                i::FieldDefault::Constant(value) => value.clone(),
-                i::FieldDefault::Hidden(reference) => i::Expr {
+                .default;
+            let from = if default.is_some() {
+                i::FieldFrom::Default
+            } else {
+                i::FieldFrom::Absent
+            };
+            let mut value = match default {
+                Some(i::FieldDefault::Constant(value)) => value.clone(),
+                Some(i::FieldDefault::Hidden(reference)) => i::Expr {
                     kind: i::ExprKind::Call(call(
                         i::Callee::Fn(*reference),
                         Vec::new(),
@@ -1562,13 +2191,24 @@ impl<'a, 'b> Function<'a, 'b> {
                     ty: declaration.ty,
                     origin,
                 },
+                None => {
+                    assert!(matches!(
+                        self.ctx.out.types[declaration.ty],
+                        i::Type::Optional(_)
+                    ));
+                    i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Null),
+                        ty: declaration.ty,
+                        origin,
+                    }
+                }
             };
             value.origin = i::Origin::Made(origin_span(origin));
             let value = self.field_value(value, out);
             fields.push(i::FieldInit {
                 field: index as u32,
                 value,
-                from: i::FieldFrom::Default,
+                from,
             });
         }
         i::Expr {
@@ -1576,6 +2216,62 @@ impl<'a, 'b> Function<'a, 'b> {
             ty,
             origin,
         }
+    }
+    fn store_assignment(
+        &mut self,
+        source: h::ExprId,
+        mut target: i::Place,
+        mut value: i::Expr,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) {
+        if self.ctx.out.types[value.ty] == i::Type::Never {
+            out.push(stmt(i::StmtKind::Expr(value), origin));
+            return;
+        }
+        if target
+            .steps
+            .iter()
+            .any(|step| matches!(step, i::Step::Unwrap { .. }))
+        {
+            // VAL12: the complete value, including operation checks, precedes the store checks.
+            value = self.temp(value, out);
+            if matches!(target.steps.last(), Some(i::Step::Unwrap { .. })) {
+                let ty = self.ctx.type_ids[self.typed.exprs[source].index()];
+                let read = i::Expr {
+                    kind: i::ExprKind::Use {
+                        place: target.clone(),
+                        how: i::Use::Read,
+                    },
+                    ty,
+                    origin: i::Origin::Source(self.spans.exprs[source]),
+                };
+                let check_origin = read.origin;
+                out.push(stmt(i::StmtKind::Drop(read), check_origin));
+                target.steps.pop();
+            }
+        }
+        // A remaining checked projection belongs to the complete source place,
+        // just as a read of that place does; the RHS keeps its own expression map.
+        let store_origin = if target
+            .steps
+            .iter()
+            .any(|step| matches!(step, i::Step::Unwrap { proved: false }))
+        {
+            i::Origin::Source(self.spans.exprs[source])
+        } else {
+            origin
+        };
+        out.push(stmt(
+            i::StmtKind::Assign {
+                place: target,
+                op: None,
+                value,
+                mark: mark(false, false),
+                scratch: i::Scratch::default(),
+            },
+            store_origin,
+        ));
     }
     fn statement(&mut self, id: h::StmtId, out: &mut Vec<i::Stmt>) {
         let origin = i::Origin::Source(self.spans.stmts[id]);
@@ -1596,6 +2292,38 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             h::Stmt::Assign { place, op, value } => {
                 let target = self.place(place);
+                if op == Some(h::BinOp::Coalesce) {
+                    let old = self.expr(place, out, false);
+                    let boolean = self.primitive(i::Type::Bool);
+                    let null = i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Null),
+                        ty: old.ty,
+                        origin,
+                    };
+                    let cond = i::Expr {
+                        kind: i::ExprKind::Binary {
+                            op: i::BinOp::Eq,
+                            lhs: Box::new(old),
+                            rhs: Box::new(null),
+                            mark: mark(false, false),
+                            scratch: i::Scratch::default(),
+                        },
+                        ty: boolean,
+                        origin,
+                    };
+                    let mut branch = Vec::new();
+                    let value = self.expr(value, &mut branch, true);
+                    self.store_assignment(place, target, value, &mut branch, origin);
+                    out.push(stmt(
+                        i::StmtKind::If {
+                            cond,
+                            then: i::Block { stmts: branch },
+                            els: i::Block::default(),
+                        },
+                        origin,
+                    ));
+                    return;
+                }
                 let old = if op.is_some() {
                     let expr = self.expr(place, out, false);
                     Some(self.temp(expr, out))
@@ -1621,16 +2349,7 @@ impl<'a, 'b> Function<'a, 'b> {
                         origin,
                     };
                 }
-                out.push(stmt(
-                    i::StmtKind::Assign {
-                        place: target,
-                        op: None,
-                        value,
-                        mark: mark(false, false),
-                        scratch: i::Scratch::default(),
-                    },
-                    origin,
-                ));
+                self.store_assignment(place, target, value, out, origin);
             }
             h::Stmt::Step { place, up } => {
                 let target = self.place(place);
@@ -1656,16 +2375,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     ty,
                     origin,
                 };
-                out.push(stmt(
-                    i::StmtKind::Assign {
-                        place: target,
-                        op: None,
-                        value,
-                        mark: mark(false, false),
-                        scratch: i::Scratch::default(),
-                    },
-                    origin,
-                ));
+                self.store_assignment(place, target, value, out, origin);
             }
             h::Stmt::Drop(id) => {
                 let value = self.expr(id, out, false);
@@ -1835,6 +2545,18 @@ fn origin_span(origin: i::Origin) -> Span {
     match origin {
         i::Origin::Source(s) | i::Origin::Made(s) | i::Origin::Raw(s) | i::Origin::Host(s) => s,
     }
+}
+pub(super) fn stable_read(expr: &i::Expr) -> bool {
+    matches!(
+        expr.kind,
+        i::ExprKind::Use {
+            how: i::Use::Read,
+            ..
+        }
+    ) && stable_place(expr)
+}
+pub(super) fn stable_place(expr: &i::Expr) -> bool {
+    matches!(&expr.kind, i::ExprKind::Use { place, .. } if place.steps.iter().all(|step| !matches!(step, i::Step::Unwrap { proved: false })))
 }
 fn simple(e: &i::Expr) -> bool {
     matches!(e.kind, i::ExprKind::Lit(_))

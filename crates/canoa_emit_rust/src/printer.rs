@@ -189,6 +189,7 @@ fn spell(name: &Name) -> String {
 /// A literal from its value and its type (`numbers-and-text.md`, sections 2.4 and 8.3).
 fn literal(lit: &Lit) -> String {
     match lit {
+        Lit::Null => "::std::option::Option::None".into(),
         Lit::Bool(value) => value.to_string(),
         Lit::Int(value) => format!("{value}i64"),
         Lit::Float(value) => float_literal(*value),
@@ -383,10 +384,10 @@ impl Module<'_> {
                     if self.ir.types[cell.ty] == Type::String {
                         "&'static str".to_owned()
                     } else {
-                        body.type_text(cell.ty, false)
+                        body.type_text(cell.ty, true)
                     }
                 ));
-                body.expr(w, init, At::Any, Want::View);
+                body.expected(w, init, At::Any, Want::View, cell.ty);
                 w.text(";");
             }
             ItemKind::Main(main) => self.start(w, main),
@@ -416,6 +417,9 @@ impl Module<'_> {
             Type::Float => self.native_type("f64"),
             Type::String if view => return format!("&{}", self.native_type("str")),
             Type::String => self.native_type("String"),
+            Type::Optional(inner) => {
+                return format!("::std::option::Option<{}>", self.type_text(*inner, view));
+            }
             Type::Shape { shape, args } => {
                 let mut name = self.shape_name(*shape);
                 if !args.is_empty() {
@@ -593,8 +597,12 @@ impl Body<'_> {
                 w.mapped(local.origin, |w| w.text(&spell(&local.name)));
                 match init {
                     Some(init) => {
+                        if matches!(init.kind, ExprKind::Lit(Lit::Null)) {
+                            w.text(": ");
+                            w.text(&self.type_text(local.ty, false));
+                        }
                         w.text(" = ");
-                        self.expr(w, init, At::Any, Want::Owned);
+                        self.expected(w, init, At::Any, Want::Owned, local.ty);
                     }
                     None => {
                         w.text(": ");
@@ -652,7 +660,7 @@ impl Body<'_> {
                 w.text("return");
                 if let Some(value) = value {
                     w.text(" ");
-                    self.expr(w, value, At::Any, Want::Owned);
+                    self.expected(w, value, At::Any, Want::Owned, self.func.result);
                 }
                 w.text(";");
             }
@@ -700,11 +708,14 @@ impl Body<'_> {
     }
 
     fn jump(&self, w: &mut CodeWriter, keyword: &str, label: Option<LabelId>) {
+        self.jump_text(w, keyword, label);
+        w.text(";");
+    }
+    fn jump_text(&self, w: &mut CodeWriter, keyword: &str, label: Option<LabelId>) {
         w.text(keyword);
         if let Some(label) = label {
             w.text(&format!(" '{}", spell(&self.func.labels[label])));
         }
-        w.text(";");
     }
 
     fn assign(
@@ -716,7 +727,7 @@ impl Body<'_> {
         mark: OpMark,
         at: Origin,
     ) {
-        w.text(&self.place(place));
+        w.text(&self.place_mode(place, true));
         let ty = self
             .m
             .ir
@@ -724,7 +735,7 @@ impl Body<'_> {
         let op = match op {
             None => {
                 w.text(" = ");
-                self.expr(w, value, At::Any, Want::Owned);
+                self.expected(w, value, At::Any, Want::Owned, ty);
                 w.text(";");
                 return;
             }
@@ -758,6 +769,10 @@ impl Body<'_> {
     }
 
     fn place(&self, place: &Place) -> String {
+        self.place_mode(place, false)
+    }
+
+    fn place_mode(&self, place: &Place, mutable: bool) -> String {
         let mut text = match place.root {
             Root::Local(id) => spell(&self.local(id).name),
             Root::State(item) => match item {
@@ -789,18 +804,56 @@ impl Body<'_> {
             },
         };
         let mut ty = self.root_type(place.root);
-        for canoa_ir::Step::Field(index) in &place.steps {
-            let field = self
-                .m
-                .ir
-                .record_field(ty, *index as usize)
-                .expect("record field");
-            text.push('.');
-            text.push_str(&spell(field.name));
-            if field.indirect {
-                text = format!("(*{text})");
+        let mut view = match place.root {
+            Root::Local(id) => self
+                .func
+                .params
+                .iter()
+                .any(|param| param.local == id && param.mode == ParamMode::Read),
+            Root::State(_) => true,
+        };
+        for (position, step) in place.steps.iter().enumerate() {
+            match step {
+                canoa_ir::Step::Field(index) => {
+                    let field = self
+                        .m
+                        .ir
+                        .record_field(ty, *index as usize)
+                        .expect("record field");
+                    text.push('.');
+                    text.push_str(&spell(field.name));
+                    if field.indirect {
+                        text = format!("(*{text})");
+                    }
+                    ty = field.ty;
+                    view = false;
+                }
+                canoa_ir::Step::Unwrap { proved } => {
+                    let Type::Optional(inner) = self.ty(ty) else {
+                        unreachable!()
+                    };
+                    let plain = self.m.ir.classes[*inner] == canoa_ir::TypeClass::Plain;
+                    if mutable {
+                        text.push_str(".as_mut()");
+                    } else if !plain && !view {
+                        text.push_str(if self.ty(*inner) == &Type::String {
+                            ".as_deref()"
+                        } else {
+                            ".as_ref()"
+                        });
+                    }
+                    text = if *proved {
+                        format!("{text}.unwrap()")
+                    } else {
+                        format!("{}({text})", self.rt("unwrap"))
+                    };
+                    if mutable && position + 1 == place.steps.len() {
+                        text = format!("(*{text})");
+                    }
+                    ty = *inner;
+                    view = !plain;
+                }
             }
-            ty = field.ty;
         }
         text
     }
@@ -821,6 +874,12 @@ impl Body<'_> {
 
     /// A `string` value that is a `&str` as it stands: a literal or a read-only parameter.
     fn is_view(&self, e: &Expr) -> bool {
+        if let ExprKind::Use { place, .. } = &e.kind
+            && matches!(place.steps.last(), Some(canoa_ir::Step::Unwrap { .. }))
+            && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain
+        {
+            return true;
+        }
         match &e.kind {
             ExprKind::Lit(Lit::Str(_)) => true,
             ExprKind::Use {
@@ -850,6 +909,43 @@ impl Body<'_> {
     /// The text before and after the form of a `string` value that gives what its context takes,
     /// with the copy of `Store(Copy(_))`: `.clone()` (`toolchain/ir.md`, section 12.4).
     fn around(&self, e: &Expr, want: Want) -> (&'static str, &'static str) {
+        if matches!(e.kind, ExprKind::Lit(Lit::Null)) {
+            return ("", "");
+        }
+        if let Type::Optional(inner) = self.ty(e.ty)
+            && self.m.ir.classes[*inner] != canoa_ir::TypeClass::Plain
+        {
+            let copy = matches!(
+                e.kind,
+                ExprKind::Use {
+                    how: Use::Store(StoreMark::Copy(_)),
+                    ..
+                }
+            );
+            let string = self.ty(*inner) == &Type::String;
+            if self.is_view(e) {
+                return if want == Want::Owned || copy {
+                    (
+                        "",
+                        if string {
+                            ".map(::std::borrow::ToOwned::to_owned)"
+                        } else {
+                            ".cloned()"
+                        },
+                    )
+                } else {
+                    ("", "")
+                };
+            }
+            if want == Want::View {
+                return ("", if string { ".as_deref()" } else { ".as_ref()" });
+            }
+            return if copy {
+                ("::std::clone::Clone::clone(&", ")")
+            } else {
+                ("", "")
+            };
+        }
         if matches!(self.ty(e.ty), Type::Named { .. } | Type::Shape { .. }) {
             if matches!(
                 e.kind,
@@ -899,6 +995,18 @@ impl Body<'_> {
         }
     }
 
+    fn expected(&self, w: &mut CodeWriter, e: &Expr, at: At, want: Want, ty: TypeId) {
+        let wrap = matches!(self.ty(ty), Type::Optional(_))
+            && !matches!(self.ty(e.ty), Type::Optional(_) | Type::Never);
+        if wrap {
+            w.text("::std::option::Option::Some(");
+        }
+        self.expr(w, e, if wrap { At::Any } else { at }, want);
+        if wrap {
+            w.text(")");
+        }
+    }
+
     /// Prints `e` inside one mapped range; as an operand, in parentheses unless its form is atomic.
     fn expr(&self, w: &mut CodeWriter, e: &Expr, at: At, want: Want) {
         let (before, after) = self.around(e, want);
@@ -938,6 +1046,8 @@ impl Body<'_> {
     /// parentheses as an operand (rule 1). A negative literal is a prefix form in Rust.
     fn atomic(&self, e: &Expr) -> bool {
         match &e.kind {
+            ExprKind::Exit(_) => false,
+            ExprKind::Coalesce(..) | ExprKind::Unwrap { .. } => true,
             ExprKind::Lit(Lit::Int(value)) => *value >= 0,
             // NaN and the infinities are the constants of `f64`.
             ExprKind::Lit(Lit::Float(value)) => !value.is_sign_negative() || !value.is_finite(),
@@ -991,7 +1101,38 @@ impl Body<'_> {
 
     fn form(&self, w: &mut CodeWriter, e: &Expr) {
         match &e.kind {
+            ExprKind::Exit(exit) => match exit {
+                canoa_ir::Exit::Return(value) => {
+                    w.text("return");
+                    if let Some(value) = value {
+                        w.text(" ");
+                        self.expected(w, value, At::Any, Want::Owned, self.func.result);
+                    }
+                }
+                canoa_ir::Exit::Break(label) => self.jump_text(w, "break", *label),
+                canoa_ir::Exit::Continue(label) => self.jump_text(w, "continue", *label),
+            },
             ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Coalesce(left, right) => {
+                w.text("match ");
+                self.expr(w, left, At::Any, Want::Owned);
+                w.text(
+                    " { ::std::option::Option::Some(cn_v) => cn_v, ::std::option::Option::None => ",
+                );
+                self.expr(w, right, At::Any, Want::Owned);
+                w.text(" }");
+            }
+            ExprKind::Unwrap { operand, proved } => {
+                if *proved {
+                    self.expr(w, operand, At::Operand, Want::Natural);
+                    w.text(".unwrap()");
+                } else {
+                    w.text(&self.rt("unwrap"));
+                    w.text("(");
+                    self.expr(w, operand, At::Any, Want::Natural);
+                    w.text(")");
+                }
+            }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.m.ir.record_fields(*ty).expect("record constructor");
                 w.text(&match self.ty(*ty) {
@@ -1008,7 +1149,7 @@ impl Body<'_> {
                     if declaration.indirect {
                         w.text("::std::boxed::Box::new(");
                     }
-                    self.expr(w, &field.value, At::Any, Want::Owned);
+                    self.expected(w, &field.value, At::Any, Want::Owned, declaration.ty);
                     if declaration.indirect {
                         w.text(")");
                     }
@@ -1112,6 +1253,22 @@ impl Body<'_> {
     /// A comparison. A cast before `<` stands in parentheses by rule 1, as rustc needs: it reads
     /// `a as f64 < b` as the start of generic arguments.
     fn comparison(&self, w: &mut CodeWriter, lhs: &Expr, op: &str, rhs: &Expr) {
+        if matches!(lhs.kind, ExprKind::Lit(Lit::Null))
+            || matches!(rhs.kind, ExprKind::Lit(Lit::Null))
+        {
+            let value = if matches!(lhs.kind, ExprKind::Lit(Lit::Null)) {
+                rhs
+            } else {
+                lhs
+            };
+            self.expr(w, value, At::Operand, Want::Natural);
+            w.text(if op.trim() == "==" {
+                ".is_none()"
+            } else {
+                ".is_some()"
+            });
+            return;
+        }
         // `String` and `&str` have `==` both ways but no common `<`, so a `String` beside a view is
         // compared as a `&str`.
         let want =
@@ -1176,7 +1333,8 @@ impl Body<'_> {
                         Some(ParamMode::Read) => Want::View,
                         Some(ParamMode::Owned) | None => Want::Owned,
                     };
-                    self.expr(w, value, At::Any, want);
+                    let ty = head.locals[head.params[i].local].ty;
+                    self.expected(w, value, At::Any, want, ty);
                 }
                 w.text(")");
             }
@@ -1375,6 +1533,29 @@ impl Body<'_> {
                 w.text(&format!("{}({}, ", self.rt("write_float"), out.arg()));
                 self.cast(w, e, "f64");
                 w.text(")");
+            }
+            Type::Optional(inner) => {
+                w.text("match ");
+                self.expr(w, e, At::Any, Want::View);
+                w.text(" { Some(cn_v) => ");
+                match self.ty(*inner) {
+                    Type::String => w.text(&format!("{}.push_str(cn_v)", out.name)),
+                    Type::Bool => w.text(&format!(
+                        "{}.push_str(if cn_v {{ \"true\" }} else {{ \"false\" }})",
+                        out.name
+                    )),
+                    Type::Int | Type::Float => w.text(&format!(
+                        "{}({}, cn_v)",
+                        self.rt(if self.ty(*inner) == &Type::Int {
+                            "write_int"
+                        } else {
+                            "write_float"
+                        }),
+                        out.arg()
+                    )),
+                    other => panic!("an optional template hole of type {other:?}"),
+                }
+                w.text(&format!(", None => {}.push_str(\"null\") }}", out.name));
             }
             other @ (Type::Void | Type::Never | Type::Named { .. } | Type::Shape { .. }) => {
                 panic!("a template hole of type {other:?}")

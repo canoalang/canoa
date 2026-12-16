@@ -1,0 +1,9 @@
+fn whole(value: int?): int? {
+  return value
+}
+
+export fn main() {
+  let number = whole(null)
+  number ??= "wrong" //~ type-mismatch
+  print(number)
+}

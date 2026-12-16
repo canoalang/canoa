@@ -1,0 +1,11 @@
+type Leaf = { text: string }
+type Root = { leaf?: Leaf }
+
+fn root(value: Root?): Root? {
+  return value
+}
+
+export fn main() {
+  print("before")
+  print(root({})?.leaf!.text)
+}

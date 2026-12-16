@@ -1,0 +1,18 @@
+type User = { name: string }
+
+fn take(first: int, second: string) {
+  print(first)
+  print(second)
+}
+
+export fn reachable(value: User?) {
+  take(trap("stop"), value.name) //~ optional-member
+}
+
+export fn unreachable() {
+  return
+  const missing: int = "wrong" //~ unreachable-code
+  if (true) { let unused = 1; print(unknown) }
+}
+
+export fn main() {}

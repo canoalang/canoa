@@ -1,0 +1,11 @@
+type Note = { value: int }
+
+export fn run(input: Note?) {
+  let current = input
+  if (current != null) {
+    current = null
+    print(current.value) //~ optional-member
+  }
+}
+
+export fn main() {}

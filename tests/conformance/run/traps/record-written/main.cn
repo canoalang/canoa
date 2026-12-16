@@ -5,11 +5,11 @@ fn mark(value: int): int {
   return value
 }
 
+fn stop(): int {
+  return trap("record field stopped")
+}
+
 export fn main() {
-  const entry: Entry = {
-    first: mark(1),
-    stopped: trap("record field stopped"),
-    after: `after ${mark(3)}`,
-  }
+  const entry: Entry = { first: mark(1), stopped: stop(), after: `after ${mark(3)}` }
   print(entry.first)
 }

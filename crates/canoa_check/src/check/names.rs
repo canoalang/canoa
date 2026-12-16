@@ -1,0 +1,103 @@
+//! Lexical name resolution needed by the type-independent control graph.
+use super::*;
+
+impl BodyCheck<'_, '_> {
+    pub(super) fn resolve_body_names(&mut self) {
+        let mut scopes = self.scopes.clone();
+        self.resolve_names_expr(self.body.root, &mut scopes);
+    }
+    fn resolve_names_bind(&self, pat: PatId, scopes: &mut [FxHashMap<Symbol, LocalId>]) {
+        if let Pat::Bind(local) = self.body.pats[pat] {
+            scopes
+                .last_mut()
+                .expect("lexical scope")
+                .insert(self.body.locals[local].name, local);
+        }
+    }
+    fn resolve_names_expr(&mut self, id: ExprId, scopes: &mut Vec<FxHashMap<Symbol, LocalId>>) {
+        match self.body.exprs[id].clone() {
+            Expr::Name(name) => {
+                self.out.res[id] = scopes
+                    .iter()
+                    .rev()
+                    .find_map(|scope| scope.get(&name))
+                    .copied()
+                    .map(Res::Local)
+                    .or_else(|| {
+                        match self
+                            .sigs
+                            .scopes
+                            .get(&self.file)?
+                            .get(self.name(name))?
+                            .first()?
+                        {
+                            Binding::Def(def) => Some(Res::Def(*def)),
+                            Binding::Module(file) => Some(Res::Module(*file)),
+                            _ => None,
+                        }
+                    });
+            }
+            Expr::Block(statements) => self.resolve_names_block(&statements, scopes, false),
+            // These source forms still report not-supported-yet. Their owners
+            // add body binding and typing together (M2-09, M2-13, M5-03).
+            Expr::Lambda { .. } | Expr::Match { .. } | Expr::New { .. } => {}
+            expression => {
+                for child in narrow::expression_children(&expression) {
+                    self.resolve_names_expr(child, scopes);
+                }
+            }
+        }
+    }
+    fn resolve_names_block(
+        &mut self,
+        statements: &[StmtId],
+        scopes: &mut Vec<FxHashMap<Symbol, LocalId>>,
+        nested: bool,
+    ) {
+        if nested {
+            scopes.push(FxHashMap::default());
+        }
+        for &statement in statements {
+            match self.body.stmts[statement].clone() {
+                Stmt::Bind { pat, init, .. } => {
+                    self.resolve_names_expr(init, scopes);
+                    self.resolve_names_bind(pat, scopes);
+                }
+                Stmt::Assign { place, value, .. } => {
+                    self.resolve_names_expr(place, scopes);
+                    self.resolve_names_expr(value, scopes);
+                }
+                Stmt::Step { place, .. } => self.resolve_names_expr(place, scopes),
+                Stmt::Expr(value) | Stmt::Drop(value) => self.resolve_names_expr(value, scopes),
+                Stmt::If {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    self.resolve_names_expr(cond, scopes);
+                    self.resolve_names_block(&then, scopes, true);
+                    if let Some(block) = otherwise {
+                        self.resolve_names_block(&block, scopes, true);
+                    }
+                }
+                Stmt::While { cond, body, .. } => {
+                    self.resolve_names_expr(cond, scopes);
+                    self.resolve_names_block(&body, scopes, true);
+                }
+                Stmt::For {
+                    pat, over, body, ..
+                } => {
+                    self.resolve_names_expr(over, scopes);
+                    scopes.push(FxHashMap::default());
+                    self.resolve_names_bind(pat, scopes);
+                    self.resolve_names_block(&body, scopes, false);
+                    scopes.pop();
+                }
+                Stmt::CfgIf { .. } => {}
+            }
+        }
+        if nested {
+            scopes.pop();
+        }
+    }
+}

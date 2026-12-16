@@ -198,6 +198,7 @@ impl<'a> File<'a> {
             Type::Int => "Int",
             Type::Float => "Double",
             Type::String => "String",
+            Type::Optional(inner) => return format!("{}?", self.type_name(*inner)),
             Type::Named { decl, .. } => return self.top(&plain_name(&self.ir.decls[*decl].name)),
             Type::Shape { shape, args } => {
                 let name = self.top(&self.ir.shapes[*shape].native_name());
@@ -635,15 +636,26 @@ impl<'a> Body<'a> {
             Root::Local(id) => (self.local(id), self.locals[id].ty),
             Root::State(item) => self.file.state_of(item),
         };
-        for canoa_ir::Step::Field(index) in &place.steps {
-            let field = self
-                .file
-                .ir
-                .record_field(ty, *index as usize)
-                .expect("record field");
-            text.push('.');
-            text.push_str(&swift_name(&plain_name(field.name)));
-            ty = field.ty;
+        for step in &place.steps {
+            match step {
+                canoa_ir::Step::Field(index) => {
+                    let field = self
+                        .file
+                        .ir
+                        .record_field(ty, *index as usize)
+                        .expect("record field");
+                    text.push('.');
+                    text.push_str(&swift_name(&plain_name(field.name)));
+                    ty = field.ty;
+                }
+                canoa_ir::Step::Unwrap { proved } => {
+                    text.push_str(if *proved { "!" } else { ".cnPlace" });
+                    let Type::Optional(inner) = self.file.ir.types[ty] else {
+                        unreachable!()
+                    };
+                    ty = inner;
+                }
+            }
         }
         (text, ty)
     }
@@ -870,7 +882,26 @@ impl<'a> Body<'a> {
 
     fn expr_text(&self, w: &mut CodeWriter, e: &Expr) {
         match &e.kind {
+            ExprKind::Exit(_) => unreachable!("legalize splits expression exits for Swift"),
             ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Coalesce(left, right) => {
+                w.text("(");
+                self.expr(w, left);
+                w.text(" ?? ");
+                self.expr(w, right);
+                w.text(")");
+            }
+            ExprKind::Unwrap { operand, proved } => {
+                if *proved {
+                    w.text("(");
+                    self.expr(w, operand);
+                    w.text(")!");
+                } else {
+                    w.text("cnUnwrap(");
+                    self.expr(w, operand);
+                    w.text(")");
+                }
+            }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.file.ir.record_fields(*ty).expect("record constructor");
                 w.text(&self.file.type_name(*ty));
@@ -1143,7 +1174,11 @@ impl<'a> Body<'a> {
                 Type::Int => self.call_form(w, "String", args),
                 Type::Float => self.call_form(w, "cnFloatText", args),
                 Type::Bool => self.call_form(w, "String", args),
-                Type::Void | Type::Never | Type::Named { .. } | Type::Shape { .. } => {
+                Type::Void
+                | Type::Never
+                | Type::Named { .. }
+                | Type::Shape { .. }
+                | Type::Optional(_) => {
                     panic!("the argument of `string` has a `Display` type")
                 }
             },
@@ -1208,6 +1243,18 @@ impl<'a> Body<'a> {
                     self.expr(w, e);
                     w.text("))");
                 }
+                Type::Optional(inner) => {
+                    w.text("if let cn_v = ");
+                    self.expr(w, e);
+                    w.text(" { ");
+                    match self.ty(*inner) {
+                        Type::String | Type::Int => w.text(&format!("{out}.write(cn_v)")),
+                        Type::Float => w.text(&format!("cnWriteFloat(&{out}, cn_v)")),
+                        Type::Bool => w.text(&format!("{out}.write(String(cn_v))")),
+                        other => panic!("an optional template hole of type {other:?}"),
+                    }
+                    w.text(&format!(" }} else {{ {out}.write(\"null\") }}"));
+                }
                 Type::Void | Type::Never | Type::Named { .. } | Type::Shape { .. } => {
                     panic!("a hole of a template has a `Display` type")
                 }
@@ -1224,6 +1271,7 @@ fn arg(call: &Call, i: usize) -> &Expr {
 
 fn literal(lit: &Lit) -> String {
     match lit {
+        Lit::Null => "nil".into(),
         Lit::Bool(b) => b.to_string(),
         Lit::Int(n) => n.to_string(),
         Lit::Float(x) => float_literal(*x),

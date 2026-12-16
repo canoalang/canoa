@@ -1,0 +1,31 @@
+type Leaf = { text: string, number: int }
+type Root = { leaf?: Leaf }
+
+fn root(value: Root?): Root? {
+  print("root")
+  return value
+}
+
+fn text(value: string?): string? {
+  return value
+}
+
+fn rhs(): int {
+  print("rhs")
+  return 2
+}
+
+export fn main() {
+  print(root(null)?.leaf!.text)
+  print(root(null)?.leaf!.number.div(rhs()))
+  print(root({})?.leaf?.text)
+  print(root({ leaf: { text: "present", number: 7 } })?.leaf!.text)
+  print(root({ leaf: { text: "present", number: 7 } })?.leaf!.number.div(rhs()))
+  print(text(null)?.count())
+  print(text("á🙂")?.count())
+  const original: Root? = { leaf: { text: "original", number: 3 } }
+  const result = root(original)?.leaf
+  print(result!.text)
+  print(original!.leaf!.text)
+  print((root(null)?.leaf) == null)
+}

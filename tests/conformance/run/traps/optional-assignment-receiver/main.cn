@@ -1,0 +1,16 @@
+type Holder = { value: int? }
+
+fn holder(value: Holder?): Holder? {
+  return value
+}
+
+fn rhs(): int {
+  print("rhs")
+  return 7
+}
+
+export fn main() {
+  let missing = holder(null)
+  print("before")
+  missing!.value ??= rhs()
+}

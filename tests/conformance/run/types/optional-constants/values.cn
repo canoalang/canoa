@@ -1,0 +1,11 @@
+export type Note = { text: string }
+
+export const missing: int? = null
+export const whole: int? = 7
+export const fraction: float? = 1
+export const choice: bool? = false
+export const word: string? = "constant"
+export const empty: string? = ""
+export const noText: string? = null
+export const missingRecord: Note? = null
+export const large: float? = 9007199254740992

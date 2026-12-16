@@ -178,6 +178,27 @@ mod source_tests {
         )
     }
     #[test]
+    fn optional_record_stores_retain_a_copy_function() {
+        let ir = from_source(
+            "type Note = { text: string }; fn keep(value: Note?): Note? { return value }; export fn main() { const note = keep({ text: \"original\" }); print(note != null) }",
+        );
+        canoa_ir::validate(&ir);
+        assert!(
+            ir.copy_fns
+                .iter()
+                .any(|copy| matches!(ir.types[copy.of], canoa_ir::Type::Optional(_)))
+        );
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+        let mut missing = ir.clone();
+        missing
+            .copy_fns
+            .retain(|copy| !matches!(ir.types[copy.of], canoa_ir::Type::Optional(_)));
+        assert!(std::panic::catch_unwind(|| canoa_ir::validate(&missing)).is_err());
+    }
+
+    #[test]
     fn record_declarations_keep_recursive_layouts_and_hidden_defaults() {
         use canoa_ir as i;
         let ir = from_source(
@@ -661,6 +682,177 @@ mod source_tests {
         .assert_eq(&canoa_ir::dump(&ir));
     }
     #[test]
+    fn narrowed_source_proofs_validate_on_four_targets() {
+        let ir = from_source(include_str!(
+            "../../../tests/conformance/run/types/optional-narrowing/main.cn"
+        ));
+        canoa_ir::validate(&ir);
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+    }
+    #[test]
+    fn replacing_a_guarded_record_invalidates_its_field_proof() {
+        use canoa_ir as i;
+        let mut ir = from_source(include_str!(
+            "../../../tests/conformance/run/types/optional-narrowing/main.cn"
+        ));
+        let func = ir
+            .items
+            .iter_mut()
+            .find_map(|item| match &mut item.kind {
+                i::ItemKind::Fn(func) if func.name == i::Name::User("copied".into()) => Some(func),
+                _ => None,
+            })
+            .unwrap();
+        let i::StmtKind::Let {
+            local,
+            init: Some(value),
+        } = &func.body.stmts[0].kind
+        else {
+            panic!("record copy")
+        };
+        let replacement = i::Stmt {
+            kind: i::StmtKind::Assign {
+                place: i::Place {
+                    root: i::Root::Local(*local),
+                    steps: Vec::new(),
+                },
+                op: None,
+                value: value.clone(),
+                mark: i::OpMark {
+                    proof: i::Proof::NoCheck,
+                    zero_test: false,
+                    non_negative: false,
+                    in_index: false,
+                },
+                scratch: i::Scratch::default(),
+            },
+            split: false,
+            origin: value.origin,
+        };
+        let branch = func
+            .body
+            .stmts
+            .iter_mut()
+            .find_map(|statement| match &mut statement.kind {
+                i::StmtKind::If { then, .. } => Some(then),
+                _ => None,
+            })
+            .unwrap();
+        branch.stmts.insert(0, replacement);
+        let failure = std::panic::catch_unwind(|| canoa_ir::validate(&ir))
+            .expect_err("a write to the root invalidates the child proof");
+        let message = failure.downcast_ref::<String>().unwrap();
+        assert!(message.starts_with("V5"), "{message}");
+    }
+    #[test]
+    fn checked_optional_reads_and_whole_stores_keep_the_force_span() {
+        use canoa_ir as i;
+        let source = "export fn read(input: int?): int { return input! }; export fn overwrite(input: int?) { let target = input; target! = 3; print(target) }; export fn main() {}";
+        let ir = from_source(source);
+        let input = source.find("input!").unwrap() as u32;
+        let target = source.find("target!").unwrap() as u32;
+        for prepared in
+            std::iter::once(ir.clone()).chain(Target::ALL.map(|target| legalize(&ir, caps(target))))
+        {
+            i::validate(&prepared);
+            let mut reads = 0;
+            let mut stores = 0;
+            for item in &prepared.items {
+                let i::ItemKind::Fn(func) = &item.kind else {
+                    continue;
+                };
+                for statement in &func.body.stmts {
+                    let value = match &statement.kind {
+                        i::StmtKind::Return(Some(value)) | i::StmtKind::Drop(value) => value,
+                        _ => continue,
+                    };
+                    if let i::ExprKind::Use { place, .. } = &value.kind
+                        && place
+                            .steps
+                            .iter()
+                            .any(|step| matches!(step, i::Step::Unwrap { proved: false }))
+                    {
+                        let expected = if func.name == i::Name::User("read".into()) {
+                            reads += 1;
+                            canoa_base::Span::new(input, input + 6)
+                        } else if func.name == i::Name::User("overwrite".into()) {
+                            stores += 1;
+                            canoa_base::Span::new(target, target + 7)
+                        } else {
+                            continue;
+                        };
+                        assert_eq!(value.origin, i::Origin::Source(expected));
+                    }
+                }
+            }
+            assert_eq!((reads, stores), (1, 1));
+        }
+    }
+    #[test]
+    fn nested_optional_read_and_store_checks_map_to_the_complete_place() {
+        use canoa_ir as i;
+        let source = "type Leaf = { value: int }; type Root = { child?: Leaf }; export fn read_nested(input: Root?): int { return input!.child!.value }; export fn store_nested(input: Root?) { let target = input; target!.child!.value = 3; print(target != null) }; export fn main() {}";
+        let ir = from_source(source);
+        let read = "input!.child!.value";
+        let store = "target!.child!.value";
+        for prepared in
+            std::iter::once(ir.clone()).chain(Target::ALL.map(|target| legalize(&ir, caps(target))))
+        {
+            i::validate(&prepared);
+            let mut seen = [0, 0];
+            for item in &prepared.items {
+                let i::ItemKind::Fn(func) = &item.kind else {
+                    continue;
+                };
+                for statement in &func.body.stmts {
+                    let (origin, index) = match &statement.kind {
+                        i::StmtKind::Return(Some(i::Expr {
+                            kind: i::ExprKind::Use { place, .. },
+                            origin,
+                            ..
+                        })) if func.name == i::Name::User("read_nested".into())
+                            && place
+                                .steps
+                                .iter()
+                                .filter(|step| matches!(step, i::Step::Unwrap { proved: false }))
+                                .count()
+                                == 2 =>
+                        {
+                            (*origin, 0)
+                        }
+                        i::StmtKind::Assign { place, .. }
+                            if func.name == i::Name::User("store_nested".into())
+                                && place
+                                    .steps
+                                    .iter()
+                                    .filter(|step| {
+                                        matches!(step, i::Step::Unwrap { proved: false })
+                                    })
+                                    .count()
+                                    == 2 =>
+                        {
+                            (statement.origin, 1)
+                        }
+                        _ => continue,
+                    };
+                    let needle = [read, store][index];
+                    let start = source.find(needle).unwrap() as u32;
+                    assert_eq!(
+                        origin,
+                        i::Origin::Source(canoa_base::Span::new(
+                            start,
+                            start + needle.len() as u32
+                        ))
+                    );
+                    seen[index] += 1;
+                }
+            }
+            assert_eq!(seen, [1, 1]);
+        }
+    }
+    #[test]
     fn source_lowers_and_validates_on_four_targets() {
         for source in [
             "export fn main() { print(1 + 2 * 3); print(8.div(3)); print(8 % 3); print(`😀`.count()); print(int.MAX); print(float.NaN); print(-float.Infinity) }",
@@ -672,6 +864,7 @@ mod source_tests {
             "fn f(): int { return 3 }; export fn main() { const x: float = f(); const y: float = 7.div(2); const z: float = int.MAX; print(x); print(y); print(z) }",
             "fn f(): float { return 1 + 2 }; export fn main() { const n: float = 2 * 3; print(n); print(f()); print(-0xff); print(true ? 1 : 2.5) }",
             "export fn main() { print(true ? `a${1}` : `b${2}`) }",
+            "fn value(): int { return 7 }; export fn main() { print(value?.()); print(7.div?.(2)) }",
             "fn yes(): bool { print(`yes`); return true }; export fn main() { print(false && yes()); print(true ? yes() : false) }",
         ] {
             let ir = from_source(source);

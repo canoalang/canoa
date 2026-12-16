@@ -14,6 +14,25 @@ import Musl
 import Android
 #endif
 
+// Checked unwrap of an optional (ERR2).
+nonisolated func cnUnwrap<T>(_ value: T?) -> T {
+    guard let value else { cnTrap("null value") }
+    return value
+}
+
+extension Optional {
+    @inline(__always) nonisolated public var cnPlace: Wrapped {
+        get {
+            if let value = self { return value }
+            cnTrap("null value")
+        }
+        _modify {
+            if self == nil { cnTrap("null value") }
+            yield &self!
+        }
+    }
+}
+
 // A recursive record field stays a value. Swift's indirect enum supplies the box.
 nonisolated indirect enum CnIndirect<Value: Sendable>: Sendable {
     case value(Value)
