@@ -931,7 +931,7 @@ impl<'a> Printer<'a> {
                 }
             }
         };
-        self.project(fx, place, text)
+        self.project(fx, place, text, false)
     }
 
     /// The target of a store: the variable itself.
@@ -950,7 +950,7 @@ impl<'a> Printer<'a> {
                 )
             }
         };
-        self.project(fx, place, text)
+        self.project(fx, place, text, true)
     }
 
     fn root_type(&self, fx: Fx, root: Root) -> TypeId {
@@ -971,9 +971,9 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn project(&self, fx: Fx, place: &Place, mut text: String) -> String {
+    fn project(&self, fx: Fx, place: &Place, mut text: String, store: bool) -> String {
         let mut ty = self.root_type(fx, place.root);
-        for step in &place.steps {
+        for (position, step) in place.steps.iter().enumerate() {
             match step {
                 canoa_ir::Step::Field(index) => {
                     let field = self
@@ -993,7 +993,11 @@ impl<'a> Printer<'a> {
                     self.expr(&mut w, fx, index);
                     let index = w.finish("".into()).text;
                     self.used.set(self.used.get() | 1 << Rt::IndexTrap as u32);
-                    text = if check.elem_may_be_null {
+                    text = if store && position + 1 == place.steps.len() {
+                        format!(
+                            "{text}[(({index}) >= 0 && ({index}) < {text}.length ? ({index}) : cn_indexTrap())]"
+                        )
+                    } else if check.elem_may_be_null {
                         format!(
                             "(({index}) >= 0 && ({index}) < {text}.length ? {text}[{index}]! : cn_indexTrap())"
                         )

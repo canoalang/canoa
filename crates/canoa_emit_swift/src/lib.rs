@@ -833,7 +833,7 @@ impl<'a> Body<'a> {
         value: &Expr,
         mark: OpMark,
     ) {
-        let (name, ty) = self.place(place);
+        let (name, ty) = self.place_mode(place, true);
         let Some(op) = op else {
             w.text(&format!("{name} = "));
             self.expr(w, value);

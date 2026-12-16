@@ -208,6 +208,7 @@ mod source_tests {
     fn array_values_copies_and_reads_validate_on_every_target() {
         for source in [
             include_str!("../../../tests/conformance/run/types/arrays-basic/main.cn"),
+            include_str!("../../../tests/conformance/run/types/arrays-writes/main.cn"),
             include_str!("../../../tests/conformance/run/types/arrays-exits/main.cn"),
             include_str!("../../../tests/conformance/run/types/arrays-spread-joins/main.cn"),
             include_str!("../../../tests/conformance/run/types/arrays-index-add/main.cn"),

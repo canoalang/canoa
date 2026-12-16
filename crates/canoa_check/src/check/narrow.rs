@@ -454,7 +454,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
     fn mark_store(&mut self, mut expression: ExprId) {
         while self.live {
             expression = match self.check.body.exprs[expression] {
-                Expr::Member { receiver, .. } => receiver,
+                Expr::Member { receiver, .. } | Expr::Index { receiver, .. } => receiver,
                 Expr::Force(value) => value,
                 _ => break,
             };
@@ -547,7 +547,6 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 Some(self.field(parent, name))
             }
             Expr::Force(value) if strip_unwrap => self.path(value, true, optional),
-            Expr::Index { receiver, .. } if strip_unwrap => self.path(receiver, true, optional),
             _ => None,
         }
     }

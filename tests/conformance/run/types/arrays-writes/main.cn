@@ -1,0 +1,34 @@
+type Note = { text: string }
+fn create(text: string): Note { print(text); return { text: text } }
+fn optional_values(): (int?)[]? { return [1] }
+fn mark(value: int): int { print(value); return value }
+export fn main() {
+  let values = [1, 2]
+  const saved = values
+  values[mark(0)] = mark(3)
+  values[mark(1)] += mark(4)
+  values[mark(0)]++
+  print(values[0]); print(values[1]); print(saved[0]); print(saved[1])
+  let matrix = [[1, 2], [3]]
+  const original = matrix
+  matrix[mark(0)][mark(1)] += mark(5)
+  print(matrix[0][1]); print(original[0][1])
+  let row = [6]
+  matrix[mark(1)] = row
+  row[0] = 9
+  print(matrix[1][0]); print(row[0]); print(original[1][0])
+  let notes: (Note?)[] = [{ text: "before" }, null]
+  const old = notes
+  notes[mark(0)]!.text = "after"
+  print(notes[0]!.text); print(old[0]!.text)
+  notes[mark(1)] ??= { text: "new" }
+  print(notes[1]!.text)
+  notes[mark(0)] ??= create("unused")
+  print(notes[0]!.text)
+  let maybe = optional_values()
+  if (maybe != null) {
+    maybe[0] = null
+    print(maybe.length)
+    print(maybe[0] ?? -1)
+  }
+}

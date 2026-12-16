@@ -1200,6 +1200,7 @@ impl<'a, 'b> Function<'a, 'b> {
                             {
                                 root = receiver
                             }
+                            h::Expr::Index { receiver, .. } => root = receiver,
                             h::Expr::Force(value) => root = value,
                             _ => break,
                         }
@@ -2454,15 +2455,19 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         value
     }
-    fn place(&mut self, id: h::ExprId) -> i::Place {
+    fn place(&mut self, id: h::ExprId, out: &mut Vec<i::Stmt>) -> i::Place {
+        enum SourceStep {
+            Projection(i::Step),
+            Index(h::ExprId, bool),
+        }
         let mut root_id = id;
         let mut steps = Vec::new();
         let mut explicit = false;
         loop {
             if root_id != id && self.typed.narrowed[root_id] && !explicit {
-                steps.push(i::Step::Unwrap {
+                steps.push(SourceStep::Projection(i::Step::Unwrap {
                     proved: self.typed.store_narrowed[root_id],
-                });
+                }));
             }
             explicit = false;
             match self.body.exprs[root_id] {
@@ -2472,7 +2477,21 @@ impl<'a, 'b> Function<'a, 'b> {
                     else {
                         break;
                     };
-                    steps.push(i::Step::Field(index));
+                    steps.push(SourceStep::Projection(i::Step::Field(index)));
+                    root_id = receiver;
+                }
+                h::Expr::Index {
+                    receiver, index, ..
+                } => {
+                    let h::TypeData::Array(element) =
+                        self.ctx.types.types[self.typed.exprs[receiver]]
+                    else {
+                        unreachable!("checked array place")
+                    };
+                    steps.push(SourceStep::Index(
+                        index,
+                        matches!(self.ctx.types.types[element], h::TypeData::Optional(_)),
+                    ));
                     root_id = receiver;
                 }
                 h::Expr::Force(value) => {
@@ -2482,9 +2501,9 @@ impl<'a, 'b> Function<'a, 'b> {
                             h::TypeData::Optional(_)
                         )
                     {
-                        steps.push(i::Step::Unwrap {
+                        steps.push(SourceStep::Projection(i::Step::Unwrap {
                             proved: self.typed.store_narrowed[value],
-                        });
+                        }));
                     }
                     explicit = true;
                     root_id = value;
@@ -2498,6 +2517,20 @@ impl<'a, 'b> Function<'a, 'b> {
             h::Res::Def(def) => i::Root::State(self.ctx.item(def)),
             _ => unreachable!("a record place ends at storage"),
         };
+        let steps = steps
+            .into_iter()
+            .map(|step| match step {
+                SourceStep::Projection(step) => step,
+                SourceStep::Index(index, elem_may_be_null) => {
+                    let index = self.index_expr(index, out);
+                    let index = self.temp(index, out);
+                    i::Step::Index {
+                        index: Box::new(index),
+                        check: i::IndexCheck { elem_may_be_null },
+                    }
+                }
+            })
+            .collect();
         i::Place { root, steps }
     }
 
@@ -2707,6 +2740,24 @@ impl<'a, 'b> Function<'a, 'b> {
             origin,
         }
     }
+    fn assignment_read(
+        &mut self,
+        source: h::ExprId,
+        target: &i::Place,
+        out: &mut Vec<i::Stmt>,
+    ) -> i::Expr {
+        if target.indices().next().is_none() {
+            return self.expr(source, out, false);
+        }
+        i::Expr {
+            kind: i::ExprKind::Use {
+                place: target.clone(),
+                how: i::Use::Read,
+            },
+            ty: self.ctx.type_ids[self.typed.exprs[source].index()],
+            origin: i::Origin::Source(self.spans.exprs[source]),
+        }
+    }
     fn store_assignment(
         &mut self,
         source: h::ExprId,
@@ -2722,7 +2773,7 @@ impl<'a, 'b> Function<'a, 'b> {
         if target
             .steps
             .iter()
-            .any(|step| matches!(step, i::Step::Unwrap { .. }))
+            .any(|step| matches!(step, i::Step::Unwrap { .. } | i::Step::Index { .. }))
         {
             // VAL12: the complete value, including operation checks, precedes the store checks.
             value = self.temp(value, out);
@@ -2743,11 +2794,12 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         // A remaining checked projection belongs to the complete source place,
         // just as a read of that place does; the RHS keeps its own expression map.
-        let store_origin = if target
-            .steps
-            .iter()
-            .any(|step| matches!(step, i::Step::Unwrap { proved: false }))
-        {
+        let store_origin = if target.steps.iter().any(|step| {
+            matches!(
+                step,
+                i::Step::Unwrap { proved: false } | i::Step::Index { .. }
+            )
+        }) {
             i::Origin::Source(self.spans.exprs[source])
         } else {
             origin
@@ -2802,9 +2854,9 @@ impl<'a, 'b> Function<'a, 'b> {
                 self.bind_pattern(pat, value, out, origin);
             }
             h::Stmt::Assign { place, op, value } => {
-                let target = self.place(place);
+                let target = self.place(place, out);
                 if op == Some(h::BinOp::Coalesce) {
-                    let old = self.expr(place, out, false);
+                    let old = self.assignment_read(place, &target, out);
                     let boolean = self.primitive(i::Type::Bool);
                     let null = i::Expr {
                         kind: i::ExprKind::Lit(i::Lit::Null),
@@ -2836,7 +2888,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     return;
                 }
                 let old = if op.is_some() {
-                    let expr = self.expr(place, out, false);
+                    let expr = self.assignment_read(place, &target, out);
                     Some(self.temp(expr, out))
                 } else {
                     None
@@ -2863,8 +2915,8 @@ impl<'a, 'b> Function<'a, 'b> {
                 self.store_assignment(place, target, value, out, origin);
             }
             h::Stmt::Step { place, up } => {
-                let target = self.place(place);
-                let lhs = self.expr(place, out, false);
+                let target = self.place(place, out);
+                let lhs = self.assignment_read(place, &target, out);
                 let ty = lhs.ty;
                 let rhs = i::Expr {
                     kind: i::ExprKind::Lit(if self.ctx.out.types[ty] == i::Type::Float {

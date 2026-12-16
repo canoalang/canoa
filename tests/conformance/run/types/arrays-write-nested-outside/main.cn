@@ -1,0 +1,4 @@
+fn outer(): int { print("outer"); return 0 }
+fn inner(): int { print("inner"); return 0 }
+fn value(): int { print("value"); return 3 }
+export fn main() { let rows: int[][] = []; rows[outer()][inner()] = value() }

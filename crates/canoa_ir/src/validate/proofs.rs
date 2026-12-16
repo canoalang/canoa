@@ -432,9 +432,16 @@ impl<'a> Proofs<'a> {
                     self.root(Root::Local(*local));
                 }
                 StmtKind::Assign { place, value, .. } => {
+                    for index in place.indices() {
+                        self.discover_expr(index);
+                    }
                     self.discover_expr(value);
                     let path = self.path(place);
-                    self.effect_write(path, matches!(self.ir.types[value.ty], Type::Optional(_)));
+                    self.effect_write(
+                        path,
+                        place.indices().next().is_none()
+                            && matches!(self.ir.types[value.ty], Type::Optional(_)),
+                    );
                 }
                 StmtKind::Expr(expr) | StmtKind::Drop(expr) | StmtKind::Return(Some(expr)) => {
                     self.discover_expr(expr)
@@ -766,9 +773,16 @@ impl<'a> Proofs<'a> {
                     self.store(path, init.as_ref());
                 }
                 StmtKind::Assign { place, value, .. } => {
+                    for index in place.indices() {
+                        self.expr(index);
+                    }
                     self.expr(value);
-                    let path = self.place(place, statement.origin, true);
-                    self.store(path, Some(value));
+                    let path = self.place(place, statement.origin, false);
+                    if place.indices().next().is_some() {
+                        self.kill(path, true);
+                    } else {
+                        self.store(path, Some(value));
+                    }
                 }
                 StmtKind::Expr(expr) | StmtKind::Drop(expr) => self.expr(expr),
                 StmtKind::Scope(block) => self.block(block),

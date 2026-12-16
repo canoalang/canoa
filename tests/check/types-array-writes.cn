@@ -1,0 +1,14 @@
+export fn parameter(values: int[]) {
+  values[0] = 2 //~ assign-to-read-only
+}
+export fn constant() {
+  const values = [1]
+  values[0]++ //~ assign-to-read-only
+}
+export fn tuple(pair: [int[], int]) {
+  pair[0][0] = 2 //~ tuple-part-assignment
+  print(pair[1])
+}
+export fn optional(values: int[]?) {
+  values?.[0] = 2 //~ assign-through-optional-chain
+}

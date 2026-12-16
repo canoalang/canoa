@@ -14,3 +14,9 @@ conformance/run/types/arrays-exits
 check/types-array-reads.cn
 conformance/run/types/arrays-modules
 conformance/run/types/arrays-spread-joins
+check/types-array-writes.cn
+conformance/run/types/arrays-writes
+conformance/run/types/arrays-write-outside
+conformance/run/types/arrays-write-compound-outside
+conformance/run/types/arrays-write-null
+conformance/run/types/arrays-write-nested-outside

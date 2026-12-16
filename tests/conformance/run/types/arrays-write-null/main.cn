@@ -1,0 +1,4 @@
+type Note = { text: string }
+fn index(): int { print("index"); return 0 }
+fn value(): string { print("value"); return "after" }
+export fn main() { let notes: (Note?)[] = [null]; notes[index()]!.text = value() }

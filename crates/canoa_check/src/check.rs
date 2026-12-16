@@ -3069,6 +3069,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         "A tuple is replaced as a whole. Construct a new tuple and assign it to a `let` binding.");
                     return;
                 }
+                Expr::Index { receiver, .. }
+                    if matches!(
+                        self.table.values[self.out.exprs[receiver]],
+                        TypeData::Array(_)
+                    ) =>
+                {
+                    root = receiver;
+                }
                 Expr::Force(value) => root = value,
                 _ => break,
             }
