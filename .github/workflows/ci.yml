@@ -4,6 +4,7 @@ on:
   pull_request:
 permissions:
   contents: read
+# Keep parser timing separate from concurrent corpus and mutation tests.
 jobs:
   linux:
     runs-on: ubuntu-24.04
@@ -32,7 +33,7 @@ jobs:
       - run: python3 ci/record.py install -- ./ci/install.sh linux
       - run: python3 ci/record.py format -- cargo fmt --check
       - run: python3 ci/record.py clippy -- cargo clippy --workspace --all-targets -- -D warnings
-      - run: python3 ci/record.py workspace -- cargo test --workspace
+      - run: python3 ci/record.py workspace -- cargo test --workspace -- --test-threads=1
       - run: python3 ci/record.py runtime -- node --test crates/canoa_emit_ts/runtime/tests/cn_host.test.mjs
       - run: python3 ci/record.py cli-build -- cargo build -p canoa_cli
       - run: python3 ci/record.py watch -- python3 ci/test_watch.py target/debug/canoa
@@ -65,7 +66,7 @@ jobs:
       - run: python3 ci/test_swift.py
       - run: python3 -B -m unittest discover -s ci -p test_record.py
       - run: python3 ci/record.py install -- ./ci/install.sh macos
-      - run: python3 ci/record.py workspace -- cargo test --workspace
+      - run: python3 ci/record.py workspace -- cargo test --workspace -- --test-threads=1
       - run: python3 ci/record.py gate --report target/ci-evidence/gate-result.json -- ./ci/gate.sh m1 --fail-on-test-error
       - run: python3 ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance --list tests/gates/records.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/records --json target/ci-evidence/records.report.json
       - run: python3 ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance --list tests/gates/optionals.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json
@@ -89,7 +90,7 @@ jobs:
           bun-version: '1.4'
       - run: python -B -m unittest discover -s ci -p test_record.py
       - run: python ci/record.py install -- pwsh -NoProfile -File ci/install.ps1
-      - run: python ci/record.py workspace -- cargo test --workspace
+      - run: python ci/record.py workspace -- cargo test --workspace -- --test-threads=1
       - run: python ci/record.py conformance-build -- cargo build --release -p canoa_conformance
       - run: python ci/record.py m1 --report target/ci-evidence/m1.report.json -- target/release/canoa_conformance.exe --list tests/gates/m1.txt --mode normal --target ts --target rust --json target/ci-evidence/m1.report.json
       - run: python ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance.exe --list tests/gates/records.txt --target ts --target rust --work-dir target/conformance/records --json target/ci-evidence/records.report.json
