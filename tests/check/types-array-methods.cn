@@ -98,3 +98,6 @@ export fn filled_shadow() {
 export fn reversed_arguments(values: int[]) {
   print(values.toReversed(1)) //~ argument-count
 }
+export fn entries_arguments(values: int[]) {
+  print(values.entries(1)) //~ argument-count
+}

@@ -45,6 +45,9 @@ impl Array<T> {
   @intrinsic("array.swap")
   fn swap(&self, i: int, j: int)
 
+  @intrinsic("array.entries") @consuming
+  fn entries(self): [int, T][]
+
   @intrinsic("array.toReversed") @consuming
   fn toReversed(self): T[]
 

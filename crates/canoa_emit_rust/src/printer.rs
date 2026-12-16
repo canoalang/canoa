@@ -1176,7 +1176,8 @@ impl Body<'_> {
             | Intrinsic::ArraySplice
             | Intrinsic::ArrayConcat
             | Intrinsic::ArrayFilled
-            | Intrinsic::ArrayToReversed => true,
+            | Intrinsic::ArrayToReversed
+            | Intrinsic::ArrayEntries => true,
         }
     }
 
@@ -1572,6 +1573,11 @@ impl Body<'_> {
                 w.text(", ");
                 self.expr(w, arg(call, 1), At::Any, Want::Owned);
                 w.text(")");
+            }
+            Intrinsic::ArrayEntries => {
+                w.text("(0_i64..).zip((");
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(").iter().cloned()).collect::<Vec<_>>()");
             }
             Intrinsic::ArrayToReversed => {
                 w.text("(");

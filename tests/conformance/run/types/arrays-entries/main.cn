@@ -1,0 +1,46 @@
+import { Array, Note, make } from "./model"
+fn from_readonly(values: int[]): [int, int][] { return values.entries() }
+fn source(): int[] { print("source"); return [5, 6] }
+fn selected(flag: bool): int[]? { if (flag) { return [3] }; return null }
+export fn main() {
+  let numbers = [10, 20]
+  const indexed = from_readonly(numbers)
+  assert(indexed.length == 2)
+  assert(indexed[0][0] == 0); assert(indexed[0][1] == 10)
+  const [at, number] = indexed[1]
+  assert(at == 1); assert(number == 20)
+  numbers[0] = 99
+  assert(indexed[0][1] == 10)
+  const empty: int[] = []
+  assert(empty.entries().length == 0)
+  assert(source().entries()[1][1] == 6)
+  let rows = [[1], [2]]
+  const indexed_rows = rows.entries()
+  rows[0].push(8)
+  assert(indexed_rows[0][1].length == 1)
+  let saved = indexed_rows[0][1]
+  saved.push(9)
+  assert(indexed_rows[0][1].length == 1)
+  let notes: Note[] = make()
+  const indexed_notes = notes.entries()
+  notes[0].value = 99
+  assert(indexed_notes[0][1].value == 10)
+  const nullable: (int?)[] = [null, 7]
+  const indexed_nullable = nullable.entries()
+  assert(indexed_nullable[0][0] == 0); assert(indexed_nullable[0][1] == null)
+  assert((indexed_nullable[1][1] ?? -1) == 7)
+  let optional_notes: (Note?)[] = [null, { value: 4 }]
+  const indexed_optional_notes = optional_notes.entries()
+  optional_notes[1]!.value = 8
+  assert(indexed_optional_notes[0][1] == null)
+  assert(indexed_optional_notes[1][1]!.value == 4)
+  const pairs: [int, string][] = [[1, "a"], [2, "b"]]
+  assert(pairs.entries()[1][1][1] == "b")
+  const present = selected(true)
+  assert((present?.entries()[0][1] ?? -1) == 3)
+  const missing = selected(false)
+  assert(missing?.entries() == null)
+  const named = [Array(5)]
+  assert(named.entries()[0][1].value == 5)
+  print("ok entries")
+}

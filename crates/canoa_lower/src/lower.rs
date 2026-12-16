@@ -3448,6 +3448,7 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "array.concat" => i::Intrinsic::ArrayConcat,
         "array.filled" => i::Intrinsic::ArrayFilled,
         "array.toReversed" => i::Intrinsic::ArrayToReversed,
+        "array.entries" => i::Intrinsic::ArrayEntries,
         _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),
     }
 }

@@ -966,7 +966,7 @@ impl Printer<'_> {
                     w.text(")");
                 }
             }
-            ExprKind::Call(call) => self.call(w, fx, call),
+            ExprKind::Call(call) => self.call(w, fx, call, expr.ty),
             ExprKind::Unary {
                 op: UnOp::Neg,
                 operand,
@@ -1212,7 +1212,8 @@ impl Printer<'_> {
             | Intrinsic::ArraySplice
             | Intrinsic::ArrayConcat
             | Intrinsic::ArrayFilled
-            | Intrinsic::ArrayToReversed => Shape::Call,
+            | Intrinsic::ArrayToReversed
+            | Intrinsic::ArrayEntries => Shape::Call,
             Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
             Intrinsic::FloatConstruct | Intrinsic::StringConstruct
                 if self.passes_through(key, call) =>
@@ -1246,10 +1247,10 @@ impl Printer<'_> {
         }
     }
 
-    fn call(&self, w: &mut CodeWriter, fx: Fx<'_>, call: &Call) {
+    fn call(&self, w: &mut CodeWriter, fx: Fx<'_>, call: &Call, result: TypeId) {
         let item = match call.callee {
             Callee::Fn(item) => item,
-            Callee::Intrinsic(key) => return self.intrinsic(w, fx, key, call),
+            Callee::Intrinsic(key) => return self.intrinsic(w, fx, key, call, result),
         };
         let func = self.func_of(item);
         w.text(&format!("{}(", self.fn_name(func)));
@@ -1262,7 +1263,14 @@ impl Printer<'_> {
         w.text(")");
     }
 
-    fn intrinsic(&self, w: &mut CodeWriter, fx: Fx<'_>, key: Intrinsic, call: &Call) {
+    fn intrinsic(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx<'_>,
+        key: Intrinsic,
+        call: &Call,
+        result: TypeId,
+    ) {
         // The argument of a function of `Math` is a `float`.
         let math = |w: &mut CodeWriter, before: &str, after: &str| {
             self.need(if before.starts_with("cn") { INT } else { 0 });
@@ -1344,8 +1352,11 @@ impl Printer<'_> {
                     }
                 }
             }
-            Intrinsic::ArraySlice | Intrinsic::ArrayConcat | Intrinsic::ArrayToReversed => {
-                let array = arg(call, 0).ty;
+            Intrinsic::ArraySlice
+            | Intrinsic::ArrayConcat
+            | Intrinsic::ArrayToReversed
+            | Intrinsic::ArrayEntries => {
+                let array = result;
                 let index = self
                     .ir
                     .copy_fns
@@ -1357,11 +1368,12 @@ impl Printer<'_> {
                 w.text(&self.fn_name(self.func_of(reference)));
                 w.text(match key {
                     Intrinsic::ArrayConcat => "(cnArrConcat(",
+                    Intrinsic::ArrayEntries => "(cnArrEntries(",
                     Intrinsic::ArrayToReversed => "(cnArrToReversed(",
                     _ => "(cnArrSlice(",
                 });
                 self.expr(w, fx, arg(call, 0));
-                if key != Intrinsic::ArrayToReversed {
+                if !matches!(key, Intrinsic::ArrayToReversed | Intrinsic::ArrayEntries) {
                     w.text(", ");
                     self.expr(w, fx, arg(call, 1));
                 }

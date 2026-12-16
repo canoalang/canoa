@@ -65,6 +65,9 @@ fun <T> cnArrConcat(values: MutableList<T>, others: MutableList<MutableList<T>>)
     return result
 }
 
+fun <T> cnArrEntries(values: MutableList<T>): MutableList<CnTuple2<Long, T>> =
+    values.mapIndexed { index, value -> CnTuple2(index.toLong(), value) }.toMutableList()
+
 fun <T> cnArrToReversed(values: MutableList<T>): MutableList<T> =
     values.asReversed().toMutableList()
 

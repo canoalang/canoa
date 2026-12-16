@@ -802,6 +802,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 | Intrinsic::ArraySplice
                 | Intrinsic::ArrayConcat
                 | Intrinsic::ArrayToReversed
+                | Intrinsic::ArrayEntries
         ) {
             let count = match key {
                 Intrinsic::ArrayAt
@@ -874,6 +875,18 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             matches!(self.ty(e.ty, e.origin), Type::Optional(inner) if *inner == element)
                         }
                     },
+                    "V3",
+                    e.origin,
+                );
+            } else if key == Intrinsic::ArrayEntries {
+                let Type::Array(pair) = self.ty(e.ty, e.origin) else {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                };
+                require(
+                    matches!(self.ty(*pair, e.origin), Type::Tuple(parts)
+                    if parts.len() == 2 && matches!(self.ty(parts[0], e.origin), Type::Int)
+                        && parts[1] == element),
                     "V3",
                     e.origin,
                 );
@@ -964,7 +977,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ArraySplice
             | Intrinsic::ArrayConcat
             | Intrinsic::ArrayFilled
-            | Intrinsic::ArrayToReversed => {
+            | Intrinsic::ArrayToReversed
+            | Intrinsic::ArrayEntries => {
                 unreachable!("array intrinsic handled above")
             }
         };

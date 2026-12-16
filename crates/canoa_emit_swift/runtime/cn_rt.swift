@@ -745,3 +745,7 @@ nonisolated public func cnFilled<T>(_ count: Int, _ value: T) -> [T] {
     cnArraySize(count)
     return Array(repeating: value, count: count)
 }
+
+nonisolated public func cnEntries<T>(_ values: [T]) -> [CnTuple2<Int, T>] {
+    values.enumerated().map { CnTuple2($0.offset, $0.element) }
+}

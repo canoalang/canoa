@@ -80,6 +80,7 @@ const RT_NAMES: [&str; 23] = [
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
 /// declared with the reserved prefix and exported as written (MOD5).
 const RESERVED: &[&str] = &[
+    "Array",
     "Infinity",
     "Math",
     "NaN",
@@ -1127,7 +1128,7 @@ impl<'a> Printer<'a> {
                     w.text(")");
                 }
             }
-            ExprKind::Call(call) => self.call(w, fx, call),
+            ExprKind::Call(call) => self.call(w, fx, call, expr.ty),
             ExprKind::Unary { op, operand, .. } => {
                 let a = Opd::Expr(operand);
                 match (op, self.ty(operand.ty)) {
@@ -1251,7 +1252,8 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ArraySplice
                     | Intrinsic::ArrayConcat
                     | Intrinsic::ArrayFilled
-                    | Intrinsic::ArrayToReversed => false,
+                    | Intrinsic::ArrayToReversed
+                    | Intrinsic::ArrayEntries => false,
                     Intrinsic::ArrayPush => false,
                 },
             },
@@ -1478,7 +1480,7 @@ impl<'a> Printer<'a> {
         });
     }
 
-    fn call(&self, w: &mut CodeWriter, fx: Fx, call: &Call) {
+    fn call(&self, w: &mut CodeWriter, fx: Fx, call: &Call, result: TypeId) {
         let key = match call.callee {
             Callee::Fn(item) => {
                 w.text(&self.callee_name(item));
@@ -1572,8 +1574,11 @@ impl<'a> Printer<'a> {
                     }
                 }
             }
-            Intrinsic::ArraySlice | Intrinsic::ArrayConcat | Intrinsic::ArrayToReversed => {
-                let array = arg(call, 0).ty;
+            Intrinsic::ArraySlice
+            | Intrinsic::ArrayConcat
+            | Intrinsic::ArrayToReversed
+            | Intrinsic::ArrayEntries => {
+                let array = result;
                 let index = self
                     .ir
                     .copy_fns
@@ -1584,7 +1589,11 @@ impl<'a> Printer<'a> {
                 };
                 w.text(&self.callee_name(reference));
                 w.text("(");
-                if key == Intrinsic::ArrayConcat {
+                if key == Intrinsic::ArrayEntries {
+                    w.text("Array.from(");
+                    self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                    w.text(".entries()");
+                } else if key == Intrinsic::ArrayConcat {
                     self.rt(w, Rt::ConcatAll);
                     w.text("(");
                     self.expr(w, fx, arg(call, 0));

@@ -1,0 +1,3 @@
+export type Note = { value: int }
+export fn make(): Note[] { return [{ value: 10 }, { value: 20 }] }
+export fn Array(value: int): Note { return { value: value } }
