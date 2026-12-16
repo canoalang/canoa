@@ -439,6 +439,8 @@ pub enum Pat {
     Lit(Lit),
     /// `.V` has `fields: None`; `.V(p, q)` has every payload field by position.
     Variant {
+        /// The owner path of `E.V` (empty for `.V`), retained for nominal type checking.
+        qualifier: Vec<Symbol>,
         name: Symbol,
         fields: Option<Vec<PatId>>,
     },

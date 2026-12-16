@@ -1329,7 +1329,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         match &self.check.body.pats[pattern] {
             Pat::Wild | Pat::Bind(_) => (all.clone(), true),
             Pat::Lit(Lit::Null) => (all.only(0), true),
-            Pat::Variant { name, fields } => {
+            Pat::Variant { name, fields, .. } => {
                 let mask = self.flow.paths[path]
                     .variants
                     .iter()

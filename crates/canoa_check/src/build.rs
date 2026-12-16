@@ -1807,6 +1807,216 @@ impl<'a> Builder<'a> {
         b.pats.push(pat)
     }
 
+    fn match_binding(
+        &mut self,
+        b: &mut BodyB,
+        token: u32,
+        reuse: Option<&canoa_base::FxHashMap<Symbol, LocalId>>,
+    ) -> PatId {
+        let at = self.syn.tok_span(token);
+        let name = self.sym(token);
+        self.occ(at, Role::Decl);
+        if let Some(local) = reuse.and_then(|names| names.get(&name)) {
+            b.pat_spans.push(at);
+            b.pats.push(Pat::Bind(*local))
+        } else {
+            b.bind(name, LocalKind::Bind, at)
+        }
+    }
+
+    fn match_pattern(
+        &mut self,
+        b: &mut BodyB,
+        node: NodeId,
+        reuse: Option<&canoa_base::FxHashMap<Symbol, LocalId>>,
+    ) -> PatId {
+        let pat = match self.kind(node) {
+            K::BindPattern => {
+                if let Some(token) = self.token(node, K::Ident) {
+                    return self.match_binding(b, token, reuse);
+                }
+                Pat::Missing
+            }
+            K::WildcardPattern => Pat::Wild,
+            K::LiteralPattern => {
+                let literal = if self.token(node, K::Minus).is_some() {
+                    self.token(node, K::IntLit)
+                        .map(|token| Lit::Int(format!("-{}", self.syn.tok_text(token)).into()))
+                        .or_else(|| {
+                            self.token(node, K::FloatLit).map(|token| {
+                                Lit::Float(format!("-{}", self.syn.tok_text(token)).into())
+                            })
+                        })
+                } else {
+                    self.literal(node)
+                };
+                literal.map(Pat::Lit).unwrap_or(Pat::Missing)
+            }
+            K::VariantPattern => {
+                let mut path = Vec::new();
+                for element in self.syn.elems(node) {
+                    if let El::Token(token) = element {
+                        if self.syn.tok(token) == K::LParen {
+                            break;
+                        }
+                        if self.syn.tok(token) != K::Dot {
+                            path.push(token);
+                        }
+                    }
+                }
+                let name = path
+                    .pop()
+                    .map(|token| {
+                        self.occ(self.syn.tok_span(token), Role::Member);
+                        self.sym(token)
+                    })
+                    .unwrap_or_else(|| self.names.intern(""));
+                let qualifier = path
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, token)| {
+                        self.occ(
+                            self.syn.tok_span(token),
+                            if index == 0 { Role::Ref } else { Role::Member },
+                        );
+                        self.sym(token)
+                    })
+                    .collect();
+                let fields = self.token(node, K::LParen).map(|_| {
+                    self.syn
+                        .children(node)
+                        .into_iter()
+                        .filter(|child| is_pattern_kind(self.kind(*child)))
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .map(|child| self.match_pattern(b, child, reuse))
+                        .collect()
+                });
+                Pat::Variant {
+                    qualifier,
+                    name,
+                    fields,
+                }
+            }
+            K::TuplePattern => Pat::Tuple(
+                self.syn
+                    .children(node)
+                    .into_iter()
+                    .filter(|child| is_pattern_kind(self.kind(*child)))
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .map(|child| self.match_pattern(b, child, reuse))
+                    .collect(),
+            ),
+            K::RecordPattern => {
+                let mut fields = Vec::new();
+                for field in self.syn.children(node) {
+                    if self.kind(field) != K::FieldPattern {
+                        continue;
+                    }
+                    let Some(token) =
+                        self.syn
+                            .elems(field)
+                            .into_iter()
+                            .find_map(|element| match element {
+                                El::Token(token) => Some(token),
+                                _ => None,
+                            })
+                    else {
+                        continue;
+                    };
+                    self.occ(self.syn.tok_span(token), Role::Member);
+                    let name = self.sym(token);
+                    let value = self
+                        .child(field, is_pattern_kind)
+                        .map(|child| self.match_pattern(b, child, reuse))
+                        .unwrap_or_else(|| self.match_binding(b, token, reuse));
+                    fields.push((name, value));
+                }
+                Pat::Record(fields)
+            }
+            K::OrPattern => {
+                let mut parts = Vec::new();
+                let mut names = canoa_base::FxHashMap::default();
+                for child in self.syn.children(node) {
+                    if !is_pattern_kind(self.kind(child)) {
+                        continue;
+                    }
+                    let part = self.match_pattern(
+                        b,
+                        child,
+                        if parts.is_empty() {
+                            reuse
+                        } else {
+                            Some(&names)
+                        },
+                    );
+                    if parts.is_empty() {
+                        let mut pending = vec![part];
+                        while let Some(pat) = pending.pop() {
+                            match &b.pats[pat] {
+                                Pat::Bind(local) => {
+                                    names.insert(b.locals[*local].name, *local);
+                                }
+                                Pat::Tuple(parts) | Pat::Or(parts) => pending.extend(parts),
+                                Pat::Record(fields) => {
+                                    pending.extend(fields.iter().map(|(_, pat)| pat))
+                                }
+                                Pat::Variant {
+                                    fields: Some(fields),
+                                    ..
+                                } => pending.extend(fields),
+                                _ => {}
+                            }
+                        }
+                    }
+                    parts.push(part);
+                }
+                Pat::Or(parts)
+            }
+            _ => Pat::Missing,
+        };
+        b.pat_spans.push(self.span(node));
+        b.pats.push(pat)
+    }
+
+    fn match_expr(&mut self, b: &mut BodyB, node: NodeId) -> Expr {
+        // Preserve patterns for match checking; executable IR and target emission follow (M2-09).
+        self.later(node, "`match`");
+        let on = self
+            .syn
+            .children(node)
+            .first()
+            .copied()
+            .map(|subject| self.expr(b, subject))
+            .unwrap_or_else(|| b.expr(Expr::Missing, self.span(node)));
+        let mut arms = Vec::new();
+        for arm in self.syn.children(node) {
+            if self.kind(arm) != K::MatchArm {
+                continue;
+            }
+            let pat = self
+                .child(arm, is_pattern_kind)
+                .map(|pat| self.match_pattern(b, pat, None))
+                .unwrap_or_else(|| {
+                    b.pat_spans.push(self.span(arm));
+                    b.pats.push(Pat::Missing)
+                });
+            let guard = self
+                .child(arm, |kind| kind == K::MatchGuard)
+                .map(|guard| self.expr_child(b, guard));
+            let body = self
+                .syn
+                .children(arm)
+                .last()
+                .copied()
+                .map(|value| self.expr(b, value))
+                .unwrap_or_else(|| b.expr(Expr::Missing, self.span(arm)));
+            arms.push(crate::Arm { pat, guard, body });
+        }
+        Expr::Match { on, arms }
+    }
+
     fn assign(&mut self, b: &mut BodyB, node: NodeId) -> Stmt {
         let elems = self.syn.elems(node);
         let op_token = elems.iter().find_map(|el| match el {
@@ -2167,6 +2377,8 @@ impl<'a> Builder<'a> {
                 }
                 Expr::Record(parts)
             }
+            K::Block => Expr::Block(self.block(b, node)),
+            K::MatchExpr => self.match_expr(b, node),
             K::VariantExpr => {
                 if let Some(token) = self.node_member(node) {
                     self.occ(self.syn.tok_span(token), Role::Member);
@@ -2186,7 +2398,6 @@ impl<'a> Builder<'a> {
                 let what = match kind {
                     K::RangeExpr => "A range outside the head of a `for`",
                     K::LambdaExpr => "A lambda",
-                    K::MatchExpr => "`match`",
                     K::RecordExpr => "A record literal",
                     K::ArrayExpr => "An array literal",
                     K::CondExpr => "`? :`",
@@ -2471,6 +2682,186 @@ mod tests {
         let parsed = canoa_syntax::parse(source);
         assert!(parsed.errors.is_empty(), "{source}: {:?}", parsed.errors);
         build(FileId(10), source, &parsed)
+    }
+
+    #[test]
+    fn match_hir_preserves_subject_patterns_guards_and_source_spans() {
+        let source = r#"export fn inspect(value: int) {
+            match (value) {
+                _ => print(0),
+                -12 | 2.5 | "hello\n" | true | false | null => print(1),
+                Shapes.Pair(left, _) => print(left),
+                .Empty => print(2),
+                [a, { field, other: b }] => print(a),
+                n if (n > 0) => { print(n) }
+            }
+        }"#;
+        let hir = initializer(source);
+        assert_eq!(hir.diagnostics.len(), 1, "{:?}", hir.diagnostics);
+        assert_eq!(
+            hir.diagnostics[0].code,
+            crate::diag::row("not-supported-yet").0
+        );
+        let (body_id, body) = hir.bodies.iter().next().expect("function body");
+        let (match_id, on, arms) = body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| match expr {
+                Expr::Match { on, arms } => Some((id, *on, arms)),
+                _ => None,
+            })
+            .expect("match survives building");
+        assert!(matches!(body.exprs[on], Expr::Name(name) if hir.names.name(name) == "value"));
+        assert_eq!(arms.len(), 6);
+        assert!(matches!(body.pats[arms[0].pat], Pat::Wild));
+        let Pat::Or(parts) = &body.pats[arms[1].pat] else {
+            panic!("alternatives")
+        };
+        let literals: Vec<_> = parts
+            .iter()
+            .map(|part| match &body.pats[*part] {
+                Pat::Lit(literal) => literal.clone(),
+                _ => panic!("literal pattern"),
+            })
+            .collect();
+        assert_eq!(
+            literals,
+            vec![
+                Lit::Int("-12".into()),
+                Lit::Float("2.5".into()),
+                Lit::Str("hello\n".into()),
+                Lit::Bool(true),
+                Lit::Bool(false),
+                Lit::Null
+            ]
+        );
+        let Pat::Variant {
+            qualifier,
+            name,
+            fields: Some(fields),
+        } = &body.pats[arms[2].pat]
+        else {
+            panic!("qualified variant")
+        };
+        assert_eq!(
+            qualifier
+                .iter()
+                .map(|name| hir.names.name(*name))
+                .collect::<Vec<_>>(),
+            ["Shapes"]
+        );
+        assert_eq!(hir.names.name(*name), "Pair");
+        assert_eq!(fields.len(), 2);
+        assert!(matches!(body.pats[fields[0]], Pat::Bind(_)));
+        assert!(matches!(body.pats[fields[1]], Pat::Wild));
+        assert!(
+            matches!(&body.pats[arms[3].pat], Pat::Variant { qualifier, fields: None, .. } if qualifier.is_empty())
+        );
+        let Pat::Tuple(parts) = &body.pats[arms[4].pat] else {
+            panic!("tuple")
+        };
+        let Pat::Record(fields) = &body.pats[parts[1]] else {
+            panic!("nested record")
+        };
+        assert_eq!(
+            fields
+                .iter()
+                .map(|(name, _)| hir.names.name(*name))
+                .collect::<Vec<_>>(),
+            ["field", "other"]
+        );
+        for (_, pat) in fields {
+            assert!(matches!(body.pats[*pat], Pat::Bind(_)));
+        }
+        assert!(arms[..5].iter().all(|arm| arm.guard.is_none()));
+        assert!(matches!(
+            body.exprs[arms[5].guard.expect("guard")],
+            Expr::Binary { .. }
+        ));
+        assert!(matches!(body.exprs[arms[5].body], Expr::Block(_)));
+        let spans = &hir.index.bodies[body_id];
+        let text = |span: Span| &source[span.start as usize..span.end as usize];
+        assert!(text(spans.exprs[match_id]).starts_with("match (value)"));
+        assert_eq!(text(spans.pats[arms[2].pat]), "Shapes.Pair(left, _)");
+        assert_eq!(body.pats.len(), spans.pats.len());
+        assert_eq!(body.exprs.len(), spans.exprs.len());
+        for (_, local) in body
+            .locals
+            .iter()
+            .filter(|(_, local)| hir.names.name(local.name) != "value")
+        {
+            assert_eq!(local.kind, LocalKind::Bind);
+        }
+    }
+
+    #[test]
+    fn match_alternatives_share_local_ids_and_separate_arms_do_not() {
+        let hir = initializer(
+            "export fn f(value: int) { match (value) { .A({ x }) | .B({ x }) => print(x), .C(x) => print(x), } }",
+        );
+        let (_, body) = hir.bodies.iter().next().unwrap();
+        let arms = body
+            .exprs
+            .iter()
+            .find_map(|(_, expr)| match expr {
+                Expr::Match { arms, .. } => Some(arms),
+                _ => None,
+            })
+            .unwrap();
+        let locals: Vec<_> = body
+            .pats
+            .iter()
+            .filter_map(|(_, pat)| match pat {
+                Pat::Bind(local) if hir.names.name(body.locals[*local].name) == "x" => Some(*local),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(locals.len(), 3);
+        assert_eq!(
+            locals[0], locals[1],
+            "both alternatives introduce the same local"
+        );
+        assert_ne!(locals[0], locals[2], "another arm has its own local");
+        assert!(matches!(&body.pats[arms[0].pat], Pat::Or(parts) if parts.len() == 2));
+        assert_eq!(
+            hir.index
+                .occurrences
+                .iter()
+                .filter(|occ| occ.role == Role::Decl
+                    && &hir.text[occ.span.start as usize..occ.span.end as usize] == "x")
+                .count(),
+            3
+        );
+    }
+
+    #[test]
+    fn nested_matches_and_unsupported_literal_patterns_keep_the_execution_gate() {
+        let hir = initializer(
+            "export fn f(value: int) { match (value) { _ => match (value) { 'a' => print(1), _ => print(2), }, } }",
+        );
+        let (_, body) = hir.bodies.iter().next().unwrap();
+        assert_eq!(
+            body.exprs
+                .iter()
+                .filter(|(_, expr)| matches!(expr, Expr::Match { .. }))
+                .count(),
+            2
+        );
+        assert_eq!(hir.diagnostics.len(), 3, "{:?}", hir.diagnostics);
+        assert!(
+            hir.diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.code == crate::diag::row("not-supported-yet").0)
+        );
+        assert!(body.pats.iter().any(|(_, pat)| matches!(pat, Pat::Missing)));
+        for source in [
+            "fn f() { match (x) { .A( => 0, } }",
+            "fn f() { match () {} }",
+        ] {
+            let parsed = canoa_syntax::parse(source);
+            assert!(!parsed.errors.is_empty());
+            build(FileId(10), source, &parsed);
+        }
     }
 
     #[test]
