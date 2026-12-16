@@ -270,7 +270,7 @@ fn json_success_and_usage_keep_the_protocol_on_stdout() {
             ("src/main.cn", "export fn main() { print(\"ok\") }\n"),
         ],
     );
-    let had_runtime = read_text(&dir.join("gen/cn_rt.ts")).unwrap().is_some();
+    let prior_runtime = text(&dir.join("gen/cn_rt.ts"));
     let prior = text(&dir.join("gen/src/main.cn.ts"));
     let marker = if prior.contains("\"ok\"") {
         "fresh"
@@ -313,7 +313,7 @@ fn json_success_and_usage_keep_the_protocol_on_stdout() {
             .iter()
             .any(|line| line.contains("\"phase\":\"emit ts\""))
     );
-    let written = if had_runtime { 1 } else { 2 };
+    let written = 1 + usize::from(prior_runtime != text(&dir.join("gen/cn_rt.ts")));
     assert_eq!(lines.last().copied(),Some(format!("{{\"type\":\"summary\",\"command\":\"build\",\"exit\":0,\"errors\":0,\"warnings\":0,\"hints\":0,\"written\":{written},\"removed\":0}}").as_str()));
     let again = canoa(&dir, &["build", "--message-format=json"]);
     assert_eq!(again.status, Some(0));
