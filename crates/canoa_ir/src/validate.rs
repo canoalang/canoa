@@ -775,9 +775,13 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 | Intrinsic::ArrayReverse
                 | Intrinsic::ArraySlice
                 | Intrinsic::ArraySplice
+                | Intrinsic::ArrayConcat
         ) {
             let count = match key {
-                Intrinsic::ArrayAt | Intrinsic::ArrayPush | Intrinsic::ArrayUnshift => 2,
+                Intrinsic::ArrayAt
+                | Intrinsic::ArrayPush
+                | Intrinsic::ArrayUnshift
+                | Intrinsic::ArrayConcat => 2,
                 Intrinsic::ArraySwap | Intrinsic::ArraySlice => 3,
                 Intrinsic::ArraySplice => 4,
                 _ => 1,
@@ -813,6 +817,12 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     || key == Intrinsic::ArraySplice && index == 2
                 {
                     self.same(value.ty, array, value.origin);
+                } else if key == Intrinsic::ArrayConcat {
+                    require(
+                        matches!(self.ty(value.ty, value.origin), Type::Array(inner) if *inner == array),
+                        "V3",
+                        value.origin,
+                    );
                 } else if key == Intrinsic::ArraySlice && index == 1 {
                     let ty = match *self.ty(value.ty, value.origin) {
                         Type::Optional(inner) => inner,
@@ -841,7 +851,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     "V3",
                     e.origin,
                 );
-            } else if matches!(key, Intrinsic::ArraySlice | Intrinsic::ArraySplice) {
+            } else if matches!(
+                key,
+                Intrinsic::ArraySlice | Intrinsic::ArraySplice | Intrinsic::ArrayConcat
+            ) {
                 self.same(e.ty, array, e.origin);
             } else {
                 self.is(
@@ -919,7 +932,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ArraySwap
             | Intrinsic::ArrayReverse
             | Intrinsic::ArraySlice
-            | Intrinsic::ArraySplice => {
+            | Intrinsic::ArraySplice
+            | Intrinsic::ArrayConcat => {
                 unreachable!("array intrinsic handled above")
             }
         };

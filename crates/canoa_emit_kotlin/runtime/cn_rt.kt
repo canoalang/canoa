@@ -53,6 +53,18 @@ fun <T> cnArrSplice(values: MutableList<T>, start: Long, count: Long, items: Mut
     return removed
 }
 
+fun <T> cnArrConcat(values: MutableList<T>, others: MutableList<MutableList<T>>): MutableList<T> {
+    var count = values.size.toLong()
+    for (part in others) {
+        count += part.size.toLong()
+        if (count > Int.MAX_VALUE.toLong()) throw OutOfMemoryError("canoa: array size limit")
+    }
+    val result = ArrayList<T>(count.toInt())
+    result.addAll(values)
+    for (part in others) result.addAll(part)
+    return result
+}
+
 /** The primitive-list growth path caps capacity before native Int arithmetic can wrap. */
 fun cnGrow(count: Int): Int {
     if (count == Int.MAX_VALUE) throw OutOfMemoryError("canoa: array size limit")

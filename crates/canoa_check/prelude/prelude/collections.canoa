@@ -9,6 +9,9 @@ impl Array<T> {
   @intrinsic("array.slice") @consuming
   fn slice(self, start: int = 0, end?: int): T[]
 
+  @intrinsic("array.concat") @consuming
+  fn concat(self, @stored ...others: T[][]): T[]
+
   @intrinsic("array.at") @view
   fn at(self, index: int): T?
 

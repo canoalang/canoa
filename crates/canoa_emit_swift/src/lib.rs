@@ -1279,6 +1279,13 @@ impl<'a> Body<'a> {
                     w.text(")");
                 }
             }
+            Intrinsic::ArrayConcat => {
+                w.text("cnSpread([");
+                self.expr(w, arg(call, 0));
+                w.text("] + ");
+                self.expr(w, arg(call, 1));
+                w.text(")");
+            }
             Intrinsic::ArraySlice => {
                 w.text("cnSlice(");
                 self.expr(w, arg(call, 0));

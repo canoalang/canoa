@@ -2219,6 +2219,41 @@ impl<'a, 'b> Function<'a, 'b> {
             return self.convert_and_store(result, want, store);
         }
         let receiver = self.expr(receiver, out, false);
+        if operation == i::Intrinsic::ArrayConcat {
+            let receiver = self.temp(receiver, out);
+            let mut parts = Vec::new();
+            for argument in args {
+                let (value, spread) = match argument {
+                    h::Arg::Value(value) => (value, false),
+                    h::Arg::Spread(value) => (value, true),
+                    h::Arg::Mut(_) => unreachable!("checked concat argument"),
+                };
+                let value = self.expr(value, out, true);
+                let value = self.field_value(value, out);
+                parts.push(if spread {
+                    i::ArrayPart::Spread(value)
+                } else {
+                    i::ArrayPart::Elem(value)
+                });
+            }
+            let others = i::Expr {
+                kind: i::ExprKind::Array(parts),
+                ty: self.primitive(i::Type::Array(actual)),
+                origin,
+            };
+            let others = self.temp(others, out);
+            let result = i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(operation),
+                    vec![i::Arg::Value(receiver), i::Arg::Value(others)],
+                    false,
+                    false,
+                )),
+                ty: actual,
+                origin,
+            };
+            return self.convert_and_store(result, want, store);
+        }
         let mut arguments = Vec::new();
         let mut prefix = Vec::new();
         let mut stable_args = true;
@@ -3385,6 +3420,7 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "array.reverse" => i::Intrinsic::ArrayReverse,
         "array.slice" => i::Intrinsic::ArraySlice,
         "array.splice" => i::Intrinsic::ArraySplice,
+        "array.concat" => i::Intrinsic::ArrayConcat,
         _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),
     }
 }

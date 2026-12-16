@@ -67,3 +67,10 @@ export fn splice_arguments(values: int[]) {
   const fixed = [1]
   fixed.splice(0) //~ X6
 }
+export fn concat_arguments(values: int[]) {
+  print(values.concat(1)) //~ type-mismatch
+  print(values.concat(["text"])) //~ type-mismatch
+  print(values.concat(...values)) //~ type-mismatch
+  print(values.concat(...[values], values)) //~ spread-argument
+  print(values.concat(&values)) //~ amp-not-expected
+}

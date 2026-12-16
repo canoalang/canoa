@@ -295,6 +295,12 @@ fn array_ranges_clamp_and_splice_moves_removed_values() {
         [None, Some(7)]
     );
     assert!(empty.is_empty());
+    let mut concatenated = cn_rt::arr_concat(&values, &[&values, &[]]);
+    concatenated[0].push(8);
+    assert_eq!(values[0], [1]);
+    assert_eq!(concatenated[4], [1]);
+    assert_eq!(concatenated.len(), 8);
+    assert_eq!(cn_rt::arr_concat::<i64>(&[], &[&[], &[7]]), [7]);
     struct NotClone(i64);
     let mut values = vec![NotClone(1), NotClone(2)];
     let removed = cn_rt::arr_splice(&mut values, -1, 1, vec![NotClone(3)]);
@@ -317,12 +323,17 @@ fn array_size_limits_cannot_be_caught_as_traps() {
             "splice" => {
                 cn_rt::arr_splice(&mut values, 0, 1, vec![(), ()]);
             }
+            "concat" => {
+                cn_rt::arr_concat(&values, &[&[()]]);
+            }
             "size" => cn_rt::grow(2_147_483_648),
             _ => unreachable!(),
         }));
         return;
     }
-    for scene in ["push", "spread", "move", "front", "splice", "size"] {
+    for scene in [
+        "push", "spread", "move", "front", "splice", "concat", "size",
+    ] {
         let output = Command::new(std::env::current_exe().expect("test executable"))
             .args([
                 "--exact",

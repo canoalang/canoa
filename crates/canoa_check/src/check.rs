@@ -2121,6 +2121,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | "reverse"
                         | "slice"
                         | "splice"
+                        | "concat"
                 ) =>
             {
                 self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
@@ -2132,6 +2133,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     "at" => (vec![int], self.table.optional(element)),
                     "slice" => (vec![int, self.table.optional(int)], ty),
                     "splice" => (vec![int, int, ty], ty),
+                    "concat" => (vec![self.table.put(TypeData::Array(ty))], ty),
                     "first" | "last" | "pop" | "shift" => {
                         (Vec::new(), self.table.optional(element))
                     }
@@ -2301,12 +2303,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         });
         if matches!(
             intrinsic,
-            Some("array.push" | "array.unshift" | "array.splice")
+            Some("array.push" | "array.unshift" | "array.splice" | "array.concat")
         ) {
             let Expr::Member { receiver, .. } = self.body.exprs[callee] else {
                 unreachable!()
             };
-            self.write_place(receiver, true);
+            if intrinsic != Some("array.concat") {
+                self.write_place(receiver, true);
+            }
             let fixed = if intrinsic == Some("array.splice") {
                 2
             } else {
@@ -2358,7 +2362,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         self.error(
                             "amp-not-expected",
                             self.spans.exprs[value],
-                            "An insertion argument is a value, without `&`.",
+                            "This argument is a value, without `&`.",
                         );
                     }
                 }

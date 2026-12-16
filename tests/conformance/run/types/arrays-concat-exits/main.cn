@@ -1,0 +1,9 @@
+fn part(value: int): int[] { print(value); return [value] }
+fn selected(value: int[]?): int[]? {
+  return part(1).concat(part(2), value ?? return null)
+}
+export fn main() {
+  assert(selected(null) == null)
+  assert((selected([3])?.length ?? -1) == 3)
+  print("ok exits")
+}

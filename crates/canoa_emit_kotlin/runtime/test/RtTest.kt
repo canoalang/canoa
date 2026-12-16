@@ -230,6 +230,18 @@ private fun arrayRanges(): Int {
         override fun add(index: Int, element: Int) = error("size check must precede mutation")
         override fun removeAt(index: Int): Int = error("size check must precede mutation")
     }
+    val joined = cnArrConcat(source, mutableListOf(mutableListOf(), source))
+    expectEq("concat ordered", joined, listOf(1, 2, 3, 4, 1, 2, 3, 4))
+    joined[0] = 9
+    expectEq("concat independent container", source, listOf(1, 2, 3, 4))
+    expectEq("concat empty", cnArrConcat(mutableListOf<Int>(), mutableListOf()), emptyList<Int>())
+    var concatLimited = false
+    try {
+        cnArrConcat(full, mutableListOf(mutableListOf(1)))
+    } catch (error: OutOfMemoryError) {
+        concatLimited = error.message == "canoa: array size limit"
+    }
+    expectEq("concat size before access", concatLimited, true)
     var limited = false
     try {
         cnArrSplice(full, 0L, 1L, mutableListOf(1, 2))
@@ -237,7 +249,7 @@ private fun arrayRanges(): Int {
         limited = error.message == "canoa: array size limit"
     }
     expectEq("splice size before access", limited, true)
-    return 201
+    return 205
 }
 
 private fun check(floatPath: String, edgePath: String) {

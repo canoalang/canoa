@@ -47,9 +47,10 @@ enum Rt {
     PushAll,
     SpliceAll,
     Swap,
+    ConcatAll,
 }
 
-const RT_NAMES: [&str; 21] = [
+const RT_NAMES: [&str; 22] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -71,6 +72,7 @@ const RT_NAMES: [&str; 21] = [
     "cn_pushAll",
     "cn_spliceAll",
     "cn_swap",
+    "cn_concatAll",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -1244,7 +1246,8 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ArraySwap
                     | Intrinsic::ArrayReverse
                     | Intrinsic::ArraySlice
-                    | Intrinsic::ArraySplice => false,
+                    | Intrinsic::ArraySplice
+                    | Intrinsic::ArrayConcat => false,
                     Intrinsic::ArrayPush => false,
                 },
             },
@@ -1542,7 +1545,7 @@ impl<'a> Printer<'a> {
                     }
                 }
             }
-            Intrinsic::ArraySlice => {
+            Intrinsic::ArraySlice | Intrinsic::ArrayConcat => {
                 let array = arg(call, 0).ty;
                 let index = self
                     .ir
@@ -1554,14 +1557,22 @@ impl<'a> Printer<'a> {
                 };
                 w.text(&self.callee_name(reference));
                 w.text("(");
-                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
-                w.text(".slice(");
-                self.expr(w, fx, arg(call, 1));
-                w.text(", ");
-                let end = arg(call, 2);
-                self.expr(w, fx, end);
-                if matches!(self.ty(end.ty), Type::Optional(_)) {
-                    w.text(" ?? undefined");
+                if key == Intrinsic::ArrayConcat {
+                    self.rt(w, Rt::ConcatAll);
+                    w.text("(");
+                    self.expr(w, fx, arg(call, 0));
+                    w.text(", ");
+                    self.expr(w, fx, arg(call, 1));
+                } else {
+                    self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                    w.text(".slice(");
+                    self.expr(w, fx, arg(call, 1));
+                    w.text(", ");
+                    let end = arg(call, 2);
+                    self.expr(w, fx, end);
+                    if matches!(self.ty(end.ty), Type::Optional(_)) {
+                        w.text(" ?? undefined");
+                    }
                 }
                 w.text("))");
             }

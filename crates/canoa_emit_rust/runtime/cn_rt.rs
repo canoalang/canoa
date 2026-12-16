@@ -559,3 +559,17 @@ pub fn arr_splice<T>(xs: &mut Vec<T>, start: i64, count: i64, items: Vec<T>) -> 
     grow(xs.len() - count + items.len());
     xs.splice(start..start + count, items).collect()
 }
+
+pub fn arr_concat<T: Clone>(xs: &[T], others: &[&[T]]) -> Vec<T> {
+    let mut count = xs.len();
+    for part in others {
+        count += part.len();
+        grow(count);
+    }
+    let mut result = Vec::with_capacity(count);
+    result.extend_from_slice(xs);
+    for part in others {
+        result.extend_from_slice(part);
+    }
+    result
+}

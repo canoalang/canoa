@@ -13,6 +13,7 @@ import {
   cn_sizeLimit,
   cn_pushAll,
   cn_spliceAll,
+  cn_concatAll,
   cn_swap,
   cn_divTrap,
   cn_intPow,
@@ -149,6 +150,17 @@ cn_spliceAll(bigArray, 0, 0, bigItems);
 check("large prepend count", bigArray.length, 600000);
 check("large prepend old suffix", bigArray[300000], 0);
 check("large prepend order", bigArray[599999], 299999);
+const concatenated = cn_concatAll([7], Array.from({ length: 300000 }, () => [1]));
+check("concat large rest count", concatenated.length, 300001);
+check("concat receiver first", concatenated[0], 7);
+check("concat rest last", concatenated[300000], 1);
+const concatSource = [2, 3];
+const concatCopy = cn_concatAll(concatSource, [[], concatSource]);
+concatCopy[0] = 9;
+check("concat independent container", concatSource.join(","), "2,3");
+check("concat ordered parts", concatCopy.join(","), "9,3,2,3");
+check("concat empty", cn_concatAll([], []).length, 0);
+
 const spliced = [1, 2, 3, 4];
 check("splice removed content", cn_spliceAll(spliced, -3, 2, [7]).join(","), "2,3");
 check("splice shrinks", spliced.join(","), "1,7,4");
@@ -189,7 +201,7 @@ const fullArray = new Proxy<number[]>([], {
 check("maximum array size is accepted", cn_sized(fullArray) === fullArray, true);
 cn_pushAll(fullArray, []);
 check("maximum prepend without growth", cn_spliceAll(fullArray, 0, 0, []).length, 0);
-for (const operation of [cn_sizeLimit, () => cn_pushAll(fullArray, [1]), () => cn_spliceAll(fullArray, 0, 0, [1]),
+for (const operation of [() => cn_concatAll(fullArray, [[1]]), cn_sizeLimit, () => cn_pushAll(fullArray, [1]), () => cn_spliceAll(fullArray, 0, 0, [1]),
   () => cn_sized(new Proxy<number[]>([], { get: () => 2147483648 }))]) {
   let error: unknown;
   try { operation(); } catch (caught) { error = caught; }
@@ -245,7 +257,7 @@ for (const [scene, stdout, stderr, status] of scenes) {
   check("limit: exit status", run.status, 70);
 }
 
-for (const scene of ["array-limit", "array-splice-limit"]) {
+for (const scene of ["array-limit", "array-splice-limit", "array-concat-limit"]) {
   const run = spawn.spawnSync(proc.execPath, [child, scene], { encoding: "utf8" });
   check("array limit: flushed output", run.stdout, "before\n");
   check("array limit: native text", run.stderr.startsWith("RangeError: Invalid array length"), true);

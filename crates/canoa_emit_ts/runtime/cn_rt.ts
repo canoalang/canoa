@@ -294,3 +294,14 @@ export function cn_spliceAll<T>(xs: T[], start: number, deleteCount: number, ite
   for (let i = 0; i < count; ++i) xs[position + i] = part[i]!;
   return removed;
 }
+
+export function cn_concatAll<T>(xs: T[], others: T[][]): T[] {
+  let count = xs.length;
+  for (const part of others) {
+    count += part.length;
+    if (count > 2147483647) cn_sizeLimit();
+  }
+  const result = xs.slice();
+  for (const part of others) cn_pushAll(result, part);
+  return result;
+}

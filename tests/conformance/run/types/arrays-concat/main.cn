@@ -1,0 +1,42 @@
+import { Note, make } from "./model"
+fn part(value: int): int[] { print(value); return [value] }
+fn selected(flag: bool): int[]? { if (flag) { return [1] }; return null }
+export fn main() {
+  const source = [1]
+  const parts: int[][] = [[3], [], [4]]
+  let joined = source.concat([2], ...parts)
+  assert(joined.length == 4); assert(joined[0] == 1); assert(joined[1] == 2)
+  assert(joined[2] == 3); assert(joined[3] == 4)
+  joined[0] = 9
+  assert(source[0] == 1); assert(parts[0][0] == 3)
+  let no_args = source.concat()
+  no_args[0] = 8
+  assert(source[0] == 1)
+  let empty: int[] = []
+  assert(empty.concat().length == 0)
+  assert(empty.concat([], []).length == 0)
+  assert(empty.concat(source).length == 1)
+  const ordered = part(5).concat(part(6), part(7))
+  assert(ordered[0] == 5); assert(ordered[1] == 6); assert(ordered[2] == 7)
+  let nested = [[1]]
+  let nested_joined = nested.concat(nested)
+  nested_joined[0].push(8)
+  assert(nested[0].length == 1); assert(nested_joined[1].length == 1)
+  let notes: Note[] = make()
+  let note_copies = notes.concat(notes, ...[notes])
+  note_copies[0].text = "first"
+  assert(note_copies[1].text == "before"); assert(note_copies[2].text == "before")
+  assert(notes[0].text == "before")
+  let nullable: (int?)[] = [null, 7]
+  const optional_joined = nullable.concat([null], nullable)
+  assert(optional_joined.length == 5); assert(optional_joined[0] == null)
+  assert(optional_joined[2] == null); assert((optional_joined[4] ?? -1) == 7)
+  let floats: float[] = [1.5]
+  const float_joined = floats.concat([2, 3.5])
+  assert(float_joined[1] == 2.0); assert(float_joined[2] == 3.5)
+  const present = selected(true)
+  assert((present?.concat(part(8)).length ?? -1) == 2)
+  const absent = selected(false)
+  assert(absent?.concat(part(99)) == null)
+  print("ok concat")
+}

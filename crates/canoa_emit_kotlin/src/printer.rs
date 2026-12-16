@@ -1209,7 +1209,8 @@ impl Printer<'_> {
             | Intrinsic::ArraySwap
             | Intrinsic::ArrayReverse
             | Intrinsic::ArraySlice
-            | Intrinsic::ArraySplice => Shape::Call,
+            | Intrinsic::ArraySplice
+            | Intrinsic::ArrayConcat => Shape::Call,
             Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
             Intrinsic::FloatConstruct | Intrinsic::StringConstruct
                 if self.passes_through(key, call) =>
@@ -1315,7 +1316,7 @@ impl Printer<'_> {
                     }
                 }
             }
-            Intrinsic::ArraySlice => {
+            Intrinsic::ArraySlice | Intrinsic::ArrayConcat => {
                 let array = arg(call, 0).ty;
                 let index = self
                     .ir
@@ -1326,18 +1327,24 @@ impl Printer<'_> {
                     unreachable!()
                 };
                 w.text(&self.fn_name(self.func_of(reference)));
-                w.text("(cnArrSlice(");
+                w.text(if key == Intrinsic::ArrayConcat {
+                    "(cnArrConcat("
+                } else {
+                    "(cnArrSlice("
+                });
                 self.expr(w, fx, arg(call, 0));
                 w.text(", ");
                 self.expr(w, fx, arg(call, 1));
-                w.text(", ");
-                let end = arg(call, 2);
-                if matches!(self.ty(end.ty), Type::Optional(_)) {
-                    w.text("(");
-                    self.expr(w, fx, end);
-                    w.text(" ?: 9007199254740991L)");
-                } else {
-                    self.expr(w, fx, end);
+                if key == Intrinsic::ArraySlice {
+                    w.text(", ");
+                    let end = arg(call, 2);
+                    if matches!(self.ty(end.ty), Type::Optional(_)) {
+                        w.text("(");
+                        self.expr(w, fx, end);
+                        w.text(" ?: 9007199254740991L)");
+                    } else {
+                        self.expr(w, fx, end);
+                    }
                 }
                 w.text("))");
             }
