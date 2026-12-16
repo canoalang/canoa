@@ -14,7 +14,7 @@ use crate::{
     Expr, ExprId, Field, FieldText, FileHir, FnSig, FnSigText, ImportNames, ImportSig, Item,
     ItemId, ItemKind, Lit, Local, LocalId, LocalKind, Marks, Occurrence, ParamDecl, ParamText, Pat,
     PatId, RecordPart, Role, SourceIndex, Stmt, StmtId, Summary, TemplatePart, TypeExpr,
-    TypeExprId, TypeParam, TypeParamText, TypeText, UnOp, Vis, Written,
+    TypeExprId, TypeParam, TypeParamText, TypeText, UnOp, Variant, VariantText, Vis, Written,
 };
 
 /// The type names of the prelude that are not in the language of M1.
@@ -348,7 +348,7 @@ impl<'a> Builder<'a> {
                 self.binding_decl(node, None);
             }
             K::TypeDecl => self.type_decl(node),
-            K::EnumDecl => self.other_decl(node, "An `enum` declaration"),
+            K::EnumDecl => self.enum_decl(node),
             K::ExternTypeDecl => self.other_decl(node, "An `extern type` declaration"),
             K::TestDecl => self.test_decl(node),
             K::RawBlock => self.later(node, "Raw target text"),
@@ -1031,25 +1031,122 @@ impl<'a> Builder<'a> {
         );
     }
 
-    /// An enum, alias or extern type outside the implemented forms. The summary keeps its name.
+    fn enum_decl(&mut self, node: NodeId) {
+        // Keep the declaration available to resolution while native enum support is incomplete.
+        self.later(node, "An `enum` declaration");
+        let span = self.span(node);
+        let vis = self.vis(node);
+        let (name, name_text) = self.decl_name(node);
+        let type_params = self
+            .child(node, |kind| kind == K::TypeParamList)
+            .map(|list| self.type_params(list))
+            .unwrap_or_default();
+        let raw = self.child(node, is_type_kind).map(|ty| self.ty(ty));
+        let mut variants = Vec::new();
+        for variant in self.syn.children(node) {
+            if self.kind(variant) != K::Variant {
+                continue;
+            }
+            let (name, _) = self.decl_name(variant);
+            let mut fields = Vec::new();
+            for field in self.syn.children(variant) {
+                if self.kind(field) != K::PayloadField {
+                    continue;
+                }
+                // Payload labels may be keyword tokens, as for record fields.
+                let token = self
+                    .syn
+                    .elems(field)
+                    .into_iter()
+                    .find_map(|element| match element {
+                        El::Token(token) => Some(token),
+                        El::Node(_) => None,
+                    });
+                let name = match token {
+                    Some(token) => {
+                        self.occ(self.syn.tok_span(token), Role::Decl);
+                        self.sym(token)
+                    }
+                    None => self.names.intern(""),
+                };
+                let ty = self
+                    .child(field, is_type_kind)
+                    .map(|ty| self.ty(ty))
+                    .unwrap_or_else(|| self.new_type(TypeExpr::Missing, self.span(field)));
+                fields.push(Field {
+                    name,
+                    ty,
+                    optional: false,
+                    default: None,
+                });
+            }
+            let raw = self.node_after(variant, K::Eq).and_then(|value| {
+                let mut body = BodyB::default();
+                let root = self.expr(&mut body, value);
+                match &body.exprs[root] {
+                    Expr::Lit(literal) => Some(literal.clone()),
+                    _ => None,
+                }
+            });
+            variants.push(Variant { name, fields, raw });
+        }
+        let texts = variants
+            .iter()
+            .map(|variant| VariantText {
+                name: self.names.name(variant.name).into(),
+                fields: variant
+                    .fields
+                    .iter()
+                    .map(|field| FieldText {
+                        name: self.names.name(field.name).into(),
+                        ty: self.text(field.ty),
+                        optional: field.optional,
+                        has_default: field.default.is_some(),
+                    })
+                    .collect(),
+                raw: variant.raw.clone(),
+            })
+            .collect();
+        let decl = self.push_decl(DeclSig {
+            name: name_text,
+            vis,
+            cfg: CfgExpr::True,
+            owner: None,
+            intrinsic: None,
+            kind: DeclKind::Enum {
+                type_params: type_params
+                    .iter()
+                    .map(|param| self.param_text(param))
+                    .collect(),
+                raw: raw.map(|ty| self.text(ty)),
+                variants: texts,
+            },
+        });
+        self.push_item(
+            Item {
+                name,
+                vis,
+                cfg: CfgExpr::True,
+                decl: Some(decl),
+                parent: None,
+                attrs: Vec::new(),
+                kind: ItemKind::Enum {
+                    type_params,
+                    raw,
+                    variants,
+                },
+            },
+            span,
+        );
+    }
+
+    /// An alias or extern type outside the implemented forms. The summary keeps its name.
     fn other_decl(&mut self, node: NodeId, what: &str) {
         let span = self.span(node);
         self.later(node, what);
         let vis = self.vis(node);
         let (name, name_text) = self.decl_name(node);
         let (kind, decl_kind) = match self.kind(node) {
-            K::EnumDecl => (
-                ItemKind::Enum {
-                    type_params: Vec::new(),
-                    raw: None,
-                    variants: Vec::new(),
-                },
-                DeclKind::Enum {
-                    type_params: Vec::new(),
-                    raw: None,
-                    variants: Vec::new(),
-                },
-            ),
             K::ExternTypeDecl => (
                 ItemKind::ExternType {
                     entries: Vec::new(),
@@ -2613,6 +2710,92 @@ mod tests {
                 path: vec!["bool".into()].into(),
                 args: Box::new([])
             }
+        );
+    }
+
+    #[test]
+    fn enum_declarations_keep_variants_payloads_and_raw_values() {
+        let source = r#"export enum Event<T extends Equatable> {
+            Empty,
+            Data(value: T, type: string, history: int[])
+        }
+        enum Status: int { Low = -2, High = 7 }
+        enum Tag: string { Ready = "ready\n", Done = "done" }"#;
+        let parse = canoa_syntax::parse(source);
+        assert!(parse.errors.is_empty(), "{:?}", parse.errors);
+        let hir = build(FileId(10), source, &parse);
+        // Declarations remain gated until the four native targets can represent their values.
+        assert_eq!(hir.diagnostics.len(), 3);
+        assert!(
+            hir.diagnostics
+                .iter()
+                .all(|error| error.code == canoa_base::Code(2699))
+        );
+        let ItemKind::Enum {
+            type_params,
+            raw,
+            variants,
+        } = &hir.items[ItemId(0)].kind
+        else {
+            panic!("enum HIR")
+        };
+        assert_eq!(hir.names.name(type_params[0].name), "T");
+        assert_eq!(type_params[0].bounds.len(), 1);
+        assert!(raw.is_none());
+        assert_eq!(
+            variants
+                .iter()
+                .map(|variant| hir.names.name(variant.name))
+                .collect::<Vec<_>>(),
+            ["Empty", "Data"]
+        );
+        assert!(variants[0].fields.is_empty());
+        assert_eq!(
+            variants[1]
+                .fields
+                .iter()
+                .map(|field| hir.names.name(field.name))
+                .collect::<Vec<_>>(),
+            ["value", "type", "history"]
+        );
+        let DeclKind::Enum {
+            type_params,
+            raw,
+            variants,
+        } = &hir.summary.decls[0].kind
+        else {
+            panic!("enum summary")
+        };
+        assert!(raw.is_none());
+        assert_eq!(type_params[0].name.as_ref(), "T");
+        assert_eq!(
+            variants[1].fields[0].ty,
+            TypeText::Named {
+                path: vec!["T".into()].into(),
+                args: Box::new([])
+            }
+        );
+        let DeclKind::Enum { raw, variants, .. } = &hir.summary.decls[1].kind else {
+            panic!("integer enum")
+        };
+        assert_eq!(
+            *raw,
+            Some(TypeText::Named {
+                path: vec!["int".into()].into(),
+                args: Box::new([])
+            })
+        );
+        assert_eq!(variants[0].raw, Some(Lit::Int("-2".into())));
+        assert_eq!(variants[1].raw, Some(Lit::Int("7".into())));
+        let DeclKind::Enum { variants, .. } = &hir.summary.decls[2].kind else {
+            panic!("string enum")
+        };
+        assert_eq!(variants[0].raw, Some(Lit::Str("ready\n".into())));
+        let changed = source.replace("High = 7", "High = 8");
+        let changed = build(FileId(10), &changed, &canoa_syntax::parse(&changed));
+        assert_ne!(
+            hir.summary, changed.summary,
+            "raw values affect dependent modules"
         );
     }
 

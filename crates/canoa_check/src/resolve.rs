@@ -124,6 +124,7 @@ pub enum DeclPart {
     Field(u32),
     Variant(u32),
     VariantField(u32, u32),
+    VariantFieldType(u32, u32),
     Type,
 }
 
@@ -233,6 +234,60 @@ pub(crate) fn decl_span(hir: &FileHir, decl: DeclIndex, part: DeclPart) -> Span 
             })
             .nth(index as usize + 1)
             .map_or(whole, |occ| occ.span);
+    }
+    if let ItemKind::Enum {
+        type_params,
+        raw,
+        variants,
+    } = &item.kind
+    {
+        if part == DeclPart::Type {
+            return raw.map_or(whole, |ty| hir.index.types[ty]);
+        }
+        if let DeclPart::VariantFieldType(variant, field) = part {
+            return variants
+                .get(variant as usize)
+                .and_then(|variant| variant.fields.get(field as usize))
+                .map_or(whole, |field| hir.index.types[field.ty]);
+        }
+        let offset = match part {
+            DeclPart::TypeParam(index) => Some(index as usize + 1),
+            DeclPart::Variant(index) | DeclPart::VariantField(index, _) => {
+                variants.get(index as usize).and_then(|variant| {
+                    let field = match part {
+                        DeclPart::VariantField(_, field)
+                            if (field as usize) < variant.fields.len() =>
+                        {
+                            field as usize + 1
+                        }
+                        DeclPart::VariantField(_, _) => return None,
+                        _ => 0,
+                    };
+                    Some(
+                        1 + type_params.len()
+                            + variants[..index as usize]
+                                .iter()
+                                .map(|variant| 1 + variant.fields.len())
+                                .sum::<usize>()
+                            + field,
+                    )
+                })
+            }
+            _ => None,
+        };
+        if let Some(offset) = offset {
+            return hir
+                .index
+                .occurrences
+                .iter()
+                .filter(|occ| {
+                    occ.role == Role::Decl
+                        && whole.start <= occ.span.start
+                        && occ.span.end <= whole.end
+                })
+                .nth(offset)
+                .map_or(whole, |occ| occ.span);
+        }
     }
     let ItemKind::Fn { sig, .. } = &item.kind else {
         return match part {
@@ -950,54 +1005,78 @@ impl Types<'_> {
                 fields,
             } => {
                 let params: Vec<_> = type_params.iter().collect();
-                let mut names = FxHashMap::default();
-                let fields = fields
-                    .iter()
-                    .enumerate()
-                    .map(|(index, field)| {
-                        let part = DeclPart::Field(index as u32);
-                        if let Some(first) = names.insert(&field.name, index) {
-                            let mut diagnostic = diag(
-                                "duplicate-member",
-                                Span::default(),
-                                format!("Field `{}` is declared two times.", field.name),
-                            );
-                            diagnostic.labels.push(crate::diag::label(
-                                def.file,
-                                Span::default(),
-                                "First field.",
-                            ));
-                            errors.push(SigError {
-                                diagnostic,
-                                at: SigPlace::Decl(def, part),
-                                label_at: vec![SigPlace::Decl(def, DeclPart::Field(first as u32))],
-                                edit_at: Vec::new(),
-                            });
-                        }
-                        let ty = self.ty(&field.ty, &params, (def, part), errors);
-                        FieldTy {
-                            name: field.name.clone(),
-                            ty: if field.optional {
-                                Ty::Optional(Box::new(ty))
-                            } else {
-                                ty
-                            },
-                            optional: field.optional,
-                            has_default: field.has_default,
-                            indirect: false,
-                        }
-                    })
-                    .collect();
+                let fields = self.field_types(
+                    def,
+                    fields,
+                    &params,
+                    |index| (DeclPart::Field(index), DeclPart::Field(index)),
+                    errors,
+                );
                 DefKind::Record {
                     type_params: type_params.iter().map(type_param).collect(),
                     fields,
                 }
             }
-            DeclKind::Enum { .. } => DefKind::Enum {
-                type_params: Vec::new(),
-                raw: None,
-                variants: Vec::new(),
-            },
+            DeclKind::Enum {
+                type_params,
+                raw,
+                variants,
+            } => {
+                let params: Vec<_> = type_params.iter().collect();
+                let mut names = FxHashMap::default();
+                let variants = variants
+                    .iter()
+                    .enumerate()
+                    .map(|(index, variant)| {
+                        let part = DeclPart::Variant(index as u32);
+                        let first = *names.entry(&variant.name).or_insert(index);
+                        if first != index {
+                            let mut diagnostic = diag(
+                                "duplicate-member",
+                                Span::default(),
+                                format!("Variant `{}` is declared two times.", variant.name),
+                            );
+                            diagnostic.labels.push(crate::diag::label(
+                                def.file,
+                                Span::default(),
+                                "First variant.",
+                            ));
+                            errors.push(SigError {
+                                diagnostic,
+                                at: SigPlace::Decl(def, part),
+                                label_at: vec![SigPlace::Decl(
+                                    def,
+                                    DeclPart::Variant(first as u32),
+                                )],
+                                edit_at: Vec::new(),
+                            });
+                        }
+                        VariantTy {
+                            name: variant.name.clone(),
+                            fields: self.field_types(
+                                def,
+                                &variant.fields,
+                                &params,
+                                |field| {
+                                    (
+                                        DeclPart::VariantField(index as u32, field),
+                                        DeclPart::VariantFieldType(index as u32, field),
+                                    )
+                                },
+                                errors,
+                            ),
+                            raw: variant.raw.clone(),
+                        }
+                    })
+                    .collect();
+                DefKind::Enum {
+                    type_params: type_params.iter().map(type_param).collect(),
+                    raw: raw
+                        .as_ref()
+                        .map(|ty| self.ty(ty, &params, (def, DeclPart::Type), errors)),
+                    variants,
+                }
+            }
             DeclKind::Alias { .. } => DefKind::Alias {
                 type_params: Vec::new(),
                 ty: Ty::Error,
@@ -1012,6 +1091,55 @@ impl Types<'_> {
                 entries: entries.clone(),
             },
         }
+    }
+
+    fn field_types(
+        &self,
+        def: DefId,
+        fields: &[crate::FieldText],
+        params: &[&TypeParamText],
+        part: impl Fn(u32) -> (DeclPart, DeclPart),
+        errors: &mut Vec<SigError>,
+    ) -> Vec<FieldTy> {
+        let mut names = FxHashMap::default();
+        fields
+            .iter()
+            .enumerate()
+            .map(|(index, field)| {
+                let (at, type_at) = part(index as u32);
+                let first = *names.entry(&field.name).or_insert(index);
+                if first != index {
+                    let mut diagnostic = diag(
+                        "duplicate-member",
+                        Span::default(),
+                        format!("Field `{}` is declared two times.", field.name),
+                    );
+                    diagnostic.labels.push(crate::diag::label(
+                        def.file,
+                        Span::default(),
+                        "First field.",
+                    ));
+                    errors.push(SigError {
+                        diagnostic,
+                        at: SigPlace::Decl(def, at),
+                        label_at: vec![SigPlace::Decl(def, part(first as u32).0)],
+                        edit_at: Vec::new(),
+                    });
+                }
+                let ty = self.ty(&field.ty, params, (def, type_at), errors);
+                FieldTy {
+                    name: field.name.clone(),
+                    ty: if field.optional {
+                        Ty::Optional(Box::new(ty))
+                    } else {
+                        ty
+                    },
+                    optional: field.optional,
+                    has_default: field.has_default,
+                    indirect: false,
+                }
+            })
+            .collect()
     }
 
     /// A written type with its names resolved. A name that the type space lacks is `unknown-type` at `at`.
@@ -1200,6 +1328,159 @@ mod tests {
                 lower_hir(FileId(n as u32), text, &parsed)
             })
             .collect()
+    }
+
+    #[test]
+    fn enum_payloads_resolve_imports_generics_and_recursive_value_paths() {
+        let hirs = sources(&[
+            "export type Deal = { title: string }; export enum Status: int { New = -1, Done = 4 }",
+            r#"import { Deal as Imported } from "./deal";
+                export enum Event<T extends Equatable> {
+                    Empty, Data(value: T, deal: Imported)
+                }
+                enum Tree {
+                    Empty, Link(prior: Tree?, history: Tree[])
+                }"#,
+        ]);
+        let imports = [ImportTarget::Module(FileId(10))];
+        let inputs: Vec<_> = hirs
+            .iter()
+            .map(|hir| ResolveInput {
+                file: hir.file,
+                path: "module.cn",
+                entry: false,
+                twin: None,
+                summary: &hir.summary,
+                imports: if hir.file == FileId(11) {
+                    &imports
+                } else {
+                    &[]
+                },
+            })
+            .collect();
+        let sigs = resolve(&inputs, &Configs::default());
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        let def = DefId {
+            file: FileId(11),
+            decl: DeclIndex(0),
+        };
+        let DefKind::Enum {
+            type_params,
+            raw,
+            variants,
+        } = &sigs.defs[&def].kind
+        else {
+            panic!("enum")
+        };
+        assert_eq!(type_params[0].name.as_ref(), "T");
+        assert_eq!(type_params[0].bounds, Capabilities(1));
+        assert!(raw.is_none());
+        assert_eq!(variants[0].name.as_ref(), "Empty");
+        assert!(variants[0].fields.is_empty());
+        let fields = &variants[1].fields;
+        assert_eq!(fields[0].ty, Ty::Param(0));
+        assert_eq!(
+            fields[1].ty,
+            Ty::Named(
+                DefId {
+                    file: FileId(10),
+                    decl: DeclIndex(0)
+                },
+                Box::new([])
+            )
+        );
+        let tree = DefId {
+            file: FileId(11),
+            decl: DeclIndex(1),
+        };
+        let DefKind::Enum { variants, .. } = &sigs.defs[&tree].kind else {
+            panic!("recursive enum")
+        };
+        let fields = &variants[1].fields;
+        let recursive = Ty::Named(tree, Box::new([]));
+        assert_eq!(fields[0].ty, Ty::Optional(Box::new(recursive.clone())));
+        assert!(fields[0].indirect);
+        assert_eq!(fields[1].ty, Ty::Array(Box::new(recursive)));
+        assert!(!fields[1].indirect);
+        let DefKind::Enum { raw, variants, .. } = &sigs.defs[&DefId {
+            file: FileId(10),
+            decl: DeclIndex(1),
+        }]
+            .kind
+        else {
+            panic!("raw enum")
+        };
+        assert_eq!(*raw, Some(Ty::Int));
+        assert_eq!(variants[0].raw, Some(Lit::Int("-1".into())));
+        assert_eq!(variants[1].raw, Some(Lit::Int("4".into())));
+    }
+
+    #[test]
+    fn enum_signature_diagnostics_map_variant_names_and_payload_types() {
+        let source = "enum Event<T>: MissingRaw { A, B(value: int, value: boolean, value: int), A, A, C(value: Missing) }";
+        let hirs = sources(&[source]);
+        let inputs: Vec<_> = hirs
+            .iter()
+            .map(|hir| ResolveInput {
+                file: hir.file,
+                path: "main.cn",
+                entry: false,
+                twin: None,
+                summary: &hir.summary,
+                imports: &[],
+            })
+            .collect();
+        let sigs = resolve(&inputs, &Configs::default());
+        let diagnostics: Vec<_> = sigs
+            .errors
+            .iter()
+            .map(|error| sig_diagnostic(error, |file| &hirs[file.0 as usize]))
+            .collect();
+        assert_eq!(diagnostics.len(), 7, "{diagnostics:?}");
+        let at = |span: Span| &source[span.start as usize..span.end as usize];
+        let fields = diagnostics
+            .iter()
+            .find(|error| error.message.starts_with("Field"))
+            .unwrap();
+        assert_eq!(at(fields.span), "value");
+        assert_eq!(at(fields.labels[0].span), "value");
+        assert!(fields.labels[0].span.start < fields.span.start);
+        assert!(
+            diagnostics
+                .iter()
+                .filter(|error| error.message.starts_with("Field"))
+                .all(|error| error.labels[0].span == fields.labels[0].span)
+        );
+        let variants = diagnostics
+            .iter()
+            .find(|error| error.message.starts_with("Variant"))
+            .unwrap();
+        assert_eq!(at(variants.span), "A");
+        assert_eq!(at(variants.labels[0].span), "A");
+        assert!(variants.labels[0].span.start < variants.span.start);
+        assert!(
+            diagnostics
+                .iter()
+                .filter(|error| error.message.starts_with("Variant"))
+                .all(|error| error.labels[0].span == variants.labels[0].span)
+        );
+        for name in ["boolean", "Missing", "MissingRaw"] {
+            assert!(diagnostics.iter().any(|error| at(error.span) == name));
+        }
+        let boolean = diagnostics
+            .iter()
+            .find(|error| at(error.span) == "boolean")
+            .unwrap();
+        assert_eq!(at(boolean.fixes[0].edits[0].span), "boolean");
+        assert_eq!(boolean.fixes[0].edits[0].text, "bool");
+        let def = DefId {
+            file: FileId(10),
+            decl: DeclIndex(0),
+        };
+        assert_eq!(
+            at(decl_span(&hirs[10], def.decl, DeclPart::TypeParam(0))),
+            "T"
+        );
     }
 
     #[test]
