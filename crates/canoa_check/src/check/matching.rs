@@ -202,8 +202,9 @@ impl BodyCheck<'_, '_> {
                     self.spans.exprs[on],
                     "A match subject written as a tuple has two to six elements, without a spread.",
                 );
-                self.value(on, None);
-                self.table.put(TypeData::Error)
+                let error = self.table.put(TypeData::Error);
+                self.value(on, Some(error));
+                error
             } else {
                 let parts = parts
                     .iter()
@@ -1326,6 +1327,14 @@ mod tests {
         assert!(found[0].message.contains(".Both(false, true)"));
         expect_codes(&apply(source, &found[0]), &[]);
     }
+    #[test]
+    fn malformed_tuple_subjects_do_not_report_secondary_inference_errors() {
+        for subject in ["[]", "[null]", "[1, 2, 3, 4, 5, 6, []]", "[...[null], 1]"] {
+            let source = format!("export fn f(): int {{ return match ({subject}) {{ _ => 1, }} }}");
+            expect_codes(&source, &["tuple-size"]);
+        }
+    }
+
     #[test]
     fn tuple_matrix_agrees_with_all_subsets_of_a_small_finite_domain() {
         let patterns = [
