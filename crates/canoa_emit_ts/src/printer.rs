@@ -998,6 +998,7 @@ impl<'a> Printer<'a> {
 
     fn expr_text(&self, w: &mut CodeWriter, fx: Fx, expr: &Expr) {
         match &expr.kind {
+            ExprKind::Exit(_) => unreachable!("legalize splits expression exits for TypeScript"),
             ExprKind::Lit(lit) => w.text(&literal(lit)),
             ExprKind::Coalesce(left, right) => {
                 w.text("(");
@@ -1107,6 +1108,7 @@ impl<'a> Printer<'a> {
     /// It follows `expr_text`.
     fn atomic(&self, expr: &Expr) -> bool {
         match &expr.kind {
+            ExprKind::Exit(_) => unreachable!("legalize splits expression exits for TypeScript"),
             ExprKind::Lit(Lit::Int(value)) => *value >= 0,
             ExprKind::Lit(Lit::Float(value)) => !value.is_sign_negative() || value.is_nan(),
             ExprKind::Lit(Lit::Null | Lit::Bool(_) | Lit::Str(_))

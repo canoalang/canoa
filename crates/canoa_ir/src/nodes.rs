@@ -623,6 +623,14 @@ pub enum ExprKind {
         els: Box<Expr>,
     },
     Template(Template),
+    Exit(Exit),
+}
+
+#[derive(Clone, Debug)]
+pub enum Exit {
+    Return(Option<Box<Expr>>),
+    Break(Option<LabelId>),
+    Continue(Option<LabelId>),
 }
 
 #[derive(Clone, Debug)]

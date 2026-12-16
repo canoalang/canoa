@@ -1,0 +1,8 @@
+fn whole(value: int?): int? {
+  return value
+}
+
+export fn main() {
+  const value = whole(null) ?? break //~ break-outside-loop
+  print(value)
+}

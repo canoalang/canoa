@@ -1441,6 +1441,11 @@ impl<'a, 'b> Function<'a, 'b> {
                 } else {
                     self.temp(lhs, out)
                 };
+                if let i::ExprKind::Lit(i::Lit::Bool(value)) = lhs.kind
+                    && (op == h::BinOp::And && !value || op == h::BinOp::Or && value)
+                {
+                    return self.convert_and_store(lhs, ty, store);
+                }
                 let mut right_prefix = Vec::new();
                 let rhs = self.expr(right, &mut right_prefix, false);
                 if op == h::BinOp::Coalesce {
@@ -1457,7 +1462,7 @@ impl<'a, 'b> Function<'a, 'b> {
                             self.temp(lhs, out)
                         };
                         let bool_ty = self.primitive(i::Type::Bool);
-                        let cond = i::Expr {
+                        let mut cond = i::Expr {
                             kind: i::ExprKind::Binary {
                                 op: i::BinOp::Ne,
                                 lhs: Box::new(lhs.clone()),
@@ -1485,6 +1490,31 @@ impl<'a, 'b> Function<'a, 'b> {
                             origin,
                         };
                         let present = self.convert_and_store(present, ty, true);
+                        if let i::ExprKind::Exit(exit) = rhs.kind {
+                            let leave = match exit {
+                                i::Exit::Return(value) => {
+                                    i::StmtKind::Return(value.map(|value| *value))
+                                }
+                                i::Exit::Break(label) => i::StmtKind::Break(label),
+                                i::Exit::Continue(label) => i::StmtKind::Continue(label),
+                            };
+                            right_prefix.push(stmt(leave, rhs.origin));
+                            let i::ExprKind::Binary { op, .. } = &mut cond.kind else {
+                                unreachable!()
+                            };
+                            *op = i::BinOp::Eq;
+                            out.push(stmt(
+                                i::StmtKind::If {
+                                    cond,
+                                    then: i::Block {
+                                        stmts: right_prefix,
+                                    },
+                                    els: i::Block::default(),
+                                },
+                                origin,
+                            ));
+                            return self.convert_and_store(present, ty, store);
+                        }
                         return self.conditional(
                             cond,
                             (present, Vec::new()),
@@ -1496,6 +1526,12 @@ impl<'a, 'b> Function<'a, 'b> {
                     }
                     i::ExprKind::Coalesce(Box::new(lhs), Box::new(rhs))
                 } else if matches!(op, h::BinOp::And | h::BinOp::Or) {
+                    if matches!(lhs.kind, i::ExprKind::Lit(i::Lit::Bool(_))) {
+                        out.append(&mut right_prefix);
+                        if self.ctx.out.types[rhs.ty] != i::Type::Never {
+                            return self.convert_and_store(rhs, ty, store);
+                        }
+                    }
                     if !right_prefix.is_empty() {
                         return self.lazy_bool(
                             lhs,
@@ -1562,6 +1598,29 @@ impl<'a, 'b> Function<'a, 'b> {
                 let mut b = Vec::new();
                 let els = self.expr(otherwise, &mut b, store);
                 return self.conditional(cond, (then, a), (els, b), out, origin, ty);
+            }
+            h::Expr::Return(value) => {
+                let value = value.map(|id| self.expr(id, out, true));
+                if let Some(value) = &value
+                    && self.ctx.out.types[value.ty] == i::Type::Never
+                {
+                    return value.clone();
+                }
+                i::ExprKind::Exit(i::Exit::Return(value.map(Box::new)))
+            }
+            h::Expr::Break(name) | h::Expr::Continue(name) => {
+                let label = name.and_then(|name| {
+                    self.loop_labels
+                        .iter()
+                        .rev()
+                        .find(|(n, _)| *n == Some(name))
+                        .and_then(|(_, label)| *label)
+                });
+                i::ExprKind::Exit(if matches!(self.body.exprs[id], h::Expr::Break(_)) {
+                    i::Exit::Break(label)
+                } else {
+                    i::Exit::Continue(label)
+                })
             }
             other => unreachable!("unsupported source expression {id:?}: {other:?}"),
         };

@@ -1,0 +1,94 @@
+type Note = { text: string }
+
+fn whole(value: int?): int? {
+  return value
+}
+
+fn text(value: string?): string? {
+  return value
+}
+
+fn fallback(): int {
+  print("fallback")
+  return 9
+}
+
+fn select(value: int?): int {
+  const number = value ?? return fallback()
+  print("kept")
+  return number
+}
+
+fn done(value: int?) {
+  const number = value ?? return
+  print(number)
+}
+
+fn message(value: string?): string {
+  return value ?? return `fallback: ${7}`
+}
+
+fn effectMessage(value: string?): string {
+  return value ?? return `effect: ${fallback()}`
+}
+
+fn optional(value: int?): int? {
+  const number: int? = value ?? return whole(5)
+  return number
+}
+
+fn note(value: Note?): Note? {
+  return value
+}
+
+fn selectNote(value: Note?): Note {
+  return value ?? return { text: `fallback: ${7}` }
+}
+
+fn atomic(value: int?): int {
+  print(`prefix ${value ?? return 7}`)
+  return 9
+}
+
+export fn main() {
+  print(atomic(whole(null)))
+  print(atomic(whole(3)))
+  print(select(whole(7)))
+  print(select(whole(null)))
+  done(whole(3))
+  done(whole(null))
+  print(message(text("present")))
+  print(message(text(null)))
+  print(effectMessage(text("present")))
+  print(effectMessage(text(null)))
+  print(optional(whole(7)))
+  print(optional(whole(null)))
+  const original = note({ text: "original" })
+  let copy = selectNote(original)
+  copy.text = "changed"
+  print(original!.text)
+  print(copy.text)
+  print(selectNote(note(null)).text)
+  let i = 0
+  while (i < 4) {
+    i++
+    const number = whole(i == 2 ? null : i) ?? continue
+    print(number)
+    const guard = whole(i < 3 ? i : null) ?? break
+    print(guard)
+  }
+  print("after while")
+  outer: for (const x of 0..<3) {
+    for (const y of 0..<2) {
+      const number = whole(x == 1 ? null : y) ?? continue outer
+      print(number)
+      const guard = whole(x == 2 ? null : x) ?? break outer
+      print(guard)
+    }
+  }
+  print("after for")
+  while (true) {
+    _ = whole(null) ?? break
+  }
+  print("after forever")
+}

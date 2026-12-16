@@ -1,0 +1,6 @@
+export fn wrong(value: int?): int {
+  const number = value ?? return "wrong" //~ type-mismatch
+  return number
+}
+
+export fn main() {}

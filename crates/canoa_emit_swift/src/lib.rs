@@ -882,6 +882,7 @@ impl<'a> Body<'a> {
 
     fn expr_text(&self, w: &mut CodeWriter, e: &Expr) {
         match &e.kind {
+            ExprKind::Exit(_) => unreachable!("legalize splits expression exits for Swift"),
             ExprKind::Lit(lit) => w.text(&literal(lit)),
             ExprKind::Coalesce(left, right) => {
                 w.text("(");

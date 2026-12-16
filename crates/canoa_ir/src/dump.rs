@@ -336,6 +336,19 @@ impl Dump<'_> {
                 format!("{} ?? {}", self.expr(left, 2), self.expr(right, 1)),
                 1,
             ),
+            ExprKind::Exit(exit) => (
+                match exit {
+                    Exit::Return(Some(value)) => format!("return {}", self.expr(value, 0)),
+                    Exit::Return(None) => "return".into(),
+                    Exit::Break(label) => label.map_or("break".into(), |label| {
+                        format!("break {}", self.label(label))
+                    }),
+                    Exit::Continue(label) => label.map_or("continue".into(), |label| {
+                        format!("continue {}", self.label(label))
+                    }),
+                },
+                0,
+            ),
             ExprKind::Unwrap { operand, proved } => (
                 format!("{}!{}", self.expr(operand, 11), flag(*proved, "proved")),
                 11,

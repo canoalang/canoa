@@ -101,7 +101,7 @@ impl Quiet<'_> {
             ExprKind::Cond { cond, then, els } => {
                 self.expr(cond) && self.expr(then) && self.expr(els)
             }
-            ExprKind::Template(_) => false,
+            ExprKind::Template(_) | ExprKind::Exit(_) => false,
         }
     }
 }
@@ -164,6 +164,8 @@ fn read_place(place: &Place, read: &mut impl FnMut(LocalId)) {
 }
 fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
     match &value.kind {
+        ExprKind::Exit(Exit::Return(Some(value))) => read_expr(value, read),
+        ExprKind::Exit(_) => {}
         ExprKind::Record { fields, .. } => {
             for field in fields {
                 read_expr(&field.value, read);

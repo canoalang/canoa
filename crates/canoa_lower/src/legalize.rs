@@ -82,6 +82,42 @@ struct Pass<'a> {
     next: u32,
 }
 impl Pass<'_> {
+    fn capture(&mut self, value: Expr, prefix: &mut Vec<Stmt>) -> Expr {
+        self.next += 1;
+        let ty = value.ty;
+        let origin = Origin::Made(span(value.origin));
+        let local = self.locals.push(Local {
+            name: Name::Temp {
+                prefix: TempPrefix::T,
+                n: self.next,
+            },
+            ty,
+            kind: LocalKind::Temp,
+            repr: LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: None,
+            origin,
+        });
+        prefix.push(statement(
+            StmtKind::Let {
+                local,
+                init: Some(value),
+            },
+            origin,
+        ));
+        Expr {
+            kind: ExprKind::Use {
+                place: Place {
+                    root: Root::Local(local),
+                    steps: Vec::new(),
+                },
+                how: Use::Read,
+            },
+            ty,
+            origin,
+        }
+    }
     fn scratch(&mut self, ty: TypeId, prefix: TempPrefix, origin: Origin) -> LocalId {
         self.next += 1;
         self.locals.push(Local {
@@ -163,6 +199,7 @@ impl Pass<'_> {
                 scratch: Scratch::default(),
             });
         }
+        let logic_or = matches!(expr.kind, ExprKind::Or(..));
         match &mut expr.kind {
             ExprKind::Record { fields, .. } => {
                 let reorder = matches!(self.target, Target::Ts | Target::Swift)
@@ -276,12 +313,118 @@ impl Pass<'_> {
                     }
                 }
             }
-            ExprKind::And(left, right)
-            | ExprKind::Or(left, right)
-            | ExprKind::Coalesce(left, right) => {
+            ExprKind::Coalesce(left, right) => {
+                self.expr(left, prefix);
+                let mut branch = Vec::new();
+                let leave = if !crate::caps(self.target).exit_in_expr
+                    && let ExprKind::Exit(exit) = &mut right.kind
+                {
+                    Some(match exit {
+                        Exit::Return(value) => {
+                            if let Some(value) = value {
+                                self.expr(value, &mut branch);
+                            }
+                            StmtKind::Return(value.take().map(|value| *value))
+                        }
+                        Exit::Break(label) => StmtKind::Break(*label),
+                        Exit::Continue(label) => StmtKind::Continue(*label),
+                    })
+                } else {
+                    self.expr(right, &mut branch);
+                    (self.target == Target::Swift && self.types[right.ty] == Type::Never)
+                        .then(|| StmtKind::Expr((**right).clone()))
+                };
+                let Some(leave) = leave else {
+                    assert!(
+                        branch.is_empty(),
+                        "lowering hoists effects inside lazy branches"
+                    );
+                    return;
+                };
+                let captured = self.capture((**left).clone(), prefix);
+                branch.push(statement(leave, right.origin));
+                let boolean = self
+                    .types
+                    .iter()
+                    .find_map(|(id, ty)| (*ty == Type::Bool).then_some(id))
+                    .expect("bool type");
+                let origin = Origin::Made(span(expr.origin));
+                let cond = Expr {
+                    kind: ExprKind::Binary {
+                        op: BinOp::Eq,
+                        lhs: Box::new(captured.clone()),
+                        rhs: Box::new(Expr {
+                            kind: ExprKind::Lit(Lit::Null),
+                            ty: captured.ty,
+                            origin,
+                        }),
+                        mark: plain(),
+                        scratch: Scratch::default(),
+                    },
+                    ty: boolean,
+                    origin,
+                };
+                prefix.push(statement(
+                    StmtKind::If {
+                        cond,
+                        then: Block { stmts: branch },
+                        els: Block::default(),
+                    },
+                    origin,
+                ));
+                let Type::Optional(inner) = self.types[captured.ty] else {
+                    unreachable!("optional exit receiver")
+                };
+                let ExprKind::Use { mut place, how } = captured.kind else {
+                    unreachable!()
+                };
+                place.steps.push(Step::Unwrap { proved: true });
+                expr.kind = ExprKind::Use { place, how };
+                expr.ty = inner;
+            }
+            ExprKind::Exit(Exit::Return(Some(value))) => self.expr(value, prefix),
+            ExprKind::And(left, right) | ExprKind::Or(left, right) => {
                 self.expr(left, prefix);
                 let mut later = Vec::new();
                 self.expr(right, &mut later);
+                if self.target == Target::Swift && self.types[right.ty] == Type::Never {
+                    if let ExprKind::Lit(Lit::Bool(value)) = left.kind {
+                        if value == logic_or {
+                            *expr = (**left).clone();
+                        } else {
+                            prefix.extend(later);
+                            *expr = (**right).clone();
+                        }
+                        return;
+                    }
+                    let captured = self.capture((**left).clone(), prefix);
+                    let origin = Origin::Made(span(expr.origin));
+                    let cond = if logic_or {
+                        Expr {
+                            kind: ExprKind::Unary {
+                                op: UnOp::Not,
+                                operand: Box::new(captured.clone()),
+                                mark: plain(),
+                                scratch: Scratch::default(),
+                            },
+                            ty: captured.ty,
+                            origin,
+                        }
+                    } else {
+                        captured.clone()
+                    };
+                    later.push(statement(StmtKind::Expr((**right).clone()), right.origin));
+                    prefix.push(statement(
+                        StmtKind::If {
+                            cond,
+                            then: Block { stmts: later },
+                            els: Block::default(),
+                        },
+                        origin,
+                    ));
+                    *expr = captured;
+                    return;
+                }
                 assert!(
                     later.is_empty(),
                     "lowering hoists effects inside lazy branches"

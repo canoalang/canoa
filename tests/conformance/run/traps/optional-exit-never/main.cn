@@ -1,0 +1,21 @@
+fn flag(value: bool): bool {
+  return value
+}
+
+fn whole(value: int?): int? {
+  return value
+}
+
+fn select(value: int?): int {
+  return value ?? return trap("exit fallback")
+}
+
+export fn main() {
+  print(false && trap("and skipped"))
+  print(true || trap("or skipped"))
+  print(flag(false) && trap("dynamic and skipped"))
+  print(flag(true) || trap("dynamic or skipped"))
+  print("before")
+  print(select(whole(null)))
+  print("after")
+}

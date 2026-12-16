@@ -1,0 +1,11 @@
+fn whole(value: int?): int? {
+  return value
+}
+
+export fn main() {
+  while (true) {
+    const value = whole(null) ?? continue missing //~ unknown-label
+    print(value)
+    break
+  }
+}

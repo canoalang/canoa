@@ -821,6 +821,17 @@ impl Printer<'_> {
 
     fn expr(&self, w: &mut CodeWriter, fx: Fx<'_>, expr: &Expr) {
         w.mapped(expr.origin, |w| match &expr.kind {
+            ExprKind::Exit(exit) => match exit {
+                canoa_ir::Exit::Return(value) => {
+                    w.text(if fx.lazy { "return@CnCell" } else { "return" });
+                    if let Some(value) = value {
+                        w.text(" ");
+                        self.value(w, fx, value, self.ty(fx.result));
+                    }
+                }
+                canoa_ir::Exit::Break(label) => self.jump(w, fx, "break", *label),
+                canoa_ir::Exit::Continue(label) => self.jump(w, fx, "continue", *label),
+            },
             ExprKind::Lit(lit) => w.text(&literal(lit)),
             ExprKind::Coalesce(left, right) => {
                 w.text("(");
@@ -917,6 +928,7 @@ impl Printer<'_> {
 
     fn shape(&self, fx: Fx<'_>, expr: &Expr) -> Shape {
         match &expr.kind {
+            ExprKind::Exit(_) => Shape::Atom,
             ExprKind::Lit(Lit::Int(value)) if *value < 0 => Shape::Negative,
             ExprKind::Lit(Lit::Float(value)) if value.is_finite() && value.is_sign_negative() => {
                 Shape::Negative

@@ -708,11 +708,14 @@ impl Body<'_> {
     }
 
     fn jump(&self, w: &mut CodeWriter, keyword: &str, label: Option<LabelId>) {
+        self.jump_text(w, keyword, label);
+        w.text(";");
+    }
+    fn jump_text(&self, w: &mut CodeWriter, keyword: &str, label: Option<LabelId>) {
         w.text(keyword);
         if let Some(label) = label {
             w.text(&format!(" '{}", spell(&self.func.labels[label])));
         }
-        w.text(";");
     }
 
     fn assign(
@@ -1043,6 +1046,7 @@ impl Body<'_> {
     /// parentheses as an operand (rule 1). A negative literal is a prefix form in Rust.
     fn atomic(&self, e: &Expr) -> bool {
         match &e.kind {
+            ExprKind::Exit(_) => false,
             ExprKind::Coalesce(..) | ExprKind::Unwrap { .. } => true,
             ExprKind::Lit(Lit::Int(value)) => *value >= 0,
             // NaN and the infinities are the constants of `f64`.
@@ -1097,6 +1101,17 @@ impl Body<'_> {
 
     fn form(&self, w: &mut CodeWriter, e: &Expr) {
         match &e.kind {
+            ExprKind::Exit(exit) => match exit {
+                canoa_ir::Exit::Return(value) => {
+                    w.text("return");
+                    if let Some(value) = value {
+                        w.text(" ");
+                        self.expected(w, value, At::Any, Want::Owned, self.func.result);
+                    }
+                }
+                canoa_ir::Exit::Break(label) => self.jump_text(w, "break", *label),
+                canoa_ir::Exit::Continue(label) => self.jump_text(w, "continue", *label),
+            },
             ExprKind::Lit(lit) => w.text(&literal(lit)),
             ExprKind::Coalesce(left, right) => {
                 w.text("match ");

@@ -627,6 +627,36 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 }
                 self.is(e.ty, Type::String, e.origin);
             }
+            ExprKind::Exit(exit) => {
+                self.is(e.ty, Type::Never, e.origin);
+                match exit {
+                    Exit::Return(value) => {
+                        let result = self.result.expect("exit belongs to a function");
+                        if let Some(value) = value {
+                            self.expr(value);
+                            self.same(value.ty, result, value.origin);
+                        } else {
+                            self.is(result, Type::Void, e.origin);
+                        }
+                    }
+                    Exit::Break(label) | Exit::Continue(label) => require(
+                        !self.loops.is_empty()
+                            && label.is_none_or(|label| self.loops.contains(&Some(label))),
+                        "V6",
+                        e.origin,
+                    ),
+                }
+                if let Some(target) = self.ir.legal_for {
+                    require(
+                        matches!(
+                            target,
+                            canoa_base::Target::Rust | canoa_base::Target::Kotlin
+                        ),
+                        "V9",
+                        e.origin,
+                    );
+                }
+            }
         }
     }
     fn intrinsic(&mut self, key: Intrinsic, c: &Call, e: &Expr) {

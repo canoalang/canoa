@@ -219,6 +219,8 @@ fn printed_type_uses<'a>(
 ) -> FxHashSet<DeclId> {
     fn value(expr: &Expr, need: &mut impl FnMut(TypeId, bool), target: Target) {
         match &expr.kind {
+            ExprKind::Exit(Exit::Return(Some(expr))) => value(expr, need, target),
+            ExprKind::Exit(_) => {}
             ExprKind::Record { ty, fields } => {
                 if target != Target::Ts {
                     need(*ty, false);
@@ -388,6 +390,8 @@ fn place(place: &mut Place, visit: &mut impl FnMut(&mut ItemRef)) {
 }
 fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl FnMut(TypeId)) {
     match &mut value.kind {
+        ExprKind::Exit(Exit::Return(Some(value))) => expr(value, visit, copy),
+        ExprKind::Exit(_) => {}
         ExprKind::Record { fields, .. } => {
             for field in fields {
                 expr(&mut field.value, visit, copy);

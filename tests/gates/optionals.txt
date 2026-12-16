@@ -19,3 +19,10 @@ check/values-optional-chain-computed-place.cn
 check/types-optional-chain-redundant.cn
 check/types-optional-call-redundant.cn
 conformance/run/types/optional-coalesce
+conformance/run/types/optional-exits
+conformance/run/traps/optional-exit-never
+check/loops-coalesce-exit-outside.cn
+check/loops-coalesce-exit-label.cn
+check/functions-coalesce-exit-type.cn
+conformance/run/traps/optional-exit-and-never
+conformance/run/traps/optional-exit-or-never
