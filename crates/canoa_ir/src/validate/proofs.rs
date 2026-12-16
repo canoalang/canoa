@@ -22,6 +22,7 @@ struct Effect {
 }
 struct Node {
     root: Root,
+    field: Option<u32>,
     children: Vec<Path>,
     shared: bool,
 }
@@ -113,6 +114,7 @@ impl<'a> Proofs<'a> {
         let path = self.nodes.len();
         self.nodes.push(Node {
             root,
+            field: None,
             children: Vec::new(),
             shared,
         });
@@ -127,6 +129,7 @@ impl<'a> Proofs<'a> {
         let path = self.nodes.len();
         self.nodes.push(Node {
             root: self.nodes[parent].root,
+            field: Some(field),
             children: Vec::new(),
             shared: self.nodes[parent].shared,
         });
@@ -305,6 +308,44 @@ impl<'a> Proofs<'a> {
             if child != path || !keep_root {
                 self.set(child, UNKNOWN);
             }
+        }
+    }
+    fn copied_facts(&self, dest: Path, source: Path, facts: &mut Vec<(Path, Version)>) {
+        facts.push((dest, self.present[source]));
+        for &child in &self.nodes[dest].children {
+            let field = self.nodes[child].field.expect("child field");
+            if let Some(&source) = self.fields.get(&(source, field)) {
+                self.copied_facts(child, source, facts);
+            }
+        }
+    }
+    fn stored_facts(&mut self, dest: Path, value: &Expr, facts: &mut Vec<(Path, Version)>) {
+        if let ExprKind::Use { place, .. } = &value.kind {
+            let source = self.path(place);
+            self.copied_facts(dest, source, facts);
+        }
+        if !matches!(self.ir.types[value.ty], Type::Optional(_)) {
+            facts.push((dest, PRESENT));
+        }
+        if let ExprKind::Tuple(parts) = &value.kind {
+            for (index, part) in parts.iter().enumerate() {
+                let child = self.field(dest, index as u32);
+                self.stored_facts(child, part, facts);
+            }
+        }
+    }
+    fn store(&mut self, path: Path, value: Option<&Expr>) {
+        // Snapshot the value before invalidating the destination: a store may
+        // read the same place, and copied values keep their own presence facts.
+        let mut facts = Vec::new();
+        if self.live
+            && let Some(value) = value
+        {
+            self.stored_facts(path, value, &mut facts);
+        }
+        self.kill(path, false);
+        for (path, version) in facts {
+            self.set(path, version);
         }
     }
     fn call(&mut self, exempt: Option<Root>) {
@@ -691,22 +732,12 @@ impl<'a> Proofs<'a> {
                     }
                     let path = self.root(Root::Local(*local));
                     declared.push(path);
-                    self.kill(path, false);
-                    if self.live
-                        && init.as_ref().is_some_and(|init| {
-                            !matches!(self.ir.types[init.ty], Type::Optional(_))
-                        })
-                    {
-                        self.set(path, PRESENT);
-                    }
+                    self.store(path, init.as_ref());
                 }
                 StmtKind::Assign { place, value, .. } => {
                     self.expr(value);
                     let path = self.place(place, statement.origin);
-                    self.kill(path, false);
-                    if self.live && !matches!(self.ir.types[value.ty], Type::Optional(_)) {
-                        self.set(path, PRESENT);
-                    }
+                    self.store(path, Some(value));
                 }
                 StmtKind::Expr(expr) | StmtKind::Drop(expr) => self.expr(expr),
                 StmtKind::Scope(block) => self.block(block),

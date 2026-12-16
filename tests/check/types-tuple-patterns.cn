@@ -1,0 +1,49 @@
+type User = { name: string }
+
+export fn array(values: int[]) {
+  const [first, second] = values //~ array-pattern
+  print(first)
+  print(second)
+}
+
+export fn wrong_arity(pair: [int, string]) {
+  const [first, second, third] = pair //~ pattern-type
+  print(first)
+  print(second)
+  print(third)
+}
+
+export fn nullable(pair: [int, string]?) {
+  const [first, second] = pair //~ refutable-pattern
+  print(first)
+  print(second)
+}
+
+export fn duplicate(pair: [int, string]) {
+  const [same, same] = pair //~ duplicate-name unused-binding
+  print(same)
+}
+
+export fn read_only(pair: [User, int]) {
+  const [user, count] = pair
+  user.name = "after" //~ assign-to-read-only
+  print(count)
+}
+
+export fn scalar(value: int) {
+  const [first, second] = value //~ pattern-type
+  print(first)
+  print(second)
+}
+
+export fn optional_part(pair: [int?, string]) {
+  const [value, text] = pair
+  print(value + 1) //~ optional-operand
+  print(text)
+}
+
+export fn missing_value() {
+  let [first, second]: [int, int] //~ binding-without-value
+  print(first)
+  print(second)
+}

@@ -2355,22 +2355,43 @@ impl<'a, 'b> Function<'a, 'b> {
             store_origin,
         ));
     }
+    fn bind_pattern(
+        &mut self,
+        pat: h::PatId,
+        value: i::Expr,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) {
+        match self.body.pats[pat].clone() {
+            h::Pat::Bind(local) => {
+                let value = self.store(value);
+                out.push(stmt(
+                    i::StmtKind::Let {
+                        local: i::LocalId(local.0),
+                        init: Some(value),
+                    },
+                    origin,
+                ));
+            }
+            h::Pat::Wild => out.push(stmt(i::StmtKind::Drop(value), origin)),
+            h::Pat::Tuple(parts) => {
+                let value = self.temp(value, out);
+                for (index, part) in parts.into_iter().enumerate() {
+                    let part_value =
+                        self.project_step(value.clone(), i::Step::Elem(index as u32), out, origin);
+                    self.bind_pattern(part, part_value, out, origin);
+                }
+            }
+            _ => unreachable!("checked binding pattern"),
+        }
+    }
+
     fn statement(&mut self, id: h::StmtId, out: &mut Vec<i::Stmt>) {
         let origin = i::Origin::Source(self.spans.stmts[id]);
         match self.body.stmts[id].clone() {
             h::Stmt::Bind { pat, init, .. } => {
                 let value = self.expr(init, out, true);
-                match self.body.pats[pat] {
-                    h::Pat::Bind(local) => out.push(stmt(
-                        i::StmtKind::Let {
-                            local: i::LocalId(local.0),
-                            init: Some(value),
-                        },
-                        origin,
-                    )),
-                    h::Pat::Wild => out.push(stmt(i::StmtKind::Drop(value), origin)),
-                    _ => unreachable!("M1 simple bindings"),
-                }
+                self.bind_pattern(pat, value, out, origin);
             }
             h::Stmt::Assign { place, op, value } => {
                 let target = self.place(place);

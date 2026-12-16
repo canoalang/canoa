@@ -7,11 +7,19 @@ impl BodyCheck<'_, '_> {
         self.resolve_names_expr(self.body.root, &mut scopes);
     }
     fn resolve_names_bind(&self, pat: PatId, scopes: &mut [FxHashMap<Symbol, LocalId>]) {
-        if let Pat::Bind(local) = self.body.pats[pat] {
-            scopes
-                .last_mut()
-                .expect("lexical scope")
-                .insert(self.body.locals[local].name, local);
+        match &self.body.pats[pat] {
+            Pat::Bind(local) => {
+                scopes
+                    .last_mut()
+                    .expect("lexical scope")
+                    .insert(self.body.locals[*local].name, *local);
+            }
+            Pat::Tuple(parts) => {
+                for &part in parts {
+                    self.resolve_names_bind(part, scopes);
+                }
+            }
+            _ => {}
         }
     }
     fn resolve_names_expr(&mut self, id: ExprId, scopes: &mut Vec<FxHashMap<Symbol, LocalId>>) {

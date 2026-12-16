@@ -1581,6 +1581,36 @@ impl<'a> Builder<'a> {
             None => b.expr(Expr::Missing, span),
         };
         let pattern = self.child(node, is_pattern_kind);
+        if let Some(pattern) = pattern
+            && matches!(self.kind(pattern), K::TuplePattern | K::WildcardPattern)
+        {
+            let keyword = if mutable { K::LetKw } else { K::ConstKw };
+            let keyword = self
+                .token(node, keyword)
+                .map(|token| self.syn.tok_span(token));
+            let kind = if mutable {
+                LocalKind::Let
+            } else {
+                LocalKind::Const
+            };
+            let pat = self.local_pattern(b, pattern, kind, keyword);
+            if init_node.is_none() {
+                self.report(
+                    node,
+                    diag(
+                        "binding-without-value",
+                        self.span(pattern),
+                        "This binding needs an initializer after `=`.",
+                    ),
+                );
+            }
+            return Stmt::Bind {
+                pat,
+                mutable,
+                ty,
+                init,
+            };
+        }
         let name = pattern
             .filter(|&p| self.kind(p) == K::BindPattern)
             .and_then(|p| self.token(p, K::Ident));
@@ -1627,6 +1657,45 @@ impl<'a> Builder<'a> {
             ty,
             init,
         }
+    }
+
+    fn local_pattern(
+        &mut self,
+        b: &mut BodyB,
+        node: NodeId,
+        kind: LocalKind,
+        keyword: Option<Span>,
+    ) -> PatId {
+        let pat = match self.kind(node) {
+            K::BindPattern => {
+                let token = self.token(node, K::Ident).expect("binding name");
+                let span = self.syn.tok_span(token);
+                self.occ(span, Role::Decl);
+                let name = self.sym(token);
+                let pat = b.bind(name, kind, span);
+                let Pat::Bind(local) = b.pats[pat] else {
+                    unreachable!()
+                };
+                b.local_keywords[local] = keyword;
+                return pat;
+            }
+            K::WildcardPattern => Pat::Wild,
+            K::TuplePattern => {
+                let mut parts = Vec::new();
+                for child in self.syn.children(node) {
+                    if is_pattern_kind(self.kind(child)) {
+                        parts.push(self.local_pattern(b, child, kind, keyword));
+                    }
+                }
+                Pat::Tuple(parts)
+            }
+            _ => {
+                self.later(node, "This binding pattern");
+                Pat::Missing
+            }
+        };
+        b.pat_spans.push(self.span(node));
+        b.pats.push(pat)
     }
 
     fn assign(&mut self, b: &mut BodyB, node: NodeId) -> Stmt {

@@ -205,6 +205,17 @@ mod source_tests {
     }
 
     #[test]
+    fn nested_tuple_bindings_validate_on_every_target() {
+        let ir = from_source(include_str!(
+            "../../../tests/conformance/run/types/tuples-patterns/main.cn"
+        ));
+        canoa_ir::validate(&ir);
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+    }
+
+    #[test]
     fn optional_record_stores_retain_a_copy_function() {
         let ir = from_source(
             "type Note = { text: string }; fn keep(value: Note?): Note? { return value }; export fn main() { const note = keep({ text: \"original\" }); print(note != null) }",

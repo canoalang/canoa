@@ -841,3 +841,118 @@ fn tuple_component_must_match_its_type() {
     parts[0] = expr(ExprKind::Lit(Lit::Bool(true)), BOOL);
     validate(&ir);
 }
+
+fn tuple_presence_ir() -> (FileIr, TypeId) {
+    let mut ir = sample();
+    let optional = ir.types.push(Type::Optional(INT));
+    ir.classes.push(TypeClass::Plain);
+    let tuple = ir.types.push(Type::Tuple(vec![optional, INT]));
+    ir.classes.push(TypeClass::Plain);
+    let func = function(&mut ir);
+    func.locals[LocalId(0)].ty = tuple;
+    let StmtKind::Let { init, .. } = &mut func.body.stmts[0].kind else {
+        unreachable!()
+    };
+    *init = Some(expr(ExprKind::Tuple(vec![lit(7), lit(8)]), tuple));
+    let StmtKind::Return(Some(value)) = &mut func.body.stmts[1].kind else {
+        unreachable!()
+    };
+    let ExprKind::Use { place, .. } = &mut value.kind else {
+        unreachable!()
+    };
+    place
+        .steps
+        .extend([Step::Elem(0), Step::Unwrap { proved: true }]);
+    (ir, tuple)
+}
+
+#[test]
+fn v5_tuple_presence_survives_copy_and_source_replacement() {
+    let (mut ir, tuple) = tuple_presence_ir();
+    let func = function(&mut ir);
+    let mut local = func.locals[LocalId(0)].clone();
+    local.name = Name::User("saved".into());
+    let saved = func.locals.push(local);
+    func.body.stmts.insert(
+        1,
+        stmt(StmtKind::Let {
+            local: saved,
+            init: Some(expr(
+                ExprKind::Use {
+                    place: Place {
+                        root: Root::Local(LocalId(0)),
+                        steps: Vec::new(),
+                    },
+                    how: Use::Store(StoreMark::Plain),
+                },
+                tuple,
+            )),
+        }),
+    );
+    let optional = match &ir.types[tuple] {
+        Type::Tuple(parts) => parts[0],
+        _ => unreachable!(),
+    };
+    let func = function(&mut ir);
+    func.body.stmts.insert(
+        2,
+        stmt(StmtKind::Assign {
+            place: Place {
+                root: Root::Local(LocalId(0)),
+                steps: Vec::new(),
+            },
+            op: None,
+            value: expr(
+                ExprKind::Tuple(vec![expr(ExprKind::Lit(Lit::Null), optional), lit(0)]),
+                tuple,
+            ),
+            mark: OpMark {
+                proof: Proof::NoCheck,
+                zero_test: false,
+                non_negative: false,
+                in_index: false,
+            },
+            scratch: Scratch::default(),
+        }),
+    );
+    let StmtKind::Return(Some(value)) = &mut func.body.stmts[3].kind else {
+        unreachable!()
+    };
+    let ExprKind::Use { place, .. } = &mut value.kind else {
+        unreachable!()
+    };
+    place.root = Root::Local(saved);
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V5")]
+fn v5_tuple_replacement_invalidates_element_presence() {
+    let (mut ir, tuple) = tuple_presence_ir();
+    let optional = match &ir.types[tuple] {
+        Type::Tuple(parts) => parts[0],
+        _ => unreachable!(),
+    };
+    function(&mut ir).body.stmts.insert(
+        1,
+        stmt(StmtKind::Assign {
+            place: Place {
+                root: Root::Local(LocalId(0)),
+                steps: Vec::new(),
+            },
+            op: None,
+            value: expr(
+                ExprKind::Tuple(vec![expr(ExprKind::Lit(Lit::Null), optional), lit(0)]),
+                tuple,
+            ),
+            mark: OpMark {
+                proof: Proof::NoCheck,
+                zero_test: false,
+                non_negative: false,
+                in_index: false,
+            },
+            scratch: Scratch::default(),
+        }),
+    );
+    validate(&ir);
+}

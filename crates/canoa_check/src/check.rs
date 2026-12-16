@@ -949,6 +949,22 @@ struct BodyCheck<'a, 'b> {
     callee: Option<ExprId>,
     assignment: Option<(ExprId, LocalId)>,
 }
+// Preserve initializer-specific diagnostics for each name of a literal tuple.
+// A projection of an arbitrary tuple has no source initializer expression.
+fn pattern_initializers(body: &Body, pat: PatId, init: ExprId, out: &mut [Option<ExprId>]) {
+    match (&body.pats[pat], &body.exprs[init]) {
+        (Pat::Bind(local), _) => out[local.index()] = Some(init),
+        (Pat::Tuple(parts), Expr::Array(values)) if parts.len() == values.len() => {
+            for (&part, value) in parts.iter().zip(values) {
+                if let crate::ArrayPart::Item(value) = value {
+                    pattern_initializers(body, part, *value, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 impl<'a, 'b> BodyCheck<'a, 'b> {
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -974,9 +990,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 init,
                 ..
             } = statement
-                && let Pat::Bind(local) = body.pats[*pat]
             {
-                inferred_initializers[local.index()] = Some(*init);
+                pattern_initializers(body, *pat, *init, &mut inferred_initializers);
             }
         }
         Self {
@@ -2639,6 +2654,42 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
     fn bind(&mut self, pat: PatId, mut ty: TypeId, mutable: Option<bool>) {
         self.out.pats[pat] = ty;
+        if let Pat::Tuple(parts) = self.body.pats[pat].clone() {
+            let elements = match self.table.values[ty].clone() {
+                TypeData::Tuple(elements) if elements.len() == parts.len() => Some(elements),
+                TypeData::Error => None,
+                TypeData::Array(_) => {
+                    self.error(
+                        "array-pattern",
+                        self.spans.pats[pat],
+                        "An array has no pattern; `[...]` matches a tuple.",
+                    );
+                    None
+                }
+                TypeData::Optional(_) => {
+                    self.error(
+                        "refutable-pattern",
+                        self.spans.pats[pat],
+                        "`null` can make this tuple pattern fail. Use `match`.",
+                    );
+                    None
+                }
+                _ => {
+                    self.error(
+                        "pattern-type",
+                        self.spans.pats[pat],
+                        "This pattern needs a tuple with the same number of elements.",
+                    );
+                    None
+                }
+            };
+            let error = self.table.put(TypeData::Error);
+            for (index, part) in parts.into_iter().enumerate() {
+                let ty = elements.as_ref().map_or(error, |elements| elements[index]);
+                self.bind(part, ty, mutable);
+            }
+            return;
+        }
         if let Pat::Bind(local) = self.body.pats[pat] {
             let name = self.body.locals[local].name;
             if crate::diag::reserved_prefix(self.name(name)) {
@@ -3034,6 +3085,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
     fn finish_warnings(&mut self) {
+        // One pattern shares its declaration keyword. Replacing it by `const`
+        // is safe only if none of that declaration's bindings changes.
+        let changed_keywords: canoa_base::FxHashSet<_> = self
+            .body
+            .locals
+            .iter()
+            .filter(|(id, _)| self.changed[id.index()])
+            .filter_map(|(id, _)| self.spans.local_keywords[id])
+            .collect();
         // Only outermost unreachable statements are recorded, in source order.
         for (id, local) in self.body.locals.iter() {
             if !self.declared[id.index()]
@@ -3069,15 +3129,21 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 ));
                 self.diagnostics.push(d);
             } else if !self.changed[id.index()] && matches!(local.kind, crate::LocalKind::Let) {
-                let mut d = diag(
-                    "let-never-changes",
-                    span,
+                let keyword = self.spans.local_keywords[id]
+                    .filter(|keyword| !changed_keywords.contains(keyword));
+                let message = if keyword.is_some() {
                     format!(
                         "`{}` is never changed; write `const`.",
                         self.name(local.name)
-                    ),
-                );
-                if let Some(keyword) = self.spans.local_keywords[id] {
+                    )
+                } else {
+                    format!(
+                        "`{}` is never changed; bind it separately with `const`.",
+                        self.name(local.name)
+                    )
+                };
+                let mut d = diag("let-never-changes", span, message);
+                if let Some(keyword) = keyword {
                     d.fixes.push(fix(
                         self.file,
                         "Write `const`",
@@ -5030,6 +5096,57 @@ export fn main() {
             (-0.0f64).to_bits()
         );
     }
+    #[test]
+    fn tuple_pattern_fixes_preserve_mutable_siblings() {
+        for (source, safe) in [
+            (
+                "export fn main() { let [first, second]: [int, int] = [1, 2]; first = 3; print(first); print(second) }",
+                false,
+            ),
+            (
+                "export fn main() { let [first, second]: [int, int] = [1, 2]; print(first); print(second) }",
+                true,
+            ),
+        ] {
+            let (_, _, typed) = checked(source);
+            assert!(!typed.diagnostics.is_empty());
+            for diagnostic in &typed.diagnostics {
+                assert_eq!(crate::diag::name_of(diagnostic.code), "let-never-changes");
+                assert_eq!(!diagnostic.fixes.is_empty(), safe);
+                if safe {
+                    let edit = &diagnostic.fixes[0].edits[0];
+                    let mut corrected = source.to_string();
+                    corrected.replace_range(
+                        edit.span.start as usize..edit.span.end as usize,
+                        &edit.text,
+                    );
+                    let (_, _, corrected) = checked(&corrected);
+                    assert!(
+                        corrected.diagnostics.is_empty(),
+                        "{:?}",
+                        corrected.diagnostics
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tuple_pattern_parts_keep_initializer_diagnostics_and_null_facts() {
+        let (_, _, typed) = checked(
+            "export fn main() { const [value, _]: [int?, string] = [1, \"one\"]; print(value + 1) }",
+        );
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let (_, _, typed) = checked(
+            "export fn main() { let [number, _] = [0, \"zero\"]; number = 0.5; print(number) }",
+        );
+        assert_eq!(typed.diagnostics.len(), 1, "{:?}", typed.diagnostics);
+        assert_eq!(
+            crate::diag::name_of(typed.diagnostics[0].code),
+            "start-as-float"
+        );
+    }
+
     #[test]
     fn let_warning_edits_only_the_declaration_token() {
         for source in [

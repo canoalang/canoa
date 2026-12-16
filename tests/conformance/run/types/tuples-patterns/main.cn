@@ -1,0 +1,41 @@
+type User = { name: string }
+
+fn created(): [User, [int?, string]] {
+  print("created")
+  return [{ name: "before" }, [7, "seven"]]
+}
+
+fn guarded(pair: [int, string]?) {
+  if (pair != null) {
+    const [number, text] = pair
+    print(number)
+    print(text)
+  }
+}
+
+export fn main() {
+  const original = created()
+  let [user, [number, text]] = original
+  user.name = "after"
+  number = null
+  print(original[0].name)
+  print(user.name)
+  print(original[1][0] ?? -1)
+  print(number ?? -1)
+  print(text)
+  const [_, [present, _]]: [User, [int?, string]] = original
+  if (present != null) { print(present + 1) }
+  const [left, right]: [int, int] = [2, 3]
+  print(left + right)
+  let turn = 0
+  while (turn < 2) {
+    const [value, _]: [int?, int] = [turn == 0 ? 4 : null, 0]
+    if (value != null) { print(value + 1) } else { print("missing") }
+    turn++
+  }
+  const [known, _]: [int?, int] = [10, 0]
+  print(known + 1)
+  guarded(null)
+  guarded([9, "nine"])
+  const [_, _] = created()
+}

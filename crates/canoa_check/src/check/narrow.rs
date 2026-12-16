@@ -579,6 +579,48 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         }
         result
     }
+    fn discover_binding(&mut self, pat: PatId, track: bool) {
+        match self.check.body.pats[pat].clone() {
+            Pat::Bind(local) => {
+                let path = self.root(Root::Local(local));
+                if track {
+                    self.track(path);
+                }
+            }
+            Pat::Tuple(parts) => {
+                for part in parts {
+                    self.discover_binding(part, track);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn write_binding(&mut self, pat: PatId, init: Option<ExprId>) {
+        match self.check.body.pats[pat].clone() {
+            Pat::Bind(local) => {
+                let path = self.roots[&Root::Local(local)];
+                if self.live && init.is_none() {
+                    self.set(path, self.flow.paths[path].initial);
+                }
+                self.write(path, init);
+            }
+            Pat::Tuple(parts) => {
+                let values = init.and_then(|init| match &self.check.body.exprs[init] {
+                    Expr::Array(values) if parts.len() == values.len() => Some(values.clone()),
+                    _ => None,
+                });
+                for (index, part) in parts.into_iter().enumerate() {
+                    let value = values.as_ref().and_then(|values| match values[index] {
+                        crate::ArrayPart::Item(value) => Some(value),
+                        crate::ArrayPart::Spread(_) => None,
+                    });
+                    self.write_binding(part, value);
+                }
+            }
+            _ => {}
+        }
+    }
     fn discover(&mut self) {
         for (id, _) in self.check.body.exprs.iter() {
             self.expression_paths[id.index()] = self.path(id, false, false);
@@ -587,12 +629,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         for (_, statement) in self.check.body.stmts.iter() {
             match statement {
                 Stmt::Bind { pat, ty, .. } => {
-                    if let Pat::Bind(local) = self.check.body.pats[*pat] {
-                        let path = self.root(Root::Local(local));
-                        if ty.is_some() {
-                            self.track(path);
-                        }
-                    }
+                    self.discover_binding(*pat, ty.is_some());
                 }
                 Stmt::Assign { place, op, .. } => {
                     if let Some(path) = self.write_paths[place.index()] {
@@ -1748,10 +1785,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         match self.check.body.stmts[statement].clone() {
             Stmt::Bind { pat, init, .. } => {
                 self.expr(init);
-                if let Pat::Bind(local) = self.check.body.pats[pat] {
-                    let path = self.roots[&Root::Local(local)];
-                    self.write(path, Some(init));
-                }
+                self.write_binding(pat, Some(init));
             }
             Stmt::Assign { place, op, value } => {
                 self.expr(place);
