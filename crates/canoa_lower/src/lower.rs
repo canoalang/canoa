@@ -232,19 +232,8 @@ pub(crate) fn lower(
         let kind = match &item.kind {
             h::ItemKind::Fn { sig, .. } => {
                 let mut stmts = Vec::new();
+                let params = body_ctx.parameters(&mut stmts);
                 body_ctx.root(&mut stmts);
-                let params = body_ctx
-                    .body
-                    .params
-                    .iter()
-                    .filter_map(|pat| match body_ctx.body.pats[*pat] {
-                        h::Pat::Bind(local) => Some(i::Param {
-                            local: i::LocalId(local.0),
-                            mode: i::ParamMode::Read,
-                        }),
-                        _ => None,
-                    })
-                    .collect();
                 i::ItemKind::Fn(i::Func {
                     name: i::Name::User(hir.names.name(item.name).into()),
                     vis: visibility(item.vis),
@@ -1074,10 +1063,17 @@ impl Module<'_> {
                 let mut locals = IdVec::new();
                 let params = params
                     .iter()
-                    .map(|param| {
+                    .enumerate()
+                    .map(|(index, param)| {
                         let ty = self.type_of(&param.ty);
                         let local = locals.push(i::Local {
-                            name: i::Name::User(param.name.clone()),
+                            name: if param.name.is_empty() {
+                                i::Name::Made(i::MadeName::PatternParam {
+                                    index: index as u32,
+                                })
+                            } else {
+                                i::Name::User(param.name.clone())
+                            },
                             ty,
                             kind: i::LocalKind::Param,
                             repr: i::LocalRepr::Plain,
@@ -1237,7 +1233,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 name: i::Name::User(ctx.hir.names.name(local.name).into()),
                 ty,
                 kind: match local.kind {
-                    h::LocalKind::Param(_) => i::LocalKind::Param,
+                    h::LocalKind::Param(_) => i::LocalKind::Const,
                     h::LocalKind::Const | h::LocalKind::Bind => i::LocalKind::Const,
                     h::LocalKind::Let => i::LocalKind::Let,
                     h::LocalKind::LoopVar { .. } => i::LocalKind::LoopVar,
@@ -1264,6 +1260,41 @@ impl<'a, 'b> Function<'a, 'b> {
             temps: 0,
             in_loop: false,
         }
+    }
+    fn parameters(&mut self, out: &mut Vec<i::Stmt>) -> Vec<i::Param> {
+        self.body
+            .params
+            .iter()
+            .enumerate()
+            .map(|(index, &pat)| {
+                let local = if let h::Pat::Bind(local) = self.body.pats[pat] {
+                    let local = i::LocalId(local.0);
+                    self.locals[local].kind = i::LocalKind::Param;
+                    local
+                } else {
+                    let origin = i::Origin::Source(self.spans.pats[pat]);
+                    let local = self.locals.push(i::Local {
+                        name: i::Name::Made(i::MadeName::PatternParam {
+                            index: index as u32,
+                        }),
+                        ty: self.ctx.type_ids[self.typed.pats[pat].index()],
+                        kind: i::LocalKind::Param,
+                        repr: i::LocalRepr::Plain,
+                        changed: false,
+                        unused: false,
+                        counter: None,
+                        origin,
+                    });
+                    let value = self.read(local, origin);
+                    self.bind_pattern(pat, value, out, origin);
+                    local
+                };
+                i::Param {
+                    local,
+                    mode: i::ParamMode::Read,
+                }
+            })
+            .collect()
     }
     fn root(&mut self, out: &mut Vec<i::Stmt>) {
         match self.body.exprs[self.body.root].clone() {
@@ -3278,7 +3309,11 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             h::Pat::Wild => out.push(stmt(i::StmtKind::Drop(value), origin)),
             h::Pat::Tuple(parts) => {
-                let value = self.temp(value, out);
+                let value = if stable_read(&value) {
+                    value
+                } else {
+                    self.temp(value, out)
+                };
                 for (index, part) in parts.into_iter().enumerate() {
                     let part_value =
                         self.project_step(value.clone(), i::Step::Elem(index as u32), out, origin);

@@ -1,0 +1,4 @@
+fn first(): int { print("first"); return 1 }
+fn later(): int { print("later"); return 3 }
+fn target([a, b]: [int, int], c: int): int { print("body"); return a + b + c }
+export fn main() { _ = target([first(), trap("stop")], later()) }

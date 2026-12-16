@@ -1,0 +1,12 @@
+export type Box = { name: string, values: int[] }
+export fn outer([box, [count, text]]: [Box, [int?, string]]): string {
+  let local = box
+  local.name = "changed"
+  local.values.push(9)
+  if (count != null) { assert(count == box.values[0]) }
+  assert(local.values.length == box.values.length + 1)
+  assert(box.name == "original")
+  return text
+}
+export fn combine(a: int, [b, _]: [int, string], _: bool, c: int): int { return a + b + c }
+export fn ignore(_: [Box, string]) { }

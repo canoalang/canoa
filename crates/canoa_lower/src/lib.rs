@@ -315,6 +315,38 @@ mod source_tests {
     }
 
     #[test]
+    fn pattern_parameters_have_generated_formals_and_body_bindings() {
+        use canoa_ir::{ItemKind, LocalKind, MadeName, Name};
+        let ir = from_source(
+            "export fn add([x, [y, _]]: [int, [int?, string]], _: bool): int { if (y != null) { return x + y }; return x }",
+        );
+        canoa_ir::validate(&ir);
+        let func = ir
+            .items
+            .iter()
+            .find_map(|item| match &item.kind {
+                ItemKind::Fn(func) => Some(func),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(func.params.len(), 2);
+        for (index, param) in func.params.iter().enumerate() {
+            assert_eq!(
+                func.locals[param.local].name,
+                Name::Made(MadeName::PatternParam {
+                    index: index as u32
+                })
+            );
+        }
+        for (_, local) in func.locals.iter().filter(|(_, local)| matches!(&local.name, Name::User(name) if name.as_ref() == "x" || name.as_ref() == "y")) {
+            assert_eq!(local.kind, LocalKind::Const);
+        }
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+    }
+
+    #[test]
     fn nested_tuple_bindings_validate_on_every_target() {
         let ir = from_source(include_str!(
             "../../../tests/conformance/run/types/tuples-patterns/main.cn"

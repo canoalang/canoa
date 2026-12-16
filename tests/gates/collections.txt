@@ -64,3 +64,7 @@ conformance/run/types/arrays-search
 check/types-array-search.cn
 conformance/run/types/arrays-search-query-exit
 conformance/run/types/calls-argument-exit
+check/types-tuple-parameters.cn
+conformance/run/types/tuple-parameters
+conformance/run/types/tuple-parameter-exit
+conformance/run/modules/args-wildcard

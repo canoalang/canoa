@@ -49,6 +49,7 @@ pub enum Name {
 pub enum MadeName {
     DerivedValue,
     DerivedArg(u8),
+    PatternParam { index: u32 },
     DefaultField { ty: Box<str>, field: Box<str> },
     Derived { kind: DerivedKind, of: DerivedOf },
 }
@@ -59,6 +60,7 @@ impl MadeName {
         match self {
             MadeName::DerivedValue => "cn_v".into(),
             MadeName::DerivedArg(index) => format!("cn_a{index}"),
+            MadeName::PatternParam { index } => format!("cn_arg{index}"),
             MadeName::DefaultField { ty, field } => format!("cn_default_{ty}_{field}"),
             MadeName::Derived { kind, of } => format!(
                 "cn_{}_{}",

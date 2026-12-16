@@ -141,8 +141,8 @@ impl BodyB {
     }
 }
 
-/// A parameter of a function: its name, the span of the name, and its form.
-type ParamName = (Symbol, Span, Written);
+/// A parameter of a function: its pattern, source span, and form.
+type ParamPattern = (Option<NodeId>, Span, Written);
 
 struct Builder<'a> {
     syn: Syntax<'a>,
@@ -461,7 +461,7 @@ impl<'a> Builder<'a> {
             None => Vec::new(),
         };
         let list = self.child(node, |k| k == K::ParamList);
-        let (receiver, params, texts, names) = match list {
+        let (receiver, params, texts, patterns) = match list {
             Some(list) => self.params(list, owner.is_some()),
             None => (None, Vec::new(), Vec::new(), Vec::new()),
         };
@@ -477,7 +477,7 @@ impl<'a> Builder<'a> {
             let error = diag("missing-body", span, "A function needs a body: `{ ... }`.");
             self.diagnostics.push(error);
         }
-        let body = self.body(&names, block, span);
+        let body = self.body(&patterns, block, span);
         let sig_text = FnSigText {
             type_params: type_params.iter().map(|p| self.param_text(p)).collect(),
             receiver,
@@ -552,7 +552,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// The parameters of a function: the receiver, the HIR and summary forms, and the names for the body.
+    /// The parameters of a function: the receiver, the HIR and summary forms, and the patterns for the body.
     fn params(
         &mut self,
         list: NodeId,
@@ -561,13 +561,13 @@ impl<'a> Builder<'a> {
         Option<Written>,
         Vec<ParamDecl>,
         Vec<ParamText>,
-        Vec<ParamName>,
+        Vec<ParamPattern>,
     ) {
         let user = !self.prelude;
         let mut receiver = None;
         let mut decls = Vec::new();
         let mut texts = Vec::new();
-        let mut names = Vec::new();
+        let mut patterns = Vec::new();
         for (i, param) in self.syn.children(list).into_iter().enumerate() {
             if self.kind(param) != K::Param {
                 continue;
@@ -609,12 +609,8 @@ impl<'a> Builder<'a> {
             let name_token = pattern
                 .filter(|&p| self.kind(p) == K::BindPattern)
                 .and_then(|p| self.token(p, K::Ident));
-            if let (Some(pattern), None) = (pattern, name_token) {
-                self.later(pattern, "A pattern parameter");
-            }
             let name = name_token.map(|t| {
                 let span = self.syn.tok_span(t);
-                self.occ(span, Role::Decl);
                 (self.sym(t), span)
             });
             let ty = match self.child(param, is_type_kind) {
@@ -629,10 +625,14 @@ impl<'a> Builder<'a> {
                     }
                 }
                 None => {
-                    if let Some((symbol, span)) = name
-                        && self.token(param, K::Colon).is_none()
-                    {
-                        let message = format!("Write the type of `{}`.", self.names.name(symbol));
+                    if self.token(param, K::Colon).is_none() {
+                        let span = pattern.map_or(self.span(param), |pattern| self.span(pattern));
+                        let message = name.map_or_else(
+                            || "Write the type of this parameter.".into(),
+                            |(symbol, _)| {
+                                format!("Write the type of `{}`.", self.names.name(symbol))
+                            },
+                        );
                         self.report(param, diag("missing-parameter-type", span, message));
                     }
                     let span = self.span(param);
@@ -655,11 +655,9 @@ impl<'a> Builder<'a> {
                 default: None,
                 rest,
             });
-            if let Some((symbol, span)) = name {
-                names.push((symbol, span, written));
-            }
+            patterns.push((pattern, self.span(param), written));
         }
-        (receiver, decls, texts, names)
+        (receiver, decls, texts, patterns)
     }
 
     fn impl_decl(&mut self, node: NodeId) {
@@ -1487,10 +1485,15 @@ impl<'a> Builder<'a> {
     }
 
     /// The body of a function: its parameters, then its block. With no block, the root is `Missing`.
-    fn body(&mut self, params: &[ParamName], block: Option<NodeId>, span: Span) -> BodyId {
+    fn body(&mut self, params: &[ParamPattern], block: Option<NodeId>, span: Span) -> BodyId {
         let mut b = BodyB::default();
-        for &(name, at, written) in params {
-            let pat = b.bind(name, LocalKind::Param(written), at);
+        for &(pattern, span, written) in params {
+            let pat = if let Some(pattern) = pattern {
+                self.local_pattern(&mut b, pattern, LocalKind::Param(written), None)
+            } else {
+                b.pat_spans.push(span);
+                b.pats.push(Pat::Missing)
+            };
             b.params.push(pat);
         }
         let root = match block {
@@ -1668,7 +1671,10 @@ impl<'a> Builder<'a> {
     ) -> PatId {
         let pat = match self.kind(node) {
             K::BindPattern => {
-                let token = self.token(node, K::Ident).expect("binding name");
+                let Some(token) = self.token(node, K::Ident) else {
+                    b.pat_spans.push(self.span(node));
+                    return b.pats.push(Pat::Missing);
+                };
                 let span = self.syn.tok_span(token);
                 self.occ(span, Role::Decl);
                 let name = self.sym(token);
@@ -2354,6 +2360,19 @@ mod tests {
         let parsed = canoa_syntax::parse(source);
         assert!(parsed.errors.is_empty(), "{source}: {:?}", parsed.errors);
         build(FileId(10), source, &parsed)
+    }
+
+    #[test]
+    fn repaired_parameter_bindings_do_not_require_an_identifier_token() {
+        for source in [
+            "fn f(worker: int) {}",
+            "export fn (worker) {}",
+            "fn f([worker, x]: [int, int]) {}",
+        ] {
+            let parsed = canoa_syntax::parse(source);
+            let hir = build(FileId(10), source, &parsed);
+            assert!(!parsed.errors.is_empty() || !hir.diagnostics.is_empty());
+        }
     }
 
     #[test]

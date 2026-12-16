@@ -1,0 +1,31 @@
+type Box = { name: string }
+export fn array([a, b]: int[]) { //~ array-pattern
+  print(a); print(b)
+}
+export fn size([a, b, c]: [int, int]) { //~ pattern-type
+  print(a); print(b); print(c)
+}
+export fn optional([a, b]: [int, int]?) { //~ refutable-pattern
+  print(a); print(b)
+}
+export fn duplicate([x, x]: [int, int]) { //~ duplicate-name
+  print(x)
+}
+export fn across([x, _]: [int, int], x: int) { //~ duplicate-name
+  print(x)
+}
+export fn missing([a, b]) { //~ missing-parameter-type
+  print(a); print(b)
+}
+export fn read_only([box, number]: [Box, int]) {
+  box.name = "new" //~ assign-to-read-only
+  number = 2 //~ assign-to-read-only
+  print(box.name); print(number)
+}
+export fn nullable_element([n, _]: [int?, bool]) {
+  print(n + 1) //~ optional-operand
+}
+export fn body_duplicate([x, _]: [int, bool]) {
+  const x = 9 //~ duplicate-name
+  print(x)
+}

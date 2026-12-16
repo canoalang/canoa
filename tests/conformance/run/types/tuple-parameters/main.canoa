@@ -1,0 +1,33 @@
+import { Box, outer, combine, ignore } from "./model"
+fn plain([x, y]: [int, int]): int { return x + y }
+fn guarded([maybe, text]: [int?, string]): int {
+  assert(text == "value")
+  if (maybe != null) { return maybe + 1 }
+  return -1
+}
+fn same([first, [second, third]]: [string, [string, string]]): string {
+  return `${first}/${second}/${third}`
+}
+fn all_ignored([_, [_, _]]: [int, [string, bool]]) { }
+fn six([a, b, c, d, e, f]: [int, int, int, int, int, int]): int { return a + b + c + d + e + f }
+fn nested_scope([x, _]: [int, bool]): int { if (x > 0) { const x = 9; return x }; return x }
+fn created(): [int, int] { print("created"); return [4, 5] }
+fn mark(value: int): int { print(value); return value }
+fn ignored(): [Box, string] { print("ignored"); return [{ name: "original", values: [1] }, "ignored"] }
+export fn main() {
+  assert(nested_scope([1, false]) == 9); assert(nested_scope([-1, true]) == -1)
+  assert(plain([2, 3]) == 5)
+  assert(plain(created()) == 9)
+  assert(guarded([7, "value"]) == 8)
+  assert(guarded([null, "value"]) == -1)
+  assert(same(["one", ["two", "three"]]) == "one/two/three")
+  assert(six([1, 2, 3, 4, 5, 6]) == 21)
+  all_ignored([1, ["unused", false]])
+  assert(combine(mark(1), [mark(2), "unused"], true, mark(3)) == 6)
+  const box: Box = { name: "original", values: [7] }
+  assert(outer([box, [7, "result"]]) == "result")
+  assert(outer([box, [null, "absent"]]) == "absent")
+  assert(box.name == "original"); assert(box.values.length == 1)
+  ignore(ignored())
+  print("ok parameters")
+}
