@@ -1,0 +1,5 @@
+export fn main(args: string[]): int {
+  assert(args.length == 0)
+  print("before")
+  return 256
+}

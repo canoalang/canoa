@@ -535,11 +535,7 @@ impl Printer<'_> {
     fn main(&self, w: &mut CodeWriter, main: &MainFn) {
         let entry = "cnMain";
         let func = self.func_of(ItemRef::Own(main.main));
-        let args = if main.takes_args {
-            "args.toMutableList()"
-        } else {
-            ""
-        };
+        let args = if main.takes_args { "cnArgs()" } else { "" };
         let call = format!("{}({args})", self.fn_name(func));
         let body = if main.returns_int {
             call

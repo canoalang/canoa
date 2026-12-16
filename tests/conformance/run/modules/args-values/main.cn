@@ -1,0 +1,13 @@
+export fn main(args: string[]) {
+  assert(args.length == 5)
+  assert(args[0] == "")
+  assert(args[1] == "hello world")
+  assert(args[2] == "café")
+  assert(args[3] == "😀")
+  assert(args[4] == "--option=-1")
+  let copy = args
+  copy[1] = "changed"
+  copy.push("extra")
+  assert(args[1] == "hello world"); assert(args.length == 5)
+  for (const value of args) { print(value) }
+}

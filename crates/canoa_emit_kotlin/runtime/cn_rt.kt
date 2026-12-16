@@ -160,6 +160,30 @@ private fun cnStdoutIsTerminal(): Boolean {
     }
 }
 
+private var cnProgramArgs: Array<String> = emptyArray()
+
+fun cnWellFormed(v: String): String {
+    var i = 0
+    while (i < v.length) {
+        if (Character.isSurrogate(v[i])) {
+            if (Character.isHighSurrogate(v[i]) && i + 1 < v.length && Character.isLowSurrogate(v[i + 1])) { i += 2; continue }
+            val sb = StringBuilder(v.length)
+            sb.append(v, 0, i)
+            while (i < v.length) {
+                val c = v[i]
+                if (Character.isHighSurrogate(c) && i + 1 < v.length && Character.isLowSurrogate(v[i + 1])) { sb.append(c).append(v[i + 1]); i += 2 }
+                else { sb.append(if (Character.isSurrogate(c)) '�' else c); i += 1 }
+            }
+            return sb.toString()
+        }
+        i += 1
+    }
+    return v
+}
+
+/** A fresh owned list of the normalized program arguments. */
+fun cnArgs(): MutableList<String> = cnProgramArgs.toMutableList()
+
 /**
  * The start function of MOD3 (execution, sections 3.6 and 5.5). It runs `main` inside the boundary of the main
  * task and gives the exit status; after a trap it flushes, writes the trap line and exits with 70.
@@ -168,6 +192,7 @@ fun cnStart(args: Array<String>, main: () -> Long): Int {
     cnIsolate.set(Thread.currentThread())
     cnTerminal = cnStdoutIsTerminal()
     cnOut = ByteArray(CN_OUT_MAX)
+    cnProgramArgs = Array(args.size) { cnWellFormed(args[it]) }
     val status = try {
         val result = main()
         if (result < 0L || result > 255L) cnTrap("conversion out of range")

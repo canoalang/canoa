@@ -493,13 +493,22 @@ impl Module<'_> {
     /// The explicit MOD3 sequence of the native start function.
     fn start(&self, w: &mut CodeWriter, main: &MainFn) {
         assert!(
-            !main.takes_args && !main.is_async && !self.options.uses_async,
-            "async and argument arrays are outside M1"
+            !main.is_async && !self.options.uses_async,
+            "async entry is not supported yet"
         );
         let ItemKind::Fn(func) = &self.ir.items[main.main.index()].kind else {
             panic!("Main names a function");
         };
         let main_name = spell(&func.name);
+        let args = if main.takes_args {
+            if func.params[0].mode == ParamMode::Read {
+                "&cn_rt::args()"
+            } else {
+                "cn_rt::args()"
+            }
+        } else {
+            ""
+        };
         self.uses_runtime.set(true);
         w.text("pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {");
         w.indented(|w| {
@@ -512,12 +521,12 @@ impl Module<'_> {
             w.newline();
             if main.returns_int {
                 w.text(&format!(
-                    "let cn_v: i64 = cn_rt::cn_main_task(|| {main_name}());"
+                    "let cn_v: i64 = cn_rt::cn_main_task(|| {main_name}({args}));"
                 ));
                 w.newline();
                 w.text("cn_rt::cn_end(cn_rt::cn_status(cn_v))");
             } else {
-                w.text(&format!("cn_rt::cn_main_task(|| {main_name}());"));
+                w.text(&format!("cn_rt::cn_main_task(|| {main_name}({args}));"));
                 w.newline();
                 w.text("cn_rt::cn_end(0)");
             }

@@ -47,3 +47,7 @@ conformance/run/types/arrays-entries
 check/types-array-iteration.cn
 conformance/run/types/arrays-iteration
 conformance/run/types/arrays-iteration-never
+conformance/run/modules/args-empty
+conformance/run/modules/args-values
+conformance/run/modules/args-status
+conformance/run/modules/args-status-invalid

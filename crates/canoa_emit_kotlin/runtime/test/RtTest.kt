@@ -283,6 +283,39 @@ private fun filledArrays(): Int {
     return 14
 }
 
+private fun arguments(): Int {
+    val cases = listOf(
+        "" to "",
+        "plain café" to "plain café",
+        "\uD800\uDC00" to "\uD800\uDC00",
+        "\uDBFF\uDFFF" to "\uDBFF\uDFFF",
+        "a\uD800b" to "a\uFFFDb",
+        "a\uDC00b" to "a\uFFFDb",
+        "\uD800" to "\uFFFD",
+        "\uDC00" to "\uFFFD",
+        "\uD800\uD800" to "\uFFFD\uFFFD",
+        "\uDC00\uDC00" to "\uFFFD\uFFFD",
+        "\uD800\uD800\uDC00" to "\uFFFD\uD800\uDC00",
+        "\uDC00\uD800\uDC00" to "\uFFFD\uD800\uDC00"
+    )
+    for ((value, expected) in cases) expectEq("well formed", cnWellFormed(value), expected)
+    val valid = "a\uD800\uDC00z"
+    expectEq("valid string identity", cnWellFormed(valid) === valid, true)
+    expectEq("library args empty", cnArgs(), emptyList<String>())
+    val host = arrayOf("a\uD800b", "\uD800\uDC00", "")
+    val status = cnStart(host) {
+        host[0] = "host changed"
+        val first = cnArgs()
+        expectEq("normalized args snapshot", first, listOf("a\uFFFDb", "\uD800\uDC00", ""))
+        first[0] = "local changed"
+        first.add("extra")
+        expectEq("argument list copy", cnArgs(), listOf("a\uFFFDb", "\uD800\uDC00", ""))
+        0L
+    }
+    expectEq("args start status", status, 0)
+    return cases.size + 5
+}
+
 private fun check(floatPath: String, edgePath: String) {
     println("ok float text ${floatText(floatPath)}")
     val old = cnOldDoubleText
@@ -297,6 +330,7 @@ private fun check(floatPath: String, edgePath: String) {
     println("ok strings ${strings()}")
     println("ok cells ${cells()}")
     println("ok printing ${printing()}")
+    println("ok arguments ${arguments()}")
     if (failures > 0) {
         println("$failures failures")
         System.exit(1)

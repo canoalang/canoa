@@ -1,0 +1,5 @@
+export fn main(args: string[]): int {
+  assert(args.length == 1); assert(args[0] == "only")
+  print(args.at(0) ?? "missing")
+  return 23
+}
