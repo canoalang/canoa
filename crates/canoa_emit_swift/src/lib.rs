@@ -22,7 +22,9 @@ use canoa_ir::{
     UnOp, Use, Vis, header_line,
 };
 
-use crate::text::{float_literal, plain_name, public_name, string_literal, swift_name};
+use crate::text::{
+    argument_label, float_literal, plain_name, public_name, string_literal, swift_name,
+};
 
 /// The runtime of TGT6, which `project_files` writes (architecture, section 18.3, rule 3).
 const RUNTIME: &str = include_str!("../runtime/cn_rt.swift");
@@ -48,10 +50,16 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
     for item in &ir.items {
+        if matches!(&item.kind, ItemKind::Derived(derived) if derived.native) {
+            continue;
+        }
         w.newline();
         w.newline();
         match &item.kind {
-            ItemKind::Fn(f) => file.func(&mut w, f, item.origin),
+            ItemKind::Fn(f) | ItemKind::Derived(canoa_ir::Derived { func: f, .. }) => {
+                file.func(&mut w, f, item.origin)
+            }
+            ItemKind::Type(id) => file.record_type(&mut w, &ir.decls[*id], item.origin),
             ItemKind::State(cell) => file.state(&mut w, cell, item.origin),
             ItemKind::Main(main) => file.start(&mut w, main, item.origin),
         }
@@ -69,7 +77,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             source: ir.source.file.clone(),
             // M1 embeds the complete runtime.
             needs: RuntimeNeeds::default(),
-            shapes: Vec::new(),
+            shapes: ir.shape_names(),
             has_main: ir
                 .items
                 .iter()
@@ -84,7 +92,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
 /// Step 7: the project files of PRJ7 from the records of all modules. The runtime text is embedded with `include_str!`.
 /// M1 has no inline record types and no tests, so the one project file is the runtime. With a name space it is the
 /// same file, so the cases of a conformance build share one copy. Canoa writes no native entry (MOD3).
-pub fn project_files(_modules: &[ModuleMeta], _options: &EmitOptions) -> Vec<OutputFile> {
+pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<OutputFile> {
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line("canoa.json"));
     w.text("\n");
@@ -92,9 +100,35 @@ pub fn project_files(_modules: &[ModuleMeta], _options: &EmitOptions) -> Vec<Out
     let mut records = CodeWriter::new(INDENT);
     records.text(&header_line("canoa.json"));
     records.newline();
+    let prefix = options
+        .namespace
+        .as_deref()
+        .map_or(String::new(), |namespace| format!("{namespace}_"));
+    for (name, fields) in canoa_ir::project_shapes(modules) {
+        let params = (0..fields.len())
+            .map(|index| format!("F{index}: Sendable"))
+            .collect::<Vec<_>>();
+        let generic = if params.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", params.join(", "))
+        };
+        records.text(&format!(
+            "nonisolated struct {prefix}{name}{generic}: Sendable {{"
+        ));
+        records.indented(|w| {
+            for (index, field) in fields.iter().enumerate() {
+                w.newline();
+                w.text(&format!("var {}: F{index}", swift_name(field)));
+            }
+        });
+        records.newline();
+        records.text("}");
+        records.newline();
+    }
     vec![
         w.finish(RUNTIME_FILE.into()),
-        records.finish("cn_rec.swift".into()),
+        records.finish(format!("{prefix}cn_rec.swift").into()),
     ]
 }
 
@@ -156,7 +190,7 @@ impl<'a> File<'a> {
         &self.ir.types[ty]
     }
 
-    fn type_name(&self, ty: TypeId) -> &'static str {
+    fn type_name(&self, ty: TypeId) -> String {
         match self.ty(ty) {
             Type::Void => "Void",
             Type::Never => "Never",
@@ -164,7 +198,99 @@ impl<'a> File<'a> {
             Type::Int => "Int",
             Type::Float => "Double",
             Type::String => "String",
+            Type::Named { decl, .. } => return self.top(&plain_name(&self.ir.decls[*decl].name)),
+            Type::Shape { shape, args } => {
+                let name = self.top(&self.ir.shapes[*shape].native_name());
+                return if args.is_empty() {
+                    name
+                } else {
+                    format!(
+                        "{name}<{}>",
+                        args.iter()
+                            .map(|ty| self.type_name(*ty))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
+            }
         }
+        .into()
+    }
+
+    fn record_type(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl, origin: Origin) {
+        let canoa_ir::DeclKind::Record { fields } = &declaration.kind;
+        self.position(w, origin);
+        let access = match declaration.vis {
+            Vis::Private => "private ",
+            Vis::Export => "",
+            Vis::Public => "public ",
+        };
+        let member_access = if declaration.vis == Vis::Public {
+            "public "
+        } else {
+            ""
+        };
+        w.text(&format!(
+            "nonisolated {access}struct {}: Sendable {{",
+            self.top(&plain_name(&declaration.name))
+        ));
+        w.indented(|w| {
+            for field in fields {
+                let name = swift_name(&plain_name(&field.name));
+                let ty = self.type_name(field.ty);
+                w.newline();
+                if field.indirect {
+                    let storage = format!("cn_{}", plain_name(&field.name));
+                    w.text(&format!("private var {storage}: CnIndirect<{ty}>"));
+                    w.newline();
+                    w.text(&format!("{member_access}var {name}: {ty} {{"));
+                    w.indented(|w| {
+                        w.newline();
+                        w.text(&format!("get {{ {storage}.value }}"));
+                        w.newline();
+                        w.text(&format!("set {{ {storage}.value = newValue }}"));
+                    });
+                    w.newline();
+                    w.text("}");
+                } else {
+                    w.text(&format!("{member_access}var {name}: {ty}"));
+                }
+            }
+            if declaration.vis == Vis::Public || fields.iter().any(|field| field.indirect) {
+                w.newline();
+                w.newline();
+                let params = fields
+                    .iter()
+                    .map(|field| {
+                        format!(
+                            "{}: {}",
+                            swift_name(&plain_name(&field.name)),
+                            self.type_name(field.ty)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                w.text(&format!("{member_access}init({params}) {{"));
+                w.indented(|w| {
+                    for field in fields {
+                        let name = swift_name(&plain_name(&field.name));
+                        w.newline();
+                        if field.indirect {
+                            w.text(&format!(
+                                "self.cn_{} = .value({name})",
+                                plain_name(&field.name)
+                            ));
+                        } else {
+                            w.text(&format!("self.{name} = {name}"));
+                        }
+                    }
+                });
+                w.newline();
+                w.text("}");
+            }
+        });
+        w.newline();
+        w.text("}");
     }
 
     /// A top-level name: the prefix of the name space and the name (MOD5).
@@ -188,11 +314,11 @@ impl<'a> File<'a> {
     fn func_of(&self, item: ItemRef) -> &'a Func {
         match item {
             ItemRef::Own(id) => match &self.ir.items[id.index()].kind {
-                ItemKind::Fn(f) => f,
+                ItemKind::Fn(f) | ItemKind::Derived(canoa_ir::Derived { func: f, .. }) => f,
                 _ => panic!("a callee of the IR names a function"),
             },
             ItemRef::Other(id) => match &self.ir.others[id].kind {
-                OtherKind::Fn(f) => f,
+                OtherKind::Fn(f) | OtherKind::Derived(canoa_ir::Derived { func: f, .. }) => f,
                 OtherKind::State { .. } => panic!("a callee of the IR names a function"),
             },
         }
@@ -207,7 +333,9 @@ impl<'a> File<'a> {
             },
             ItemRef::Other(id) => match &self.ir.others[id].kind {
                 OtherKind::State { name, vis, ty, .. } => (name, *vis, *ty),
-                OtherKind::Fn(_) => panic!("a root of a place names a state cell"),
+                OtherKind::Fn(_) | OtherKind::Derived(_) => {
+                    panic!("a root of a place names a state cell")
+                }
             },
         };
         (self.state_name(name, vis), ty)
@@ -383,7 +511,7 @@ impl<'a> File<'a> {
     fn start(&self, w: &mut CodeWriter, main: &MainFn, origin: Origin) {
         let name = self.top("cnMain");
         let f = match &self.ir.items[main.main.index()].kind {
-            ItemKind::Fn(f) => f,
+            ItemKind::Fn(f) | ItemKind::Derived(canoa_ir::Derived { func: f, .. }) => f,
             _ => panic!("`MainFn::main` names a function"),
         };
         let call = format!(
@@ -503,10 +631,21 @@ impl<'a> Body<'a> {
 
     /// The name of a place and its type.
     fn place(&self, place: &Place) -> (String, TypeId) {
-        match place.root {
+        let (mut text, mut ty) = match place.root {
             Root::Local(id) => (self.local(id), self.locals[id].ty),
             Root::State(item) => self.file.state_of(item),
+        };
+        for canoa_ir::Step::Field(index) in &place.steps {
+            let field = self
+                .file
+                .ir
+                .record_field(ty, *index as usize)
+                .expect("record field");
+            text.push('.');
+            text.push_str(&swift_name(&plain_name(field.name)));
+            ty = field.ty;
         }
+        (text, ty)
     }
 
     fn block(&self, w: &mut CodeWriter, block: &Block) {
@@ -617,10 +756,11 @@ impl<'a> Body<'a> {
                     place:
                         Place {
                             root: Root::Local(target),
+                            steps,
                         },
                     value,
                     ..
-                } if *target == id => Some(value),
+                } if *target == id && steps.is_empty() => Some(value),
                 _ => None,
             });
             let capacity = template.map_or(0, capacity);
@@ -731,6 +871,22 @@ impl<'a> Body<'a> {
     fn expr_text(&self, w: &mut CodeWriter, e: &Expr) {
         match &e.kind {
             ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Record { ty, fields } => {
+                let declarations = self.file.ir.record_fields(*ty).expect("record constructor");
+                w.text(&self.file.type_name(*ty));
+                w.text("(");
+                for (index, field) in fields.iter().enumerate() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    w.text(&format!(
+                        "{}: ",
+                        argument_label(&plain_name(declarations[field.field as usize].name))
+                    ));
+                    self.expr(w, &field.value);
+                }
+                w.text(")");
+            }
             ExprKind::Use { place, how } => {
                 let (name, _) = self.place(place);
                 match place.root {
@@ -987,7 +1143,9 @@ impl<'a> Body<'a> {
                 Type::Int => self.call_form(w, "String", args),
                 Type::Float => self.call_form(w, "cnFloatText", args),
                 Type::Bool => self.call_form(w, "String", args),
-                Type::Void | Type::Never => panic!("the argument of `string` has a `Display` type"),
+                Type::Void | Type::Never | Type::Named { .. } | Type::Shape { .. } => {
+                    panic!("the argument of `string` has a `Display` type")
+                }
             },
             Intrinsic::StringCount => {
                 self.operand(w, args[0], Class::Atom);
@@ -1050,7 +1208,9 @@ impl<'a> Body<'a> {
                     self.expr(w, e);
                     w.text("))");
                 }
-                Type::Void | Type::Never => panic!("a hole of a template has a `Display` type"),
+                Type::Void | Type::Never | Type::Named { .. } | Type::Shape { .. } => {
+                    panic!("a hole of a template has a `Display` type")
+                }
             },
         }
     }

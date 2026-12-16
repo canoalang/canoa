@@ -1,0 +1,8 @@
+fn take(value: { x: int, y: int }) {
+  print(value.x)
+}
+
+export fn main() {
+  const p = { y: 2, x: 1 }
+  take(p) //~ field-order
+}

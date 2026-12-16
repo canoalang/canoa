@@ -125,6 +125,15 @@ impl Graph<'_> {
                 self.current = Some(join);
             }
             Expr::Member { receiver, .. } => self.expr(*receiver),
+            Expr::Record(parts) => {
+                for part in parts {
+                    if let crate::RecordPart::Field { value, .. }
+                    | crate::RecordPart::Spread(value) = part
+                    {
+                        self.expr(*value);
+                    }
+                }
+            }
             Expr::Call { callee, args, .. } => {
                 self.expr(*callee);
                 for arg in args {

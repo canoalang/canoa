@@ -1,0 +1,7 @@
+export type String = { text: string }
+export type Box = { again: Box }
+export type std = { value: int }
+
+export fn make(text: string): String {
+  return { text }
+}

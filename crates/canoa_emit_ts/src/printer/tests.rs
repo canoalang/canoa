@@ -70,10 +70,13 @@ fn file(module: &str, others: Vec<OtherItem>, imports: Vec<Import>, items: Vec<I
         },
         types,
         classes,
+        decls: Default::default(),
+        shapes: Default::default(),
         others: other_items,
         imports,
         items,
         copies: Vec::new(),
+        copy_fns: Vec::new(),
         warnings: Vec::new(),
         legal_for: Some(Target::Ts),
     }
@@ -106,7 +109,10 @@ fn text(value: &str) -> Expr {
 fn read(root: Root, ty: TypeId) -> Expr {
     expr(
         ExprKind::Use {
-            place: Place { root },
+            place: Place {
+                root,
+                steps: Vec::new(),
+            },
             how: Use::Read,
         },
         ty,
@@ -290,7 +296,10 @@ fn if_(cond: Expr, then: Vec<Stmt>, els: Vec<Stmt>) -> Stmt {
 
 fn assign(root: Root, op: Option<AssignOp>, value: Expr, mark: OpMark, scratch: Scratch) -> Stmt {
     stmt(StmtKind::Assign {
-        place: Place { root },
+        place: Place {
+            root,
+            steps: Vec::new(),
+        },
         op,
         value,
         mark,

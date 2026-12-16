@@ -3,7 +3,7 @@
 
 use canoa_base::{Diagnostic, IdVec, Span, Target};
 
-use crate::{Intrinsic, ItemId, LabelId, LocalId, OtherId, TypeId};
+use crate::{DeclId, Intrinsic, ItemId, LabelId, LocalId, OtherId, ShapeId, TypeId};
 
 /// One bit for each target: bit 0 Ts, bit 1 Rust, bit 2 Swift, bit 3 Kotlin.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -36,9 +36,40 @@ pub enum Name {
     /// A name written in the source, as written.
     User(Box<str>),
     /// A temporary or a scratch local: `cn_<prefix><n>`, for example `cn_t3` (section 9.4).
-    Temp { prefix: TempPrefix, n: u32 },
+    Temp {
+        prefix: TempPrefix,
+        n: u32,
+    },
     /// A label that the compiler makes: `cn_l<n>`.
     Label(u32),
+    Made(MadeName),
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum MadeName {
+    DerivedValue,
+    DefaultField { ty: Box<str>, field: Box<str> },
+    Derived { kind: DerivedKind, of: DerivedOf },
+}
+
+impl MadeName {
+    /// The canonical spelling of section 12.5; target name tables spell user names separately.
+    pub fn canonical(&self) -> String {
+        match self {
+            MadeName::DerivedValue => "cn_v".into(),
+            MadeName::DefaultField { ty, field } => format!("cn_default_{ty}_{field}"),
+            MadeName::Derived {
+                kind: DerivedKind::Copy,
+                of,
+            } => format!(
+                "cn_copy_{}",
+                match of {
+                    DerivedOf::Named(name) => name.to_string(),
+                    DerivedOf::Numbered(number) => number.to_string(),
+                }
+            ),
+        }
+    }
 }
 
 /// The prefix of a temporary (`language/numbers-and-text.md`, section 1.1).
@@ -69,6 +100,9 @@ pub struct FileIr {
     pub types: IdVec<TypeId, Type>,
     /// The class of each type (`language/values-and-ownership.md`, section 3.1).
     pub classes: IdVec<TypeId, TypeClass>,
+    /// Named types mentioned by this module, including imported declarations.
+    pub decls: IdVec<DeclId, TypeDecl>,
+    pub shapes: IdVec<ShapeId, ShapeDecl>,
     /// The items of other modules that the nodes name, in the order of their first occurrence (rule 6).
     pub others: IdVec<OtherId, OtherItem>,
     pub imports: Vec<Import>,
@@ -78,10 +112,79 @@ pub struct FileIr {
     pub items: Vec<Item>,
     /// Every copy that step 5 left, with its reason (VAL9).
     pub copies: Vec<CopySite>,
+    pub copy_fns: Vec<CopyFn>,
     /// W1 and W2 of VAL13 and the lints and hints of VAL9 (TOOL2). Never an error.
     pub warnings: Vec<Diagnostic>,
     /// The target that `legalize` prepared this IR for; `None` after step 5.
     pub legal_for: Option<Target>,
+}
+
+impl FileIr {
+    pub fn shape_names(&self) -> Vec<Box<[Box<str>]>> {
+        self.shapes
+            .iter()
+            .map(|(_, shape)| {
+                shape
+                    .fields
+                    .iter()
+                    .map(|field| match field {
+                        Name::User(name) => name.clone(),
+                        _ => unreachable!("a shape has source field names"),
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    pub fn record_fields(&self, ty: TypeId) -> Option<Vec<RecordField<'_>>> {
+        let count = match &self.types[ty] {
+            Type::Named { decl, .. } => {
+                let DeclKind::Record { fields } = &self.decls[*decl].kind;
+                fields.len()
+            }
+            Type::Shape { args, .. } => args.len(),
+            _ => return None,
+        };
+        Some(
+            (0..count)
+                .map(|index| self.record_field(ty, index).expect("record field"))
+                .collect(),
+        )
+    }
+
+    pub fn record_field(&self, ty: TypeId, index: usize) -> Option<RecordField<'_>> {
+        match &self.types[ty] {
+            Type::Named { decl, .. } => {
+                let DeclKind::Record { fields } = &self.decls[*decl].kind;
+                let field = fields.get(index)?;
+                Some(RecordField {
+                    name: &field.name,
+                    ty: field.ty,
+                    optional: field.optional,
+                    default: field.default.as_ref(),
+                    indirect: field.indirect,
+                })
+            }
+            Type::Shape { shape, args } => Some(RecordField {
+                name: self.shapes[*shape].fields.get(index)?,
+                ty: *args.get(index)?,
+                optional: false,
+                default: None,
+                indirect: false,
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn projected_type(&self, mut ty: TypeId, steps: &[Step]) -> TypeId {
+        for Step::Field(index) in steps {
+            ty = self
+                .record_field(ty, *index as usize)
+                .expect("record field")
+                .ty;
+        }
+        ty
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -139,6 +242,7 @@ pub struct Import {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ImportName {
     Item(OtherId),
+    Type(DeclId),
 }
 
 /// An item of another module that a node of this file names (rule 6).
@@ -156,6 +260,7 @@ pub enum OtherKind {
     /// A function, a method or a hidden default function: its head. `Func::locals` holds the parameters
     /// only, and the body is empty.
     Fn(Func),
+    Derived(Derived),
     /// A top-level `const` or `let`; `constant` when it is a plain binding (VAL8).
     State {
         name: Name,
@@ -177,6 +282,8 @@ pub struct Item {
 #[derive(Clone, Debug)]
 pub enum ItemKind {
     Fn(Func),
+    Derived(Derived),
+    Type(DeclId),
     State(StateCell),
     /// The start function `cn_main` of a program (MOD3).
     Main(MainFn),
@@ -187,6 +294,103 @@ pub enum Vis {
     Private,
     Export,
     Public,
+}
+
+// ----- Type declarations (section 4.4) -----
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct ShapeDecl {
+    pub fields: Vec<Name>,
+}
+
+impl ShapeDecl {
+    pub fn native_name(&self) -> String {
+        shape_name(self.fields.iter().map(|field| match field {
+            Name::User(name) => name.as_ref(),
+            _ => unreachable!("a shape has source field names"),
+        }))
+    }
+}
+
+/// PRJ7: ordered field names, escaping each underscore with `_0`.
+pub fn shape_name<'a>(fields: impl IntoIterator<Item = &'a str>) -> String {
+    let mut name = String::from("CnRec");
+    for field in fields {
+        name.push('_');
+        name.push_str(&field.replace('_', "_0"));
+    }
+    name
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeDecl {
+    pub name: Name,
+    pub module: Box<str>,
+    /// The source extension is needed by generated imports, as for `OtherItem`.
+    pub source: Box<str>,
+    pub vis: Vis,
+    pub kind: DeclKind,
+    pub native: NativeDerives,
+}
+
+#[derive(Clone, Debug)]
+pub enum DeclKind {
+    Record { fields: Vec<FieldDecl> },
+}
+
+/// A resolved field without copying its name or default expression.
+#[derive(Clone, Copy, Debug)]
+pub struct RecordField<'a> {
+    pub name: &'a Name,
+    pub ty: TypeId,
+    pub optional: bool,
+    pub default: Option<&'a FieldDefault>,
+    pub indirect: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldDecl {
+    pub name: Name,
+    pub ty: TypeId,
+    pub optional: bool,
+    pub default: Option<FieldDefault>,
+    pub indirect: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum FieldDefault {
+    Constant(Expr),
+    Hidden(ItemRef),
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NativeDerives {
+    pub rust_clone: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum DerivedKind {
+    Copy,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum DerivedOf {
+    Named(Box<str>),
+    Numbered(u32),
+}
+
+#[derive(Clone, Debug)]
+pub struct Derived {
+    pub kind: DerivedKind,
+    pub of: TypeId,
+    pub func: Func,
+    pub native: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct CopyFn {
+    pub of: TypeId,
+    pub callee: Callee,
 }
 
 #[derive(Clone, Debug)]
@@ -381,6 +585,11 @@ pub enum ExprKind {
         how: Use,
     },
     Call(Call),
+    /// Field values are in evaluation order, independently of their declaration indices.
+    Record {
+        ty: TypeId,
+        fields: Vec<FieldInit>,
+    },
     Unary {
         op: UnOp,
         operand: Box<Expr>,
@@ -402,6 +611,21 @@ pub enum ExprKind {
         els: Box<Expr>,
     },
     Template(Template),
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldInit {
+    pub field: u32,
+    pub value: Expr,
+    pub from: FieldFrom,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FieldFrom {
+    Written,
+    Default,
+    Absent,
+    Spread,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -524,6 +748,12 @@ pub enum TemplatePart {
 #[derive(Clone, Debug)]
 pub struct Place {
     pub root: Root,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Step {
+    Field(u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -585,6 +815,8 @@ pub enum Type {
     Int,
     Float,
     String,
+    Shape { shape: ShapeId, args: Vec<TypeId> },
+    Named { decl: DeclId, args: Vec<TypeId> },
 }
 
 #[cfg(test)]

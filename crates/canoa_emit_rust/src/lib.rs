@@ -54,7 +54,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         source: ir.source.file.clone(),
         // M1 embeds the complete runtime; bit 0 records a runtime use.
         needs: RuntimeNeeds(u64::from(uses_runtime)),
-        shapes: Vec::new(),
+        shapes: ir.shape_names(),
         has_main: ir
             .items
             .iter()
@@ -84,8 +84,30 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
     vec![
         root,
         project_file("cn_rt.rs", RUNTIME),
-        project_file(&rec, ""),
+        project_file(&rec, &record_types(modules)),
     ]
+}
+
+fn record_types(modules: &[ModuleMeta]) -> String {
+    let mut out = String::new();
+    for (name, fields) in canoa_ir::project_shapes(modules) {
+        let params = (0..fields.len())
+            .map(|index| format!("F{index}"))
+            .collect::<Vec<_>>();
+        let generic = if params.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", params.join(", "))
+        };
+        out.push_str(&format!(
+            "#[derive(Clone)]\npub struct {name}{generic} {{\n"
+        ));
+        for (field, param) in fields.iter().zip(params) {
+            out.push_str(&format!("    pub {}: {param},\n", printer::ident(field)));
+        }
+        out.push_str("}\n");
+    }
+    out
 }
 
 /// The lines of the recorded API (MOD2) for the declarations of `lower_api`, after `legalize` (section 11.5).

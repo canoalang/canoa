@@ -70,6 +70,7 @@ fn error_parse(text: &str) -> Parse {
 fn empty_hir(file: FileId, text: &str, panic: Diagnostic) -> FileHir {
     FileHir {
         file,
+        text: text.into(),
         names: Interner::default(),
         items: IdVec::new(),
         bodies: IdVec::new(),

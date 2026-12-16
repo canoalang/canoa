@@ -1,0 +1,10 @@
+export type Entry = {
+  first: int,
+  stopped: int = trap("record default stopped"),
+  after: string = later(),
+}
+
+fn later(): string {
+  print("not reached")
+  return "later"
+}

@@ -46,6 +46,7 @@ fn sample() -> FileIr {
     let use_n = expr(
         ExprKind::Use {
             place: Place {
+                steps: Vec::new(),
                 root: Root::Local(n),
             },
             how: Use::Read,
@@ -72,6 +73,8 @@ fn sample() -> FileIr {
         },
         types,
         classes,
+        decls: Default::default(),
+        shapes: Default::default(),
         others: IdVec::new(),
         imports: Vec::new(),
         spawns: false,
@@ -110,6 +113,7 @@ fn sample() -> FileIr {
             },
         ],
         copies: Vec::new(),
+        copy_fns: Vec::new(),
         warnings: Vec::new(),
         legal_for: None,
     }
@@ -266,6 +270,7 @@ fn validator_requires_initialization_in_every_completing_branch() {
     f.body.stmts[0] = stmt(StmtKind::Let { local, init: None });
     let assign = stmt(StmtKind::Assign {
         place: Place {
+            steps: Vec::new(),
             root: Root::Local(local),
         },
         op: None,

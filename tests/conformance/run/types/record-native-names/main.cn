@@ -1,0 +1,12 @@
+import { String as TextRecord, std as StdRecord, make } from "./model"
+
+export fn main() {
+  const original: TextRecord = make("original")
+  let copy = original
+  copy.text = "copy"
+  print(original.text)
+  print(copy.text)
+  print(`record: ${copy.text}`)
+  const library: StdRecord = { value: 4 }
+  print(library.value)
+}

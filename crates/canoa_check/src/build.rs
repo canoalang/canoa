@@ -11,10 +11,10 @@ use crate::diag::{diag, fix, unsupported};
 use crate::syntax::{El, Syntax};
 use crate::{
     Arg, BinOp, BindingText, Body, BodyId, BodySpans, DeclIndex, DeclKind, DeclSig, Expr, ExprId,
-    FileHir, FnSig, FnSigText, ImportNames, ImportSig, Item, ItemId, ItemKind, Lit, Local, LocalId,
-    LocalKind, Marks, Occurrence, ParamDecl, ParamText, Pat, PatId, Role, SourceIndex, Stmt,
-    StmtId, Summary, TemplatePart, TypeExpr, TypeExprId, TypeParam, TypeParamText, TypeText, UnOp,
-    Vis, Written,
+    Field, FieldText, FileHir, FnSig, FnSigText, ImportNames, ImportSig, Item, ItemId, ItemKind,
+    Lit, Local, LocalId, LocalKind, Marks, Occurrence, ParamDecl, ParamText, Pat, PatId,
+    RecordPart, Role, SourceIndex, Stmt, StmtId, Summary, TemplatePart, TypeExpr, TypeExprId,
+    TypeParam, TypeParamText, TypeText, UnOp, Vis, Written,
 };
 
 /// The type names of the prelude that are not in the language of M1.
@@ -82,6 +82,7 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
     b.occurrences.sort_by_key(|o| (o.span.start, o.span.end));
     FileHir {
         file,
+        text: text.into(),
         names: b.names,
         items: b.items,
         bodies: b.bodies,
@@ -345,7 +346,7 @@ impl<'a> Builder<'a> {
             K::ConstDecl | K::LetDecl => {
                 self.binding_decl(node, None);
             }
-            K::TypeDecl => self.other_decl(node, "A `type` declaration"),
+            K::TypeDecl => self.type_decl(node),
             K::EnumDecl => self.other_decl(node, "An `enum` declaration"),
             K::ExternTypeDecl => self.other_decl(node, "An `extern type` declaration"),
             K::TestDecl => self.test_decl(node),
@@ -861,7 +862,133 @@ impl<'a> Builder<'a> {
         self.report(node, error);
     }
 
-    /// A `type`, `enum` or `extern type`: not in M1. The summary keeps its name.
+    fn record_type_fields(&mut self, record: NodeId, inline: bool) -> Vec<Field> {
+        let mut fields = Vec::new();
+        let mut seen = canoa_base::FxHashMap::default();
+        for field in self.syn.children(record) {
+            if self.kind(field) != K::FieldDecl {
+                continue;
+            }
+            let token = self
+                .syn
+                .elems(field)
+                .into_iter()
+                .find_map(|element| match element {
+                    El::Token(token) => Some(token),
+                    El::Node(_) => None,
+                });
+            let name = match token {
+                Some(token) => {
+                    let span = self.syn.tok_span(token);
+                    self.occ(span, if inline { Role::Member } else { Role::Decl });
+                    let name = self.sym(token);
+                    if inline && let Some(first) = seen.insert(name, span) {
+                        let mut error = diag(
+                            "duplicate-member",
+                            span,
+                            format!("Field `{}` is declared two times.", self.names.name(name)),
+                        );
+                        error.labels.push(crate::diag::label(
+                            self.file,
+                            first,
+                            "First declaration",
+                        ));
+                        self.report(field, error);
+                    }
+                    name
+                }
+                None => self.names.intern(""),
+            };
+            let optional = self.token(field, K::Question).is_some();
+            let ty = self
+                .child(field, is_type_kind)
+                .map(|ty| self.ty(ty))
+                .unwrap_or_else(|| self.new_type(TypeExpr::Missing, self.span(field)));
+            let default = self.node_after(field, K::Eq).and_then(|value| {
+                if inline {
+                    self.report(
+                        value,
+                        unsupported(self.span(value), "A default in an inline record type"),
+                    );
+                    None
+                } else {
+                    let mut body = BodyB::default();
+                    let root = self.expr(&mut body, value);
+                    Some(self.finish(body, root))
+                }
+            });
+            if optional && !self.prelude {
+                self.later(field, "An optional field");
+            }
+            fields.push(Field {
+                name,
+                ty,
+                optional,
+                default,
+            });
+        }
+        fields
+    }
+
+    fn type_decl(&mut self, node: NodeId) {
+        let Some(record) = self.child(node, |kind| kind == K::RecordType) else {
+            self.other_decl(node, "A `type` declaration");
+            return;
+        };
+        let span = self.span(node);
+        let vis = self.vis(node);
+        let (name, name_text) = self.decl_name(node);
+        let type_params = self
+            .child(node, |kind| kind == K::TypeParamList)
+            .map(|list| {
+                if !self.prelude {
+                    self.later(list, "A generic record");
+                }
+                self.type_params(list)
+            })
+            .unwrap_or_default();
+        let fields = self.record_type_fields(record, false);
+        let texts = fields
+            .iter()
+            .map(|field| FieldText {
+                name: self.names.name(field.name).into(),
+                ty: self.text(field.ty),
+                optional: field.optional,
+                has_default: field.default.is_some(),
+            })
+            .collect();
+        let decl = self.push_decl(DeclSig {
+            name: name_text,
+            vis,
+            cfg: CfgExpr::True,
+            owner: None,
+            intrinsic: None,
+            kind: DeclKind::Record {
+                type_params: type_params
+                    .iter()
+                    .map(|param| self.param_text(param))
+                    .collect(),
+                fields: texts,
+            },
+        });
+        self.push_item(
+            Item {
+                name,
+                vis,
+                cfg: CfgExpr::True,
+                decl: Some(decl),
+                parent: None,
+                attrs: Vec::new(),
+                kind: ItemKind::Record {
+                    type_params,
+                    fields,
+                },
+            },
+            span,
+        );
+    }
+
+    /// An enum, alias or extern type outside the implemented forms. The summary keeps its name.
     fn other_decl(&mut self, node: NodeId, what: &str) {
         let span = self.span(node);
         self.later(node, what);
@@ -1199,6 +1326,10 @@ impl<'a> Builder<'a> {
                 };
                 self.new_type(TypeExpr::Named { path, args }, span)
             }
+            K::RecordType => {
+                let fields = self.record_type_fields(node, true);
+                self.new_type(TypeExpr::Shape(fields), span)
+            }
             K::OptionalType | K::ArrayType if !user => {
                 let inner = match self.child(node, is_type_kind) {
                     Some(inner) => self.ty(inner),
@@ -1235,6 +1366,17 @@ impl<'a> Builder<'a> {
                 path: path.iter().map(|&s| self.names.name(s).into()).collect(),
                 args: args.iter().map(|&a| self.text(a)).collect(),
             },
+            TypeExpr::Shape(fields) => TypeText::Shape(
+                fields
+                    .iter()
+                    .map(|field| FieldText {
+                        name: self.names.name(field.name).into(),
+                        ty: self.text(field.ty),
+                        optional: field.optional,
+                        has_default: false,
+                    })
+                    .collect(),
+            ),
             TypeExpr::Optional(inner) => TypeText::Optional(Box::new(self.text(*inner))),
             TypeExpr::Array(inner) => TypeText::Array(Box::new(self.text(*inner))),
             _ => TypeText::Missing,
@@ -1700,6 +1842,40 @@ impl<'a> Builder<'a> {
                 }
             }
             K::CallExpr => return self.call(b, node),
+            K::RecordExpr => {
+                let mut parts = Vec::new();
+                for entry in self.syn.children(node) {
+                    if self.kind(entry) == K::SpreadExpr {
+                        parts.push(RecordPart::Spread(self.expr_child(b, entry)));
+                        continue;
+                    }
+                    if self.kind(entry) != K::RecordField {
+                        continue;
+                    }
+                    let token =
+                        self.syn
+                            .elems(entry)
+                            .into_iter()
+                            .find_map(|element| match element {
+                                El::Token(token) => Some(token),
+                                El::Node(_) => None,
+                            });
+                    let Some(token) = token else {
+                        continue;
+                    };
+                    let name = self.sym(token);
+                    let at = self.syn.tok_span(token);
+                    self.occ(at, Role::Member);
+                    let value = if self.token(entry, K::Colon).is_some() {
+                        self.expr_child(b, entry)
+                    } else {
+                        self.occ(at, Role::Ref);
+                        b.expr(Expr::Name(name), at)
+                    };
+                    parts.push(RecordPart::Field { name, value });
+                }
+                Expr::Record(parts)
+            }
             K::ReturnExpr => {
                 let value = self.syn.children(node).first().map(|&c| self.expr(b, c));
                 Expr::Return(value)
@@ -2109,6 +2285,42 @@ mod tests {
     }
 
     #[test]
+    fn record_fields_keep_order_and_defaults_stay_out_of_the_summary() {
+        let source = "export type Deal = { title: string, amount: int = 10, won: bool }";
+        let hir = build(FileId(10), source, &canoa_syntax::parse(source));
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        let changed = source.replace("= 10", "= 20");
+        let changed = build(FileId(10), &changed, &canoa_syntax::parse(&changed));
+        assert_eq!(hir.summary, changed.summary);
+        let ItemKind::Record { fields, .. } = &hir.items[ItemId(0)].kind else {
+            panic!("record")
+        };
+        assert_eq!(
+            fields
+                .iter()
+                .map(|field| hir.names.name(field.name))
+                .collect::<Vec<_>>(),
+            ["title", "amount", "won"]
+        );
+        assert!(fields[0].default.is_none());
+        let default = fields[1].default.unwrap();
+        assert!(
+            matches!(&hir.bodies[default].exprs[hir.bodies[default].root], Expr::Lit(Lit::Int(value)) if &**value == "10")
+        );
+        let DeclKind::Record { fields, .. } = &hir.summary.decls[0].kind else {
+            panic!("record summary")
+        };
+        assert!(fields[1].has_default);
+        assert_eq!(
+            fields[2].ty,
+            TypeText::Named {
+                path: vec!["bool".into()].into(),
+                args: Box::new([])
+            }
+        );
+    }
+
+    #[test]
     fn a_declaration_file_keeps_its_intrinsics() {
         let (_, text) = crate::declaration_files()[1];
         let parse = canoa_syntax::parse(text);
@@ -2156,7 +2368,6 @@ mod tests {
             "import * as m from \"./m\"\ntype P = { x: int }\nexport fn f(xs: int[], c: char) {\n  const g = (x: int) => x\n  print(null)\n}\n",
             expect![[r#"
                 CN2699 not-supported-yet `import * as m from "./m"`: `import * as` is not supported yet in this version.
-                CN2699 not-supported-yet `type P = { x: int }`: A `type` declaration is not supported yet in this version.
                 CN2699 not-supported-yet `int[]`: An array type is not supported yet in this version.
                 CN2699 not-supported-yet `char`: The type `char` is not supported yet in this version.
                 CN2699 not-supported-yet `(x: int) => x`: A lambda is not supported yet in this version.

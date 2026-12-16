@@ -219,6 +219,19 @@ pub(crate) fn decl_span(hir: &FileHir, decl: DeclIndex, part: DeclPart) -> Span 
     };
     let whole = hir.index.items[id];
     let name = || name_span(hir, whole);
+    if let ItemKind::Record { .. } = &item.kind
+        && let DeclPart::Field(index) = part
+    {
+        return hir
+            .index
+            .occurrences
+            .iter()
+            .filter(|occ| {
+                occ.role == Role::Decl && whole.start <= occ.span.start && occ.span.end <= whole.end
+            })
+            .nth(index as usize + 1)
+            .map_or(whole, |occ| occ.span);
+    }
     let ItemKind::Fn { sig, .. } = &item.kind else {
         return match part {
             DeclPart::Name => name(),
@@ -543,7 +556,146 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
             sigs.defs.insert(def, sig);
         }
     }
+    let order: Vec<_> = files
+        .iter()
+        .flat_map(|input| {
+            input
+                .summary
+                .decls
+                .iter()
+                .enumerate()
+                .filter_map(|(index, declaration)| {
+                    matches!(
+                        declaration.kind,
+                        DeclKind::Record { .. } | DeclKind::Enum { .. }
+                    )
+                    .then_some(DefId {
+                        file: input.file,
+                        decl: DeclIndex(index as u32),
+                    })
+                })
+        })
+        .collect();
+    mark_indirect(&mut sigs, &order);
     sigs
+}
+
+fn fields(kind: &DefKind) -> impl Iterator<Item = &FieldTy> {
+    let record = match kind {
+        DefKind::Record { fields, .. } => Some(fields.as_slice()),
+        _ => None,
+    };
+    let variants = match kind {
+        DefKind::Enum { variants, .. } => variants.as_slice(),
+        _ => &[],
+    };
+    record
+        .into_iter()
+        .flatten()
+        .chain(variants.iter().flat_map(|variant| &variant.fields))
+}
+
+/// The named types held by value; collections and function values end a value path (VAL10).
+fn held_types(ty: &Ty) -> Vec<DefId> {
+    let mut found = Vec::new();
+    let mut todo = vec![ty];
+    while let Some(ty) = todo.pop() {
+        match ty {
+            Ty::Named(def, _) => found.push(*def),
+            Ty::Optional(inner) => todo.push(inner),
+            Ty::Tuple(parts) => todo.extend(parts.iter().rev()),
+            Ty::Shape(parts) => todo.extend(parts.iter().rev().map(|(_, ty)| ty)),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// Iterative Tarjan walk in input order. A deep chain never consumes the machine stack.
+fn mark_indirect(sigs: &mut Signatures, order: &[DefId]) {
+    let ids: FxHashMap<_, _> = order
+        .iter()
+        .enumerate()
+        .map(|(index, def)| (*def, index))
+        .collect();
+    let edges: Vec<Vec<usize>> = order
+        .iter()
+        .map(|def| {
+            fields(&sigs.defs[def].kind)
+                .flat_map(|field| held_types(&field.ty))
+                .filter_map(|def| ids.get(&def).copied())
+                .collect()
+        })
+        .collect();
+    let mut indices = vec![None; order.len()];
+    let mut low = vec![0; order.len()];
+    let mut active = vec![false; order.len()];
+    let mut components = vec![0; order.len()];
+    let mut stack = Vec::new();
+    let mut frames = Vec::new();
+    let mut next_index = 0;
+    let mut next_component = 0;
+    for root in 0..order.len() {
+        if indices[root].is_some() {
+            continue;
+        }
+        indices[root] = Some(next_index);
+        low[root] = next_index;
+        next_index += 1;
+        active[root] = true;
+        stack.push(root);
+        frames.push((root, 0));
+        while let Some((node, next)) = frames.last_mut() {
+            let node = *node;
+            if let Some(&to) = edges[node].get(*next) {
+                *next += 1;
+                if let Some(index) = indices[to] {
+                    if active[to] {
+                        low[node] = low[node].min(index);
+                    }
+                } else {
+                    indices[to] = Some(next_index);
+                    low[to] = next_index;
+                    next_index += 1;
+                    active[to] = true;
+                    stack.push(to);
+                    frames.push((to, 0));
+                }
+                continue;
+            }
+            frames.pop();
+            if low[node] == indices[node].expect("visited node") {
+                loop {
+                    let member = stack.pop().expect("active component");
+                    active[member] = false;
+                    components[member] = next_component;
+                    if member == node {
+                        break;
+                    }
+                }
+                next_component += 1;
+            }
+            if let Some(&(parent, _)) = frames.last() {
+                low[parent] = low[parent].min(low[node]);
+            }
+        }
+    }
+    for (node, def) in order.iter().enumerate() {
+        let mark = |field: &mut FieldTy| {
+            field.indirect = held_types(&field.ty)
+                .iter()
+                .filter_map(|def| ids.get(def))
+                .any(|&target| components[node] == components[target]);
+        };
+        match &mut sigs.defs.get_mut(def).expect("record declaration").kind {
+            DefKind::Record { fields, .. } => fields.iter_mut().for_each(mark),
+            DefKind::Enum { variants, .. } => variants
+                .iter_mut()
+                .flat_map(|variant| &mut variant.fields)
+                .for_each(mark),
+            _ => unreachable!("only records and enums enter the value graph"),
+        }
+    }
 }
 
 /// A declaration that names something: not an `impl`, which writes the name of a type, and not a member.
@@ -780,10 +932,54 @@ impl Types<'_> {
                     DefKind::Const(ty)
                 }
             }
-            DeclKind::Record { .. } => DefKind::Record {
-                type_params: Vec::new(),
-                fields: Vec::new(),
-            },
+            DeclKind::Record {
+                type_params,
+                fields,
+            } => {
+                let params: Vec<_> = type_params.iter().collect();
+                let mut names = FxHashMap::default();
+                let fields = fields
+                    .iter()
+                    .enumerate()
+                    .map(|(index, field)| {
+                        let part = DeclPart::Field(index as u32);
+                        if let Some(first) = names.insert(&field.name, index) {
+                            let mut diagnostic = diag(
+                                "duplicate-member",
+                                Span::default(),
+                                format!("Field `{}` is declared two times.", field.name),
+                            );
+                            diagnostic.labels.push(crate::diag::label(
+                                def.file,
+                                Span::default(),
+                                "First field.",
+                            ));
+                            errors.push(SigError {
+                                diagnostic,
+                                at: SigPlace::Decl(def, part),
+                                label_at: vec![SigPlace::Decl(def, DeclPart::Field(first as u32))],
+                                edit_at: Vec::new(),
+                            });
+                        }
+                        let ty = self.ty(&field.ty, &params, (def, part), errors);
+                        FieldTy {
+                            name: field.name.clone(),
+                            ty: if field.optional {
+                                Ty::Optional(Box::new(ty))
+                            } else {
+                                ty
+                            },
+                            optional: field.optional,
+                            has_default: field.has_default,
+                            indirect: false,
+                        }
+                    })
+                    .collect();
+                DefKind::Record {
+                    type_params: type_params.iter().map(type_param).collect(),
+                    fields,
+                }
+            }
             DeclKind::Enum { .. } => DefKind::Enum {
                 type_params: Vec::new(),
                 raw: None,
@@ -815,6 +1011,12 @@ impl Types<'_> {
     ) -> Ty {
         match text {
             TypeText::Missing => Ty::Error,
+            TypeText::Shape(fields) => Ty::Shape(
+                fields
+                    .iter()
+                    .map(|field| (field.name.clone(), self.ty(&field.ty, params, at, errors)))
+                    .collect(),
+            ),
             TypeText::Optional(inner) => Ty::Optional(Box::new(self.ty(inner, params, at, errors))),
             TypeText::Array(inner) => Ty::Array(Box::new(self.ty(inner, params, at, errors))),
             TypeText::Named { path, args } => {
@@ -969,6 +1171,223 @@ mod tests {
                 lower_hir(FileId(n as u32), text, &parsed)
             })
             .collect()
+    }
+
+    #[test]
+    fn record_fields_resolve_imported_nominal_types_in_declaration_order() {
+        let hirs = sources(&[
+            "export type Deal = { title: string, amount: int, won: bool }",
+            "import { Deal as Imported } from \"./deal\"; export type Snapshot = { deal: Imported, revision: int }",
+        ]);
+        let imports = [ImportTarget::Module(FileId(10))];
+        let inputs: Vec<_> = hirs
+            .iter()
+            .map(|hir| ResolveInput {
+                file: hir.file,
+                path: "module.cn",
+                entry: false,
+                twin: None,
+                summary: &hir.summary,
+                imports: if hir.file == FileId(11) {
+                    &imports
+                } else {
+                    &[]
+                },
+            })
+            .collect();
+        let sigs = resolve(&inputs, &Configs::default());
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        let deal = DefId {
+            file: FileId(10),
+            decl: DeclIndex(0),
+        };
+        let DefKind::Record { fields, .. } = &sigs.defs[&deal].kind else {
+            panic!("record")
+        };
+        assert_eq!(
+            fields.iter().map(|f| (&*f.name, &f.ty)).collect::<Vec<_>>(),
+            [
+                ("title", &Ty::String),
+                ("amount", &Ty::Int),
+                ("won", &Ty::Bool)
+            ]
+        );
+        let snapshot = DefId {
+            file: FileId(11),
+            decl: DeclIndex(0),
+        };
+        let DefKind::Record { fields, .. } = &sigs.defs[&snapshot].kind else {
+            panic!("record")
+        };
+        assert_eq!(fields[0].ty, Ty::Named(deal, Box::new([])));
+    }
+
+    #[test]
+    fn duplicate_record_fields_retain_both_current_source_spans() {
+        let text = "export type Deal = { amount: int, amount: int }";
+        let hirs = sources(&[text]);
+        let inputs: Vec<_> = hirs
+            .iter()
+            .map(|hir| ResolveInput {
+                file: hir.file,
+                path: "deal.cn",
+                entry: false,
+                twin: None,
+                summary: &hir.summary,
+                imports: &[],
+            })
+            .collect();
+        let sigs = resolve(&inputs, &Configs::default());
+        assert_eq!(sigs.errors.len(), 1);
+        let diagnostic = sig_diagnostic(&sigs.errors[0], |file| &hirs[file.0 as usize]);
+        assert_eq!(
+            &text[diagnostic.span.start as usize..diagnostic.span.end as usize],
+            "amount"
+        );
+        assert!(diagnostic.labels[0].span.start < diagnostic.span.start);
+        assert_eq!(diagnostic.code, canoa_base::Code(2006));
+    }
+
+    #[test]
+    fn cross_module_record_values_keep_field_resolution_and_type_import_uses() {
+        let hirs = sources(&[
+            "export type Deal = { title: string, amount: int, won: bool }",
+            "import { Deal } from \"./deal\"; export fn main() { const original: Deal = { title: \"pipeline\", amount: 10, won: false }; let copy = original; copy.amount = 20; print(original.amount); print(copy.amount) }",
+        ]);
+        let imports = [ImportTarget::Module(FileId(10))];
+        let inputs: Vec<_> = hirs
+            .iter()
+            .map(|hir| ResolveInput {
+                file: hir.file,
+                path: "module.cn",
+                entry: hir.file == FileId(11),
+                twin: None,
+                summary: &hir.summary,
+                imports: if hir.file == FileId(11) {
+                    &imports
+                } else {
+                    &[]
+                },
+            })
+            .collect();
+        let sigs = resolve(&inputs, &Configs::default());
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        let typed = check(FileId(11), &hirs[11], &sigs, &Configs::default());
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let expected = DefId {
+            file: FileId(10),
+            decl: DeclIndex(0),
+        };
+        assert!(typed.bodies.iter().any(|(_, body)| {
+            body.res
+                .iter()
+                .any(|(_, res)| matches!(res, Some(crate::Res::Field(def, 1)) if *def == expected))
+        }));
+    }
+
+    #[test]
+    fn recursive_fields_are_indirect_but_outgoing_value_fields_are_not() {
+        let hirs = sources(&[
+            "type Leaf = { value: int }; type A = { b: B, leaf: Leaf }; type B = { a: A }; type SelfCycle = { next: SelfCycle }",
+        ]);
+        let inputs: Vec<_> = hirs
+            .iter()
+            .map(|hir| ResolveInput {
+                file: hir.file,
+                path: "types.cn",
+                entry: false,
+                twin: None,
+                summary: &hir.summary,
+                imports: &[],
+            })
+            .collect();
+        let mut sigs = resolve(&inputs, &Configs::default());
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        let before: Vec<_> = (0..4)
+            .map(|decl| {
+                fields(
+                    &sigs.defs[&DefId {
+                        file: FileId(10),
+                        decl: DeclIndex(decl),
+                    }]
+                        .kind,
+                )
+                .map(|field| field.indirect)
+                .collect::<Vec<_>>()
+            })
+            .collect();
+        assert_eq!(
+            before,
+            [vec![false], vec![true, false], vec![true], vec![true]]
+        );
+        let reverse: Vec<_> = (0..4)
+            .rev()
+            .map(|decl| DefId {
+                file: FileId(10),
+                decl: DeclIndex(decl),
+            })
+            .collect();
+        mark_indirect(&mut sigs, &reverse);
+        for (decl, expected) in before.iter().enumerate() {
+            assert_eq!(
+                fields(
+                    &sigs.defs[&DefId {
+                        file: FileId(10),
+                        decl: DeclIndex(decl as u32)
+                    }]
+                        .kind
+                )
+                .map(|field| field.indirect)
+                .collect::<Vec<_>>(),
+                *expected
+            );
+        }
+        let nominal = Ty::Named(reverse[0], Box::new([]));
+        assert_eq!(
+            held_types(&Ty::Optional(Box::new(nominal.clone()))),
+            [reverse[0]]
+        );
+        assert!(held_types(&Ty::Array(Box::new(nominal))).is_empty());
+    }
+
+    #[test]
+    fn a_long_recursive_layout_uses_an_iterative_walk() {
+        let count = 20_000;
+        let mut sigs = Signatures::default();
+        let order: Vec<_> = (0..count)
+            .map(|index| DefId {
+                file: FileId(10),
+                decl: DeclIndex(index),
+            })
+            .collect();
+        for (index, def) in order.iter().enumerate() {
+            sigs.defs.insert(
+                *def,
+                DefSig {
+                    name: format!("Node{index}").into(),
+                    vis: Vis::Private,
+                    cfg: canoa_base::CfgSet(0),
+                    caps: Capabilities::default(),
+                    owner: None,
+                    kind: DefKind::Record {
+                        type_params: Vec::new(),
+                        fields: vec![FieldTy {
+                            name: "next".into(),
+                            ty: Ty::Named(order[(index + 1) % order.len()], Box::new([])),
+                            optional: false,
+                            has_default: false,
+                            indirect: false,
+                        }],
+                    },
+                },
+            );
+        }
+        mark_indirect(&mut sigs, &order);
+        assert!(
+            order
+                .iter()
+                .all(|def| fields(&sigs.defs[def].kind).all(|field| field.indirect))
+        );
     }
     #[test]
     fn missing_and_escaping_imports_bind_error_without_cascades() {

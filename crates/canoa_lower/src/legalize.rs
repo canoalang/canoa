@@ -5,9 +5,16 @@ use canoa_ir::*;
 pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     let mut ir = input.clone();
     let types = ir.types.clone();
+    for index in 0..ir.decls.len() {
+        let declaration = &mut ir.decls[DeclId(index as u32)];
+        declaration.native.rust_clone = caps.target == Target::Rust;
+    }
     for item in &mut ir.items {
+        if let ItemKind::Derived(derived) = &mut item.kind {
+            derived.native = matches!(caps.target, Target::Rust | Target::Swift);
+        }
         match &mut item.kind {
-            ItemKind::Fn(func) => {
+            ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                 let mut pass = Pass {
                     target: caps.target,
                     types: &types,
@@ -55,10 +62,15 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                     pass.finish(body);
                 }
             },
-            ItemKind::Main(_) => {}
+            ItemKind::Main(_) | ItemKind::Type(_) => {}
         }
     }
-    crate::locals::run(&mut ir);
+    for index in 0..ir.others.len() {
+        if let OtherKind::Derived(derived) = &mut ir.others[OtherId(index as u32)].kind {
+            derived.native = matches!(caps.target, Target::Rust | Target::Swift);
+        }
+    }
+    crate::locals::run(&mut ir, !caps.code_after_never);
     crate::cleanup::run(&mut ir, caps.target);
     ir.legal_for = Some(caps.target);
     ir
@@ -152,6 +164,74 @@ impl Pass<'_> {
             });
         }
         match &mut expr.kind {
+            ExprKind::Record { fields, .. } => {
+                let reorder = matches!(self.target, Target::Ts | Target::Swift)
+                    && fields.windows(2).any(|pair| pair[0].field > pair[1].field);
+                for field in fields.iter_mut() {
+                    self.expr(&mut field.value, prefix);
+                    let stable = match &field.value.kind {
+                        ExprKind::Lit(_) => true,
+                        ExprKind::Use {
+                            place:
+                                Place {
+                                    root: Root::Local(local),
+                                    steps,
+                                },
+                            ..
+                        } => steps.is_empty() && self.locals[*local].kind == LocalKind::Temp,
+                        _ => false,
+                    };
+                    if reorder && !stable {
+                        let value = field.value.clone();
+                        let ty = value.ty;
+                        let origin = Origin::Made(span(value.origin));
+                        self.next += 1;
+                        let local = self.locals.push(Local {
+                            name: Name::Temp {
+                                prefix: TempPrefix::T,
+                                n: self.next,
+                            },
+                            ty,
+                            kind: LocalKind::Temp,
+                            repr: LocalRepr::Plain,
+                            changed: false,
+                            unused: false,
+                            counter: None,
+                            origin,
+                        });
+                        prefix.push(statement(
+                            StmtKind::Let {
+                                local,
+                                init: Some(value),
+                            },
+                            origin,
+                        ));
+                        field.value = Expr {
+                            kind: ExprKind::Use {
+                                place: Place {
+                                    root: Root::Local(local),
+                                    steps: Vec::new(),
+                                },
+                                how: Use::Store(
+                                    if matches!(
+                                        self.types[ty],
+                                        Type::Named { .. } | Type::Shape { .. } | Type::String
+                                    ) {
+                                        StoreMark::Move
+                                    } else {
+                                        StoreMark::Plain
+                                    },
+                                ),
+                            },
+                            ty,
+                            origin,
+                        };
+                    }
+                }
+                if reorder {
+                    fields.sort_by_key(|field| field.field);
+                }
+            }
             ExprKind::Call(call) => {
                 for Arg::Value(arg) in &mut call.args {
                     self.expr(arg, prefix);
@@ -253,6 +333,7 @@ impl Pass<'_> {
                     prefix.push(statement(
                         StmtKind::Assign {
                             place: Place {
+                                steps: Vec::new(),
                                 root: Root::Local(writer),
                             },
                             op: Some(AssignOp::Add),
@@ -264,6 +345,7 @@ impl Pass<'_> {
                     ));
                     expr.kind = ExprKind::Use {
                         place: Place {
+                            steps: Vec::new(),
                             root: Root::Local(writer),
                         },
                         how: Use::Store(StoreMark::Move),

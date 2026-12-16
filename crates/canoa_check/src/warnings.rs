@@ -27,6 +27,19 @@ pub(crate) fn module(
             }
         }
     }
+    for (_, ty) in hir.types.iter() {
+        if let crate::TypeExpr::Named { path, .. } = ty
+            && let Some(name) = path.first()
+            && let Some(Binding::Def(def)) = signatures
+                .scopes
+                .get(&file)
+                .and_then(|scope| scope.get(hir.names.name(*name)))
+                .and_then(|bindings| bindings.first())
+        {
+            used.insert(*def);
+            imported_names.insert(hir.names.name(*name));
+        }
+    }
     let mut warnings = Vec::new();
     for (id, item) in hir.items.iter() {
         let Some(decl) = item.decl else {

@@ -21,7 +21,7 @@ pub use writer::*;
 
 // ItemId, TypeId, OtherId: indexes into tables of the file.
 // LocalId, LabelId: indexes into tables of one item.
-ids!(ItemId, TypeId, OtherId, LocalId, LabelId);
+ids!(ItemId, DeclId, ShapeId, TypeId, OtherId, LocalId, LabelId);
 
 #[cfg(test)]
 mod tests;

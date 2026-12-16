@@ -1,0 +1,11 @@
+type Left = { amount: int }
+type Right = { amount: int }
+
+fn consume(value: Right) {
+  print(value.amount)
+}
+
+export fn main() {
+  const left: Left = { amount: 1 }
+  consume(left) //~ type-mismatch
+}

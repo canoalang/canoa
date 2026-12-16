@@ -235,6 +235,35 @@ whether to stage this gate obligation. Full implementation before sign-off is
 the alternative. M6-06 owns final reconciliation. No fake CN2699 coverage,
 budget change or met.txt entry is allowed by this report.
 
+## C11 — Imported aliases lose their binding in native output
+
+The M2-06 review reproduced this scalar failure on unchanged main
+`4b1a3d0e70a2cf66d56790f6ade8c4b03f576b83`, after building its CLI:
+
+```canoa
+// value.cn
+export fn make(): int { return 1 }
+
+// main.cn
+import { make as remote } from "./value"
+export fn main() { const make = 7; print(make); print(remote()) }
+```
+
+With a Node target, `canoa build --target ts --out-dir baseline` exits 0.
+The generated file imports `make` and emits `make()` inside `main`, where the
+local `make` is an integer. A Node 26.14.0 entry that imports and calls `cn_main`
+therefore prints `7` and traps with `foreign exception` (exit 70), instead of
+printing `7` and `1`. No record feature is involved.
+
+This is an implementation defect against the import-binding rule in
+[types §3.5](../../../spec/language/types-and-checking.md#35-imports-and-re-exports), not an
+unresolved language choice. M4-02's native-name implementation owns preserving
+local import bindings, including multiple aliases and lexical shadowing;
+M4-01 owns package/watch invalidation coverage. Retain both a scalar fixture
+and an aliased record fixture when resolving it. The M2-06 non-conflicting
+record-alias case proves type and field identity only; it does not establish
+general alias-shadowing correctness or waive this requirement.
+
 ## Adopted decisions, implementation and regression
 
 | Explicit decision | Implemented by | Evidence / regression |

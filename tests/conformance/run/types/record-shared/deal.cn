@@ -1,0 +1,6 @@
+export type Deal = { title: string, amount: int, won: bool }
+export type Snapshot = { deal: Deal, label: string }
+
+export fn create(title: string, amount: int): Deal {
+  return { title, amount, won: false }
+}

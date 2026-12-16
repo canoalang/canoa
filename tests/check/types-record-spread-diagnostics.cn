@@ -1,0 +1,17 @@
+type A = { x: int }
+type B = { y: int }
+
+export fn main() {
+  const a: A = { x: 1 }
+  const b: B = { y: 2 }
+  const extended = { ...a, extra: 3 } //~ record-no-type
+  print(extended.x)
+  const mixed = { ...a, ...b } //~ record-no-type
+  print(mixed.x)
+  const invalid: A = { ...1 } //~ spread-not-record
+  print(invalid.x)
+  const unknown: A = { ...missing } //~ unknown-name
+  print(unknown.x)
+  const overwritten: A = { x: 2, ...a } //~ field-overwritten
+  print(overwritten.x)
+}

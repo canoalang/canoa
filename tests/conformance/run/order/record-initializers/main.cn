@@ -1,0 +1,30 @@
+import { Pair, WithDefaults } from "./model"
+
+fn mark(value: int): int {
+  print(value)
+  return value
+}
+
+fn makePair(): Pair {
+  print(5)
+  return { left: 1, right: 2 }
+}
+
+export fn main() {
+  const reordered: Pair = { right: mark(2), left: mark(1) }
+  print(reordered.left)
+  print(reordered.right)
+
+  const defaults: WithDefaults = { written: mark(7) }
+  print(defaults.written)
+  print(defaults.first)
+  print(defaults.second)
+
+  const spread: Pair = { ...makePair(), right: mark(6) }
+  print(spread.left)
+  print(spread.right)
+
+  const provided: WithDefaults = { second: mark(9), written: mark(8), first: mark(0) }
+  print(provided.first)
+  print(provided.second)
+}

@@ -8,6 +8,8 @@ use crate::{BodyId, DeclIndex, ExprId, ItemId, LocalId, PatId, StmtId, Summary, 
 #[derive(Clone, Debug)]
 pub struct FileHir {
     pub file: FileId,
+    /// Current source for diagnostics whose fixes move existing syntax without rewriting it.
+    pub text: std::sync::Arc<str>,
     pub names: Interner,
     pub items: IdVec<ItemId, Item>,
     pub bodies: IdVec<BodyId, Body>,

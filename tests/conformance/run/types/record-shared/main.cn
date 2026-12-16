@@ -1,0 +1,29 @@
+import { Deal as ImportedDeal, Snapshot as ImportedSnapshot, create as createDeal } from "./deal"
+
+export fn main() {
+  const original: ImportedDeal = createDeal("pipeline", 10)
+  let copy = original
+  copy.title = "won"
+  copy.amount = 20
+  copy.won = true
+  print(original.title)
+  print(original.amount)
+  print(original.won)
+  print(copy.title)
+  print(copy.amount)
+  print(copy.won)
+
+  let nested: ImportedSnapshot = { deal: original, label: "snapshot" }
+  const before = nested
+  nested.deal.amount += 1
+  let projected = nested.deal
+  projected.amount += 1
+  print(before.deal.amount)
+  print(nested.deal.amount)
+  print(projected.amount)
+  print(original.amount)
+  copy = original
+  copy.amount += 30
+  print(copy.amount)
+  print(original.amount)
+}

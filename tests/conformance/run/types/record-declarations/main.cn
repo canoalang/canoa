@@ -1,0 +1,28 @@
+import { FloatDefault, make } from "./factory"
+
+export type Deal = { title: string = "pipeline", amount: int = mark(), won: bool }
+export type A = { b: B }
+export type B = { a: A }
+
+type Unused = { amount: int = unusedDefault() }
+type Local = { amount: int = unusedDefault() }
+
+fn unusedDefault(): int {
+  print("an omitted default must not run")
+  return 0
+}
+
+fn mark(): int {
+  print("a declaration must not evaluate a default")
+  return 10
+}
+
+export fn main() {
+  const floating: FloatDefault = {}
+  assert(floating.value == 7.0)
+  const local: Local = { amount: 1 }
+  assert(local.amount == 1)
+  const envelope = make()
+  assert(envelope.hidden.value == 1)
+  print("ready")
+}
