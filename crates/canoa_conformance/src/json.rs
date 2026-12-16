@@ -153,11 +153,160 @@ pub fn report(records: &[CaseRecord]) -> String {
     serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".into()) + "\n"
 }
 
+pub fn benchmark_report(report: &crate::bench::Report) -> Result<String, String> {
+    use crate::bench_measure::{Phase, Program, Sample, Statistics};
+    let sample = |sample: &Sample| {
+        serde_json::json!({
+            "stdout": sample.stdout, "stderr": sample.stderr, "status": sample.status,
+            "timedOut": sample.timed_out,
+            "seconds": if sample.seconds.is_finite() { Value::from(sample.seconds) } else { Value::String(sample.seconds.to_string()) },
+            "peakRssKB": sample.peak_rss_kb,
+        })
+    };
+    let statistics = |statistics: &Statistics| {
+        serde_json::json!({
+            "sizeMedianSeconds": statistics.size_seconds, "zeroMedianSeconds": statistics.zero_seconds,
+            "netSeconds": statistics.net_seconds, "sizeMedianPeakRssKB": statistics.peak_rss_kb,
+        })
+    };
+    let commands: Vec<_> = report.commands.iter().map(|command| {
+        let result = match &command.result {
+            Ok(run) => serde_json::json!({"status":run.status,"stdout":run.stdout,"stderr":run.stderr,"timedOut":run.timed_out}),
+            Err(error) => serde_json::json!({"error":error}),
+        };
+        serde_json::json!({"program":command.program,"args":command.args,"directory":command.directory,"seconds":command.seconds,"result":result})
+    }).collect();
+    let rows: Vec<_> = report.rows.iter().map(|row| {
+        let experiment = row.experiment.as_ref().map(|experiment| {
+            let trials: Vec<_> = experiment.trials.iter().map(|trial| {
+                let result = match &trial.result {
+                    Ok(run) => sample(run),
+                    Err(error) => serde_json::json!({"error":error}),
+                };
+                serde_json::json!({"phase":match trial.phase { Phase::Check=>"check",Phase::Size=>"size",Phase::Zero=>"zero" },
+                    "pair":trial.pair,"program":match trial.program { Program::Reference=>"reference",Program::Generated=>"generated" },
+                    "size":trial.size,"discardedWarmup":trial.phase!=Phase::Check && trial.pair==0,"result":result})
+            }).collect();
+            let measured = match &experiment.result {
+                Ok(measured) => serde_json::json!({"reference":statistics(&measured.reference),"generated":statistics(&measured.generated),
+                    "timeRatio":measured.time_ratio,"memoryRatio":measured.memory_ratio}),
+                Err(error) => serde_json::json!({"failure":error}),
+            };
+            serde_json::json!({"trials":trials,"measurement":measured})
+        });
+        let captures: Vec<_> = row.captures.iter().map(|capture| serde_json::json!({
+            "command":capture.command,"directory":capture.directory,"rssPath":capture.rss_path,
+            "rssRaw":capture.rss_raw,"rssError":capture.rss_error,"sample":sample(&capture.sample),
+        })).collect();
+        serde_json::json!({"workload":row.workload,"target":canoa_project::target_name(row.target),"engine":row.engine,
+            "result":row.result,"reason":row.reason,"budget":row.budget,"withinBudget":row.budget_ok,
+            "experiment":experiment,"captures":captures})
+    }).collect();
+    let value = serde_json::json!({"schemaVersion":1,"revision":report.revision,"trackedOrUntrackedChanges":report.dirty,"utc":report.utc,
+        "host":{"os":report.host.os,"cpuModel":report.host.cpu,"availableCores":report.host.cores,"kernel":report.host.kernel,"governor":report.host.governor},
+        "fixedHostQualification":"unverified","sameCpuBaselineComparison":"unverified","runtimePartPruning":"unverified",
+        "buildEnvironment":report.build_environment,
+        "inputHashAlgorithm":"git-blob","inputHashes":report.hashes,
+        "inputChanges":report.input_changes.iter().map(|change| match &change.after {
+            Ok(after)=>serde_json::json!({"path":change.path,"before":change.before,"after":after}),
+            Err(error)=>serde_json::json!({"path":change.path,"before":change.before,"error":error}),
+        }).collect::<Vec<_>>(),"commands":commands,"results":rows});
+    serde_json::to_string_pretty(&value)
+        .map(|text| text + "\n")
+        .map_err(|error| error.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use expect_test::expect;
 
     use super::*;
+
+    fn benchmark_fixture(wrong_output: bool) -> crate::bench::Report {
+        use crate::bench_measure::{self, Program, Sample};
+        let experiment = bench_measure::collect(100, |program, size| {
+            Ok(Sample {
+                stdout: if wrong_output && program == Program::Generated {
+                    "wrong\n".into()
+                } else {
+                    format!("{size}\n")
+                },
+                stderr: String::new(),
+                status: Some(0),
+                timed_out: false,
+                seconds: 1.0
+                    + size as f64
+                        * if program == Program::Reference {
+                            1.0
+                        } else {
+                            2.0
+                        },
+                peak_rss_kb: 100,
+            })
+        });
+        let failed = experiment.result.is_err();
+        crate::bench::Report {
+            revision: "protocol-fixture".into(),
+            dirty: false,
+            utc: "fixture".into(),
+            host: crate::bench::Host {
+                os: "fixture",
+                cpu: "fixture".into(),
+                cores: 8,
+                kernel: "fixture".into(),
+                governor: None,
+            },
+            commands: Vec::new(),
+            build_environment: Default::default(),
+            hashes: Default::default(),
+            input_changes: Vec::new(),
+            rows: vec![crate::bench::Row {
+                workload: "protocol-fixture".into(),
+                target: Target::Rust,
+                engine: "native",
+                result: if failed { "FAILED" } else { "measured" },
+                reason: "fixture".into(),
+                budget: Some(2.0),
+                budget_ok: (!failed).then_some(true),
+                experiment: Some(experiment),
+                captures: Vec::new(),
+            }],
+        }
+    }
+
+    #[test]
+    fn benchmark_json_keeps_the_full_protocol_and_derived_statistic() {
+        let value: Value =
+            serde_json::from_str(&benchmark_report(&benchmark_fixture(false)).unwrap()).unwrap();
+        let experiment = &value["results"][0]["experiment"];
+        let trials = experiment["trials"].as_array().unwrap();
+        assert_eq!(trials.len(), 46);
+        assert_eq!(
+            trials
+                .iter()
+                .filter(|trial| trial["discardedWarmup"] == true)
+                .count(),
+            4
+        );
+        assert_eq!(experiment["measurement"]["timeRatio"], 2.0);
+        assert_eq!(experiment["measurement"]["reference"]["netSeconds"], 100.0);
+        assert_eq!(value["fixedHostQualification"], "unverified");
+        assert_eq!(value["sameCpuBaselineComparison"], "unverified");
+    }
+
+    #[test]
+    fn failed_preflight_json_contains_the_two_attempts_and_no_ratios() {
+        let value: Value =
+            serde_json::from_str(&benchmark_report(&benchmark_fixture(true)).unwrap()).unwrap();
+        let row = &value["results"][0];
+        assert_eq!(row["result"], "FAILED");
+        assert_eq!(row["experiment"]["trials"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            row["experiment"]["measurement"]["failure"],
+            "the outputs differ before timing"
+        );
+        assert!(row["experiment"]["measurement"].get("timeRatio").is_none());
+    }
 
     #[test]
     fn the_report_uses_the_schema_fields() {

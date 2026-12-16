@@ -12,6 +12,10 @@
 // The runner reports to the terminal (architecture, section 18.2, rule 5).
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
+mod bench;
+mod bench_config;
+mod bench_host;
+mod bench_measure;
 mod cases;
 mod compile;
 mod json;
@@ -38,7 +42,9 @@ fn main() -> ExitCode {
         print!("{}", options::USAGE);
         return ExitCode::SUCCESS;
     }
-    let ran = if options.self_test {
+    let ran = if options.bench.is_some() {
+        bench::run(&options)
+    } else if options.self_test {
         selftest::run(&options)
     } else {
         suite::run(&options)
