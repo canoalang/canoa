@@ -7,3 +7,5 @@ conformance/run/traps/optional-field-store
 conformance/run/types/optional-place
 conformance/run/types/optional-text
 conformance/run/types/optional-constants
+conformance/run/types/optional-fields
+check/types-nested-optional-field.cn

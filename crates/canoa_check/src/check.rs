@@ -642,9 +642,14 @@ fn written_type(
             fields
                 .iter()
                 .map(|field| {
+                    let ty = written_type(hir, field.ty, table, sigs);
                     (
                         hir.names.name(field.name).into(),
-                        written_type(hir, field.ty, table, sigs),
+                        if field.optional {
+                            table.optional(ty)
+                        } else {
+                            ty
+                        },
                     )
                 })
                 .collect(),
@@ -1365,7 +1370,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             (
                                 field.name.clone(),
                                 self.table.ty(&field.ty),
-                                field.has_default || field.optional,
+                                field.has_default || matches!(field.ty, Ty::Optional(_)),
                             )
                         })
                         .collect(),
@@ -1375,7 +1380,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Shape(fields) => Some(
                 fields
                     .iter()
-                    .map(|(name, ty)| (name.clone(), *ty, false))
+                    .map(|(name, ty)| {
+                        (
+                            name.clone(),
+                            *ty,
+                            matches!(self.table.values[*ty], TypeData::Optional(_)),
+                        )
+                    })
                     .collect(),
             ),
             _ => None,

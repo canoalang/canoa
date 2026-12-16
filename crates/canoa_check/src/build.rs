@@ -900,10 +900,18 @@ impl<'a> Builder<'a> {
                 None => self.names.intern(""),
             };
             let optional = self.token(field, K::Question).is_some();
-            let ty = self
+            let mut ty = self
                 .child(field, is_type_kind)
                 .map(|ty| self.ty(ty))
                 .unwrap_or_else(|| self.new_type(TypeExpr::Missing, self.span(field)));
+            if optional && matches!(self.types[ty], TypeExpr::Optional(_)) {
+                self.diagnostics.push(diag(
+                    "nested-optional",
+                    self.span(field),
+                    "An optional field cannot have an optional inner type.",
+                ));
+                ty = self.new_type(TypeExpr::Missing, self.span(field));
+            }
             let default = self.node_after(field, K::Eq).and_then(|value| {
                 if inline {
                     self.report(
@@ -917,9 +925,6 @@ impl<'a> Builder<'a> {
                     Some(self.finish(body, root))
                 }
             });
-            if optional && !self.prelude {
-                self.later(field, "An optional field");
-            }
             fields.push(Field {
                 name,
                 ty,
@@ -2387,6 +2392,21 @@ mod tests {
             assert_eq!(
                 &source[diagnostic.span.start as usize..diagnostic.span.end as usize],
                 "int??"
+            );
+        }
+        for source in [
+            "export type Bad = { value?: int? }",
+            "export type Bad = { inner: { value?: int? } }",
+        ] {
+            let parse = canoa_syntax::parse(source);
+            assert!(parse.errors.is_empty(), "{:?}", parse.errors);
+            let hir = build(FileId(10), source, &parse);
+            assert_eq!(hir.diagnostics.len(), 1, "{:?}", hir.diagnostics);
+            let diagnostic = &hir.diagnostics[0];
+            assert_eq!(diagnostic.code, crate::diag::row("nested-optional").0);
+            assert_eq!(
+                &source[diagnostic.span.start as usize..diagnostic.span.end as usize],
+                "value?: int?"
             );
         }
     }

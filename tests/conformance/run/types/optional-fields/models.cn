@@ -1,0 +1,14 @@
+export type Note = { text: string }
+export type Profile = { note?: string, count: int?, fraction: float? = 1 }
+export type Node = { value: int, next?: Node }
+
+fn fallback(): int? {
+  print("default")
+  return null
+}
+
+export type Bucket = { count: int? = fallback() }
+
+export fn empty(): Profile {
+  return {}
+}

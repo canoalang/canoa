@@ -1014,7 +1014,17 @@ impl Types<'_> {
             TypeText::Shape(fields) => Ty::Shape(
                 fields
                     .iter()
-                    .map(|field| (field.name.clone(), self.ty(&field.ty, params, at, errors)))
+                    .map(|field| {
+                        let ty = self.ty(&field.ty, params, at, errors);
+                        (
+                            field.name.clone(),
+                            if field.optional {
+                                Ty::Optional(Box::new(ty))
+                            } else {
+                                ty
+                            },
+                        )
+                    })
                     .collect(),
             ),
             TypeText::Optional(inner) => Ty::Optional(Box::new(self.ty(inner, params, at, errors))),

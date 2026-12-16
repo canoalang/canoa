@@ -1,0 +1,37 @@
+import { Note, Profile, Node, Bucket, empty } from "./models"
+
+fn inline(): { note?: string, count: int? } {
+  return {}
+}
+
+export fn main() {
+  const original = empty()
+  let copy: Profile = { ...original }
+  copy.note = "changed"
+  print(original.note)
+  print(copy.note)
+  print(copy.count)
+  print(copy.fraction)
+  const local: Profile = {}
+  print(local.fraction)
+  const shape = inline()
+  print(shape.note)
+  print(shape.count)
+  let holder: { note?: Note } = { note: { text: "original" } }
+  const twin = holder
+  holder.note!.text = "changed"
+  print(twin.note!.text)
+  print(holder.note!.text)
+  const end: Node = { value: 1 }
+  let head: Node = { value: 2, next: end }
+  const saved = head
+  head.next!.value = 3
+  print(saved.next!.value)
+  print(head.next!.value)
+  const first: Bucket = {}
+  const second: Bucket = {}
+  const explicit: Bucket = { count: null }
+  print(first.count)
+  print(second.count)
+  print(explicit.count)
+}

@@ -684,10 +684,19 @@ impl Module<'_> {
                             &self.hir.bodies[body],
                             self.hir.bodies[body].root,
                         )
-                        .map(|value| i::Expr {
-                            kind: i::ExprKind::Lit(constant_literal(value, &self.out.types[ty])),
-                            ty,
-                            origin,
+                        .map(|value| {
+                            let ty = match self.out.types[ty] {
+                                i::Type::Optional(inner) if !matches!(value, h::Lit::Null) => inner,
+                                _ => ty,
+                            };
+                            i::Expr {
+                                kind: i::ExprKind::Lit(constant_literal(
+                                    value,
+                                    &self.out.types[ty],
+                                )),
+                                ty,
+                                origin,
+                            }
                         })
                     } else {
                         None
@@ -1786,16 +1795,20 @@ impl<'a, 'b> Function<'a, 'b> {
             if last[index].is_some() {
                 continue;
             }
-            let mut value = match self
+            let default = self
                 .ctx
                 .out
                 .record_field(ty, index)
                 .expect("record field")
-                .default
-                .expect("checker requires a value or default")
-            {
-                i::FieldDefault::Constant(value) => value.clone(),
-                i::FieldDefault::Hidden(reference) => i::Expr {
+                .default;
+            let from = if default.is_some() {
+                i::FieldFrom::Default
+            } else {
+                i::FieldFrom::Absent
+            };
+            let mut value = match default {
+                Some(i::FieldDefault::Constant(value)) => value.clone(),
+                Some(i::FieldDefault::Hidden(reference)) => i::Expr {
                     kind: i::ExprKind::Call(call(
                         i::Callee::Fn(*reference),
                         Vec::new(),
@@ -1805,13 +1818,24 @@ impl<'a, 'b> Function<'a, 'b> {
                     ty: declaration.ty,
                     origin,
                 },
+                None => {
+                    assert!(matches!(
+                        self.ctx.out.types[declaration.ty],
+                        i::Type::Optional(_)
+                    ));
+                    i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Null),
+                        ty: declaration.ty,
+                        origin,
+                    }
+                }
             };
             value.origin = i::Origin::Made(origin_span(origin));
             let value = self.field_value(value, out);
             fields.push(i::FieldInit {
                 field: index as u32,
                 value,
-                from: i::FieldFrom::Default,
+                from,
             });
         }
         i::Expr {
