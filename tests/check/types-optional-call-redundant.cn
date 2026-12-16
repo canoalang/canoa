@@ -1,0 +1,8 @@
+export fn value(): int {
+  return 7
+}
+
+export fn main() {
+  print(value?.()) //~ redundant-null-check
+  print(7.div?.(2)) //~ redundant-null-check
+}

@@ -109,6 +109,7 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
 /// One body while it is built: the vectors of `Body` and `BodySpans`.
 #[derive(Default)]
 struct BodyB {
+    parenthesized: canoa_base::FxHashSet<ExprId>,
     params: Vec<PatId>,
     exprs: IdVec<ExprId, Expr>,
     expr_spans: IdVec<ExprId, Span>,
@@ -1409,6 +1410,7 @@ impl<'a> Builder<'a> {
             local_keywords: b.local_keywords,
         });
         self.bodies.push(Body {
+            parenthesized: b.parenthesized,
             params: b.params,
             exprs: b.exprs,
             stmts: b.stmts,
@@ -1820,14 +1822,16 @@ impl<'a> Builder<'a> {
                 }
                 None => Expr::Missing,
             },
-            K::ParenExpr => return self.expr_child(b, node),
+            K::ParenExpr => {
+                let value = self.expr_child(b, node);
+                b.parenthesized.insert(value);
+                return value;
+            }
             K::PrefixExpr => return self.prefix(b, node),
             K::NonNullExpr => Expr::Force(self.expr_child(b, node)),
             K::BinaryExpr => return self.binary(b, node),
             K::MemberExpr => {
-                if self.token(node, K::QuestionDot).is_some() {
-                    return self.missing(b, node, "`?.`");
-                }
+                let optional = self.token(node, K::QuestionDot).is_some();
                 let receiver = self.expr_child(b, node);
                 let name = self.node_member(node);
                 match name {
@@ -1836,7 +1840,7 @@ impl<'a> Builder<'a> {
                         Expr::Member {
                             receiver,
                             name: self.sym(t),
-                            optional: false,
+                            optional,
                         }
                     }
                     None => Expr::Missing,
@@ -1928,9 +1932,9 @@ impl<'a> Builder<'a> {
     /// The member name of `q.name`: the word after the dot.
     fn node_member(&self, node: NodeId) -> Option<u32> {
         let elems = self.syn.elems(node);
-        let dot = elems
-            .iter()
-            .position(|el| matches!(el, El::Token(t) if self.syn.tok(*t) == K::Dot))?;
+        let dot = elems.iter().position(
+            |el| matches!(el, El::Token(t) if matches!(self.syn.tok(*t), K::Dot | K::QuestionDot)),
+        )?;
         elems[dot + 1..].iter().find_map(|el| match el {
             El::Token(t) => Some(*t),
             El::Node(_) => None,
@@ -2116,9 +2120,7 @@ impl<'a> Builder<'a> {
 
     fn call(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
         let span = self.span(node);
-        if self.token(node, K::QuestionDot).is_some() {
-            return self.missing(b, node, "`?.`");
-        }
+        let optional = self.token(node, K::QuestionDot).is_some();
         if let Some(args) = self.child(node, |k| k == K::TypeArgList) {
             self.later(args, "A type argument");
         }
@@ -2139,7 +2141,7 @@ impl<'a> Builder<'a> {
                 callee,
                 type_args: Vec::new(),
                 args,
-                optional: false,
+                optional,
             },
             span,
         )

@@ -1,6 +1,8 @@
 //! Step 1: the HIR of one file (architecture, section 7.2).
 
-use canoa_base::{CfgExpr, Diagnostic, FileId, IdVec, Interner, LineIndex, Span, Symbol, Target};
+use canoa_base::{
+    CfgExpr, Diagnostic, FileId, FxHashSet, IdVec, Interner, LineIndex, Span, Symbol, Target,
+};
 use canoa_syntax::Parse;
 
 use crate::{BodyId, DeclIndex, ExprId, ItemId, LocalId, PatId, StmtId, Summary, TypeExprId};
@@ -176,6 +178,45 @@ pub struct Body {
     pub pats: IdVec<PatId, Pat>,
     pub locals: IdVec<LocalId, Local>,
     pub root: ExprId,
+    /// Parentheses end an optional chain while keeping ordinary expression ids unchanged.
+    pub parenthesized: FxHashSet<ExprId>,
+}
+
+impl Body {
+    pub fn postfix_input(&self, id: ExprId) -> Option<(ExprId, bool)> {
+        match self.exprs[id] {
+            Expr::Member {
+                receiver, optional, ..
+            }
+            | Expr::Index {
+                receiver, optional, ..
+            } => Some((receiver, optional)),
+            Expr::Call {
+                callee, optional, ..
+            } => Some((callee, optional)),
+            Expr::Force(value) => Some((value, false)),
+            _ => None,
+        }
+    }
+
+    /// The contiguous postfix path starting at the first `?.`, in evaluation order.
+    pub fn optional_chain(&self, id: ExprId) -> Option<(ExprId, Vec<ExprId>)> {
+        let mut path = Vec::new();
+        let mut current = id;
+        while let Some((input, _)) = self.postfix_input(current) {
+            path.push(current);
+            if self.parenthesized.contains(&input) {
+                break;
+            }
+            current = input;
+        }
+        path.reverse();
+        let start = path
+            .iter()
+            .position(|&step| self.postfix_input(step).expect("postfix step").1)?;
+        let base = self.postfix_input(path[start]).expect("postfix step").0;
+        Some((base, path.split_off(start)))
+    }
 }
 
 #[derive(Clone, Debug)]

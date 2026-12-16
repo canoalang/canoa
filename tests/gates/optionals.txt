@@ -9,3 +9,12 @@ conformance/run/types/optional-text
 conformance/run/types/optional-constants
 conformance/run/types/optional-fields
 check/types-nested-optional-field.cn
+conformance/run/types/optional-chains
+conformance/run/traps/optional-chain-inner
+conformance/run/traps/optional-chain-boundary
+check/types-optional-chain-boundary.cn
+check/types-optional-chain-inner.cn
+check/values-optional-chain-assignment.cn
+check/values-optional-chain-computed-place.cn
+check/types-optional-chain-redundant.cn
+check/types-optional-call-redundant.cn

@@ -693,6 +693,7 @@ mod source_tests {
             "fn f(): int { return 3 }; export fn main() { const x: float = f(); const y: float = 7.div(2); const z: float = int.MAX; print(x); print(y); print(z) }",
             "fn f(): float { return 1 + 2 }; export fn main() { const n: float = 2 * 3; print(n); print(f()); print(-0xff); print(true ? 1 : 2.5) }",
             "export fn main() { print(true ? `a${1}` : `b${2}`) }",
+            "fn value(): int { return 7 }; export fn main() { print(value?.()); print(7.div?.(2)) }",
             "fn yes(): bool { print(`yes`); return true }; export fn main() { print(false && yes()); print(true ? yes() : false) }",
         ] {
             let ir = from_source(source);

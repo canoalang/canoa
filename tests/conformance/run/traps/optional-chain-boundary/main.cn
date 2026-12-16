@@ -1,0 +1,10 @@
+type Root = { text: string }
+
+fn root(value: Root?): Root? {
+  return value
+}
+
+export fn main() {
+  print("before")
+  print((root(null)?.text)!)
+}

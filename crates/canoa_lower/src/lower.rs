@@ -940,6 +940,7 @@ fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
     }
 }
 struct Function<'a, 'b> {
+    chain_inputs: FxHashMap<h::ExprId, i::Expr>,
     ctx: &'b mut Module<'a>,
     body: &'a h::Body,
     spans: &'a h::BodySpans,
@@ -998,6 +999,7 @@ impl<'a, 'b> Function<'a, 'b> {
             });
         }
         Self {
+            chain_inputs: FxHashMap::default(),
             ctx,
             body: hir,
             spans,
@@ -1084,8 +1086,128 @@ impl<'a, 'b> Function<'a, 'b> {
         expr
     }
     fn expr(&mut self, id: h::ExprId, out: &mut Vec<i::Stmt>, store: bool) -> i::Expr {
-        let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
-        let original = self.ctx.type_ids[self.typed.uncoerced[id].index()];
+        if let Some(value) = self.chain_inputs.get(&id).cloned() {
+            return if store { self.store(value) } else { value };
+        }
+        if self.typed.chains[id].is_some() {
+            let (base, steps) = self
+                .body
+                .optional_chain(id)
+                .expect("checked optional chain");
+            let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
+            let (value, rest) = if matches!(self.body.exprs[steps[0]], h::Expr::Call { .. })
+                && matches!(
+                    self.ctx.types.types[self.typed.uncoerced[base]],
+                    h::TypeData::Fn { .. }
+                ) {
+                // Redundant `?.` on a known function still calls it; no function value is materialized.
+                (self.plain_expr(steps[0], out, false, true), &steps[1..])
+            } else {
+                (self.expr(base, out, false), &steps[..])
+            };
+            let value = self.chain_tail(value, rest, out, ty);
+            return self.convert_and_store(value, ty, store);
+        }
+        self.plain_expr(id, out, store, false)
+    }
+    fn chain_tail(
+        &mut self,
+        mut value: i::Expr,
+        steps: &[h::ExprId],
+        out: &mut Vec<i::Stmt>,
+        result: i::TypeId,
+    ) -> i::Expr {
+        for (index, &id) in steps.iter().enumerate() {
+            let (input, optional) = self.body.postfix_input(id).expect("chain step");
+            let origin = i::Origin::Source(self.spans.exprs[id]);
+            if optional && let i::Type::Optional(inner) = self.ctx.out.types[value.ty] {
+                // Capture the receiver once, before any effects in the remaining chain.
+                let captured = self.temp(value, out);
+                let boolean = self.primitive(i::Type::Bool);
+                let cond = i::Expr {
+                    kind: i::ExprKind::Binary {
+                        op: i::BinOp::Ne,
+                        lhs: Box::new(captured.clone()),
+                        rhs: Box::new(i::Expr {
+                            kind: i::ExprKind::Lit(i::Lit::Null),
+                            ty: captured.ty,
+                            origin,
+                        }),
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    ty: boolean,
+                    origin,
+                };
+                let i::ExprKind::Use { mut place, .. } = captured.kind else {
+                    unreachable!()
+                };
+                place.steps.push(i::Step::Unwrap { proved: true });
+                let present = i::Expr {
+                    kind: i::ExprKind::Use {
+                        place,
+                        how: i::Use::Read,
+                    },
+                    ty: inner,
+                    origin,
+                };
+                let mut branch = Vec::new();
+                let then = self.chain_tail(present, &steps[index..], &mut branch, result);
+                let missing = i::Expr {
+                    kind: i::ExprKind::Lit(i::Lit::Null),
+                    ty: result,
+                    origin,
+                };
+                return self.conditional(
+                    cond,
+                    (then, branch),
+                    (missing, Vec::new()),
+                    out,
+                    origin,
+                    result,
+                );
+            }
+            // A method member is represented by the call's callee, not a function value.
+            if matches!(self.body.exprs[id], h::Expr::Member { .. })
+                && matches!(self.typed.res[id], Some(h::Res::Def(_)))
+            {
+                continue;
+            }
+            let input = match self.body.exprs[id] {
+                h::Expr::Call { callee, .. } => match self.body.exprs[callee] {
+                    h::Expr::Member { receiver, .. } => receiver,
+                    _ => input,
+                },
+                _ => input,
+            };
+            let previous = self.chain_inputs.insert(input, value);
+            value = self.plain_expr(id, out, false, true);
+            if let Some(previous) = previous {
+                self.chain_inputs.insert(input, previous);
+            } else {
+                self.chain_inputs.remove(&input);
+            }
+        }
+        self.convert_and_store(value, result, true)
+    }
+    fn plain_expr(
+        &mut self,
+        id: h::ExprId,
+        out: &mut Vec<i::Stmt>,
+        store: bool,
+        chain_part: bool,
+    ) -> i::Expr {
+        let ty = self.ctx.type_ids[if chain_part {
+            self.typed.chains[id].expect("chain part").inner
+        } else {
+            self.typed.exprs[id]
+        }
+        .index()];
+        let original = if chain_part {
+            ty
+        } else {
+            self.ctx.type_ids[self.typed.uncoerced[id].index()]
+        };
         let origin = i::Origin::Source(self.spans.exprs[id]);
         let expression = self.body.exprs[id].clone();
         let kind = match expression {
@@ -1194,7 +1316,10 @@ impl<'a, 'b> Function<'a, 'b> {
                         false,
                         false,
                     )),
-                    _ => unreachable!("a standalone M1 member is a primitive constant"),
+                    _ => unreachable!(
+                        "unresolved member {id:?}: {receiver:?}.{name}, resolution {:?}",
+                        self.typed.res[id]
+                    ),
                 }
             }
             h::Expr::Call { callee, args, .. } => {
@@ -1256,7 +1381,9 @@ impl<'a, 'b> Function<'a, 'b> {
                 if !matches!(self.ctx.out.types[operand.ty], i::Type::Optional(_)) {
                     return self.convert_and_store(operand, ty, store);
                 }
-                if self.source_place(value) {
+                if self.source_place(value)
+                    || chain_part && matches!(operand.kind, i::ExprKind::Use { .. })
+                {
                     let i::ExprKind::Use { mut place, .. } = operand.kind else {
                         unreachable!("a source place lowers to a use")
                     };
@@ -1427,7 +1554,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 let els = self.expr(otherwise, &mut b, store);
                 return self.conditional(cond, (then, a), (els, b), out, origin, ty);
             }
-            _ => unreachable!("unsupported source expressions never lower"),
+            other => unreachable!("unsupported source expression {id:?}: {other:?}"),
         };
         let actual = match &kind {
             i::ExprKind::Lit(lit) => match lit {
@@ -1593,6 +1720,9 @@ impl<'a, 'b> Function<'a, 'b> {
     }
     fn source_place(&self, mut id: h::ExprId) -> bool {
         loop {
+            if self.typed.chains[id].is_some() {
+                return false;
+            }
             match self.body.exprs[id] {
                 h::Expr::Member { receiver, .. }
                     if matches!(

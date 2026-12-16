@@ -1,0 +1,8 @@
+type Leaf = { text: string }
+type Root = { leaf?: Leaf }
+
+export fn bad(value: Root?) {
+  print((value?.leaf).text) //~ optional-member
+}
+
+export fn main() {}

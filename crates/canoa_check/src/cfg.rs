@@ -85,6 +85,46 @@ impl Graph<'_> {
         (a, b, join)
     }
     fn expr(&mut self, id: ExprId) {
+        if self.typed.chains[id].is_some() {
+            let (base, steps) = self
+                .body
+                .optional_chain(id)
+                .expect("checked optional chain");
+            self.expr(base);
+            let join = self.block();
+            for step in steps {
+                let (input, optional) = self.body.postfix_input(step).expect("chain step");
+                let input_type = if self.body.parenthesized.contains(&input) {
+                    self.typed.exprs[input]
+                } else {
+                    self.typed.chains[input].map_or(self.typed.exprs[input], |chain| chain.inner)
+                };
+                if optional && matches!(self.types[input_type], TypeData::Optional(_)) {
+                    let present = self.block();
+                    self.edge(join);
+                    self.edge(present);
+                    self.current = Some(present);
+                }
+                if let Expr::Call { args, .. } = &self.body.exprs[step] {
+                    for arg in args {
+                        let (Arg::Value(value) | Arg::Mut(value) | Arg::Spread(value)) = arg;
+                        self.expr(*value);
+                    }
+                    self.event(step, false);
+                }
+                if self.typed.chains[step]
+                    .is_some_and(|chain| matches!(self.types[chain.inner], TypeData::Never))
+                {
+                    self.current = None;
+                }
+            }
+            self.edge(join);
+            self.current = Some(join);
+            if matches!(self.types[self.typed.exprs[id]], TypeData::Never) {
+                self.current = None;
+            }
+            return;
+        }
         match &self.body.exprs[id] {
             Expr::Name(_) => self.event(id, false),
             Expr::Template(parts) => {

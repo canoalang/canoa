@@ -49,6 +49,8 @@ pub struct FileTypes {
 
 #[derive(Debug)]
 pub struct BodyTypes {
+    /// The part type before the enclosing optional chain lifts its result.
+    pub chains: IdVec<ExprId, Option<ChainType>>,
     pub exprs: IdVec<ExprId, TypeId>,
     /// The expression type before its contextual conversion (TYP8).
     pub uncoerced: IdVec<ExprId, TypeId>,
@@ -57,6 +59,12 @@ pub struct BodyTypes {
     /// What each name, member, variant and call resolves to.
     pub res: IdVec<ExprId, Option<Res>>,
     pub cfg: Cfg,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ChainType {
+    pub inner: TypeId,
+    pub nullable: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -579,9 +587,11 @@ impl<'a> Checker<'a> {
 fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
     let mut exprs = IdVec::new();
     let mut res = IdVec::new();
+    let mut chains = IdVec::new();
     for _ in body.exprs.iter() {
         exprs.push(error);
         res.push(None);
+        chains.push(None);
     }
     let mut pats = IdVec::new();
     for _ in body.pats.iter() {
@@ -597,6 +607,7 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         succ: Vec::new(),
     });
     BodyTypes {
+        chains,
         uncoerced: exprs.clone(),
         exprs,
         pats,
@@ -859,6 +870,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Expr::Binary(op, left, right) => self.binary(op, left, right, id, expected),
             Expr::Force(value) => {
                 let ty = self.value(value, None);
+                let ty = self.chain_input(id, value, ty, false);
                 match self.table.values[ty] {
                     TypeData::Optional(inner) => inner,
                     TypeData::Error | TypeData::Never | TypeData::Foreign => ty,
@@ -884,14 +896,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Expr::Member {
                 receiver,
                 name,
-                optional: false,
-            } => self.member(receiver, name, id),
+                optional,
+            } => self.member(receiver, name, id, optional),
             Expr::Call {
                 callee,
                 args,
                 type_args,
-                optional: false,
-            } => self.call(callee, args, &type_args, id),
+                optional,
+            } => self.call(callee, args, &type_args, id, optional),
             Expr::Range { from, to, .. } => {
                 let int = self.table.put(TypeData::Int);
                 self.value(from, Some(int));
@@ -998,6 +1010,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.diagnostics.push(unsupported(span, "A function value"));
             }
             self.table.put(TypeData::Error)
+        } else {
+            ty
+        };
+        let ty = if let Some(chain) = &mut self.out.chains[id] {
+            chain.inner = ty;
+            if chain.nullable && !matches!(self.table.values[ty], TypeData::Void) {
+                self.table.optional(ty)
+            } else {
+                ty
+            }
         } else {
             ty
         };
@@ -1559,7 +1581,36 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
 
-    fn member(&mut self, receiver: ExprId, name: Symbol, id: ExprId) -> TypeId {
+    fn chain_input(&mut self, id: ExprId, input: ExprId, ty: TypeId, optional: bool) -> TypeId {
+        let previous = (!self.body.parenthesized.contains(&input))
+            .then_some(self.out.chains[input])
+            .flatten();
+        if !optional && previous.is_none() {
+            return ty;
+        }
+        let mut chain = previous.unwrap_or(ChainType {
+            inner: ty,
+            nullable: false,
+        });
+        if optional {
+            if let TypeData::Optional(inner) = self.table.values[chain.inner] {
+                chain.inner = inner;
+                chain.nullable = true;
+            } else if !matches!(
+                self.table.values[chain.inner],
+                TypeData::Error | TypeData::Never
+            ) {
+                self.error(
+                    "redundant-null-check",
+                    self.spans.exprs[id],
+                    "This value is never `null`; remove `?.`.",
+                );
+            }
+        }
+        self.out.chains[id] = Some(chain);
+        chain.inner
+    }
+    fn member(&mut self, receiver: ExprId, name: Symbol, id: ExprId, optional: bool) -> TypeId {
         let word = self.name(name).to_owned();
         if let Expr::Name(owner) = self.body.exprs[receiver]
             && self.name(owner) == "Math"
@@ -1592,6 +1643,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
         }
         let ty = self.value(receiver, None);
+        let ty = self.chain_input(id, receiver, ty, optional);
         if matches!(self.table.values[ty], TypeData::Error) {
             return ty;
         }
@@ -1681,6 +1733,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         args: Vec<Arg>,
         type_args: &[crate::TypeExprId],
         id: ExprId,
+        optional: bool,
     ) -> TypeId {
         let span = self.spans.exprs[id];
         if let Expr::Name(name) = self.body.exprs[callee]
@@ -1691,6 +1744,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let outer_callee = self.callee.replace(callee);
         let ty = self.value(callee, None);
+        let ty = self.chain_input(id, callee, ty, optional);
         self.callee = outer_callee;
         if !type_args.is_empty() {
             self.diagnostics
@@ -2397,8 +2451,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if matches!(self.table.values[self.out.exprs[id]], TypeData::Error) {
             return;
         }
+        if self.out.chains[id].is_some() {
+            self.error(
+                "assign-through-optional-chain",
+                self.spans.exprs[id],
+                "Test the receiver for `null` before assigning its field.",
+            );
+            return;
+        }
         let mut root = id;
         loop {
+            if self.out.chains[root].is_some() {
+                break;
+            }
             match self.body.exprs[root] {
                 Expr::Member { receiver, .. }
                     if matches!(
@@ -2764,6 +2829,31 @@ mod tests {
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
     }
+    #[test]
+    fn optional_chain_parts_keep_field_resolutions_and_inner_types() {
+        let (hir, _, typed) = checked(
+            "type Leaf = { text: string }; type Root = { leaf?: Leaf }; fn root(value: Root?): Root? { return value }; export fn main() { print(root(null)?.leaf!.text) }",
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let (body_id, body) = hir.bodies.iter().last().unwrap();
+        let checked = &typed.bodies[body_id];
+        for (id, expression) in body.exprs.iter() {
+            if let Expr::Member { name, .. } = expression {
+                assert!(checked.res[id].is_some(), "{id:?}: {expression:?}");
+                let chain = checked.chains[id].expect("member belongs to the chain");
+                assert!(chain.nullable);
+                if hir.names.name(*name) == "text" {
+                    assert_eq!(typed.types[chain.inner], TypeData::String);
+                    assert_eq!(
+                        typed.types[checked.exprs[id]],
+                        TypeData::Optional(chain.inner)
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn checked_unwrap_places_keep_the_mutability_of_their_root() {
         let (hir, _, typed) = checked(

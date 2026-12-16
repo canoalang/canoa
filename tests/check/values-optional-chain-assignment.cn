@@ -1,0 +1,8 @@
+type Leaf = { text: string }
+type Root = { leaf?: Leaf }
+
+export fn bad(value: Root?) {
+  value?.leaf = null //~ assign-through-optional-chain
+}
+
+export fn main() {}

@@ -1,0 +1,8 @@
+type Leaf = { text: string }
+type Root = { leaf?: Leaf }
+
+export fn bad(value: Root) {
+  print(value?.leaf) //~ redundant-null-check
+}
+
+export fn main() {}
