@@ -817,6 +817,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     {
                         t
                     }
+                    UnOp::Neg if matches!(self.table.values[t], TypeData::Optional(_)) => {
+                        self.error(
+                            "optional-operand",
+                            span,
+                            format!(
+                                "`{}` can be `null`. Test it first, or write `{} ?? 0`.",
+                                self.text(value),
+                                self.text(value)
+                            ),
+                        );
+                        self.table.put(TypeData::Error)
+                    }
                     _ => {
                         self.error(
                             if op == UnOp::BitNot {
@@ -1416,6 +1428,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
         }
         let context = expected
+            .map(|ty| match self.table.values[ty] {
+                TypeData::Optional(inner) => inner,
+                _ => ty,
+            })
             .filter(|ty| self.record_fields(*ty).is_some())
             .or_else(|| {
                 let first = spreads.values().next().copied()?;
@@ -1586,6 +1602,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let ty = self.value(receiver, None);
         if matches!(self.table.values[ty], TypeData::Error) {
             return ty;
+        }
+        if matches!(self.table.values[ty], TypeData::Optional(_)) {
+            self.error(
+                "optional-member",
+                self.spans.exprs[id],
+                format!(
+                    "`{}` can be `null`. Test for `null` before reading `{word}`.",
+                    self.text(receiver)
+                ),
+            );
+            return self.table.put(TypeData::Error);
         }
         match self.table.values[ty].clone() {
             TypeData::Named(def, _) => {
@@ -1903,6 +1930,30 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.bool(left, left_ty);
             self.bool(right, right_ty);
             return self.table.put(TypeData::Bool);
+        }
+        if !matches!(op, BinOp::Eq | BinOp::Ne)
+            && (matches!(self.table.values[left_ty], TypeData::Optional(_))
+                || matches!(self.table.values[right_ty], TypeData::Optional(_)))
+        {
+            let value = if matches!(self.table.values[left_ty], TypeData::Optional(_)) {
+                left
+            } else {
+                right
+            };
+            let compare = matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge);
+            self.error(
+                if compare {
+                    "optional-compare"
+                } else {
+                    "optional-operand"
+                },
+                self.spans.exprs[value],
+                format!(
+                    "`{}` can be `null`. Test for `null` first.",
+                    self.text(value)
+                ),
+            );
+            return self.table.put(TypeData::Error);
         }
         if matches!(self.table.values[left_ty], TypeData::Int) {
             let trap = if op == BinOp::Rem && self.literal_int(right) == Some(0) {
@@ -2628,6 +2679,54 @@ mod tests {
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
     }
+    #[test]
+    fn optional_record_context_reaches_the_record_literal() {
+        let (hir, sigs, typed) = checked(
+            "type User = { name: string }; export fn user(): User? { return { name: \"Ada\" } }; export fn main() {}",
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+    }
+
+    #[test]
+    fn optional_uses_require_a_non_null_value() {
+        for (function, error) in [
+            (
+                "export fn f(value: User?) { print(value.name) }",
+                "optional-member",
+            ),
+            (
+                "export fn f(value: int?) { print(value + 1) }",
+                "optional-operand",
+            ),
+            (
+                "export fn f(value: int?) { print(-value) }",
+                "optional-operand",
+            ),
+            (
+                "export fn f(value: int?) { print(value < 1) }",
+                "optional-compare",
+            ),
+        ] {
+            let source =
+                format!("type User = {{ name: string }}; {function}; export fn main() {{}}");
+            let (hir, _, typed) = checked(&source);
+            assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+            assert_eq!(
+                typed.diagnostics.len(),
+                1,
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+            assert_eq!(
+                typed.diagnostics[0].code,
+                crate::diag::row(error).0,
+                "{source}"
+            );
+        }
+    }
+
     #[test]
     fn optional_operator_errors_and_redundant_checks_do_not_cascade() {
         for (function, error) in [
