@@ -1,0 +1,2 @@
+export type MutableList = { value: int }
+export fn mutableListOf(value: int): MutableList { return { value } }

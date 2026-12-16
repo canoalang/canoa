@@ -1,0 +1,10 @@
+import { MutableList, mutableListOf } from "./model"
+export fn main() {
+  let values: MutableList[] = [mutableListOf(1)]
+  const saved = values
+  values.push(mutableListOf(2))
+  values[0].value = 3
+  print(values[0].value); print(saved[0].value)
+  const combined = [...values, mutableListOf(4)]
+  print(combined.last()!.value)
+}

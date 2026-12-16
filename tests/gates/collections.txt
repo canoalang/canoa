@@ -28,3 +28,4 @@ conformance/run/types/arrays-reorder
 conformance/run/types/arrays-swap-outside
 conformance/run/types/arrays-swap-receiver-outside
 conformance/run/types/arrays-swap-wide
+conformance/run/types/arrays-native-names
