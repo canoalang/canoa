@@ -67,12 +67,20 @@ enum Rule {
     Restrict(Version, Cases),
     Write(ExprId),
 }
+#[derive(Clone, Copy)]
+enum Cause {
+    Write(Span),
+    Call(ExprId),
+}
 struct Value {
     path: PathId,
     rule: Rule,
     cases: Cases,
     users: Vec<Version>,
     reads: Vec<ExprId>,
+    test: Option<Span>,
+    past: Option<(Version, Cause)>,
+    prior: Option<Version>,
 }
 /// Type checking and flow propagation have separate sparse work lists. Each
 /// queues only the actual users of an input that changed.
@@ -123,6 +131,9 @@ impl Flow {
             cases,
             users: Vec::new(),
             reads: Vec::new(),
+            test: None,
+            past: None,
+            prior: None,
         });
         self.queued.push(false);
         self.enqueue(id);
@@ -193,6 +204,81 @@ impl Flow {
             }
         }
         reads
+    }
+    fn ended_facts(
+        &self,
+        typed: &BodyTypes,
+        types: &IdVec<TypeId, TypeData>,
+    ) -> Vec<Option<(Span, Cause)>> {
+        fn spread<T: Copy>(values: &mut [Option<T>], users: &[Vec<Version>]) {
+            let mut pending: std::collections::VecDeque<_> = values
+                .iter()
+                .enumerate()
+                .filter_map(|(id, value)| value.is_some().then_some(id))
+                .collect();
+            while let Some(id) = pending.pop_front() {
+                for &user in &users[id] {
+                    if values[user].is_none() {
+                        values[user] = values[id];
+                        pending.push_back(user);
+                    }
+                }
+            }
+        }
+        let mut tests: Vec<_> = self.values.iter().map(|value| value.test).collect();
+        let mut users = vec![Vec::new(); self.values.len()];
+        for (id, value) in self.values.iter().enumerate() {
+            if value.test.is_none() {
+                match &value.rule {
+                    Rule::Join(inputs) | Rule::LoopPhi(inputs) => {
+                        for &input in inputs {
+                            users[input].push(id);
+                        }
+                    }
+                    Rule::Restrict(input, _) => users[*input].push(id),
+                    _ => {}
+                }
+            }
+        }
+        spread(&mut tests, &users);
+        let mut ended = vec![None; self.values.len()];
+        for list in &mut users {
+            list.clear();
+        }
+        for (id, value) in self.values.iter().enumerate() {
+            if value.test.is_some() {
+                continue;
+            }
+            if let Some((before, cause)) = value.past {
+                if let Some(test) = tests[before] {
+                    ended[id] = Some((test, cause));
+                } else {
+                    users[before].push(id);
+                }
+            } else {
+                match &value.rule {
+                    Rule::Join(inputs) | Rule::LoopPhi(inputs) => {
+                        for &input in inputs {
+                            users[input].push(id);
+                        }
+                    }
+                    Rule::Restrict(input, _) => users[*input].push(id),
+                    Rule::Write(expr)
+                        if matches!(
+                            types[typed.uncoerced[*expr]],
+                            TypeData::Optional(_) | TypeData::Error | TypeData::Foreign
+                        ) =>
+                    {
+                        if let Some(prior) = value.prior {
+                            users[prior].push(id);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        spread(&mut ended, &users);
+        ended
     }
     #[cfg(test)]
     pub(super) fn version_counts(&self) -> (usize, usize) {
@@ -677,7 +763,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         for path in self.call_writes(expression) {
             self.kill(path);
         }
-        self.call(None);
+        self.call(None, expression);
     }
     fn discover_effects(&mut self, expression: ExprId, loops: &mut Vec<StmtId>) {
         match &self.check.body.exprs[expression] {
@@ -766,7 +852,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         self.journal.push((path, self.environment[path]));
         self.environment[path] = value;
         if self.flow.paths[path].shared {
-            if value == self.flow.paths[path].initial {
+            if matches!(self.flow.values[value].rule, Rule::All) {
                 self.refined_shared.remove(&path);
             } else {
                 self.refined_shared.insert(path);
@@ -778,7 +864,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             let (path, value) = self.journal.pop().expect("journal entry");
             self.environment[path] = value;
             if self.flow.paths[path].shared {
-                if value == self.flow.paths[path].initial {
+                if matches!(self.flow.values[value].rule, Rule::All) {
                     self.refined_shared.remove(&path);
                 } else {
                     self.refined_shared.insert(path);
@@ -879,17 +965,40 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             self.set(child, self.flow.paths[child].initial);
         }
     }
+    fn kill_at(&mut self, path: PathId, cause: Cause) {
+        if !self.live {
+            return;
+        }
+        for index in 0..self.flow.paths[path].descendants.len() {
+            let child = self.flow.paths[path].descendants[index];
+            let before = self.environment[child];
+            if !matches!(self.flow.values[before].rule, Rule::All) {
+                let version = self.flow.value(child, Rule::All);
+                self.flow.values[version].past = Some((before, cause));
+                self.set(child, version);
+            }
+        }
+    }
     fn write(&mut self, path: PathId, value: Option<ExprId>) {
-        self.kill(path);
+        self.write_at(path, value, None);
+    }
+    fn write_at(&mut self, path: PathId, value: Option<ExprId>, cause: Option<Cause>) {
+        if let Some(cause) = cause {
+            self.kill_at(path, cause);
+        } else {
+            self.kill(path);
+        }
         if self.live
             && self.flow.paths[path].tracked
             && let Some(value) = value
         {
+            let prior = self.environment[path];
             let version = self.flow.value(path, Rule::Write(value));
+            self.flow.values[version].prior = Some(prior);
             self.set(path, version);
         }
     }
-    fn call(&mut self, exempt: Option<Root>) {
+    fn call(&mut self, exempt: Option<Root>, expression: ExprId) {
         if !self.live {
             return;
         }
@@ -900,7 +1009,14 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             .filter(|path| Some(self.flow.paths[*path].root) != exempt)
             .collect();
         for path in paths {
-            self.set(path, self.flow.paths[path].initial);
+            self.kill_at(path, Cause::Call(expression));
+        }
+    }
+    fn refine_test(&mut self, path: PathId, mask: Cases, span: Span) {
+        let non_null = !mask.has_null();
+        self.refine(path, mask);
+        if self.live && non_null && self.flow.paths[path].tracked {
+            self.flow.values[self.environment[path]].test = Some(span);
         }
     }
     fn is_call(&self, expression: ExprId) -> bool {
@@ -1044,7 +1160,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 self.current = yes_block;
                 for (path, yes, _) in &refinements {
                     if let Some(yes) = yes {
-                        self.refine(*path, yes.clone());
+                        self.refine_test(*path, yes.clone(), self.check.spans.exprs[expression]);
                     }
                 }
                 let yes = self.capture(checkpoint, u32::MAX);
@@ -1053,7 +1169,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 self.current = no_block;
                 for (path, _, no) in refinements {
                     if let Some(no) = no {
-                        self.refine(path, no);
+                        self.refine_test(path, no, self.check.spans.exprs[expression]);
                     }
                 }
                 let no = self.capture(checkpoint, u32::MAX);
@@ -1071,7 +1187,11 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         let (yes_block, no_block) = self.split();
         self.current = yes_block;
         if let Some(path) = self.expression_paths[left.index()] {
-            self.refine(path, self.flow.paths[path].all.without(0));
+            self.refine_test(
+                path,
+                self.flow.paths[path].all.without(0),
+                self.check.spans.exprs[left],
+            );
         }
         let yes = self.capture(checkpoint, u32::MAX);
         self.rollback(checkpoint);
@@ -1307,7 +1427,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 } else if self.is_call(expression) {
                     let exempt = self.expression_paths[expression.index()]
                         .map(|path| self.flow.paths[path].root);
-                    self.call(exempt);
+                    self.call(exempt, expression);
                 }
             }
         }
@@ -1484,7 +1604,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         changed.dedup();
         let mut phis = Vec::new();
         for path in changed {
-            if self.environment[path] != self.flow.paths[path].initial {
+            if !matches!(self.flow.values[self.environment[path]].rule, Rule::All) {
                 let phi = self
                     .flow
                     .value(path, Rule::LoopPhi(vec![self.environment[path]]));
@@ -1587,7 +1707,11 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                         this.mark_store(place);
                         this.mark_write(place);
                         if let Some(path) = this.write_paths[place.index()] {
-                            this.write(path, Some(value));
+                            this.write_at(
+                                path,
+                                Some(value),
+                                Some(Cause::Write(this.check.spans.stmts[statement])),
+                            );
                         }
                     });
                     let joined = self.merge(&[parts.yes, missing]);
@@ -1597,7 +1721,11 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     self.mark_store(place);
                     self.mark_write(place);
                     if let Some(path) = self.write_paths[place.index()] {
-                        self.write(path, Some(value));
+                        self.write_at(
+                            path,
+                            Some(value),
+                            Some(Cause::Write(self.check.spans.stmts[statement])),
+                        );
                     }
                 }
             }
@@ -1792,6 +1920,7 @@ impl BodyCheck<'_, '_> {
             self.out.store_narrowed[id] = flow.store_reads[id.index()]
                 .is_some_and(|value| !flow.values[value].cases.has_null());
         }
+        self.add_flow_notes();
         if matches!(self.body.exprs[self.body.root], Expr::Block(_)) {
             let completes = self.flow.as_ref().expect("flow graph").completes;
             let ty = self.table.put(if completes {
@@ -1801,6 +1930,99 @@ impl BodyCheck<'_, '_> {
             });
             self.out.exprs[self.body.root] = ty;
             self.out.uncoerced[self.body.root] = ty;
+        }
+    }
+    fn add_flow_notes(&mut self) {
+        let flow = self.flow.as_ref().expect("settled flow graph");
+        let ended = flow.ended_facts(&self.out, &self.table.values);
+        let expressions: FxHashMap<_, _> = self
+            .spans
+            .exprs
+            .iter()
+            .map(|(id, span)| (*span, id))
+            .collect();
+        let codes = [
+            "optional-member",
+            "optional-operand",
+            "optional-compare",
+            "type-mismatch",
+            "payload-needs-narrowing",
+        ]
+        .map(|name| crate::diag::row(name).0);
+        let mut notes = Vec::new();
+        for (index, diagnostic) in self.diagnostics.entries.iter().enumerate() {
+            let Some(diagnostic) = diagnostic else {
+                continue;
+            };
+            if !codes.contains(&diagnostic.code) {
+                continue;
+            }
+            let Some(&expression) = expressions.get(&diagnostic.span) else {
+                continue;
+            };
+            let operand = match self.body.exprs[expression] {
+                Expr::Member { receiver, .. }
+                    if diagnostic.code == crate::diag::row("optional-member").0 =>
+                {
+                    receiver
+                }
+                Expr::Unary(_, value) => value,
+                _ => expression,
+            };
+            let Some(version) = flow.reads[operand.index()] else {
+                continue;
+            };
+            let Some((test, cause)) = ended[version] else {
+                continue;
+            };
+            let note = match cause {
+                Cause::Write(write) => format!(
+                    "The test on line {} ends at the assignment on line {}.",
+                    self.hir.lines.line(test.start) + 1,
+                    self.hir.lines.line(write.start) + 1
+                ),
+                Cause::Call(call) => {
+                    let root = match flow.paths[flow.values[version].path].root {
+                        Root::Local(local) => self.name(self.body.locals[local].name),
+                        Root::Global(def) => &self.sigs.defs[&def].name,
+                    };
+                    match self.body.exprs[call] {
+                        Expr::Call { callee, .. } => format!(
+                            "`{root}` can change in the call to `{}`. Take a `const` first: `const user = {root} ?? return`",
+                            self.text(callee)
+                        ),
+                        _ => {
+                            if let Some(Res::Def(def)) = self.out.res[call] {
+                                format!(
+                                    "When `{}` is first used, its initializer runs and can change `{root}`.",
+                                    self.sigs.defs[&def].name
+                                )
+                            } else if let Some((FnKey::Default(def, field), _)) =
+                                self.calls.iter().find(|(key, span)| {
+                                    matches!(key, FnKey::Default(..))
+                                        && *span == self.spans.exprs[call]
+                                })
+                                && let DefKind::Record { fields, .. } = &self.sigs.defs[def].kind
+                            {
+                                format!(
+                                    "The default of the field `{}` runs here and can change `{root}`.",
+                                    fields[*field as usize].name
+                                )
+                            } else {
+                                continue;
+                            }
+                        }
+                    }
+                }
+            };
+            notes.push((index, note));
+        }
+        for (index, note) in notes {
+            self.diagnostics.entries[index]
+                .as_mut()
+                .expect("live diagnostic")
+                .notes
+                .push(note);
         }
     }
     pub(super) fn finish_flow_graph(&mut self) {

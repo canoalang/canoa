@@ -3346,6 +3346,84 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_narrowing_fact_names_the_test_and_assignment() {
+        let (_, _, typed) = checked(
+            "type Note = { value: int }\nexport fn run(input: Note?) {\n  let current = input\n  if (current != null) {\n    current = null\n    print(current.value)\n  }\n}",
+        );
+        let error = typed
+            .diagnostics
+            .iter()
+            .find(|error| error.code == crate::diag::row("optional-member").0)
+            .unwrap();
+        assert_eq!(
+            error.notes,
+            ["The test on line 4 ends at the assignment on line 5."]
+        );
+    }
+
+    #[test]
+    fn ended_fact_notes_follow_field_paths_and_optional_arguments() {
+        for use_value in [
+            "print(current.value + 1)",
+            "accept(current.value)",
+            "print(-current.value)",
+        ] {
+            let source = format!(
+                "type Note = {{ value?: int }}\nfn accept(value: int) {{ print(value) }}\nexport fn run(input: Note) {{\n  let current = input\n  if (current.value != null) {{\n    current.value = null\n    {use_value}\n  }}\n}}"
+            );
+            let (_, _, typed) = checked(&source);
+            let error = typed.diagnostics.iter().find(|error| matches!(error.code, code if code == crate::diag::row("optional-operand").0 || code == crate::diag::row("type-mismatch").0)).unwrap();
+            assert_eq!(
+                error.notes,
+                ["The test on line 5 ends at the assignment on line 6."],
+                "{use_value}: {:?}",
+                typed.diagnostics
+            );
+        }
+    }
+
+    #[test]
+    fn shared_root_notes_name_normal_and_hidden_calls() {
+        for (setup, effect, expected) in [
+            (
+                "",
+                "touch()",
+                "`current` can change in the call to `touch`. Take a `const` first: `const user = current ?? return`",
+            ),
+            (
+                "const total: int = number();",
+                "_ = total",
+                "When `total` is first used, its initializer runs and can change `current`.",
+            ),
+            (
+                "type Box = { count: int = number() };",
+                "const box: Box = {}; print(box.count)",
+                "The default of the field `count` runs here and can change `current`.",
+            ),
+        ] {
+            let source = format!(
+                "type Note = {{ value: int }}; let current: Note? = null; fn touch() {{}}; fn number(): int {{ return 3 }}; {setup} export fn run() {{ if (current != null) {{ {effect}; print(current.value) }} }}"
+            );
+            let (_, _, typed) = checked(&source);
+            let error = typed
+                .diagnostics
+                .iter()
+                .find(|error| error.code == crate::diag::row("optional-member").0)
+                .unwrap();
+            assert_eq!(error.notes, [expected]);
+        }
+        let (_, _, typed) = checked(
+            "type Note = { value: int }; let current: Note? = null; const total: int = 1 + 2; export fn run() { if (current != null) { _ = total; print(current.value) } }",
+        );
+        assert!(
+            !typed
+                .diagnostics
+                .iter()
+                .any(|error| error.code == crate::diag::row("optional-member").0)
+        );
+    }
+
+    #[test]
     fn receiver_store_proofs_are_taken_after_rhs_call_effects() {
         for (binding, body, expected) in [
             (

@@ -40,3 +40,4 @@ check/types-narrow-record-never.cn
 check/types-narrow-non-path.cn
 conformance/run/traps/optional-nested-root-store
 conformance/run/traps/optional-nested-child-store
+check/types-narrow-invalidated.cn
