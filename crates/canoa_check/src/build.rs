@@ -1336,6 +1336,16 @@ impl<'a> Builder<'a> {
                     None => self.new_type(TypeExpr::Missing, span),
                 };
                 let ty = if self.kind(node) == K::OptionalType {
+                    if self.token(node, K::Question2).is_some()
+                        || matches!(self.types[inner], TypeExpr::Optional(_))
+                    {
+                        self.diagnostics.push(diag(
+                            "nested-optional",
+                            span,
+                            "An optional type cannot contain another optional type.",
+                        ));
+                        return self.new_type(TypeExpr::Missing, span);
+                    }
                     TypeExpr::Optional(inner)
                 } else {
                     TypeExpr::Array(inner)
@@ -2357,6 +2367,26 @@ mod tests {
         };
         assert!(assert.params[1].has_default);
         assert!(matches!(assert.params[1].ty, TypeText::Optional(_)));
+    }
+
+    #[test]
+    fn nested_optionals_are_rejected_in_signatures_fields_and_locals() {
+        for source in [
+            "export fn f(value: int??) {}",
+            "type R = { value: int?? }",
+            "export fn main() { const value: int?? = null }",
+        ] {
+            let parse = canoa_syntax::parse(source);
+            assert!(parse.errors.is_empty(), "{:?}", parse.errors);
+            let hir = build(FileId(10), source, &parse);
+            assert_eq!(hir.diagnostics.len(), 1, "{:?}", hir.diagnostics);
+            let diagnostic = &hir.diagnostics[0];
+            assert_eq!(diagnostic.code, crate::diag::row("nested-optional").0);
+            assert_eq!(
+                &source[diagnostic.span.start as usize..diagnostic.span.end as usize],
+                "int??"
+            );
+        }
     }
 
     #[test]
