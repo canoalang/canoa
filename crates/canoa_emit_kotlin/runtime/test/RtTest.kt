@@ -252,6 +252,37 @@ private fun arrayRanges(): Int {
     return 205
 }
 
+private fun filledArrays(): Int {
+    var copies = 0
+    val source = mutableListOf(1)
+    val values = cnArrFilled(3L, source) { copies++; it.toMutableList() }
+    expectEq("filled copy count", copies, 3)
+    values[0].add(2)
+    expectEq("filled source independent", source, listOf(1))
+    expectEq("filled second independent", values[1], listOf(1))
+    expectEq("filled third independent", values[2], listOf(1))
+    copies = 0
+    expectEq("filled empty", cnArrFilled(0L, source) { copies++; it.toMutableList() }, emptyList<Int>())
+    expectEq("empty has no copies", copies, 0)
+    for (count in listOf(-1L, -9007199254740991L)) {
+        expectEq("filled negative", result { cnArrFilled(count, source) { copies++; it.toMutableList() }; "ok" }, "trap: invalid argument")
+    }
+    expectEq("negative has no copies", copies, 0)
+    for (count in listOf(2147483648L, 9007199254740991L)) {
+        var limited = false
+        try {
+            cnArrFilled(count, source) { copies++; it.toMutableList() }
+        } catch (error: OutOfMemoryError) {
+            limited = error.message == "canoa: array size limit"
+        }
+        expectEq("filled size limit", limited, true)
+    }
+    expectEq("limit has no copies", copies, 0)
+    expectEq("filled optional", cnArrFilled(2L, null as Long?) { it }, listOf(null, null))
+    expectEq("filled plain", cnArrFilled(3L, 7L) { it }, listOf(7L, 7L, 7L))
+    return 14
+}
+
 private fun check(floatPath: String, edgePath: String) {
     println("ok float text ${floatText(floatPath)}")
     val old = cnOldDoubleText
@@ -262,6 +293,7 @@ private fun check(floatPath: String, edgePath: String) {
     println("ok indexes ${indexes()}")
     println("ok arrays ${arrays()}")
     println("ok array ranges ${arrayRanges()}")
+    println("ok filled arrays ${filledArrays()}")
     println("ok strings ${strings()}")
     println("ok cells ${cells()}")
     println("ok printing ${printing()}")
@@ -294,6 +326,11 @@ private fun trap(name: String): Int =
             "limit" -> throw StackOverflowError()
             "array-index" -> cnIndex(-1L, 1).toLong()
             "array-limit" -> cnGrow(Int.MAX_VALUE).toLong()
+            "array-filled-negative" -> { cnArrFilled(-1L, 1L) { it }; 0L }
+            "array-filled-limit" -> {
+                cnArrFilled(2147483648L, 1L) { cnPrint { out -> out.append("copied") }; it }
+                0L
+            }
             "big" -> {
                 // More than the buffer: earlier lines first, then the big line at once, then a trap.
                 val big = "x".repeat(70000)

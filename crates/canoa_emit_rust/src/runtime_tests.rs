@@ -309,6 +309,25 @@ fn array_ranges_clamp_and_splice_moves_removed_values() {
 }
 
 #[test]
+fn filled_arrays_check_counts_and_copy_nested_values() {
+    assert_eq!(cn_rt::arr_filled(3, 7), [7, 7, 7]);
+    assert!(cn_rt::arr_filled(0, vec![1]).is_empty());
+    for count in [-1, -9_007_199_254_740_991] {
+        assert_eq!(
+            run(|| cn_rt::arr_filled(count, 1)),
+            Err("canoa: trap: invalid argument".into())
+        );
+    }
+    let original = vec![1];
+    let mut values = cn_rt::arr_filled(2, original.clone());
+    values[0].push(2);
+    assert_eq!(values[1], [1]);
+    assert_eq!(original, [1]);
+    assert_eq!(cn_rt::arr_filled(2, None::<i64>), [None, None]);
+    assert_eq!(cn_rt::arr_filled(2_147_483_647, ()).len(), 2_147_483_647);
+}
+
+#[test]
 #[allow(clippy::disallowed_methods, clippy::disallowed_types)]
 fn array_size_limits_cannot_be_caught_as_traps() {
     use std::process::Command;
@@ -326,13 +345,16 @@ fn array_size_limits_cannot_be_caught_as_traps() {
             "concat" => {
                 cn_rt::arr_concat(&values, &[&[()]]);
             }
+            "filled" => {
+                cn_rt::arr_filled(2_147_483_648, ());
+            }
             "size" => cn_rt::grow(2_147_483_648),
             _ => unreachable!(),
         }));
         return;
     }
     for scene in [
-        "push", "spread", "move", "front", "splice", "concat", "size",
+        "push", "spread", "move", "front", "splice", "concat", "filled", "size",
     ] {
         let output = Command::new(std::env::current_exe().expect("test executable"))
             .args([

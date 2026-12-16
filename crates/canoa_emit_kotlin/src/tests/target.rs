@@ -38,7 +38,7 @@ const STRICT: [&str; 7] = [
 ];
 
 /// The runs of the native runtime test: the mode `trap <name>`, its first line of standard error and its status.
-const TRAPS: [(&str, &str, i32); 16] = [
+const TRAPS: [(&str, &str, i32); 18] = [
     ("overflow", "canoa: trap: integer overflow", 70),
     ("division", "canoa: trap: division by zero", 70),
     ("rem", "canoa: trap: division by zero", 70),
@@ -52,6 +52,12 @@ const TRAPS: [(&str, &str, i32); 16] = [
     ("foreign", "canoa: trap: foreign exception", 70),
     ("limit", "java.lang.StackOverflowError", 70),
     ("array-index", "canoa: trap: index out of range", 70),
+    ("array-filled-negative", "canoa: trap: invalid argument", 70),
+    (
+        "array-filled-limit",
+        "java.lang.OutOfMemoryError: canoa: array size limit",
+        70,
+    ),
     (
         "array-limit",
         "java.lang.OutOfMemoryError: canoa: array size limit",
@@ -62,7 +68,7 @@ const TRAPS: [(&str, &str, i32); 16] = [
 ];
 
 /// What `check` of the native runtime test prints: one line for each group of checks.
-const CHECKS: &str = "ok float text 1285\nok float text for old JDKs 1285\nok edges 432\nok indexes 15\nok arrays 15\nok array ranges 205\nok strings 11\nok cells 6\nok printing 6\n";
+const CHECKS: &str = "ok float text 1285\nok float text for old JDKs 1285\nok edges 432\nok indexes 15\nok arrays 15\nok array ranges 205\nok filled arrays 14\nok strings 11\nok cells 6\nok printing 6\n";
 
 /// One run of `java`, with what it must print and how it must end.
 struct Job {

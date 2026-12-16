@@ -739,3 +739,9 @@ nonisolated public func cnSplice<T>(_ xs: inout [T], _ start: Int, _ count: Int,
     xs.replaceSubrange(start..<start + count, with: items)
     return removed
 }
+
+nonisolated public func cnFilled<T>(_ count: Int, _ value: T) -> [T] {
+    if count < 0 { cnTrap("invalid argument") }
+    cnArraySize(count)
+    return Array(repeating: value, count: count)
+}

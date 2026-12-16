@@ -215,12 +215,22 @@ fn the_runtime_passes_its_native_tests() {
             "before\nindex\nvalue\n",
             "index out of range",
         );
-        let limit = run(&array_program, &["array-limit"], None);
-        assert!(!limit.status.success());
-        assert_text(&limit.stdout, "before\n", "array limit flush");
-        let stderr = String::from_utf8_lossy(&limit.stderr);
-        assert!(stderr.contains("canoa: limit:"), "{stderr}");
-        assert!(!stderr.contains("canoa: trap:"), "{stderr}");
+        for count in ["-1", "-9007199254740991"] {
+            assert_trap(
+                &array_program,
+                &["array-filled-negative", count],
+                "before\n",
+                "invalid argument",
+            );
+        }
+        for scene in ["array-limit", "array-filled-limit"] {
+            let limit = run(&array_program, &[scene], None);
+            assert!(!limit.status.success());
+            assert_text(&limit.stdout, "before\n", "array limit flush");
+            let stderr = String::from_utf8_lossy(&limit.stderr);
+            assert!(stderr.contains("canoa: limit:"), "{stderr}");
+            assert!(!stderr.contains("canoa: trap:"), "{stderr}");
+        }
 
         for index in ["-1", "1", "9007199254740991"] {
             assert_trap(

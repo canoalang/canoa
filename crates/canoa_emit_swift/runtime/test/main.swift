@@ -116,6 +116,13 @@ case "array-ranges":
     precondition(cnSplice(&empty, 0, -1, []).isEmpty)
     precondition(cnSplice(&empty, 0, 9_007_199_254_740_991, []) == [nil, 7])
     precondition(empty.isEmpty)
+    precondition(cnFilled(3, 7) == [7, 7, 7])
+    precondition(cnFilled(0, [1]).isEmpty)
+    let fillSource = [1]
+    var filled = cnFilled(2, fillSource)
+    filled[0].append(2)
+    precondition(filled[1] == [1] && fillSource == [1])
+    precondition(cnFilled(2, Optional<Int>.none) == [nil, nil])
     print("ok array ranges")
     exit(0)
 case "array-index":
@@ -133,6 +140,15 @@ case "array-place":
     var values = [0]
     set(&values[cnPlace: index()], value())
     printLine("continued past the index trap")
+case "array-filled-negative":
+    cnStart(args)
+    printLine("before")
+    let count = args.count > 2 ? Int(args[2])! : -1
+    _ = cnFilled(count, 1)
+case "array-filled-limit":
+    cnStart(args)
+    printLine("before")
+    _ = cnFilled(2_147_483_648, 1)
 case "array-limit":
     cnStart(args)
     printLine("before")

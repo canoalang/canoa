@@ -65,6 +65,12 @@ fun <T> cnArrConcat(values: MutableList<T>, others: MutableList<MutableList<T>>)
     return result
 }
 
+fun <T> cnArrFilled(count: Long, value: T, copy: (T) -> T): MutableList<T> {
+    if (count < 0L) cnTrap("invalid argument")
+    if (count > Int.MAX_VALUE.toLong()) throw OutOfMemoryError("canoa: array size limit")
+    return MutableList(count.toInt()) { copy(value) }
+}
+
 /** The primitive-list growth path caps capacity before native Int arithmetic can wrap. */
 fun cnGrow(count: Int): Int {
     if (count == Int.MAX_VALUE) throw OutOfMemoryError("canoa: array size limit")

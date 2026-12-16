@@ -305,3 +305,11 @@ export function cn_concatAll<T>(xs: T[], others: T[][]): T[] {
   for (const part of others) cn_pushAll(result, part);
   return result;
 }
+
+export function cn_filled<T>(count: number, value: T, copy: (value: T) => T): T[] {
+  if (count < 0) cn_trap("invalid argument");
+  if (count > 2147483647) cn_sizeLimit();
+  const result: T[] = [];
+  for (let index = 0; index < count; ++index) result.push(copy(value));
+  return result;
+}

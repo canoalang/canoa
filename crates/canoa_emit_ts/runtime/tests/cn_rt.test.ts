@@ -14,6 +14,7 @@ import {
   cn_pushAll,
   cn_spliceAll,
   cn_concatAll,
+  cn_filled,
   cn_swap,
   cn_divTrap,
   cn_intPow,
@@ -161,6 +162,28 @@ check("concat independent container", concatSource.join(","), "2,3");
 check("concat ordered parts", concatCopy.join(","), "9,3,2,3");
 check("concat empty", cn_concatAll([], []).length, 0);
 
+let fillCopies = 0;
+const fillSource = [1];
+const copyFill = (value: number[]): number[] => { fillCopies++; return value.slice(); };
+const filled = cn_filled(3, fillSource, copyFill);
+check("filled copy count", fillCopies, 3);
+filled[0]!.push(2);
+check("filled source independent", fillSource.join(","), "1");
+check("filled second independent", filled[1]!.join(","), "1");
+check("filled third independent", filled[2]!.join(","), "1");
+fillCopies = 0;
+check("filled empty", cn_filled(0, fillSource, copyFill).length, 0);
+check("empty filled no copies", fillCopies, 0);
+for (const count of [-1, -9007199254740991]) {
+  let error: unknown;
+  try { cn_filled(count, fillSource, copyFill); } catch (caught) { error = caught; }
+  check("negative filled traps", cn_isTrap(error), true);
+  check("negative filled kind", (error as { message: string }).message, "canoa: trap: invalid argument");
+}
+check("negative filled no copies", fillCopies, 0);
+check("filled optional", cn_filled(2, null, (value) => value).join(","), ",");
+check("filled plain", cn_filled(3, 7, (value) => value).join(","), "7,7,7");
+
 const spliced = [1, 2, 3, 4];
 check("splice removed content", cn_spliceAll(spliced, -3, 2, [7]).join(","), "2,3");
 check("splice shrinks", spliced.join(","), "1,7,4");
@@ -201,7 +224,7 @@ const fullArray = new Proxy<number[]>([], {
 check("maximum array size is accepted", cn_sized(fullArray) === fullArray, true);
 cn_pushAll(fullArray, []);
 check("maximum prepend without growth", cn_spliceAll(fullArray, 0, 0, []).length, 0);
-for (const operation of [() => cn_concatAll(fullArray, [[1]]), cn_sizeLimit, () => cn_pushAll(fullArray, [1]), () => cn_spliceAll(fullArray, 0, 0, [1]),
+for (const operation of [() => cn_filled(2147483648, fillSource, copyFill), () => cn_filled(9007199254740991, fillSource, copyFill), () => cn_concatAll(fullArray, [[1]]), cn_sizeLimit, () => cn_pushAll(fullArray, [1]), () => cn_spliceAll(fullArray, 0, 0, [1]),
   () => cn_sized(new Proxy<number[]>([], { get: () => 2147483648 }))]) {
   let error: unknown;
   try { operation(); } catch (caught) { error = caught; }
@@ -209,6 +232,7 @@ for (const operation of [() => cn_concatAll(fullArray, [[1]]), cn_sizeLimit, () 
   check("array size is not a trap", cn_isTrap(error), false);
 }
 check("growth is checked before mutation", mutated, false);
+check("oversized filled no copies", fillCopies, 0);
 
 // ----- the trap protocol, in a child process (ERR2, ERR3; `execution.md`, sections 3.6, 3.7 and 5) -----
 
@@ -220,6 +244,7 @@ check("a RangeError of a program is no limit", cn_isLimit(new RangeError("toFixe
 const scenes: [string, string, string, number][] = [
   // [scene, standard output, first line of standard error, exit status]
   ["overflow", "before\n", "canoa: trap: integer overflow", 70],
+  ["array-filled-negative", "before\n", "canoa: trap: invalid argument", 70],
   ["division", "before\n", "canoa: trap: division by zero", 70],
   ["assert", "before\n", "canoa: trap: assertion failed", 70],
   ["trap", "before\n", "canoa: trap: two words", 70],
@@ -257,7 +282,7 @@ for (const [scene, stdout, stderr, status] of scenes) {
   check("limit: exit status", run.status, 70);
 }
 
-for (const scene of ["array-limit", "array-splice-limit", "array-concat-limit"]) {
+for (const scene of ["array-limit", "array-splice-limit", "array-concat-limit", "array-filled-limit"]) {
   const run = spawn.spawnSync(proc.execPath, [child, scene], { encoding: "utf8" });
   check("array limit: flushed output", run.stdout, "before\n");
   check("array limit: native text", run.stderr.startsWith("RangeError: Invalid array length"), true);

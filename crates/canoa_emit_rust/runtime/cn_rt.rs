@@ -573,3 +573,11 @@ pub fn arr_concat<T: Clone>(xs: &[T], others: &[&[T]]) -> Vec<T> {
     }
     result
 }
+
+pub fn arr_filled<T: Clone>(count: i64, value: T) -> Vec<T> {
+    if count < 0 {
+        trap("invalid argument");
+    }
+    grow(count as usize);
+    vec![value; count as usize]
+}
