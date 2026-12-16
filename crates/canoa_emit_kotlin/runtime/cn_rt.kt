@@ -30,6 +30,29 @@ fun <T> cnArrSwap(values: MutableList<T>, i: Long, j: Long) {
     values[second] = old
 }
 
+/** Clamp in Long before converting a position to a native Int. */
+private fun cnArrayPos(index: Long, count: Int): Int =
+    (if (index < 0L) index + count.toLong() else index).coerceIn(0L, count.toLong()).toInt()
+
+fun <T> cnArrSlice(values: MutableList<T>, start: Long, end: Long): MutableList<T> {
+    val first = cnArrayPos(start, values.size)
+    val last = maxOf(first, cnArrayPos(end, values.size))
+    return values.subList(first, last).toMutableList()
+}
+
+fun <T> cnArrSplice(values: MutableList<T>, start: Long, count: Long, items: MutableList<T>): MutableList<T> {
+    val first = cnArrayPos(start, values.size)
+    val removedCount = count.coerceIn(0L, (values.size - first).toLong()).toInt()
+    if (values.size.toLong() - removedCount + items.size > Int.MAX_VALUE.toLong()) {
+        throw OutOfMemoryError("canoa: array size limit")
+    }
+    val removed = values.subList(first, first + removedCount).toMutableList()
+    val inserted = if (items === values) items.toMutableList() else items
+    values.subList(first, first + removedCount).clear()
+    values.addAll(first, inserted)
+    return removed
+}
+
 /** The primitive-list growth path caps capacity before native Int arithmetic can wrap. */
 fun cnGrow(count: Int): Int {
     if (count == Int.MAX_VALUE) throw OutOfMemoryError("canoa: array size limit")

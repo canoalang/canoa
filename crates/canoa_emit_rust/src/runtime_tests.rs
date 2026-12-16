@@ -242,6 +242,67 @@ fn arrays_handle_signed_at_and_checked_growth() {
 }
 
 #[test]
+fn array_ranges_clamp_and_splice_moves_removed_values() {
+    let bounds = [
+        -9_007_199_254_740_991,
+        -5,
+        -4,
+        -1,
+        0,
+        2,
+        4,
+        9_007_199_254_740_991,
+    ];
+    let values = vec![vec![1], vec![2], vec![3], vec![4]];
+    for start in bounds {
+        for end in bounds {
+            let first = if start < 0 { 4 + start } else { start }.clamp(0, 4) as usize;
+            let last = if end < 0 { 4 + end } else { end }.clamp(0, 4) as usize;
+            let expected = values
+                .iter()
+                .skip(first)
+                .take(last.saturating_sub(first))
+                .cloned()
+                .collect::<Vec<_>>();
+            assert_eq!(cn_rt::arr_slice(&values, start, Some(end)), expected);
+        }
+    }
+    let mut copied = cn_rt::arr_slice(&values, 0, None);
+    copied[0].push(9);
+    assert_eq!(values[0], [1]);
+    assert!(cn_rt::arr_slice::<i64>(&[], -1, None).is_empty());
+    for start in bounds {
+        for count in bounds {
+            let mut actual = vec![1, 2, 3, 4];
+            let first = if start < 0 { 4 + start } else { start }.clamp(0, 4) as usize;
+            let count_clamped = count.clamp(0, (4 - first) as i64) as usize;
+            let removed = cn_rt::arr_splice(&mut actual, start, count, vec![8, 9]);
+            assert_eq!(removed, [1, 2, 3, 4][first..first + count_clamped]);
+            let expected = [1, 2, 3, 4][..first]
+                .iter()
+                .chain([8, 9].iter())
+                .chain([1, 2, 3, 4][first + count_clamped..].iter())
+                .copied()
+                .collect::<Vec<_>>();
+            assert_eq!(actual, expected);
+        }
+    }
+    let mut empty: Vec<Option<i64>> = Vec::new();
+    assert!(cn_rt::arr_splice(&mut empty, -1, i64::MAX, vec![None, Some(7)]).is_empty());
+    assert_eq!(cn_rt::arr_splice(&mut empty, 0, -1, vec![]), []);
+    assert_eq!(
+        cn_rt::arr_splice(&mut empty, 0, i64::MAX, vec![]),
+        [None, Some(7)]
+    );
+    assert!(empty.is_empty());
+    struct NotClone(i64);
+    let mut values = vec![NotClone(1), NotClone(2)];
+    let removed = cn_rt::arr_splice(&mut values, -1, 1, vec![NotClone(3)]);
+    assert_eq!(removed[0].0, 2);
+    assert_eq!(values[1].0, 3);
+}
+
+#[test]
 #[allow(clippy::disallowed_methods, clippy::disallowed_types)]
 fn array_size_limits_cannot_be_caught_as_traps() {
     use std::process::Command;
@@ -253,12 +314,15 @@ fn array_size_limits_cannot_be_caught_as_traps() {
             "spread" => cn_rt::spread(&mut values, &[()]),
             "move" => cn_rt::spread_move(&mut values, vec![()]),
             "front" => cn_rt::arr_insert_front(&mut values, vec![()]),
+            "splice" => {
+                cn_rt::arr_splice(&mut values, 0, 1, vec![(), ()]);
+            }
             "size" => cn_rt::grow(2_147_483_648),
             _ => unreachable!(),
         }));
         return;
     }
-    for scene in ["push", "spread", "move", "front", "size"] {
+    for scene in ["push", "spread", "move", "front", "splice", "size"] {
         let output = Command::new(std::env::current_exe().expect("test executable"))
             .args([
                 "--exact",

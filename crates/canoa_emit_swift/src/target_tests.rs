@@ -199,6 +199,9 @@ fn the_runtime_passes_its_native_tests() {
                 true,
             );
         }
+        let ranges = run(&array_program, &["array-ranges"], None);
+        assert_eq!(ranges.status.code(), Some(0), "{:?}", ranges);
+        assert_text(&ranges.stdout, "ok array ranges\n", "array ranges");
         let arrays = run(&array_program, &["arrays"], None);
         assert_eq!(arrays.status.code(), Some(0), "{:?}", arrays);
         assert_text(

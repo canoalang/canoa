@@ -196,6 +196,50 @@ private fun arrays(): Int {
     return cases.size
 }
 
+private fun arrayRanges(): Int {
+    val bounds = listOf(-9007199254740991L, -5L, -4L, -1L, 0L, 2L, 4L, 9007199254740991L)
+    val source = mutableListOf(1, 2, 3, 4)
+    for (start in bounds) {
+        for (end in bounds) {
+            val first = (if (start < 0L) 4L + start else start).coerceIn(0L, 4L).toInt()
+            val last = (if (end < 0L) 4L + end else end).coerceIn(0L, 4L).toInt()
+            expectEq("slice bounds", cnArrSlice(source, start, end), source.drop(first).take(maxOf(0, last - first)))
+            val count = end.coerceIn(0L, (4 - first).toLong()).toInt()
+            val values = source.toMutableList()
+            val removed = cnArrSplice(values, start, end, mutableListOf(8, 9))
+            expectEq("splice removed", removed, source.drop(first).take(count))
+            expectEq("splice remaining", values, source.take(first) + listOf(8, 9) + source.drop(first + count))
+        }
+    }
+    val copied = cnArrSlice(source, 0L, 9007199254740991L)
+    copied[0] = 9
+    expectEq("slice independent container", source, listOf(1, 2, 3, 4))
+    expectEq("empty slice", cnArrSlice(mutableListOf<Int>(), -1L, 1L), emptyList<Int>())
+    val aliased = mutableListOf(1, 2, 3)
+    expectEq("splice alias removed", cnArrSplice(aliased, 1L, 1L, aliased), listOf(2))
+    expectEq("splice alias remaining", aliased, listOf(1, 1, 2, 3, 3))
+    val empty = mutableListOf<Int?>()
+    expectEq("splice empty", cnArrSplice(empty, -1L, 9007199254740991L, mutableListOf(null, 7)), emptyList<Int?>())
+    expectEq("splice no-op", cnArrSplice(empty, 0L, -1L, mutableListOf()), emptyList<Int?>())
+    expectEq("splice remove all", cnArrSplice(empty, 0L, 9007199254740991L, mutableListOf()), listOf(null, 7))
+    expectEq("splice emptied", empty, emptyList<Int?>())
+    val full = object : AbstractMutableList<Int>() {
+        override val size: Int get() = Int.MAX_VALUE
+        override fun get(index: Int): Int = error("size check must precede reading")
+        override fun set(index: Int, element: Int): Int = error("size check must precede mutation")
+        override fun add(index: Int, element: Int) = error("size check must precede mutation")
+        override fun removeAt(index: Int): Int = error("size check must precede mutation")
+    }
+    var limited = false
+    try {
+        cnArrSplice(full, 0L, 1L, mutableListOf(1, 2))
+    } catch (error: OutOfMemoryError) {
+        limited = error.message == "canoa: array size limit"
+    }
+    expectEq("splice size before access", limited, true)
+    return 201
+}
+
 private fun check(floatPath: String, edgePath: String) {
     println("ok float text ${floatText(floatPath)}")
     val old = cnOldDoubleText
@@ -205,6 +249,7 @@ private fun check(floatPath: String, edgePath: String) {
     println("ok edges ${edges(edgePath)}")
     println("ok indexes ${indexes()}")
     println("ok arrays ${arrays()}")
+    println("ok array ranges ${arrayRanges()}")
     println("ok strings ${strings()}")
     println("ok cells ${cells()}")
     println("ok printing ${printing()}")

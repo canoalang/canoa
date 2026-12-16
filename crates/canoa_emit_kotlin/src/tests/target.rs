@@ -62,7 +62,7 @@ const TRAPS: [(&str, &str, i32); 16] = [
 ];
 
 /// What `check` of the native runtime test prints: one line for each group of checks.
-const CHECKS: &str = "ok float text 1285\nok float text for old JDKs 1285\nok edges 432\nok indexes 15\nok arrays 15\nok strings 11\nok cells 6\nok printing 6\n";
+const CHECKS: &str = "ok float text 1285\nok float text for old JDKs 1285\nok edges 432\nok indexes 15\nok arrays 15\nok array ranges 201\nok strings 11\nok cells 6\nok printing 6\n";
 
 /// One run of `java`, with what it must print and how it must end.
 struct Job {

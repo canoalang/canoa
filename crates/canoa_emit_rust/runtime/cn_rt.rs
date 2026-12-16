@@ -539,3 +539,23 @@ pub fn arr_swap<T>(xs: &mut [T], i: i64, j: i64) {
     }
     xs.swap(i as usize, j as usize);
 }
+
+/// Clamp a signed position before converting it to a native index.
+#[inline(always)]
+fn arr_pos(index: i64, len: usize) -> usize {
+    let len = len as i64;
+    (if index < 0 { index + len } else { index }).clamp(0, len) as usize
+}
+
+pub fn arr_slice<T: Clone>(xs: &[T], start: i64, end: Option<i64>) -> Vec<T> {
+    let start = arr_pos(start, xs.len());
+    let end = arr_pos(end.unwrap_or(xs.len() as i64), xs.len()).max(start);
+    xs[start..end].to_vec()
+}
+
+pub fn arr_splice<T>(xs: &mut Vec<T>, start: i64, count: i64, items: Vec<T>) -> Vec<T> {
+    let start = arr_pos(start, xs.len());
+    let count = count.clamp(0, (xs.len() - start) as i64) as usize;
+    grow(xs.len() - count + items.len());
+    xs.splice(start..start + count, items).collect()
+}

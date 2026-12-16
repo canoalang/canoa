@@ -720,3 +720,22 @@ nonisolated public func cnSwap<T>(_ xs: inout [T], _ i: Int, _ j: Int) {
     _ = cnIndex(j, xs.count)
     xs.swapAt(i, j)
 }
+
+@inline(__always) nonisolated private func cnArrayPos(_ index: Int, _ count: Int) -> Int {
+    return min(max(index < 0 ? index + count : index, 0), count)
+}
+
+nonisolated public func cnSlice<T>(_ xs: [T], _ start: Int, _ end: Int) -> [T] {
+    let start = cnArrayPos(start, xs.count)
+    let end = max(start, cnArrayPos(end, xs.count))
+    return Array(xs[start..<end])
+}
+
+nonisolated public func cnSplice<T>(_ xs: inout [T], _ start: Int, _ count: Int, _ items: [T]) -> [T] {
+    let start = cnArrayPos(start, xs.count)
+    let count = min(max(count, 0), xs.count - start)
+    cnArraySize(xs.count - count + items.count)
+    let removed = Array(xs[start..<start + count])
+    xs.replaceSubrange(start..<start + count, with: items)
+    return removed
+}

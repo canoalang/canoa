@@ -87,6 +87,37 @@ case "arrays":
     printLine(String(cnFlat(cnAt(optional, -1)) ?? -1))
     cnArraySize(2_147_483_647)
     exit(cnEnd(0))
+case "array-ranges":
+    let bounds = [-9_007_199_254_740_991, -5, -4, -1, 0, 2, 4, 9_007_199_254_740_991]
+    let source = [1, 2, 3, 4]
+    for start in bounds {
+        for end in bounds {
+            let first = min(max(start < 0 ? 4 + start : start, 0), 4)
+            let last = min(max(end < 0 ? 4 + end : end, 0), 4)
+            precondition(cnSlice(source, start, end) == Array(source.dropFirst(first).prefix(max(0, last - first))))
+            let count = min(max(end, 0), 4 - first)
+            var values = source
+            let removed = cnSplice(&values, start, end, [8, 9])
+            precondition(removed == Array(source.dropFirst(first).prefix(count)))
+            precondition(values == Array(source.prefix(first)) + [8, 9] + Array(source.dropFirst(first + count)))
+        }
+    }
+    var copied = cnSlice([[1], [2]], 0, 9_007_199_254_740_991)
+    let original = copied
+    copied[0].append(3)
+    precondition(original == [[1], [2]])
+    precondition(cnSlice([Int](), -1, 1).isEmpty)
+    var aliased = [1, 2, 3]
+    let inserted = aliased
+    precondition(cnSplice(&aliased, 1, 1, inserted) == [2])
+    precondition(aliased == [1, 1, 2, 3, 3])
+    var empty: [Int?] = []
+    precondition(cnSplice(&empty, -1, 9_007_199_254_740_991, [nil, 7]).isEmpty)
+    precondition(cnSplice(&empty, 0, -1, []).isEmpty)
+    precondition(cnSplice(&empty, 0, 9_007_199_254_740_991, []) == [nil, 7])
+    precondition(empty.isEmpty)
+    print("ok array ranges")
+    exit(0)
 case "array-index":
     cnStart(args)
     printLine("before")
