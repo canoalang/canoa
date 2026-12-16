@@ -250,6 +250,8 @@ impl Table {
                 (&self.values[got], &self.values[want]),
                 (TypeData::Int, TypeData::Float)
             )
+            || matches!(self.values[want], TypeData::Optional(inner)
+                if !matches!(self.values[got], TypeData::Optional(_)) && self.fits(got, inner))
     }
 }
 
@@ -989,11 +991,41 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return self.table.put(TypeData::Error);
         }
         match lit {
+            Lit::Null => match expected {
+                Some(ty)
+                    if matches!(
+                        self.table.values[ty],
+                        TypeData::Optional(_) | TypeData::Error
+                    ) =>
+                {
+                    ty
+                }
+                Some(ty) => {
+                    self.error(
+                        "type-mismatch",
+                        span,
+                        format!(
+                            "Expected `{}`, found `null`.",
+                            self.table.text(ty, self.sigs)
+                        ),
+                    );
+                    self.table.put(TypeData::Error)
+                }
+                None => {
+                    self.error("null-no-type", span, "Cannot tell the type of `null`. Write the type: `let name: string? = null`.");
+                    self.table.put(TypeData::Error)
+                }
+            },
             Lit::Bool(_) => self.table.put(TypeData::Bool),
             Lit::Str(_) => self.table.put(TypeData::String),
             Lit::Int(text) => {
-                let float =
-                    expected.is_some_and(|t| matches!(self.table.values[t], TypeData::Float));
+                let float = expected.is_some_and(|t| {
+                    let base = match self.table.values[t] {
+                        TypeData::Optional(inner) => inner,
+                        _ => t,
+                    };
+                    matches!(self.table.values[base], TypeData::Float)
+                });
                 if float {
                     if whole_literal_float(&text).is_some() {
                         self.table.put(TypeData::Float)
@@ -2444,6 +2476,78 @@ mod tests {
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
     }
+    #[test]
+    fn optional_conversion_does_not_convert_inside_an_optional() {
+        let mut table = Table::default();
+        let int = table.put(TypeData::Int);
+        let float = table.put(TypeData::Float);
+        let string = table.put(TypeData::String);
+        let optional_int = table.put(TypeData::Optional(int));
+        let optional_float = table.put(TypeData::Optional(float));
+        assert!(table.fits(int, optional_int));
+        assert!(table.fits(int, optional_float));
+        assert!(table.fits(float, optional_float));
+        assert!(!table.fits(optional_int, optional_float));
+        assert!(!table.fits(optional_int, int));
+        assert!(!table.fits(string, optional_int));
+    }
+
+    #[test]
+    fn null_requires_optional_context_and_reports_one_error_per_literal() {
+        let (hir, _, typed) = checked(
+            "export fn main() { const missing = null; const bad: int = null; print(missing); print(bad) }",
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        let codes: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                crate::diag::row("null-no-type").0,
+                crate::diag::row("type-mismatch").0
+            ]
+        );
+    }
+
+    #[test]
+    fn optional_literals_take_the_expected_type_and_values_lift_once() {
+        let source = r#"
+fn keep(value: int?): int? { return value }
+fn number(value: float?): float? { return value }
+export fn main() {
+  let value: int? = null
+  value = 1
+  keep(value)
+  number(1)
+  number(null)
+}
+"#;
+        let (hir, sigs, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let (_, main) = hir
+            .items
+            .iter()
+            .find(|(_, item)| hir.names.name(item.name) == "main")
+            .unwrap();
+        let ItemKind::Fn { body, .. } = main.kind else {
+            panic!("main function")
+        };
+        let body_types = &typed.bodies[body];
+        for (id, expr) in hir.bodies[body].exprs.iter() {
+            if let Expr::Lit(Lit::Null) = expr {
+                assert!(matches!(
+                    typed.types[body_types.exprs[id]],
+                    TypeData::Optional(_)
+                ));
+            }
+        }
+    }
+
     #[test]
     fn named_records_check_construction_projection_calls_and_nested_writes() {
         let source = r#"

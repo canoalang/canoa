@@ -1330,7 +1330,7 @@ impl<'a> Builder<'a> {
                 let fields = self.record_type_fields(node, true);
                 self.new_type(TypeExpr::Shape(fields), span)
             }
-            K::OptionalType | K::ArrayType if !user => {
+            K::OptionalType | K::ArrayType if !user || self.kind(node) == K::OptionalType => {
                 let inner = match self.child(node, is_type_kind) {
                     Some(inner) => self.ty(inner),
                     None => self.new_type(TypeExpr::Missing, span),
@@ -1939,10 +1939,7 @@ impl<'a> Builder<'a> {
             K::StringLit => Lit::Str(string_value(text).into()),
             K::TrueKw => Lit::Bool(true),
             K::FalseKw => Lit::Bool(false),
-            K::NullKw => {
-                self.later(node, "`null`");
-                return None;
-            }
+            K::NullKw => Lit::Null,
             K::CharLit => {
                 self.later(node, "A `char` literal");
                 return None;
@@ -2371,7 +2368,6 @@ mod tests {
                 CN2699 not-supported-yet `int[]`: An array type is not supported yet in this version.
                 CN2699 not-supported-yet `char`: The type `char` is not supported yet in this version.
                 CN2699 not-supported-yet `(x: int) => x`: A lambda is not supported yet in this version.
-                CN2699 not-supported-yet `null`: `null` is not supported yet in this version.
             "#]],
         );
     }
