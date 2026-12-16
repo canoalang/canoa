@@ -2749,6 +2749,19 @@ mod tests {
             checked("export const missing: int? = null; export fn main() { print(missing ?? 7) }");
         assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
         assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let declaration = hir
+            .summary
+            .decls
+            .iter()
+            .find(|declaration| declaration.name.as_ref() == "missing")
+            .unwrap();
+        let crate::DeclKind::Const(binding) = &declaration.kind else {
+            panic!("constant summary")
+        };
+        assert!(
+            binding.literal,
+            "null cannot execute a shared-state initializer"
+        );
         let (_, item) = hir
             .items
             .iter()

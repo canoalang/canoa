@@ -775,7 +775,7 @@ impl<'a> Builder<'a> {
             path: vec![Box::<str>::from(name)].into(),
             args: Box::new([]),
         });
-        let literal = inferred.is_some();
+        let literal = inferred.is_some() || matches!(body.exprs[root], Expr::Lit(Lit::Null));
         let init = self.finish(body, root);
         let binding = BindingText {
             ty: ty.map(|ty| self.text(ty)).or(inferred),
