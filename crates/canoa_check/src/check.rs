@@ -1348,7 +1348,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 args,
                 type_args,
                 optional,
-            } => self.call(callee, args, &type_args, id, optional),
+            } => {
+                if !optional && self.array_filled(callee).is_some() {
+                    self.filled_call(callee, args, &type_args, id, expected)
+                } else {
+                    self.call(callee, args, &type_args, id, optional)
+                }
+            }
             Expr::Range { from, to, .. } => {
                 let int = self.table.put(TypeData::Int);
                 self.value(from, Some(int));
@@ -2215,6 +2221,139 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 && parent.is_some_and(|p| p.name.as_ref() == owner))
             .then_some(*id)
         })
+    }
+    fn array_filled(&self, callee: ExprId) -> Option<DefId> {
+        let Expr::Member {
+            receiver,
+            name,
+            optional: false,
+        } = self.body.exprs[callee]
+        else {
+            return None;
+        };
+        let Expr::Name(owner) = self.body.exprs[receiver] else {
+            return None;
+        };
+        if self.name(owner) != "Array"
+            || self.name(name) != "filled"
+            || self.scopes.iter().any(|scope| scope.contains_key(&owner))
+            || matches!(self.out.res[receiver], Some(Res::Local(_)))
+        {
+            return None;
+        }
+        let def = self.prelude_member("Array", "filled")?;
+        if let Some(bindings) = self
+            .sigs
+            .scopes
+            .get(&self.file)
+            .and_then(|scope| scope.get("Array"))
+        {
+            let owner = self.sigs.defs[&def].owner;
+            if bindings
+                .iter()
+                .any(|binding| !matches!(binding, Binding::Def(id) if Some(*id) == owner))
+            {
+                return None;
+            }
+        }
+        Some(def)
+    }
+    fn filled_call(
+        &mut self,
+        callee: ExprId,
+        args: Vec<Arg>,
+        type_args: &[crate::TypeExprId],
+        id: ExprId,
+        expected: Option<TypeId>,
+    ) -> TypeId {
+        let def = self
+            .array_filled(callee)
+            .expect("static filled constructor");
+        let error = self.table.put(TypeData::Error);
+        let int = self.table.put(TypeData::Int);
+        if args.len() != 2 {
+            self.error(
+                "argument-count",
+                self.spans.exprs[id],
+                "Array.filled takes two arguments: count and value.",
+            );
+        }
+        if type_args.len() > 1 {
+            self.error(
+                "type-argument-count",
+                self.spans.exprs[id],
+                "Array.filled takes one type argument.",
+            );
+        }
+        let mut element = type_args.first().map(|ty| self.local_type(*ty));
+        if element.is_none() {
+            let expected = expected.map(|ty| match self.table.values[ty] {
+                TypeData::Optional(inner) => inner,
+                _ => ty,
+            });
+            element = expected.and_then(|ty| match self.table.values[ty] {
+                TypeData::Array(element) => Some(element),
+                TypeData::Error => Some(error),
+                _ => None,
+            });
+        }
+        for (position, argument) in args.iter().enumerate() {
+            let value = arg_expr(argument);
+            if !matches!(argument, Arg::Value(_)) {
+                let (code, message) = if matches!(argument, Arg::Mut(_)) {
+                    ("amp-not-expected", "This argument is a value, without `&`.")
+                } else {
+                    (
+                        "spread-argument",
+                        "This parameter takes one value, without a spread.",
+                    )
+                };
+                self.error(code, self.spans.exprs[value], message);
+                self.value(value, None);
+                if position == 1 {
+                    element = Some(error);
+                }
+                continue;
+            }
+            let want = if position == 0 {
+                Some(int)
+            } else if position == 1 {
+                element
+            } else {
+                Some(error)
+            };
+            if position == 1
+                && want.is_none()
+                && (self.empty_array(value)
+                    || matches!(self.body.exprs[value], Expr::Lit(Lit::Null)))
+            {
+                self.error(
+                    "cannot-infer",
+                    self.spans.exprs[id],
+                    "Cannot infer the element type. Write it: `Array.filled<int>(count, value)`.",
+                );
+                element = Some(error);
+                self.value(value, Some(error));
+            } else {
+                let ty = self.value(value, want);
+                if position == 1 {
+                    element = Some(element.unwrap_or(ty));
+                }
+            }
+        }
+        let element = element.unwrap_or(error);
+        let array = self.table.put(TypeData::Array(element));
+        let function = self.table.put(TypeData::Fn {
+            params: vec![int, element].into_boxed_slice(),
+            result: array,
+            is_async: false,
+        });
+        self.out.exprs[callee] = function;
+        self.out.uncoerced[callee] = function;
+        self.out.res[callee] = Some(Res::Def(def));
+        self.out.res[id] = Some(Res::Def(def));
+        self.event(id, EventKind::Call);
+        array
     }
     fn call(
         &mut self,

@@ -1174,7 +1174,8 @@ impl Body<'_> {
             | Intrinsic::ArrayReverse
             | Intrinsic::ArraySlice
             | Intrinsic::ArraySplice
-            | Intrinsic::ArrayConcat => true,
+            | Intrinsic::ArrayConcat
+            | Intrinsic::ArrayFilled => true,
         }
     }
 
@@ -1563,6 +1564,13 @@ impl Body<'_> {
                         w.text(".flatten()");
                     }
                 }
+            }
+            Intrinsic::ArrayFilled => {
+                w.text(&self.rt("arr_filled("));
+                self.expr(w, arg(call, 0), At::Any, Want::Natural);
+                w.text(", ");
+                self.expr(w, arg(call, 1), At::Any, Want::Owned);
+                w.text(")");
             }
             Intrinsic::ArrayConcat => {
                 w.text(&self.rt("arr_concat("));

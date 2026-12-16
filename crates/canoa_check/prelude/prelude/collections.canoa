@@ -3,6 +3,9 @@
 // `language/prelude-and-std.md`.
 
 impl Array<T> {
+  @intrinsic("array.filled")
+  fn filled(count: int, value: T): T[]
+
   @intrinsic("array.length") @property
   fn length(self): int
 

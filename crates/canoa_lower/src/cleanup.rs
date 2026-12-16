@@ -445,6 +445,9 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
             ) {
                 copy(value.ty);
             }
+            if matches!(call.callee, Callee::Intrinsic(Intrinsic::ArrayFilled)) {
+                copy(call.type_args[0]);
+            }
             if let Callee::Fn(reference) = &mut call.callee {
                 visit(reference);
             }

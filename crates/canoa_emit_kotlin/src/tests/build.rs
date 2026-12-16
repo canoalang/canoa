@@ -159,7 +159,8 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
     let ty = match key {
         Intrinsic::CorePrint | Intrinsic::CoreAssert | Intrinsic::ArrayPush => VOID,
         Intrinsic::CoreTrap => NEVER,
-        Intrinsic::ArrayConcat
+        Intrinsic::ArrayFilled
+        | Intrinsic::ArrayConcat
         | Intrinsic::ArraySplice
         | Intrinsic::ArraySlice
         | Intrinsic::ArrayAt

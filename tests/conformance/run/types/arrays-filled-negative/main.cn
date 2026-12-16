@@ -1,0 +1,2 @@
+fn mark(value: int): int { print(value); return value }
+export fn main() { _ = Array.filled(mark(-1), mark(4)) }

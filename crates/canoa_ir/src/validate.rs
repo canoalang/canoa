@@ -760,6 +760,31 @@ impl<'a, 'b> Visitor<'a, 'b> {
         if let Some(target) = self.ir.legal_for {
             require(info(key).targets.contains(target), "V7", e.origin);
         }
+        if key == Intrinsic::ArrayFilled {
+            require(c.args.len() == 2 && c.type_args.len() == 1, "V3", e.origin);
+            require(
+                c.args.iter().all(|arg| matches!(arg, Arg::Value(_))),
+                "V3",
+                e.origin,
+            );
+            let element = c.type_args[0];
+            self.is(
+                c.args[0].as_value().expect("filled count").ty,
+                Type::Int,
+                e.origin,
+            );
+            self.same(
+                c.args[1].as_value().expect("filled value").ty,
+                element,
+                e.origin,
+            );
+            require(
+                matches!(self.ty(e.ty, e.origin), Type::Array(inner) if *inner == element),
+                "V3",
+                e.origin,
+            );
+            return;
+        }
         if matches!(
             key,
             Intrinsic::ArrayLength
@@ -933,7 +958,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ArrayReverse
             | Intrinsic::ArraySlice
             | Intrinsic::ArraySplice
-            | Intrinsic::ArrayConcat => {
+            | Intrinsic::ArrayConcat
+            | Intrinsic::ArrayFilled => {
                 unreachable!("array intrinsic handled above")
             }
         };

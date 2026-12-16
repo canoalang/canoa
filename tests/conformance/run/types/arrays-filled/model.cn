@@ -1,0 +1,2 @@
+export type Note = { text: string }
+export fn note(): Note { return { text: "before" } }

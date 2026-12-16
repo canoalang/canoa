@@ -39,6 +39,7 @@ pub enum Intrinsic {
     ArraySlice,
     ArraySplice,
     ArrayConcat,
+    ArrayFilled,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -135,6 +136,7 @@ static STRING_COUNT: IntrinsicInfo = IntrinsicInfo {
     ..global("string.count", &[], Effect::Pure)
 };
 
+static ARRAY_FILLED: IntrinsicInfo = global("array.filled", &[PLAIN, PLAIN], Effect::MayTrap);
 static ARRAY_LENGTH: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     chain: ChainRole::Reducer,
@@ -273,6 +275,7 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::ArraySlice => &ARRAY_SLICE,
         Intrinsic::ArraySplice => &ARRAY_SPLICE,
         Intrinsic::ArrayConcat => &ARRAY_CONCAT,
+        Intrinsic::ArrayFilled => &ARRAY_FILLED,
     }
 }
 
@@ -281,7 +284,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 31] = [
+    const ALL: [Intrinsic; 32] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTrap,
@@ -313,6 +316,7 @@ mod tests {
         I::ArraySlice,
         I::ArraySplice,
         I::ArrayConcat,
+        I::ArrayFilled,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.

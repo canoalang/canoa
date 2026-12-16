@@ -74,3 +74,24 @@ export fn concat_arguments(values: int[]) {
   print(values.concat(...[values], values)) //~ spread-argument
   print(values.concat(&values)) //~ amp-not-expected
 }
+export fn filled_arguments(values: int[], optional: int?) {
+  print(Array.filled()) //~ argument-count
+  print(Array.filled(1)) //~ argument-count
+  print(Array.filled(1, 1, 1)) //~ argument-count
+  print(Array.filled(0.5, 1)) //~ type-mismatch
+  print(Array.filled(1, null)) //~ cannot-infer
+  print(Array.filled(1, [])) //~ cannot-infer
+  print(Array.filled<int, string>(1, 1)) //~ type-argument-count
+  print(Array.filled<int>(1, "text")) //~ type-mismatch
+  print(Array.filled<Missing>(1, 1)) //~ unknown-type
+  print(Array.filled(...values, 1)) //~ spread-argument
+  print(Array.filled(1, &values)) //~ amp-not-expected
+  const explicit_wrong: float[] = Array.filled<int>(1, 1) //~ type-mismatch
+  print(explicit_wrong.length)
+  const wrong: float[] = Array.filled(1, optional) //~ type-mismatch
+  print(wrong.length)
+}
+export fn filled_shadow() {
+  const Array = { filled: 9 }
+  print(Array.filled(1, 1)) //~ not-callable
+}

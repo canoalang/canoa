@@ -1262,8 +1262,11 @@ impl<'a, 'b> Function<'a, 'b> {
         intern(&mut self.ctx.out, ty)
     }
     fn temp(&mut self, expr: i::Expr, out: &mut Vec<i::Stmt>) -> i::Expr {
-        self.temps += 1;
         let ty = expr.ty;
+        self.temp_as(expr, ty, out)
+    }
+    fn temp_as(&mut self, expr: i::Expr, ty: i::TypeId, out: &mut Vec<i::Stmt>) -> i::Expr {
+        self.temps += 1;
         let origin = i::Origin::Made(origin_span(expr.origin));
         let local = self.locals.push(i::Local {
             name: i::Name::Temp {
@@ -2115,10 +2118,32 @@ impl<'a, 'b> Function<'a, 'b> {
         store: bool,
         origin: i::Origin,
     ) -> i::Expr {
+        let operation = intrinsic(key);
+        if operation == i::Intrinsic::ArrayFilled {
+            let i::Type::Array(element) = self.ctx.out.types[actual] else {
+                unreachable!("filled array type")
+            };
+            let mut arguments = Vec::new();
+            for (position, arg) in args.into_iter().enumerate() {
+                let h::Arg::Value(value) = arg else {
+                    unreachable!("checked filled value")
+                };
+                let value = self.expr(value, out, false);
+                let ty = if position == 0 { value.ty } else { element };
+                arguments.push(i::Arg::Value(self.temp_as(value, ty, out)));
+            }
+            let mut call = call(i::Callee::Intrinsic(operation), arguments, false, false);
+            call.type_args.push(element);
+            let result = i::Expr {
+                kind: i::ExprKind::Call(call),
+                ty: actual,
+                origin,
+            };
+            return self.convert_and_store(result, want, store);
+        }
         let h::Expr::Member { receiver, .. } = self.body.exprs[callee] else {
             unreachable!()
         };
-        let operation = intrinsic(key);
         if i::info(operation).changes_receiver {
             let mut target = if let Some(place) = self.chain_places.get(&receiver) {
                 place.clone()
@@ -3421,6 +3446,7 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "array.slice" => i::Intrinsic::ArraySlice,
         "array.splice" => i::Intrinsic::ArraySplice,
         "array.concat" => i::Intrinsic::ArrayConcat,
+        "array.filled" => i::Intrinsic::ArrayFilled,
         _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),
     }
 }

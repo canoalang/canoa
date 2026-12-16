@@ -1279,6 +1279,7 @@ impl<'a> Body<'a> {
                     w.text(")");
                 }
             }
+            Intrinsic::ArrayFilled => self.call_form(w, "cnFilled", args),
             Intrinsic::ArrayConcat => {
                 w.text("cnSpread([");
                 self.expr(w, arg(call, 0));

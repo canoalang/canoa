@@ -2282,9 +2282,18 @@ impl<'a> Builder<'a> {
     fn call(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
         let span = self.span(node);
         let optional = self.token(node, K::QuestionDot).is_some();
-        if let Some(args) = self.child(node, |k| k == K::TypeArgList) {
-            self.later(args, "A type argument");
-        }
+        let type_args = self
+            .child(node, |k| k == K::TypeArgList)
+            .map(|list| {
+                let types: Vec<_> = self
+                    .syn
+                    .children(list)
+                    .into_iter()
+                    .filter(|child| is_type_kind(self.kind(*child)))
+                    .collect();
+                types.into_iter().map(|ty| self.ty(ty)).collect()
+            })
+            .unwrap_or_default();
         let callee = self.expr_child(b, node);
         let mut args = Vec::new();
         if let Some(list) = self.child(node, |k| k == K::ArgList) {
@@ -2299,7 +2308,7 @@ impl<'a> Builder<'a> {
         b.expr(
             Expr::Call {
                 callee,
-                type_args: Vec::new(),
+                type_args,
                 args,
                 optional,
             },

@@ -48,9 +48,10 @@ enum Rt {
     SpliceAll,
     Swap,
     ConcatAll,
+    Filled,
 }
 
-const RT_NAMES: [&str; 22] = [
+const RT_NAMES: [&str; 23] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -73,6 +74,7 @@ const RT_NAMES: [&str; 22] = [
     "cn_spliceAll",
     "cn_swap",
     "cn_concatAll",
+    "cn_filled",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -1247,7 +1249,8 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ArrayReverse
                     | Intrinsic::ArraySlice
                     | Intrinsic::ArraySplice
-                    | Intrinsic::ArrayConcat => false,
+                    | Intrinsic::ArrayConcat
+                    | Intrinsic::ArrayFilled => false,
                     Intrinsic::ArrayPush => false,
                 },
             },
@@ -1483,6 +1486,29 @@ impl<'a> Printer<'a> {
             Callee::Intrinsic(key) => key,
         };
         match key {
+            Intrinsic::ArrayFilled => {
+                let element = call.type_args[0];
+                self.rt(w, Rt::Filled);
+                w.text(&format!("<{}>(", ts_type(self.ir, self.ty(element))));
+                self.expr(w, fx, arg(call, 0));
+                w.text(", ");
+                self.expr(w, fx, arg(call, 1));
+                w.text(", ");
+                if self.ir.classes[element] == canoa_ir::TypeClass::Owned {
+                    let index = self
+                        .ir
+                        .copy_fns
+                        .binary_search_by_key(&element, |copy| copy.of)
+                        .expect("filled element copy function");
+                    let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
+                        unreachable!()
+                    };
+                    w.text(&self.callee_name(reference));
+                } else {
+                    w.text("(cn_v) => cn_v");
+                }
+                w.text(")");
+            }
             Intrinsic::ArrayFirst | Intrinsic::ArrayLast => {
                 w.text("(");
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), true);

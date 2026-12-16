@@ -1210,7 +1210,8 @@ impl Printer<'_> {
             | Intrinsic::ArrayReverse
             | Intrinsic::ArraySlice
             | Intrinsic::ArraySplice
-            | Intrinsic::ArrayConcat => Shape::Call,
+            | Intrinsic::ArrayConcat
+            | Intrinsic::ArrayFilled => Shape::Call,
             Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
             Intrinsic::FloatConstruct | Intrinsic::StringConstruct
                 if self.passes_through(key, call) =>
@@ -1269,6 +1270,32 @@ impl Printer<'_> {
             w.text(after);
         };
         match key {
+            Intrinsic::ArrayFilled => {
+                let element = call.type_args[0];
+                w.text(&format!(
+                    "cnArrFilled<{}>(",
+                    kotlin_type(self.ir, self.ty(element))
+                ));
+                self.expr(w, fx, arg(call, 0));
+                w.text(", ");
+                self.expr(w, fx, arg(call, 1));
+                w.text(", ");
+                if self.ir.classes[element] == canoa_ir::TypeClass::Owned {
+                    let index = self
+                        .ir
+                        .copy_fns
+                        .binary_search_by_key(&element, |copy| copy.of)
+                        .expect("filled element copy function");
+                    let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
+                        unreachable!()
+                    };
+                    w.text("::");
+                    w.text(&self.fn_name(self.func_of(reference)));
+                } else {
+                    w.text("{ cn_v -> cn_v }");
+                }
+                w.text(")");
+            }
             Intrinsic::ArrayFirst | Intrinsic::ArrayLast => {
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), Ctx::Tight);
                 w.text(if key == Intrinsic::ArrayFirst {

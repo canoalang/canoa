@@ -1,0 +1,10 @@
+fn mark(value: int): int { print(value); return value }
+fn count(value: int?): int[]? { return Array.filled(value ?? return null, mark(5)) }
+fn item(value: int?): int[]? { return Array.filled(mark(2), value ?? return null) }
+export fn main() {
+  assert(count(null) == null)
+  assert((count(0)?.length ?? -1) == 0)
+  assert(item(null) == null)
+  assert((item(3)?.length ?? -1) == 2)
+  print("ok exits")
+}
