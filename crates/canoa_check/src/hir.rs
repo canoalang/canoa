@@ -172,6 +172,9 @@ pub enum TypeExpr {
 /// One body: a function, an initializer, a default value or a test. Ids are local to the body.
 #[derive(Clone, Debug)]
 pub struct Body {
+    /// Syntax-only classification of a module binding initializer (TYP9).
+    /// False for other bodies; independent of inferred types and constant folding.
+    pub initializer_runs_no_code: bool,
     pub params: Vec<PatId>,
     pub exprs: IdVec<ExprId, Expr>,
     pub stmts: IdVec<StmtId, Stmt>,

@@ -776,8 +776,10 @@ impl<'a> Builder<'a> {
             path: vec![Box::<str>::from(name)].into(),
             args: Box::new([]),
         });
-        let literal = inferred.is_some() || matches!(body.exprs[root], Expr::Lit(Lit::Null));
+        let runs_no_code = init.is_some_and(|node| self.initializer_runs_no_code(node));
+        let literal = vis != Vis::Private && runs_no_code;
         let init = self.finish(body, root);
+        self.bodies[init].initializer_runs_no_code = runs_no_code;
         let binding = BindingText {
             ty: ty.map(|ty| self.text(ty)).or(inferred),
             literal,
@@ -812,6 +814,43 @@ impl<'a> Builder<'a> {
             },
             span,
         ))
+    }
+
+    /// TYP9's syntax-only predicate. A named value or a record literal may
+    /// initialize a lazy cell or call a field default, even if it later folds.
+    fn initializer_runs_no_code(&self, root: NodeId) -> bool {
+        let mut pending = vec![root];
+        while let Some(node) = pending.pop() {
+            match self.kind(node) {
+                K::LiteralExpr | K::VariantExpr => {}
+                K::TemplateExpr if self.syn.children(node).is_empty() => {}
+                K::ParenExpr
+                | K::PrefixExpr
+                | K::NonNullExpr
+                | K::BinaryExpr
+                | K::CondExpr
+                | K::RangeExpr
+                | K::ArrayExpr
+                | K::SpreadExpr => {
+                    pending.extend(self.syn.children(node));
+                }
+                K::CallExpr => {
+                    let parts = self.syn.children(node);
+                    let [callee, args] = parts.as_slice() else {
+                        return false;
+                    };
+                    if self.kind(*callee) != K::VariantExpr
+                        || self.kind(*args) != K::ArgList
+                        || self.token(node, K::QuestionDot).is_some()
+                    {
+                        return false;
+                    }
+                    pending.extend(self.syn.children(*args));
+                }
+                _ => return false,
+            }
+        }
+        true
     }
 
     /// `export const f = (x: int) => ...`: the error `exported-lambda`, with the `fn` form when every
@@ -1410,6 +1449,7 @@ impl<'a> Builder<'a> {
             local_keywords: b.local_keywords,
         });
         self.bodies.push(Body {
+            initializer_runs_no_code: false,
             parenthesized: b.parenthesized,
             params: b.params,
             exprs: b.exprs,
@@ -2179,6 +2219,97 @@ mod tests {
             }
         }
         expect.assert_eq(&out);
+    }
+
+    fn initializer(source: &str) -> FileHir {
+        let parsed = canoa_syntax::parse(source);
+        assert!(parsed.errors.is_empty(), "{source}: {:?}", parsed.errors);
+        build(FileId(10), source, &parsed)
+    }
+
+    #[test]
+    fn initializer_summaries_recognize_every_syntax_only_no_code_form() {
+        for value in [
+            "null",
+            "true",
+            "'a'",
+            "-3",
+            "1 + 2 * 3",
+            "!false",
+            "(1 < 2) ? 3 : 4",
+            "[]",
+            "[1, 2]",
+            "[1, true]",
+            "[null, [1, 2]]",
+            "[...[1, 2], 3]",
+            ".All",
+            ".Some(1 + 2)",
+            ".Pair(.Some(null), [false])",
+            "`text`",
+        ] {
+            let hir = initializer(&format!("export const value: int = {value}"));
+            let DeclKind::Const(binding) = &hir.summary.decls[0].kind else {
+                panic!("constant")
+            };
+            assert!(binding.literal, "{value}");
+            let ItemKind::Const { init, .. } = hir.items[ItemId(0)].kind else {
+                panic!("constant")
+            };
+            assert!(hir.bodies[init].initializer_runs_no_code, "{value}");
+        }
+        for value in [
+            "other",
+            "other + 1",
+            "make()",
+            "Map<string, int>()",
+            "{ field: 1 }",
+            ".Some(other)",
+            ".Some(make())",
+            "[make()]",
+            "[...[other]]",
+            "Type.All",
+            "`value ${1}`",
+            "false ? make() : 1",
+            "new Item()",
+            "[1][0]",
+        ] {
+            let hir = initializer(&format!("export const value: int = {value}"));
+            let DeclKind::Const(binding) = &hir.summary.decls[0].kind else {
+                panic!("constant")
+            };
+            assert!(!binding.literal, "{value}");
+            let ItemKind::Const { init, .. } = hir.items[ItemId(0)].kind else {
+                panic!("constant")
+            };
+            assert!(!hir.bodies[init].initializer_runs_no_code, "{value}");
+        }
+    }
+
+    #[test]
+    fn no_code_summaries_ignore_values_but_change_with_calling_forms() {
+        let original = initializer("export const value: int = 1 + 2");
+        let changed = initializer("export const value: int = (4 * 5)");
+        let calling = initializer("export const value: int = make()");
+        assert_eq!(original.summary, changed.summary);
+        assert_ne!(original.summary, calling.summary);
+        let unannotated = initializer("export const value = 1 + 2");
+        let DeclKind::Const(binding) = &unannotated.summary.decls[0].kind else {
+            panic!("constant")
+        };
+        assert!(binding.literal);
+        assert!(
+            binding.ty.is_none(),
+            "the no-code flag does not infer exported expression types"
+        );
+    }
+
+    #[test]
+    fn private_initializer_classification_stays_in_hir() {
+        let literal = initializer("const value: int = 1");
+        let calling = initializer("const value: int = make()");
+        assert_eq!(literal.summary, calling.summary);
+        assert!(literal.bodies[BodyId(0)].initializer_runs_no_code);
+        assert!(!calling.bodies[BodyId(0)].initializer_runs_no_code);
     }
 
     #[test]
