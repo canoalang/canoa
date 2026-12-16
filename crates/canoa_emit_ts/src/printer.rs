@@ -1230,6 +1230,7 @@ impl<'a> Printer<'a> {
                     | Intrinsic::MathRound
                     | Intrinsic::MathSqrt => true,
                     Intrinsic::StringCount | Intrinsic::ArrayLength => true,
+                    Intrinsic::ArrayAt => false,
                     Intrinsic::ArrayPush => false,
                 },
             },
@@ -1465,6 +1466,13 @@ impl<'a> Printer<'a> {
             Callee::Intrinsic(key) => key,
         };
         match key {
+            Intrinsic::ArrayAt => {
+                w.text("(");
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                w.text(".at(");
+                self.expr(w, fx, arg(call, 1));
+                w.text(") ?? null)");
+            }
             Intrinsic::ArrayLength => {
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
                 w.text(".length");

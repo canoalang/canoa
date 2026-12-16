@@ -1168,6 +1168,7 @@ fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
 }
 struct Function<'a, 'b> {
     chain_inputs: FxHashMap<h::ExprId, i::Expr>,
+    chain_places: FxHashMap<h::ExprId, i::Place>,
     ctx: &'b mut Module<'a>,
     body: &'a h::Body,
     spans: &'a h::BodySpans,
@@ -1228,6 +1229,7 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         Self {
             chain_inputs: FxHashMap::default(),
+            chain_places: FxHashMap::default(),
             ctx,
             body: hir,
             spans,
@@ -1318,25 +1320,44 @@ impl<'a, 'b> Function<'a, 'b> {
             return if store { self.store(value) } else { value };
         }
         if self.typed.chains[id].is_some() {
-            let (base, steps) = self
-                .body
-                .optional_chain(id)
-                .expect("checked optional chain");
             let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
-            let (value, rest) = if matches!(self.body.exprs[steps[0]], h::Expr::Call { .. })
-                && matches!(
-                    self.ctx.types.types[self.typed.uncoerced[base]],
-                    h::TypeData::Fn { .. }
-                ) {
-                // Redundant `?.` on a known function still calls it; no function value is materialized.
-                (self.plain_expr(steps[0], out, false, true), &steps[1..])
-            } else {
-                (self.expr(base, out, false), &steps[..])
-            };
-            let value = self.chain_tail(value, rest, out, ty);
+            let value = self.chain_expr(id, out).expect("a value chain");
             return self.convert_and_store(value, ty, store);
         }
         self.plain_expr(id, out, store, false)
+    }
+    fn chain_expr(&mut self, id: h::ExprId, out: &mut Vec<i::Stmt>) -> Option<i::Expr> {
+        let (base, steps) = self
+            .body
+            .optional_chain(id)
+            .expect("checked optional chain");
+        let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
+        let (value, rest) = if matches!(self.body.exprs[steps[0]], h::Expr::Call { .. })
+            && matches!(
+                self.ctx.types.types[self.typed.uncoerced[base]],
+                h::TypeData::Fn { .. }
+            ) {
+            // Redundant `?.` on a known function still calls it; no function value is materialized.
+            (self.plain_expr(steps[0], out, false, true), &steps[1..])
+        } else {
+            let mutating = steps.last().is_some_and(|last| matches!(self.typed.res[*last], Some(h::Res::Def(def))
+                if matches!(&self.ctx.sigs.defs[&def].kind, h::DefKind::Fn { receiver: Some(h::Written::Mut), .. })));
+            let value = if mutating {
+                let place = self.place(base, out);
+                i::Expr {
+                    kind: i::ExprKind::Use {
+                        place,
+                        how: i::Use::Read,
+                    },
+                    ty: self.ctx.type_ids[self.typed.exprs[base].index()],
+                    origin: i::Origin::Source(self.spans.exprs[base]),
+                }
+            } else {
+                self.expr(base, out, false)
+            };
+            (value, &steps[..])
+        };
+        self.chain_tail(value, rest, out, ty, None)
     }
     fn chain_tail(
         &mut self,
@@ -1344,7 +1365,12 @@ impl<'a, 'b> Function<'a, 'b> {
         steps: &[h::ExprId],
         out: &mut Vec<i::Stmt>,
         result: i::TypeId,
-    ) -> i::Expr {
+        storage: Option<i::Place>,
+    ) -> Option<i::Expr> {
+        let mut storage = storage.or_else(|| match &value.kind {
+            i::ExprKind::Use { place, .. } => Some(place.clone()),
+            _ => None,
+        });
         for (index, &id) in steps.iter().enumerate() {
             let (input, optional) = self.body.postfix_input(id).expect("chain step");
             let origin = i::Origin::Source(self.spans.exprs[id]);
@@ -1380,20 +1406,39 @@ impl<'a, 'b> Function<'a, 'b> {
                     origin,
                 };
                 let mut branch = Vec::new();
-                let then = self.chain_tail(present, &steps[index..], &mut branch, result);
+                let storage = storage.map(|mut place| {
+                    place.steps.push(i::Step::Unwrap { proved: false });
+                    place
+                });
+                let then = self.chain_tail(present, &steps[index..], &mut branch, result, storage);
+                if self.ctx.out.types[result] == i::Type::Void {
+                    if let Some(then) = then {
+                        branch.push(stmt(i::StmtKind::Expr(then), origin));
+                    }
+                    out.push(stmt(
+                        i::StmtKind::If {
+                            cond,
+                            then: i::Block { stmts: branch },
+                            els: i::Block::default(),
+                        },
+                        origin,
+                    ));
+                    return None;
+                }
+                let then = then.expect("a value branch");
                 let missing = i::Expr {
                     kind: i::ExprKind::Lit(i::Lit::Null),
                     ty: result,
                     origin,
                 };
-                return self.conditional(
+                return Some(self.conditional(
                     cond,
                     (then, branch),
                     (missing, Vec::new()),
                     out,
                     origin,
                     result,
-                );
+                ));
             }
             // A method member is represented by the call's callee, not a function value.
             if matches!(self.body.exprs[id], h::Expr::Member { .. })
@@ -1411,15 +1456,42 @@ impl<'a, 'b> Function<'a, 'b> {
                 },
                 _ => input,
             };
+            let previous_storage = storage
+                .as_ref()
+                .and_then(|place| self.chain_places.insert(input, place.clone()));
             let previous = self.chain_inputs.insert(input, value);
             value = self.plain_expr(id, out, false, true);
+            storage = storage.and_then(|mut place| {
+                match self.body.exprs[id] {
+                    h::Expr::Member { .. } => match self.typed.res[id] {
+                        Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) => {
+                            place.steps.push(i::Step::Field(index))
+                        }
+                        _ => return None,
+                    },
+                    h::Expr::Index { .. } => {
+                        let i::ExprKind::Use { place: read, .. } = &value.kind else {
+                            return None;
+                        };
+                        place.steps.push(read.steps.last()?.clone());
+                    }
+                    h::Expr::Force(_) => place.steps.push(i::Step::Unwrap { proved: false }),
+                    _ => return None,
+                }
+                Some(place)
+            });
+            if let Some(previous) = previous_storage {
+                self.chain_places.insert(input, previous);
+            } else {
+                self.chain_places.remove(&input);
+            }
             if let Some(previous) = previous {
                 self.chain_inputs.insert(input, previous);
             } else {
                 self.chain_inputs.remove(&input);
             }
         }
-        self.convert_and_store(value, result, true)
+        Some(self.convert_and_store(value, result, true))
     }
     fn plain_expr(
         &mut self,
@@ -1666,6 +1738,18 @@ impl<'a, 'b> Function<'a, 'b> {
                     h::DefKind::Fn { intrinsic, .. } => intrinsic.as_deref(),
                     _ => None,
                 };
+                if matches!(key, Some("array.at" | "array.push")) {
+                    return self.array_call(
+                        callee,
+                        args,
+                        key.expect("array key"),
+                        original,
+                        ty,
+                        out,
+                        store,
+                        origin,
+                    );
+                }
                 let callee_kind = if let Some(key) = key {
                     i::Callee::Intrinsic(intrinsic(key))
                 } else {
@@ -1715,10 +1799,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 if !matches!(self.ctx.out.types[operand.ty], i::Type::Optional(_)) {
                     return self.convert_and_store(operand, ty, store);
                 }
-                if self.source_place(value)
-                    || matches!(self.body.exprs[value], h::Expr::Index { .. })
-                    || chain_part && matches!(operand.kind, i::ExprKind::Use { .. })
-                {
+                if matches!(operand.kind, i::ExprKind::Use { .. }) {
                     let i::ExprKind::Use { mut place, .. } = operand.kind else {
                         unreachable!("a source place lowers to a use")
                     };
@@ -2022,6 +2103,117 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         self.convert_and_store(value, ty, store)
     }
+    #[allow(clippy::too_many_arguments)]
+    fn array_call(
+        &mut self,
+        callee: h::ExprId,
+        args: Vec<h::Arg>,
+        key: &str,
+        actual: i::TypeId,
+        want: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        store: bool,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let h::Expr::Member { receiver, .. } = self.body.exprs[callee] else {
+            unreachable!()
+        };
+        if key == "array.push" {
+            let mut target = if let Some(place) = self.chain_places.get(&receiver) {
+                place.clone()
+            } else {
+                self.place(receiver, out)
+            };
+            let root_ty = match target.root {
+                i::Root::Local(local) => self.locals[local].ty,
+                i::Root::State(reference) => match reference {
+                    i::ItemRef::Own(item) => match &self.ctx.out.items[item.index()].kind {
+                        i::ItemKind::State(state) => state.ty,
+                        _ => unreachable!(),
+                    },
+                    i::ItemRef::Other(item) => match self.ctx.out.others[item].kind {
+                        i::OtherKind::State { ty, .. } => ty,
+                        _ => unreachable!(),
+                    },
+                },
+            };
+            let mut array = self.ctx.out.projected_type(root_ty, &target.steps);
+            if let i::Type::Optional(inner) = self.ctx.out.types[array]
+                && self.typed.narrowed[receiver]
+            {
+                target.steps.push(i::Step::Unwrap {
+                    proved: self.typed.store_narrowed[receiver],
+                });
+                array = inner;
+            }
+            let mut parts = Vec::new();
+            for arg in args {
+                let (value, spread) = match arg {
+                    h::Arg::Value(value) => (value, false),
+                    h::Arg::Spread(value) => (value, true),
+                    h::Arg::Mut(_) => unreachable!("checked value argument"),
+                };
+                let value = self.expr(value, out, true);
+                let value = self.field_value(value, out);
+                parts.push(if spread {
+                    i::ArrayPart::Spread(value)
+                } else {
+                    i::ArrayPart::Elem(value)
+                });
+            }
+            let values = self.temp(
+                i::Expr {
+                    kind: i::ExprKind::Array(parts),
+                    ty: array,
+                    origin,
+                },
+                out,
+            );
+            return i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(i::Intrinsic::ArrayPush),
+                    vec![
+                        i::Arg::Mut(target, i::MutPass::InPlace),
+                        i::Arg::Value(values),
+                    ],
+                    false,
+                    false,
+                )),
+                ty: actual,
+                origin,
+            };
+        }
+        let receiver = self.expr(receiver, out, false);
+        let [h::Arg::Value(index)] = args.as_slice() else {
+            unreachable!("checked at argument")
+        };
+        let mut prefix = Vec::new();
+        let index = self.expr(*index, &mut prefix, false);
+        let receiver = if prefix.is_empty()
+            && stable_read(&receiver)
+            && (simple(&index)
+                || matches!(&index.kind, i::ExprKind::Use { place, .. } if place.steps.is_empty()))
+        {
+            receiver
+        } else {
+            self.temp(receiver, out)
+        };
+        out.extend(prefix);
+        let index = self.temp(index, out);
+        let result = i::Expr {
+            kind: i::ExprKind::Call(call(
+                i::Callee::Intrinsic(i::Intrinsic::ArrayAt),
+                vec![i::Arg::Value(receiver), i::Arg::Value(index)],
+                false,
+                false,
+            )),
+            ty: actual,
+            origin,
+        };
+        // A view result becomes independent at a later store, just like an indexed read.
+        let result = self.temp(result, out);
+        self.convert_and_store(result, want, store)
+    }
     fn convert_and_store(&mut self, expr: i::Expr, want: i::TypeId, store: bool) -> i::Expr {
         let base = match self.ctx.out.types[want] {
             i::Type::Optional(inner) => inner,
@@ -2293,28 +2485,6 @@ impl<'a, 'b> Function<'a, 'b> {
         self.expr(id, out, false)
     }
 
-    fn source_place(&self, mut id: h::ExprId) -> bool {
-        loop {
-            if self.typed.chains[id].is_some() {
-                return false;
-            }
-            match self.body.exprs[id] {
-                h::Expr::Member { receiver, .. }
-                    if matches!(
-                        self.typed.res[id],
-                        Some(h::Res::Field(..) | h::Res::ShapeField(_))
-                    ) =>
-                {
-                    id = receiver
-                }
-                h::Expr::Force(value) => id = value,
-                h::Expr::Name(_) => {
-                    return matches!(self.typed.res[id], Some(h::Res::Local(_) | h::Res::Def(_)));
-                }
-                _ => return false,
-            }
-        }
-    }
     /// Compare a stable optional field path without losing the receiver facts
     /// in a joined temporary: p?.child != null is p != null && p!.child != null.
     fn optional_path_test(
@@ -2943,6 +3113,14 @@ impl<'a, 'b> Function<'a, 'b> {
             h::Stmt::Drop(id) => {
                 let value = self.expr(id, out, false);
                 out.push(stmt(i::StmtKind::Drop(value), origin));
+            }
+            h::Stmt::Expr(expr)
+                if self.typed.chains[expr].is_some()
+                    && self.ctx.types.types[self.typed.exprs[expr]] == h::TypeData::Void =>
+            {
+                if let Some(value) = self.chain_expr(expr, out) {
+                    out.push(stmt(i::StmtKind::Expr(value), origin));
+                }
             }
             h::Stmt::Expr(expr) => match self.body.exprs[expr].clone() {
                 h::Expr::Return(value) => {

@@ -7,6 +7,11 @@ import kotlin.system.exitProcess
 // region core
 
 /** An array index is checked as a Long before conversion to a native Int. */
+fun <T> cnAt(values: List<T>, index: Long): T? {
+    val position = if (index < 0L) index + values.size.toLong() else index
+    return if (position >= 0L && position < values.size.toLong()) values[position.toInt()] else null
+}
+
 fun cnIndex(index: Long, count: Int): Int {
     if (index < 0L || index >= count.toLong()) cnTrap("index out of range")
     return index.toInt()

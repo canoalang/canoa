@@ -1,3 +1,14 @@
 // prelude/collections.canoa: T[] (spelled Array<T> here), Map, Set
-// M1 declares nothing here (architecture, section 20.1, point 5). The full text is appendix A.4 of
+// Array construction, reads and mutation; remaining members follow appendix A.4 of
 // `language/prelude-and-std.md`.
+
+impl Array<T> {
+  @intrinsic("array.length") @property
+  fn length(self): int
+
+  @intrinsic("array.at") @view
+  fn at(self, index: int): T?
+
+  @intrinsic("array.push")
+  fn push(&self, @stored ...values: T[])
+}

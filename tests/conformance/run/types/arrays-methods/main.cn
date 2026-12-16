@@ -1,0 +1,47 @@
+type Note = { text: string }
+type Box = { values: int[] }
+fn selected(flag: bool): int[]? { if (flag) { return [5] }; return null }
+fn box(flag: bool): Box? { if (flag) { return { values: [5] } }; return null }
+fn mark(value: int): int { print(value); return value }
+fn optional(values: int[]?) { print(values?.at(-1) ?? -1) }
+export fn main() {
+  let values: int[] = []
+  print(values.at(0) ?? -1)
+  values.push()
+  values.push(mark(1), mark(2))
+  values.push(...values)
+  print(values.length); print(values.at(-1) ?? -1)
+  print(values.at(-4) ?? -1); print(values.at(-5) ?? -1)
+  print(values.at(int.MIN) ?? -1); print(values.at(int.MAX) ?? -1)
+  let notes: Note[] = [{ text: "before" }]
+  let note = notes.at(0)!
+  note.text = "after"
+  notes.push(note)
+  note.text = "later"
+  print(notes[0].text); print(notes[1].text); print(note.text)
+  let nested = [[3]]
+  const saved = nested
+  nested[mark(0)].push(mark(4))
+  print(nested[0].length); print(saved[0].length)
+  const nullable: (int?)[] = [null, 5]
+  print(nullable.at(0) ?? -1); print(nullable.at(-1) ?? -1)
+  optional(null); optional([7])
+  let present = selected(true)
+  present?.push(mark(6))
+  print(present?.at(-1) ?? -1); print(present?.length ?? -1)
+  let absent = selected(false)
+  absent?.push(mark(99))
+  print(absent?.length ?? -1)
+  let holder = box(true)
+  const old_holder = holder
+  holder?.values.push(mark(8))
+  print(holder?.values.at(-1) ?? -1); print(old_holder?.values.length ?? -1)
+  let layers: (int[]?)[] = [selected(true)]
+  layers[mark(0)]?.push(mark(9))
+  print(layers[0]?.at(-1) ?? -1)
+  let guarded = selected(true)
+  if (guarded != null) {
+    guarded.push(10)
+    print(guarded.length)
+  }
+}

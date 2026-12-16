@@ -1197,7 +1197,7 @@ impl Printer<'_> {
             return Shape::Call;
         };
         match key {
-            Intrinsic::ArrayLength | Intrinsic::ArrayPush => Shape::Call,
+            Intrinsic::ArrayLength | Intrinsic::ArrayPush | Intrinsic::ArrayAt => Shape::Call,
             Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
             Intrinsic::FloatConstruct | Intrinsic::StringConstruct
                 if self.passes_through(key, call) =>
@@ -1256,6 +1256,13 @@ impl Printer<'_> {
             w.text(after);
         };
         match key {
+            Intrinsic::ArrayAt => {
+                w.text("cnAt(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(", ");
+                self.expr(w, fx, arg(call, 1));
+                w.text(")");
+            }
             Intrinsic::ArrayLength => {
                 w.text("(");
                 self.expr(w, fx, arg(call, 0));

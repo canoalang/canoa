@@ -20,3 +20,7 @@ conformance/run/types/arrays-write-outside
 conformance/run/types/arrays-write-compound-outside
 conformance/run/types/arrays-write-null
 conformance/run/types/arrays-write-nested-outside
+check/types-array-methods.cn
+conformance/run/types/arrays-methods
+conformance/run/types/arrays-push-outside
+conformance/run/types/arrays-push-exits

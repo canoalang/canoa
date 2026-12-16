@@ -1161,7 +1161,7 @@ impl Body<'_> {
             | Intrinsic::MathSqrt
             | Intrinsic::StringConstruct => true,
             Intrinsic::ArrayLength => false,
-            Intrinsic::StringCount | Intrinsic::ArrayPush => true,
+            Intrinsic::StringCount | Intrinsic::ArrayPush | Intrinsic::ArrayAt => true,
         }
     }
 
@@ -1484,6 +1484,19 @@ impl Body<'_> {
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
         match key {
+            Intrinsic::ArrayAt => {
+                w.text(&self.rt("arr_at("));
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(", ");
+                self.expr(w, arg(call, 1), At::Any, Want::Natural);
+                w.text(").cloned()");
+                let Type::Array(element) = self.ty(arg(call, 0).ty) else {
+                    unreachable!()
+                };
+                if matches!(self.ty(*element), Type::Optional(_)) {
+                    w.text(".flatten()");
+                }
+            }
             Intrinsic::ArrayLength => {
                 w.text("(");
                 self.expr(w, arg(call, 0), At::Any, Want::View);

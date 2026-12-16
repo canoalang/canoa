@@ -804,7 +804,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             }
         }
     }
-    fn call_writes(&self, expression: ExprId) -> Vec<PathId> {
+    fn call_writes(&self, expression: ExprId) -> Vec<(PathId, bool)> {
         let (callee, args) = match &self.check.body.exprs[expression] {
             Expr::Call { callee, args, .. } => (Some(*callee), args),
             Expr::New { args, .. } => (None, args),
@@ -813,7 +813,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         let mut paths: Vec<_> = args
             .iter()
             .filter_map(|arg| match arg {
-                Arg::Mut(value) => self.write_paths[value.index()],
+                Arg::Mut(value) => self.write_paths[value.index()].map(|path| (path, true)),
                 _ => None,
             })
             .collect();
@@ -829,7 +829,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             && let Expr::Member { receiver, .. } = self.check.body.exprs[callee]
             && let Some(path) = self.write_paths[receiver.index()]
         {
-            paths.push(path);
+            let replaces = !matches!(&self.check.sigs.defs[&def].kind,
+                DefKind::Fn { intrinsic: Some(key), .. } if key.as_ref() == "array.push");
+            paths.push((path, replaces));
         }
         paths
     }
@@ -843,8 +845,17 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 self.mark_write(*value);
             }
         }
-        for path in self.call_writes(expression) {
-            self.kill(path);
+        for (path, replaces) in self.call_writes(expression) {
+            if replaces {
+                self.kill(path);
+            } else if self.live {
+                for index in 0..self.flow.paths[path].descendants.len() {
+                    let child = self.flow.paths[path].descendants[index];
+                    if child != path {
+                        self.set(child, self.flow.paths[child].initial);
+                    }
+                }
+            }
         }
         self.call(None, expression);
     }
@@ -852,8 +863,16 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         match &self.check.body.exprs[expression] {
             Expr::Block(statements) => self.effects_block(statements, loops),
             _ => {
-                for path in self.call_writes(expression) {
-                    self.effects_write(path, loops);
+                for (path, replaces) in self.call_writes(expression) {
+                    if replaces {
+                        self.effects_write(path, loops);
+                    } else {
+                        for child in self.flow.paths[path].descendants.clone() {
+                            if child != path {
+                                self.effects_write(child, loops);
+                            }
+                        }
+                    }
                 }
                 if self.is_call(expression) {
                     for &id in loops.iter().rev() {
@@ -1590,7 +1609,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         if let Expr::Block(statements) = &self.check.body.exprs[expression] {
             self.lambda_block_writes(statements, cutoff, writes);
         } else {
-            for path in self.call_writes(expression) {
+            for (path, _) in self.call_writes(expression) {
                 if self.visible(path, cutoff) {
                     writes.push(path);
                 }

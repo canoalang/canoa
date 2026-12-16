@@ -760,6 +760,31 @@ impl<'a, 'b> Visitor<'a, 'b> {
         if let Some(target) = self.ir.legal_for {
             require(info(key).targets.contains(target), "V7", e.origin);
         }
+        if key == Intrinsic::ArrayAt {
+            require(c.args.len() == 2, "V3", e.origin);
+            let receiver = c.args[0].as_value();
+            require(receiver.is_some(), "V3", e.origin);
+            let Type::Array(element) = *self.ty(receiver.expect("array receiver").ty, e.origin)
+            else {
+                require(false, "V3", e.origin);
+                unreachable!()
+            };
+            let index = c.args[1].as_value();
+            require(index.is_some(), "V3", e.origin);
+            let index = index.expect("array index");
+            self.is(index.ty, Type::Int, index.origin);
+            require(
+                match self.ty(element, e.origin) {
+                    Type::Optional(_) => e.ty == element,
+                    _ => {
+                        matches!(self.ty(e.ty, e.origin), Type::Optional(inner) if *inner == element)
+                    }
+                },
+                "V3",
+                e.origin,
+            );
+            return;
+        }
         if matches!(key, Intrinsic::ArrayLength | Intrinsic::ArrayPush) {
             if key == Intrinsic::ArrayLength {
                 require(c.args.len() == 1, "V3", e.origin);
@@ -851,7 +876,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::FloatInfinity
             | Intrinsic::MathSqrt => Type::Float,
             Intrinsic::StringConstruct => Type::String,
-            Intrinsic::ArrayLength | Intrinsic::ArrayPush => {
+            Intrinsic::ArrayLength | Intrinsic::ArrayPush | Intrinsic::ArrayAt => {
                 unreachable!("array intrinsic handled above")
             }
         };

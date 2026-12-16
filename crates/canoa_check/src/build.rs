@@ -2289,12 +2289,11 @@ impl<'a> Builder<'a> {
         let mut args = Vec::new();
         if let Some(list) = self.child(node, |k| k == K::ArgList) {
             for arg in self.syn.children(list) {
-                let value = match self.kind(arg) {
-                    K::AmpExpr => self.missing(b, arg, "An `&` argument"),
-                    K::SpreadExpr => self.missing(b, arg, "A spread argument"),
-                    _ => self.expr(b, arg),
-                };
-                args.push(Arg::Value(value));
+                args.push(match self.kind(arg) {
+                    K::AmpExpr => Arg::Mut(self.expr_child(b, arg)),
+                    K::SpreadExpr => Arg::Spread(self.expr_child(b, arg)),
+                    _ => Arg::Value(self.expr(b, arg)),
+                });
             }
         }
         b.expr(

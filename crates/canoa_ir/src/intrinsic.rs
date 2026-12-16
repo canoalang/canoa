@@ -27,6 +27,7 @@ pub enum Intrinsic {
     StringCount,
     ArrayLength,
     ArrayPush,
+    ArrayAt,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -128,6 +129,11 @@ static ARRAY_LENGTH: IntrinsicInfo = IntrinsicInfo {
     chain: ChainRole::Reducer,
     ..global("array.length", &[], Effect::Pure)
 };
+static ARRAY_AT: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    view_result: true,
+    ..global("array.at", &[PLAIN], Effect::Pure)
+};
 static ARRAY_PUSH: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     changes_receiver: true,
@@ -163,6 +169,7 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::StringCount => &STRING_COUNT,
         Intrinsic::ArrayLength => &ARRAY_LENGTH,
         Intrinsic::ArrayPush => &ARRAY_PUSH,
+        Intrinsic::ArrayAt => &ARRAY_AT,
     }
 }
 
@@ -171,7 +178,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 19] = [
+    const ALL: [Intrinsic; 20] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTrap,
@@ -191,6 +198,7 @@ mod tests {
         I::StringCount,
         I::ArrayLength,
         I::ArrayPush,
+        I::ArrayAt,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.
@@ -217,7 +225,13 @@ mod tests {
         let methods: Vec<_> = ALL.into_iter().filter(|&key| info(key).receiver).collect();
         assert_eq!(
             methods,
-            [I::IntDiv, I::StringCount, I::ArrayLength, I::ArrayPush]
+            [
+                I::IntDiv,
+                I::StringCount,
+                I::ArrayLength,
+                I::ArrayPush,
+                I::ArrayAt
+            ]
         );
         let mutating: Vec<_> = ALL
             .into_iter()

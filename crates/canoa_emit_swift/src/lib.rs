@@ -1209,6 +1209,17 @@ impl<'a> Body<'a> {
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call, args: &[Operand]) {
         match key {
+            Intrinsic::ArrayAt => {
+                let Type::Array(element) = self.ty(arg(call, 0).ty) else {
+                    unreachable!()
+                };
+                let flat = matches!(self.ty(*element), Type::Optional(_));
+                w.text(if flat { "cnFlat(cnAt(" } else { "cnAt(" });
+                self.expr(w, arg(call, 0));
+                w.text(", ");
+                self.expr(w, arg(call, 1));
+                w.text(if flat { "))" } else { ")" });
+            }
             Intrinsic::ArrayLength => {
                 w.text("(");
                 self.expr(w, arg(call, 0));

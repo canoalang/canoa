@@ -2105,9 +2105,21 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return self.table.put(TypeData::Error);
         }
         match self.table.values[ty].clone() {
-            TypeData::Array(_) if word == "length" => {
+            TypeData::Array(element) if matches!(word.as_str(), "length" | "at" | "push") => {
                 self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
-                return self.table.put(TypeData::Int);
+                if word == "length" {
+                    return self.table.put(TypeData::Int);
+                }
+                let (param, result) = if word == "at" {
+                    (self.table.put(TypeData::Int), self.table.optional(element))
+                } else {
+                    (ty, self.table.put(TypeData::Void))
+                };
+                return self.table.put(TypeData::Fn {
+                    params: vec![param].into_boxed_slice(),
+                    result,
+                    is_async: false,
+                });
             }
             TypeData::Named(def, _) => {
                 if let DefKind::Record { fields, .. } = &self.sigs.defs[&def].kind {
@@ -2262,6 +2274,45 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             DefKind::Fn { intrinsic, .. } => intrinsic.as_deref(),
             _ => None,
         });
+        if intrinsic == Some("array.push") {
+            let Expr::Member { receiver, .. } = self.body.exprs[callee] else {
+                unreachable!()
+            };
+            self.write_place(receiver, true);
+            let array = params[0];
+            let TypeData::Array(element) = self.table.values[array] else {
+                unreachable!()
+            };
+            let count = args.len();
+            for (position, argument) in args.into_iter().enumerate() {
+                match argument {
+                    Arg::Value(value) => {
+                        self.value(value, Some(element));
+                    }
+                    Arg::Spread(value) => {
+                        if position + 1 != count {
+                            self.error(
+                                "spread-argument",
+                                self.spans.exprs[value],
+                                "A rest spread must be the last argument.",
+                            );
+                        }
+                        self.value(value, Some(array));
+                    }
+                    Arg::Mut(value) => {
+                        self.value(value, Some(element));
+                        self.error(
+                            "amp-not-expected",
+                            self.spans.exprs[value],
+                            "A push argument is a value, without `&`.",
+                        );
+                    }
+                }
+            }
+            self.out.res[id] = self.out.res[callee];
+            self.event(id, EventKind::Call);
+            return result;
+        }
         let min = if intrinsic == Some("core.assert") {
             1
         } else {
@@ -2281,6 +2332,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         for (n, arg) in args.iter().enumerate() {
             let value = arg_expr(arg);
             if !matches!(arg, Arg::Value(_)) {
+                if intrinsic == Some("array.at") {
+                    let (code, message) = if matches!(arg, Arg::Mut(_)) {
+                        (
+                            "amp-not-expected",
+                            "An index argument is a value, without `&`.",
+                        )
+                    } else {
+                        ("spread-argument", "`at` takes one index, without a spread.")
+                    };
+                    self.error(code, self.spans.exprs[value], message);
+                    self.value(value, None);
+                    continue;
+                }
                 self.diagnostics
                     .push(unsupported(self.spans.exprs[value], "This argument form"));
             }
@@ -3034,10 +3098,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
     fn write(&mut self, id: ExprId) {
+        self.write_place(id, false);
+    }
+    fn write_place(&mut self, id: ExprId, mutating: bool) {
         if matches!(self.table.values[self.out.exprs[id]], TypeData::Error) {
             return;
         }
-        if self.out.chains[id].is_some() {
+        if self.out.chains[id].is_some() && !mutating {
             self.error(
                 "assign-through-optional-chain",
                 self.spans.exprs[id],
@@ -3047,7 +3114,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let mut root = id;
         loop {
-            if self.out.chains[root].is_some() {
+            if self.out.chains[root].is_some() && !mutating {
                 break;
             }
             match self.body.exprs[root] {
@@ -3065,7 +3132,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         TypeData::Tuple(_)
                     ) =>
                 {
-                    self.error("tuple-part-assignment", self.spans.exprs[id],
+                    self.error(if mutating { "X6" } else { "tuple-part-assignment" }, self.spans.exprs[id],
                         "A tuple is replaced as a whole. Construct a new tuple and assign it to a `let` binding.");
                     return;
                 }
@@ -3077,13 +3144,20 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 {
                     root = receiver;
                 }
+                Expr::Call { callee, .. }
+                    if matches!(self.out.res[callee], Some(Res::Def(def))
+                    if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: Some(key), .. } if key.as_ref() == "array.at")) =>
+                {
+                    self.error("X6", self.spans.exprs[id], "`at` gives a view that cannot change. Find the index, then write the array element.");
+                    return;
+                }
                 Expr::Force(value) => root = value,
                 _ => break,
             }
         }
         if !matches!(self.body.exprs[root], Expr::Name(_)) {
             self.error(
-                "not-a-place",
+                if mutating { "X6" } else { "not-a-place" },
                 self.spans.exprs[id],
                 "The left side of `=` is not a place.",
             );
@@ -3096,12 +3170,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     crate::LocalKind::Let | crate::LocalKind::Param(crate::Written::Mut)
                 ) {
                     self.error(
-                        "assign-to-read-only",
+                        if mutating { "X6" } else { "assign-to-read-only" },
                         self.spans.exprs[id],
-                        format!(
-                            "`{}` is read-only.",
-                            self.name(self.body.locals[local].name)
-                        ),
+                        if mutating {
+                            let name = self.name(self.body.locals[local].name);
+                            match self.body.locals[local].kind {
+                                crate::LocalKind::Param(_) => format!("`{name}` is a read-only parameter. Copy it into a `let` to change the copy, or write `&{name}` in the signature."),
+                                _ => format!("`{name}` is read-only. Declare it with `let` to change it."),
+                            }
+                        } else {
+                            format!("`{}` is read-only.", self.name(self.body.locals[local].name))
+                        },
                     );
                 }
                 self.changed[local.index()] = true;
@@ -3110,7 +3189,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Some(Res::Def(def)) => {
                 if !matches!(self.sigs.defs[&def].kind, DefKind::Let(_)) {
                     self.error(
-                        "assign-to-read-only",
+                        if mutating {
+                            "X6"
+                        } else {
+                            "assign-to-read-only"
+                        },
                         self.spans.exprs[id],
                         format!("`{}` is read-only.", self.sigs.defs[&def].name),
                     );
@@ -3118,7 +3201,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.write_fact((def, self.spans.exprs[id]));
             }
             _ => self.error(
-                "not-a-place",
+                if mutating { "X6" } else { "not-a-place" },
                 self.spans.exprs[id],
                 "The left side of `=` is not a place.",
             ),

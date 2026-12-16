@@ -1,0 +1,29 @@
+type Note = { text: string }
+export fn parameter(values: int[]) {
+  values.push(1) //~ X6
+}
+export fn constant() {
+  const values = [1]
+  values.push(2) //~ X6
+}
+export fn view() {
+  let notes: Note[] = [{ text: "before" }]
+  notes.at(0)!.text = "after" //~ X6
+  notes[0].text = "direct"
+  print(notes[0].text)
+}
+export fn at_arguments(values: int[]) {
+  print(values.at()) //~ argument-count
+  print(values.at(0.5)) //~ type-mismatch
+}
+export fn push_arguments(values: int[]) {
+  let local = values
+  local.push("text") //~ type-mismatch
+  local.push(&local[0]) //~ amp-not-expected
+}
+export fn rest_position(values: int[]) {
+  let local = values
+  local.push(...values, 2) //~ spread-argument
+  print(values.at(...values)) //~ spread-argument
+  print(values.at(&values[0])) //~ amp-not-expected
+}
