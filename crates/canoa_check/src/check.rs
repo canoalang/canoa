@@ -2524,7 +2524,7 @@ pub fn constant_value(hir: &FileHir, body: &Body, id: ExprId) -> Option<Lit> {
         }
     };
     match &body.exprs[id] {
-        Expr::Lit(lit @ (Lit::Int(_) | Lit::Float(_) | Lit::Bool(_) | Lit::Str(_))) => {
+        Expr::Lit(lit @ (Lit::Null | Lit::Int(_) | Lit::Float(_) | Lit::Bool(_) | Lit::Str(_))) => {
             Some(lit.clone())
         }
         Expr::Template(parts) if parts.iter().all(|p| matches!(p, TemplatePart::Text(_))) => {
@@ -2743,6 +2743,33 @@ mod tests {
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
     }
+    #[test]
+    fn a_null_constant_has_no_lazy_initializer() {
+        let (hir, _, typed) =
+            checked("export const missing: int? = null; export fn main() { print(missing ?? 7) }");
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let (_, item) = hir
+            .items
+            .iter()
+            .find(|(_, item)| hir.names.name(item.name) == "missing")
+            .unwrap();
+        let ItemKind::Const { init, .. } = item.kind else {
+            panic!("constant")
+        };
+        assert_eq!(
+            constant_value(&hir, &hir.bodies[init], hir.bodies[init].root),
+            Some(Lit::Null)
+        );
+        assert!(
+            typed
+                .local_facts
+                .fns
+                .iter()
+                .any(|function| function.constant)
+        );
+    }
+
     #[test]
     fn conditional_joins_are_independent_of_branch_order() {
         let source = r#"
