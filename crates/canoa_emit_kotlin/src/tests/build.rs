@@ -197,7 +197,7 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         | Intrinsic::FloatNaN
         | Intrinsic::FloatInfinity
         | Intrinsic::MathSqrt => FLOAT,
-        Intrinsic::StringConstruct => STRING,
+        Intrinsic::StringConstruct | Intrinsic::ArrayJoin => STRING,
     };
     call_of(Callee::Intrinsic(key), args, ty, CHECKED)
 }

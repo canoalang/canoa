@@ -74,3 +74,6 @@ conformance/run/types/arrays-in-place-values
 conformance/run/types/arrays-mutable-replacement
 conformance/run/types/arrays-ordering
 check/types-array-ordering.cn
+conformance/run/types/arrays-join
+conformance/run/types/arrays-join-exit
+check/types-array-join.cn

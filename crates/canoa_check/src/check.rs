@@ -2139,6 +2139,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | "toSorted"
                         | "min"
                         | "max"
+                        | "join"
                 ) =>
             {
                 self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
@@ -2148,6 +2149,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let int = self.table.put(TypeData::Int);
                 let (params, result) = match word.as_str() {
                     "at" => (vec![int], self.table.optional(element)),
+                    "join" => {
+                        let string = self.table.put(TypeData::String);
+                        (vec![string], string)
+                    }
                     "includes" => (vec![element], self.table.put(TypeData::Bool)),
                     "indexOf" | "lastIndexOf" => (vec![element], self.table.optional(int)),
                     "toReversed" | "toSorted" => (Vec::new(), ty),
@@ -2579,9 +2584,34 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 );
             }
         }
+        if intrinsic == Some("array.join")
+            && let Expr::Member { receiver, .. } = self.body.exprs[callee]
+        {
+            let ty = self.out.exprs[receiver];
+            let ty = if let TypeData::Optional(inner) = self.table.values[ty] {
+                inner
+            } else {
+                ty
+            };
+            if let TypeData::Array(element) = self.table.values[ty]
+                && !matches!(
+                    self.table.values[element],
+                    TypeData::Bool
+                        | TypeData::Int
+                        | TypeData::Float
+                        | TypeData::String
+                        | TypeData::Char
+                        | TypeData::Fixed(_)
+                        | TypeData::Error
+                        | TypeData::Never
+                )
+            {
+                self.error("constraint-not-met", span, "The array element needs `Joinable`: a string, char, bool or number. Format other values as strings before joining them.");
+            }
+        }
         let min = match intrinsic {
             Some("core.assert") => 1,
-            Some("array.slice") => 0,
+            Some("array.slice" | "array.join") => 0,
             _ => params.len(),
         };
         if args.len() < min || args.len() > params.len() {

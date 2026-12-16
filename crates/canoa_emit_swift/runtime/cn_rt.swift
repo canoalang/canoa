@@ -758,3 +758,30 @@ nonisolated public func cnArrayExtreme<T>(_ values: [T], _ cmp: (T, T) -> Int, _
     }
     return best
 }
+
+nonisolated public func cnJoin(_ values: [Int], _ separator: String) -> String {
+    var out = CnWriter(capacity: 0)
+    for (index, value) in values.enumerated() {
+        if index != 0 { out.write(separator) }
+        out.write(value)
+    }
+    return out.finish()
+}
+
+nonisolated public func cnJoin(_ values: [Bool], _ separator: String) -> String {
+    var out = CnWriter(capacity: 0)
+    for (index, value) in values.enumerated() {
+        if index != 0 { out.write(separator) }
+        out.write(String(value))
+    }
+    return out.finish()
+}
+
+nonisolated public func cnJoin(_ values: [Double], _ separator: String) -> String {
+    var out = CnWriter(capacity: 0)
+    for (index, value) in values.enumerated() {
+        if index != 0 { out.write(separator) }
+        cnWriteFloat(&out, value)
+    }
+    return out.finish()
+}

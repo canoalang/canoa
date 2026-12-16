@@ -1293,7 +1293,8 @@ impl<'a> Body<'a> {
             | Intrinsic::ArraySort
             | Intrinsic::ArrayToSorted
             | Intrinsic::ArrayMin
-            | Intrinsic::ArrayMax => true,
+            | Intrinsic::ArrayMax
+            | Intrinsic::ArrayJoin => true,
         }
     }
 
@@ -1641,6 +1642,22 @@ impl<'a> Body<'a> {
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
         match key {
+            Intrinsic::ArrayJoin => {
+                let Type::Array(element) = self.ty(arg(call, 0).ty) else {
+                    unreachable!()
+                };
+                if self.ty(*element) == &Type::String {
+                    w.text("(");
+                    self.expr(w, arg(call, 0), At::Any, Want::View);
+                    w.text(").join(");
+                } else {
+                    w.text("cn_rt::join(");
+                    self.expr(w, arg(call, 0), At::Any, Want::View);
+                    w.text(", ");
+                }
+                self.expr(w, arg(call, 1), At::Any, Want::View);
+                w.text(")");
+            }
             Intrinsic::ArraySort => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()

@@ -79,3 +79,8 @@ impl Array<T extends Comparable> {
   @intrinsic("array.max")
   fn max(self): T?
 }
+
+impl Array<T extends Joinable> {
+  @intrinsic("array.join")
+  fn join(self, separator: string = ","): string
+}

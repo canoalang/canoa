@@ -1,0 +1,2 @@
+fn words(): string[] { print("receiver"); return ["a", "b"] }
+export fn main() { print("before"); print(words().join(trap("stop"))) }

@@ -6,6 +6,12 @@ import kotlin.system.exitProcess
 
 // region core
 
+@JvmName("cnJoinInt")
+fun cnJoin(values: List<Long>, separator: String): String = values.joinToString(separator)
+
+@JvmName("cnJoinBool")
+fun cnJoin(values: List<Boolean>, separator: String): String = values.joinToString(separator)
+
 fun <T> cnArrExtreme(values: List<T>, cmp: (T, T) -> Long, maximum: Boolean): T? {
     if (values.isEmpty()) return null
     var best = values[0]
@@ -361,6 +367,16 @@ fun cnRoundHalfUp(x: Double): Double {
 
 // endregion
 // region float
+
+@JvmName("cnJoinFloat")
+fun cnJoin(values: List<Double>, separator: String): String {
+    val out = StringBuilder()
+    for (i in values.indices) {
+        if (i != 0) out.append(separator)
+        cnAppendFloat(out, values[i])
+    }
+    return out.toString()
+}
 
 /** The text of a `float` (NUM5): ECMAScript `Number::toString`. */
 fun cnFloatText(x: Double): String {

@@ -911,6 +911,25 @@ impl<'a, 'b> Visitor<'a, 'b> {
         if let Some(target) = self.ir.legal_for {
             require(info(key).targets.contains(target), "V7", e.origin);
         }
+        if key == Intrinsic::ArrayJoin {
+            require(c.args.len() == 2 && c.type_args.is_empty(), "V3", e.origin);
+            let Some(receiver) = c.args[0].as_value() else {
+                require(false, "V3", e.origin);
+                unreachable!()
+            };
+            let Some(separator) = c.args[1].as_value() else {
+                require(false, "V3", e.origin);
+                unreachable!()
+            };
+            require(
+                matches!(self.ty(receiver.ty, e.origin), Type::Array(element) if matches!(self.ir.types[*element], Type::Bool | Type::Int | Type::Float | Type::String)),
+                "V3",
+                e.origin,
+            );
+            self.is(separator.ty, Type::String, separator.origin);
+            self.is(e.ty, Type::String, e.origin);
+            return;
+        }
         if matches!(
             key,
             Intrinsic::ArraySort
@@ -1217,7 +1236,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ArraySort
             | Intrinsic::ArrayToSorted
             | Intrinsic::ArrayMin
-            | Intrinsic::ArrayMax => {
+            | Intrinsic::ArrayMax
+            | Intrinsic::ArrayJoin => {
                 unreachable!("array intrinsic handled above")
             }
         };

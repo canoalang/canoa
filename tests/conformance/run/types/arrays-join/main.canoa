@@ -1,0 +1,29 @@
+fn words(): string[] { print("words"); return ["a", "b"] }
+fn separator(): string { print("separator"); return "|" }
+fn index(): int { print("index"); return 0 }
+fn optional(): string[]? { return ["present"] }
+export fn main() {
+  assert(["a", "b"].join() == "a,b")
+  assert(["a", "", "b"].join("-") == "a--b")
+  assert(["a", "b"].join("") == "ab")
+  assert(["", ""].join("😀") == "😀")
+  assert(["é", "é", "😀"].join("|") == "é|é|😀")
+  assert(["a\nb", "c\td"].join("\n") == "a\nb\nc\td")
+  assert([1, -2, int.MAX, int.MIN].join() == "1,-2,9007199254740991,-9007199254740991")
+  assert([true, false].join(" ") == "true false")
+  const floats: float[] = [1.0, 0.5, -0.0, float.NaN, float.Infinity, -float.Infinity, 1e21, 1e-7, 5e-324]
+  assert(floats.join(" ") == "1 0.5 0 NaN Infinity -Infinity 1e+21 1e-7 5e-324")
+  const empty_text: string[] = []
+  const empty_int: int[] = []
+  const empty_float: float[] = []
+  const empty_bool: bool[] = []
+  assert(empty_text.join() == ""); assert(empty_int.join() == "")
+  assert(empty_float.join() == ""); assert(empty_bool.join() == "")
+  assert(words().join(separator()) == "a|b")
+  assert(empty_text.join(separator()) == "")
+  const rows = [["x", "y"]]
+  assert(rows[index()].join(separator()) == "x|y")
+  let maybe = optional()
+  if (maybe != null) { assert(maybe.join() == "present") }
+  print("ok join")
+}

@@ -49,6 +49,7 @@ pub enum Intrinsic {
     ArrayToSorted,
     ArrayMin,
     ArrayMax,
+    ArrayJoin,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -145,6 +146,10 @@ static STRING_COUNT: IntrinsicInfo = IntrinsicInfo {
     ..global("string.count", &[], Effect::Pure)
 };
 
+static ARRAY_JOIN: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("array.join", &[PLAIN], Effect::Pure)
+};
 static ARRAY_SORT: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     changes_receiver: true,
@@ -339,6 +344,7 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::ArrayToSorted => &ARRAY_TO_SORTED,
         Intrinsic::ArrayMin => &ARRAY_MIN,
         Intrinsic::ArrayMax => &ARRAY_MAX,
+        Intrinsic::ArrayJoin => &ARRAY_JOIN,
     }
 }
 
@@ -347,7 +353,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 41] = [
+    const ALL: [Intrinsic; 42] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTrap,
@@ -389,6 +395,7 @@ mod tests {
         I::ArrayToSorted,
         I::ArrayMin,
         I::ArrayMax,
+        I::ArrayJoin,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.
@@ -440,7 +447,8 @@ mod tests {
                 I::ArraySort,
                 I::ArrayToSorted,
                 I::ArrayMin,
-                I::ArrayMax
+                I::ArrayMax,
+                I::ArrayJoin
             ]
         );
         let mutating: Vec<_> = ALL

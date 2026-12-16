@@ -1,0 +1,13 @@
+type Row = { value: int }
+export fn invalid(text: string[], nullable: (int?)[], nested: int[][], rows: Row[], pairs: [int, int][], maybe: string?) {
+  text.join(1) //~ type-mismatch
+  text.join(null) //~ type-mismatch
+  text.join(maybe) //~ type-mismatch
+  text.join("a", "b") //~ argument-count
+  text.join(&maybe) //~ amp-not-expected
+  text.join(...text) //~ spread-argument
+  nullable.join() //~ constraint-not-met
+  nested.join() //~ constraint-not-met
+  rows.join() //~ constraint-not-met
+  pairs.join() //~ constraint-not-met
+}

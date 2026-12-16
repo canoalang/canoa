@@ -304,6 +304,52 @@ mod source_tests {
     }
 
     #[test]
+    fn array_join_defaults_and_separator_types_validate() {
+        use canoa_ir::{ExprKind, Intrinsic, ItemKind, Lit, StmtKind, Type};
+        let ir = from_source("export fn main() { const text = [1, 2].join(); print(text) }");
+        for prepared in
+            std::iter::once(ir.clone()).chain(Target::ALL.map(|target| legalize(&ir, caps(target))))
+        {
+            canoa_ir::validate(&prepared);
+            let mut wrong = prepared;
+            let int = wrong
+                .types
+                .iter()
+                .find_map(|(id, ty)| (*ty == Type::Int).then_some(id))
+                .unwrap();
+            let mut changed = false;
+            for item in &mut wrong.items {
+                if let ItemKind::Fn(func) = &mut item.kind {
+                    for statement in &mut func.body.stmts {
+                        if let StmtKind::Let {
+                            init: Some(value), ..
+                        } = &mut statement.kind
+                            && let ExprKind::Call(call) = &mut value.kind
+                            && matches!(
+                                call.callee,
+                                canoa_ir::Callee::Intrinsic(Intrinsic::ArrayJoin)
+                            )
+                        {
+                            assert_eq!(call.args.len(), 2);
+                            let separator = call.args[1].as_value().unwrap();
+                            assert!(
+                                matches!(&separator.kind, ExprKind::Lit(Lit::Str(text)) if text.as_ref() == ",")
+                            );
+                            let mut value = separator.clone();
+                            value.ty = int;
+                            value.kind = ExprKind::Lit(Lit::Int(1));
+                            call.args[1] = canoa_ir::Arg::Value(value);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            assert!(changed);
+            assert!(std::panic::catch_unwind(|| canoa_ir::validate(&wrong)).is_err());
+        }
+    }
+
+    #[test]
     fn array_ordering_uses_checked_comparison_helpers() {
         use canoa_ir::{DerivedKind, ExprKind, ItemKind, StmtKind};
         let ir = from_source(

@@ -603,3 +603,32 @@ pub fn arr_extreme<T: Clone>(
     }
     Some(best.clone())
 }
+
+pub trait CnText {
+    fn write_text(&self, out: &mut String);
+}
+impl CnText for bool {
+    fn write_text(&self, out: &mut String) {
+        out.push_str(if *self { "true" } else { "false" });
+    }
+}
+impl CnText for i64 {
+    fn write_text(&self, out: &mut String) {
+        write!(out, "{self}").expect("write to string");
+    }
+}
+impl CnText for f64 {
+    fn write_text(&self, out: &mut String) {
+        write_float(out, *self);
+    }
+}
+pub fn join<T: CnText>(values: &[T], separator: &str) -> String {
+    let mut out = String::new();
+    for (index, value) in values.iter().enumerate() {
+        if index != 0 {
+            out.push_str(separator);
+        }
+        value.write_text(&mut out);
+    }
+    out
+}

@@ -1377,7 +1377,10 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ArrayIndexOf
                     | Intrinsic::ArrayLastIndexOf => false,
                     Intrinsic::ArrayPush | Intrinsic::ArraySort => false,
-                    Intrinsic::ArrayToSorted | Intrinsic::ArrayMin | Intrinsic::ArrayMax => true,
+                    Intrinsic::ArrayToSorted
+                    | Intrinsic::ArrayMin
+                    | Intrinsic::ArrayMax
+                    | Intrinsic::ArrayJoin => true,
                 },
             },
             ExprKind::Cond { .. } => true,
@@ -1612,6 +1615,12 @@ impl<'a> Printer<'a> {
             Callee::Intrinsic(key) => key,
         };
         match key {
+            Intrinsic::ArrayJoin => {
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                w.text(".join(");
+                self.expr(w, fx, arg(call, 1));
+                w.text(")");
+            }
             Intrinsic::ArraySort => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()

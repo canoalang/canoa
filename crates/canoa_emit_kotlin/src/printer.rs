@@ -1340,7 +1340,8 @@ impl Printer<'_> {
             | Intrinsic::ArraySort
             | Intrinsic::ArrayToSorted
             | Intrinsic::ArrayMin
-            | Intrinsic::ArrayMax => Shape::Call,
+            | Intrinsic::ArrayMax
+            | Intrinsic::ArrayJoin => Shape::Call,
             Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
             Intrinsic::FloatConstruct | Intrinsic::StringConstruct
                 if self.passes_through(key, call) =>
@@ -1406,6 +1407,24 @@ impl Printer<'_> {
             w.text(after);
         };
         match key {
+            Intrinsic::ArrayJoin => {
+                let Type::Array(element) = self.ty(arg(call, 0).ty) else {
+                    unreachable!()
+                };
+                if self.ty(*element) == &Type::Float {
+                    self.need(FLOAT);
+                }
+                if self.ty(*element) == &Type::String {
+                    self.operand(w, fx, Opd::Expr(arg(call, 0)), Ctx::Tight);
+                    w.text(".joinToString(");
+                } else {
+                    w.text("cnJoin(");
+                    self.expr(w, fx, arg(call, 0));
+                    w.text(", ");
+                }
+                self.expr(w, fx, arg(call, 1));
+                w.text(")");
+            }
             Intrinsic::ArraySort => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()

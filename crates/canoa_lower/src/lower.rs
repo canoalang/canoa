@@ -2446,6 +2446,11 @@ impl<'a, 'b> Function<'a, 'b> {
             };
             let before = prefix.len();
             let value = self.expr(value, &mut prefix, false);
+            if self.ctx.out.types[value.ty] == i::Type::Never {
+                self.temp(receiver, out);
+                out.extend(prefix);
+                return value;
+            }
             stable_args &= before == prefix.len()
                 && (simple(&value)
                     || matches!(&value.kind, i::ExprKind::Use { place, .. } if place.steps.is_empty()));
@@ -2466,6 +2471,13 @@ impl<'a, 'b> Function<'a, 'b> {
                     origin,
                 }));
             }
+        }
+        if operation == i::Intrinsic::ArrayJoin && arguments.is_empty() {
+            arguments.push(i::Arg::Value(i::Expr {
+                kind: i::ExprKind::Lit(i::Lit::Str(",".into())),
+                ty: self.primitive(i::Type::String),
+                origin: i::Origin::Made(origin_span(origin)),
+            }));
         }
         let receiver_ty = receiver.ty;
         arguments.insert(0, i::Arg::Value(receiver));
@@ -3805,6 +3817,7 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "array.toSorted" => i::Intrinsic::ArrayToSorted,
         "array.min" => i::Intrinsic::ArrayMin,
         "array.max" => i::Intrinsic::ArrayMax,
+        "array.join" => i::Intrinsic::ArrayJoin,
         "array.push" => i::Intrinsic::ArrayPush,
         "array.first" => i::Intrinsic::ArrayFirst,
         "array.last" => i::Intrinsic::ArrayLast,

@@ -1,0 +1,6 @@
+words
+separator
+separator
+index
+separator
+ok join

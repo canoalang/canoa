@@ -1258,6 +1258,22 @@ impl<'a> Body<'a> {
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call, args: &[Operand]) {
         match key {
+            Intrinsic::ArrayJoin => {
+                let Type::Array(element) = self.ty(arg(call, 0).ty) else {
+                    unreachable!()
+                };
+                if self.ty(*element) == &Type::String {
+                    w.text("(");
+                    self.expr(w, arg(call, 0));
+                    w.text(").joined(separator: ");
+                } else {
+                    w.text("cnJoin(");
+                    self.expr(w, arg(call, 0));
+                    w.text(", ");
+                }
+                self.expr(w, arg(call, 1));
+                w.text(")");
+            }
             Intrinsic::ArraySort | Intrinsic::ArrayToSorted => {
                 if key == Intrinsic::ArraySort {
                     let Arg::Mut(place, _) = &call.args[0] else {
