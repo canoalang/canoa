@@ -2132,6 +2132,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | "concat"
                         | "toReversed"
                         | "entries"
+                        | "includes"
+                        | "indexOf"
+                        | "lastIndexOf"
                 ) =>
             {
                 self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
@@ -2141,6 +2144,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let int = self.table.put(TypeData::Int);
                 let (params, result) = match word.as_str() {
                     "at" => (vec![int], self.table.optional(element)),
+                    "includes" => (vec![element], self.table.put(TypeData::Bool)),
+                    "indexOf" | "lastIndexOf" => (vec![element], self.table.optional(int)),
                     "toReversed" => (Vec::new(), ty),
                     "entries" => {
                         let pair = self
@@ -2259,11 +2264,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             .get(&self.file)
             .and_then(|scope| scope.get("Array"))
         {
-            let owner = self.sigs.defs[&def].owner;
-            if bindings
-                .iter()
-                .any(|binding| !matches!(binding, Binding::Def(id) if Some(*id) == owner))
-            {
+            // Constraint-specific prelude impls share the Array namespace.
+            // Any source binding still shadows that namespace.
+            if bindings.iter().any(|binding| {
+                !matches!(binding,
+                    Binding::Def(id) if id.file == def.file
+                        && self.sigs.defs[id].name.as_ref() == "Array"
+                        && matches!(self.sigs.defs[id].kind, DefKind::Impl { .. })
+                )
+            }) {
                 return None;
             }
         }
@@ -2533,6 +2542,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             && let Expr::Member { receiver, .. } = self.body.exprs[callee]
         {
             self.write_place(receiver, true);
+        }
+        if matches!(
+            intrinsic,
+            Some("array.includes" | "array.indexOf" | "array.lastIndexOf")
+        ) && let Some(reason) = self.equality_problem(params[0])
+        {
+            self.error(
+                "operator-types",
+                span,
+                format!("The array element needs `Equatable`: {reason}."),
+            );
         }
         let min = match intrinsic {
             Some("core.assert") => 1,

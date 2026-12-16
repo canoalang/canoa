@@ -244,6 +244,11 @@ fn printed_type_uses<'a>(
                 }
             }
             ExprKind::Call(call) => {
+                let mut pending: Vec<_> = call.hidden.iter().collect();
+                while let Some(argument) = pending.pop() {
+                    need(argument.of, true);
+                    pending.extend(&argument.hidden);
+                }
                 for arg in call.args.iter().flat_map(Arg::children) {
                     value(arg, need, target);
                 }
@@ -455,6 +460,17 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
             }
             if let Callee::Fn(reference) = &mut call.callee {
                 visit(reference);
+            }
+            fn hidden(argument: &mut HiddenArg, visit: &mut impl FnMut(&mut ItemRef)) {
+                if let Some(reference) = &mut argument.item {
+                    visit(reference);
+                }
+                for nested in &mut argument.hidden {
+                    hidden(nested, visit);
+                }
+            }
+            for argument in &mut call.hidden {
+                hidden(argument, visit);
             }
             for arg in &mut call.args {
                 match arg {

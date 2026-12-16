@@ -185,6 +185,7 @@ fn call(callee: Callee, args: Vec<Expr>, ty: TypeId, mark: OpMark, scratch: Scra
         ExprKind::Call(Call {
             callee,
             type_args: Vec::new(),
+            hidden: Vec::new(),
             args,
             mark,
             fit_test: false,
@@ -776,6 +777,47 @@ fn strings() -> Case {
     )
 }
 
+/// Absence is undefined in generated values, but its Canoa text is null.
+fn optional_text() -> Case {
+    let optional = TypeId(6);
+    let absent = || expr(ExprKind::Lit(Lit::Null), optional);
+    let mut body = Body::default();
+    let value = body.var("value", optional);
+    let statements = vec![
+        body.let_(value, absent()),
+        print(body.get(value)),
+        print(absent()),
+        print(intrinsic(
+            Intrinsic::StringConstruct,
+            vec![absent()],
+            STRING,
+        )),
+        print(template(vec![P::T("value="), P::H(body.get(value))])),
+        print(template(vec![P::T("literal="), P::H(absent())])),
+    ];
+    let main = body.func("main", Vis::Export, &[], VOID, statements);
+    let mut case = program(
+        "optional_text",
+        vec![func_item(main, 1)],
+        "null\nnull\nnull\nvalue=null\nliteral=null\n",
+    );
+    case.files[0].types.push(Type::Optional(INT));
+    case.files[0].classes.push(TypeClass::Plain);
+    case
+}
+
+#[test]
+fn optional_types_and_literals_use_undefined() {
+    let case = optional_text();
+    let text = crate::emit(&case.files[0], &EmitOptions::default())
+        .files
+        .remove(0)
+        .text;
+    assert!(text.contains("number | undefined"));
+    assert!(text.contains("= undefined"));
+    assert!(!text.contains("| null"));
+}
+
 /// `if` chains, labeled loops with `break` and `continue`, and ranges.
 fn control() -> Case {
     let mut f = Body::default();
@@ -1235,11 +1277,12 @@ fn modules() -> Case {
 }
 
 /// Every case, for the test that compiles and runs them.
-const CASES: [fn() -> Case; 14] = [
+const CASES: [fn() -> Case; 15] = [
     hello,
     int_forms,
     float_forms,
     strings,
+    optional_text,
     control,
     overflow,
     division,

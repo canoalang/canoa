@@ -1209,6 +1209,32 @@ impl<'a> Body<'a> {
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call, args: &[Operand]) {
         match key {
+            Intrinsic::ArrayIncludes | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
+                let member = match key {
+                    Intrinsic::ArrayIncludes => "contains",
+                    Intrinsic::ArrayIndexOf => "firstIndex",
+                    _ => "lastIndex",
+                };
+                w.text("(");
+                self.expr(w, arg(call, 0));
+                w.text(&format!(").{member}(where: {{ cn_e in "));
+                let function = call.hidden[0]
+                    .item
+                    .map(|reference| self.file.fn_name(self.file.func_of(reference)))
+                    .or_else(|| {
+                        (self.ty(call.type_args[0]) == &Type::String).then(|| "cnStrEq".to_string())
+                    });
+                if let Some(function) = &function {
+                    w.text(&format!("{function}(cn_e, "));
+                } else {
+                    w.text("cn_e == ");
+                }
+                self.expr(w, arg(call, 1));
+                if function.is_some() {
+                    w.text(")");
+                }
+                w.text(" })");
+            }
             Intrinsic::ArrayFirst | Intrinsic::ArrayLast => {
                 let Type::Array(element) = self.ty(arg(call, 0).ty) else {
                     unreachable!()

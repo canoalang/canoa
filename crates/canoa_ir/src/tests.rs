@@ -279,6 +279,7 @@ fn validator_rejects_scratch_before_legalization() {
         ExprKind::Call(Call {
             callee: Callee::Intrinsic(Intrinsic::CorePrint),
             type_args: Vec::new(),
+            hidden: Vec::new(),
             args: vec![Arg::Value(lit(1))],
             mark: OpMark {
                 proof: Proof::Checked,
@@ -726,6 +727,7 @@ fn v5_calls_invalidate_shared_state_but_keep_read_only_roots() {
                         ExprKind::Call(Call {
                             callee: Callee::Intrinsic(Intrinsic::CorePrint),
                             type_args: Vec::new(),
+                            hidden: Vec::new(),
                             args: vec![Arg::Value(lit(1))],
                             mark: OpMark {
                                 proof: Proof::NoCheck,
@@ -1082,6 +1084,7 @@ fn array_push_sample() -> FileIr {
             ExprKind::Call(Call {
                 callee: Callee::Intrinsic(Intrinsic::ArrayPush),
                 type_args: Vec::new(),
+                hidden: Vec::new(),
                 args: vec![
                     Arg::Mut(
                         Place {

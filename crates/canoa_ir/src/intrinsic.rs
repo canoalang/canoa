@@ -42,6 +42,9 @@ pub enum Intrinsic {
     ArrayFilled,
     ArrayToReversed,
     ArrayEntries,
+    ArrayIncludes,
+    ArrayIndexOf,
+    ArrayLastIndexOf,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -148,6 +151,21 @@ static ARRAY_ENTRIES: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     consuming: true,
     ..global("array.entries", &[], Effect::Pure)
+};
+static ARRAY_INCLUDES: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    chain: ChainRole::Reducer,
+    ..global("array.includes", &[PLAIN], Effect::Pure)
+};
+static ARRAY_INDEX_OF: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    chain: ChainRole::Reducer,
+    ..global("array.indexOf", &[PLAIN], Effect::Pure)
+};
+static ARRAY_LAST_INDEX_OF: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    chain: ChainRole::Reducer,
+    ..global("array.lastIndexOf", &[PLAIN], Effect::Pure)
 };
 static ARRAY_LENGTH: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
@@ -290,6 +308,9 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::ArrayFilled => &ARRAY_FILLED,
         Intrinsic::ArrayToReversed => &ARRAY_TO_REVERSED,
         Intrinsic::ArrayEntries => &ARRAY_ENTRIES,
+        Intrinsic::ArrayIncludes => &ARRAY_INCLUDES,
+        Intrinsic::ArrayIndexOf => &ARRAY_INDEX_OF,
+        Intrinsic::ArrayLastIndexOf => &ARRAY_LAST_INDEX_OF,
     }
 }
 
@@ -298,7 +319,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 34] = [
+    const ALL: [Intrinsic; 37] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTrap,
@@ -333,6 +354,9 @@ mod tests {
         I::ArrayFilled,
         I::ArrayToReversed,
         I::ArrayEntries,
+        I::ArrayIncludes,
+        I::ArrayIndexOf,
+        I::ArrayLastIndexOf,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.
@@ -377,7 +401,10 @@ mod tests {
                 I::ArraySplice,
                 I::ArrayConcat,
                 I::ArrayToReversed,
-                I::ArrayEntries
+                I::ArrayEntries,
+                I::ArrayIncludes,
+                I::ArrayIndexOf,
+                I::ArrayLastIndexOf
             ]
         );
         let mutating: Vec<_> = ALL

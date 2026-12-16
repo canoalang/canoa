@@ -9,6 +9,8 @@
 import {
   cn_convTrap,
   cn_indexTrap,
+  cn_index,
+  cn_unwrap,
   cn_sized,
   cn_sizeLimit,
   cn_pushAll,
@@ -135,6 +137,11 @@ for (const [a, b, r] of orders) check(`compare ${JSON.stringify(a)} ${JSON.strin
 check("the bytes of a scalar above U+FFFF", Array.from(cn_utf8Encode("é\u{1F600}")).join(" "), "195 169 240 159 152 128");
 check("the bytes of no text", cn_utf8Encode("").length, 0);
 
+check("missing search index", cn_index(-1), undefined);
+check("zero search index", cn_index(0), 0);
+check("maximum search index", cn_index(2147483646), 2147483646);
+check("unwrap present", cn_unwrap<number>(0), 0);
+
 // ----- Array growth without host argument-spread limits -----
 const array: number[] = [1];
 cn_pushAll(array, [2, 3]);
@@ -181,7 +188,7 @@ for (const count of [-1, -9007199254740991]) {
   check("negative filled kind", (error as { message: string }).message, "canoa: trap: invalid argument");
 }
 check("negative filled no copies", fillCopies, 0);
-check("filled optional", cn_filled(2, null, (value) => value).join(","), ",");
+check("filled optional", cn_filled(2, undefined, (value) => value).join(","), ",");
 check("filled plain", cn_filled(3, 7, (value) => value).join(","), "7,7,7");
 
 const spliced = [1, 2, 3, 4];
@@ -193,7 +200,7 @@ check("splice clamps positions and counts", spliced.join(","), "0,1,7,4,5");
 const selfSplice = [1, 2];
 cn_spliceAll(selfSplice, 0, 0, selfSplice);
 check("splice fixes an aliased input", selfSplice.join(","), "1,2,1,2");
-const swapped: (number | null)[] = [null, 4];
+const swapped: (number | undefined)[] = [undefined, 4];
 cn_swap(swapped, 0, 1);
 check("swap preserves null elements", swapped.join(","), "4,");
 for (const index of [-1, swapped.length, 4294967296, 9007199254740991]) {
@@ -209,8 +216,8 @@ for (const index of [-1, array.length, 4294967296, 9007199254740991]) {
   check("array bounds produce a trap", cn_isTrap(error), true);
   check("array bounds trap text", (error as Error).message, "canoa: trap: index out of range");
 }
-const optionalArray: (number | null)[] = [null];
-check("null element is in range", 0 < optionalArray.length ? optionalArray[0] : cn_indexTrap(), null);
+const optionalArray: (number | undefined)[] = [undefined];
+check("null element is in range", 0 < optionalArray.length ? optionalArray[0] : cn_indexTrap(), undefined);
 check("negative at counts from end", array.at(-1), 3);
 check("out of range at is absent", array.at(-4), undefined);
 let mutated = false;

@@ -329,6 +329,7 @@ fn calls(callee: Callee, args: Vec<Expr>, ty: TypeId, mark: OpMark) -> Expr {
     let call = Call {
         callee,
         type_args: Vec::new(),
+        hidden: Vec::new(),
         args: args.into_iter().map(Arg::Value).collect(),
         mark,
         fit_test: false,

@@ -109,7 +109,7 @@ export function cn_flush(): void {
 const CN_MARK: symbol = Symbol.for("canoa.trap");
 
 /** Checked unwrap of an optional (ERR2). */
-export function cn_unwrap<T>(value: T | null): T {
+export function cn_unwrap<T>(value: T | undefined): T {
   if (value == null) cn_trap("null value");
   return value;
 }
@@ -313,3 +313,6 @@ export function cn_filled<T>(count: number, value: T, copy: (value: T) => T): T[
   for (let index = 0; index < count; ++index) result.push(copy(value));
   return result;
 }
+
+/** A native search sentinel is an absent Canoa index. */
+export function cn_index(n: number): number | undefined { return n < 0 ? undefined : n; }

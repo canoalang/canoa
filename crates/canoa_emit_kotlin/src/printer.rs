@@ -1209,7 +1209,10 @@ impl Printer<'_> {
             | Intrinsic::ArrayConcat
             | Intrinsic::ArrayFilled
             | Intrinsic::ArrayToReversed
-            | Intrinsic::ArrayEntries => Shape::Call,
+            | Intrinsic::ArrayEntries
+            | Intrinsic::ArrayIncludes
+            | Intrinsic::ArrayIndexOf
+            | Intrinsic::ArrayLastIndexOf => Shape::Call,
             Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
             Intrinsic::FloatConstruct | Intrinsic::StringConstruct
                 if self.passes_through(key, call) =>
@@ -1275,6 +1278,26 @@ impl Printer<'_> {
             w.text(after);
         };
         match key {
+            Intrinsic::ArrayIncludes | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
+                let name = match key {
+                    Intrinsic::ArrayIncludes => "cnArrIncludes",
+                    Intrinsic::ArrayIndexOf => "cnArrIndexOf",
+                    _ => "cnArrLastIndexOf",
+                };
+                w.text(&format!("{name}("));
+                self.expr(w, fx, arg(call, 0));
+                w.text(", ");
+                self.expr(w, fx, arg(call, 1));
+                w.text(", ");
+                if let Some(reference) = call.hidden[0].item {
+                    w.text(&format!("::{}", self.fn_name(self.func_of(reference))));
+                } else {
+                    let ty = kotlin_type(self.ir, self.ty(call.type_args[0]));
+                    // Static floating types use IEEE equality, including signed zero.
+                    w.text(&format!("{{ cn_a0: {ty}, cn_a1: {ty} -> cn_a0 == cn_a1 }}"));
+                }
+                w.text(")");
+            }
             Intrinsic::ArrayFilled => {
                 let element = call.type_args[0];
                 w.text(&format!(

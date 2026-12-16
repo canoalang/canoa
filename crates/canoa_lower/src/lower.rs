@@ -1799,6 +1799,9 @@ impl<'a, 'b> Function<'a, 'b> {
                 let mut values = Vec::new();
                 if let h::Expr::Member { receiver, .. } = self.body.exprs[callee] {
                     let value = self.expr(receiver, out, false);
+                    if self.ctx.out.types[value.ty] == i::Type::Never {
+                        return value;
+                    }
                     let value = if simple(&value) {
                         value
                     } else {
@@ -1811,6 +1814,9 @@ impl<'a, 'b> Function<'a, 'b> {
                         unreachable!("M1 arguments are values")
                     };
                     let value = self.expr(id, out, false);
+                    if self.ctx.out.types[value.ty] == i::Type::Never {
+                        return value;
+                    }
                     let value = if simple(&value) {
                         value
                     } else {
@@ -2308,6 +2314,64 @@ impl<'a, 'b> Function<'a, 'b> {
             return self.convert_and_store(result, want, store);
         }
         let receiver = self.expr(receiver, out, false);
+        if matches!(
+            operation,
+            i::Intrinsic::ArrayIncludes
+                | i::Intrinsic::ArrayIndexOf
+                | i::Intrinsic::ArrayLastIndexOf
+        ) {
+            if self.ctx.out.types[receiver.ty] == i::Type::Never {
+                return receiver;
+            }
+            let i::Type::Array(element) = self.ctx.out.types[receiver.ty] else {
+                unreachable!()
+            };
+            let h::Arg::Value(value) = args[0] else {
+                unreachable!("checked search argument")
+            };
+            let mut prefix = Vec::new();
+            let value = self.expr(value, &mut prefix, false);
+            let stable_query = prefix.is_empty()
+                && (simple(&value)
+                    || matches!(&value.kind, i::ExprKind::Use { place, .. } if place.steps.is_empty()));
+            // A quiet query can read the original receiver. Otherwise freeze it
+            // before the query's effects, as for other read-only array calls.
+            let receiver = if stable_read(&receiver) && stable_query {
+                receiver
+            } else {
+                self.temp(receiver, out)
+            };
+            out.extend(prefix);
+            if self.ctx.out.types[value.ty] == i::Type::Never {
+                return value;
+            }
+            // A callback must evaluate its query exactly once, even when it
+            // compares many elements or no element at all.
+            let value = if stable_query && value.ty == element {
+                value
+            } else {
+                self.temp_as(value, element, out)
+            };
+            let mut search = call(
+                i::Callee::Intrinsic(operation),
+                vec![i::Arg::Value(receiver), i::Arg::Value(value)],
+                false,
+                false,
+            );
+            search.type_args.push(element);
+            search.hidden.push(i::HiddenArg {
+                kind: i::HiddenKind::Derived(i::DerivedKind::Eq),
+                of: element,
+                item: self.ctx.eq_fns.get(&element).copied(),
+                hidden: Vec::new(),
+            });
+            let result = i::Expr {
+                kind: i::ExprKind::Call(search),
+                ty: actual,
+                origin,
+            };
+            return self.convert_and_store(result, want, store);
+        }
         if operation == i::Intrinsic::ArrayConcat {
             let receiver = self.temp(receiver, out);
             let mut parts = Vec::new();
@@ -3655,6 +3719,7 @@ fn call(callee: i::Callee, args: Vec<i::Arg>, int: bool, zero: bool) -> i::Call 
     i::Call {
         callee,
         type_args: Vec::new(),
+        hidden: Vec::new(),
         args,
         mark: mark(int, zero),
         fit_test: false,
@@ -3669,6 +3734,9 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "int.div" => i::Intrinsic::IntDiv,
         "string.count" => i::Intrinsic::StringCount,
         "array.at" => i::Intrinsic::ArrayAt,
+        "array.includes" => i::Intrinsic::ArrayIncludes,
+        "array.indexOf" => i::Intrinsic::ArrayIndexOf,
+        "array.lastIndexOf" => i::Intrinsic::ArrayLastIndexOf,
         "array.push" => i::Intrinsic::ArrayPush,
         "array.first" => i::Intrinsic::ArrayFirst,
         "array.last" => i::Intrinsic::ArrayLast,

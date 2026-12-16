@@ -1,0 +1,4 @@
+fn first(): int { print("first"); return 1 }
+fn later(): int { print("later"); return 3 }
+fn sink(a: int, b: int, c: int): int { return a + b + c }
+export fn main() { print("before"); print(sink(first(), trap("stop"), later())) }

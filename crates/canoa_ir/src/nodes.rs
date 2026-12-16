@@ -734,11 +734,27 @@ pub struct Call {
     pub type_args: Vec<TypeId>,
     /// The receiver of a method is argument 0.
     pub args: Vec<Arg>,
+    /// Derived functions supplied by type arguments (TYP13; section 8.5).
+    pub hidden: Vec<HiddenArg>,
     /// The marks of an intrinsic with a check of NUM1: `int.div`, `%` of `math`, a conversion (section 6.4).
     pub mark: OpMark,
     /// `fitTest` of a conversion (NUM1).
     pub fit_test: bool,
     pub scratch: Scratch,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum HiddenKind {
+    Derived(DerivedKind),
+}
+
+/// A concrete derived item, or a primitive runtime operation when `item` is absent.
+#[derive(Clone, Debug)]
+pub struct HiddenArg {
+    pub kind: HiddenKind,
+    pub of: TypeId,
+    pub item: Option<ItemRef>,
+    pub hidden: Vec<HiddenArg>,
 }
 
 #[derive(Clone, Debug)]

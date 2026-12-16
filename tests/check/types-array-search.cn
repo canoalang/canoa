@@ -1,0 +1,8 @@
+export fn invalid(values: int[], optional: (float?)[], number: int?) {
+  values.includes() //~ argument-count
+  values.indexOf(1, 2) //~ argument-count
+  values.lastIndexOf("x") //~ type-mismatch
+  values.includes(&number) //~ amp-not-expected
+  values.indexOf(...values) //~ spread-argument
+  optional.includes(number) //~ type-mismatch
+}

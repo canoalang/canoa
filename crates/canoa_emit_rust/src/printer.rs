@@ -1186,7 +1186,10 @@ impl Body<'_> {
             | Intrinsic::ArrayConcat
             | Intrinsic::ArrayFilled
             | Intrinsic::ArrayToReversed
-            | Intrinsic::ArrayEntries => true,
+            | Intrinsic::ArrayEntries
+            | Intrinsic::ArrayIncludes
+            | Intrinsic::ArrayIndexOf
+            | Intrinsic::ArrayLastIndexOf => true,
         }
     }
 
@@ -1509,6 +1512,49 @@ impl Body<'_> {
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
         match key {
+            Intrinsic::ArrayIncludes | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
+                let element = call.type_args[0];
+                let member = match key {
+                    Intrinsic::ArrayIncludes => "any",
+                    Intrinsic::ArrayIndexOf => "position",
+                    _ => "rposition",
+                };
+                w.text("(");
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(&format!(").iter().{member}(|cn_e| "));
+                if let Some(reference) = call.hidden[0].item {
+                    w.text(&format!("{}(", spell(&self.head(reference).name)));
+                }
+                // Iterator elements are references to owners; derived equality
+                // parameters use the same view representation as ordinary calls.
+                let view = if self.m.ir.classes[element] == canoa_ir::TypeClass::Plain {
+                    "*cn_e"
+                } else {
+                    match self.ty(element) {
+                        Type::String => "cn_e.as_str()",
+                        Type::Array(_) => "cn_e.as_slice()",
+                        Type::Optional(inner) => match self.ty(*inner) {
+                            Type::String | Type::Array(_) => "cn_e.as_deref()",
+                            _ => "cn_e.as_ref()",
+                        },
+                        _ => "cn_e",
+                    }
+                };
+                w.text(view);
+                w.text(if call.hidden[0].item.is_some() {
+                    ", "
+                } else {
+                    " == "
+                });
+                self.expected(w, arg(call, 1), At::Any, Want::View, element);
+                if call.hidden[0].item.is_some() {
+                    w.text(")");
+                }
+                w.text(")");
+                if key != Intrinsic::ArrayIncludes {
+                    w.text(".map(|cn_i| cn_i as i64)");
+                }
+            }
             Intrinsic::ArrayFirst | Intrinsic::ArrayLast => {
                 w.text("(");
                 self.expr(w, arg(call, 0), At::Any, Want::View);

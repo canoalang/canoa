@@ -6,6 +6,19 @@ import kotlin.system.exitProcess
 
 // region core
 
+fun <T> cnArrIncludes(values: List<T>, value: T, eq: (T, T) -> Boolean): Boolean =
+    values.any { eq(it, value) }
+
+fun <T> cnArrIndexOf(values: List<T>, value: T, eq: (T, T) -> Boolean): Long? {
+    val index = values.indexOfFirst { eq(it, value) }
+    return if (index < 0) null else index.toLong()
+}
+
+fun <T> cnArrLastIndexOf(values: List<T>, value: T, eq: (T, T) -> Boolean): Long? {
+    val index = values.indexOfLast { eq(it, value) }
+    return if (index < 0) null else index.toLong()
+}
+
 fun <T> cnAt(values: List<T>, index: Long): T? {
     val position = if (index < 0L) index + values.size.toLong() else index
     return if (position >= 0L && position < values.size.toLong()) values[position.toInt()] else null

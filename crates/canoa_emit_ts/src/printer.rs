@@ -49,9 +49,10 @@ enum Rt {
     Swap,
     ConcatAll,
     Filled,
+    Index,
 }
 
-const RT_NAMES: [&str; 23] = [
+const RT_NAMES: [&str; 24] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -75,6 +76,7 @@ const RT_NAMES: [&str; 23] = [
     "cn_swap",
     "cn_concatAll",
     "cn_filled",
+    "cn_index",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -128,6 +130,7 @@ const RESERVED: &[&str] = &[
     "true",
     "try",
     "typeof",
+    "undefined",
     "var",
     "void",
     "while",
@@ -173,7 +176,7 @@ fn ts_type(ir: &FileIr, ty: &Type) -> String {
         Type::Bool => "boolean",
         Type::Int | Type::Float => "number",
         Type::String => "string",
-        Type::Optional(inner) => return format!("{} | null", ts_type(ir, &ir.types[*inner])),
+        Type::Optional(inner) => return format!("{} | undefined", ts_type(ir, &ir.types[*inner])),
         Type::Array(element) => return format!("({})[]", ts_type(ir, &ir.types[*element])),
         Type::Tuple(parts) => {
             return format!(
@@ -1258,7 +1261,10 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ArrayConcat
                     | Intrinsic::ArrayFilled
                     | Intrinsic::ArrayToReversed
-                    | Intrinsic::ArrayEntries => false,
+                    | Intrinsic::ArrayEntries
+                    | Intrinsic::ArrayIncludes
+                    | Intrinsic::ArrayIndexOf
+                    | Intrinsic::ArrayLastIndexOf => false,
                     Intrinsic::ArrayPush => false,
                 },
             },
@@ -1494,6 +1500,46 @@ impl<'a> Printer<'a> {
             Callee::Intrinsic(key) => key,
         };
         match key {
+            Intrinsic::ArrayIncludes | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
+                let element = call.type_args[0];
+                let scalar = matches!(
+                    self.ty(element),
+                    Type::Bool | Type::Int | Type::Float | Type::String
+                );
+                if key != Intrinsic::ArrayIncludes {
+                    self.rt(w, Rt::Index);
+                }
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                let member = match (key, scalar, self.ty(element)) {
+                    (Intrinsic::ArrayIncludes, true, Type::Float) => "indexOf",
+                    (Intrinsic::ArrayIncludes, true, _) => "includes",
+                    (Intrinsic::ArrayIncludes, false, _) => "some",
+                    (Intrinsic::ArrayIndexOf, true, _) => "indexOf",
+                    (Intrinsic::ArrayIndexOf, false, _) => "findIndex",
+                    (Intrinsic::ArrayLastIndexOf, true, _) => "lastIndexOf",
+                    (Intrinsic::ArrayLastIndexOf, false, _) => "findLastIndex",
+                    _ => unreachable!(),
+                };
+                w.text(&format!(".{member}("));
+                if !scalar {
+                    let reference = call.hidden[0].item.expect("structural search equality");
+                    w.text(&format!(
+                        "(cn_e: {}): boolean => {}(cn_e, ",
+                        ts_type(self.ir, self.ty(element)),
+                        self.callee_name(reference)
+                    ));
+                }
+                self.expr(w, fx, arg(call, 1));
+                if !scalar {
+                    w.text(")");
+                }
+                w.text(")");
+                if key == Intrinsic::ArrayIncludes && self.ty(element) == &Type::Float {
+                    w.text(" >= 0");
+                }
+                w.text(")");
+            }
             Intrinsic::ArrayFilled => {
                 let element = call.type_args[0];
                 self.rt(w, Rt::Filled);
@@ -1521,9 +1567,9 @@ impl<'a> Printer<'a> {
                 w.text("(");
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
                 w.text(if key == Intrinsic::ArrayFirst {
-                    "[0] ?? null)"
+                    "[0] ?? undefined)"
                 } else {
-                    ".at(-1) ?? null)"
+                    ".at(-1) ?? undefined)"
                 });
             }
             Intrinsic::ArrayPop
@@ -1570,8 +1616,8 @@ impl<'a> Printer<'a> {
                         w.text("(");
                         w.text(&name);
                         w.text(match key {
-                            Intrinsic::ArrayPop => ".pop() ?? null)",
-                            Intrinsic::ArrayShift => ".shift() ?? null)",
+                            Intrinsic::ArrayPop => ".pop() ?? undefined)",
+                            Intrinsic::ArrayShift => ".shift() ?? undefined)",
                             Intrinsic::ArrayClear => ".length = 0)",
                             Intrinsic::ArrayReverse => ".reverse())",
                             _ => unreachable!(),
@@ -1625,7 +1671,7 @@ impl<'a> Printer<'a> {
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
                 w.text(".at(");
                 self.expr(w, fx, arg(call, 1));
-                w.text(") ?? null)");
+                w.text(") ?? undefined)");
             }
             Intrinsic::ArrayLength => {
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
@@ -1755,9 +1801,17 @@ impl<'a> Printer<'a> {
     /// The text of a value at the top level (section 13.1): a string is itself; a number and a `bool` use the
     /// native `String(x)`, which is the text of STR7 for them.
     fn text_of(&self, w: &mut CodeWriter, fx: Fx, value: &Expr) {
+        if matches!(value.kind, ExprKind::Lit(Lit::Null)) {
+            return w.text("\"null\"");
+        }
         match self.ty(value.ty) {
             Type::String => self.expr(w, fx, value),
-            Type::Int | Type::Float | Type::Bool | Type::Optional(_) => {
+            Type::Optional(_) => {
+                w.text("String((");
+                self.expr(w, fx, value);
+                w.text(") ?? null)");
+            }
+            Type::Int | Type::Float | Type::Bool => {
                 w.text("String(");
                 self.expr(w, fx, value);
                 w.text(")");
@@ -1807,7 +1861,14 @@ impl<'a> Printer<'a> {
                 Part::Text(text) => w.text(&escape(text, true)),
                 Part::Hole(hole) => {
                     w.text("${");
-                    self.expr(w, fx, hole);
+                    if matches!(hole.kind, ExprKind::Lit(Lit::Null)) {
+                        self.text_of(w, fx, hole);
+                    } else {
+                        self.expr(w, fx, hole);
+                        if matches!(self.ty(hole.ty), Type::Optional(_)) {
+                            w.text(" ?? \"null\"");
+                        }
+                    }
                     w.text("}");
                 }
             }
@@ -1868,7 +1929,7 @@ fn is_scratch_let(fx: Fx, stmt: &Stmt) -> bool {
 
 fn literal(lit: &Lit) -> String {
     match lit {
-        Lit::Null => "null".into(),
+        Lit::Null => "undefined".into(),
         Lit::Bool(value) => value.to_string(),
         Lit::Int(value) => value.to_string(),
         Lit::Float(value) => float_literal(*value),

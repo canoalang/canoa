@@ -1,0 +1,2 @@
+fn values(): int[] { print("receiver"); return [1] }
+export fn main() { print("before"); print(values().indexOf(trap("stop"))) }

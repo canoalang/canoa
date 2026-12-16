@@ -60,3 +60,7 @@ conformance/run/types/structural-equality
 conformance/run/types/structural-equality-right-exit
 conformance/run/types/structural-equality-left-exit
 conformance/run/types/record-native-names
+conformance/run/types/arrays-search
+check/types-array-search.cn
+conformance/run/types/arrays-search-query-exit
+conformance/run/types/calls-argument-exit

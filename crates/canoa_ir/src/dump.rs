@@ -420,9 +420,39 @@ impl Dump<'_> {
                             .join(", ")
                     )
                 };
+                fn hidden(ir: &FileIr, argument: &HiddenArg) -> String {
+                    let HiddenKind::Derived(kind) = argument.kind;
+                    let name = match kind {
+                        DerivedKind::Copy => "copy",
+                        DerivedKind::Eq => "eq",
+                    };
+                    let item = argument
+                        .item
+                        .map(|item| item_name(ir, item))
+                        .unwrap_or_else(|| "builtin".into());
+                    let nested = argument
+                        .hidden
+                        .iter()
+                        .map(|arg| hidden(ir, arg))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("{name}<{}>={item}({nested})", ty(ir, argument.of))
+                }
+                let hidden = if c.hidden.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        " hidden[{}]",
+                        c.hidden
+                            .iter()
+                            .map(|arg| hidden(self.ir, arg))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
                 (
                     format!(
-                        "{callee}{type_args}({args}){}{}",
+                        "{callee}{type_args}({args}){hidden}{}{}",
                         flag(c.fit_test, "fit"),
                         self.marks(
                             c.mark,

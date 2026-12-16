@@ -141,6 +141,7 @@ fn call_of(callee: Callee, args: Vec<Expr>, ty: TypeId, mark: OpMark) -> Expr {
         ExprKind::Call(Call {
             callee,
             type_args: Vec::new(),
+            hidden: Vec::new(),
             args: args.into_iter().map(Arg::Value).collect(),
             mark,
             fit_test: false,
@@ -159,6 +160,10 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
     let ty = match key {
         Intrinsic::CorePrint | Intrinsic::CoreAssert | Intrinsic::ArrayPush => VOID,
         Intrinsic::CoreTrap => NEVER,
+        Intrinsic::ArrayIncludes => BOOL,
+        Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
+            panic!("search result is optional int")
+        }
         Intrinsic::ArrayEntries
         | Intrinsic::ArrayToReversed
         | Intrinsic::ArrayFilled

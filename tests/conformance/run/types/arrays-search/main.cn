@@ -1,0 +1,62 @@
+import { Node, leaf, search } from "./model"
+fn receiver(): int[] { print("receiver"); return [1, 2, 1] }
+fn query(): int { print("query"); return 1 }
+fn shadow(undefined: int): int? { if (undefined == 7) { return null }; return undefined }
+fn missing(): int[]? { return null }
+fn present(): int[]? { return [2, 3] }
+export fn main() {
+  assert(shadow(7) == null); assert(shadow(8) == 8)
+  const ints = [1, 2, 1]
+  assert(ints.includes(1)); assert(!ints.includes(3))
+  assert(ints.indexOf(1) == 0); assert(ints.lastIndexOf(1) == 2)
+  assert(ints.indexOf(9) == null); assert(ints.lastIndexOf(9) == null)
+  const empty: int[] = []
+  assert(!empty.includes(0)); assert(empty.indexOf(0) == null); assert(empty.lastIndexOf(0) == null)
+  assert(receiver().lastIndexOf(query()) == 2)
+  assert(`missing=${ints.lastIndexOf(9)}` == "missing=null")
+  assert(`index=${ints.indexOf(1)}` == "index=0")
+  print(ints.indexOf(9))
+  const zeros: float[] = [-0.0, 1, 0.0, float.NaN]
+  assert(zeros.includes(0.0)); assert(zeros.indexOf(0.0) == 0); assert(zeros.lastIndexOf(-0.0) == 2)
+  assert(!zeros.includes(float.NaN)); assert(zeros.indexOf(float.NaN) == null); assert(zeros.lastIndexOf(float.NaN) == null)
+  const booleans = [true, false, true]
+  assert(booleans.includes(false)); assert(booleans.indexOf(false) == 1); assert(booleans.lastIndexOf(true) == 2)
+  const strings = ["é", "x", "é"]
+  assert(strings.includes("é")); assert(!strings.includes("é"))
+  assert(strings.indexOf("é") == 0); assert(strings.lastIndexOf("é") == 2)
+  assert(strings.indexOf("é") == null); assert(strings.lastIndexOf("é") == null)
+  const optional: (float?)[] = [null, -0.0, float.NaN, null]
+  assert(optional.includes(null)); assert(optional.indexOf(null) == 0); assert(optional.lastIndexOf(null) == 3)
+  assert(optional.includes(0)); assert(optional.indexOf(0) == 1); assert(optional.lastIndexOf(-0.0) == 1)
+  assert(!optional.includes(float.NaN)); assert(optional.indexOf(float.NaN) == null); assert(optional.lastIndexOf(float.NaN) == null)
+  const words: (string?)[] = [null, "é", "é"]
+  assert(words.includes(null)); assert(words.indexOf("é") == 1); assert(words.lastIndexOf("é") == 2)
+  assert(!words.includes("é"))
+  const nested = [[1, 2], [], [1, 2]]
+  assert(nested.includes([1, 2])); assert(nested.indexOf([1, 2]) == 0); assert(nested.lastIndexOf([1, 2]) == 2)
+  assert(nested.includes([])); assert(nested.indexOf([]) == 1); assert(nested.lastIndexOf([9]) == null)
+  const maybe_arrays: (int[]?)[] = [null, [1], [1]]
+  assert(maybe_arrays.includes(null)); assert(maybe_arrays.indexOf([1]) == 1); assert(maybe_arrays.lastIndexOf([1]) == 2)
+  const pair: [int, string] = [1, "one"]
+  const pairs: [int, string][] = [pair, [2, "two"], pair]
+  assert(pairs.includes([1, "one"])); assert(pairs.indexOf(pair) == 0); assert(pairs.lastIndexOf(pair) == 2)
+  const maybe_pairs: ([int, string]?)[] = [null, pair, pair]
+  assert(maybe_pairs.includes(null)); assert(maybe_pairs.indexOf(pair) == 1); assert(maybe_pairs.lastIndexOf(pair) == 2)
+  const maybe_plain: ([int, bool]?)[] = [null, [1, true], [1, true]]
+  assert(maybe_plain.includes(null)); assert(maybe_plain.indexOf([1, true]) == 1); assert(maybe_plain.lastIndexOf([1, true]) == 2)
+  const plain: [int, bool][] = [[1, true], [2, false], [1, true]]
+  assert(plain.includes([1, true])); assert(plain.indexOf([2, false]) == 1); assert(plain.lastIndexOf([1, true]) == 2)
+  const shapes = [{ x: [1] }, { x: [2] }, { x: [1] }]
+  assert(shapes.includes({ x: [1] })); assert(shapes.indexOf({ x: [1] }) == 0); assert(shapes.lastIndexOf({ x: [1] }) == 2)
+  const node = leaf(1)
+  const nodes: Node[] = [node, leaf(2), leaf(1)]
+  assert(nodes.includes(leaf(1))); assert(nodes.indexOf(node) == 0); assert(nodes.lastIndexOf(node) == 2)
+  assert(!nodes.includes(leaf(float.NaN))); assert(search(nodes, leaf(2)) == 1)
+  const maybe_nodes: (Node?)[] = [null, node, leaf(1)]
+  assert(maybe_nodes.includes(null)); assert(maybe_nodes.indexOf(node) == 1); assert(maybe_nodes.lastIndexOf(node) == 2)
+  const nans = [[float.NaN]]
+  assert(!nans.includes(nans[0])); assert(nans.indexOf(nans[0]) == null); assert(nans.lastIndexOf(nans[0]) == null)
+  assert(missing()?.includes(query()) == null); assert(present()?.includes(3) == true)
+  assert(missing()?.indexOf(1) == null); assert(present()?.lastIndexOf(3) == 1)
+  print("ok search")
+}

@@ -54,3 +54,14 @@ impl Array<T> {
   @intrinsic("array.reverse")
   fn reverse(&self)
 }
+
+impl Array<T extends Equatable> {
+  @intrinsic("array.includes")
+  fn includes(self, value: T): bool
+
+  @intrinsic("array.indexOf")
+  fn indexOf(self, value: T): int?
+
+  @intrinsic("array.lastIndexOf")
+  fn lastIndexOf(self, value: T): int?
+}

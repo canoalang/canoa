@@ -533,6 +533,68 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 if let Callee::Fn(r) = c.callee {
                     self.item(r, e.origin);
                 }
+                let search = matches!(
+                    c.callee,
+                    Callee::Intrinsic(
+                        Intrinsic::ArrayIncludes
+                            | Intrinsic::ArrayIndexOf
+                            | Intrinsic::ArrayLastIndexOf
+                    )
+                );
+                require(c.hidden.len() == usize::from(search), "V3", e.origin);
+                for argument in &c.hidden {
+                    self.ty(argument.of, e.origin);
+                    require(
+                        argument.kind == HiddenKind::Derived(DerivedKind::Eq)
+                            && argument.hidden.is_empty(),
+                        "V3",
+                        e.origin,
+                    );
+                    if let Some(reference) = argument.item {
+                        self.item(reference, e.origin);
+                        let derived = match reference {
+                            ItemRef::Own(id) => match &self.ir.items[id.0 as usize].kind {
+                                ItemKind::Derived(derived) => Some(derived),
+                                _ => None,
+                            },
+                            ItemRef::Other(id) => match &self.ir.others[id].kind {
+                                OtherKind::Derived(derived) => Some(derived),
+                                _ => None,
+                            },
+                        };
+                        require(
+                            derived.is_some_and(|derived| {
+                                derived.kind == DerivedKind::Eq && derived.of == argument.of
+                            }),
+                            "V3",
+                            e.origin,
+                        );
+                        let derived = derived.expect("validated equality item");
+                        let head = &derived.func;
+                        require(
+                            head.params.len() == 2 && self.ir.types[head.result] == Type::Bool,
+                            "V3",
+                            e.origin,
+                        );
+                        require(
+                            head.params.iter().all(|param| {
+                                param.mode == ParamMode::Read
+                                    && head.locals[param.local].ty == argument.of
+                            }),
+                            "V3",
+                            e.origin,
+                        );
+                    } else {
+                        require(
+                            matches!(
+                                self.ir.types[argument.of],
+                                Type::Bool | Type::Int | Type::Float | Type::String
+                            ),
+                            "V3",
+                            e.origin,
+                        );
+                    }
+                }
                 for arg in &c.args {
                     match arg {
                         Arg::Value(value) => self.expr(value),
@@ -777,6 +839,36 @@ impl<'a, 'b> Visitor<'a, 'b> {
         if let Some(target) = self.ir.legal_for {
             require(info(key).targets.contains(target), "V7", e.origin);
         }
+        if matches!(
+            key,
+            Intrinsic::ArrayIncludes | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf
+        ) {
+            require(c.args.len() == 2 && c.type_args.len() == 1, "V3", e.origin);
+            let element = c.type_args[0];
+            require(
+                c.args.iter().all(|arg| matches!(arg, Arg::Value(_))),
+                "V3",
+                e.origin,
+            );
+            let receiver = c.args[0].as_value().expect("search receiver");
+            require(
+                matches!(self.ty(receiver.ty, e.origin), Type::Array(inner) if *inner == element),
+                "V3",
+                e.origin,
+            );
+            self.same(c.args[1].as_value().expect("query").ty, element, e.origin);
+            self.same(c.hidden[0].of, element, e.origin);
+            if key == Intrinsic::ArrayIncludes {
+                self.is(e.ty, Type::Bool, e.origin);
+            } else {
+                require(
+                    matches!(self.ty(e.ty, e.origin), Type::Optional(inner) if self.ir.types[*inner] == Type::Int),
+                    "V3",
+                    e.origin,
+                );
+            }
+            return;
+        }
         if key == Intrinsic::ArrayFilled {
             require(c.args.len() == 2 && c.type_args.len() == 1, "V3", e.origin);
             require(
@@ -995,7 +1087,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ArrayConcat
             | Intrinsic::ArrayFilled
             | Intrinsic::ArrayToReversed
-            | Intrinsic::ArrayEntries => {
+            | Intrinsic::ArrayEntries
+            | Intrinsic::ArrayIncludes
+            | Intrinsic::ArrayIndexOf
+            | Intrinsic::ArrayLastIndexOf => {
                 unreachable!("array intrinsic handled above")
             }
         };

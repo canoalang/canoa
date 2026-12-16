@@ -226,6 +226,54 @@ mod source_tests {
     }
 
     #[test]
+    fn searches_keep_and_validate_hidden_equality_items() {
+        use canoa_ir::{Callee, DerivedKind, ExprKind, HiddenKind, Intrinsic, ItemKind, StmtKind};
+        let mut ir = from_source(
+            "export fn has(values: int[][], value: int[]): bool { return values.includes(value) }",
+        );
+        let element = search(&mut ir).hidden[0].of;
+        canoa_ir::validate(&ir);
+        for target in Target::ALL {
+            let legal = legalize(&ir, caps(target));
+            canoa_ir::validate(&legal);
+            assert!(legal.items.iter().any(|item| matches!(&item.kind,
+                ItemKind::Derived(derived) if derived.kind == DerivedKind::Eq && derived.of == element)));
+        }
+        fn search(ir: &mut FileIr) -> &mut canoa_ir::Call {
+            ir.items
+                .iter_mut()
+                .find_map(|item| match &mut item.kind {
+                    ItemKind::Fn(func) => match &mut func.body.stmts.last_mut()?.kind {
+                        StmtKind::Return(Some(value)) => match &mut value.kind {
+                            ExprKind::Call(call)
+                                if matches!(
+                                    call.callee,
+                                    Callee::Intrinsic(Intrinsic::ArrayIncludes)
+                                ) =>
+                            {
+                                Some(call)
+                            }
+                            _ => None,
+                        },
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .unwrap()
+        }
+        for damage in 0..3 {
+            let mut wrong = ir.clone();
+            let call = search(&mut wrong);
+            match damage {
+                0 => call.hidden.clear(),
+                1 => call.hidden[0].item = None,
+                _ => call.hidden[0].kind = HiddenKind::Derived(DerivedKind::Copy),
+            }
+            assert!(std::panic::catch_unwind(|| canoa_ir::validate(&wrong)).is_err());
+        }
+    }
+
+    #[test]
     fn structural_equality_has_typed_derived_heads() {
         use canoa_ir::{DerivedKind, ItemKind, Type};
         let ir = from_source(
@@ -585,6 +633,7 @@ mod source_tests {
                         kind: i::ExprKind::Call(i::Call {
                             callee: i::Callee::Fn(i::ItemRef::Own(i::ItemId(2))),
                             type_args: Vec::new(),
+                            hidden: Vec::new(),
                             args: Vec::new(),
                             mark: i::OpMark {
                                 proof: i::Proof::NoCheck,
