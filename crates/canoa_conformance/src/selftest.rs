@@ -182,8 +182,32 @@ struct Job<'a> {
     verdict: Option<&'static str>,
 }
 
+/// Deliberately wrong protocol artifacts must be diagnosed by the comparison interface.
+fn differential_controls() -> Result<(), String> {
+    use crate::report::{judge_copies, judge_probes};
+    let probe = "canoa: probe: main:3 xs = [1]\n";
+    let wrong = "canoa: probe: main:3 xs = [2]\n";
+    let checks = [
+        judge("expected\n", "exit: 0", "wrong\n", "exit: 0").is_some(),
+        judge("", "exit: 0", "", "exit: 1").is_some(),
+        judge_probes(probe, wrong).is_some(),
+        judge_probes(probe, "").is_some(),
+        judge_probes(probe, &(probe.to_owned() + probe)).is_some(),
+        judge_probes(probe, &format!("unrelated stderr\n{probe}")).is_none(),
+        judge_copies(None, "").is_some(),
+        judge_copies(Some("0 copies\n"), "1 copy\n").is_some(),
+        judge_copies(Some("0 copies\n"), "0 copies\n").is_none(),
+    ];
+    if checks.into_iter().all(|passed| passed) {
+        Ok(())
+    } else {
+        Err("differential comparison self-test missed a deliberate discrepancy".into())
+    }
+}
+
 /// `Ok(false)` when the runner does not see what the scenarios expect.
 pub fn run(options: &Options) -> Result<bool, String> {
+    differential_controls()?;
     let total = Stopwatch::start();
     let root = canoa_host::current_dir().map_err(|error| error.to_string())?;
     let work = root.join(&options.work_dir).join("self-test");
@@ -202,7 +226,7 @@ pub fn run(options: &Options) -> Result<bool, String> {
         .map(|(target, cases)| (*target, cases.iter().collect()))
         .collect();
     println!("self-test: {COPIES} hand-made cases in {}", work.display());
-    let prepared = native::prepare_all(&work, &projects, &tools);
+    let prepared = native::prepare_all(&work, &projects, &tools, true);
     let mut ok = true;
     let mut jobs = Vec::new();
     for prepared in &prepared {
@@ -304,6 +328,11 @@ fn variants(prepared: &[native::Prepared]) -> Vec<native::Variant> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn differential_artifacts_reject_deliberate_discrepancies() {
+        differential_controls().unwrap();
+    }
 
     #[test]
     fn copies_get_their_own_name_space() {

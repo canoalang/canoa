@@ -205,6 +205,99 @@ pub fn project(target: Target, cases: &[&Printed]) -> Result<Vec<OutputFile>, St
     Ok(files)
 }
 
+/// One production build, without a case dispatcher. Its command receives the workload size directly.
+pub fn benchmark_project(target: Target, printed: &Printed) -> Result<Vec<OutputFile>, String> {
+    let declaration = declaration(target, &printed.entry);
+    let start = printed
+        .files
+        .iter()
+        .find(|file| file.text.contains(&declaration))
+        .ok_or("benchmark output has no start function")?;
+    let mut files: Vec<_> = printed
+        .files
+        .iter()
+        .map(|file| OutputFile {
+            path: place(target, &file.path).into(),
+            ..file.clone()
+        })
+        .collect();
+    let own = match target {
+        Target::Ts => vec![
+            file(
+                "entry.ts",
+                format!(
+                    "{WRITTEN}import {{ {} }} from \"./{}\";\n{}();\n",
+                    printed.entry, start.path, printed.entry
+                ),
+            ),
+            file(
+                "package.json",
+                "{\"private\":true,\"type\":\"module\"}\n".into(),
+            ),
+        ],
+        Target::Rust => {
+            let module = start
+                .path
+                .strip_suffix(".cn.rs")
+                .ok_or("unexpected Rust benchmark module path")?
+                .split('/')
+                .map(rust_name)
+                .collect::<Vec<_>>()
+                .join("::");
+            vec![
+                file(
+                    "Cargo.toml",
+                    CARGO_TOML.replace("canoa-conformance", "canoa-bench")
+                        + "\n[profile.release]\nopt-level = 3\nlto = \"fat\"\ncodegen-units = 1\n",
+                ),
+                file(
+                    "src/main.rs",
+                    format!(
+                        "{WRITTEN}#![forbid(unsafe_code)]\ninclude!(\"canoa/cn_root.rs\");\nfn main() -> std::process::ExitCode {{\n    std::process::ExitCode::from(canoa::{module}::{}(std::env::args_os()) as u8)\n}}\n",
+                        printed.entry
+                    ),
+                ),
+            ]
+        }
+        Target::Swift => vec![
+            file("Package.swift", SWIFT_PACKAGE.into()),
+            file(
+                "Sources/Conformance/main.swift",
+                format!(
+                    "{WRITTEN}#if canImport(Glibc)\nimport Glibc\n#elseif canImport(Darwin)\nimport Darwin\n#endif\nlet cnStatus = await {}(CommandLine.arguments)\nexit(cnStatus)\n",
+                    printed.entry
+                ),
+            ),
+        ],
+        Target::Kotlin => {
+            let package = start
+                .text
+                .lines()
+                .find_map(|line| line.trim().strip_prefix("package "))
+                .map(|name| format!("{}.", name.trim()))
+                .unwrap_or_default();
+            vec![file(
+                "src/conformance/Entry.kt",
+                format!(
+                    "{WRITTEN}package conformance\nimport kotlin.system.exitProcess\nfun main(args: Array<String>) {{\n    exitProcess({package}{}(args))\n}}\n",
+                    printed.entry
+                ),
+            )]
+        }
+    };
+    for written in own {
+        if files.iter().any(|file| file.path == written.path) {
+            return Err(format!(
+                "{}: benchmark entry collides with compiler output",
+                written.path
+            ));
+        }
+        files.push(written);
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
 // TEST3: the settings of TypeScript. Node runs the `.ts` files, so the imports name them (FFI8).
 const TSCONFIG: &str = r#"{
   "compilerOptions": {
@@ -379,6 +472,7 @@ pub fn prepare_all(
     work: &Path,
     projects: &[(Target, Vec<&Printed>)],
     tools: &Tools,
+    all_variants: bool,
 ) -> Vec<Prepared> {
     let prepare = |target: Target, cases: &[&Printed]| {
         let watch = Stopwatch::start();
@@ -391,7 +485,7 @@ pub fn prepare_all(
             }
             let result = project(target, &active).and_then(|files| {
                 write_project(&dir, &files)?;
-                build(target, &dir, &files, tools)
+                build(target, &dir, &files, tools, all_variants)
             });
             match result {
                 Err(error) => {
@@ -446,7 +540,7 @@ fn error_cases(error: &str, cases: &[&Printed]) -> Option<Vec<String>> {
     (!ids.is_empty()).then_some(ids)
 }
 
-fn write_project(dir: &Path, files: &[OutputFile]) -> Result<(), String> {
+pub fn write_project(dir: &Path, files: &[OutputFile]) -> Result<(), String> {
     let before = canoa_host::read_text(&dir.join(canoa_host::MANIFEST))
         .map_err(|e| e.to_string())?
         .map_or_else(Manifest::default, |s| Manifest::from_json(&s));
@@ -521,6 +615,7 @@ pub fn build(
     dir: &Path,
     files: &[OutputFile],
     tools: &Tools,
+    all_variants: bool,
 ) -> Result<Vec<Launch>, String> {
     let launch = |variant, program: PathBuf, first: Vec<String>| Launch {
         variant,
@@ -551,7 +646,10 @@ pub fn build(
                 ],
             )?;
             // Both pinned TypeScript versions check all generated files; Node runs the same text.
-            for alias in ["tsc-oldest", "tsc-newest"] {
+            for alias in ["tsc-oldest", "tsc-newest"]
+                .into_iter()
+                .filter(|alias| all_variants || *alias == "tsc-newest")
+            {
                 let compiler = suite.join(format!("node_modules/{alias}/bin/tsc"));
                 tool(
                     dir,
@@ -563,22 +661,26 @@ pub fn build(
                     ],
                 )?;
             }
-            Ok(vec![
-                launch(
-                    Variant::Ts,
-                    tools.node.clone(),
-                    vec!["entry.ts".to_string()],
-                ),
-                launch(
+            let mut launches = vec![launch(
+                Variant::Ts,
+                tools.node.clone(),
+                vec!["entry.ts".to_string()],
+            )];
+            if all_variants {
+                launches.push(launch(
                     Variant::TsBun,
                     PathBuf::from("bun"),
                     vec!["entry.ts".to_string()],
-                ),
-            ])
+                ));
+            }
+            Ok(launches)
         }
         Target::Rust => {
             let mut launches = Vec::new();
-            for (version, variant) in [("1.98", Variant::RustMinimum), ("stable", Variant::Rust)] {
+            for (version, variant) in [("1.98", Variant::RustMinimum), ("stable", Variant::Rust)]
+                .into_iter()
+                .filter(|(_, variant)| all_variants || *variant == Variant::Rust)
+            {
                 let target_dir = format!("target-{version}");
                 tool(
                     dir,
@@ -616,75 +718,197 @@ pub fn build(
                     "-warnings-as-errors",
                 ],
             )?;
-            tool(
+            if all_variants {
+                tool(
+                    dir,
+                    "swift",
+                    &[
+                        "build",
+                        "--no-color-diagnostics",
+                        "-c",
+                        "debug",
+                        "-Xswiftc",
+                        "-warnings-as-errors",
+                        "-Xswiftc",
+                        "-default-isolation",
+                        "-Xswiftc",
+                        "MainActor",
+                        "--build-path",
+                        ".build-mainactor",
+                    ],
+                )?;
+            }
+            let mut launches = vec![launch(
+                Variant::Swift,
+                dir.join(".build/debug/Conformance"),
+                Vec::new(),
+            )];
+            if all_variants {
+                launches.push(launch(
+                    Variant::SwiftMainActor,
+                    dir.join(".build-mainactor/debug/Conformance"),
+                    Vec::new(),
+                ));
+            }
+            Ok(launches)
+        }
+        Target::Kotlin => build_kotlin(dir, files, tools, "conformance.EntryKt", true, &mut tool)
+            .map(|launch| vec![launch]),
+    }
+}
+
+/// Release builds of one generated or hand-written benchmark project (testing section 12.2).
+/// The caller records build commands and their raw results through `run`.
+pub fn build_benchmark(
+    target: Target,
+    dir: &Path,
+    files: &[OutputFile],
+    tools: &Tools,
+    reference: bool,
+    run: &mut impl FnMut(&Path, &str, &[&str]) -> Result<(), String>,
+) -> Result<Vec<Launch>, String> {
+    let launch = |variant, program: PathBuf, first: Vec<String>| Launch {
+        variant,
+        program,
+        first,
+        dir: dir.to_path_buf(),
+    };
+    match target {
+        Target::Ts => {
+            let entry = if reference { "main.ts" } else { "entry.ts" };
+            Ok(vec![
+                launch(Variant::Ts, tools.node.clone(), vec![entry.into()]),
+                launch(Variant::TsBun, PathBuf::from("bun"), vec![entry.into()]),
+            ])
+        }
+        Target::Rust => {
+            run(
+                dir,
+                "cargo",
+                &["+stable", "build", "--release", "--offline"],
+            )?;
+            let product = if reference {
+                "bench-reference"
+            } else {
+                "canoa-bench"
+            };
+            Ok(vec![launch(
+                Variant::Rust,
+                dir.join(format!(
+                    "target/release/{product}{}",
+                    std::env::consts::EXE_SUFFIX
+                )),
+                Vec::new(),
+            )])
+        }
+        Target::Swift => {
+            run(
                 dir,
                 "swift",
                 &[
                     "build",
                     "--no-color-diagnostics",
                     "-c",
-                    "debug",
+                    "release",
                     "-Xswiftc",
                     "-warnings-as-errors",
-                    "-Xswiftc",
-                    "-default-isolation",
-                    "-Xswiftc",
-                    "MainActor",
-                    "--build-path",
-                    ".build-mainactor",
                 ],
             )?;
-            Ok(vec![
-                launch(
-                    Variant::Swift,
-                    dir.join(".build/debug/Conformance"),
-                    Vec::new(),
-                ),
-                launch(
-                    Variant::SwiftMainActor,
-                    dir.join(".build-mainactor/debug/Conformance"),
-                    Vec::new(),
-                ),
-            ])
+            Ok(vec![launch(
+                Variant::Swift,
+                dir.join(if reference {
+                    ".build/release/Bench"
+                } else {
+                    ".build/release/Conformance"
+                }),
+                Vec::new(),
+            )])
         }
-        Target::Kotlin => {
-            let jars = kotlin_jars(dir, tools.kotlin_lib.as_deref())
-                .map_err(|e| format!("missing toolchain: {e}"))?;
-            let separator = if cfg!(windows) { ";" } else { ":" };
-            let compiler = jars.join(separator);
-            let library = [jars[1].as_str(), jars[6].as_str()].join(separator);
-            let mut args = vec![
+        Target::Kotlin => build_kotlin(
+            dir,
+            files,
+            tools,
+            if reference {
+                "MainKt"
+            } else {
+                "conformance.EntryKt"
+            },
+            false,
+            run,
+        )
+        .map(|launch| vec![launch]),
+    }
+}
+
+fn build_kotlin(
+    dir: &Path,
+    files: &[OutputFile],
+    tools: &Tools,
+    main: &str,
+    fast_startup: bool,
+    run: &mut impl FnMut(&Path, &str, &[&str]) -> Result<(), String>,
+) -> Result<Launch, String> {
+    let jars = kotlin_jars(dir, tools.kotlin_lib.as_deref())
+        .map_err(|error| format!("missing toolchain: {error}"))?;
+    let separator = if cfg!(windows) { ";" } else { ":" };
+    let compiler = jars.join(separator);
+    let library = [jars[1].as_str(), jars[6].as_str()].join(separator);
+    if !fast_startup {
+        run(
+            dir,
+            "java",
+            &[
                 "--enable-native-access=ALL-UNNAMED",
                 "-cp",
                 &compiler,
                 "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
+                "-version",
                 "-no-stdlib",
                 "-no-reflect",
-                "-language-version",
-                "2.2",
-                "-api-version",
-                "2.2",
-                "-Werror",
-                "-jvm-target",
-                "21",
-                "-cp",
-                &library,
-                "-d",
-                "classes",
-            ];
-            args.extend(sources(files, ".kt"));
-            tool(dir, "java", &args)?;
-            let first = ["-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-cp"]
-                .iter()
-                .map(|arg| arg.to_string())
-                .chain([
-                    format!("classes{separator}{library}"),
-                    "conformance.EntryKt".to_string(),
-                ])
-                .collect();
-            Ok(vec![launch(Variant::Kotlin, PathBuf::from("java"), first)])
-        }
+            ],
+        )?;
     }
+    let classes = if fast_startup {
+        "classes"
+    } else {
+        "build/classes"
+    };
+    let mut args = vec![
+        "--enable-native-access=ALL-UNNAMED",
+        "-cp",
+        &compiler,
+        "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
+        "-no-stdlib",
+        "-no-reflect",
+        "-language-version",
+        "2.2",
+        "-api-version",
+        "2.2",
+        "-Werror",
+        "-jvm-target",
+        "21",
+        "-cp",
+        &library,
+        "-d",
+        classes,
+    ];
+    args.extend(sources(files, ".kt"));
+    run(dir, "java", &args)?;
+    let mut first = Vec::new();
+    if fast_startup {
+        first.extend(["-XX:+UseSerialGC".into(), "-XX:TieredStopAtLevel=1".into()]);
+    }
+    first.extend([
+        "-cp".into(),
+        format!("{classes}{separator}{library}"),
+        main.into(),
+    ]);
+    Ok(Launch {
+        variant: Variant::Kotlin,
+        program: PathBuf::from("java"),
+        first,
+        dir: dir.to_path_buf(),
+    })
 }
 
 // spec gap: no chapter says how the runner finds the Kotlin compiler; TEST3 uses kotlinc 2.4.10 of
@@ -764,6 +988,143 @@ mod tests {
 
     use super::*;
     use crate::selftest::printed;
+
+    fn benchmark_fixture(target: Target) -> Printed {
+        let case = crate::cases::RunCase {
+            name: "benchmark-fixture".into(),
+            id: "c0001".into(),
+            files: vec![
+                ("canoa.json".into(), crate::cases::RUN_PROJECT.into()),
+                ("main.cn".into(), "export fn main() { print(7) }".into()),
+            ],
+            expected_out: None,
+            expected_end: "exit: 0".into(),
+            args: Vec::new(),
+            bun: false,
+            node: true,
+        };
+        crate::compile::print_benchmark(&case, target).unwrap()
+    }
+
+    #[test]
+    fn benchmark_projects_call_the_production_start_without_a_case_argument() {
+        for target in Target::ALL {
+            let printed = benchmark_fixture(target);
+            let files = benchmark_project(target, &printed).unwrap();
+            assert!(files.iter().all(|file| !file.path.contains("c0001") && !file.text.contains("unknown case")), "{target:?}");
+            if target == Target::Rust {
+                let cargo = &files
+                    .iter()
+                    .find(|file| &*file.path == "Cargo.toml")
+                    .unwrap()
+                    .text;
+                assert!(cargo.contains("opt-level = 3\nlto = \"fat\"\ncodegen-units = 1"));
+                assert!(
+                    files
+                        .iter()
+                        .any(|file| &*file.path == "src/canoa/cn_root.rs")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn benchmark_build_commands_use_release_profiles_and_no_typescript_build() {
+        let tools = Tools {
+            jobs: 1,
+            node: PathBuf::from("node"),
+            kotlin_lib: None,
+        };
+        for target in [Target::Rust, Target::Swift, Target::Ts] {
+            let mut commands = Vec::new();
+            let launches = build_benchmark(
+                target,
+                Path::new("/benchmark"),
+                &[],
+                &tools,
+                false,
+                &mut |_: &Path, program: &str, args: &[&str]| {
+                    commands.push((
+                        program.to_string(),
+                        args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>(),
+                    ));
+                    Ok(())
+                },
+            )
+            .unwrap();
+            match target {
+                Target::Rust => {
+                    assert_eq!(
+                        commands[0].1,
+                        ["+stable", "build", "--release", "--offline"]
+                    );
+                    assert!(
+                        launches[0]
+                            .program
+                            .to_string_lossy()
+                            .contains("target/release/canoa-bench")
+                    );
+                }
+                Target::Swift => assert_eq!(
+                    commands[0].1,
+                    [
+                        "build",
+                        "--no-color-diagnostics",
+                        "-c",
+                        "release",
+                        "-Xswiftc",
+                        "-warnings-as-errors"
+                    ]
+                ),
+                Target::Ts => {
+                    assert!(commands.is_empty());
+                    assert_eq!(launches.len(), 2);
+                }
+                Target::Kotlin => unreachable!(),
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the four pinned native toolchains"]
+    fn benchmark_release_projects_execute_on_the_four_targets() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/benchmark-fixtures");
+        let tools = Tools {
+            jobs: 1,
+            node: PathBuf::from("node"),
+            kotlin_lib: None,
+        };
+        for target in Target::ALL {
+            let dir = root.join(canoa_project::target_name(target));
+            let files = benchmark_project(target, &benchmark_fixture(target)).unwrap();
+            write_project(&dir, &files).unwrap();
+            let launches = build_benchmark(target, &dir, &files, &tools, false, &mut tool).unwrap();
+            for launch in launches {
+                if target == Target::Kotlin {
+                    assert!(!launch.first.iter().any(|arg| arg.starts_with("-XX:")));
+                }
+                for size in ["0", "1", "123"] {
+                    let mut args: Vec<_> = launch.first.iter().map(String::as_str).collect();
+                    args.push(size);
+                    let ran = canoa_host::run(
+                        &launch.program,
+                        &args,
+                        &launch.dir,
+                        Some(Duration::from_secs(10)),
+                    )
+                    .unwrap();
+                    assert_eq!(ran.status, Some(0), "{target:?}: {}", ran.stderr);
+                    assert_eq!(ran.stdout, "7\n", "{target:?}");
+                    println!(
+                        "{} {} {}: size {size}, exit 0, stdout 7",
+                        canoa_project::target_name(target),
+                        launch.variant.name(),
+                        launch.program.display()
+                    );
+                }
+            }
+        }
+    }
 
     fn texts(target: Target) -> String {
         let cases = printed(target, 2);

@@ -1,0 +1,91 @@
+import kotlin.concurrent.Volatile
+
+@Volatile private var opaqueLongs = LongArray(0)
+@Volatile private var opaqueInts = IntArray(0)
+@Volatile private var opaqueBytes = ByteArray(0)
+@Volatile private var opaqueDoubles = DoubleArray(0)
+@Volatile private var opaqueLong = 0L
+@Volatile private var opaqueInt = 0
+private fun opaque(value: LongArray): LongArray { opaqueLongs = value; return opaqueLongs }
+private fun opaque(value: IntArray): IntArray { opaqueInts = value; return opaqueInts }
+private fun opaque(value: ByteArray): ByteArray { opaqueBytes = value; return opaqueBytes }
+private fun opaque(value: DoubleArray): DoubleArray { opaqueDoubles = value; return opaqueDoubles }
+private fun opaque(value: Long): Long { opaqueLong = value; return opaqueLong }
+private fun opaque(value: Int): Int { opaqueInt = value; return opaqueInt }
+
+private class DataSeed {
+    private var seed = 12345
+    fun next(): Int { seed = seed * 1664525 + 1013904223; return seed ushr 8 }
+}
+private fun matrixChecksum(values: DoubleArray): Long {
+    var result = 0.0
+    for (i in values.indices) result += values[i] * (i % 97 + 1).toDouble()
+    return result.toLong()
+}
+
+// @FUNCTION@
+private fun run_@FORM@(workload: String, repeats: Int, size: Int): Long {
+    val seed = DataSeed()
+    var result = 0L
+    when (workload) {
+        "overflow-sum" -> {
+            val xs = opaque(INTARRAY(2) { if (it == 0) MAXVAL else ONE })
+            result = sum_@FORM@(opaque(xs)).toLong()
+        }
+        "overflow-dot" -> {
+            val xs = opaque(INTARRAY(1) { (1 shl 30).TOINT() })
+            result = dot_@FORM@(opaque(xs), opaque(xs)).toLong()
+        }
+        "overflow-format" -> result = format_@FORM@(opaque(TWO), opaque(MAXVAL)).toLong()
+        "overflow-sieve" -> result = sieve_@FORM@(opaque(MAXVAL)).toLong()
+        "wide-bytes" -> result = sum_bytes_@FORM@(opaque(ByteArray(9_000_000) { -1 })).toLong()
+        "sum" -> {
+            val xs = opaque(INTARRAY(size) { (seed.next() % 1000).TOINT() })
+            repeat(repeats) { result += opaque(sum_@FORM@(opaque(xs))).toLong() }
+        }
+        "sumBytes" -> {
+            val xs = opaque(ByteArray(size) { (seed.next() % 256).toByte() })
+            repeat(repeats) { result += opaque(sum_bytes_@FORM@(opaque(xs))).toLong() }
+        }
+        "dot" -> {
+            val a = opaque(INTARRAY(size) { (seed.next() % 41 - 20).TOINT() })
+            val b = opaque(INTARRAY(size) { (seed.next() % 41 - 20).TOINT() })
+            repeat(repeats) { result += opaque(dot_@FORM@(opaque(a), opaque(b))).toLong() }
+        }
+        "fib" -> repeat(repeats) { result += opaque(fib_@FORM@(opaque(size.TOINT()))).toLong() }
+        "sieve" -> repeat(repeats) { result += opaque(sieve_@FORM@(opaque(size.TOINT()))).toLong() }
+        "format" -> repeat(repeats) { result += opaque(format_@FORM@(opaque(size.TOINT()), opaque(ZERO))).toLong() }
+        "bsearch" -> {
+            val xs = opaque(INTARRAY(size) { (it * 2).TOINT() })
+            val keys = opaque(INTARRAY(size / 5) { (seed.next() % (2 * size)).TOINT() })
+            repeat(repeats) { result += opaque(bsearch_all_@FORM@(opaque(xs), opaque(keys))).toLong() }
+        }
+        "matmul" -> {
+            val a = opaque(DoubleArray(size * size) { ((it * 17 + 3) % 7).toDouble() })
+            val b = opaque(DoubleArray(size * size) { ((it * 13 + 1) % 5).toDouble() })
+            repeat(repeats) {
+                val c = DoubleArray(a.size)
+                matmul_@FORM@(opaque(a), opaque(b), c, opaque(size.TOINT()))
+                result += opaque(matrixChecksum(c))
+            }
+        }
+        else -> error("unknown workload")
+    }
+    return result
+}
+// @END_FUNCTION@
+
+fun main(args: Array<String>) {
+    require(args.size == 4)
+    val repeats = args[2].toInt()
+    val size = args[3].toInt()
+    val run = {
+        when (args[0]) {
+            // @DISPATCH@
+            else -> error("unknown form")
+        }
+    }
+    if (args[0] == "checked" || args[0] == "proved") {
+        kotlin.system.exitProcess(cnStart(args) { println(run()); 0L })
+    } else { println(run()) }
+}

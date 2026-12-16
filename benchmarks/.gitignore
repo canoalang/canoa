@@ -1,0 +1,5 @@
+**/.build/
+**/.swiftpm/
+**/classes/
+**/build/
+__pycache__/

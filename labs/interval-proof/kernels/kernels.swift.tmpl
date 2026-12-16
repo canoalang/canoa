@@ -1,0 +1,100 @@
+// L8 port: operation identities are inputs to the solver-driven generator.
+func sum_@FORM@(_ xs: [INT]) -> INT {
+    var s: INT = 0
+    for x in xs {
+        s = OP(sum.add, s, x)
+    }
+    return s
+}
+
+func sum_bytes_@FORM@(_ xs: [UInt8]) -> INT {
+    var s: INT = 0
+    for x in xs {
+        s = OP(sumBytes.add, s, INT(x))
+    }
+    return s
+}
+
+func dot_@FORM@(_ a: [INT], _ b: [INT]) -> INT {
+    let n: INT = MIN(LEN(a), LEN(b))
+    var s: INT = 0
+    for i in RNG(0, n) {
+        s = OP(dot.add, s, OP(dot.mul, AT(a, i), AT(b, i)))
+    }
+    return s
+}
+
+func fib_@FORM@(_ n: INT) -> INT {
+    if n < 2 {
+        return n
+    }
+    return OP(fib.add, fib_@FORM@(OP(fib.n1, n, 1)), fib_@FORM@(OP(fib.n2, n, 2)))
+}
+
+func sieve_@FORM@(_ n: INT) -> INT {
+    var composite = [Bool](repeating: false, count: IDX(OP(sieve.length, n, 1)))
+    var i: INT = 2
+    while OP(sieve.test, i, i) <= n {
+        if !AT(composite, i) {
+            var j: INT = OP(sieve.square, i, i)
+            while j <= n {
+                SET(composite, j, true)
+                j = OP(sieve.j, j, i)
+            }
+        }
+        i = OP(sieve.i, i, 1)
+    }
+    var count: INT = 0
+    for k in RNGC(2, n) {
+        if !AT(composite, k) {
+            count = OP(sieve.count.add, count, 1)
+        }
+    }
+    return count
+}
+
+func format_@FORM@(_ n: INT, _ base: INT) -> INT {
+    var out = CnWriter()
+    for i in RNG(0, n) {
+        let v: INT = OP(format.add, base, OP(format.rem, OP(format.mul, i, 7919), 1000003))
+        out.write(v)
+        out.write(",")
+    }
+    return STRLEN(out)
+}
+
+func bsearch_@FORM@(_ xs: [INT], _ key: INT) -> INT {
+    var lo: INT = 0
+    var hi: INT = LEN(xs)
+    while lo < hi {
+        let mid: INT = OP(bsearch.mid, lo, OP(bsearch.div, OP(bsearch.sub, hi, lo), LIT(2)))
+        if AT(xs, mid) < key {
+            lo = OP(bsearch.next, mid, 1)
+        } else {
+            hi = mid
+        }
+    }
+    return lo < LEN(xs) && AT(xs, lo) == key ? lo : -1
+}
+
+func bsearch_all_@FORM@(_ xs: [INT], _ keys: [INT]) -> INT {
+    var hits: INT = 0
+    for k in keys {
+        if bsearch_@FORM@(xs, k) >= 0 {
+            hits = OP(bsearch.hits, hits, 1)
+        }
+    }
+    return hits
+}
+
+func matmul_@FORM@(_ a: [Double], _ b: [Double], _ c: inout [Double], _ n: INT) {
+    for i in RNG(0, n) {
+        for k in RNG(0, n) {
+            let aik = AT(a, OP(matrix.a.add, OP(matrix.a.mul, i, n), k))
+            for j in RNG(0, n) {
+                let ij: INT = OP(matrix.c.add, OP(matrix.c.mul, i, n), j)
+                COMPOUND(c, ij, aik * AT(b, OP(matrix.b.add, OP(matrix.b.mul, k, n), j)))
+            }
+        }
+    }
+}

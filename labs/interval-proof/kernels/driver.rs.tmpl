@@ -1,0 +1,105 @@
+use std::hint::black_box;
+
+fn next(seed: &mut u32) -> i64 {
+    *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+    (*seed >> 8) as i64
+}
+fn matrix_checksum(values: &[f64]) -> i64 {
+    values.iter().enumerate().map(|(i, value)| *value * ((i % 97) + 1) as f64).sum::<f64>() as i64
+}
+
+// @FUNCTION@
+fn run_@FORM@(workload: &str, repeats: usize, size: usize) -> i64 {
+    let mut seed = 12345_u32;
+    let mut result = 0_i64;
+    match workload {
+        "overflow-sum" => {
+            let xs: [INT; 2] = [9_007_199_254_740_991_i64 as INT, 1];
+            result = sum_@FORM@(black_box(&xs)) as i64;
+        }
+        "overflow-dot" => {
+            let xs: [INT; 1] = [1 << 30];
+            result = dot_@FORM@(black_box(&xs), black_box(&xs)) as i64;
+        }
+        "overflow-format" => {
+            result = format_@FORM@(black_box(2), black_box(9_007_199_254_740_991_i64 as INT)) as i64;
+        }
+        "overflow-sieve" => {
+            result = sieve_@FORM@(black_box(9_007_199_254_740_991_i64 as INT)) as i64;
+        }
+        "wide-bytes" => {
+            let xs = vec![255_u8; 9_000_000];
+            result = sum_bytes_@FORM@(black_box(&xs)) as i64;
+        }
+        "sum" => {
+            let xs: Vec<INT> = black_box((0..size).map(|_| (next(&mut seed) % 1000) as INT).collect());
+            for _ in 0..repeats {
+                result = result.wrapping_add(black_box(sum_@FORM@(black_box(&xs))) as i64);
+            }
+        }
+        "sumBytes" => {
+            let xs: Vec<u8> = black_box((0..size).map(|_| (next(&mut seed) % 256) as u8).collect());
+            for _ in 0..repeats {
+                result = result.wrapping_add(black_box(sum_bytes_@FORM@(black_box(&xs))) as i64);
+            }
+        }
+        "dot" => {
+            let a: Vec<INT> = black_box((0..size).map(|_| (next(&mut seed) % 41 - 20) as INT).collect());
+            let b: Vec<INT> = black_box((0..size).map(|_| (next(&mut seed) % 41 - 20) as INT).collect());
+            for _ in 0..repeats {
+                result = result.wrapping_add(black_box(dot_@FORM@(black_box(&a), black_box(&b))) as i64);
+            }
+        }
+        "fib" => {
+            for _ in 0..repeats {
+                result = result.wrapping_add(black_box(fib_@FORM@(black_box(size as INT))) as i64);
+            }
+        }
+        "sieve" => {
+            for _ in 0..repeats {
+                result = result.wrapping_add(black_box(sieve_@FORM@(black_box(size as INT))) as i64);
+            }
+        }
+        "format" => {
+            for _ in 0..repeats {
+                result = result.wrapping_add(black_box(format_@FORM@(black_box(size as INT), black_box(0))) as i64);
+            }
+        }
+        "bsearch" => {
+            let xs: Vec<INT> = black_box((0..size).map(|i| (2 * i) as INT).collect());
+            let keys: Vec<INT> = black_box((0..size / 5).map(|_| (next(&mut seed) % (2 * size) as i64) as INT).collect());
+            for _ in 0..repeats {
+                result = result.wrapping_add(black_box(bsearch_all_@FORM@(black_box(&xs), black_box(&keys))) as i64);
+            }
+        }
+        "matmul" => {
+            let a: Vec<f64> = black_box((0..size * size).map(|i| ((i * 17 + 3) % 7) as f64).collect());
+            let b: Vec<f64> = black_box((0..size * size).map(|i| ((i * 13 + 1) % 5) as f64).collect());
+            for _ in 0..repeats {
+                let mut c = vec![0.0; a.len()];
+                matmul_@FORM@(black_box(&a), black_box(&b), black_box(&mut c), black_box(@MAT_N@));
+                result = result.wrapping_add(black_box(matrix_checksum(&c)));
+            }
+        }
+        _ => panic!("unknown workload"),
+    }
+    result
+}
+// @END_FUNCTION@
+
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    assert_eq!(args.len(), 5);
+    let repeats: usize = args[3].parse().unwrap();
+    let size: usize = args[4].parse().unwrap();
+    let run = || match args[1].as_str() {
+        // @DISPATCH@
+        _ => panic!("unknown form"),
+    };
+    let result = if matches!(args[1].as_str(), "checked" | "proved") {
+        cn_rt::cn_start();
+        cn_rt::isolate();
+        cn_rt::cn_main_task(run)
+    } else { run() };
+    println!("{result}");
+}

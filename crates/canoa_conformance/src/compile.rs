@@ -12,18 +12,18 @@ use crate::cases::{CheckCase, CheckText, RunCase};
 use crate::marks::{Place, compare, marks};
 use crate::native::{Printed, entry_name};
 
-/// `--debug`, the default of `canoa build` (TEST1), with the two differential modes. In M1 the modes
-/// only pass through to the build.
-pub fn build_options(ownership_off: bool, facts_conservative: bool) -> BuildOptions {
+/// Each mode changes exactly the specified build options (testing sections 5.7 and 8.2).
+pub fn build_options(mode: crate::options::Mode) -> BuildOptions {
+    use crate::options::Mode;
     BuildOptions {
         debug: true,
-        ownership: !ownership_off,
-        facts: if facts_conservative {
+        ownership: !matches!(mode, Mode::OwnershipOff | Mode::ProbeOff),
+        facts: if mode == Mode::FactsConservative {
             FactsMode::Conservative
         } else {
             FactsMode::Inferred
         },
-        probe: false,
+        probe: matches!(mode, Mode::Probe | Mode::ProbeOff),
     }
 }
 
@@ -71,11 +71,30 @@ pub fn print_case(
     targets: &[Target],
     options: BuildOptions,
 ) -> Vec<Result<Printed, String>> {
+    print_cases(case, targets, options, true)
+}
+
+/// A benchmark goes through the production pipeline with release options and no case namespace.
+pub fn print_benchmark(case: &RunCase, target: Target) -> Result<Printed, String> {
+    let mut options = build_options(crate::options::Mode::Normal);
+    options.debug = false;
+    print_cases(case, &[target], options, false)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| Err("the compiler returned no benchmark output".into()))
+}
+
+fn print_cases(
+    case: &RunCase,
+    targets: &[Target],
+    options: BuildOptions,
+    namespaced: bool,
+) -> Vec<Result<Printed, String>> {
     let printed = guarded(|| {
         let snapshot = snapshot(&case.files);
         let print = |target| {
             let emit = EmitOptions {
-                namespace: Some(case.id.as_str().into()),
+                namespace: namespaced.then(|| case.id.as_str().into()),
                 ..EmitOptions::default()
             };
             // The native projects run TypeScript on Node and Kotlin on the JVM (TEST1).
@@ -111,7 +130,15 @@ pub fn print_case(
             }
             Ok(Printed {
                 id: case.id.clone(),
-                entry: entry_name(target, &case.id),
+                entry: if namespaced {
+                    entry_name(target, &case.id)
+                } else {
+                    match target {
+                        Target::Ts | Target::Rust => "cn_main",
+                        Target::Swift | Target::Kotlin => "cnMain",
+                    }
+                    .into()
+                },
                 files: built.outputs,
             })
         };
@@ -163,13 +190,70 @@ mod tests {
     use super::*;
 
     #[test]
+    fn benchmark_outputs_do_not_contain_the_conformance_namespace() {
+        let case = RunCase {
+            name: "benchmark-fixture".into(),
+            id: "c0001".into(),
+            files: vec![
+                ("canoa.json".into(), crate::cases::RUN_PROJECT.into()),
+                ("main.cn".into(), "export fn main() { print(7) }".into()),
+            ],
+            expected_out: None,
+            expected_end: "exit: 0".into(),
+            args: Vec::new(),
+            bun: false,
+            node: true,
+        };
+        for target in Target::ALL {
+            let printed = print_benchmark(&case, target).unwrap();
+            assert!(
+                printed
+                    .files
+                    .iter()
+                    .all(|file| !file.path.contains("c0001") && !file.text.contains("c0001")),
+                "{target:?}"
+            );
+            assert_eq!(
+                printed.entry,
+                if matches!(target, Target::Ts | Target::Rust) {
+                    "cn_main"
+                } else {
+                    "cnMain"
+                }
+            );
+            let namespaced = print_case(
+                &case,
+                &[target],
+                build_options(crate::options::Mode::Normal),
+            )
+            .pop()
+            .unwrap()
+            .unwrap();
+            assert!(
+                namespaced
+                    .files
+                    .iter()
+                    .any(|file| file.path.contains("c0001")),
+                "{target:?}"
+            );
+        }
+    }
+
+    #[test]
     fn the_options_pass_the_modes_through() {
-        let plain = build_options(false, false);
+        let plain = build_options(crate::options::Mode::Normal);
         assert!(plain.debug && plain.ownership && !plain.probe);
         assert_eq!(plain.facts, FactsMode::Inferred);
-        let modes = build_options(true, true);
-        assert!(!modes.ownership);
+        let modes = build_options(crate::options::Mode::FactsConservative);
+        assert!(modes.ownership);
         assert_eq!(modes.facts, FactsMode::Conservative);
+        let off = build_options(crate::options::Mode::OwnershipOff);
+        assert!(!off.ownership && !off.probe);
+        assert_eq!(off.facts, FactsMode::Inferred);
+        let probe = build_options(crate::options::Mode::Probe);
+        assert!(probe.ownership && probe.probe);
+        let probe_off = build_options(crate::options::Mode::ProbeOff);
+        assert!(!probe_off.ownership && probe_off.probe);
     }
 
     #[test]

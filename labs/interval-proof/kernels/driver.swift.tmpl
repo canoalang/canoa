@@ -1,0 +1,79 @@
+@_optimize(none)
+private func opaque<T>(_ value: T) -> T { value }
+
+private func next(_ seed: inout UInt32) -> Int {
+    seed = seed &* 1664525 &+ 1013904223
+    return Int(seed >> 8)
+}
+private func matrixChecksum(_ values: [Double]) -> Int64 {
+    var result = 0.0
+    for (i, value) in values.enumerated() { result += value * Double(i % 97 + 1) }
+    return Int64(result)
+}
+
+// @FUNCTION@
+private func run_@FORM@(_ workload: String, _ repeats: Int, _ size: Int) -> Int64 {
+    var seed: UInt32 = 12345
+    var result: Int64 = 0
+    switch workload {
+    case "overflow-sum":
+        result = Int64(sum_@FORM@(opaque([INT(truncatingIfNeeded: 9_007_199_254_740_991), 1])))
+    case "overflow-dot":
+        let xs: [INT] = opaque([1 << 30])
+        result = Int64(dot_@FORM@(opaque(xs), opaque(xs)))
+    case "overflow-format":
+        result = Int64(format_@FORM@(opaque(2), opaque(INT(truncatingIfNeeded: 9_007_199_254_740_991))))
+    case "overflow-sieve":
+        result = Int64(sieve_@FORM@(opaque(INT(truncatingIfNeeded: 9_007_199_254_740_991))))
+    case "wide-bytes":
+        result = Int64(sum_bytes_@FORM@(opaque([UInt8](repeating: 255, count: 9_000_000))))
+    case "sum":
+        let xs: [INT] = opaque((0..<size).map { _ in INT(next(&seed) % 1000) })
+        for _ in 0..<repeats { result &+= Int64(opaque(sum_@FORM@(opaque(xs)))) }
+    case "sumBytes":
+        let xs: [UInt8] = opaque((0..<size).map { _ in UInt8(next(&seed) % 256) })
+        for _ in 0..<repeats { result &+= Int64(opaque(sum_bytes_@FORM@(opaque(xs)))) }
+    case "dot":
+        let a: [INT] = opaque((0..<size).map { _ in INT(next(&seed) % 41 - 20) })
+        let b: [INT] = opaque((0..<size).map { _ in INT(next(&seed) % 41 - 20) })
+        for _ in 0..<repeats { result &+= Int64(opaque(dot_@FORM@(opaque(a), opaque(b)))) }
+    case "fib":
+        for _ in 0..<repeats { result &+= Int64(opaque(fib_@FORM@(opaque(INT(size))))) }
+    case "sieve":
+        for _ in 0..<repeats { result &+= Int64(opaque(sieve_@FORM@(opaque(INT(size))))) }
+    case "format":
+        for _ in 0..<repeats { result &+= Int64(opaque(format_@FORM@(opaque(INT(size)), opaque(0)))) }
+    case "bsearch":
+        let xs: [INT] = opaque((0..<size).map { INT($0 * 2) })
+        let keys: [INT] = opaque((0..<(size / 5)).map { _ in INT(next(&seed) % (2 * size)) })
+        for _ in 0..<repeats { result &+= Int64(opaque(bsearch_all_@FORM@(opaque(xs), opaque(keys)))) }
+    case "matmul":
+        let a: [Double] = opaque((0..<(size * size)).map { Double(($0 * 17 + 3) % 7) })
+        let b: [Double] = opaque((0..<(size * size)).map { Double(($0 * 13 + 1) % 5) })
+        for _ in 0..<repeats {
+            var c = [Double](repeating: 0, count: a.count)
+            matmul_@FORM@(opaque(a), opaque(b), &c, opaque(size))
+            result &+= opaque(matrixChecksum(c))
+        }
+    default: preconditionFailure("unknown workload")
+    }
+    return result
+}
+// @END_FUNCTION@
+
+@main
+private struct Main {
+    static func main() {
+        let args = CommandLine.arguments
+        precondition(args.count == 5)
+        let repeats = Int(args[3])!
+        let size = Int(args[4])!
+        if args[1] == "checked" || args[1] == "proved" { cnStart(args) }
+        let result: Int64
+        switch args[1] {
+        // @DISPATCH@
+        default: preconditionFailure("unknown form")
+        }
+        print(result)
+    }
+}

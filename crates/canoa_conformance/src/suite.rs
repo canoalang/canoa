@@ -11,11 +11,14 @@ use crate::cases::{self, RunCase, Suite};
 use crate::compile;
 use crate::json::{CaseRecord, RunRecord, SkipKind};
 use crate::native::{self, Printed, Tools};
-use crate::options::{self, Options, selected};
+use crate::options::{self, Mode, Options, selected};
 use crate::report::{judge, seconds};
 
 /// `Ok(false)` when a case fails.
 pub fn run(given: &Options) -> Result<bool, String> {
+    if let Some(replay) = &given.random {
+        return Err(replay.unavailable());
+    }
     let mut configured = given.clone();
     if let Some(list) = &given.list {
         let text = canoa_host::read_text(list)
@@ -70,18 +73,10 @@ pub fn run(given: &Options) -> Result<bool, String> {
             ));
         }
     }
-    let build = compile::build_options(options.ownership_off, options.facts_conservative);
+    let build = compile::build_options(Mode::Normal);
     let mut records = Vec::new();
     let checked = check_cases(options, &suite, build, &mut records);
-    let ran = run_cases(
-        options,
-        &root,
-        &tests,
-        &suite,
-        &targets,
-        build,
-        &mut records,
-    )?;
+    let ran = run_cases(options, &root, &tests, &suite, &targets, &mut records)?;
     let report = OutputFile {
         path: options
             .json
@@ -184,41 +179,33 @@ fn check_cases(
 /// What one variant gives for one case: its standard output and its end, or why it did not run.
 type Outcome = Result<(String, String), String>;
 
-fn run_cases(
+struct Observation {
+    label: String,
+    outcome: Outcome,
+    record: RunRecord,
+}
+
+/// Execute one mode independently; comparisons and blessing wait for the complete mode set.
+fn run_mode(
     options: &Options,
     root: &Path,
-    tests: &Path,
-    suite: &Suite,
+    cases: &[RunCase],
     targets: &[Target],
-    build: BuildOptions,
-    records: &mut Vec<CaseRecord>,
-) -> Result<bool, String> {
+    suite: &Suite,
+    mode: Mode,
+) -> Result<Vec<Vec<Observation>>, String> {
     let threads = options.jobs;
-    let cases: Vec<RunCase> = suite
-        .run
-        .iter()
-        .filter(|case| selected(options, &format!("conformance/run/{}", case.name)))
-        .cloned()
-        .enumerate()
-        .map(|(i, mut case)| {
-            case.id = format!("c{:04}", i + 1);
-            case
-        })
-        .collect();
-    if cases.is_empty() {
-        return Ok(true);
-    }
+    let build = compile::build_options(mode);
     let skip = |case: &RunCase, target| {
-        let found = suite
+        suite
             .skips
             .iter()
-            .find(|skip| skip.case == case.name && skip.target == target);
-        found.map(|skip| &skip.kind)
+            .find(|skip| skip.case == case.name && skip.target == target)
+            .map(|skip| &skip.kind)
     };
-
     // Each case printed for each target that runs it.
     let watch = Stopwatch::start();
-    let printed: Vec<Vec<(Target, Result<Printed, String>)>> = par_map(threads, &cases, |case| {
+    let printed: Vec<Vec<(Target, Result<Printed, String>)>> = par_map(threads, cases, |case| {
         let on: Vec<Target> = targets
             .iter()
             .copied()
@@ -256,9 +243,10 @@ fn run_cases(
         kotlin_lib: options.kotlin_lib.clone(),
     };
     let prepared = native::prepare_all(
-        &root.join(&options.work_dir).join("normal"),
+        &root.join(&options.work_dir).join(mode.name()),
         &projects,
         &tools,
+        mode == Mode::Normal,
     );
     for ((_, printed), prepared) in projects.iter().zip(&prepared) {
         if let Err(error) = &prepared.launches
@@ -293,7 +281,9 @@ fn run_cases(
                     .any(|p| p.target == *target && p.failed.contains_key(&cases[i].id));
                 if !excluded
                     && (launch.variant != native::Variant::TsBun || cases[i].bun)
-                    && (launch.variant != native::Variant::Ts || cases[i].node)
+                    && (launch.variant != native::Variant::Ts
+                        || cases[i].node
+                        || mode != Mode::Normal)
                 {
                     jobs.push((i, launch));
                 }
@@ -314,15 +304,11 @@ fn run_cases(
     });
     let wall = watch.elapsed();
 
-    // The verdict of each case, after `--bless`.
-    let mut failed = 0;
-    let mut blessed = Vec::new();
-    let mut remove = Vec::new();
+    println!("{}: runs {}", mode.name(), seconds(wall));
+    let mut observations = Vec::new();
     for (i, case) in cases.iter().enumerate() {
-        let mut outcomes: Vec<(&str, Target, Outcome)> = Vec::new();
-        let mut notes = Vec::new();
+        let mut outcomes = Vec::new();
         for (target, result) in &printed[i] {
-            let name = target_name(*target);
             let built = prepared
                 .iter()
                 .find(|prepared| prepared.target == *target)
@@ -332,27 +318,129 @@ fn run_cases(
                 .filter(|p| p.target == *target)
                 .find_map(|p| p.failed.get(&case.id))
             {
-                outcomes.push((name, *target, Err(error.clone())));
+                outcomes.push((*target, Err(error.clone()), None));
                 continue;
             }
             match (result, built) {
-                (Err(error), _) => outcomes.push((name, *target, Err(error.clone()))),
+                (Err(error), _) => outcomes.push((*target, Err(error.clone()), None)),
                 (Ok(_), Some(Err(_))) | (Ok(_), None) => {
                     outcomes.push((
-                        name,
                         *target,
                         Err("the project of the target did not build".to_string()),
+                        None,
                     ));
                 }
                 (Ok(_), Some(Ok(_))) => {
-                    for ((job, launch), (outcome, _)) in jobs.iter().zip(&ran) {
+                    for ((job, launch), (outcome, time)) in jobs.iter().zip(&ran) {
                         if *job == i && launch.variant.target() == *target {
-                            outcomes.push((launch.variant.name(), *target, outcome.clone()));
+                            outcomes.push((
+                                *target,
+                                outcome.clone(),
+                                Some((launch.variant, *time)),
+                            ));
                         }
                     }
                 }
             }
         }
+        let mut rows = Vec::new();
+        for (target, outcome, job) in outcomes {
+            let (variant, engine, time_ms) = match job {
+                Some((variant, time)) => (
+                    variant.name(),
+                    if variant == native::Variant::TsBun {
+                        "bun"
+                    } else {
+                        "node"
+                    },
+                    time.as_secs_f64() * 1000.0,
+                ),
+                None => (
+                    match target {
+                        Target::Ts => "newest",
+                        Target::Rust => "stable",
+                        Target::Swift => "default",
+                        Target::Kotlin => "jvm",
+                    },
+                    "node",
+                    0.0,
+                ),
+            };
+            let label = format!(
+                "{}/{variant} {}{}",
+                target_name(target),
+                mode.name(),
+                if target == Target::Ts {
+                    format!(" {engine}")
+                } else {
+                    String::new()
+                }
+            );
+            rows.push(Observation {
+                label,
+                record: RunRecord {
+                    target,
+                    variant: variant.into(),
+                    mode: mode.name().into(),
+                    end: outcome
+                        .as_ref()
+                        .map_or_else(|_| "not-run".into(), |(_, end)| end.clone()),
+                    time_ms,
+                    failure: None,
+                    engine: engine.into(),
+                },
+                outcome,
+            });
+        }
+        observations.push(rows);
+    }
+    Ok(observations)
+}
+
+fn run_cases(
+    options: &Options,
+    root: &Path,
+    tests: &Path,
+    suite: &Suite,
+    targets: &[Target],
+    records: &mut Vec<CaseRecord>,
+) -> Result<bool, String> {
+    let cases: Vec<RunCase> = suite
+        .run
+        .iter()
+        .filter(|case| selected(options, &format!("conformance/run/{}", case.name)))
+        .cloned()
+        .enumerate()
+        .map(|(i, mut case)| {
+            case.id = format!("c{:04}", i + 1);
+            case
+        })
+        .collect();
+    if cases.is_empty() {
+        return Ok(true);
+    }
+    let skip = |case: &RunCase, target| {
+        let found = suite
+            .skips
+            .iter()
+            .find(|skip| skip.case == case.name && skip.target == target);
+        found.map(|skip| &skip.kind)
+    };
+
+    let mut observations: Vec<Vec<Observation>> = (0..cases.len()).map(|_| Vec::new()).collect();
+    for &mode in &options.modes {
+        for (all, mut rows) in observations
+            .iter_mut()
+            .zip(run_mode(options, root, &cases, targets, suite, mode)?)
+        {
+            all.append(&mut rows);
+        }
+    }
+    let mut failed = 0;
+    let mut blessed = Vec::new();
+    let mut remove = Vec::new();
+    for (case, mut rows) in cases.iter().zip(observations) {
+        let mut notes = Vec::new();
         for &target in targets {
             if let Some(SkipKind::Unsupported { decision }) = skip(case, target) {
                 notes.push(format!(
@@ -364,132 +452,75 @@ fn run_cases(
         let mut expected = case.expected_out.clone();
         let mut expected_end = case.expected_end.clone();
         if options.bless {
-            let eligible: Vec<_> = outcomes
+            let eligible: Vec<_> = rows
                 .iter()
-                .filter(|(_, target, _)| skip(case, *target).is_none())
-                .cloned()
+                .filter(|row| skip(case, row.record.target).is_none())
+                .map(|row| (row.label.as_str(), row.record.target, row.outcome.clone()))
                 .collect();
-            match agreed(&eligible) {
-                Some(out) => {
-                    blessed.push(expected_file(&case.name, out));
-                    expected = Some(out.to_string());
-                    if let Some((_, _, Ok((_, end)))) = eligible.first() {
-                        expected_end = end.clone();
-                        let path = format!("run/{}/expected.end", case.name);
-                        if end == "exit: 0" {
-                            remove.push(path.into());
-                        } else {
-                            let mut file = expected_file(&case.name, &(end.clone() + "\n"));
-                            file.path = path.into();
-                            blessed.push(file);
-                        }
+            if let Some(out) = agreed(&eligible) {
+                blessed.push(expected_file(&case.name, out));
+                expected = Some(out.into());
+                if let Some((_, _, Ok((_, end)))) = eligible.first() {
+                    expected_end = end.clone();
+                    let path = format!("run/{}/expected.end", case.name);
+                    if end == "exit: 0" {
+                        remove.push(path.into());
+                    } else {
+                        let mut file = expected_file(&case.name, &(end.clone() + "\n"));
+                        file.path = path.into();
+                        blessed.push(file);
                     }
-                    notes.push("blessed: golden files written".into());
                 }
-                None => notes.push("not blessed: the targets do not agree".into()),
+                notes.push("blessed: golden files written".into());
+            } else {
+                notes.push("not blessed: the modes and targets do not agree".into());
             }
         }
         let mut problems = Vec::new();
-        for (name, target, outcome) in &outcomes {
-            let problem = match (outcome, &expected) {
+        for row in &mut rows {
+            row.record.failure = match (&row.outcome, &expected) {
                 (Err(error), _) => Some(error.clone()),
                 (Ok(_), None) => {
-                    Some("no expected.txt; --bless writes it where every target agrees".to_string())
+                    Some("no expected.txt; --bless writes it where every target agrees".into())
                 }
                 (Ok((out, end)), Some(want)) => judge(want, &expected_end, out, end),
             };
-            match (skip(case, *target), problem) {
-                (Some(SkipKind::Xfail { issue }), Some(problem)) => {
-                    notes.push(format!(
-                        "{name}: fails as skip.json expects ({issue}): {problem}"
-                    ));
+        }
+        for row in &rows {
+            if let Some(problem) = &row.record.failure {
+                match skip(case, row.record.target) {
+                    Some(SkipKind::Xfail { issue }) => notes.push(format!(
+                        "{}: fails as skip.json expects ({issue}): {problem}",
+                        row.label
+                    )),
+                    _ => problems.push((row.label.as_str(), problem.clone())),
                 }
-                (Some(SkipKind::Xfail { .. }), None) => {}
-                (_, Some(problem)) => problems.push((*name, problem)),
-                (_, None) => {}
             }
         }
-        for target in targets {
-            if let Some(SkipKind::Xfail { issue }) = skip(case, *target) {
-                let all_pass = outcomes.iter().filter(|(_, on, _)| on == target).all(
-                    |(_, _, outcome)| match (outcome, &expected) {
-                        (Ok((out, end)), Some(want)) => {
-                            judge(want, &expected_end, out, end).is_none()
-                        }
-                        _ => false,
-                    },
-                );
-                if all_pass {
-                    problems.push((
-                        canoa_project::target_name(*target),
-                        format!("xfail passed ({issue})"),
-                    ));
-                }
+        for &target in targets {
+            if let Some(SkipKind::Xfail { issue }) = skip(case, target)
+                && rows
+                    .iter()
+                    .filter(|row| row.record.target == target)
+                    .all(|row| row.record.failure.is_none())
+            {
+                problems.push((target_name(target), format!("xfail passed ({issue})")));
             }
         }
         let problems = fold(problems);
-        let runs = jobs
-            .iter()
-            .zip(&ran)
-            .filter(|((index, _), _)| *index == i)
-            .map(|((_, launch), (outcome, time))| RunRecord {
-                target: launch.variant.target(),
-                variant: launch.variant.name().into(),
-                mode: if options.ownership_off {
-                    "ownership-off"
-                } else if options.facts_conservative {
-                    "facts-conservative"
-                } else {
-                    "normal"
-                }
-                .into(),
-                end: outcome
-                    .as_ref()
-                    .map_or_else(|_| "not-run".into(), |(_, end)| end.clone()),
-                time_ms: time.as_secs_f64() * 1000.0,
-                failure: outcome.as_ref().err().cloned(),
-                engine: if launch.variant == native::Variant::TsBun {
-                    "bun"
-                } else {
-                    "node"
-                }
-                .into(),
-            })
-            .collect();
+        failed += usize::from(!problems.is_empty());
+        verdict(&format!("conformance/run/{}", case.name), &problems, &notes);
         records.push(CaseRecord {
             case: format!("conformance/run/{}", case.name),
             result: if problems.is_empty() { "ok" } else { "FAILED" }.into(),
             reason: problems.join("\n"),
-            runs,
+            runs: rows.into_iter().map(|row| row.record).collect(),
         });
-        failed += usize::from(!problems.is_empty());
-        verdict(&format!("conformance/run/{}", case.name), &problems, &notes);
     }
     if !blessed.is_empty() {
         native::write_and_remove(&tests.join("conformance"), &blessed, remove)?;
     }
-
-    println!(
-        "run: {} cases, {failed} failed, {} for the runs",
-        cases.len(),
-        seconds(wall)
-    );
-    for prepared in &prepared {
-        for launch in prepared.launches.iter().flatten() {
-            let times = jobs
-                .iter()
-                .zip(&ran)
-                .filter(|((_, job), _)| job.variant == launch.variant);
-            let (count, time) = times.fold((0, Duration::ZERO), |(count, time), (_, (_, took))| {
-                (count + 1, time + *took)
-            });
-            println!(
-                "{}: {count} runs, {} in all",
-                launch.variant.name(),
-                seconds(time)
-            );
-        }
-    }
+    println!("run: {} cases, {failed} failed", cases.len());
     Ok(failed == 0)
 }
 

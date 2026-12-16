@@ -1,0 +1,117 @@
+{
+  "producerSha": "3132e8ec4546a63bd2641226f1d5a5f23f741dcd",
+  "runId": "49546589712",
+  "datasets": 8,
+  "checks": 3504,
+  "timed": 8448,
+  "comparisons": 192,
+  "nativeMisses": [
+    {
+      "host": "ubuntu-24.04",
+      "variant": "bun",
+      "workload": "dot",
+      "timeRatio": 2.5028000314169025,
+      "memoryRatio": 1.045996409335727,
+      "startValue": 2.0
+    },
+    {
+      "host": "ubuntu-24.04",
+      "variant": "kotlin",
+      "workload": "dot",
+      "timeRatio": 2.762955758391939,
+      "memoryRatio": 1.1721666417799015,
+      "startValue": 2.2
+    },
+    {
+      "host": "ubuntu-24.04",
+      "variant": "node",
+      "workload": "dot",
+      "timeRatio": 2.923878673138507,
+      "memoryRatio": 1.0056794469343688,
+      "startValue": 2.0
+    },
+    {
+      "host": "ubuntu-24.04",
+      "variant": "node",
+      "workload": "format",
+      "timeRatio": 2.1639517396373704,
+      "memoryRatio": 1.2489626556016598,
+      "startValue": 2.0
+    },
+    {
+      "host": "ubuntu-24.04",
+      "variant": "rust",
+      "workload": "sum",
+      "timeRatio": 2.8105611789222986,
+      "memoryRatio": 1.6980999296270232,
+      "startValue": 2.0
+    },
+    {
+      "host": "ubuntu-24.04",
+      "variant": "rust",
+      "workload": "dot",
+      "timeRatio": 2.31240459402486,
+      "memoryRatio": 1.8054233078037674,
+      "startValue": 2.0
+    },
+    {
+      "host": "ubuntu-24.04",
+      "variant": "swift-mainactor",
+      "workload": "dot",
+      "timeRatio": 2.0112108425118014,
+      "memoryRatio": 1.0025397345567753,
+      "startValue": 2.0
+    },
+    {
+      "host": "xcode-27",
+      "variant": "swift",
+      "workload": "sum",
+      "timeRatio": 3.782660826756382,
+      "memoryRatio": 1.0063254744105807,
+      "startValue": 2.0
+    },
+    {
+      "host": "xcode-27",
+      "variant": "swift",
+      "workload": "dot",
+      "timeRatio": 2.9567534355023573,
+      "memoryRatio": 1.0051546391752577,
+      "startValue": 2.0
+    },
+    {
+      "host": "xcode-27",
+      "variant": "swift",
+      "workload": "format",
+      "timeRatio": 2.9615161869461977,
+      "memoryRatio": 1.1343001261034047,
+      "startValue": 2.0
+    },
+    {
+      "host": "xcode-27",
+      "variant": "swift-mainactor",
+      "workload": "sum",
+      "timeRatio": 4.909059490346065,
+      "memoryRatio": 0.9988668555240793,
+      "startValue": 2.0
+    },
+    {
+      "host": "xcode-27",
+      "variant": "swift-mainactor",
+      "workload": "dot",
+      "timeRatio": 3.843885438982732,
+      "memoryRatio": 1.0018281535648994,
+      "startValue": 2.0
+    },
+    {
+      "host": "xcode-27",
+      "variant": "swift-mainactor",
+      "workload": "format",
+      "timeRatio": 2.525851063829788,
+      "memoryRatio": 1.1406351263771872,
+      "startValue": 2.0
+    }
+  ],
+  "labGate": "not-evaluated",
+  "formalFixedHostBaseline": "unverified",
+  "scoringDecision": "numeric-loop aggregate and reference view unresolved"
+}
