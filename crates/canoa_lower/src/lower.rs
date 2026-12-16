@@ -239,9 +239,13 @@ pub(crate) fn lower(
                 let root = body_ctx.body.root;
                 let constant = def.is_some_and(|def| facts.constants.contains(&def));
                 let expr = if let Some(value) = h::constant_value(hir, body_ctx.body, root) {
-                    let ty = result;
+                    let ty = match body_ctx.ctx.out.types[result] {
+                        i::Type::Optional(inner) if !matches!(value, h::Lit::Null) => inner,
+                        _ => result,
+                    };
                     let origin = i::Origin::Source(body_ctx.spans.exprs[root]);
                     let kind = i::ExprKind::Lit(match value {
+                        h::Lit::Null => i::Lit::Null,
                         h::Lit::Int(s) => {
                             if body_ctx.ctx.out.types[ty] == i::Type::Float {
                                 i::Lit::Float(

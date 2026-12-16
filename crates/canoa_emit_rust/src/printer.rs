@@ -384,10 +384,10 @@ impl Module<'_> {
                     if self.ir.types[cell.ty] == Type::String {
                         "&'static str".to_owned()
                     } else {
-                        body.type_text(cell.ty, false)
+                        body.type_text(cell.ty, true)
                     }
                 ));
-                body.expr(w, init, At::Any, Want::View);
+                body.expected(w, init, At::Any, Want::View, cell.ty);
                 w.text(";");
             }
             ItemKind::Main(main) => self.start(w, main),

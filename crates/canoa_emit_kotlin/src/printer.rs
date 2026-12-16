@@ -492,6 +492,7 @@ impl Printer<'_> {
             StateInit::Constant(value) => {
                 let keyword = match &value.kind {
                     _ if cell.is_let => "var",
+                    _ if matches!(self.ty(cell.ty), Type::Optional(_)) => "val",
                     ExprKind::Lit(Lit::Str(text)) if text.encode_utf16().count() > 21845 => "val",
                     ExprKind::Lit(_) => "const val",
                     _ => "val",
