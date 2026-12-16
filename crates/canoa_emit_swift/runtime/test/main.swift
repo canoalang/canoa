@@ -67,6 +67,46 @@ func printLine(_ text: String) { cnPrint { cn_o in cn_o.write(text) } }
 
 let args = CommandLine.arguments
 switch args.count > 1 ? args[1] : "" {
+case "arrays":
+    cnStart(args)
+    var values = [1]
+    cnPush(&values, 2)
+    cnPushAll(&values, [3, 4])
+    printLine(values.map(String.init).joined(separator: ","))
+    for index in [0, 3, -1, -4, -5, 4, -9_007_199_254_740_991, 9_007_199_254_740_991] {
+        printLine(String(cnAt(values, index) ?? -1))
+    }
+    printLine(String(cnAt([Int](), -1) ?? -1))
+    printLine(cnSpread([[1, 2], [], [3]]).map(String.init).joined(separator: ","))
+    var nested = [[1], [2]]
+    let original = nested
+    cnPush(&nested[cnPlace: 0], 3)
+    printLine(String(original[0].count) + " " + String(nested[0].count))
+    let optional: [Int?] = [nil, 5]
+    printLine(String(cnFlat(cnAt(optional, 0)) ?? -1))
+    printLine(String(cnFlat(cnAt(optional, -1)) ?? -1))
+    cnArraySize(2_147_483_647)
+    exit(cnEnd(0))
+case "array-index":
+    cnStart(args)
+    printLine("before")
+    let values = [1]
+    let index = args.count > 2 ? Int(args[2])! : -1
+    printLine(String(values[cnIndex(index, values.count)]))
+case "array-place":
+    cnStart(args)
+    printLine("before")
+    func index() -> Int { printLine("index"); return -1 }
+    func value() -> Int { printLine("value"); return 1 }
+    func set(_ place: inout Int, _ value: Int) { place = value }
+    var values = [0]
+    set(&values[cnPlace: index()], value())
+    printLine("continued past the index trap")
+case "array-limit":
+    cnStart(args)
+    printLine("before")
+    cnArraySize(2_147_483_648)
+    printLine("continued past the limit")
 case "floats":
     cnStart(args)
     while let line = readLine() {

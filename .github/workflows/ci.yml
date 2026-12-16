@@ -42,6 +42,18 @@ jobs:
       - run: python3 ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance --list tests/gates/records.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/records --json target/ci-evidence/records.report.json
       - run: python3 ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance --list tests/gates/optionals.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json
       - run: python3 ci/record.py collections --report target/ci-evidence/collections.report.json -- target/release/canoa_conformance --list tests/gates/collections.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/collections --json target/ci-evidence/collections.report.json
+      - name: Check array runtime boundaries on native targets
+        env:
+          CANOA_TARGET_TESTS: '1'
+          CANOA_KOTLINC: ${{ github.workspace }}/target/ci/kotlin/kotlinc/bin/kotlinc
+          CANOA_KOTLIN_STDLIB: ${{ github.workspace }}/target/ci/kotlin/kotlinc/lib/kotlin-stdlib.jar
+        run: |
+          set -eu
+          ulimit -c 0
+          for target in rust swift ts kotlin; do
+            CANOA_TARGET_OUT="$RUNNER_TEMP/array-runtime-$target" CANOA_KOTLIN_OUT="$RUNNER_TEMP/array-runtime-kotlin" \
+              python3 ci/record.py "array-runtime-$target" -- cargo test -p "canoa_emit_$target" --lib -- --test-threads=1
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -72,6 +84,18 @@ jobs:
       - run: python3 ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance --list tests/gates/records.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/records --json target/ci-evidence/records.report.json
       - run: python3 ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance --list tests/gates/optionals.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json
       - run: python3 ci/record.py collections --report target/ci-evidence/collections.report.json -- target/release/canoa_conformance --list tests/gates/collections.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/collections --json target/ci-evidence/collections.report.json
+      - name: Check array runtime boundaries on native targets
+        env:
+          CANOA_TARGET_TESTS: '1'
+          CANOA_KOTLINC: ${{ github.workspace }}/target/ci/kotlin/kotlinc/bin/kotlinc
+          CANOA_KOTLIN_STDLIB: ${{ github.workspace }}/target/ci/kotlin/kotlinc/lib/kotlin-stdlib.jar
+        run: |
+          set -eu
+          ulimit -c 0
+          for target in rust swift ts kotlin; do
+            CANOA_TARGET_OUT="$RUNNER_TEMP/array-runtime-$target" CANOA_KOTLIN_OUT="$RUNNER_TEMP/array-runtime-kotlin" \
+              python3 ci/record.py "array-runtime-$target" -- cargo test -p "canoa_emit_$target" --lib -- --test-threads=1
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

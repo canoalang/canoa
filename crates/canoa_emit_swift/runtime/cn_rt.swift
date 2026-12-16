@@ -651,3 +651,57 @@ nonisolated public struct CnTuple6<A, B, C, D, E, F> {
     }
 }
 extension CnTuple6: Sendable where A: Sendable, B: Sendable, C: Sendable, D: Sendable, E: Sendable, F: Sendable {}
+
+// Arrays (TYP5). Growth is checked before allocating or changing a value.
+@inline(__always) nonisolated public func cnArraySize(_ count: Int) {
+    if count > 2_147_483_647 {
+        cnLimit("an array cannot hold more than 2147483647 elements")
+    }
+}
+
+@inline(__always) nonisolated public func cnIndex(_ index: Int, _ count: Int) -> Int {
+    if index < 0 || index >= count { cnTrap("index out of range") }
+    return index
+}
+
+@inline(__always) nonisolated public func cnAt<T>(_ xs: [T], _ index: Int) -> T? {
+    let index = index < 0 ? index + xs.count : index
+    return index >= 0 && index < xs.count ? xs[index] : nil
+}
+
+@inline(__always) nonisolated public func cnFlat<T>(_ value: T??) -> T? {
+    if let value { return value }
+    return nil
+}
+
+@inline(__always) nonisolated public func cnPush<T>(_ xs: inout [T], _ value: T) {
+    cnArraySize(xs.count + 1)
+    xs.append(value)
+}
+
+nonisolated public func cnPushAll<T>(_ xs: inout [T], _ part: [T]) {
+    cnArraySize(xs.count + part.count)
+    xs.append(contentsOf: part)
+}
+
+nonisolated public func cnSpread<T>(_ parts: [[T]]) -> [T] {
+    var count = 0
+    for part in parts {
+        count += part.count
+        cnArraySize(count)
+    }
+    var result: [T] = []
+    result.reserveCapacity(count)
+    for part in parts { result.append(contentsOf: part) }
+    return result
+}
+
+extension Array {
+    @inline(__always) nonisolated public subscript(cnPlace index: Int) -> Element {
+        get { self[cnIndex(index, count)] }
+        _modify {
+            let index = cnIndex(index, count)
+            yield &self[index]
+        }
+    }
+}

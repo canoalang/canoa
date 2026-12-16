@@ -186,6 +186,49 @@ fn the_runtime_passes_its_native_tests() {
         false,
     );
 
+    for main_actor in [false, true] {
+        let array_program = if main_actor {
+            dir.join("rt_test_main_actor")
+        } else {
+            program.clone()
+        };
+        if main_actor {
+            swiftc(
+                &[runtime.join("cn_rt.swift"), runtime.join("test/main.swift")],
+                &array_program,
+                true,
+            );
+        }
+        let arrays = run(&array_program, &["arrays"], None);
+        assert_eq!(arrays.status.code(), Some(0), "{:?}", arrays);
+        assert_text(
+            &arrays.stdout,
+            "1,2,3,4\n1\n4\n4\n1\n-1\n-1\n-1\n-1\n-1\n1,2,3\n1 2\n-1\n5\n",
+            "arrays",
+        );
+        assert_trap(
+            &array_program,
+            &["array-place"],
+            "before\nindex\nvalue\n",
+            "index out of range",
+        );
+        let limit = run(&array_program, &["array-limit"], None);
+        assert!(!limit.status.success());
+        assert_text(&limit.stdout, "before\n", "array limit flush");
+        let stderr = String::from_utf8_lossy(&limit.stderr);
+        assert!(stderr.contains("canoa: limit:"), "{stderr}");
+        assert!(!stderr.contains("canoa: trap:"), "{stderr}");
+
+        for index in ["-1", "1", "9007199254740991"] {
+            assert_trap(
+                &array_program,
+                &["array-index", index],
+                "before\n",
+                "index out of range",
+            );
+        }
+    }
+
     let floats = runtime.join("test/float_text.txt");
     let expected = fs::read_to_string(&floats).expect("the float fixture");
     assert_text(

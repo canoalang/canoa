@@ -174,6 +174,28 @@ private fun printing(): Int {
     return 6
 }
 
+private fun arrays(): Int {
+    val cases = listOf(
+        result { cnIndex(0L, 3).toString() } to "0",
+        result { cnIndex(2L, 3).toString() } to "2",
+        result { cnIndex(-1L, 3).toString() } to "trap: index out of range",
+        result { cnIndex(3L, 3).toString() } to "trap: index out of range",
+        result { cnIndex(4294967296L, 3).toString() } to "trap: index out of range",
+        result { cnIndex(-9007199254740991L, 3).toString() } to "trap: index out of range",
+        result { cnIndex(9007199254740991L, 3).toString() } to "trap: index out of range",
+        result { cnIndex(0, 0).toString() } to "trap: index out of range",
+        result { cnIndex(-1, 3).toString() } to "trap: index out of range",
+        result { cnIndex(2, 3).toString() } to "2",
+        result { cnIndex(3, 3).toString() } to "trap: index out of range",
+        cnGrow(8).toString() to "16",
+        cnGrow(1073741823).toString() to "2147483646",
+        cnGrow(1073741824).toString() to "2147483647",
+        cnGrow(Int.MAX_VALUE - 1).toString() to "2147483647",
+    )
+    for ((got, want) in cases) expectEq("array boundary", got, want)
+    return cases.size
+}
+
 private fun check(floatPath: String, edgePath: String) {
     println("ok float text ${floatText(floatPath)}")
     val old = cnOldDoubleText
@@ -182,6 +204,7 @@ private fun check(floatPath: String, edgePath: String) {
     cnOldDoubleText = old
     println("ok edges ${edges(edgePath)}")
     println("ok indexes ${indexes()}")
+    println("ok arrays ${arrays()}")
     println("ok strings ${strings()}")
     println("ok cells ${cells()}")
     println("ok printing ${printing()}")
@@ -212,6 +235,8 @@ private fun trap(name: String): Int =
             "exit" -> 3L
             "foreign" -> throw IllegalStateException("not a trap")
             "limit" -> throw StackOverflowError()
+            "array-index" -> cnIndex(-1L, 1).toLong()
+            "array-limit" -> cnGrow(Int.MAX_VALUE).toLong()
             "big" -> {
                 // More than the buffer: earlier lines first, then the big line at once, then a trap.
                 val big = "x".repeat(70000)

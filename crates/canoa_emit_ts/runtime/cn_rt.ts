@@ -243,3 +243,22 @@ export function cn_strCount(s: string): number {
   for (const _scalar of s) n++;
   return n;
 }
+
+// Array growth (TYP5; targets/typescript.md, section 7.12).
+export function cn_sizeLimit(): never {
+  const error = new RangeError("Invalid array length");
+  if (cn_underMain && cn_process !== undefined) cn_fail(error);
+  throw error;
+}
+
+export function cn_sized<T>(xs: T[]): T[] {
+  if (xs.length > 2147483647) cn_sizeLimit();
+  return xs;
+}
+
+/** A spread argument must not use the host's argument stack or mutate before the size test. */
+export function cn_pushAll<T>(xs: T[], items: T[]): void {
+  const count = items.length;
+  if (xs.length + count > 2147483647) cn_sizeLimit();
+  for (let index = 0; index < count; index++) xs.push(items[index]!);
+}

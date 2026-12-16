@@ -210,3 +210,65 @@ fn strings_compare_by_scalars() {
         assert_eq!(cn_rt::str_compare(a, b), order, "{a:?} and {b:?}");
     }
 }
+
+#[test]
+fn arrays_handle_signed_at_and_checked_growth() {
+    let mut values = Vec::new();
+    cn_rt::push(&mut values, 1);
+    cn_rt::spread(&mut values, &[2, 3]);
+    cn_rt::spread_move(&mut values, vec![4]);
+    assert_eq!(values, [1, 2, 3, 4]);
+    for (index, expected) in [
+        (0, Some(&1)),
+        (3, Some(&4)),
+        (-1, Some(&4)),
+        (-4, Some(&1)),
+        (-5, None),
+        (4, None),
+        (-9_007_199_254_740_991, None),
+        (9_007_199_254_740_991, None),
+    ] {
+        assert_eq!(cn_rt::arr_at(&values, index), expected);
+    }
+    assert_eq!(cn_rt::arr_at::<i64>(&[], -1), None);
+    cn_rt::grow(2_147_483_647);
+    for index in [-1_i64, 4, 9_007_199_254_740_991] {
+        let payload = panic::catch_unwind(|| values[index as usize]).expect_err("out of bounds");
+        assert_eq!(
+            cn_rt::trap_line(payload.as_ref()),
+            "canoa: trap: index out of range"
+        );
+    }
+}
+
+#[test]
+#[allow(clippy::disallowed_methods, clippy::disallowed_types)]
+fn array_size_limits_cannot_be_caught_as_traps() {
+    use std::process::Command;
+    if let Ok(scene) = std::env::var("CANOA_ARRAY_LIMIT_CHILD") {
+        // Zero-sized elements exercise a full array without allocating storage.
+        let mut values = vec![(); 2_147_483_647];
+        let _ = panic::catch_unwind(AssertUnwindSafe(|| match scene.as_str() {
+            "push" => cn_rt::push(&mut values, ()),
+            "spread" => cn_rt::spread(&mut values, &[()]),
+            "move" => cn_rt::spread_move(&mut values, vec![()]),
+            "size" => cn_rt::grow(2_147_483_648),
+            _ => unreachable!(),
+        }));
+        return;
+    }
+    for scene in ["push", "spread", "move", "size"] {
+        let output = Command::new(std::env::current_exe().expect("test executable"))
+            .args([
+                "--exact",
+                "runtime_tests::array_size_limits_cannot_be_caught_as_traps",
+                "--nocapture",
+            ])
+            .env("CANOA_ARRAY_LIMIT_CHILD", scene)
+            .current_dir(std::env::temp_dir())
+            .output()
+            .expect("limit child runs");
+        assert!(!output.status.success(), "{scene}: process continued");
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("canoa: trap:"));
+    }
+}

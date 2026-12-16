@@ -474,3 +474,45 @@ pub fn cn_end(status: i32) -> i32 {
 pub fn str_count(s: &str) -> i64 {
     s.chars().count() as i64
 }
+
+// ----- Arrays (TYP5; targets/rust.md, sections 8 and 12) -----
+
+/// Collection growth past 2^31 - 1 is a limit, never a catchable trap.
+#[inline(always)]
+pub fn grow(len: usize) {
+    if len > 2_147_483_647 {
+        std::process::abort();
+    }
+}
+
+#[inline(always)]
+pub fn push<T>(xs: &mut Vec<T>, value: T) {
+    // Spare capacity (including zero-sized elements) must not bypass the limit.
+    if xs.len() == xs.capacity() || xs.len() >= 2_147_483_647 {
+        grow(xs.len() + 1);
+    }
+    xs.push(value);
+}
+
+#[inline(always)]
+pub fn spread<T: Clone>(xs: &mut Vec<T>, part: &[T]) {
+    grow(xs.len() + part.len());
+    xs.extend_from_slice(part);
+}
+
+#[inline(always)]
+pub fn spread_move<T>(xs: &mut Vec<T>, part: Vec<T>) {
+    grow(xs.len() + part.len());
+    xs.extend(part);
+}
+
+/// A negative `at` position counts from the end. Absence does not trap.
+#[inline(always)]
+pub fn arr_at<T>(xs: &[T], index: i64) -> Option<&T> {
+    let index = if index < 0 {
+        index + xs.len() as i64
+    } else {
+        index
+    };
+    xs.get(index as usize)
+}

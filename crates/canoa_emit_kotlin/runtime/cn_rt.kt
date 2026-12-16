@@ -6,6 +6,23 @@ import kotlin.system.exitProcess
 
 // region core
 
+/** An array index is checked as a Long before conversion to a native Int. */
+fun cnIndex(index: Long, count: Int): Int {
+    if (index < 0L || index >= count.toLong()) cnTrap("index out of range")
+    return index.toInt()
+}
+
+fun cnIndex(index: Int, count: Int): Int {
+    if (index < 0 || index >= count) cnTrap("index out of range")
+    return index
+}
+
+/** The primitive-list growth path caps capacity before native Int arithmetic can wrap. */
+fun cnGrow(count: Int): Int {
+    if (count == Int.MAX_VALUE) throw OutOfMemoryError("canoa: array size limit")
+    return if (count >= 1073741824) Int.MAX_VALUE else count * 2
+}
+
 /** The exception of a trap (ERR3). `line` is the first line: `canoa: trap: <kind>`. */
 class CnTrap(val line: String) : RuntimeException(line)
 

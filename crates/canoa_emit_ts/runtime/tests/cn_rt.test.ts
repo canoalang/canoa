@@ -8,6 +8,10 @@
 //   - child.ts: each trap line, the flush before it, and the exit status, in a child process.
 import {
   cn_convTrap,
+  cn_indexTrap,
+  cn_sized,
+  cn_sizeLimit,
+  cn_pushAll,
   cn_divTrap,
   cn_intPow,
   cn_isLimit,
@@ -127,6 +131,47 @@ for (const [a, b, r] of orders) check(`compare ${JSON.stringify(a)} ${JSON.strin
 check("the bytes of a scalar above U+FFFF", Array.from(cn_utf8Encode("é\u{1F600}")).join(" "), "195 169 240 159 152 128");
 check("the bytes of no text", cn_utf8Encode("").length, 0);
 
+// ----- Array growth without host argument-spread limits -----
+const array: number[] = [1];
+cn_pushAll(array, [2, 3]);
+check("array spread values", array.join(","), "1,2,3");
+cn_pushAll(array, []);
+check("empty spread", array.length, 3);
+check("sized preserves identity", cn_sized(array) === array, true);
+const bigItems = Array.from({ length: 300000 }, (_, index) => index);
+const bigArray: number[] = [];
+cn_pushAll(bigArray, bigItems);
+check("large spread count", bigArray.length, 300000);
+check("large spread order", bigArray[299999], 299999);
+for (const index of [-1, array.length, 4294967296, 9007199254740991]) {
+  let error: unknown;
+  try { array[index] ?? cn_indexTrap(); } catch (caught) { error = caught; }
+  check("array bounds produce a trap", cn_isTrap(error), true);
+  check("array bounds trap text", (error as Error).message, "canoa: trap: index out of range");
+}
+const optionalArray: (number | null)[] = [null];
+check("null element is in range", 0 < optionalArray.length ? optionalArray[0] : cn_indexTrap(), null);
+check("negative at counts from end", array.at(-1), 3);
+check("out of range at is absent", array.at(-4), undefined);
+let mutated = false;
+const fullArray = new Proxy<number[]>([], {
+  get: (_target, key) => {
+    if (key === "length") return 2147483647;
+    if (key === "push") return (): void => { mutated = true; };
+    return undefined;
+  },
+});
+check("maximum array size is accepted", cn_sized(fullArray) === fullArray, true);
+cn_pushAll(fullArray, []);
+for (const operation of [cn_sizeLimit, () => cn_pushAll(fullArray, [1]),
+  () => cn_sized(new Proxy<number[]>([], { get: () => 2147483648 }))]) {
+  let error: unknown;
+  try { operation(); } catch (caught) { error = caught; }
+  check("array size is a limit", cn_isLimit(error), true);
+  check("array size is not a trap", cn_isTrap(error), false);
+}
+check("growth is checked before mutation", mutated, false);
+
 // ----- the trap protocol, in a child process (ERR2, ERR3; `execution.md`, sections 3.6, 3.7 and 5) -----
 
 check("a trap is marked", cn_isTrap((() => { try { cn_trap("x"); } catch (e) { return e; } })()), true);
@@ -172,6 +217,13 @@ for (const [scene, stdout, stderr, status] of scenes) {
   check("limit: standard output", run.stdout, "before\n");
   check("limit: native text", run.stderr.startsWith("RangeError: Maximum call stack size exceeded"), true);
   check("limit: exit status", run.status, 70);
+}
+
+{
+  const run = spawn.spawnSync(proc.execPath, [child, "array-limit"], { encoding: "utf8" });
+  check("array limit: flushed output", run.stdout, "before\n");
+  check("array limit: native text", run.stderr.startsWith("RangeError: Invalid array length"), true);
+  check("array limit: process stopped", run.status !== 0, true);
 }
 
 console.log(`${engine}: ${passed} checks passed, ${failed} failed`);

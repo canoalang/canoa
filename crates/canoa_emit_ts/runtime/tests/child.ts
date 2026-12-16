@@ -1,5 +1,5 @@
 // The programs of the trap tests of cn_rt.test.ts: `child.ts <scene> [args]` runs one scene under the start function.
-import { cn_assert, cn_convTrap, cn_divTrap, cn_intPow, cn_overflowTrap, cn_print, cn_start, cn_end, cn_args, cn_mainTrap, cn_trap } from "../cn_rt.ts";
+import { cn_assert, cn_convTrap, cn_divTrap, cn_intPow, cn_overflowTrap, cn_print, cn_start, cn_end, cn_args, cn_mainTrap, cn_trap, cn_sizeLimit } from "../cn_rt.ts";
 
 let cn_t1 = 0;
 const add = (a: number, b: number): number =>
@@ -29,6 +29,9 @@ function main(args: string[]): number | void {
     return;
   }
   cn_print("before");
+  if (scene === "array-limit") {
+    try { cn_sizeLimit(); } catch { cn_print("continued past the limit"); }
+  }
   const zero = args.length - 1;
   if (scene === "overflow") cn_print(String(add(9007199254740991, 1)));
   if (scene === "division") cn_print(String((zero === 0 && cn_divTrap(), Math.trunc(7 / zero) + 0)));
