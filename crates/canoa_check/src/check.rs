@@ -3338,18 +3338,35 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     self.diagnostics
                         .push(unsupported(self.spans.stmts[id], "An in-place loop"));
                 }
-                if !matches!(self.body.exprs[over], Expr::Range { .. }) {
-                    self.diagnostics
-                        .push(unsupported(self.spans.exprs[over], "This iteration"));
-                }
-                let int = self.table.put(TypeData::Int);
-                self.value(over, None);
+                let over_ty = self.value(over, None);
+                let element = if matches!(self.body.exprs[over], Expr::Range { .. }) {
+                    self.table.put(TypeData::Int)
+                } else {
+                    match self.table.values[over_ty] {
+                        TypeData::Array(element) => element,
+                        TypeData::Error | TypeData::Never => over_ty,
+                        TypeData::String | TypeData::Map(_, _) | TypeData::Set(_) => {
+                            self.diagnostics
+                                .push(unsupported(self.spans.exprs[over], "This iteration"));
+                            self.table.put(TypeData::Error)
+                        }
+                        _ => {
+                            self.error(
+                                "not-iterable",
+                                self.spans.exprs[over],
+                                "This value is not an iterable collection.",
+                            );
+                            self.table.put(TypeData::Error)
+                        }
+                    }
+                };
                 if self.typing.replay.is_some() {
+                    self.bind(pat, element, None);
                     return false;
                 }
                 self.loops.push(label);
                 self.scopes.push(FxHashMap::default());
-                self.bind(pat, int, None);
+                self.bind(pat, element, None);
                 self.block(&body, false);
                 self.scopes.pop();
                 self.loops.pop();
@@ -3456,12 +3473,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Some(Res::Local(local)) => {
                 if !matches!(
                     self.body.locals[local].kind,
-                    crate::LocalKind::Let | crate::LocalKind::Param(crate::Written::Mut)
+                    crate::LocalKind::Let
+                        | crate::LocalKind::Param(crate::Written::Mut)
+                        | crate::LocalKind::LoopVar { in_place: true }
                 ) {
                     self.error(
                         if mutating { "X6" } else { "assign-to-read-only" },
                         self.spans.exprs[id],
-                        if mutating {
+                        if matches!(self.body.locals[local].kind, crate::LocalKind::LoopVar { .. }) {
+                            let name = self.name(self.body.locals[local].name);
+                            format!("`{name}` is a read-only copy of the element. Use `for (&{name} of ...)` to change the elements.")
+                        } else if mutating {
                             let name = self.name(self.body.locals[local].name);
                             match self.body.locals[local].kind {
                                 crate::LocalKind::Param(_) => format!("`{name}` is a read-only parameter. Copy it into a `let` to change the copy, or write `&{name}` in the signature."),

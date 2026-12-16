@@ -1853,23 +1853,13 @@ impl<'a> Builder<'a> {
             Some(over) => self.expr(b, over),
             None => b.expr(Expr::Missing, span),
         };
-        let pattern = self.child(node, is_pattern_kind);
-        let name = pattern
-            .filter(|&p| self.kind(p) == K::BindPattern)
-            .and_then(|p| self.token(p, K::Ident));
-        let pat = match name {
-            Some(t) => {
-                let at = self.syn.tok_span(t);
-                self.occ(at, Role::Decl);
-                let symbol = self.sym(t);
-                b.bind(symbol, LocalKind::LoopVar { in_place: false }, at)
+        // Invalid let/var heads bind writable copies to avoid secondary body errors.
+        let repaired = self.token(node, K::LetKw).is_some() || self.token(node, K::VarKw).is_some();
+        let pat = match self.child(node, is_pattern_kind) {
+            Some(pattern) if self.kind(pattern) == K::BindPattern || !self.syn.broken(node) => {
+                self.local_pattern(b, pattern, LocalKind::LoopVar { in_place: repaired }, None)
             }
-            None => {
-                if let Some(pattern) = pattern
-                    && !self.syn.broken(node)
-                {
-                    self.later(pattern, "A destructuring pattern");
-                }
+            _ => {
                 b.pat_spans.push(span);
                 b.pats.push(Pat::Missing)
             }

@@ -44,3 +44,6 @@ conformance/run/types/arrays-filled-negative-wide
 conformance/run/types/arrays-filled-exits
 conformance/run/types/arrays-to-reversed
 conformance/run/types/arrays-entries
+check/types-array-iteration.cn
+conformance/run/types/arrays-iteration
+conformance/run/types/arrays-iteration-never

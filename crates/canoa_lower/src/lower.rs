@@ -3099,6 +3099,23 @@ impl<'a, 'b> Function<'a, 'b> {
             store_origin,
         ));
     }
+    fn iteration_counter(&mut self, origin: i::Origin) -> i::LocalId {
+        self.temps += 1;
+        let int = self.primitive(i::Type::Int);
+        self.locals.push(i::Local {
+            name: i::Name::Temp {
+                prefix: i::TempPrefix::I,
+                n: self.temps,
+            },
+            ty: int,
+            kind: i::LocalKind::LoopVar,
+            repr: i::LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: Some(i::CounterMark::Counter64),
+            origin,
+        })
+    }
     fn bind_pattern(
         &mut self,
         pat: h::PatId,
@@ -3108,6 +3125,10 @@ impl<'a, 'b> Function<'a, 'b> {
     ) {
         match self.body.pats[pat].clone() {
             h::Pat::Bind(local) => {
+                if self.locals[i::LocalId(local.0)].kind == i::LocalKind::LoopVar {
+                    self.locals[i::LocalId(local.0)].kind = i::LocalKind::Const;
+                    self.locals[i::LocalId(local.0)].counter = None;
+                }
                 let value = self.store(value);
                 out.push(stmt(
                     i::StmtKind::Let {
@@ -3350,32 +3371,106 @@ impl<'a, 'b> Function<'a, 'b> {
                 body,
                 ..
             } => {
-                let h::Expr::Range { from, to, closed } = self.body.exprs[over] else {
-                    unreachable!("M1 ranges")
-                };
-                let from = self.expr(from, out, false);
-                let from = if simple(&from) {
-                    from
+                let int = self.primitive(i::Type::Int);
+                let mut binding = None;
+                let (from, to, closed, counter) = if let h::Expr::Range { from, to, closed } =
+                    self.body.exprs[over]
+                {
+                    let from = self.expr(from, out, false);
+                    let from = if simple(&from) {
+                        from
+                    } else {
+                        self.temp(from, out)
+                    };
+                    let to = self.expr(to, out, false);
+                    let to = if simple(&to) { to } else { self.temp(to, out) };
+                    let counter = if let h::Pat::Bind(local) = self.body.pats[pat] {
+                        i::LocalId(local.0)
+                    } else {
+                        self.iteration_counter(origin)
+                    };
+                    (from, to, closed, counter)
                 } else {
-                    self.temp(from, out)
-                };
-                let to = self.expr(to, out, false);
-                let to = if simple(&to) { to } else { self.temp(to, out) };
-                let h::Pat::Bind(local) = self.body.pats[pat] else {
-                    unreachable!("M1 range binding")
+                    let source = self.expr(over, out, false);
+                    if self.ctx.out.types[source.ty] == i::Type::Never {
+                        // A nonreturning source never initializes its loop binding.
+                        // A nonempty body is already rejected as unreachable.
+                        if let h::Pat::Bind(local) = self.body.pats[pat] {
+                            let local = i::LocalId(local.0);
+                            self.locals[local].kind = i::LocalKind::Const;
+                            self.locals[local].counter = None;
+                            out.push(stmt(i::StmtKind::Let { local, init: None }, origin));
+                        }
+                        let kind = match source.kind {
+                            i::ExprKind::Exit(i::Exit::Return(value)) => {
+                                i::StmtKind::Return(value.map(|value| *value))
+                            }
+                            i::ExprKind::Exit(i::Exit::Break(label)) => i::StmtKind::Break(label),
+                            i::ExprKind::Exit(i::Exit::Continue(label)) => {
+                                i::StmtKind::Continue(label)
+                            }
+                            _ => i::StmtKind::Expr(source),
+                        };
+                        out.push(stmt(kind, origin));
+                        return;
+                    }
+                    let source = self.temp(source, out);
+                    let i::Type::Array(element) = self.ctx.out.types[source.ty] else {
+                        unreachable!("checked array iteration")
+                    };
+                    let length = i::Expr {
+                        kind: i::ExprKind::Call(call(
+                            i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
+                            vec![i::Arg::Value(source.clone())],
+                            false,
+                            false,
+                        )),
+                        ty: int,
+                        origin,
+                    };
+                    let to = self.temp(length, out);
+                    let counter = self.iteration_counter(origin);
+                    binding = Some((source, element));
+                    (
+                        i::Expr {
+                            kind: i::ExprKind::Lit(i::Lit::Int(0)),
+                            ty: int,
+                            origin,
+                        },
+                        to,
+                        false,
+                        counter,
+                    )
                 };
                 let label_id = self.label(label);
                 self.loop_labels.push((label, label_id));
                 let before = self.in_loop;
                 self.in_loop = true;
                 let mut stmts = Vec::new();
+                if let Some((source, element)) = binding {
+                    let value = self.project_step(
+                        source,
+                        i::Step::Index {
+                            index: Box::new(self.read(counter, origin)),
+                            check: i::IndexCheck {
+                                elem_may_be_null: matches!(
+                                    self.ctx.out.types[element],
+                                    i::Type::Optional(_)
+                                ),
+                            },
+                        },
+                        &mut stmts,
+                        origin,
+                    );
+                    self.bind_pattern(pat, value, &mut stmts, origin);
+                }
                 self.block(&body, &mut stmts);
                 self.in_loop = before;
                 self.loop_labels.pop();
                 out.push(stmt(
                     i::StmtKind::ForRange {
                         label: label_id,
-                        counter: i::LocalId(local.0),
+                        counter,
                         range: i::RangeExpr {
                             from: Box::new(from),
                             to: Box::new(to),

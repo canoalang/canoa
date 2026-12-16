@@ -1,0 +1,77 @@
+type Note = { value: int }
+fn source(): int[] { print("source"); return [2, 3] }
+fn total(values: int[]): int {
+  let sum = 0
+  for (const value of values) { sum += value }
+  return sum
+}
+fn selected(): int[]? { return [1, 2] }
+fn first(values: int[]): int {
+  for (const value of values) { return value }
+  return -1
+}
+export fn main() {
+  assert(total([1, 2, 3]) == 6)
+  assert(total([]) == 0)
+  assert(first([7, 8]) == 7); assert(first([]) == -1)
+  let sum = 0
+  for (const value of source()) { sum += value }
+  assert(sum == 5)
+  let values = [1, 2, 3]
+  sum = 0
+  for (const value of values) { values.clear(); sum += value }
+  assert(sum == 6); assert(values.length == 0)
+  let notes: Note[] = [{ value: 1 }, { value: 2 }]
+  sum = 0
+  for (const note of notes) {
+    notes[1].value = 99
+    sum += note.value
+    let copy = note
+    copy.value = 8
+  }
+  assert(sum == 3); assert(notes[0].value == 1)
+  let steps = 0
+  for (const value of [1, 2, 3, 4]) {
+    if (value == 2) { continue }
+    if (value == 4) { break }
+    steps += value
+  }
+  assert(steps == 4)
+  let indexed_sum = 0
+  for (const [index, value] of [10, 20].entries()) { indexed_sum += index + value }
+  assert(indexed_sum == 31)
+  const nested: [[int, string], int][] = [[[1, "a"], 2]]
+  for (const [[number, text], other] of nested) {
+    assert(number == 1); assert(text == "a"); assert(other == 2)
+  }
+  let count = 0
+  for (const _ of [1, 2]) { count++ }
+  for (const _ of 0..<2) { count++ }
+  assert(count == 4)
+  let maybe = selected()
+  let optional_sum = 0
+  if (maybe != null) {
+    for (const value of maybe) { maybe = null; optional_sum += value }
+  }
+  assert(optional_sum == 3)
+  let presence = 0
+  const optional: (Note?)[] = [{ value: 1 }, null, { value: 3 }, null]
+  for (const note of optional) {
+    if (note != null) { presence += note.value }
+  }
+  assert(presence == 4)
+  let pairs = 0
+  outer: for (const left of [1, 2]) {
+    for (const right of [3, 4]) {
+      pairs += left + right
+      continue outer
+    }
+  }
+  assert(pairs == 9)
+  let stopped = 0
+  done: for (const left of [1, 2]) {
+    for (const right of [3, 4]) { stopped = left + right; break done }
+  }
+  assert(stopped == 4)
+  print("ok iteration")
+}

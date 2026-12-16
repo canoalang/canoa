@@ -1,0 +1,23 @@
+type Note = { value: int }
+export fn read_only(values: Note[]) {
+  for (const note of values) {
+    note.value = 3 //~ assign-to-read-only
+  }
+}
+export fn invalid(values: int[]) {
+  for (const value of 3) { print(value) } //~ not-iterable
+  for (const [left, right] of values) { print(left); print(right) } //~ pattern-type
+  for (let value of values) { value += 1 } //~ for-let
+  for (let value of values) { print(value) } //~ for-let
+}
+export fn scope(values: int[]) {
+  for (const value of values) {
+    const value = 1 //~ duplicate-name
+    print(value)
+  }
+}
+export fn nested_read_only(values: int[][]) {
+  for (const row of values) {
+    row.push(1) //~ X6
+  }
+}

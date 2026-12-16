@@ -226,6 +226,17 @@ mod source_tests {
     }
 
     #[test]
+    fn nonreturning_array_iterables_validate_on_every_target() {
+        let ir = from_source(include_str!(
+            "../../../tests/conformance/run/types/arrays-iteration-never/main.cn"
+        ));
+        canoa_ir::validate(&ir);
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+    }
+
+    #[test]
     fn nested_tuple_bindings_validate_on_every_target() {
         let ir = from_source(include_str!(
             "../../../tests/conformance/run/types/tuples-patterns/main.cn"
