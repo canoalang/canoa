@@ -791,6 +791,68 @@ mod source_tests {
         }
     }
     #[test]
+    fn nested_optional_read_and_store_checks_map_to_the_complete_place() {
+        use canoa_ir as i;
+        let source = "type Leaf = { value: int }; type Root = { child?: Leaf }; export fn read_nested(input: Root?): int { return input!.child!.value }; export fn store_nested(input: Root?) { let target = input; target!.child!.value = 3; print(target != null) }; export fn main() {}";
+        let ir = from_source(source);
+        let read = "input!.child!.value";
+        let store = "target!.child!.value";
+        for prepared in
+            std::iter::once(ir.clone()).chain(Target::ALL.map(|target| legalize(&ir, caps(target))))
+        {
+            i::validate(&prepared);
+            let mut seen = [0, 0];
+            for item in &prepared.items {
+                let i::ItemKind::Fn(func) = &item.kind else {
+                    continue;
+                };
+                for statement in &func.body.stmts {
+                    let (origin, index) = match &statement.kind {
+                        i::StmtKind::Return(Some(i::Expr {
+                            kind: i::ExprKind::Use { place, .. },
+                            origin,
+                            ..
+                        })) if func.name == i::Name::User("read_nested".into())
+                            && place
+                                .steps
+                                .iter()
+                                .filter(|step| matches!(step, i::Step::Unwrap { proved: false }))
+                                .count()
+                                == 2 =>
+                        {
+                            (*origin, 0)
+                        }
+                        i::StmtKind::Assign { place, .. }
+                            if func.name == i::Name::User("store_nested".into())
+                                && place
+                                    .steps
+                                    .iter()
+                                    .filter(|step| {
+                                        matches!(step, i::Step::Unwrap { proved: false })
+                                    })
+                                    .count()
+                                    == 2 =>
+                        {
+                            (statement.origin, 1)
+                        }
+                        _ => continue,
+                    };
+                    let needle = [read, store][index];
+                    let start = source.find(needle).unwrap() as u32;
+                    assert_eq!(
+                        origin,
+                        i::Origin::Source(canoa_base::Span::new(
+                            start,
+                            start + needle.len() as u32
+                        ))
+                    );
+                    seen[index] += 1;
+                }
+            }
+            assert_eq!(seen, [1, 1]);
+        }
+    }
+    #[test]
     fn source_lowers_and_validates_on_four_targets() {
         for source in [
             "export fn main() { print(1 + 2 * 3); print(8.div(3)); print(8 % 3); print(`😀`.count()); print(int.MAX); print(float.NaN); print(-float.Infinity) }",

@@ -106,6 +106,7 @@ pub(crate) fn error_types(hir: &FileHir, panic: Diagnostic) -> FileTypes {
         });
         BodyTypes {
             narrowed: filled(body.exprs.len(), false),
+            store_narrowed: filled(body.exprs.len(), false),
             chains: filled(body.exprs.len(), None),
             exprs: filled(body.exprs.len(), error),
             uncoerced: filled(body.exprs.len(), error),

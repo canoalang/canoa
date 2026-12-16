@@ -80,6 +80,7 @@ pub(super) struct Flow {
     paths: Vec<Path>,
     values: Vec<Value>,
     reads: Vec<Option<Version>>,
+    store_reads: Vec<Option<Version>>,
     type_users: Vec<Vec<Version>>,
     pending: std::collections::VecDeque<Version>,
     queued: Vec<bool>,
@@ -271,6 +272,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 paths: Vec::new(),
                 values: Vec::new(),
                 reads: vec![None; body.exprs.len()],
+                store_reads: vec![None; body.exprs.len()],
                 type_users: vec![Vec::new(); body.exprs.len()],
                 pending: std::collections::VecDeque::new(),
                 queued: Vec::new(),
@@ -315,6 +317,20 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             self.graph_edge(self.current, no);
         }
         (yes, no)
+    }
+    fn mark_store(&mut self, mut expression: ExprId) {
+        while self.live {
+            expression = match self.check.body.exprs[expression] {
+                Expr::Member { receiver, .. } => receiver,
+                Expr::Force(value) => value,
+                _ => break,
+            };
+            if let Some(path) = self.expression_paths[expression.index()]
+                && self.flow.paths[path].tracked
+            {
+                self.flow.store_reads[expression.index()] = Some(self.environment[path]);
+            }
+        }
     }
     fn mark_write(&mut self, expression: ExprId) {
         if self.live {
@@ -1568,6 +1584,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     let parts = self.coalesce_branches(place);
                     let missing = self.branch(&parts.no, u32::MAX, |this| {
                         this.expr(value);
+                        this.mark_store(place);
                         this.mark_write(place);
                         if let Some(path) = this.write_paths[place.index()] {
                             this.write(path, Some(value));
@@ -1577,6 +1594,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     self.apply(&joined);
                 } else {
                     self.expr(value);
+                    self.mark_store(place);
                     self.mark_write(place);
                     if let Some(path) = self.write_paths[place.index()] {
                         self.write(path, Some(value));
@@ -1585,6 +1603,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             }
             Stmt::Step { place, .. } => {
                 self.expr(place);
+                self.mark_store(place);
                 self.mark_write(place);
                 if let Some(path) = self.write_paths[place.index()] {
                     self.kill(path);
@@ -1767,6 +1786,11 @@ impl BodyCheck<'_, '_> {
                 break;
             }
             self.settle_types();
+        }
+        let flow = self.flow.as_ref().expect("settled flow graph");
+        for (id, _) in self.body.exprs.iter() {
+            self.out.store_narrowed[id] = flow.store_reads[id.index()]
+                .is_some_and(|value| !flow.values[value].cases.has_null());
         }
         if matches!(self.body.exprs[self.body.root], Expr::Block(_)) {
             let completes = self.flow.as_ref().expect("flow graph").completes;

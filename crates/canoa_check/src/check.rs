@@ -53,6 +53,8 @@ pub struct FileTypes {
 pub struct BodyTypes {
     /// This source path read excludes null in the least flow solution.
     pub narrowed: IdVec<ExprId, bool>,
+    /// Presence of a destination receiver after RHS effects, before the store.
+    pub store_narrowed: IdVec<ExprId, bool>,
     /// The part type before the enclosing optional chain lifts its result.
     pub chains: IdVec<ExprId, Option<ChainType>>,
     pub exprs: IdVec<ExprId, TypeId>,
@@ -631,6 +633,13 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         succ: Vec::new(),
     });
     BodyTypes {
+        store_narrowed: body.exprs.iter().map(|_| false).fold(
+            IdVec::new(),
+            |mut entries, value| {
+                entries.push(value);
+                entries
+            },
+        ),
         narrowed: body
             .exprs
             .iter()
@@ -3334,6 +3343,47 @@ mod tests {
         checker.expr(body.root, None);
         checker.settle_types();
         run(&mut checker);
+    }
+
+    #[test]
+    fn receiver_store_proofs_are_taken_after_rhs_call_effects() {
+        for (binding, body, expected) in [
+            (
+                "",
+                "let current = input; if (current != null) { current.value = number() }",
+                true,
+            ),
+            (
+                "let current: Note? = null;",
+                "if (current != null) { current.value = number() }",
+                false,
+            ),
+        ] {
+            // M2-13 enables module-state source programs. Its HIR already lets
+            // this control distinguish a shared root from a local root.
+            let source = format!(
+                "type Note = {{ value: int }}; {binding} fn number(): int {{ return 3 }}; export fn run(input: Note?) {{ {body} }}"
+            );
+            let (hir, _, typed) = checked(&source);
+            let (_, item) = hir.items.iter().last().unwrap();
+            let ItemKind::Fn { body, .. } = item.kind else {
+                unreachable!()
+            };
+            let mut receivers = 0;
+            for (_, statement) in hir.bodies[body].stmts.iter() {
+                if let Stmt::Assign { place, .. } = statement
+                    && let Expr::Member { receiver, .. } = hir.bodies[body].exprs[*place]
+                {
+                    assert!(
+                        typed.bodies[body].narrowed[receiver],
+                        "the guard proves the receiver before the RHS"
+                    );
+                    assert_eq!(typed.bodies[body].store_narrowed[receiver], expected);
+                    receivers += 1;
+                }
+            }
+            assert_eq!(receivers, 1);
+        }
     }
 
     #[test]

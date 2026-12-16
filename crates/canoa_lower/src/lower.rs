@@ -1977,9 +1977,9 @@ impl<'a, 'b> Function<'a, 'b> {
         let mut explicit = false;
         loop {
             if root_id != id && self.typed.narrowed[root_id] && !explicit {
-                // A RHS may invalidate a shared receiver before the store. Keep
-                // its canonical presence check until store-point proofs are recorded.
-                steps.push(i::Step::Unwrap { proved: false });
+                steps.push(i::Step::Unwrap {
+                    proved: self.typed.store_narrowed[root_id],
+                });
             }
             explicit = false;
             match self.body.exprs[root_id] {
@@ -1999,7 +1999,9 @@ impl<'a, 'b> Function<'a, 'b> {
                             h::TypeData::Optional(_)
                         )
                     {
-                        steps.push(i::Step::Unwrap { proved: false });
+                        steps.push(i::Step::Unwrap {
+                            proved: self.typed.store_narrowed[value],
+                        });
                     }
                     explicit = true;
                     root_id = value;
@@ -2249,6 +2251,17 @@ impl<'a, 'b> Function<'a, 'b> {
                 target.steps.pop();
             }
         }
+        // A remaining checked projection belongs to the complete source place,
+        // just as a read of that place does; the RHS keeps its own expression map.
+        let store_origin = if target
+            .steps
+            .iter()
+            .any(|step| matches!(step, i::Step::Unwrap { proved: false }))
+        {
+            i::Origin::Source(self.spans.exprs[source])
+        } else {
+            origin
+        };
         out.push(stmt(
             i::StmtKind::Assign {
                 place: target,
@@ -2257,7 +2270,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 mark: mark(false, false),
                 scratch: i::Scratch::default(),
             },
-            origin,
+            store_origin,
         ));
     }
     fn statement(&mut self, id: h::StmtId, out: &mut Vec<i::Stmt>) {
