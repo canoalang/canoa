@@ -3,7 +3,7 @@ fn part(value: int): int[] { print(value); return [value] }
 fn selected(flag: bool): int[]? { if (flag) { return [1] }; return null }
 export fn main() {
   const source = [1]
-  const parts: int[][] = [[3], [], [4]]
+  const parts = [[3], [], [4]]
   let joined = source.concat([2], ...parts)
   assert(joined.length == 4); assert(joined[0] == 1); assert(joined[1] == 2)
   assert(joined[2] == 3); assert(joined[3] == 4)

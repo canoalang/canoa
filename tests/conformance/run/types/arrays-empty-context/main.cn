@@ -1,0 +1,36 @@
+fn maybe(flag: bool): int[]? { if (flag) { return [1] }; return null }
+fn exercise(flag: bool) {
+  let left = flag ? [] : [1]
+  let right = flag ? [2] : []
+  assert(left.length == (flag ? 0 : 1))
+  assert(right.length == (flag ? 1 : 0))
+  left.push(7); right.push(8)
+  assert(left.last()! == 7); assert(right.last()! == 8)
+  const optional_branch = flag ? [] : maybe(true)
+  assert((optional_branch?.length ?? -1) == (flag ? 0 : 1))
+  const optional_reverse = flag ? maybe(true) : []
+  assert((optional_reverse?.length ?? -1) == (flag ? 1 : 0))
+  let fallback = maybe(flag) ?? []
+  fallback.push(9)
+  assert(fallback.length == (flag ? 2 : 1))
+  const nested = flag ? [] : [[1]]
+  assert(nested.length == (flag ? 0 : 1))
+}
+export fn main() {
+  const first = [[], [1], [2]]
+  const last = [[3], []]
+  assert(first[0].length == 0); assert(first[1][0] == 1)
+  assert(last[0][0] == 3); assert(last[1].length == 0)
+  const nullable = [[], null, [4]]
+  assert(nullable[0]!.length == 0); assert(nullable[1] == null)
+  assert(nullable[2]![0] == 4)
+  const optional_elements = [[], maybe(false)]
+  assert(optional_elements[0]!.length == 0); assert(optional_elements[1] == null)
+  const spread = [[], ...first]
+  assert(spread.length == 4); assert(spread[0].length == 0)
+  assert(spread[2][0] == 1)
+  const deep = [[], [[1]]]
+  assert(deep[0].length == 0); assert(deep[1][0][0] == 1)
+  exercise(true); exercise(false)
+  print("ok empty context")
+}

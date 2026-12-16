@@ -17,3 +17,27 @@ export fn no_conversion_inside_optional(values: (int?)[]) {
   const invalid = [...values, 0.25] //~ mixed-array
   print(invalid)
 }
+
+export fn empty_context_errors(flag: bool, scalar: int, optional: int?) {
+  const only_empty = [[], []] //~ empty-array-no-type
+  print(only_empty)
+  const null_first = [null, [], 1] //~ null-no-type
+  print(null_first)
+  const empty_first = [1, [], null] //~ empty-array-no-type
+  print(empty_first)
+  print(flag ? [] : []) //~ empty-array-no-type
+  print(flag ? [] : 1) //~ empty-array-no-type
+  print(flag ? 1 : []) //~ empty-array-no-type
+  print(flag ? null : []) //~ null-no-type
+  print(flag ? [] : null) //~ empty-array-no-type
+  print(flag ? [] : true) //~ branch-types
+  print(flag ? [] : scalar) //~ branch-types
+  print(flag ? scalar : []) //~ branch-types
+  print(optional ?? []) //~ branch-types
+  const spread_scalar = [[], ...[1]] //~ mixed-array
+  print(spread_scalar)
+}
+
+export fn never_context_error() {
+  const values = [null, [], 1, trap("stop")] //~ null-no-type
+}

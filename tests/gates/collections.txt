@@ -37,3 +37,4 @@ conformance/run/types/arrays-splice-null
 conformance/run/types/arrays-splice-exits
 conformance/run/types/arrays-concat
 conformance/run/types/arrays-concat-exits
+conformance/run/types/arrays-empty-context

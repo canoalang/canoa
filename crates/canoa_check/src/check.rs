@@ -2472,6 +2472,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             base
         })
     }
+    fn empty_array(&self, id: ExprId) -> bool {
+        matches!(&self.body.exprs[id], Expr::Array(parts) if parts.is_empty())
+    }
+    fn array_context(&self, ty: TypeId) -> bool {
+        let ty = match self.table.values[ty] {
+            TypeData::Optional(inner) => inner,
+            _ => ty,
+        };
+        matches!(self.table.values[ty], TypeData::Array(_) | TypeData::Error)
+    }
     fn branches(
         &mut self,
         left: ExprId,
@@ -2482,6 +2492,48 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let number = |expr: &Expr| matches!(expr, Expr::Lit(Lit::Int(_) | Lit::Float(_)));
         let (a, b) = if expected.is_some() {
             (self.value(left, expected), self.value(right, expected))
+        } else if self.empty_array(left) || self.empty_array(right) {
+            let left_empty = self.empty_array(left);
+            let (empty, other) = if left_empty {
+                (left, right)
+            } else {
+                (right, left)
+            };
+            let other_context = self.empty_array(other)
+                || number(&self.body.exprs[other])
+                || matches!(self.body.exprs[other], Expr::Lit(Lit::Null));
+            if other_context {
+                // Without a standalone type, report the first non-numeric context form.
+                let first = if number(&self.body.exprs[left]) {
+                    right
+                } else {
+                    left
+                };
+                self.value(first, None);
+                let error = self.table.put(TypeData::Error);
+                self.value(if first == left { right } else { left }, Some(error));
+                return error;
+            }
+            let ty = self.value(other, None);
+            let empty_ty = if self.array_context(ty) {
+                self.value(empty, Some(ty))
+            } else if matches!(self.table.values[ty], TypeData::Never) {
+                self.value(empty, None)
+            } else {
+                self.error(
+                    "branch-types",
+                    self.spans.exprs[id],
+                    "An empty array needs an array type from the other branch.",
+                );
+                let error = self.table.put(TypeData::Error);
+                self.value(empty, Some(error));
+                return error;
+            };
+            if left_empty {
+                (empty_ty, ty)
+            } else {
+                (ty, empty_ty)
+            }
         } else if matches!(self.body.exprs[left], Expr::Lit(Lit::Null)) {
             let b = self.value(right, None);
             let context = self.table.optional(b);
@@ -2565,11 +2617,26 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Optional(inner) => inner,
             _ => left_ty,
         };
+        if expected.is_none()
+            && self.empty_array(right)
+            && !self.array_context(base)
+            && !matches!(self.table.values[base], TypeData::Never)
+        {
+            self.error(
+                "branch-types",
+                self.spans.exprs[id],
+                "An empty array fallback needs an array type from the left value.",
+            );
+            let error = self.table.put(TypeData::Error);
+            self.value(right, Some(error));
+            return error;
+        }
         let right_expected = if matches!(self.table.values[left_ty], TypeData::Error) {
             Some(left_ty)
         } else {
             expected.or_else(|| match self.body.exprs[right] {
                 Expr::Lit(Lit::Null) => Some(self.table.optional(base)),
+                Expr::Array(ref parts) if parts.is_empty() => Some(base),
                 Expr::Lit(Lit::Int(_) | Lit::Float(_)) => self.number_context(base, right),
                 _ => None,
             })

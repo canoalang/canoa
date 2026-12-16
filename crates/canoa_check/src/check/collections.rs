@@ -80,7 +80,7 @@ impl BodyCheck<'_, '_> {
             );
             return self.table.put(TypeData::Error);
         }
-        // Null and numeric literals get context from the other elements. Their
+        // Context forms get their type from the standalone elements. Their
         // source evaluation order is already represented by the control graph.
         let mut types = vec![None; parts.len()];
         let mut common = None;
@@ -97,7 +97,8 @@ impl BodyCheck<'_, '_> {
             };
             if !is_spread
                 && (matches!(self.body.exprs[value], Expr::Lit(Lit::Null))
-                    || numeric_literal(self.body, value).is_some())
+                    || numeric_literal(self.body, value).is_some()
+                    || self.empty_array(value))
             {
                 continue;
             }
@@ -124,6 +125,34 @@ impl BodyCheck<'_, '_> {
             } else {
                 common = Some(ty);
             }
+        }
+        if compatible
+            && common.is_none_or(|ty| matches!(self.table.values[ty], TypeData::Never))
+            && parts
+                .iter()
+                .any(|part| matches!(*part, ArrayPart::Item(value) if self.empty_array(value)))
+        {
+            let first = parts
+                .iter()
+                .find_map(|part| match *part {
+                    ArrayPart::Item(value)
+                        if self.empty_array(value)
+                            || matches!(self.body.exprs[value], Expr::Lit(Lit::Null)) =>
+                    {
+                        Some(value)
+                    }
+                    _ => None,
+                })
+                .expect("empty array context form");
+            self.value(first, None);
+            let error = self.table.put(TypeData::Error);
+            for part in &parts {
+                let (ArrayPart::Item(value) | ArrayPart::Spread(value)) = *part;
+                if value != first {
+                    self.value(value, Some(error));
+                }
+            }
+            return error;
         }
         let float = self.table.put(TypeData::Float);
         let numeric_context = if compatible
@@ -152,7 +181,10 @@ impl BodyCheck<'_, '_> {
             let ArrayPart::Item(value) = *part else {
                 continue;
             };
-            if types[index].is_some() || matches!(self.body.exprs[value], Expr::Lit(Lit::Null)) {
+            if types[index].is_some()
+                || matches!(self.body.exprs[value], Expr::Lit(Lit::Null))
+                || self.empty_array(value)
+            {
                 continue;
             }
             let ty = self.value(value, numeric_context);
@@ -172,10 +204,33 @@ impl BodyCheck<'_, '_> {
                 continue;
             }
             let context = if compatible {
-                common.map(|ty| self.table.optional(ty))
+                if self.empty_array(value) {
+                    common
+                } else {
+                    common.map(|ty| self.table.optional(ty))
+                }
             } else {
                 None
             };
+            if self.empty_array(value)
+                && spread
+                && (!compatible || context.is_some_and(|ty| !self.array_context(ty)))
+            {
+                self.error(
+                    "mixed-array",
+                    self.spans.exprs[id],
+                    "The elements and spreads need one common element type.",
+                );
+                let error = self.table.put(TypeData::Error);
+                for part in &parts {
+                    if let ArrayPart::Item(value) = *part
+                        && self.empty_array(value)
+                    {
+                        self.value(value, Some(error));
+                    }
+                }
+                return error;
+            }
             let ty = self.value(value, context);
             types[index] = Some(ty);
             if let Some(previous) = common {
