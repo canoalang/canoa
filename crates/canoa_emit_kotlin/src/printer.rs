@@ -325,6 +325,8 @@ struct Fx<'a> {
     result: TypeId,
     /// Inside the initializer of a lazy cell: a `return` leaves the lambda of the cell.
     lazy: bool,
+    /// Object element bindings whose whole assignments update their existing content.
+    native_mut: &'a [LocalId],
 }
 
 struct Printer<'a> {
@@ -469,6 +471,7 @@ impl Printer<'_> {
             labels: &func.labels,
             result: func.result,
             lazy: false,
+            native_mut: &[],
         };
         let changed: Vec<String> = func
             .params
@@ -498,6 +501,7 @@ impl Printer<'_> {
             labels: &no_labels,
             result: cell.ty,
             lazy: true,
+            native_mut: &[],
         };
         let ty = kotlin_type(self.ir, self.ty(cell.ty));
         let vis = visibility(cell.vis);
@@ -627,9 +631,13 @@ impl Printer<'_> {
                 label,
                 binding: canoa_ir::LoopBinding::One(local),
                 over,
+                kind,
                 body,
                 ..
             } => {
+                if matches!(kind, canoa_ir::LoopKind::Mut(canoa_ir::MutPass::InPlace)) {
+                    return self.mutable_loop(w, fx, *label, *local, over, body);
+                }
                 self.label(w, fx, *label);
                 w.text(&format!("for ({} in ", spell(&fx.locals[*local].name)));
                 self.expr(w, fx, over);
@@ -657,6 +665,68 @@ impl Printer<'_> {
                 w.text(" }");
             }
         });
+    }
+
+    /// CD-kotlin-23: a value element is stored back on every exit of the body.
+    fn mutable_loop(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx<'_>,
+        label: Option<LabelId>,
+        local: LocalId,
+        over: &Expr,
+        body: &Block,
+    ) {
+        let element = &fx.locals[local];
+        let name = spell(&element.name);
+        self.label(w, fx, label);
+        if self.native_mut(element.ty) {
+            w.text(&format!("for ({name} in "));
+            self.expr(w, fx, over);
+            w.text(") ");
+            let mut native_mut = fx.native_mut.to_vec();
+            native_mut.push(local);
+            self.block(
+                w,
+                Fx {
+                    native_mut: &native_mut,
+                    ..fx
+                },
+                body,
+            );
+            return;
+        }
+        let ExprKind::Use { place, .. } = &over.kind else {
+            unreachable!("mutable array place")
+        };
+        let receiver = self.access(fx, place, true);
+        w.text(&format!("for (cn_a in 0 until {receiver}.size) {{"));
+        w.indented(|w| {
+            w.newline();
+            w.text(&format!(
+                "var {name}: {} = {receiver}[cn_a]",
+                kotlin_type(self.ir, self.ty(element.ty))
+            ));
+            w.newline();
+            w.text("try ");
+            self.block(w, fx, body);
+            w.text(" finally {");
+            w.indented(|w| {
+                w.newline();
+                w.text(&format!("{receiver}[cn_a] = {name}"));
+            });
+            w.newline();
+            w.text("}");
+        });
+        w.newline();
+        w.text("}");
+    }
+
+    fn native_mut(&self, ty: TypeId) -> bool {
+        matches!(
+            self.ty(ty),
+            Type::Array(_) | Type::Named { .. } | Type::Shape { .. }
+        )
     }
 
     fn if_stmt(&self, w: &mut CodeWriter, fx: Fx<'_>, cond: &Expr, then: &Block, els: &Block) {
@@ -718,6 +788,12 @@ impl Printer<'_> {
         mark: OpMark,
     ) {
         let ty = self.place_type(fx, place);
+        if op.is_none()
+            && place.steps.is_empty()
+            && matches!(place.root, Root::Local(local) if fx.native_mut.contains(&local))
+        {
+            return self.assign_native(w, fx, place, value, ty);
+        }
         w.text(&self.access(fx, place, false));
         let Some(op) = op else {
             w.text(" = ");
@@ -739,6 +815,41 @@ impl Printer<'_> {
         }
         w.text(" = ");
         self.binary(w, fx, op, Opd::Place(place, ty), Opd::Expr(value), mark);
+    }
+
+    /// CD-kotlin-20: preserve the caller's object, evaluating the replacement first.
+    fn assign_native(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx<'_>,
+        place: &Place,
+        value: &Expr,
+        ty: TypeId,
+    ) {
+        let fields = self.ir.record_fields(ty);
+        if fields.as_ref().is_some_and(|fields| fields.is_empty()) {
+            w.text("cnDiscard(");
+            self.value(w, fx, value, self.ty(ty));
+            w.text(")");
+            return;
+        }
+        let receiver = self.access(fx, place, false);
+        w.text(&format!(
+            "run {{ val cn_v: {} = ",
+            kotlin_type(self.ir, self.ty(ty))
+        ));
+        self.value(w, fx, value, self.ty(ty));
+        w.text(";");
+        if let Some(fields) = fields {
+            for field in fields {
+                let field = spell(field.name);
+                w.text(&format!(" {receiver}.{field} = cn_v.{field};"));
+            }
+        } else {
+            debug_assert!(matches!(self.ty(ty), Type::Array(_)));
+            w.text(&format!(" {receiver}.clear(); {receiver}.addAll(cn_v)"));
+        }
+        w.text(" }");
     }
 
     // ----- Places -----

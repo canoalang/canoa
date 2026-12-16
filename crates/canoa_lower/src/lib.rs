@@ -321,7 +321,7 @@ mod source_tests {
                     _ => None,
                 })
                 .unwrap();
-            if target == Target::Rust {
+            if matches!(target, Target::Rust | Target::Kotlin) {
                 let (local, body) = func
                     .body
                     .stmts

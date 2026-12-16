@@ -147,7 +147,7 @@ impl Pass<'_> {
         let mut result = Vec::new();
         for mut statement in std::mem::take(&mut block.stmts) {
             let mut prefix = Vec::new();
-            if self.target != Target::Rust
+            if !matches!(self.target, Target::Rust | Target::Kotlin)
                 && let StmtKind::ForEach {
                     label,
                     binding: LoopBinding::One(local),

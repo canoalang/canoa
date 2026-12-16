@@ -71,3 +71,4 @@ conformance/run/modules/args-wildcard
 conformance/run/types/arrays-iteration-values
 conformance/run/types/arrays-loop-views
 conformance/run/types/arrays-in-place-values
+conformance/run/types/arrays-mutable-replacement
