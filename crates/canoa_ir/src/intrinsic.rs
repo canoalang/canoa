@@ -37,6 +37,7 @@ pub enum Intrinsic {
     ArraySwap,
     ArrayReverse,
     ArraySlice,
+    ArraySplice,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -193,6 +194,22 @@ static ARRAY_UNSHIFT: IntrinsicInfo = IntrinsicInfo {
         Effect::Effect,
     )
 };
+static ARRAY_SPLICE: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global(
+        "array.splice",
+        &[
+            PLAIN,
+            PLAIN,
+            ParamInfo {
+                called: false,
+                stored: true,
+            },
+        ],
+        Effect::Effect,
+    )
+};
 static ARRAY_CLEAR: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     changes_receiver: true,
@@ -241,6 +258,7 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::ArraySwap => &ARRAY_SWAP,
         Intrinsic::ArrayReverse => &ARRAY_REVERSE,
         Intrinsic::ArraySlice => &ARRAY_SLICE,
+        Intrinsic::ArraySplice => &ARRAY_SPLICE,
     }
 }
 
@@ -249,7 +267,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 29] = [
+    const ALL: [Intrinsic; 30] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTrap,
@@ -279,6 +297,7 @@ mod tests {
         I::ArraySwap,
         I::ArrayReverse,
         I::ArraySlice,
+        I::ArraySplice,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.
@@ -319,7 +338,8 @@ mod tests {
                 I::ArrayClear,
                 I::ArraySwap,
                 I::ArrayReverse,
-                I::ArraySlice
+                I::ArraySlice,
+                I::ArraySplice
             ]
         );
         let mutating: Vec<_> = ALL
@@ -335,7 +355,8 @@ mod tests {
                 I::ArrayUnshift,
                 I::ArrayClear,
                 I::ArraySwap,
-                I::ArrayReverse
+                I::ArrayReverse,
+                I::ArraySplice
             ]
         );
         assert!(info(I::ArrayPush).params[0].stored);

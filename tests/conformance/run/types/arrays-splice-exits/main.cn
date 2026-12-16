@@ -1,0 +1,10 @@
+fn mark(value: int): int { print(value); return value }
+fn selected(value: int?) {
+  let rows = [[1]]
+  rows[mark(1)].splice(mark(0), value ?? return, mark(9))
+}
+fn inserted(value: int?) {
+  let rows = [[1]]
+  rows[mark(1)].splice(mark(0), mark(1), value ?? return)
+}
+export fn main() { selected(null); inserted(null); print("done") }

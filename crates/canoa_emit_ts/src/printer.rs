@@ -1243,7 +1243,8 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ArrayClear
                     | Intrinsic::ArraySwap
                     | Intrinsic::ArrayReverse
-                    | Intrinsic::ArraySlice => false,
+                    | Intrinsic::ArraySlice
+                    | Intrinsic::ArraySplice => false,
                     Intrinsic::ArrayPush => false,
                 },
             },
@@ -1493,12 +1494,23 @@ impl<'a> Printer<'a> {
             | Intrinsic::ArrayUnshift
             | Intrinsic::ArrayClear
             | Intrinsic::ArraySwap
-            | Intrinsic::ArrayReverse => {
+            | Intrinsic::ArrayReverse
+            | Intrinsic::ArraySplice => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
                 };
                 let name = self.read_place(fx, place);
                 match key {
+                    Intrinsic::ArraySplice => {
+                        self.rt(w, Rt::SpliceAll);
+                        w.text("(");
+                        w.text(&name);
+                        for argument in &call.args[1..] {
+                            w.text(", ");
+                            self.expr(w, fx, argument.as_value().expect("value"));
+                        }
+                        w.text(")");
+                    }
                     Intrinsic::ArrayUnshift => {
                         self.rt(w, Rt::SpliceAll);
                         w.text("(");

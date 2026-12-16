@@ -1233,7 +1233,8 @@ impl<'a> Body<'a> {
             | Intrinsic::ArrayUnshift
             | Intrinsic::ArrayClear
             | Intrinsic::ArraySwap
-            | Intrinsic::ArrayReverse => {
+            | Intrinsic::ArrayReverse
+            | Intrinsic::ArraySplice => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
                 };
@@ -1247,10 +1248,14 @@ impl<'a> Body<'a> {
                     w.text("cnFlat(");
                 }
                 match key {
-                    Intrinsic::ArrayShift | Intrinsic::ArrayUnshift | Intrinsic::ArraySwap => {
+                    Intrinsic::ArrayShift
+                    | Intrinsic::ArrayUnshift
+                    | Intrinsic::ArraySwap
+                    | Intrinsic::ArraySplice => {
                         w.text(match key {
                             Intrinsic::ArrayShift => "cnShift(&",
                             Intrinsic::ArrayUnshift => "cnUnshift(&",
+                            Intrinsic::ArraySplice => "cnSplice(&",
                             _ => "cnSwap(&",
                         });
                         w.text(&name);

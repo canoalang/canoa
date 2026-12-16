@@ -2150,8 +2150,28 @@ impl<'a, 'b> Function<'a, 'b> {
             let mut arguments = vec![i::Arg::Mut(target, i::MutPass::InPlace)];
             if matches!(
                 operation,
-                i::Intrinsic::ArrayPush | i::Intrinsic::ArrayUnshift
+                i::Intrinsic::ArrayPush | i::Intrinsic::ArrayUnshift | i::Intrinsic::ArraySplice
             ) {
+                let mut args = args.into_iter();
+                if operation == i::Intrinsic::ArraySplice {
+                    for position in 0..2 {
+                        let value = if let Some(arg) = args.next() {
+                            let h::Arg::Value(value) = arg else {
+                                unreachable!("checked splice bound")
+                            };
+                            let value = self.expr(value, out, false);
+                            self.temp(value, out)
+                        } else {
+                            assert_eq!(position, 1, "checked splice start");
+                            i::Expr {
+                                kind: i::ExprKind::Lit(i::Lit::Int(9_007_199_254_740_991)),
+                                ty: self.primitive(i::Type::Int),
+                                origin,
+                            }
+                        };
+                        arguments.push(i::Arg::Value(value));
+                    }
+                }
                 let mut parts = Vec::new();
                 for arg in args {
                     let (value, spread) = match arg {
@@ -3364,6 +3384,7 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "array.swap" => i::Intrinsic::ArraySwap,
         "array.reverse" => i::Intrinsic::ArrayReverse,
         "array.slice" => i::Intrinsic::ArraySlice,
+        "array.splice" => i::Intrinsic::ArraySplice,
         _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),
     }
 }

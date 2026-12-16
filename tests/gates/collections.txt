@@ -31,3 +31,7 @@ conformance/run/types/arrays-swap-wide
 conformance/run/types/arrays-native-names
 conformance/run/types/arrays-slice
 conformance/run/types/arrays-slice-exits
+conformance/run/types/arrays-splice
+conformance/run/types/arrays-splice-outside
+conformance/run/types/arrays-splice-null
+conformance/run/types/arrays-splice-exits

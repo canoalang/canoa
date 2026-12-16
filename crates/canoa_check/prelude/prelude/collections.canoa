@@ -30,6 +30,9 @@ impl Array<T> {
   @intrinsic("array.unshift")
   fn unshift(&self, @stored ...values: T[])
 
+  @intrinsic("array.splice")
+  fn splice(&self, start: int, deleteCount: int = int.MAX, @stored ...items: T[]): T[]
+
   @intrinsic("array.clear")
   fn clear(&self)
 

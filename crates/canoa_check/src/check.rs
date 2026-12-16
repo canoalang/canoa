@@ -2120,6 +2120,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | "swap"
                         | "reverse"
                         | "slice"
+                        | "splice"
                 ) =>
             {
                 self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
@@ -2130,6 +2131,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let (params, result) = match word.as_str() {
                     "at" => (vec![int], self.table.optional(element)),
                     "slice" => (vec![int, self.table.optional(int)], ty),
+                    "splice" => (vec![int, int, ty], ty),
                     "first" | "last" | "pop" | "shift" => {
                         (Vec::new(), self.table.optional(element))
                     }
@@ -2297,17 +2299,46 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             DefKind::Fn { intrinsic, .. } => intrinsic.as_deref(),
             _ => None,
         });
-        if matches!(intrinsic, Some("array.push" | "array.unshift")) {
+        if matches!(
+            intrinsic,
+            Some("array.push" | "array.unshift" | "array.splice")
+        ) {
             let Expr::Member { receiver, .. } = self.body.exprs[callee] else {
                 unreachable!()
             };
             self.write_place(receiver, true);
-            let array = params[0];
+            let fixed = if intrinsic == Some("array.splice") {
+                2
+            } else {
+                0
+            };
+            let array = *params.last().expect("array rest parameter");
             let TypeData::Array(element) = self.table.values[array] else {
                 unreachable!()
             };
             let count = args.len();
+            if fixed != 0 && count == 0 {
+                self.error("argument-count", span, "This call needs a start argument.");
+            }
             for (position, argument) in args.into_iter().enumerate() {
+                if position < fixed {
+                    let value = arg_expr(&argument);
+                    if matches!(argument, Arg::Value(_)) {
+                        self.value(value, Some(params[position]));
+                    } else {
+                        let (code, message) = if matches!(argument, Arg::Mut(_)) {
+                            ("amp-not-expected", "This argument is a value, without `&`.")
+                        } else {
+                            (
+                                "spread-argument",
+                                "This parameter takes one value, without a spread.",
+                            )
+                        };
+                        self.error(code, self.spans.exprs[value], message);
+                        self.value(value, None);
+                    }
+                    continue;
+                }
                 match argument {
                     Arg::Value(value) => {
                         self.value(value, Some(element));

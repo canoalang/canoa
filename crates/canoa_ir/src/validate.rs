@@ -774,10 +774,12 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 | Intrinsic::ArraySwap
                 | Intrinsic::ArrayReverse
                 | Intrinsic::ArraySlice
+                | Intrinsic::ArraySplice
         ) {
             let count = match key {
                 Intrinsic::ArrayAt | Intrinsic::ArrayPush | Intrinsic::ArrayUnshift => 2,
                 Intrinsic::ArraySwap | Intrinsic::ArraySlice => 3,
+                Intrinsic::ArraySplice => 4,
                 _ => 1,
             };
             require(c.args.len() == count, "V3", e.origin);
@@ -807,7 +809,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 let value = arg.as_value();
                 require(value.is_some(), "V3", e.origin);
                 let value = value.expect("array argument");
-                if matches!(key, Intrinsic::ArrayPush | Intrinsic::ArrayUnshift) {
+                if matches!(key, Intrinsic::ArrayPush | Intrinsic::ArrayUnshift)
+                    || key == Intrinsic::ArraySplice && index == 2
+                {
                     self.same(value.ty, array, value.origin);
                 } else if key == Intrinsic::ArraySlice && index == 1 {
                     let ty = match *self.ty(value.ty, value.origin) {
@@ -837,7 +841,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     "V3",
                     e.origin,
                 );
-            } else if key == Intrinsic::ArraySlice {
+            } else if matches!(key, Intrinsic::ArraySlice | Intrinsic::ArraySplice) {
                 self.same(e.ty, array, e.origin);
             } else {
                 self.is(
@@ -914,7 +918,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ArrayClear
             | Intrinsic::ArraySwap
             | Intrinsic::ArrayReverse
-            | Intrinsic::ArraySlice => {
+            | Intrinsic::ArraySlice
+            | Intrinsic::ArraySplice => {
                 unreachable!("array intrinsic handled above")
             }
         };

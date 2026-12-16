@@ -1208,7 +1208,8 @@ impl Printer<'_> {
             | Intrinsic::ArrayClear
             | Intrinsic::ArraySwap
             | Intrinsic::ArrayReverse
-            | Intrinsic::ArraySlice => Shape::Call,
+            | Intrinsic::ArraySlice
+            | Intrinsic::ArraySplice => Shape::Call,
             Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
             Intrinsic::FloatConstruct | Intrinsic::StringConstruct
                 if self.passes_through(key, call) =>
@@ -1280,18 +1281,23 @@ impl Printer<'_> {
             | Intrinsic::ArrayUnshift
             | Intrinsic::ArrayClear
             | Intrinsic::ArraySwap
-            | Intrinsic::ArrayReverse => {
+            | Intrinsic::ArrayReverse
+            | Intrinsic::ArraySplice => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
                 };
                 let name = self.access(fx, place, false);
-                if key == Intrinsic::ArraySwap {
-                    w.text("cnArrSwap(");
+                if matches!(key, Intrinsic::ArraySwap | Intrinsic::ArraySplice) {
+                    w.text(if key == Intrinsic::ArraySwap {
+                        "cnArrSwap("
+                    } else {
+                        "cnArrSplice("
+                    });
                     w.text(&name);
-                    w.text(", ");
-                    self.expr(w, fx, arg(call, 1));
-                    w.text(", ");
-                    self.expr(w, fx, arg(call, 2));
+                    for argument in &call.args[1..] {
+                        w.text(", ");
+                        self.expr(w, fx, argument.as_value().expect("value"));
+                    }
                     w.text(")");
                 } else {
                     w.text(&name);

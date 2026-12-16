@@ -1172,7 +1172,8 @@ impl Body<'_> {
             | Intrinsic::ArrayClear
             | Intrinsic::ArraySwap
             | Intrinsic::ArrayReverse
-            | Intrinsic::ArraySlice => true,
+            | Intrinsic::ArraySlice
+            | Intrinsic::ArraySplice => true,
         }
     }
 
@@ -1515,16 +1516,21 @@ impl Body<'_> {
             | Intrinsic::ArrayUnshift
             | Intrinsic::ArrayClear
             | Intrinsic::ArraySwap
-            | Intrinsic::ArrayReverse => {
+            | Intrinsic::ArrayReverse
+            | Intrinsic::ArraySplice => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
                 };
                 let name = self.place_mode(place, true);
                 match key {
-                    Intrinsic::ArrayShift | Intrinsic::ArrayUnshift | Intrinsic::ArraySwap => {
+                    Intrinsic::ArrayShift
+                    | Intrinsic::ArrayUnshift
+                    | Intrinsic::ArraySwap
+                    | Intrinsic::ArraySplice => {
                         w.text(&self.rt(match key {
                             Intrinsic::ArrayShift => "arr_shift(&mut ",
                             Intrinsic::ArrayUnshift => "arr_insert_front(&mut ",
+                            Intrinsic::ArraySplice => "arr_splice(&mut ",
                             _ => "arr_swap(&mut ",
                         }));
                         w.text(&name);

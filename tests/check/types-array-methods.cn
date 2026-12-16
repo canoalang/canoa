@@ -52,3 +52,18 @@ export fn slice_arguments(values: int[]) {
   print(values.slice(...values)) //~ spread-argument
   print(values.slice(&values[0])) //~ amp-not-expected
 }
+export fn splice_arguments(values: int[]) {
+  let local = values
+  local.splice() //~ argument-count
+  local.splice(0.5) //~ type-mismatch
+  local.splice(0, null) //~ type-mismatch
+  local.splice(0, 1, "text") //~ type-mismatch
+  local.splice(...values) //~ spread-argument
+  local.splice(0, ...values) //~ spread-argument
+  local.splice(0, 1, ...values, 2) //~ spread-argument
+  local.splice(&values[0]) //~ amp-not-expected
+  local.splice(0, 1, &values[0]) //~ amp-not-expected
+  values.splice(0) //~ X6
+  const fixed = [1]
+  fixed.splice(0) //~ X6
+}
