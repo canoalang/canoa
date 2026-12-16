@@ -7,11 +7,11 @@ use std::cell::Cell;
 
 use canoa_base::{IdVec, Span};
 use canoa_ir::{
-    Arg, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind, FileIr,
-    Func, ImportName, Intrinsic, ItemId, ItemKind, ItemRef, LabelId, Lit, Local, LocalId,
-    LocalKind, MainFn, Name, OpMark, Origin, OtherKind, OutputFile, Place, Proof, Root, Scratch,
-    StateCell, StateInit, Stmt, StmtKind, TempPrefix, Template, TemplatePart, Type, TypeId, UnOp,
-    Vis, header_line,
+    Arg, Arm, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
+    FileIr, Func, ImportName, Intrinsic, ItemId, ItemKind, ItemRef, LabelId, Lit, Local, LocalId,
+    LocalKind, MainFn, Name, OpMark, Origin, OtherKind, OutputFile, Pattern, Place, Proof, Root,
+    Scratch, StateCell, StateInit, Stmt, StmtKind, TempPrefix, Template, TemplatePart, Type,
+    TypeId, UnOp, Vis, header_line,
 };
 
 use crate::float_text::float_literal;
@@ -710,6 +710,67 @@ impl<'a> Printer<'a> {
 
     // ----- Statements -----
 
+    fn scalar_test(pattern: &Pattern) -> String {
+        match pattern {
+            Pattern::Wild => "true".into(),
+            Pattern::Null => "cn_v === undefined".into(),
+            Pattern::Lit(value) => format!("cn_v === {}", literal(value)),
+            Pattern::Or(parts) => parts
+                .iter()
+                .map(Self::scalar_test)
+                .collect::<Vec<_>>()
+                .join(" || "),
+            _ => unreachable!("V14: non-scalar native pattern"),
+        }
+    }
+    fn scalar_match(&self, w: &mut CodeWriter, fx: Fx, subject: &Expr, arms: &[Arm]) {
+        w.text("{");
+        w.indented(|w| {
+            w.newline();
+            let tested = arms.iter().enumerate().any(|(index, arm)| {
+                !matches!(arm.pattern, Pattern::Wild)
+                    && (index + 1 != arms.len() || arm.guard.is_some())
+            });
+            if tested {
+                w.text("const cn_v");
+                self.annotation(w, subject.ty);
+                w.text(" = ");
+                self.expr(w, fx, subject);
+                w.text(";");
+            } else {
+                w.text("void (");
+                self.expr(w, fx, subject);
+                w.text(");");
+            }
+            for (index, arm) in arms.iter().enumerate() {
+                if index == 0 {
+                    w.newline();
+                } else {
+                    w.text(" else ");
+                }
+                let last = index + 1 == arms.len();
+                if !last || arm.guard.is_some() {
+                    w.text("if (");
+                    w.text("(");
+                    w.text(&Self::scalar_test(&arm.pattern));
+                    w.text(")");
+                    if let Some(guard) = &arm.guard {
+                        w.text(" && (");
+                        self.expr(w, fx, guard);
+                        w.text(")");
+                    }
+                    w.text(") ");
+                }
+                self.block(w, fx, &arm.body);
+                if matches!(arm.pattern, Pattern::Wild) && arm.guard.is_none() {
+                    break;
+                }
+            }
+        });
+        w.newline();
+        w.text("}");
+    }
+
     fn block(&self, w: &mut CodeWriter, fx: Fx, block: &Block) {
         let stmts: Vec<&Stmt> = block.stmts.iter().collect();
         if stmts.is_empty() {
@@ -791,9 +852,7 @@ impl<'a> Printer<'a> {
                 self.expr(w, fx, expr);
                 w.text(";");
             }
-            StmtKind::Match { .. } => {
-                unreachable!("V14: canonical match needs target legalization")
-            }
+            StmtKind::Match { subject, arms, .. } => self.scalar_match(w, fx, subject, arms),
             StmtKind::If { cond, then, els } => self.if_stmt(w, fx, cond, then, els),
             StmtKind::While { label, cond, body } => {
                 self.label(w, fx, *label);

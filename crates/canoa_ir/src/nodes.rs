@@ -760,6 +760,19 @@ pub enum Pattern {
 }
 
 impl Pattern {
+    /// Scalar tests currently implemented by every native match printer.
+    pub fn is_scalar(&self) -> bool {
+        match self {
+            Self::Wild | Self::Null | Self::Lit(Lit::Bool(_) | Lit::Int(_) | Lit::Float(_)) => true,
+            Self::Or(parts) => parts.iter().all(|part| {
+                matches!(
+                    part,
+                    Self::Null | Self::Lit(Lit::Bool(_) | Lit::Int(_) | Lit::Float(_))
+                )
+            }),
+            _ => false,
+        }
+    }
     /// The flat forms of IR4.10, used by the native pattern capability rows.
     pub fn is_flat(&self) -> bool {
         let binding = |part: &Self| matches!(part, Self::Wild | Self::Bind { .. });

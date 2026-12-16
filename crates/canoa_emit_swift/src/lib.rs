@@ -15,11 +15,11 @@ mod tests;
 
 use canoa_base::{IdVec, Idx, Span, Target};
 use canoa_ir::{
-    Arg, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind, FileIr,
-    Func, Intrinsic, Isolation, ItemKind, ItemRef, LabelId, Lit, Local, LocalId, LocalRepr, MainFn,
-    ModuleMeta, Name, OpMark, Origin, OtherKind, Output, OutputFile, ParamMode, Place, Proof, Root,
-    RuntimeNeeds, StateCell, StateInit, Stmt, StmtKind, StoreMark, TemplatePart, Type, TypeId,
-    UnOp, Use, Vis, header_line,
+    Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
+    FileIr, Func, Intrinsic, Isolation, ItemKind, ItemRef, LabelId, Lit, Local, LocalId, LocalRepr,
+    MainFn, ModuleMeta, Name, OpMark, Origin, OtherKind, Output, OutputFile, ParamMode, Pattern,
+    Place, Proof, Root, RuntimeNeeds, StateCell, StateInit, Stmt, StmtKind, StoreMark,
+    TemplatePart, Type, TypeId, UnOp, Use, Vis, header_line,
 };
 
 use crate::text::{
@@ -770,9 +770,12 @@ impl<'a> Body<'a> {
                 }
                 self.expr(w, e);
             }
-            StmtKind::Match { .. } => {
-                unreachable!("V14: canonical match needs target legalization")
-            }
+            StmtKind::Match { subject, arms, .. } => self.scalar_match(
+                w,
+                subject,
+                arms.iter()
+                    .map(|arm| (&arm.pattern, arm.guard.as_ref(), Some(&arm.body), None)),
+            ),
             StmtKind::If { cond, then, els } => self.if_stmt(w, cond, then, els),
             StmtKind::While { label, cond, body } => {
                 if let Some(label) = label {
@@ -1142,9 +1145,14 @@ impl<'a> Body<'a> {
                 }
                 w.text(&string_literal(&text));
             }
-            ExprKind::Match { .. } => {
-                unreachable!("V14: canonical match needs target legalization")
-            }
+            ExprKind::Match { subject, arms, .. } => self.scalar_match(
+                w,
+                subject,
+                arms.iter().map(|arm| match &arm.value {
+                    ArmValue::Expr(value) => (&arm.pattern, arm.guard.as_ref(), None, Some(value)),
+                    ArmValue::Leave(body) => (&arm.pattern, arm.guard.as_ref(), Some(body), None),
+                }),
+            ),
             ExprKind::Cond { cond, then, els } => {
                 w.text("(");
                 self.expr(w, cond);
@@ -1155,6 +1163,86 @@ impl<'a> Body<'a> {
                 w.text(")");
             }
         }
+    }
+
+    fn scalar_pattern(&self, pattern: &Pattern, ty: TypeId) -> String {
+        match pattern {
+            Pattern::Wild => "_".into(),
+            Pattern::Null => "nil".into(),
+            Pattern::Lit(value) => format!(
+                "{}{}",
+                literal(value),
+                if matches!(self.ty(ty), Type::Optional(_)) {
+                    "?"
+                } else {
+                    ""
+                }
+            ),
+            Pattern::Or(parts) => parts
+                .iter()
+                .map(|part| self.scalar_pattern(part, ty))
+                .collect::<Vec<_>>()
+                .join(", "),
+            _ => unreachable!("V14: non-scalar native pattern"),
+        }
+    }
+    fn scalar_match<'b>(
+        &self,
+        w: &mut CodeWriter,
+        subject: &Expr,
+        arms: impl IntoIterator<
+            Item = (
+                &'b Pattern,
+                Option<&'b Expr>,
+                Option<&'b Block>,
+                Option<&'b Expr>,
+            ),
+        >,
+    ) {
+        w.text("switch ");
+        self.expr(w, subject);
+        w.text(" {");
+        w.indented(|w| {
+            for (pattern, guard, body, value) in arms {
+                w.newline();
+                if matches!(pattern, Pattern::Wild) && guard.is_none() {
+                    w.text("default");
+                } else {
+                    w.text("case ");
+                    let patterns = match pattern {
+                        Pattern::Or(parts) => parts.iter().collect(),
+                        _ => vec![pattern],
+                    };
+                    for (index, pattern) in patterns.into_iter().enumerate() {
+                        if index > 0 {
+                            w.text(", ");
+                        }
+                        w.text(&self.scalar_pattern(pattern, subject.ty));
+                        if let Some(guard) = guard {
+                            w.text(" where ");
+                            self.expr(w, guard);
+                        }
+                    }
+                }
+                w.text(":");
+                w.indented(|w| {
+                    if let Some(body) = body {
+                        if body.stmts.is_empty() {
+                            w.newline();
+                            w.text("break");
+                        } else {
+                            self.stmts(w, body);
+                        }
+                    }
+                    if let Some(value) = value {
+                        w.newline();
+                        self.expr(w, value);
+                    }
+                });
+            }
+        });
+        w.newline();
+        w.text("}");
     }
 
     /// The class of the printed form of `e`; it follows the forms of `expr_text`.

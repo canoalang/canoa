@@ -176,7 +176,10 @@ fn labeled() -> i::FileIr {
     ir
 }
 fn printed(target: Target) -> crate::native::Printed {
-    let ir = canoa_lower::legalize(&labeled(), canoa_lower::caps(target));
+    print_ir(&labeled(), target)
+}
+pub(super) fn print_ir(input: &i::FileIr, target: Target) -> crate::native::Printed {
+    let ir = canoa_lower::legalize(input, canoa_lower::caps(target));
     i::validate(&ir);
     let options = i::EmitOptions {
         namespace: Some("c0001".into()),
@@ -222,9 +225,23 @@ fn all_targets_print_scoped_label_exits_and_keep_loop_jumps() {
 #[test]
 #[ignore = "requires all native toolchains; exercised explicitly for this IR feature"]
 fn labeled_blocks_run_on_all_native_profiles() {
-    let work = canoa_host::environment_variable("CANOA_LABEL_OUT")
+    run_profiles(
+        "CANOA_LABEL_OUT",
+        Target::ALL
+            .into_iter()
+            .map(|target| (target, printed(target)))
+            .collect(),
+        EXPECTED,
+    );
+}
+pub(super) fn run_profiles(
+    out_var: &str,
+    cases: Vec<(Target, crate::native::Printed)>,
+    expected: &str,
+) {
+    let work = canoa_host::environment_variable(out_var)
         .map(std::path::PathBuf::from)
-        .expect("set CANOA_LABEL_OUT to the native test output directory");
+        .unwrap_or_else(|| panic!("set {out_var} to the native test output directory"));
     let options =
         crate::options::parse(vec!["--self-test".into(), "--jobs".into(), "4".into()]).unwrap();
     let tools = crate::native::Tools {
@@ -232,10 +249,6 @@ fn labeled_blocks_run_on_all_native_profiles() {
         node: options.node,
         kotlin_lib: options.kotlin_lib,
     };
-    let cases: Vec<_> = Target::ALL
-        .into_iter()
-        .map(|target| (target, printed(target)))
-        .collect();
     let projects: Vec<_> = cases
         .iter()
         .map(|(target, case)| (*target, vec![case]))
@@ -259,8 +272,8 @@ fn labeled_blocks_run_on_all_native_profiles() {
             let run =
                 crate::native::run_case(&launch, "c0001", &[], std::time::Duration::from_secs(15))
                     .unwrap();
-            eprintln!("native labeled blocks: {:?}", launch.variant);
-            assert_eq!(run.stdout, EXPECTED, "{:?}", launch.variant);
+            eprintln!("native IR profile: {:?}", launch.variant);
+            assert_eq!(run.stdout, expected, "{:?}", launch.variant);
             assert_eq!(
                 crate::native::end_of(&run),
                 "exit: 0",

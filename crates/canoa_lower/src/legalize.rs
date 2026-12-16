@@ -106,38 +106,123 @@ struct Pass<'a> {
     loops: Vec<(Option<LabelId>, usize)>,
     block_depth: usize,
 }
-// Rust requires a named loop jump when a labeled block intervenes.
-fn block_jump(body: &Block, depth: usize) -> bool {
-    fn value_jump(value: &Expr) -> bool {
-        matches!(
-            value.kind,
-            ExprKind::Exit(Exit::Break(None) | Exit::Continue(None))
-        ) || crate::never::children(value, true)
+// A Rust labeled block or Swift switch requires an explicit loop jump target.
+fn block_jump(body: &Block, depth: usize, target: Target) -> bool {
+    fn value_jump(value: &Expr, target: Target) -> bool {
+        matches!(value.kind, ExprKind::Exit(Exit::Break(None)))
+            || target == Target::Rust && matches!(value.kind, ExprKind::Exit(Exit::Continue(None)))
+            || crate::never::children(value, true)
+                .into_iter()
+                .any(|value| value_jump(value, target))
+    }
+    fn value_blocks(value: &Expr, target: Target) -> bool {
+        if let ExprKind::Match { arms, .. } = &value.kind {
+            for arm in arms {
+                if let ArmValue::Leave(body) = &arm.value
+                    && block_jump(body, usize::from(target == Target::Swift), target)
+                {
+                    return true;
+                }
+            }
+        }
+        crate::never::children(value, true)
             .into_iter()
-            .any(value_jump)
+            .any(|value| value_blocks(value, target))
     }
     body.stmts.iter().any(|statement| {
+        if crate::never::statement_values(statement)
+            .into_iter()
+            .any(|value| value_blocks(value, target))
+        {
+            return true;
+        }
         if depth > 0
-            && (matches!(
-                statement.kind,
-                StmtKind::Break(None) | StmtKind::Continue(None)
-            ) || crate::never::statement_values(statement)
-                .into_iter()
-                .any(value_jump))
+            && (matches!(statement.kind, StmtKind::Break(None))
+                || target == Target::Rust && matches!(statement.kind, StmtKind::Continue(None))
+                || crate::never::statement_values(statement)
+                    .into_iter()
+                    .any(|value| value_jump(value, target)))
         {
             return true;
         }
         match &statement.kind {
-            StmtKind::Labeled { body, .. } => block_jump(body, depth + 1),
-            StmtKind::Scope(body) => block_jump(body, depth),
-            StmtKind::If { then, els, .. } => block_jump(then, depth) || block_jump(els, depth),
+            StmtKind::Labeled { body, .. } => {
+                block_jump(body, depth + usize::from(target == Target::Rust), target)
+            }
+            StmtKind::Match { arms, .. } => arms.iter().any(|arm| {
+                block_jump(
+                    &arm.body,
+                    depth + usize::from(target == Target::Swift),
+                    target,
+                )
+            }),
+            StmtKind::Scope(body) => block_jump(body, depth, target),
+            StmtKind::If { then, els, .. } => {
+                block_jump(then, depth, target) || block_jump(els, depth, target)
+            }
             _ => false,
         }
     })
 }
+// A repeated alternative must not retry its guard. Earlier unguarded arms
+// also make their scalar cases unreachable, which strict native compilers reject.
+fn scalar_arms<'a>(
+    patterns: impl IntoIterator<Item = (&'a mut Pattern, bool)>,
+    ty: TypeId,
+    types: &IdVec<TypeId, Type>,
+) -> Vec<bool> {
+    let (base, optional) = match types[ty] {
+        Type::Optional(inner) => (inner, true),
+        _ => (ty, false),
+    };
+    let mut finite = if types[base] == Type::Bool {
+        vec![
+            Pattern::Lit(Lit::Bool(false)),
+            Pattern::Lit(Lit::Bool(true)),
+        ]
+    } else {
+        Vec::new()
+    };
+    if !finite.is_empty() && optional {
+        finite.push(Pattern::Null);
+    }
+    let mut covered = Vec::new();
+    let mut complete = false;
+    patterns
+        .into_iter()
+        .map(|(pattern, guarded)| {
+            if complete {
+                return false;
+            }
+            if let Pattern::Or(parts) = pattern {
+                let mut unique = Vec::new();
+                for part in std::mem::take(parts) {
+                    if !covered.contains(&part) && !unique.contains(&part) {
+                        unique.push(part);
+                    }
+                }
+                *parts = unique;
+                if parts.is_empty() {
+                    return false;
+                }
+            } else if covered.contains(pattern) {
+                return false;
+            }
+            if !guarded {
+                match pattern {
+                    Pattern::Wild => complete = true,
+                    Pattern::Or(parts) => covered.extend(parts.iter().cloned()),
+                    _ => covered.push(pattern.clone()),
+                }
+                complete |= !finite.is_empty() && finite.iter().all(|case| covered.contains(case));
+            }
+            true
+        })
+        .collect()
+}
 impl Pass<'_> {
-    fn jump(&self, label: &mut Option<LabelId>) {
-        if self.target == Target::Rust
+    fn jump(&self, label: &mut Option<LabelId>, continuing: bool) {
+        if (self.target == Target::Rust || self.target == Target::Swift && !continuing)
             && label.is_none()
             && let Some((target, depth)) = self.loops.last()
             && self.block_depth > *depth
@@ -146,7 +231,10 @@ impl Pass<'_> {
         }
     }
     fn loop_body(&mut self, label: &mut Option<LabelId>, body: &mut Block) {
-        if self.target == Target::Rust && label.is_none() && block_jump(body, 0) {
+        if matches!(self.target, Target::Rust | Target::Swift)
+            && label.is_none()
+            && block_jump(body, 0, self.target)
+        {
             let labels = self.labels.as_mut().expect("function labels");
             *label = Some(labels.push(Name::Label(labels.len() as u32 + 1)));
         }
@@ -159,6 +247,9 @@ impl Pass<'_> {
         if crate::lower::stable_read(&value) {
             return value;
         }
+        self.capture_value(value, prefix)
+    }
+    fn capture_value(&mut self, value: Expr, prefix: &mut Vec<Stmt>) -> Expr {
         self.next += 1;
         let ty = value.ty;
         let origin = Origin::Made(span(value.origin));
@@ -213,6 +304,50 @@ impl Pass<'_> {
     fn block(&mut self, block: &mut Block) {
         let mut result = Vec::new();
         for mut statement in std::mem::take(&mut block.stmts) {
+            let value = match &statement.kind {
+                StmtKind::Let {
+                    init: Some(value), ..
+                }
+                | StmtKind::Expr(value)
+                | StmtKind::Drop(value)
+                | StmtKind::Return(Some(value))
+                    if self.types[value.ty] == Type::Never =>
+                {
+                    Some(value)
+                }
+                _ => None,
+            };
+            if let Some(Expr {
+                kind:
+                    ExprKind::Match {
+                        subject,
+                        arms,
+                        consumed,
+                    },
+                ..
+            }) = value
+            {
+                statement.kind = StmtKind::Match {
+                    subject: (**subject).clone(),
+                    consumed: *consumed,
+                    arms: arms
+                        .iter()
+                        .map(|arm| Arm {
+                            pattern: arm.pattern.clone(),
+                            guard: arm.guard.clone(),
+                            body: match &arm.value {
+                                ArmValue::Leave(body) => body.clone(),
+                                ArmValue::Expr(value) => Block {
+                                    stmts: vec![crate::legalize::statement(
+                                        StmtKind::Expr(value.clone()),
+                                        value.origin,
+                                    )],
+                                },
+                            },
+                        })
+                        .collect(),
+                };
+            }
             let mut prefix = Vec::new();
             match &mut statement.kind {
                 StmtKind::Let {
@@ -220,13 +355,40 @@ impl Pass<'_> {
                 }
                 | StmtKind::Expr(expr)
                 | StmtKind::Drop(expr)
-                | StmtKind::Return(Some(expr)) => self.expr(expr, &mut prefix),
+                | StmtKind::Return(Some(expr)) => {
+                    self.whole_expr(expr, &mut prefix);
+                }
                 StmtKind::Assign { place, value, .. } => {
                     self.indices(place, &mut prefix);
-                    self.expr(value, &mut prefix);
+                    self.whole_expr(value, &mut prefix);
                 }
-                StmtKind::Match { .. } => {
-                    panic!("V14: match target legalization is not implemented")
+                StmtKind::Match { subject, arms, .. } => {
+                    assert!(
+                        arms.iter().all(|arm| arm.pattern.is_scalar()),
+                        "V14: structural match target preparation is pending"
+                    );
+                    let mut keep = scalar_arms(
+                        arms.iter_mut()
+                            .map(|arm| (&mut arm.pattern, arm.guard.is_some())),
+                        subject.ty,
+                        self.types,
+                    )
+                    .into_iter();
+                    arms.retain(|_| keep.next().expect("arm plan"));
+                    self.expr(subject, &mut prefix);
+                    self.block_depth += usize::from(self.target == Target::Swift);
+                    for arm in arms {
+                        if let Some(guard) = &mut arm.guard {
+                            let mut branch = Vec::new();
+                            self.expr(guard, &mut branch);
+                            assert!(
+                                branch.is_empty(),
+                                "V14: match guard prefixes need arm fallthrough preparation"
+                            );
+                        }
+                        self.block(&mut arm.body);
+                    }
+                    self.block_depth -= usize::from(self.target == Target::Swift);
                 }
                 StmtKind::If { cond, then, els } => {
                     self.expr(cond, &mut prefix);
@@ -274,12 +436,13 @@ impl Pass<'_> {
                     self.loop_body(label, body);
                 }
                 StmtKind::Labeled { body, .. } => {
-                    self.block_depth += 1;
+                    self.block_depth += usize::from(self.target == Target::Rust);
                     self.block(body);
-                    self.block_depth -= 1;
+                    self.block_depth -= usize::from(self.target == Target::Rust);
                 }
                 StmtKind::Scope(body) => self.block(body),
-                StmtKind::Break(label) | StmtKind::Continue(label) => self.jump(label),
+                StmtKind::Break(label) => self.jump(label, false),
+                StmtKind::Continue(label) => self.jump(label, true),
                 _ => {}
             }
             // An unused declaration still evaluates its initializer, in its original order.
@@ -310,14 +473,242 @@ impl Pass<'_> {
         crate::locals::renumber(body, self.locals);
     }
     fn indices(&mut self, place: &mut Place, prefix: &mut Vec<Stmt>) {
+        self.ordered(place.indices_mut().collect(), prefix);
         for index in place.indices_mut() {
-            self.expr(index, prefix);
             *index = self.capture(index.clone(), prefix);
         }
     }
+    fn match_value(&mut self, value: &mut Expr, prefix: &mut Vec<Stmt>, whole: bool) {
+        let ExprKind::Match {
+            subject,
+            arms,
+            consumed,
+        } = &mut value.kind
+        else {
+            unreachable!()
+        };
+        assert!(
+            arms.iter().all(|arm| arm.pattern.is_scalar()),
+            "V14: structural match target preparation is pending"
+        );
+        let mut keep = scalar_arms(
+            arms.iter_mut()
+                .map(|arm| (&mut arm.pattern, arm.guard.is_some())),
+            subject.ty,
+            self.types,
+        )
+        .into_iter();
+        arms.retain(|_| keep.next().expect("arm plan"));
+        self.expr(subject, prefix);
+        let mut bodies = Vec::new();
+        self.block_depth += usize::from(self.target == Target::Swift);
+        let mut split = self.target == Target::Ts || self.target == Target::Swift && !whole;
+        for arm in arms.iter_mut() {
+            if let Some(guard) = &mut arm.guard {
+                let mut branch = Vec::new();
+                self.expr(guard, &mut branch);
+                assert!(
+                    branch.is_empty(),
+                    "V14: match guard prefixes need arm fallthrough preparation"
+                );
+            }
+            let mut body = Vec::new();
+            match &mut arm.value {
+                ArmValue::Expr(expr) => {
+                    self.whole_expr(expr, &mut body);
+                    split |= self.target == Target::Swift && self.types[expr.ty] == Type::Never;
+                }
+                ArmValue::Leave(block) => {
+                    self.block(block);
+                    split |= self.target == Target::Swift;
+                }
+            }
+            split |= !body.is_empty();
+            bodies.push(body);
+        }
+        self.block_depth -= usize::from(self.target == Target::Swift);
+        if !split {
+            return;
+        }
+        assert!(
+            self.types[value.ty] != Type::Never,
+            "V14: splitting a match whose every arm leaves is pending"
+        );
+        self.next += 1;
+        let origin = Origin::Made(span(value.origin));
+        let local = self.locals.push(Local {
+            name: Name::Temp {
+                prefix: TempPrefix::T,
+                n: self.next,
+            },
+            ty: value.ty,
+            kind: LocalKind::Temp,
+            repr: LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: None,
+            origin,
+        });
+        prefix.push(statement(StmtKind::Let { local, init: None }, origin));
+        let lowered = arms
+            .iter()
+            .zip(bodies)
+            .map(|(arm, mut body)| {
+                match &arm.value {
+                    ArmValue::Expr(expr) => body.push(statement(
+                        StmtKind::Assign {
+                            place: Place {
+                                root: Root::Local(local),
+                                steps: Vec::new(),
+                            },
+                            op: None,
+                            value: expr.clone(),
+                            mark: plain(),
+                            scratch: Scratch::default(),
+                        },
+                        origin,
+                    )),
+                    ArmValue::Leave(block) => body.extend(block.stmts.iter().cloned()),
+                }
+                Arm {
+                    pattern: arm.pattern.clone(),
+                    guard: arm.guard.clone(),
+                    body: Block { stmts: body },
+                }
+            })
+            .collect();
+        prefix.push(statement(
+            StmtKind::Match {
+                subject: (**subject).clone(),
+                arms: lowered,
+                consumed: *consumed,
+            },
+            origin,
+        ));
+        value.kind = ExprKind::Use {
+            place: Place {
+                root: Root::Local(local),
+                steps: Vec::new(),
+            },
+            how: Use::Store(if self.classes[value.ty] == TypeClass::Plain {
+                StoreMark::Plain
+            } else {
+                StoreMark::Move
+            }),
+        };
+    }
+    fn whole_expr(&mut self, value: &mut Expr, prefix: &mut Vec<Stmt>) {
+        if self.target == Target::Swift && matches!(value.kind, ExprKind::Match { .. }) {
+            self.match_value(value, prefix, true);
+        } else {
+            self.expr(value, prefix);
+        }
+    }
+    fn choice(
+        &mut self,
+        cond: Expr,
+        yes: (Expr, Vec<Stmt>),
+        no: (Expr, Vec<Stmt>),
+        prefix: &mut Vec<Stmt>,
+        ty: TypeId,
+        origin: Origin,
+    ) -> Expr {
+        self.next += 1;
+        let origin = Origin::Made(span(origin));
+        let local = self.locals.push(Local {
+            name: Name::Temp {
+                prefix: TempPrefix::T,
+                n: self.next,
+            },
+            ty,
+            kind: LocalKind::Temp,
+            repr: LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: None,
+            origin,
+        });
+        prefix.push(statement(StmtKind::Let { local, init: None }, origin));
+        let arm = |(value, mut stmts): (Expr, Vec<Stmt>)| {
+            let kind = if self.types[value.ty] == Type::Never {
+                StmtKind::Expr(value)
+            } else {
+                StmtKind::Assign {
+                    place: Place {
+                        root: Root::Local(local),
+                        steps: Vec::new(),
+                    },
+                    op: None,
+                    value,
+                    mark: plain(),
+                    scratch: Scratch::default(),
+                }
+            };
+            stmts.push(statement(kind, origin));
+            Block { stmts }
+        };
+        prefix.push(statement(
+            StmtKind::If {
+                cond,
+                then: arm(yes),
+                els: arm(no),
+            },
+            origin,
+        ));
+        Expr {
+            kind: ExprKind::Use {
+                place: Place {
+                    root: Root::Local(local),
+                    steps: Vec::new(),
+                },
+                how: Use::Store(if self.classes[ty] == TypeClass::Plain {
+                    StoreMark::Plain
+                } else {
+                    StoreMark::Move
+                }),
+            },
+            ty,
+            origin,
+        }
+    }
+    fn freeze(&mut self, value: &mut Expr, prefix: &mut Vec<Stmt>) {
+        if matches!(value.kind, ExprKind::Lit(_))
+            || matches!(&value.kind, ExprKind::Use { place: Place { root: Root::Local(local), steps }, .. }
+                if steps.is_empty() && self.locals[*local].kind == LocalKind::Temp && !self.locals[*local].changed)
+        {
+            return;
+        }
+        assert!(
+            self.classes[value.ty] == TypeClass::Plain
+                || !matches!(
+                    value.kind,
+                    ExprKind::Use {
+                        how: Use::Read | Use::Store(StoreMark::Alias),
+                        ..
+                    }
+                ),
+            "V14: freezing a borrowed value before match prefixes needs ownership preparation"
+        );
+        *value = self.capture_value(value.clone(), prefix);
+    }
+    fn ordered(&mut self, mut values: Vec<&mut Expr>, prefix: &mut Vec<Stmt>) {
+        for index in 0..values.len() {
+            let mut added = Vec::new();
+            self.expr(values[index], &mut added);
+            if !added.is_empty() {
+                for prior in &mut values[..index] {
+                    self.freeze(prior, prefix);
+                }
+                prefix.extend(added);
+            }
+        }
+    }
     fn expr(&mut self, expr: &mut Expr, prefix: &mut Vec<Stmt>) {
-        if let ExprKind::Exit(Exit::Break(label) | Exit::Continue(label)) = &mut expr.kind {
-            self.jump(label);
+        if let ExprKind::Exit(Exit::Break(label)) = &mut expr.kind {
+            self.jump(label, false);
+        }
+        if let ExprKind::Exit(Exit::Continue(label)) = &mut expr.kind {
+            self.jump(label, true);
         }
         if self.target == Target::Rust
             && let ExprKind::Binary {
@@ -339,28 +730,24 @@ impl Pass<'_> {
         if let ExprKind::Use { place, .. } = &mut expr.kind {
             self.indices(place, prefix);
         }
+        if matches!(
+            expr.kind,
+            ExprKind::Array(_)
+                | ExprKind::Tuple(_)
+                | ExprKind::Variant { .. }
+                | ExprKind::Record { .. }
+                | ExprKind::Binary { .. }
+                | ExprKind::Template(_)
+        ) {
+            self.ordered(crate::never::children_mut(expr), prefix);
+        }
         let logic_or = matches!(expr.kind, ExprKind::Or(..));
         match &mut expr.kind {
-            ExprKind::Array(parts) => {
-                for part in parts {
-                    self.expr(part.value_mut(), prefix);
-                }
-            }
-            ExprKind::Tuple(parts) => {
-                for part in parts {
-                    self.expr(part, prefix);
-                }
-            }
-            ExprKind::Variant { payload, .. } => {
-                for value in payload {
-                    self.expr(value, prefix);
-                }
-            }
+            ExprKind::Array(_) | ExprKind::Tuple(_) | ExprKind::Variant { .. } => {}
             ExprKind::Record { fields, .. } => {
                 let reorder = matches!(self.target, Target::Ts | Target::Swift)
                     && fields.windows(2).any(|pair| pair[0].field > pair[1].field);
                 for field in fields.iter_mut() {
-                    self.expr(&mut field.value, prefix);
                     let stable = match &field.value.kind {
                         ExprKind::Lit(_) => true,
                         ExprKind::Use {
@@ -420,10 +807,19 @@ impl Pass<'_> {
                 }
             }
             ExprKind::Call(call) => {
-                for arg in &mut call.args {
-                    match arg {
-                        Arg::Value(value) => self.expr(value, prefix),
-                        Arg::Mut(place, _) => self.indices(place, prefix),
+                for index in 0..call.args.len() {
+                    let mut added = Vec::new();
+                    match &mut call.args[index] {
+                        Arg::Value(value) => self.expr(value, &mut added),
+                        Arg::Mut(place, _) => self.indices(place, &mut added),
+                    }
+                    if !added.is_empty() {
+                        for prior in &mut call.args[..index] {
+                            if let Arg::Value(value) = prior {
+                                self.freeze(value, prefix);
+                            }
+                        }
+                        prefix.extend(added);
                     }
                 }
                 if self.target == Target::Ts
@@ -454,8 +850,6 @@ impl Pass<'_> {
                 mark,
                 scratch,
             } => {
-                self.expr(lhs, prefix);
-                self.expr(rhs, prefix);
                 if self.target == Target::Ts && self.types[lhs.ty] == Type::Int {
                     if mark.proof == Proof::Checked
                         && matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul)
@@ -493,9 +887,60 @@ impl Pass<'_> {
                         .then(|| StmtKind::Expr((**right).clone()))
                 };
                 let Some(leave) = leave else {
-                    assert!(
-                        branch.is_empty(),
-                        "lowering hoists effects inside lazy branches"
+                    if branch.is_empty() {
+                        return;
+                    }
+                    let mut source = (**left).clone();
+                    let how = if let ExprKind::Use { how, .. } = &mut source.kind {
+                        Some(std::mem::replace(how, Use::Read))
+                    } else {
+                        None
+                    };
+                    let captured = self.capture(source, prefix);
+                    let boolean = self
+                        .types
+                        .iter()
+                        .find_map(|(id, ty)| (*ty == Type::Bool).then_some(id))
+                        .expect("bool type");
+                    let origin = Origin::Made(span(expr.origin));
+                    let cond = Expr {
+                        kind: ExprKind::Binary {
+                            op: BinOp::Ne,
+                            lhs: Box::new(captured.clone()),
+                            rhs: Box::new(Expr {
+                                kind: ExprKind::Lit(Lit::Null),
+                                ty: captured.ty,
+                                origin,
+                            }),
+                            mark: plain(),
+                            scratch: Scratch::default(),
+                        },
+                        ty: boolean,
+                        origin,
+                    };
+                    let ExprKind::Use {
+                        mut place,
+                        how: read_how,
+                    } = captured.kind
+                    else {
+                        unreachable!("captured optional")
+                    };
+                    place.steps.push(Step::Unwrap { proved: true });
+                    let present = Expr {
+                        kind: ExprKind::Use {
+                            place,
+                            how: how.unwrap_or(read_how),
+                        },
+                        ty: expr.ty,
+                        origin,
+                    };
+                    *expr = self.choice(
+                        cond,
+                        (present, Vec::new()),
+                        ((**right).clone(), branch),
+                        prefix,
+                        expr.ty,
+                        origin,
                     );
                     return;
                 };
@@ -595,29 +1040,39 @@ impl Pass<'_> {
                     *expr = captured;
                     return;
                 }
-                assert!(
-                    later.is_empty(),
-                    "lowering hoists effects inside lazy branches"
-                );
+                if !later.is_empty() {
+                    let fixed = Expr {
+                        kind: ExprKind::Lit(Lit::Bool(logic_or)),
+                        ty: expr.ty,
+                        origin: expr.origin,
+                    };
+                    let (yes, no) = if logic_or {
+                        ((fixed, Vec::new()), ((**right).clone(), later))
+                    } else {
+                        (((**right).clone(), later), (fixed, Vec::new()))
+                    };
+                    *expr = self.choice((**left).clone(), yes, no, prefix, expr.ty, expr.origin);
+                }
             }
-            ExprKind::Match { .. } => panic!("V14: match target legalization is not implemented"),
+            ExprKind::Match { .. } => self.match_value(expr, prefix, false),
             ExprKind::Cond { cond, then, els } => {
                 self.expr(cond, prefix);
                 let mut a = Vec::new();
                 let mut b = Vec::new();
                 self.expr(then, &mut a);
                 self.expr(els, &mut b);
-                assert!(
-                    a.is_empty() && b.is_empty(),
-                    "lowering hoists nontrivial branch expressions"
-                );
+                if !a.is_empty() || !b.is_empty() {
+                    *expr = self.choice(
+                        (**cond).clone(),
+                        ((**then).clone(), a),
+                        ((**els).clone(), b),
+                        prefix,
+                        expr.ty,
+                        expr.origin,
+                    );
+                }
             }
             ExprKind::Template(template) => {
-                for part in &mut template.parts {
-                    if let TemplatePart::Hole(hole) = part {
-                        self.expr(hole, prefix);
-                    }
-                }
                 if self.target == Target::Rust {
                     template.scratch.s = Some(self.scratch(expr.ty, TempPrefix::S, expr.origin));
                 }

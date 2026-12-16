@@ -2031,7 +2031,7 @@ mod matches {
     }
 
     #[test]
-    fn raw_matches_cannot_pass_as_native_legalized_ir() {
+    fn binding_matches_require_native_target_preparation() {
         for target in canoa_base::Target::ALL {
             let mut ir = value_match();
             ir.legal_for = Some(target);
@@ -2156,4 +2156,51 @@ fn labeled_block_presence_proofs_join_named_and_normal_exits() {
     };
     body.stmts.pop();
     assert!(std::panic::catch_unwind(|| validate(&ir)).is_err());
+}
+
+#[test]
+fn scalar_match_native_contexts_follow_target_capabilities() {
+    use canoa_base::Target;
+    let value = expr(
+        ExprKind::Match {
+            subject: Box::new(lit(0)),
+            consumed: false,
+            arms: vec![ValueArm {
+                pattern: Pattern::Wild,
+                guard: None,
+                value: ArmValue::Expr(lit(1)),
+            }],
+        },
+        INT,
+    );
+    for target in Target::ALL {
+        let mut ir = sample();
+        ir.legal_for = Some(target);
+        function(&mut ir).body.stmts = vec![stmt(StmtKind::Return(Some(value.clone())))];
+        if target == Target::Ts {
+            assert!(std::panic::catch_unwind(|| validate(&ir)).is_err());
+            continue;
+        }
+        validate(&ir);
+        function(&mut ir).body.stmts = vec![stmt(StmtKind::Return(Some(expr(
+            ExprKind::Binary {
+                op: BinOp::Add,
+                lhs: Box::new(lit(1)),
+                rhs: Box::new(value.clone()),
+                mark: OpMark {
+                    proof: Proof::Checked,
+                    zero_test: false,
+                    non_negative: false,
+                    in_index: false,
+                },
+                scratch: Scratch::default(),
+            },
+            INT,
+        ))))];
+        if target == Target::Swift {
+            assert!(std::panic::catch_unwind(|| validate(&ir)).is_err());
+        } else {
+            validate(&ir);
+        }
+    }
 }

@@ -6,10 +6,10 @@ use std::cell::Cell;
 
 use canoa_base::{IdVec, Idx, Span};
 use canoa_ir::{
-    Arg, AssignOp, BinOp, Block, Call, Callee, CodeWriter, CounterMark, EmitOptions, Expr,
-    ExprKind, FileIr, Func, ImportName, Intrinsic, ItemKind, ItemRef, LabelId, Lit, Local, LocalId,
-    MainFn, Name, OpMark, Origin, OtherKind, OutputFile, Place, Proof, Root, StateCell, StateInit,
-    Stmt, StmtKind, TemplatePart, Type, TypeId, UnOp, Vis, header_line,
+    Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, CounterMark, EmitOptions,
+    Expr, ExprKind, FileIr, Func, ImportName, Intrinsic, ItemKind, ItemRef, LabelId, Lit, Local,
+    LocalId, MainFn, Name, OpMark, Origin, OtherKind, OutputFile, Pattern, Place, Proof, Root,
+    StateCell, StateInit, Stmt, StmtKind, TemplatePart, Type, TypeId, UnOp, Vis, header_line,
 };
 
 use crate::float_text::float_literal;
@@ -622,9 +622,13 @@ impl Printer<'_> {
                 self.expr(w, fx, expr);
                 w.text(")");
             }
-            StmtKind::Match { .. } => {
-                unreachable!("V14: canonical match needs target legalization")
-            }
+            StmtKind::Match { subject, arms, .. } => self.scalar_match(
+                w,
+                fx,
+                subject,
+                arms.iter()
+                    .map(|arm| (&arm.pattern, arm.guard.as_ref(), Some(&arm.body), None)),
+            ),
             StmtKind::If { cond, then, els } => self.if_stmt(w, fx, cond, then, els),
             StmtKind::While { label, cond, body } => {
                 self.label(w, fx, *label);
@@ -1168,9 +1172,15 @@ impl Printer<'_> {
                 let parts = self.parts(Opd::Expr(expr));
                 self.template_value(w, fx, &parts);
             }
-            ExprKind::Match { .. } => {
-                unreachable!("V14: canonical match needs target legalization")
-            }
+            ExprKind::Match { subject, arms, .. } => self.scalar_match(
+                w,
+                fx,
+                subject,
+                arms.iter().map(|arm| match &arm.value {
+                    ArmValue::Expr(value) => (&arm.pattern, arm.guard.as_ref(), None, Some(value)),
+                    ArmValue::Leave(body) => (&arm.pattern, arm.guard.as_ref(), Some(body), None),
+                }),
+            ),
             ExprKind::Cond { cond, then, els } => {
                 w.text("(if (");
                 self.expr(w, fx, cond);
@@ -1181,6 +1191,64 @@ impl Printer<'_> {
                 w.text(")");
             }
         });
+    }
+
+    fn scalar_pattern(pattern: &Pattern) -> String {
+        match pattern {
+            Pattern::Wild => "else".into(),
+            Pattern::Null => "null".into(),
+            Pattern::Lit(value) => literal(value),
+            Pattern::Or(parts) => parts
+                .iter()
+                .map(Self::scalar_pattern)
+                .collect::<Vec<_>>()
+                .join(", "),
+            _ => unreachable!("V14: non-scalar native pattern"),
+        }
+    }
+    fn scalar_match<'b>(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx<'_>,
+        subject: &Expr,
+        arms: impl IntoIterator<
+            Item = (
+                &'b Pattern,
+                Option<&'b Expr>,
+                Option<&'b Block>,
+                Option<&'b Expr>,
+            ),
+        >,
+    ) {
+        w.text("when (");
+        self.expr(w, fx, subject);
+        w.text(") {");
+        w.indented(|w| {
+            for (pattern, guard, body, value) in arms {
+                let alternatives = match (pattern, guard) {
+                    (Pattern::Or(parts), Some(_)) => parts.iter().collect(),
+                    _ => vec![pattern],
+                };
+                for pattern in alternatives {
+                    w.newline();
+                    w.text(&Self::scalar_pattern(pattern));
+                    if let Some(guard) = guard {
+                        w.text(" if (");
+                        self.expr(w, fx, guard);
+                        w.text(")");
+                    }
+                    w.text(" -> ");
+                    if let Some(body) = body {
+                        self.block(w, fx, body);
+                    }
+                    if let Some(value) = value {
+                        self.value(w, fx, value, self.ty(value.ty));
+                    }
+                }
+            }
+        });
+        w.newline();
+        w.text("}");
     }
 
     fn shape(&self, fx: Fx<'_>, expr: &Expr) -> Shape {

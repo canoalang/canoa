@@ -8,11 +8,11 @@ use std::fmt::Write as _;
 
 use canoa_base::{FxHashSet, Idx};
 use canoa_ir::{
-    Arg, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind, FileIr,
-    Func, Import, ImportName, Intrinsic, Item, ItemKind, ItemRef, LabelId, Lit, Local, LocalId,
-    MainFn, Name, OpMark, Origin, OtherKind, OutputFile, ParamMode, Place, Proof, Root, Stmt,
-    StmtKind, StoreMark, TempPrefix, Template, TemplatePart, Type, TypeId, UnOp, Use, Vis,
-    header_line,
+    Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
+    FileIr, Func, Import, ImportName, Intrinsic, Item, ItemKind, ItemRef, LabelId, Lit, Local,
+    LocalId, MainFn, Name, OpMark, Origin, OtherKind, OutputFile, ParamMode, Pattern, Place, Proof,
+    Root, Stmt, StmtKind, StoreMark, TempPrefix, Template, TemplatePart, Type, TypeId, UnOp, Use,
+    Vis, header_line,
 };
 
 /// One level of indentation.
@@ -733,9 +733,12 @@ impl<'a> Body<'a> {
                 self.expr(w, e, At::Any, Want::Natural);
                 w.text(";");
             }
-            StmtKind::Match { .. } => {
-                unreachable!("V14: canonical match needs target legalization")
-            }
+            StmtKind::Match { subject, arms, .. } => self.scalar_match(
+                w,
+                subject,
+                arms.iter()
+                    .map(|arm| (&arm.pattern, arm.guard.as_ref(), Some(&arm.body), None)),
+            ),
             StmtKind::If { cond, then, els } => self.if_stmt(w, cond, then, els),
             StmtKind::While { label, cond, body } => {
                 self.label(w, *label);
@@ -1494,9 +1497,14 @@ impl<'a> Body<'a> {
             ExprKind::Template(template) => {
                 self.template_value(w, &parts_of(template), template.scratch.s)
             }
-            ExprKind::Match { .. } => {
-                unreachable!("V14: canonical match needs target legalization")
-            }
+            ExprKind::Match { subject, arms, .. } => self.scalar_match(
+                w,
+                subject,
+                arms.iter().map(|arm| match &arm.value {
+                    ArmValue::Expr(value) => (&arm.pattern, arm.guard.as_ref(), None, Some(value)),
+                    ArmValue::Leave(body) => (&arm.pattern, arm.guard.as_ref(), Some(body), None),
+                }),
+            ),
             ExprKind::Cond { cond, then, els } => {
                 w.text("if ");
                 self.expr(w, cond, At::Any, Want::Natural);
@@ -1507,6 +1515,64 @@ impl<'a> Body<'a> {
                 w.text(" }");
             }
         }
+    }
+
+    fn scalar_pattern(&self, pattern: &Pattern, ty: TypeId) -> String {
+        match pattern {
+            Pattern::Wild => "_".into(),
+            Pattern::Null => "::std::option::Option::None".into(),
+            Pattern::Lit(value) => {
+                let text = literal(value);
+                if matches!(self.ty(ty), Type::Optional(_)) {
+                    format!("::std::option::Option::Some({text})")
+                } else {
+                    text
+                }
+            }
+            Pattern::Or(parts) => parts
+                .iter()
+                .map(|part| self.scalar_pattern(part, ty))
+                .collect::<Vec<_>>()
+                .join(" | "),
+            _ => unreachable!("V14: non-scalar native pattern"),
+        }
+    }
+    fn scalar_match<'b>(
+        &self,
+        w: &mut CodeWriter,
+        subject: &Expr,
+        arms: impl IntoIterator<
+            Item = (
+                &'b Pattern,
+                Option<&'b Expr>,
+                Option<&'b Block>,
+                Option<&'b Expr>,
+            ),
+        >,
+    ) {
+        w.text("match ");
+        self.expr(w, subject, At::Any, Want::Natural);
+        w.text(" {");
+        w.indented(|w| {
+            for (pattern, guard, body, value) in arms {
+                w.newline();
+                w.text(&self.scalar_pattern(pattern, subject.ty));
+                if let Some(guard) = guard {
+                    w.text(" if ");
+                    self.expr(w, guard, At::Any, Want::Natural);
+                }
+                w.text(" => ");
+                if let Some(body) = body {
+                    self.block(w, body);
+                }
+                if let Some(value) = value {
+                    self.expr(w, value, At::Any, Want::Owned);
+                }
+                w.text(",");
+            }
+        });
+        w.newline();
+        w.text("}");
     }
 
     /// `lhs op rhs`.

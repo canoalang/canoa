@@ -554,7 +554,11 @@ impl<'a, 'b> Visitor<'a, 'b> {
     }
     fn expr(&mut self, e: &Expr) {
         require(!matches!(e.kind, ExprKind::Exit(_)), "V6", e.origin);
-        self.expr_inner(e);
+        self.expr_inner(e, false);
+    }
+    fn whole_expr(&mut self, e: &Expr) {
+        require(!matches!(e.kind, ExprKind::Exit(_)), "V6", e.origin);
+        self.expr_inner(e, true);
     }
     fn arm_bindings(
         &mut self,
@@ -629,7 +633,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             *joined = Some(incoming.to_vec());
         }
     }
-    fn expr_inner(&mut self, e: &Expr) {
+    fn expr_inner(&mut self, e: &Expr, whole: bool) {
         check_origin(e.origin);
         self.ty(e.ty, e.origin);
         match &e.kind {
@@ -959,7 +963,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 self.expr(left);
                 // Only this immediate operand may be an Exit. Its children are
                 // checked through expr, including a return payload.
-                self.expr_inner(right);
+                self.expr_inner(right, false);
                 let Type::Optional(inner) = *self.ty(left.ty, left.origin) else {
                     panic!("V3: coalesce needs an optional")
                 };
@@ -987,7 +991,14 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 consumed,
             } => {
                 require(
-                    self.ir.legal_for.is_none(),
+                    self.ir.legal_for.is_none()
+                        || arms.iter().all(|arm| arm.pattern.is_scalar())
+                            && self.ir.legal_for != Some(canoa_base::Target::Ts)
+                            && (self.ir.legal_for != Some(canoa_base::Target::Swift)
+                                || whole
+                                    && arms
+                                        .iter()
+                                        .all(|arm| matches!(&arm.value, ArmValue::Expr(value) if self.ir.types[value.ty] != Type::Never))),
                     "V14 match legalization pending",
                     e.origin,
                 );
@@ -1010,7 +1021,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     }
                     match &arm.value {
                         ArmValue::Expr(value) => {
-                            self.expr(value);
+                            self.whole_expr(value);
                             self.same(value.ty, e.ty, value.origin);
                             if self.ir.types[value.ty] != Type::Never {
                                 Self::join_initialization(&mut joined, &self.initialized);
@@ -1501,7 +1512,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             match &st.kind {
                 StmtKind::Let { local, init } => {
                     if let Some(e) = init {
-                        self.expr(e);
+                        self.whole_expr(e);
                         let want = self.local(*local, st.origin).ty;
                         self.same(e.ty, want, e.origin);
                     }
@@ -1520,7 +1531,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     scratch,
                 } => {
                     self.scratch(*scratch, st.origin);
-                    self.expr(value);
+                    self.whole_expr(value);
                     self.require_writable(place, st.origin);
                     let t = self.place(place, st.origin, op.is_some());
                     self.same(value.ty, t, value.origin);
@@ -1530,7 +1541,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     }
                 }
                 StmtKind::Expr(e) | StmtKind::Drop(e) => {
-                    self.expr(e);
+                    self.whole_expr(e);
                     if self.ty(e.ty, e.origin) == &Type::Never {
                         completes = false;
                     }
@@ -1583,7 +1594,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     consumed,
                 } => {
                     require(
-                        self.ir.legal_for.is_none(),
+                        self.ir.legal_for.is_none()
+                            || arms.iter().all(|arm| arm.pattern.is_scalar()),
                         "V14 match legalization pending",
                         st.origin,
                     );
@@ -1783,7 +1795,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 StmtKind::Return(value) => {
                     let result = self.result.expect("item has a result");
                     if let Some(e) = value {
-                        self.expr(e);
+                        self.whole_expr(e);
                         self.same(e.ty, result, e.origin);
                     } else {
                         self.is(result, Type::Void, st.origin);

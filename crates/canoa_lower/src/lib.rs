@@ -125,13 +125,13 @@ mod source_tests {
         solve_facts,
     };
     #[test]
-    fn canonical_matches_are_rejected_before_unimplemented_native_preparation() {
+    fn non_scalar_matches_are_rejected_before_native_preparation() {
         use canoa_ir as i;
         let mut ir = from_source("export fn main() {}");
         let ty = ir
             .types
             .iter()
-            .find(|(_, ty)| **ty == i::Type::Bool)
+            .find(|(_, ty)| **ty == i::Type::String)
             .unwrap()
             .0;
         let i::ItemKind::Fn(func) = &mut ir.items[0].kind else {
@@ -141,12 +141,12 @@ mod source_tests {
         func.body.stmts.push(i::Stmt {
             kind: i::StmtKind::Match {
                 subject: i::Expr {
-                    kind: i::ExprKind::Lit(i::Lit::Bool(true)),
+                    kind: i::ExprKind::Lit(i::Lit::Str("pending".into())),
                     ty,
                     origin,
                 },
                 arms: vec![i::Arm {
-                    pattern: i::Pattern::Wild,
+                    pattern: i::Pattern::Lit(i::Lit::Str("pending".into())),
                     guard: None,
                     body: i::Block::default(),
                 }],
