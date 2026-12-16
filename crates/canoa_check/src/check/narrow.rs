@@ -82,6 +82,17 @@ struct Value {
     past: Option<(Version, Cause)>,
     prior: Option<Version>,
 }
+/// The one source graph, created after lexical resolution and before expression typing.
+pub(super) struct Control {
+    graph: Cfg,
+    edges: Vec<(BlockId, BlockId)>,
+    shape: ControlShape,
+}
+struct ControlShape {
+    reads: Vec<Option<BlockId>>,
+    writes: Vec<Option<BlockId>>,
+    completes: bool,
+}
 /// Type checking and flow propagation have separate sparse work lists. Each
 /// queues only the actual users of an input that changed.
 pub(super) struct Flow {
@@ -98,6 +109,7 @@ pub(super) struct Flow {
     unreachable: Vec<Option<Span>>,
     pub(super) completes: bool,
     graph: Cfg,
+    edges: Vec<(BlockId, BlockId)>,
     read_blocks: Vec<Option<BlockId>>,
     write_blocks: Vec<Option<BlockId>>,
 }
@@ -336,15 +348,27 @@ struct Builder<'a, 'b, 'c> {
     effects: FxHashMap<StmtId, LoopEffect>,
     hidden_calls: FxHashSet<Span>,
     current: BlockId,
+    expected: Option<ControlShape>,
+    next_block: usize,
+    next_edge: usize,
 }
 impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
     fn new(check: &'a BodyCheck<'b, 'c>) -> Self {
+        Self::with_control(check, None)
+    }
+    fn with_control(check: &'a BodyCheck<'b, 'c>, control: Option<Control>) -> Self {
         let body = check.body;
-        let mut blocks = IdVec::new();
-        let entry = blocks.push(CfgBlock {
-            events: Vec::new(),
-            succ: Vec::new(),
-        });
+        let (graph, edges, expected) = if let Some(control) = control {
+            (control.graph, control.edges, Some(control.shape))
+        } else {
+            let mut blocks = IdVec::new();
+            let entry = blocks.push(CfgBlock {
+                events: Vec::new(),
+                succ: Vec::new(),
+            });
+            (Cfg { blocks, entry }, Vec::new(), None)
+        };
+        let entry = graph.entry;
         let hidden_calls = check
             .calls
             .iter()
@@ -354,6 +378,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             check,
             hidden_calls,
             current: entry,
+            expected,
+            next_block: 1,
+            next_edge: 0,
             flow: Flow {
                 paths: Vec::new(),
                 values: Vec::new(),
@@ -367,7 +394,8 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 suppressed: vec![false; body.exprs.len() + body.stmts.len()],
                 unreachable: vec![None; body.stmts.len()],
                 completes: true,
-                graph: Cfg { blocks, entry },
+                graph,
+                edges,
                 read_blocks: vec![None; body.exprs.len()],
                 write_blocks: vec![None; body.exprs.len()],
             },
@@ -385,12 +413,31 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         }
     }
     fn graph_block(&mut self) -> BlockId {
+        if self.expected.is_some() {
+            let id = BlockId::new(self.next_block);
+            self.next_block += 1;
+            assert!(
+                id.index() < self.flow.graph.blocks.len(),
+                "typing must not add control blocks"
+            );
+            return id;
+        }
         self.flow.graph.blocks.push(CfgBlock {
             events: Vec::new(),
             succ: Vec::new(),
         })
     }
     fn graph_edge(&mut self, from: BlockId, to: BlockId) {
+        if self.expected.is_some() {
+            assert_eq!(
+                self.flow.edges.get(self.next_edge),
+                Some(&(from, to)),
+                "typing must not change source edges"
+            );
+            self.next_edge += 1;
+            return;
+        }
+        self.flow.edges.push((from, to));
         if !self.flow.graph.blocks[from].succ.contains(&to) {
             self.flow.graph.blocks[from].succ.push(to);
         }
@@ -1434,10 +1481,16 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         self.mark(expression);
     }
     fn named_function(&self, expression: ExprId) -> bool {
-        matches!(self.check.out.res[expression], Some(Res::Def(def)) if matches!(self.check.sigs.defs[&def].kind, DefKind::Fn { receiver: None, .. } | DefKind::ExternFn { .. }))
+        matches!(
+            self.check.body.exprs[expression],
+            Expr::Name(_) | Expr::Member { .. }
+        ) && matches!(self.check.out.res[expression], Some(Res::Def(def)) if matches!(self.check.sigs.defs[&def].kind, DefKind::Fn { receiver: None, .. } | DefKind::ExternFn { .. }))
     }
     fn never_call(&self, callee: ExprId) -> bool {
-        matches!(self.check.out.res[callee], Some(Res::Def(def)) if matches!(self.check.sigs.defs[&def].kind, DefKind::Fn { result: Ty::Never, receiver: None, .. } | DefKind::ExternFn { result: Ty::Never, .. }))
+        matches!(
+            self.check.body.exprs[callee],
+            Expr::Name(_) | Expr::Member { .. }
+        ) && matches!(self.check.out.res[callee], Some(Res::Def(def)) if matches!(self.check.sigs.defs[&def].kind, DefKind::Fn { result: Ty::Never, receiver: None, .. } | DefKind::ExternFn { result: Ty::Never, .. }))
     }
     fn chain(&mut self, steps: &[ExprId]) {
         let Some((&step, rest)) = steps.split_first() else {
@@ -1645,9 +1698,11 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         if cond
             .is_some_and(|cond| matches!(self.check.body.exprs[cond], Expr::Lit(Lit::Bool(true))))
         {
-            self.flow.graph.blocks[before_test]
-                .succ
-                .retain(|next| *next != parts.no.block);
+            if self.expected.is_none() {
+                self.flow.graph.blocks[before_test]
+                    .succ
+                    .retain(|next| *next != parts.no.block);
+            }
             self.live = false;
         }
         let normal_exit = self.capture(checkpoint, cutoff);
@@ -1796,10 +1851,34 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         self.discover();
         self.expr(self.check.body.root);
         self.flow.completes = self.live;
+        if let Some(shape) = self.expected {
+            assert_eq!(
+                self.next_block,
+                self.flow.graph.blocks.len(),
+                "typing must not remove control blocks"
+            );
+            assert_eq!(
+                self.next_edge,
+                self.flow.edges.len(),
+                "typing must not remove source edges"
+            );
+            assert_eq!(
+                self.flow.read_blocks, shape.reads,
+                "typing must not move source reads"
+            );
+            assert_eq!(
+                self.flow.write_blocks, shape.writes,
+                "typing must not move source writes"
+            );
+            assert_eq!(
+                self.live, shape.completes,
+                "typing must not change completion"
+            );
+        }
         self.flow
     }
 }
-fn expression_children(expression: &Expr) -> Vec<ExprId> {
+pub(super) fn expression_children(expression: &Expr) -> Vec<ExprId> {
     match expression {
         Expr::Template(parts) => parts
             .iter()
@@ -1872,8 +1951,29 @@ fn expression_children(expression: &Expr) -> Vec<ExprId> {
 }
 
 impl BodyCheck<'_, '_> {
+    pub(super) fn prepare_control(&mut self) {
+        assert!(
+            self.typing.order.is_empty(),
+            "resolve names and build the graph before expression typing"
+        );
+        self.resolve_body_names();
+        let flow = Builder::new(self).build();
+        self.control = Some(Control {
+            graph: flow.graph,
+            edges: flow.edges,
+            shape: ControlShape {
+                reads: flow.read_blocks,
+                writes: flow.write_blocks,
+                completes: flow.completes,
+            },
+        });
+    }
     pub(super) fn run_narrow(&mut self) {
-        let mut flow = Builder::new(self).build();
+        let control = self
+            .control
+            .take()
+            .expect("control graph precedes expression typing");
+        let mut flow = Builder::with_control(self, Some(control)).build();
         flow.propagate(&self.out, &self.table.values);
         self.unreachable = flow.unreachable.iter().flatten().copied().collect();
         self.unreachable.sort_by_key(|span| span.start);

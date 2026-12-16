@@ -1,5 +1,6 @@
 //! Step 3: the check of one file (architecture, section 9).
 
+mod names;
 mod narrow;
 
 use std::sync::Arc;
@@ -466,6 +467,7 @@ impl<'a> Checker<'a> {
         let expected = initializer
             .then_some(result)
             .filter(|t| !matches!(check.table.values[*t], TypeData::Error));
+        check.prepare_control();
         if initializer {
             check.value(body.root, expected)
         } else {
@@ -912,6 +914,7 @@ struct BodyCheck<'a, 'b> {
     diagnostics: BodyDiagnostics,
     typing: Typing,
     flow: Option<narrow::Flow>,
+    control: Option<narrow::Control>,
     unreachable: Vec<Span>,
     scopes: Vec<FxHashMap<Symbol, LocalId>>,
     declared: Vec<bool>,
@@ -973,6 +976,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             diagnostics: BodyDiagnostics::new(body),
             typing: Typing::new(body),
             flow: None,
+            control: None,
             unreachable: Vec::new(),
             scopes: vec![FxHashMap::default()],
             declared: vec![false; n],
@@ -3340,9 +3344,28 @@ mod tests {
             let ty = written_type(&hir, param.ty, checker.table, &sigs);
             checker.bind(*pat, ty, None);
         }
+        checker.prepare_control();
         checker.expr(body.root, None);
         checker.settle_types();
         run(&mut checker);
+    }
+
+    #[test]
+    fn control_names_respect_a_nested_shadow_of_a_never_function() {
+        let (_, _, typed) = checked(
+            "fn stop(): never { trap(\"stop\") }; export fn run(flag: bool) { if (flag) { const stop = 1; stop(); print(1) }; stop(); print(2) }",
+        );
+        let unreachable: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .filter(|error| error.code == crate::diag::row("unreachable-code").0)
+            .collect();
+        assert_eq!(unreachable.len(), 1, "{:?}", typed.diagnostics);
+        let text = "fn stop(): never { trap(\"stop\") }; export fn run(flag: bool) { if (flag) { const stop = 1; stop(); print(1) }; stop(); print(2) }";
+        assert_eq!(
+            &text[unreachable[0].span.start as usize..unreachable[0].span.end as usize],
+            "print(2)"
+        );
     }
 
     #[test]
