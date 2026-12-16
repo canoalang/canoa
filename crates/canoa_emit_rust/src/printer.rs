@@ -597,6 +597,10 @@ impl Body<'_> {
                 w.mapped(local.origin, |w| w.text(&spell(&local.name)));
                 match init {
                     Some(init) => {
+                        if matches!(init.kind, ExprKind::Lit(Lit::Null)) {
+                            w.text(": ");
+                            w.text(&self.type_text(local.ty, false));
+                        }
                         w.text(" = ");
                         self.expected(w, init, At::Any, Want::Owned, local.ty);
                     }
@@ -854,6 +858,9 @@ impl Body<'_> {
     /// The text before and after the form of a `string` value that gives what its context takes,
     /// with the copy of `Store(Copy(_))`: `.clone()` (`toolchain/ir.md`, section 12.4).
     fn around(&self, e: &Expr, want: Want) -> (&'static str, &'static str) {
+        if matches!(e.kind, ExprKind::Lit(Lit::Null)) {
+            return ("", "");
+        }
         if let Type::Optional(inner) = self.ty(e.ty)
             && self.m.ir.classes[*inner] != canoa_ir::TypeClass::Plain
         {

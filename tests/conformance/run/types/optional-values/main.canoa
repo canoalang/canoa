@@ -2,6 +2,18 @@ fn keep(value: int?): int? {
   return value
 }
 
+fn text(value: string?): string? {
+  return value
+}
+
+fn fraction(value: float?): float? {
+  return value
+}
+
+fn choice(value: bool?): bool? {
+  return value
+}
+
 fn fallback(): int {
   print("fallback")
   return 9
@@ -15,4 +27,15 @@ export fn main() {
   print(keep(5)!)
   print(keep(null) == null)
   print(keep(3) != null)
+  print(text("hello") ?? "fallback")
+  print(text("") ?? "fallback")
+  print(text(null) ?? "missing")
+  print(text("value")!)
+  print(fraction(1) ?? 2.5)
+  print(fraction(null) ?? 2.5)
+  print(fraction(4.5)!)
+  print(choice(false) ?? true)
+  print(choice(null) ?? true)
+  const typedMissing: string? = null
+  print(text(typedMissing) ?? "typed")
 }
