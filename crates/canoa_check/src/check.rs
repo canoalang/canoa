@@ -870,30 +870,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             } => {
                 let t = self.value(cond, None);
                 self.bool(cond, t);
-                let a = self.value(then, expected);
-                let b = self.value(otherwise, expected);
-                if self.table.fits(b, a) {
-                    if !matches!(self.table.values[b], TypeData::Never | TypeData::Error) {
-                        self.out.exprs[otherwise] = a;
-                    }
-                    a
-                } else if self.table.fits(a, b) {
-                    if !matches!(self.table.values[a], TypeData::Never | TypeData::Error) {
-                        self.out.exprs[then] = b;
-                    }
-                    b
-                } else {
-                    self.error(
-                        "branch-types",
-                        span,
-                        format!(
-                            "The branches give `{}` and `{}`.",
-                            self.table.text(a, self.sigs),
-                            self.table.text(b, self.sigs)
-                        ),
-                    );
-                    self.table.put(TypeData::Error)
-                }
+                self.branches(then, otherwise, id, expected)
             }
             Expr::Member {
                 receiver,
@@ -1783,6 +1760,93 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.event(id, EventKind::Call);
         result
     }
+    fn number_context(&mut self, other: TypeId, literal: ExprId) -> Option<TypeId> {
+        let (base, optional) = match self.table.values[other] {
+            TypeData::Optional(inner) => (inner, true),
+            _ => (other, false),
+        };
+        if matches!(self.table.values[base], TypeData::Error) {
+            return Some(base);
+        }
+        if !matches!(self.table.values[base], TypeData::Int | TypeData::Float) {
+            return None;
+        }
+        let base = if matches!(self.body.exprs[literal], Expr::Lit(Lit::Float(_))) {
+            self.table.put(TypeData::Float)
+        } else {
+            base
+        };
+        Some(if optional {
+            self.table.optional(base)
+        } else {
+            base
+        })
+    }
+    fn branches(
+        &mut self,
+        left: ExprId,
+        right: ExprId,
+        id: ExprId,
+        expected: Option<TypeId>,
+    ) -> TypeId {
+        let number = |expr: &Expr| matches!(expr, Expr::Lit(Lit::Int(_) | Lit::Float(_)));
+        let (a, b) = if expected.is_some() {
+            (self.value(left, expected), self.value(right, expected))
+        } else if matches!(self.body.exprs[left], Expr::Lit(Lit::Null)) {
+            let b = self.value(right, None);
+            let context = self.table.optional(b);
+            (self.value(left, Some(context)), b)
+        } else if matches!(self.body.exprs[right], Expr::Lit(Lit::Null)) {
+            let a = self.value(left, None);
+            let context = self.table.optional(a);
+            (a, self.value(right, Some(context)))
+        } else if number(&self.body.exprs[left]) && number(&self.body.exprs[right]) {
+            let common = self.table.put(
+                if matches!(self.body.exprs[left], Expr::Lit(Lit::Float(_)))
+                    || matches!(self.body.exprs[right], Expr::Lit(Lit::Float(_)))
+                {
+                    TypeData::Float
+                } else {
+                    TypeData::Int
+                },
+            );
+            (
+                self.value(left, Some(common)),
+                self.value(right, Some(common)),
+            )
+        } else if number(&self.body.exprs[left]) {
+            let b = self.value(right, None);
+            let context = self.number_context(b, left);
+            (self.value(left, context), b)
+        } else if number(&self.body.exprs[right]) {
+            let a = self.value(left, None);
+            let context = self.number_context(a, right);
+            (a, self.value(right, context))
+        } else {
+            (self.value(left, None), self.value(right, None))
+        };
+        if let Some(common) = self.table.join(a, b)
+            && self.table.fits(a, common)
+            && self.table.fits(b, common)
+        {
+            for (expr, ty) in [(left, a), (right, b)] {
+                if !matches!(self.table.values[ty], TypeData::Error | TypeData::Never) {
+                    self.out.exprs[expr] = common;
+                }
+            }
+            return common;
+        }
+        self.error(
+            "branch-types",
+            self.spans.exprs[id],
+            format!(
+                "The branches give `{}` and `{}`.",
+                self.table.text(a, self.sigs),
+                self.table.text(b, self.sigs)
+            ),
+        );
+        self.table.put(TypeData::Error)
+    }
     fn coalesce(
         &mut self,
         left: ExprId,
@@ -1814,7 +1878,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             expected.or_else(|| match self.body.exprs[right] {
                 Expr::Lit(Lit::Null) => Some(self.table.optional(base)),
-                Expr::Lit(Lit::Int(_)) => Some(base),
+                Expr::Lit(Lit::Int(_) | Lit::Float(_)) => self.number_context(base, right),
                 _ => None,
             })
         };
@@ -2679,6 +2743,44 @@ mod tests {
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
     }
+    #[test]
+    fn conditional_joins_are_independent_of_branch_order() {
+        let source = r#"
+export fn choose(flag: bool) {
+  const a = flag ? null : 1
+  const b = flag ? 1 : null
+  const c = flag ? 9007199254740992 : 0.0
+  const d = flag ? 0.0 : 9007199254740992
+  print(a ?? 0)
+  print(b ?? 0)
+  print(c)
+  print(d)
+}
+export fn main() {}
+"#;
+        let (hir, _, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let (_, item) = hir
+            .items
+            .iter()
+            .find(|(_, item)| hir.names.name(item.name) == "choose")
+            .unwrap();
+        let ItemKind::Fn { body, .. } = item.kind else {
+            panic!("function")
+        };
+        for (local, binding) in hir.bodies[body].locals.iter() {
+            let ty = typed.bodies[body].locals[local];
+            match hir.names.name(binding.name) {
+                "a" | "b" => assert!(
+                    matches!(typed.types[ty], TypeData::Optional(inner) if typed.types[inner] == TypeData::Int)
+                ),
+                "c" | "d" => assert_eq!(typed.types[ty], TypeData::Float),
+                _ => {}
+            }
+        }
+    }
+
     #[test]
     fn optional_record_context_reaches_the_record_literal() {
         let (hir, sigs, typed) = checked(
