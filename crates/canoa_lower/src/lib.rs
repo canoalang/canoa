@@ -124,6 +124,50 @@ mod source_tests {
         FactsMode, ImportTarget, ResolveInput, check, declaration_files, lower_hir, resolve,
         solve_facts,
     };
+    #[test]
+    fn canonical_matches_are_rejected_before_unimplemented_native_preparation() {
+        use canoa_ir as i;
+        let mut ir = from_source("export fn main() {}");
+        let ty = ir
+            .types
+            .iter()
+            .find(|(_, ty)| **ty == i::Type::Bool)
+            .unwrap()
+            .0;
+        let i::ItemKind::Fn(func) = &mut ir.items[0].kind else {
+            unreachable!()
+        };
+        let origin = i::Origin::Made(canoa_base::Span::default());
+        func.body.stmts.push(i::Stmt {
+            kind: i::StmtKind::Match {
+                subject: i::Expr {
+                    kind: i::ExprKind::Lit(i::Lit::Bool(true)),
+                    ty,
+                    origin,
+                },
+                arms: vec![i::Arm {
+                    pattern: i::Pattern::Wild,
+                    guard: None,
+                    body: i::Block::default(),
+                }],
+                consumed: false,
+            },
+            split: false,
+            origin,
+        });
+        i::validate(&ir);
+        for target in [&TS, &RUST, &SWIFT, &KOTLIN] {
+            let panic = std::panic::catch_unwind(|| legalize(&ir, target))
+                .expect_err("canonical match reached native preparation");
+            let message = panic
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| panic.downcast_ref::<&str>().copied())
+                .unwrap_or("");
+            assert!(message.contains("V14"), "{message}");
+        }
+    }
+
     fn from_source(source: &str) -> FileIr {
         let mut hirs: Vec<_> = declaration_files()
             .iter()

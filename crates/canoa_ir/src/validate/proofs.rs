@@ -396,7 +396,49 @@ impl<'a> Proofs<'a> {
             effect.calls = next;
         }
     }
+    fn discover_pattern(&mut self, pattern: &Pattern) {
+        match pattern {
+            Pattern::Bind { local, .. } => {
+                self.local_depth[local.index()] = self.depth + 1;
+                self.local_order[local.index()] = self.order;
+                self.root(Root::Local(*local));
+            }
+            Pattern::Tuple(parts)
+            | Pattern::Or(parts)
+            | Pattern::Variant {
+                payload: Some(parts),
+                ..
+            } => {
+                for part in parts {
+                    self.discover_pattern(part);
+                }
+            }
+            Pattern::Record(fields) => {
+                for (_, part) in fields {
+                    self.discover_pattern(part);
+                }
+            }
+            _ => {}
+        }
+    }
     fn discover_expr(&mut self, expr: &Expr) {
+        if let ExprKind::Match { subject, arms, .. } = &expr.kind {
+            self.discover_expr(subject);
+            for arm in arms {
+                self.discover_pattern(&arm.pattern);
+                self.depth += 1;
+                if let Some(guard) = &arm.guard {
+                    self.discover_expr(guard);
+                }
+                match &arm.value {
+                    ArmValue::Expr(value) => self.discover_expr(value),
+                    ArmValue::Leave(body) => self.discover(body),
+                }
+                self.depth -= 1;
+            }
+            return;
+        }
+
         if let ExprKind::Use { place, .. } = &expr.kind {
             self.path(place);
             if let Root::State(reference) = place.root
@@ -445,6 +487,18 @@ impl<'a> Proofs<'a> {
                 }
                 StmtKind::Expr(expr) | StmtKind::Drop(expr) | StmtKind::Return(Some(expr)) => {
                     self.discover_expr(expr)
+                }
+                StmtKind::Match { subject, arms, .. } => {
+                    self.discover_expr(subject);
+                    for arm in arms {
+                        self.discover_pattern(&arm.pattern);
+                        self.depth += 1;
+                        if let Some(guard) = &arm.guard {
+                            self.discover_expr(guard);
+                        }
+                        self.discover(&arm.body);
+                        self.depth -= 1;
+                    }
                 }
                 StmtKind::Scope(block) => self.discover(block),
                 StmtKind::If { cond, then, els } => {
@@ -627,8 +681,214 @@ impl<'a> Proofs<'a> {
         });
         Branches { yes, no }
     }
+    fn pattern_facts(&mut self, pattern: &Pattern, ty: TypeId, path: Option<Path>) {
+        let base = match self.ir.types[ty] {
+            Type::Optional(inner) => inner,
+            _ => ty,
+        };
+        if !matches!(
+            pattern,
+            Pattern::Wild | Pattern::Bind { .. } | Pattern::Null | Pattern::Or(_)
+        ) && let Some(path) = path
+        {
+            self.set(path, PRESENT);
+        }
+        match pattern {
+            Pattern::Bind { local, .. } => {
+                let dest = self.root(Root::Local(*local));
+                let mut facts = Vec::new();
+                if let Some(path) = path {
+                    self.copied_facts(dest, path, &mut facts);
+                }
+                self.kill(dest, false);
+                for (path, version) in facts {
+                    self.set(path, version);
+                }
+                if !matches!(self.ir.types[ty], Type::Optional(_)) {
+                    self.set(dest, PRESENT);
+                }
+            }
+            Pattern::Null => {
+                if let Some(path) = path {
+                    self.set(path, UNKNOWN);
+                }
+            }
+            Pattern::Tuple(parts) => {
+                let Type::Tuple(types) = self.ir.types[base].clone() else {
+                    unreachable!("validated tuple pattern")
+                };
+                for (index, (part, ty)) in parts.iter().zip(types).enumerate() {
+                    let child = path.map(|path| self.field(path, index as u32));
+                    self.pattern_facts(part, ty, child);
+                }
+            }
+            Pattern::Record(fields) => {
+                for (index, part) in fields {
+                    let ty = self
+                        .ir
+                        .record_field(base, *index as usize)
+                        .expect("validated record pattern")
+                        .ty;
+                    let child = path.map(|path| self.field(path, *index));
+                    self.pattern_facts(part, ty, child);
+                }
+            }
+            Pattern::Variant {
+                variant,
+                payload: Some(parts),
+            } => {
+                let fields = self.ir.enum_variants(base).expect("validated enum pattern")
+                    [*variant as usize]
+                    .fields
+                    .clone();
+                for (part, field) in parts.iter().zip(fields) {
+                    self.pattern_facts(part, field.ty, None);
+                }
+            }
+            Pattern::Or(parts) => {
+                let start = Exit {
+                    live: self.live,
+                    changes: Vec::new(),
+                };
+                let exits: Vec<_> = parts
+                    .iter()
+                    .map(|part| self.branch(&start, |this| this.pattern_facts(part, ty, path)))
+                    .collect();
+                self.merge(&exits);
+            }
+            _ => {}
+        }
+    }
+    fn guard_changes(&self, guard: &Expr, root: Root) -> bool {
+        if let ExprKind::Match { .. } = guard.kind {
+            return true;
+        }
+        if let ExprKind::Call(call) = &guard.kind
+            && (matches!(root, Root::State(reference) if self.state(reference).0)
+                || call
+                    .args
+                    .iter()
+                    .any(|arg| matches!(arg, Arg::Mut(place, _) if place.root == root)))
+        {
+            return true;
+        }
+        if let ExprKind::Use {
+            place:
+                Place {
+                    root: Root::State(reference),
+                    ..
+                },
+            ..
+        } = guard.kind
+            && !self.state(reference).1
+            && matches!(root, Root::State(_))
+        {
+            return true;
+        }
+        children(guard)
+            .iter()
+            .any(|child| self.guard_changes(child, root))
+    }
+    fn matches_null(pattern: &Pattern) -> bool {
+        match pattern {
+            Pattern::Null | Pattern::Wild | Pattern::Bind { .. } => true,
+            Pattern::Or(parts) => parts.iter().any(Self::matches_null),
+            _ => false,
+        }
+    }
+    fn matches_anything(pattern: &Pattern) -> bool {
+        match pattern {
+            Pattern::Wild | Pattern::Bind { .. } => true,
+            Pattern::Or(parts) => parts.iter().any(Self::matches_anything),
+            _ => false,
+        }
+    }
+    fn match_flow<'b>(
+        &mut self,
+        subject: &Expr,
+        arms: impl Iterator<
+            Item = (
+                &'b Pattern,
+                Option<&'b Expr>,
+                Option<&'b Expr>,
+                Option<&'b Block>,
+            ),
+        >,
+    ) {
+        self.expr(subject);
+        let path = self.stable(subject);
+        let checkpoint = self.journal.len();
+        let live = self.live;
+        let depth = self.depth;
+        let mut remaining = Exit {
+            live,
+            changes: Vec::new(),
+        };
+        let mut exits = Vec::new();
+        let mut changed = false;
+        for (pattern, guard, value, body) in arms {
+            self.apply(&remaining);
+            let stable = path.filter(|_| !changed);
+            if Self::matches_null(pattern)
+                && let Some(path) = stable
+            {
+                self.set(path, PRESENT);
+            }
+            if Self::matches_anything(pattern) {
+                self.live = false;
+            }
+            let failure = self.capture(checkpoint, depth);
+            self.rollback(checkpoint);
+            self.live = live;
+            self.apply(&remaining);
+            self.depth += 1;
+            self.pattern_facts(pattern, subject.ty, stable);
+            let mut guard_failure = None;
+            if let Some(guard) = guard {
+                let branches = self.test(guard);
+                let guard_checkpoint = self.journal.len();
+                self.apply(&branches.no);
+                guard_failure = Some(self.capture(checkpoint, depth));
+                self.rollback(guard_checkpoint);
+                self.apply(&branches.yes);
+                if let Some(path) = path {
+                    changed |= self.guard_changes(guard, self.nodes[path].root);
+                }
+            }
+            if let Some(value) = value {
+                self.expr(value);
+            }
+            if let Some(body) = body {
+                self.block(body);
+            }
+            self.depth = depth;
+            exits.push(self.capture(checkpoint, depth));
+            self.rollback(checkpoint);
+            self.live = live;
+            if let Some(failed_guard) = guard_failure {
+                self.merge(&[failure, failed_guard]);
+                remaining = self.capture(checkpoint, depth);
+                self.rollback(checkpoint);
+            } else {
+                remaining = failure;
+            }
+        }
+        self.rollback(checkpoint);
+        self.live = live;
+        self.merge(&exits);
+    }
     fn expr(&mut self, expr: &Expr) {
         match &expr.kind {
+            ExprKind::Match { subject, arms, .. } => self.match_flow(
+                subject,
+                arms.iter().map(|arm| {
+                    let (value, body) = match &arm.value {
+                        ArmValue::Expr(value) => (Some(value), None),
+                        ArmValue::Leave(body) => (None, Some(body)),
+                    };
+                    (&arm.pattern, arm.guard.as_ref(), value, body)
+                }),
+            ),
             ExprKind::Use { place, .. } => {
                 self.place(place, expr.origin, true);
             }
@@ -808,6 +1068,11 @@ impl<'a> Proofs<'a> {
                     }
                 }
                 StmtKind::Expr(expr) | StmtKind::Drop(expr) => self.expr(expr),
+                StmtKind::Match { subject, arms, .. } => self.match_flow(
+                    subject,
+                    arms.iter()
+                        .map(|arm| (&arm.pattern, arm.guard.as_ref(), None, Some(&arm.body))),
+                ),
                 StmtKind::Scope(block) => self.block(block),
                 StmtKind::If { cond, then, els } => {
                     let parts = self.test(cond);

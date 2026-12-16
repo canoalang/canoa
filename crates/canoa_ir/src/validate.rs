@@ -552,6 +552,79 @@ impl<'a, 'b> Visitor<'a, 'b> {
         require(!matches!(e.kind, ExprKind::Exit(_)), "V6", e.origin);
         self.expr_inner(e);
     }
+    fn arm_bindings(
+        &mut self,
+        pattern: &Pattern,
+        ty: TypeId,
+        consumed: bool,
+        origin: Origin,
+    ) -> FxHashSet<Name> {
+        let bindings = validate_pattern(self.ir, self.locals, pattern, ty, consumed, origin);
+        let mut names = FxHashSet::default();
+        for local in bindings {
+            require(names.insert(self.locals[local].name.clone()), "V4", origin);
+            self.declare(local, true, origin);
+            self.element_views[local.0 as usize] = true;
+        }
+        self.pattern_copies(pattern);
+        names
+    }
+    fn pattern_copies(&mut self, pattern: &Pattern) {
+        match pattern {
+            Pattern::Bind {
+                local,
+                mark: BindMark::Copied(reason),
+            } => {
+                let local = &self.locals[*local];
+                require(
+                    matches!(
+                        self.ir.classes[local.ty],
+                        TypeClass::SharedHeap | TypeClass::Owned
+                    ),
+                    "V3",
+                    local.origin,
+                );
+                if self.ir.classes[local.ty] == TypeClass::Owned {
+                    require(
+                        self.ir
+                            .copy_fns
+                            .binary_search_by_key(&local.ty, |copy| copy.of)
+                            .is_ok(),
+                        "V11",
+                        local.origin,
+                    );
+                }
+                if *reason != CopyReason::Unproved {
+                    self.copies.push((local.origin, local.ty, *reason));
+                }
+            }
+            Pattern::Tuple(parts)
+            | Pattern::Or(parts)
+            | Pattern::Variant {
+                payload: Some(parts),
+                ..
+            } => {
+                for part in parts {
+                    self.pattern_copies(part);
+                }
+            }
+            Pattern::Record(fields) => {
+                for (_, part) in fields {
+                    self.pattern_copies(part);
+                }
+            }
+            _ => {}
+        }
+    }
+    fn join_initialization(joined: &mut Option<Vec<bool>>, incoming: &[bool]) {
+        if let Some(joined) = joined {
+            for (left, right) in joined.iter_mut().zip(incoming) {
+                *left &= right;
+            }
+        } else {
+            *joined = Some(incoming.to_vec());
+        }
+    }
     fn expr_inner(&mut self, e: &Expr) {
         check_origin(e.origin);
         self.ty(e.ty, e.origin);
@@ -903,6 +976,53 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 self.is(cond.ty, Type::Bool, cond.origin);
                 self.same(then.ty, e.ty, then.origin);
                 self.same(els.ty, e.ty, els.origin);
+            }
+            ExprKind::Match {
+                subject,
+                arms,
+                consumed,
+            } => {
+                require(
+                    self.ir.legal_for.is_none(),
+                    "V14 match legalization pending",
+                    e.origin,
+                );
+                require(
+                    !arms.is_empty() && self.ir.types[e.ty] != Type::Void,
+                    "V3",
+                    e.origin,
+                );
+                self.expr(subject);
+                let outside = self.available.clone();
+                let before = self.initialized.clone();
+                let mut joined = None;
+                for arm in arms {
+                    self.available.clone_from(&outside);
+                    self.initialized.clone_from(&before);
+                    let names = self.arm_bindings(&arm.pattern, subject.ty, *consumed, e.origin);
+                    if let Some(guard) = &arm.guard {
+                        self.expr(guard);
+                        self.is(guard.ty, Type::Bool, guard.origin);
+                    }
+                    match &arm.value {
+                        ArmValue::Expr(value) => {
+                            self.expr(value);
+                            self.same(value.ty, e.ty, value.origin);
+                            if self.ir.types[value.ty] != Type::Never {
+                                Self::join_initialization(&mut joined, &self.initialized);
+                            }
+                        }
+                        ArmValue::Leave(body) => {
+                            require(
+                                !self.block_names(body, names),
+                                "V3 match block arm must leave",
+                                e.origin,
+                            );
+                        }
+                    }
+                }
+                self.available = outside;
+                self.initialized = joined.unwrap_or(before);
             }
             ExprKind::Template(t) => {
                 self.scratch(t.scratch, e.origin);
@@ -1327,8 +1447,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
         self.loops.push(label);
     }
     fn block(&mut self, b: &Block) -> bool {
+        self.block_names(b, FxHashSet::default())
+    }
+    fn block_names(&mut self, b: &Block, mut names: FxHashSet<Name>) -> bool {
         let outside = self.available.clone();
-        let mut names = FxHashSet::default();
         let mut completes = true;
         for st in &b.stmts {
             check_origin(st.origin);
@@ -1402,6 +1524,38 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         self.initialized = after_then;
                     }
                     completes &= a || z;
+                }
+                StmtKind::Match {
+                    subject,
+                    arms,
+                    consumed,
+                } => {
+                    require(
+                        self.ir.legal_for.is_none(),
+                        "V14 match legalization pending",
+                        st.origin,
+                    );
+                    require(!arms.is_empty(), "V3", st.origin);
+                    self.expr(subject);
+                    let outside = self.available.clone();
+                    let before = self.initialized.clone();
+                    let mut joined = None;
+                    for arm in arms {
+                        self.available.clone_from(&outside);
+                        self.initialized.clone_from(&before);
+                        let names =
+                            self.arm_bindings(&arm.pattern, subject.ty, *consumed, st.origin);
+                        if let Some(guard) = &arm.guard {
+                            self.expr(guard);
+                            self.is(guard.ty, Type::Bool, guard.origin);
+                        }
+                        if self.block_names(&arm.body, names) {
+                            Self::join_initialization(&mut joined, &self.initialized);
+                        }
+                    }
+                    completes &= joined.is_some();
+                    self.available = outside;
+                    self.initialized = joined.unwrap_or(before);
                 }
                 StmtKind::While { label, cond, body } => {
                     self.expr(cond);

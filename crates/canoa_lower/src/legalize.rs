@@ -165,6 +165,9 @@ impl Pass<'_> {
                     self.indices(place, &mut prefix);
                     self.expr(value, &mut prefix);
                 }
+                StmtKind::Match { .. } => {
+                    panic!("V14: match target legalization is not implemented")
+                }
                 StmtKind::If { cond, then, els } => {
                     self.expr(cond, &mut prefix);
                     self.block(then);
@@ -525,6 +528,7 @@ impl Pass<'_> {
                     "lowering hoists effects inside lazy branches"
                 );
             }
+            ExprKind::Match { .. } => panic!("V14: match target legalization is not implemented"),
             ExprKind::Cond { cond, then, els } => {
                 self.expr(cond, prefix);
                 let mut a = Vec::new();

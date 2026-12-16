@@ -732,6 +732,9 @@ impl<'a> Body<'a> {
                 self.expr(w, e, At::Any, Want::Natural);
                 w.text(";");
             }
+            StmtKind::Match { .. } => {
+                unreachable!("V14: canonical match needs target legalization")
+            }
             StmtKind::If { cond, then, els } => self.if_stmt(w, cond, then, els),
             StmtKind::While { label, cond, body } => {
                 self.label(w, *label);
@@ -1293,7 +1296,7 @@ impl<'a> Body<'a> {
                 | BinOp::Gt
                 | BinOp::Ge => false,
             },
-            ExprKind::Cond { .. } => true,
+            ExprKind::Cond { .. } | ExprKind::Match { .. } => true,
         }
     }
 
@@ -1485,6 +1488,9 @@ impl<'a> Body<'a> {
             ExprKind::Or(lhs, rhs) => self.infix(w, lhs, " || ", rhs),
             ExprKind::Template(template) => {
                 self.template_value(w, &parts_of(template), template.scratch.s)
+            }
+            ExprKind::Match { .. } => {
+                unreachable!("V14: canonical match needs target legalization")
             }
             ExprKind::Cond { cond, then, els } => {
                 w.text("if ");

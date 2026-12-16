@@ -677,6 +677,11 @@ pub enum StmtKind {
         then: Block,
         els: Block,
     },
+    Match {
+        subject: Expr,
+        arms: Vec<Arm>,
+        consumed: bool,
+    },
     While {
         label: Option<LabelId>,
         cond: Expr,
@@ -770,6 +775,27 @@ impl Pattern {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub pattern: Pattern,
+    pub guard: Option<Expr>,
+    pub body: Block,
+}
+
+#[derive(Clone, Debug)]
+pub struct ValueArm {
+    pub pattern: Pattern,
+    pub guard: Option<Expr>,
+    pub value: ArmValue,
+}
+
+#[derive(Clone, Debug)]
+pub enum ArmValue {
+    Expr(Expr),
+    /// A block arm leaves by return, break, continue or a never call.
+    Leave(Block),
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BindMark {
     View,
@@ -831,6 +857,11 @@ pub enum ExprKind {
         cond: Box<Expr>,
         then: Box<Expr>,
         els: Box<Expr>,
+    },
+    Match {
+        subject: Box<Expr>,
+        arms: Vec<ValueArm>,
+        consumed: bool,
     },
     Template(Template),
     Exit(Exit),

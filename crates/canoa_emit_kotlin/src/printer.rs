@@ -619,6 +619,9 @@ impl Printer<'_> {
                 self.expr(w, fx, expr);
                 w.text(")");
             }
+            StmtKind::Match { .. } => {
+                unreachable!("V14: canonical match needs target legalization")
+            }
             StmtKind::If { cond, then, els } => self.if_stmt(w, fx, cond, then, els),
             StmtKind::While { label, cond, body } => {
                 self.label(w, fx, *label);
@@ -1143,6 +1146,9 @@ impl Printer<'_> {
                 let parts = self.parts(Opd::Expr(expr));
                 self.template_value(w, fx, &parts);
             }
+            ExprKind::Match { .. } => {
+                unreachable!("V14: canonical match needs target legalization")
+            }
             ExprKind::Cond { cond, then, els } => {
                 w.text("(if (");
                 self.expr(w, fx, cond);
@@ -1186,7 +1192,7 @@ impl Printer<'_> {
             ExprKind::And(..) => Shape::Infix(AND),
             ExprKind::Or(..) => Shape::Infix(OR),
             ExprKind::Template(_) => text_shape(&self.parts(Opd::Expr(expr))),
-            ExprKind::Cond { .. } => Shape::Paren,
+            ExprKind::Cond { .. } | ExprKind::Match { .. } => Shape::Paren,
         }
     }
 

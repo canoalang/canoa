@@ -1540,3 +1540,502 @@ mod patterns {
         assert!(!Pattern::Or(vec![Pattern::Wild, Pattern::Null]).is_flat());
     }
 }
+
+mod matches {
+    use super::*;
+    fn read(local: LocalId, ty: TypeId) -> Expr {
+        expr(
+            ExprKind::Use {
+                place: Place {
+                    root: Root::Local(local),
+                    steps: Vec::new(),
+                },
+                how: Use::Read,
+            },
+            ty,
+        )
+    }
+    fn bind(ir: &mut FileIr, name: &str, ty: TypeId, kind: LocalKind) -> LocalId {
+        function(ir).locals.push(Local {
+            name: Name::User(name.into()),
+            ty,
+            kind,
+            repr: LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: None,
+            origin: ORIGIN,
+        })
+    }
+    fn pattern(local: LocalId) -> Pattern {
+        Pattern::Bind {
+            local,
+            mark: BindMark::View,
+        }
+    }
+    fn returning(n: i64) -> Block {
+        Block {
+            stmts: vec![stmt(StmtKind::Return(Some(lit(n))))],
+        }
+    }
+    fn rejects(ir: &FileIr, rule: &str) {
+        let panic = std::panic::catch_unwind(|| validate(ir)).expect_err("invalid match accepted");
+        let message = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        assert!(message.contains(rule), "wanted {rule}, got {message}");
+    }
+    fn value_match() -> FileIr {
+        let mut ir = sample();
+        let local = bind(&mut ir, "bound", INT, LocalKind::PatternBind);
+        let value = expr(
+            ExprKind::Match {
+                subject: Box::new(read(LocalId(0), INT)),
+                consumed: false,
+                arms: vec![
+                    ValueArm {
+                        pattern: Pattern::Lit(Lit::Int(0)),
+                        guard: None,
+                        value: ArmValue::Leave(returning(0)),
+                    },
+                    ValueArm {
+                        pattern: pattern(local),
+                        guard: Some(expr(ExprKind::Lit(Lit::Bool(true)), BOOL)),
+                        value: ArmValue::Expr(read(local, INT)),
+                    },
+                    ValueArm {
+                        pattern: Pattern::Wild,
+                        guard: None,
+                        value: ArmValue::Expr(lit(2)),
+                    },
+                ],
+            },
+            INT,
+        );
+        function(&mut ir).body.stmts[1] = stmt(StmtKind::Return(Some(value)));
+        ir
+    }
+    #[test]
+    fn value_arms_keep_bindings_guards_and_leaving_blocks() {
+        let ir = value_match();
+        validate(&ir);
+        let text = dump(&ir);
+        expect![[r#"
+            export fn main(): int {
+              const n: int = 7
+              return match n {
+                0 => {
+                  return 0
+                }
+                view bound if true => bound
+                _ => 2
+              }
+            }
+
+            main cn_main -> main #int
+        "#]]
+        .assert_eq(&text);
+        assert!(text.contains("return match n"), "{text}");
+        assert!(text.contains("view bound if true => bound"), "{text}");
+        assert!(text.contains("return 0"), "{text}");
+    }
+    #[test]
+    fn statements_merge_only_completing_arm_initializers() {
+        let mut ir = sample();
+        let result = bind(&mut ir, "result", INT, LocalKind::Temp);
+        function(&mut ir).locals[result].name = Name::Temp {
+            prefix: TempPrefix::T,
+            n: 1,
+        };
+        let initial = function(&mut ir).body.stmts[0].clone();
+        let assign = stmt(StmtKind::Assign {
+            place: Place {
+                root: Root::Local(result),
+                steps: Vec::new(),
+            },
+            op: None,
+            value: lit(1),
+            mark: OpMark {
+                proof: Proof::NoCheck,
+                zero_test: false,
+                non_negative: false,
+                in_index: false,
+            },
+            scratch: Scratch::default(),
+        });
+        function(&mut ir).body.stmts = vec![
+            initial,
+            stmt(StmtKind::Let {
+                local: result,
+                init: None,
+            }),
+            stmt(StmtKind::Match {
+                subject: lit(0),
+                arms: vec![
+                    Arm {
+                        pattern: Pattern::Lit(Lit::Int(0)),
+                        guard: None,
+                        body: Block {
+                            stmts: vec![assign],
+                        },
+                    },
+                    Arm {
+                        pattern: Pattern::Wild,
+                        guard: None,
+                        body: returning(0),
+                    },
+                ],
+                consumed: false,
+            }),
+            stmt(StmtKind::Return(Some(read(result, INT)))),
+        ];
+        validate(&ir);
+        assert!(dump(&ir).contains("match 0"));
+        let StmtKind::Match { arms, .. } = &mut function(&mut ir).body.stmts[2].kind else {
+            unreachable!()
+        };
+        arms[1].body = Block::default();
+        rejects(&ir, "V4");
+    }
+    #[test]
+    fn pattern_bindings_do_not_escape_or_allow_writes() {
+        let mut ir = value_match();
+        function(&mut ir)
+            .body
+            .stmts
+            .push(stmt(StmtKind::Drop(read(LocalId(1), INT))));
+        rejects(&ir, "V4");
+        let mut ir = sample();
+        let local = bind(&mut ir, "bound", INT, LocalKind::PatternBind);
+        function(&mut ir).body.stmts[1] = stmt(StmtKind::Match {
+            subject: lit(0),
+            consumed: false,
+            arms: vec![Arm {
+                pattern: pattern(local),
+                guard: None,
+                body: Block {
+                    stmts: vec![stmt(StmtKind::Assign {
+                        place: Place {
+                            root: Root::Local(local),
+                            steps: Vec::new(),
+                        },
+                        op: None,
+                        value: lit(1),
+                        mark: OpMark {
+                            proof: Proof::NoCheck,
+                            zero_test: false,
+                            non_negative: false,
+                            in_index: false,
+                        },
+                        scratch: Scratch::default(),
+                    })],
+                },
+            }],
+        });
+        rejects(&ir, "V8");
+    }
+    #[test]
+    fn guards_and_result_types_are_checked_and_block_arms_leave() {
+        for control in 0..3 {
+            let mut ir = value_match();
+            let StmtKind::Return(Some(Expr {
+                kind: ExprKind::Match { arms, .. },
+                ..
+            })) = &mut function(&mut ir).body.stmts[1].kind
+            else {
+                unreachable!()
+            };
+            match control {
+                0 => arms[1].guard = Some(lit(1)),
+                1 => arms[1].value = ArmValue::Expr(expr(ExprKind::Lit(Lit::Bool(true)), BOOL)),
+                _ => arms[0].value = ArmValue::Leave(Block::default()),
+            }
+            rejects(&ir, "V3");
+        }
+    }
+    #[test]
+    fn null_pattern_failure_proves_presence_in_the_next_arm() {
+        let (mut ir, optional) = optional_proof_ir();
+        function(&mut ir)
+            .body
+            .stmts
+            .push(stmt(StmtKind::Return(Some(expr(
+                ExprKind::Match {
+                    subject: Box::new(optional_read(optional)),
+                    consumed: false,
+                    arms: vec![
+                        ValueArm {
+                            pattern: Pattern::Null,
+                            guard: None,
+                            value: ArmValue::Expr(lit(0)),
+                        },
+                        ValueArm {
+                            pattern: Pattern::Wild,
+                            guard: None,
+                            value: ArmValue::Expr(expr(
+                                ExprKind::Unwrap {
+                                    operand: Box::new(optional_read(optional)),
+                                    proved: true,
+                                },
+                                INT,
+                            )),
+                        },
+                    ],
+                },
+                INT,
+            )))));
+        validate(&ir);
+        let StmtKind::Return(Some(Expr {
+            kind: ExprKind::Match { arms, .. },
+            ..
+        })) = &mut function(&mut ir).body.stmts[1].kind
+        else {
+            unreachable!()
+        };
+        arms[0].pattern = Pattern::Or(vec![Pattern::Null, Pattern::Lit(Lit::Int(0))]);
+        validate(&ir);
+        let StmtKind::Return(Some(Expr {
+            kind: ExprKind::Match { arms, .. },
+            ..
+        })) = &mut function(&mut ir).body.stmts[1].kind
+        else {
+            unreachable!()
+        };
+        arms[0].guard = Some(expr(ExprKind::Lit(Lit::Bool(true)), BOOL));
+        // A guard's false path keeps the null case alive.
+        rejects(&ir, "V5");
+    }
+    #[test]
+    fn arm_blocks_share_binding_names_but_inner_scopes_can_shadow() {
+        for scoped in [false, true] {
+            let mut ir = value_match();
+            let shadow = bind(&mut ir, "bound", INT, LocalKind::Const);
+            let declaration = stmt(StmtKind::Let {
+                local: shadow,
+                init: Some(lit(1)),
+            });
+            let declaration = if scoped {
+                stmt(StmtKind::Scope(Block {
+                    stmts: vec![declaration],
+                }))
+            } else {
+                declaration
+            };
+            let StmtKind::Return(Some(Expr {
+                kind: ExprKind::Match { arms, .. },
+                ..
+            })) = &mut function(&mut ir).body.stmts[1].kind
+            else {
+                unreachable!()
+            };
+            arms[1].value = ArmValue::Leave(Block {
+                stmts: vec![
+                    declaration,
+                    stmt(StmtKind::Return(Some(read(LocalId(1), INT)))),
+                ],
+            });
+            if scoped {
+                validate(&ir);
+            } else {
+                rejects(&ir, "V4");
+            }
+        }
+    }
+    #[test]
+    fn nested_record_patterns_prove_only_the_fields_they_test() {
+        let mut ir = sample();
+        let optional_int = ir.types.push(Type::Optional(INT));
+        ir.classes.push(TypeClass::Plain);
+        let decl = ir.decls.push(TypeDecl {
+            name: Name::User("R".into()),
+            module: "main".into(),
+            source: "src/main.cn".into(),
+            vis: Vis::Private,
+            kind: DeclKind::Record {
+                fields: vec![FieldDecl {
+                    name: Name::User("value".into()),
+                    ty: optional_int,
+                    optional: false,
+                    default: None,
+                    indirect: false,
+                }],
+            },
+            native: NativeDerives::default(),
+        });
+        let record = ir.types.push(Type::Named {
+            decl,
+            args: Vec::new(),
+        });
+        ir.classes.push(TypeClass::Owned);
+        let optional_record = ir.types.push(Type::Optional(record));
+        ir.classes.push(TypeClass::Owned);
+        function(&mut ir).locals[LocalId(0)].ty = optional_record;
+        function(&mut ir).body.stmts[0] = stmt(StmtKind::Let {
+            local: LocalId(0),
+            init: Some(expr(
+                ExprKind::Record {
+                    ty: record,
+                    fields: vec![FieldInit {
+                        field: 0,
+                        value: lit(1),
+                        from: FieldFrom::Written,
+                    }],
+                },
+                record,
+            )),
+        });
+        let proved = expr(
+            ExprKind::Use {
+                place: Place {
+                    root: Root::Local(LocalId(0)),
+                    steps: vec![
+                        Step::Unwrap { proved: true },
+                        Step::Field(0),
+                        Step::Unwrap { proved: true },
+                    ],
+                },
+                how: Use::Read,
+            },
+            INT,
+        );
+        function(&mut ir).body.stmts[1] = stmt(StmtKind::Return(Some(expr(
+            ExprKind::Match {
+                subject: Box::new(read(LocalId(0), optional_record)),
+                consumed: false,
+                arms: vec![
+                    ValueArm {
+                        pattern: Pattern::Record(vec![(0, Pattern::Lit(Lit::Int(1)))]),
+                        guard: None,
+                        value: ArmValue::Expr(proved),
+                    },
+                    ValueArm {
+                        pattern: Pattern::Wild,
+                        guard: None,
+                        value: ArmValue::Expr(lit(0)),
+                    },
+                ],
+            },
+            INT,
+        ))));
+        validate(&ir);
+        let StmtKind::Return(Some(Expr {
+            kind: ExprKind::Match { arms, .. },
+            ..
+        })) = &mut function(&mut ir).body.stmts[1].kind
+        else {
+            unreachable!()
+        };
+        arms[0].pattern = Pattern::Record(Vec::new());
+        rejects(&ir, "V5");
+    }
+    #[test]
+    fn effectful_guard_failures_do_not_reprove_mutable_state_in_later_arms() {
+        for is_let in [false, true] {
+            let (mut ir, optional) = optional_proof_ir();
+            let state = ItemRef::Own(ItemId(ir.items.len() as u32));
+            ir.items.push(Item {
+                origin: ORIGIN,
+                kind: ItemKind::State(StateCell {
+                    name: Name::User("current".into()),
+                    vis: Vis::Private,
+                    ty: optional,
+                    is_let,
+                    init: StateInit::Constant(expr(ExprKind::Lit(Lit::Null), optional)),
+                    locals: IdVec::new(),
+                }),
+            });
+            let mut gate = function(&mut ir).clone();
+            gate.name = Name::User("gate".into());
+            gate.result = BOOL;
+            gate.locals = IdVec::new();
+            gate.body = Block {
+                stmts: vec![stmt(StmtKind::Return(Some(expr(
+                    ExprKind::Lit(Lit::Bool(true)),
+                    BOOL,
+                ))))],
+            };
+            let callee = ItemRef::Own(ItemId(ir.items.len() as u32));
+            ir.items.push(Item {
+                kind: ItemKind::Fn(gate),
+                origin: ORIGIN,
+            });
+            let current = expr(
+                ExprKind::Use {
+                    place: Place {
+                        root: Root::State(state),
+                        steps: Vec::new(),
+                    },
+                    how: Use::Read,
+                },
+                optional,
+            );
+            let guard = expr(
+                ExprKind::Call(Call {
+                    callee: Callee::Fn(callee),
+                    type_args: Vec::new(),
+                    args: Vec::new(),
+                    hidden: Vec::new(),
+                    mark: OpMark {
+                        proof: Proof::NoCheck,
+                        zero_test: false,
+                        non_negative: false,
+                        in_index: false,
+                    },
+                    fit_test: false,
+                    scratch: Scratch::default(),
+                }),
+                BOOL,
+            );
+            let tested = Pattern::Lit(Lit::Int(1));
+            function(&mut ir)
+                .body
+                .stmts
+                .push(stmt(StmtKind::Return(Some(expr(
+                    ExprKind::Match {
+                        subject: Box::new(current.clone()),
+                        consumed: false,
+                        arms: vec![
+                            ValueArm {
+                                pattern: tested.clone(),
+                                guard: Some(guard),
+                                value: ArmValue::Expr(lit(1)),
+                            },
+                            ValueArm {
+                                pattern: tested,
+                                guard: None,
+                                value: ArmValue::Expr(expr(
+                                    ExprKind::Unwrap {
+                                        operand: Box::new(current),
+                                        proved: true,
+                                    },
+                                    INT,
+                                )),
+                            },
+                            ValueArm {
+                                pattern: Pattern::Wild,
+                                guard: None,
+                                value: ArmValue::Expr(lit(0)),
+                            },
+                        ],
+                    },
+                    INT,
+                )))));
+            if is_let {
+                rejects(&ir, "V5");
+            } else {
+                validate(&ir);
+            }
+        }
+    }
+
+    #[test]
+    fn raw_matches_cannot_pass_as_native_legalized_ir() {
+        for target in canoa_base::Target::ALL {
+            let mut ir = value_match();
+            ir.legal_for = Some(target);
+            rejects(&ir, "V14");
+        }
+    }
+}

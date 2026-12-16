@@ -770,6 +770,9 @@ impl<'a> Body<'a> {
                 }
                 self.expr(w, e);
             }
+            StmtKind::Match { .. } => {
+                unreachable!("V14: canonical match needs target legalization")
+            }
             StmtKind::If { cond, then, els } => self.if_stmt(w, cond, then, els),
             StmtKind::While { label, cond, body } => {
                 if let Some(label) = label {
@@ -1134,6 +1137,9 @@ impl<'a> Body<'a> {
                     }
                 }
                 w.text(&string_literal(&text));
+            }
+            ExprKind::Match { .. } => {
+                unreachable!("V14: canonical match needs target legalization")
             }
             ExprKind::Cond { cond, then, els } => {
                 w.text("(");

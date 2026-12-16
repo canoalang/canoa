@@ -791,6 +791,9 @@ impl<'a> Printer<'a> {
                 self.expr(w, fx, expr);
                 w.text(";");
             }
+            StmtKind::Match { .. } => {
+                unreachable!("V14: canonical match needs target legalization")
+            }
             StmtKind::If { cond, then, els } => self.if_stmt(w, fx, cond, then, els),
             StmtKind::While { label, cond, body } => {
                 self.label(w, fx, *label);
@@ -1323,6 +1326,9 @@ impl<'a> Printer<'a> {
                 self.seq(w, fx, Opd::Expr(lhs), Opd::Expr(rhs), &[A, T(" || "), B])
             }
             ExprKind::Template(template) => self.template(w, fx, template),
+            ExprKind::Match { .. } => {
+                unreachable!("V14: canonical match needs target legalization")
+            }
             ExprKind::Cond { cond, then, els } => {
                 w.text("(");
                 self.expr(w, fx, cond);
@@ -1425,7 +1431,7 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ArrayJoin => true,
                 },
             },
-            ExprKind::Cond { .. } => true,
+            ExprKind::Cond { .. } | ExprKind::Match { .. } => true,
         }
     }
 

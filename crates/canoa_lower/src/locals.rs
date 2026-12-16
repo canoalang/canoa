@@ -110,7 +110,7 @@ impl Quiet<'_> {
             ExprKind::Cond { cond, then, els } => {
                 self.expr(cond) && self.expr(then) && self.expr(els)
             }
-            ExprKind::Template(_) | ExprKind::Exit(_) => false,
+            ExprKind::Template(_) | ExprKind::Exit(_) | ExprKind::Match { .. } => false,
         }
     }
 }
@@ -421,6 +421,18 @@ fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
             read_expr(lhs, read);
             read_expr(rhs, read);
         }
+        ExprKind::Match { subject, arms, .. } => {
+            read_expr(subject, read);
+            for arm in arms {
+                if let Some(guard) = &arm.guard {
+                    read_expr(guard, read);
+                }
+                match &arm.value {
+                    ArmValue::Expr(value) => read_expr(value, read),
+                    ArmValue::Leave(body) => read_block(body, read),
+                }
+            }
+        }
         ExprKind::Cond { cond, then, els } => {
             read_expr(cond, read);
             read_expr(then, read);
@@ -434,6 +446,53 @@ fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
             }
         }
         ExprKind::Lit(_) => {}
+    }
+}
+fn read_block(body: &Block, read: &mut impl FnMut(LocalId)) {
+    for statement in &body.stmts {
+        match &statement.kind {
+            StmtKind::Let {
+                init: Some(value), ..
+            }
+            | StmtKind::Return(Some(value))
+            | StmtKind::Expr(value)
+            | StmtKind::Drop(value) => read_expr(value, read),
+            StmtKind::Assign { place, value, .. } => {
+                for index in place.indices() {
+                    read_expr(index, read);
+                }
+                read_expr(value, read);
+            }
+            StmtKind::If { cond, then, els } => {
+                read_expr(cond, read);
+                read_block(then, read);
+                read_block(els, read);
+            }
+            StmtKind::Match { subject, arms, .. } => {
+                read_expr(subject, read);
+                for arm in arms {
+                    if let Some(guard) = &arm.guard {
+                        read_expr(guard, read);
+                    }
+                    read_block(&arm.body, read);
+                }
+            }
+            StmtKind::While { cond, body, .. } => {
+                read_expr(cond, read);
+                read_block(body, read);
+            }
+            StmtKind::ForRange { range, body, .. } => {
+                read_expr(&range.from, read);
+                read_expr(&range.to, read);
+                read_block(body, read);
+            }
+            StmtKind::ForEach { over, body, .. } => {
+                read_expr(over, read);
+                read_block(body, read);
+            }
+            StmtKind::Scope(body) => read_block(body, read),
+            _ => {}
+        }
     }
 }
 /// The writes the pass may remove if the destination is never read.

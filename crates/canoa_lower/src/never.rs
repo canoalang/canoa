@@ -149,6 +149,18 @@ pub(crate) fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
                 vec![lhs]
             }
         }
+        ExprKind::Match { subject, arms, .. } => {
+            let mut values = vec![&**subject];
+            if conditional {
+                for arm in arms {
+                    values.extend(arm.guard.as_ref());
+                    if let ArmValue::Expr(value) = &arm.value {
+                        values.push(value);
+                    }
+                }
+            }
+            values
+        }
         ExprKind::Cond { cond, then, els } => {
             if conditional {
                 vec![cond, then, els]

@@ -352,8 +352,119 @@ impl Dump<'_> {
             self.scratch(s)
         )
     }
+    fn pattern(&self, pattern: &Pattern, subject: TypeId) -> String {
+        let base = match self.ir.types[subject] {
+            Type::Optional(inner) => inner,
+            _ => subject,
+        };
+        match pattern {
+            Pattern::Wild => "_".into(),
+            Pattern::Null => "null".into(),
+            Pattern::Bind { local, mark } => format!(
+                "{}{}",
+                match mark {
+                    BindMark::View => "view ".into(),
+                    BindMark::Moved => "move ".into(),
+                    BindMark::Copied(r) => format!("copy({}) ", reason(*r)),
+                },
+                name(&self.locals[*local].name)
+            ),
+            Pattern::Lit(literal) => self.expr(
+                &Expr {
+                    kind: ExprKind::Lit(literal.clone()),
+                    ty: base,
+                    origin: Origin::Made(canoa_base::Span::default()),
+                },
+                0,
+            ),
+            Pattern::Variant { variant, payload } => {
+                let variant =
+                    &self.ir.enum_variants(base).expect("enum pattern")[*variant as usize];
+                let fields = payload
+                    .as_ref()
+                    .map(|parts| {
+                        format!(
+                            "({})",
+                            parts
+                                .iter()
+                                .zip(&variant.fields)
+                                .map(|(part, field)| self.pattern(part, field.ty))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    })
+                    .unwrap_or_default();
+                format!(".{}{fields}", name(&variant.name))
+            }
+            Pattern::Tuple(parts) => {
+                let Type::Tuple(types) = &self.ir.types[base] else {
+                    unreachable!("tuple pattern")
+                };
+                format!(
+                    "[{}]",
+                    parts
+                        .iter()
+                        .zip(types)
+                        .map(|(part, ty)| self.pattern(part, *ty))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+            Pattern::Record(fields) => format!(
+                "{{ {} }}",
+                fields
+                    .iter()
+                    .map(|(index, part)| {
+                        let field = self
+                            .ir
+                            .record_field(base, *index as usize)
+                            .expect("record pattern");
+                        format!("{}: {}", name(field.name), self.pattern(part, field.ty))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Pattern::Or(parts) => parts
+                .iter()
+                .map(|part| self.pattern(part, subject))
+                .collect::<Vec<_>>()
+                .join(" | "),
+        }
+    }
     fn expr(&self, e: &Expr, parent: u8) -> String {
         let (text, prec) = match &e.kind {
+            ExprKind::Match {
+                subject,
+                arms,
+                consumed,
+            } => {
+                let mut text = format!(
+                    "match {}{} {{\n",
+                    self.expr(subject, 0),
+                    flag(*consumed, "consumed")
+                );
+                for arm in arms {
+                    text.push_str(&format!(
+                        "  {}{} => ",
+                        self.pattern(&arm.pattern, subject.ty),
+                        arm.guard
+                            .as_ref()
+                            .map(|guard| format!(" if {}", self.expr_at(guard, 0, 1)))
+                            .unwrap_or_default()
+                    ));
+                    match &arm.value {
+                        ArmValue::Expr(value) => text.push_str(&self.expr_at(value, 0, 1)),
+                        ArmValue::Leave(body) => {
+                            text.push_str("{\n");
+                            self.block(body, 2, &mut text);
+                            text.push_str("  }");
+                        }
+                    }
+                    text.push('\n');
+                }
+                text.push('}');
+                (text, 0)
+            }
             ExprKind::Lit(l) => (
                 match l {
                     Lit::Null => "null".into(),
@@ -631,6 +742,10 @@ impl Dump<'_> {
             text
         }
     }
+    fn expr_at(&self, value: &Expr, parent: u8, depth: usize) -> String {
+        self.expr(value, parent)
+            .replace('\n', &format!("\n{}", "  ".repeat(depth)))
+    }
     fn block(&self, b: &Block, depth: usize, out: &mut String) {
         for st in &b.stmts {
             out.push_str(&"  ".repeat(depth));
@@ -644,7 +759,7 @@ impl Dump<'_> {
                     out.push_str(&self.local(*local));
                     if let Some(e) = init {
                         out.push_str(" = ");
-                        out.push_str(&self.expr(e, 0));
+                        out.push_str(&self.expr_at(e, 0, depth));
                     }
                 }
                 StmtKind::Assign {
@@ -664,18 +779,43 @@ impl Dump<'_> {
                         Some(AssignOp::Div) => "/",
                         Some(AssignOp::Rem) => "%",
                     },
-                    self.expr(value, 0),
+                    self.expr_at(value, 0, depth),
                     self.marks(*mark, *scratch, op.is_some())
                 )),
-                StmtKind::Expr(e) => out.push_str(&self.expr(e, 0)),
-                StmtKind::Drop(e) => out.push_str(&format!("_ = {}", self.expr(e, 0))),
+                StmtKind::Expr(e) => out.push_str(&self.expr_at(e, 0, depth)),
+                StmtKind::Drop(e) => out.push_str(&format!("_ = {}", self.expr_at(e, 0, depth))),
+                StmtKind::Match {
+                    subject,
+                    arms,
+                    consumed,
+                } => {
+                    out.push_str(&format!(
+                        "match {}{} {{\n",
+                        self.expr_at(subject, 0, depth),
+                        flag(*consumed, "consumed")
+                    ));
+                    for arm in arms {
+                        out.push_str(&format!(
+                            "{}{}{} => {{\n",
+                            "  ".repeat(depth + 1),
+                            self.pattern(&arm.pattern, subject.ty),
+                            arm.guard
+                                .as_ref()
+                                .map(|guard| format!(" if {}", self.expr_at(guard, 0, depth + 1)))
+                                .unwrap_or_default()
+                        ));
+                        self.block(&arm.body, depth + 2, out);
+                        out.push_str(&format!("{}}}\n", "  ".repeat(depth + 1)));
+                    }
+                    out.push_str(&format!("{}}}", "  ".repeat(depth)));
+                }
                 StmtKind::Scope(b) => {
                     out.push_str("scope {\n");
                     self.block(b, depth + 1, out);
                     out.push_str(&format!("{}}}", "  ".repeat(depth)));
                 }
                 StmtKind::If { cond, then, els } => {
-                    out.push_str(&format!("if {} {{\n", self.expr(cond, 0)));
+                    out.push_str(&format!("if {} {{\n", self.expr_at(cond, 0, depth)));
                     self.block(then, depth + 1, out);
                     out.push_str(&format!("{}}}", "  ".repeat(depth)));
                     if !els.stmts.is_empty() {
@@ -688,7 +828,7 @@ impl Dump<'_> {
                     if let Some(l) = label {
                         out.push_str(&format!("{}: ", self.label(*l)));
                     }
-                    out.push_str(&format!("while {} {{\n", self.expr(cond, 0)));
+                    out.push_str(&format!("while {} {{\n", self.expr_at(cond, 0, depth)));
                     self.block(body, depth + 1, out);
                     out.push_str(&format!("{}}}", "  ".repeat(depth)));
                 }
@@ -704,9 +844,9 @@ impl Dump<'_> {
                     out.push_str(&format!(
                         "for {} in {}{}{} {{\n",
                         name(&self.locals[*counter].name),
-                        self.expr(&range.from, 0),
+                        self.expr_at(&range.from, 0, depth),
                         if range.closed { "..=" } else { "..<" },
-                        self.expr(&range.to, 0)
+                        self.expr_at(&range.to, 0, depth)
                     ));
                     self.block(body, depth + 1, out);
                     out.push_str(&format!("{}}}", "  ".repeat(depth)));
@@ -725,7 +865,7 @@ impl Dump<'_> {
                     out.push_str(&format!(
                         "for {} of {}{} {{\n",
                         name(&self.locals[*local].name),
-                        self.expr(over, 0),
+                        self.expr_at(over, 0, depth),
                         match kind {
                             LoopKind::Consume => " #consume",
                             LoopKind::View => "",
@@ -740,7 +880,7 @@ impl Dump<'_> {
                     out.push_str("return");
                     if let Some(e) = e {
                         out.push(' ');
-                        out.push_str(&self.expr(e, 0));
+                        out.push_str(&self.expr_at(e, 0, depth));
                     }
                 }
                 StmtKind::Break(l) | StmtKind::Continue(l) => {
