@@ -18,3 +18,4 @@ check/values-optional-chain-assignment.cn
 check/values-optional-chain-computed-place.cn
 check/types-optional-chain-redundant.cn
 check/types-optional-call-redundant.cn
+conformance/run/types/optional-coalesce

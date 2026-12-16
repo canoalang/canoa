@@ -1444,10 +1444,18 @@ impl<'a, 'b> Function<'a, 'b> {
                 let mut right_prefix = Vec::new();
                 let rhs = self.expr(right, &mut right_prefix, false);
                 if op == h::BinOp::Coalesce {
-                    if !matches!(self.ctx.out.types[lhs.ty], i::Type::Optional(_)) {
+                    let i::Type::Optional(inner) = self.ctx.out.types[lhs.ty] else {
                         return self.convert_and_store(lhs, ty, store);
-                    }
-                    if !right_prefix.is_empty() {
+                    };
+                    if !right_prefix.is_empty()
+                        || inner != ty
+                        || matches!(rhs.kind, i::ExprKind::Template(_))
+                    {
+                        let lhs = if matches!(lhs.kind, i::ExprKind::Use { .. }) {
+                            lhs
+                        } else {
+                            self.temp(lhs, out)
+                        };
                         let bool_ty = self.primitive(i::Type::Bool);
                         let cond = i::Expr {
                             kind: i::ExprKind::Binary {
@@ -1464,18 +1472,19 @@ impl<'a, 'b> Function<'a, 'b> {
                             ty: bool_ty,
                             origin,
                         };
-                        let i::Type::Optional(inner) = self.ctx.out.types[lhs.ty] else {
-                            unreachable!()
+                        let i::ExprKind::Use { mut place, .. } = lhs.kind else {
+                            unreachable!("captured optional receiver")
                         };
+                        place.steps.push(i::Step::Unwrap { proved: true });
                         let present = i::Expr {
-                            kind: i::ExprKind::Unwrap {
-                                operand: Box::new(lhs),
-                                proved: true,
+                            kind: i::ExprKind::Use {
+                                place,
+                                how: i::Use::Read,
                             },
                             ty: inner,
                             origin,
                         };
-                        let present = self.convert_and_store(present, ty, store);
+                        let present = self.convert_and_store(present, ty, true);
                         return self.conditional(
                             cond,
                             (present, Vec::new()),
