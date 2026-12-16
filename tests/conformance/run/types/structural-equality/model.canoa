@@ -1,0 +1,3 @@
+export type Node = { value: float, next: Node? }
+export fn leaf(value: float): Node { return { value: value, next: null } }
+export fn equal_here(a: Node, b: Node): bool { return a == b }

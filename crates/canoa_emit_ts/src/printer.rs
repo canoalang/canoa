@@ -276,6 +276,11 @@ impl Fx<'_> {
             {
                 format!("_{text}")
             }
+            Name::Made(name)
+                if local.unused && matches!(local.kind, LocalKind::Param | LocalKind::LoopVar) =>
+            {
+                format!("_{}", name.canonical())
+            }
             name => spell(name),
         }
     }

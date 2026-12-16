@@ -338,7 +338,7 @@ impl BodyCheck<'_, '_> {
 }
 
 // A sign does not prevent a numeric literal from receiving float context.
-fn numeric_literal(body: &crate::Body, mut value: ExprId) -> Option<bool> {
+pub(super) fn numeric_literal(body: &crate::Body, mut value: ExprId) -> Option<bool> {
     loop {
         match &body.exprs[value] {
             Expr::Unary(UnOp::Neg, inner) => value = *inner,

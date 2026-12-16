@@ -1,0 +1,4 @@
+left
+right
+promoted
+ok equality

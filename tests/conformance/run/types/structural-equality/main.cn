@@ -1,0 +1,81 @@
+import { Node, leaf, equal_here } from "./model"
+type Box = { values: (float?)[], name: string }
+type Tree = { value: int, children: Tree[] }
+fn left(): int[] { print("left"); return [1, 2] }
+fn right(): int[] { print("right"); return [1, 2] }
+fn optional(value: int): int? { return value }
+fn promoted(): int { print("promoted"); return 3 }
+fn floating(value: float): float? { return value }
+fn empty_integer(): int? { return null }
+fn empty_float(): float? { return null }
+fn maybe_array(value: bool): int[]? { if (value) { return [1, 2] }; return null }
+export fn main() {
+  const a = [1, 2]
+  assert(a == [1, 2]); assert(a != [1, 3]); assert(a != [1])
+  const empty: int[] = []
+  const other_empty: int[] = []
+  assert(empty == other_empty); assert(empty != a)
+  assert(empty == []); assert([] == empty); assert(a != [])
+  assert([] != maybe_array(true)); assert(maybe_array(true) != [])
+  assert(left() == right())
+  assert(promoted() == floating(3))
+  assert(maybe_array(true) == a)
+  assert(a == maybe_array(true))
+  assert(maybe_array(false) == maybe_array(false))
+  assert(maybe_array(true) != maybe_array(false))
+  const nothing = {}
+  assert(nothing == {})
+  assert([[1], [2, 3]] == [[1], [2, 3]])
+  assert([[1], [2, 3]] != [[1], [2]])
+  const p: [int, string] = [1, "a"]
+  const q: [int, string] = [1, "a"]
+  const r: [int, string] = [1, "b"]
+  assert(p == q); assert(p != r)
+  assert({ x: 1, name: "a" } == { x: 1, name: "a" })
+  assert({ x: [1], name: "a" } != { x: [2], name: "a" })
+  const box: Box = { values: [1, null, -0.0], name: "é" }
+  const same: Box = { values: [1, null, 0.0], name: "é" }
+  const different: Box = { values: [1, 2, 0.0], name: "é" }
+  assert(box == same); assert(box != different)
+  const bad: Box = { values: [float.NaN], name: "nan" }
+  assert(bad != bad)
+  const floats: float[] = [float.NaN]
+  assert(floats != floats)
+  const maybe_nan: float? = float.NaN
+  assert(maybe_nan != maybe_nan)
+  assert(optional(3) == 3)
+  assert(floating(3) == floating(3))
+  assert(floating(3) != floating(4))
+  assert(floating(float.NaN) != floating(float.NaN))
+  assert(empty_integer() == empty_integer())
+  assert(empty_float() == empty_float())
+  assert(optional(3) != empty_integer())
+  assert(empty_float() != floating(3))
+  assert(floating(3) == 3); assert(3 == floating(3))
+  assert(-9007199254740992 == floating(-9007199254740992.0))
+  assert(floating(-9007199254740992.0) == -9007199254740992)
+  const maybe_float: float? = 1.0
+  assert(maybe_float == 1)
+  assert(optional(3) == optional(3)); assert(optional(3) != optional(4))
+  const null_a: int? = null
+  const null_b: int? = null
+  assert(null_a == null_b); assert(null_a != optional(1))
+  assert(optional(1) != null_b)
+  const one = leaf(1)
+  const same_one = leaf(1)
+  assert(one == same_one); assert(equal_here(one, same_one))
+  const two: Node = { value: 2, next: one }
+  const same_two: Node = { value: 2, next: same_one }
+  assert(two == same_two); assert(two != one)
+  const nan_node = leaf(float.NaN)
+  assert(nan_node != nan_node)
+  const tree: Tree = { value: 1, children: [{ value: 2, children: [] }] }
+  let copy = tree
+  assert(copy == tree)
+  copy.children[0].value = 3
+  assert(copy != tree)
+  const nullable: int[]? = [1, 2]
+  assert(nullable == a)
+  assert("é" != "é")
+  print("ok equality")
+}

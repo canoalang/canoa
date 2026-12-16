@@ -1,0 +1,10 @@
+export fn invalid(a: int[], b: string[], c: int?) {
+  print(a == b) //~ operator-types
+  print(a != 1) //~ operator-types
+  print(c == "wrong") //~ operator-types
+}
+export fn no_nested_conversion(a: int?, b: float?, c: float) {
+  print(a == b) //~ operator-types
+  print(b == a) //~ operator-types
+  print(a == c) //~ operator-types
+}

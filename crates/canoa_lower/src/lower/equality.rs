@@ -1,0 +1,406 @@
+//! Structural equality bodies shared by all targets (TYP7, VAL10).
+use super::*;
+
+const BOOL: i::TypeId = i::TypeId(2);
+const INT: i::TypeId = i::TypeId(3);
+
+fn expr(kind: i::ExprKind, ty: i::TypeId, origin: i::Origin) -> i::Expr {
+    i::Expr { kind, ty, origin }
+}
+fn boolean(value: bool, origin: i::Origin) -> i::Expr {
+    expr(i::ExprKind::Lit(i::Lit::Bool(value)), BOOL, origin)
+}
+fn read(local: i::LocalId, ty: i::TypeId, origin: i::Origin) -> i::Expr {
+    expr(
+        i::ExprKind::Use {
+            place: i::Place {
+                root: i::Root::Local(local),
+                steps: Vec::new(),
+            },
+            how: i::Use::Read,
+        },
+        ty,
+        origin,
+    )
+}
+fn project(mut value: i::Expr, step: i::Step, ty: i::TypeId) -> i::Expr {
+    let i::ExprKind::Use { place, .. } = &mut value.kind else {
+        unreachable!()
+    };
+    place.steps.push(step);
+    value.ty = ty;
+    value
+}
+fn binary(op: i::BinOp, lhs: i::Expr, rhs: i::Expr, origin: i::Origin) -> i::Expr {
+    expr(
+        i::ExprKind::Binary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+            mark: mark(false, false),
+            scratch: i::Scratch::default(),
+        },
+        BOOL,
+        origin,
+    )
+}
+fn returned(value: i::Expr, origin: i::Origin) -> i::Stmt {
+    stmt(i::StmtKind::Return(Some(value)), origin)
+}
+fn conditional(cond: i::Expr, value: i::Expr, origin: i::Origin) -> i::Stmt {
+    stmt(
+        i::StmtKind::If {
+            cond,
+            then: i::Block {
+                stmts: vec![returned(value, origin)],
+            },
+            els: i::Block::default(),
+        },
+        origin,
+    )
+}
+
+impl Module<'_> {
+    pub(super) fn prepare_equality(&mut self, source_items: u32) {
+        // Named helpers stand with their declaration, including types only used
+        // by another field. Structural helpers follow all source items.
+        for def in self.decl_order.clone() {
+            self.type_of(&h::Ty::Named(def, Box::new([])));
+        }
+        self.prepare_finite_values();
+        let types: Vec<_> = self
+            .out
+            .types
+            .iter()
+            .map(|(ty, kind)| (ty, kind.clone()))
+            .collect();
+        for (ty, kind) in types {
+            let reference = match kind {
+                i::Type::Named { decl, .. } => {
+                    let def = self.decl_order[decl.index()];
+                    if def.file == self.file {
+                        i::ItemRef::Own(self.eq_own[&def])
+                    } else {
+                        let declaration = &self.out.decls[decl];
+                        let module = declaration.module.clone();
+                        let source = declaration.source.clone();
+                        let mut func = self.equality_head(ty);
+                        func.vis = i::Vis::Export;
+                        let id = self.out.others.push(i::OtherItem {
+                            module: module.clone(),
+                            source: source.clone(),
+                            kind: i::OtherKind::Derived(i::Derived {
+                                kind: i::DerivedKind::Eq,
+                                of: ty,
+                                func,
+                                native: false,
+                            }),
+                        });
+                        i::ItemRef::Other(id)
+                    }
+                }
+                i::Type::Optional(_)
+                | i::Type::Array(_)
+                | i::Type::Tuple(_)
+                | i::Type::Shape { .. } => {
+                    let id = i::ItemId(source_items + self.eq_structural.len() as u32);
+                    self.eq_structural.push(ty);
+                    i::ItemRef::Own(id)
+                }
+                _ => continue,
+            };
+            self.eq_fns.insert(ty, reference);
+        }
+    }
+    // TYP7's least solution for finite record/tuple values. Collections can be
+    // empty and optionals can be null, independently of their element type.
+    fn prepare_finite_values(&mut self) {
+        let mut pending = vec![0; self.out.types.len()];
+        let mut dependents = vec![Vec::new(); self.out.types.len()];
+        let mut ready = Vec::new();
+        for (ty, kind) in self.out.types.iter() {
+            if *kind == i::Type::Never {
+                continue;
+            }
+            let parts: Vec<_> = match kind {
+                i::Type::Tuple(parts) => parts.clone(),
+                i::Type::Named { .. } | i::Type::Shape { .. } => self
+                    .out
+                    .record_fields(ty)
+                    .expect("record finite values")
+                    .iter()
+                    .map(|field| field.ty)
+                    .collect(),
+                _ => Vec::new(),
+            };
+            pending[ty.index()] = parts.len();
+            if parts.is_empty() {
+                ready.push(ty);
+            }
+            for part in parts {
+                dependents[part.index()].push(ty);
+            }
+        }
+        self.eq_finite = vec![false; self.out.types.len()];
+        while let Some(ty) = ready.pop() {
+            self.eq_finite[ty.index()] = true;
+            for &parent in &dependents[ty.index()] {
+                pending[parent.index()] -= 1;
+                if pending[parent.index()] == 0 {
+                    ready.push(parent);
+                }
+            }
+        }
+    }
+    pub(super) fn finish_equality(&mut self) {
+        for ty in self.eq_structural.clone() {
+            assert_eq!(
+                self.eq_fns[&ty],
+                i::ItemRef::Own(i::ItemId(self.out.items.len() as u32))
+            );
+            let derived = self.equality_function(ty);
+            self.out.items.push(i::Item {
+                origin: i::Origin::Made(Span::default()),
+                kind: i::ItemKind::Derived(derived),
+            });
+        }
+    }
+    fn equality_head(&self, ty: i::TypeId) -> i::Func {
+        let origin = i::Origin::Made(Span::default());
+        let (of, vis) = if let i::Type::Named { decl, .. } = self.out.types[ty] {
+            let declaration = &self.out.decls[decl];
+            let i::Name::User(ref name) = declaration.name else {
+                unreachable!()
+            };
+            (
+                i::DerivedOf::Named(name.clone()),
+                if declaration.vis == i::Vis::Private {
+                    i::Vis::Private
+                } else {
+                    i::Vis::Export
+                },
+            )
+        } else {
+            let index = self
+                .eq_structural
+                .iter()
+                .position(|candidate| *candidate == ty)
+                .expect("prepared structural equality");
+            (i::DerivedOf::Numbered(index as u32 + 1), i::Vis::Private)
+        };
+        let mut locals = IdVec::new();
+        let params = (0..2)
+            .map(|index| {
+                let local = locals.push(i::Local {
+                    name: i::Name::Made(i::MadeName::DerivedArg(index)),
+                    ty,
+                    kind: i::LocalKind::Param,
+                    repr: i::LocalRepr::Plain,
+                    changed: false,
+                    unused: false,
+                    counter: None,
+                    origin,
+                });
+                i::Param {
+                    local,
+                    mode: i::ParamMode::Read,
+                }
+            })
+            .collect();
+        i::Func {
+            name: i::Name::Made(i::MadeName::Derived {
+                kind: i::DerivedKind::Eq,
+                of,
+            }),
+            vis,
+            params,
+            result: BOOL,
+            is_async: false,
+            isolation: i::Isolation::Nonisolated,
+            kotlin_inline: false,
+            locals,
+            labels: IdVec::new(),
+            body: i::Block::default(),
+        }
+    }
+    pub(super) fn equal(&self, lhs: i::Expr, rhs: i::Expr, origin: i::Origin) -> i::Expr {
+        self.equal_as(lhs.ty, lhs, rhs, origin)
+    }
+    pub(super) fn equal_as(
+        &self,
+        ty: i::TypeId,
+        lhs: i::Expr,
+        rhs: i::Expr,
+        origin: i::Origin,
+    ) -> i::Expr {
+        if let Some(reference) = self.eq_fns.get(&ty) {
+            expr(
+                i::ExprKind::Call(call(
+                    i::Callee::Fn(*reference),
+                    vec![i::Arg::Value(lhs), i::Arg::Value(rhs)],
+                    false,
+                    false,
+                )),
+                BOOL,
+                origin,
+            )
+        } else if matches!(self.out.types[ty], i::Type::Void | i::Type::Never) {
+            boolean(true, origin)
+        } else {
+            binary(i::BinOp::Eq, lhs, rhs, origin)
+        }
+    }
+    pub(super) fn equality_function(&self, ty: i::TypeId) -> i::Derived {
+        let origin = i::Origin::Made(Span::default());
+        let mut func = self.equality_head(ty);
+        if !self.eq_finite[ty.index()] {
+            // This type remains Equatable, but no pair of its values exists.
+            func.body.stmts.push(stmt(i::StmtKind::Unreachable, origin));
+            return i::Derived {
+                kind: i::DerivedKind::Eq,
+                of: ty,
+                func,
+                native: false,
+            };
+        }
+        let lhs = read(i::LocalId(0), ty, origin);
+        let rhs = read(i::LocalId(1), ty, origin);
+        match &self.out.types[ty] {
+            i::Type::Optional(inner) => {
+                let null = expr(i::ExprKind::Lit(i::Lit::Null), ty, origin);
+                func.body.stmts.push(conditional(
+                    binary(i::BinOp::Eq, lhs.clone(), null.clone(), origin),
+                    binary(i::BinOp::Eq, rhs.clone(), null.clone(), origin),
+                    origin,
+                ));
+                func.body.stmts.push(conditional(
+                    binary(i::BinOp::Eq, rhs.clone(), null, origin),
+                    boolean(false, origin),
+                    origin,
+                ));
+                let lhs = project(lhs, i::Step::Unwrap { proved: true }, *inner);
+                let rhs = project(rhs, i::Step::Unwrap { proved: true }, *inner);
+                func.body
+                    .stmts
+                    .push(returned(self.equal(lhs, rhs, origin), origin));
+            }
+            i::Type::Array(element) => {
+                let length = |value| {
+                    expr(
+                        i::ExprKind::Call(call(
+                            i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
+                            vec![i::Arg::Value(value)],
+                            false,
+                            false,
+                        )),
+                        INT,
+                        origin,
+                    )
+                };
+                func.body.stmts.push(conditional(
+                    binary(
+                        i::BinOp::Ne,
+                        length(lhs.clone()),
+                        length(rhs.clone()),
+                        origin,
+                    ),
+                    boolean(false, origin),
+                    origin,
+                ));
+                let counter = func.locals.push(i::Local {
+                    name: i::Name::Temp {
+                        prefix: i::TempPrefix::I,
+                        n: 1,
+                    },
+                    ty: INT,
+                    kind: i::LocalKind::LoopVar,
+                    repr: i::LocalRepr::Plain,
+                    changed: false,
+                    unused: false,
+                    counter: Some(i::CounterMark::Counter64),
+                    origin,
+                });
+                let step = i::Step::Index {
+                    index: Box::new(read(counter, INT, origin)),
+                    check: i::IndexCheck {
+                        elem_may_be_null: matches!(self.out.types[*element], i::Type::Optional(_)),
+                    },
+                };
+                let equal = self.equal(
+                    project(lhs.clone(), step.clone(), *element),
+                    project(rhs, step, *element),
+                    origin,
+                );
+                let different = expr(
+                    i::ExprKind::Unary {
+                        op: i::UnOp::Not,
+                        operand: Box::new(equal),
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    BOOL,
+                    origin,
+                );
+                func.body.stmts.push(stmt(
+                    i::StmtKind::ForRange {
+                        label: None,
+                        counter,
+                        range: i::RangeExpr {
+                            from: Box::new(expr(i::ExprKind::Lit(i::Lit::Int(0)), INT, origin)),
+                            to: Box::new(length(lhs)),
+                            closed: false,
+                        },
+                        body: i::Block {
+                            stmts: vec![conditional(different, boolean(false, origin), origin)],
+                        },
+                    },
+                    origin,
+                ));
+                func.body
+                    .stmts
+                    .push(returned(boolean(true, origin), origin));
+            }
+            kind => {
+                let fields: Vec<_> = match kind {
+                    i::Type::Tuple(parts) => parts
+                        .iter()
+                        .enumerate()
+                        .map(|(index, ty)| (i::Step::Elem(index as u32), *ty))
+                        .collect(),
+                    _ => self
+                        .out
+                        .record_fields(ty)
+                        .expect("record equality")
+                        .iter()
+                        .enumerate()
+                        .map(|(index, field)| (i::Step::Field(index as u32), field.ty))
+                        .collect(),
+                };
+                let value = fields
+                    .into_iter()
+                    .map(|(step, ty)| {
+                        self.equal(
+                            project(lhs.clone(), step.clone(), ty),
+                            project(rhs.clone(), step, ty),
+                            origin,
+                        )
+                    })
+                    .reduce(|left, right| {
+                        expr(
+                            i::ExprKind::And(Box::new(left), Box::new(right)),
+                            BOOL,
+                            origin,
+                        )
+                    })
+                    .unwrap_or_else(|| boolean(true, origin));
+                func.body.stmts.push(returned(value, origin));
+            }
+        }
+        i::Derived {
+            kind: i::DerivedKind::Eq,
+            of: ty,
+            func,
+            native: false,
+        }
+    }
+}

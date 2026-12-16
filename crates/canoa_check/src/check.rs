@@ -1,6 +1,7 @@
 //! Step 3: the check of one file (architecture, section 9).
 
 mod collections;
+mod equality;
 mod loops;
 mod names;
 mod narrow;
@@ -2610,7 +2611,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if !matches!(self.table.values[base], TypeData::Int | TypeData::Float) {
             return None;
         }
-        let base = if matches!(self.body.exprs[literal], Expr::Lit(Lit::Float(_))) {
+        let base = if collections::numeric_literal(self.body, literal) == Some(true) {
             self.table.put(TypeData::Float)
         } else {
             base
@@ -2875,23 +2876,29 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             return self.table.put(TypeData::Bool);
         }
-        // The surrounding expected type does not reach arithmetic operands (TYP8).
-        let (left_ty, right_ty) = if matches!(self.body.exprs[left], Expr::Lit(Lit::Int(_)))
-            && !matches!(self.body.exprs[right], Expr::Lit(_))
-        {
+        // A context operand gets its type from the standalone operand (TYP8).
+        let left_number = collections::numeric_literal(self.body, left).is_some();
+        let right_number = collections::numeric_literal(self.body, right).is_some();
+        let left_context = left_number || self.empty_array(left);
+        let right_context = right_number || self.empty_array(right);
+        let (left_ty, right_ty) = if left_context && !right_context {
             let right_ty = self.value(right, None);
-            let expected = Some(right_ty)
-                .filter(|t| matches!(self.table.values[*t], TypeData::Int | TypeData::Float));
-            (self.value(left, expected), right_ty)
-        } else {
-            let left_ty = self.value(left, None);
-            let expected = if matches!(self.body.exprs[right], Expr::Lit(Lit::Int(_))) {
-                Some(left_ty)
-                    .filter(|t| matches!(self.table.values[*t], TypeData::Int | TypeData::Float))
+            let expected = if left_number {
+                self.number_context(right_ty, left)
             } else {
-                None
+                Some(right_ty)
+            };
+            (self.value(left, expected), right_ty)
+        } else if right_context && !left_context {
+            let left_ty = self.value(left, None);
+            let expected = if right_number {
+                self.number_context(left_ty, right)
+            } else {
+                Some(left_ty)
             };
             (left_ty, self.value(right, expected))
+        } else {
+            (self.value(left, None), self.value(right, None))
         };
         if matches!(self.table.values[left_ty], TypeData::Error)
             || matches!(self.table.values[right_ty], TypeData::Error)
@@ -2986,6 +2993,32 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if left_ty == right_ty && matches!(a, TypeData::String) && op == BinOp::Add {
             return left_ty;
         }
+        let equality_type = if self.table.fits(left_ty, right_ty) {
+            Some(right_ty)
+        } else if self.table.fits(right_ty, left_ty) {
+            Some(left_ty)
+        } else {
+            None
+        };
+        if matches!(op, BinOp::Eq | BinOp::Ne)
+            && let Some(common) = equality_type
+        {
+            if let Some(reason) = self.equality_problem(common) {
+                self.error(
+                    "not-equatable",
+                    self.spans.exprs[id],
+                    format!(
+                        "`{}` has no `==`: {reason}.",
+                        self.table.text(common, self.sigs)
+                    ),
+                );
+            }
+            self.out.exprs[left] = common;
+            self.out.exprs[right] = common;
+            return self.table.put(TypeData::Bool);
+        }
+        let a = &self.table.values[left_ty];
+        let b = &self.table.values[right_ty];
         let key = if op == BinOp::Add
             && (matches!(a, TypeData::String) || matches!(b, TypeData::String))
         {
@@ -5698,6 +5731,23 @@ export fn main() {
         assert_eq!(view.reach_error.len(), 2);
         assert!(facts.get(FnKey::Test(FileId(10), 99)).unknown);
     }
+    #[test]
+    fn equality_checks_long_recursive_type_graphs_without_stack_growth() {
+        let count = 4096;
+        let mut source = String::new();
+        for index in 0..count {
+            source.push_str(&format!(
+                "export type Link{index} = {{ next: Link{}? }}\n",
+                (index + 1) % count
+            ));
+        }
+        source.push_str("export fn same(left: Link0, right: Link0): bool { return left == right }\nexport fn main() {}\n");
+        let (hir, signatures, typed) = checked(&source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(signatures.errors.is_empty(), "{:?}", signatures.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+    }
+
     #[test]
     fn reports_errors_without_cascades() {
         for (source, key) in [

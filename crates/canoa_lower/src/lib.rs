@@ -226,6 +226,36 @@ mod source_tests {
     }
 
     #[test]
+    fn structural_equality_has_typed_derived_heads() {
+        use canoa_ir::{DerivedKind, ItemKind, Type};
+        let ir = from_source(
+            "type Loop = { again: Loop }; type Node = { value: int, next: Node? }; export fn main() { const a: Node = { value: 1, next: null }; const b = a; assert(a == b); assert([[1]] == [[1]]) }",
+        );
+        canoa_ir::validate(&ir);
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+        assert!(ir.items.iter().any(|item| matches!(&item.kind, ItemKind::Derived(derived) if derived.kind == DerivedKind::Eq && matches!(derived.func.body.stmts.as_slice(), [canoa_ir::Stmt { kind: canoa_ir::StmtKind::Unreachable, .. }]))));
+        let mut wrong = ir;
+        let boolean = wrong
+            .types
+            .iter()
+            .find_map(|(ty, kind)| (*kind == Type::Bool).then_some(ty))
+            .unwrap();
+        let derived = wrong
+            .items
+            .iter_mut()
+            .find_map(|item| match &mut item.kind {
+                ItemKind::Derived(derived) if derived.kind == DerivedKind::Eq => Some(derived),
+                _ => None,
+            })
+            .unwrap();
+        assert_ne!(derived.of, boolean);
+        derived.of = boolean;
+        assert!(std::panic::catch_unwind(|| canoa_ir::validate(&wrong)).is_err());
+    }
+
+    #[test]
     fn nonreturning_array_iterables_validate_on_every_target() {
         let ir = from_source(include_str!(
             "../../../tests/conformance/run/types/arrays-iteration-never/main.cn"

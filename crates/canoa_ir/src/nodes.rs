@@ -48,6 +48,7 @@ pub enum Name {
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum MadeName {
     DerivedValue,
+    DerivedArg(u8),
     DefaultField { ty: Box<str>, field: Box<str> },
     Derived { kind: DerivedKind, of: DerivedOf },
 }
@@ -57,12 +58,14 @@ impl MadeName {
     pub fn canonical(&self) -> String {
         match self {
             MadeName::DerivedValue => "cn_v".into(),
+            MadeName::DerivedArg(index) => format!("cn_a{index}"),
             MadeName::DefaultField { ty, field } => format!("cn_default_{ty}_{field}"),
-            MadeName::Derived {
-                kind: DerivedKind::Copy,
-                of,
-            } => format!(
-                "cn_copy_{}",
+            MadeName::Derived { kind, of } => format!(
+                "cn_{}_{}",
+                match kind {
+                    DerivedKind::Copy => "copy",
+                    DerivedKind::Eq => "eq",
+                },
                 match of {
                     DerivedOf::Named(name) => name.to_string(),
                     DerivedOf::Numbered(number) => number.to_string(),
@@ -386,6 +389,7 @@ pub struct NativeDerives {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum DerivedKind {
     Copy,
+    Eq,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]

@@ -1,3 +1,5 @@
+mod equality;
+
 use canoa_base::{FileId, FxHashMap, IdVec, Idx, Span, Symbol};
 use canoa_check as h;
 use canoa_ir as i;
@@ -59,6 +61,7 @@ pub(crate) fn lower(
     let mut own = FxHashMap::default();
     let mut default_own = FxHashMap::default();
     let mut copy_own = FxHashMap::default();
+    let mut eq_own = FxHashMap::default();
     let mut record_items = FxHashMap::default();
     let mut index = 0;
     for (hir_id, item) in hir.items.iter() {
@@ -77,6 +80,8 @@ pub(crate) fn lower(
                 }
             }
             copy_own.insert(def, i::ItemId(index));
+            index += 1;
+            eq_own.insert(def, i::ItemId(index));
             index += 1;
         } else if matches!(
             item.kind,
@@ -99,6 +104,10 @@ pub(crate) fn lower(
         own,
         default_own,
         copy_own,
+        eq_own,
+        eq_fns: FxHashMap::default(),
+        eq_structural: Vec::new(),
+        eq_finite: Vec::new(),
         copy_other: FxHashMap::default(),
         default_other: FxHashMap::default(),
         record_items,
@@ -147,6 +156,7 @@ pub(crate) fn lower(
         ctx.type_ids.push(id);
     }
     ctx.finish_declarations();
+    ctx.prepare_equality(index);
     for (id, item) in hir.items.iter() {
         if let h::ItemKind::Record { fields, .. } = &item.kind {
             let def = h::DefId {
@@ -197,6 +207,13 @@ pub(crate) fn lower(
             let origin = i::Origin::Made(hir.index.items[id]);
             let derived = ctx.copy_function(def, origin);
             assert_eq!(ctx.copy_own[&def].index(), ctx.out.items.len());
+            ctx.out.items.push(i::Item {
+                kind: i::ItemKind::Derived(derived),
+                origin,
+            });
+            let ty = ctx.type_of(&h::Ty::Named(def, Box::new([])));
+            let derived = ctx.equality_function(ty);
+            assert_eq!(ctx.eq_own[&def].index(), ctx.out.items.len());
             ctx.out.items.push(i::Item {
                 kind: i::ItemKind::Derived(derived),
                 origin,
@@ -303,6 +320,7 @@ pub(crate) fn lower(
             // Added after source items below, so all preassigned own item references keep their number.
         }
     }
+    ctx.finish_equality();
     if sigs.entry == Some(file)
         && let Some((id, item)) = hir.items.iter().find(|(_, item)| {
             item.parent.is_none()
@@ -400,6 +418,10 @@ struct Module<'a> {
     other: FxHashMap<h::DefId, i::OtherId>,
     default_own: FxHashMap<(h::DefId, u32), i::ItemId>,
     copy_own: FxHashMap<h::DefId, i::ItemId>,
+    eq_own: FxHashMap<h::DefId, i::ItemId>,
+    eq_fns: FxHashMap<i::TypeId, i::ItemRef>,
+    eq_structural: Vec<i::TypeId>,
+    eq_finite: Vec<bool>,
     copy_other: FxHashMap<h::DefId, i::OtherId>,
     default_other: FxHashMap<(h::DefId, u32), i::OtherId>,
     record_items: FxHashMap<h::DefId, h::ItemId>,
@@ -1887,6 +1909,9 @@ impl<'a, 'b> Function<'a, 'b> {
                     return self.convert_and_store(value, ty, store);
                 }
                 let lhs = self.expr(left, out, false);
+                if self.ctx.out.types[lhs.ty] == i::Type::Never {
+                    return lhs;
+                }
                 // A stable test must keep the identity of its source place (V5).
                 // Lazy operands are evaluated once by their branch form itself.
                 let keep = matches!(op, h::BinOp::And | h::BinOp::Or)
@@ -2005,12 +2030,37 @@ impl<'a, 'b> Function<'a, 'b> {
                     }
                 } else {
                     out.extend(right_prefix);
+                    if self.ctx.out.types[rhs.ty] == i::Type::Never {
+                        return rhs;
+                    }
                     let rhs = if simple(&rhs) || tested.is_some() && stable_read(&rhs) {
                         rhs
                     } else {
                         self.temp(rhs, out)
                     };
                     let lhs_type = self.ctx.out.types[lhs.ty].clone();
+                    let common = self.ctx.type_ids[self.typed.exprs[left].index()];
+                    if matches!(op, h::BinOp::Eq | h::BinOp::Ne)
+                        && tested.is_none()
+                        && self.ctx.eq_fns.contains_key(&common)
+                    {
+                        let equal = self.ctx.equal_as(common, lhs, rhs, origin);
+                        let value = if op == h::BinOp::Eq {
+                            equal
+                        } else {
+                            i::Expr {
+                                kind: i::ExprKind::Unary {
+                                    op: i::UnOp::Not,
+                                    operand: Box::new(equal),
+                                    mark: mark(false, false),
+                                    scratch: i::Scratch::default(),
+                                },
+                                ty,
+                                origin,
+                            }
+                        };
+                        return self.convert_and_store(value, ty, store);
+                    }
                     i::ExprKind::Binary {
                         op: binary(op),
                         lhs: Box::new(lhs),

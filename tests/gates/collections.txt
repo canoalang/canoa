@@ -55,3 +55,8 @@ check/types-array-in-place.cn
 conformance/run/types/arrays-in-place
 conformance/run/types/arrays-in-place-null
 conformance/run/types/arrays-in-place-outside
+check/types-equality.cn
+conformance/run/types/structural-equality
+conformance/run/types/structural-equality-right-exit
+conformance/run/types/structural-equality-left-exit
+conformance/run/types/record-native-names

@@ -125,6 +125,23 @@ pub fn validate(ir: &FileIr) {
                         item.origin,
                     );
                 }
+                if let ItemKind::Derived(derived) = &item.kind
+                    && derived.kind == DerivedKind::Eq
+                {
+                    v.ty(derived.of, item.origin);
+                    require(
+                        f.params.len() == 2 && ir.types[f.result] == Type::Bool,
+                        "V3",
+                        item.origin,
+                    );
+                    for param in &f.params {
+                        require(
+                            param.mode == ParamMode::Read && f.locals[param.local].ty == derived.of,
+                            "V3",
+                            item.origin,
+                        );
+                    }
+                }
                 v.block(&f.body);
                 v.finish();
             }

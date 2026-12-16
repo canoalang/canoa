@@ -11,7 +11,8 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     }
     for item in &mut ir.items {
         if let ItemKind::Derived(derived) = &mut item.kind {
-            derived.native = matches!(caps.target, Target::Rust | Target::Swift);
+            derived.native = derived.kind == DerivedKind::Copy
+                && matches!(caps.target, Target::Rust | Target::Swift);
         }
         match &mut item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
@@ -67,7 +68,8 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     }
     for index in 0..ir.others.len() {
         if let OtherKind::Derived(derived) = &mut ir.others[OtherId(index as u32)].kind {
-            derived.native = matches!(caps.target, Target::Rust | Target::Swift);
+            derived.native = derived.kind == DerivedKind::Copy
+                && matches!(caps.target, Target::Rust | Target::Swift);
         }
     }
     crate::locals::run(&mut ir, !caps.code_after_never);
