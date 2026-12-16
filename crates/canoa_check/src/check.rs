@@ -2119,6 +2119,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | "clear"
                         | "swap"
                         | "reverse"
+                        | "slice"
                 ) =>
             {
                 self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
@@ -2128,6 +2129,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let int = self.table.put(TypeData::Int);
                 let (params, result) = match word.as_str() {
                     "at" => (vec![int], self.table.optional(element)),
+                    "slice" => (vec![int, self.table.optional(int)], ty),
                     "first" | "last" | "pop" | "shift" => {
                         (Vec::new(), self.table.optional(element))
                     }
@@ -2347,10 +2349,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         {
             self.write_place(receiver, true);
         }
-        let min = if intrinsic == Some("core.assert") {
-            1
-        } else {
-            params.len()
+        let min = match intrinsic {
+            Some("core.assert") => 1,
+            Some("array.slice") => 0,
+            _ => params.len(),
         };
         if args.len() < min || args.len() > params.len() {
             self.error(

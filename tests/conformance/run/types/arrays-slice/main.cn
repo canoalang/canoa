@@ -1,0 +1,40 @@
+import { Note, make } from "./model"
+fn mark(value: int): int { print(value); return value }
+fn selected(flag: bool): int[]? { if (flag) { return [1, 2, 3, 4] }; return null }
+fn end(flag: bool): int? { if (flag) { return -1 }; return null }
+fn first(values: int[]): int { return values[0] }
+export fn main() {
+  const values = [1, 2, 3, 4]
+  print(values.slice().length)
+  print(values.slice(1)[0])
+  const middle = values.slice(-3, -1)
+  print(middle.length); print(middle[0]); print(middle[1])
+  print(values.slice(int.MIN, int.MAX).length)
+  print(values.slice(int.MAX).length)
+  print(values.slice(3, 1).length)
+  print(values.slice(0, int.MIN).length)
+  print(values.slice(0, end(false)).length)
+  print(values.slice(0, end(true)).length)
+  print(values.slice(0, null).length)
+  let empty: int[] = []
+  print(empty.slice(-1).length)
+  print(first(values.slice(mark(1), mark(3))))
+  let copied = values.slice()
+  copied[0] = 9
+  print(values[0]); print(copied[0])
+  let nested = [[1], [2]]
+  let sliced = nested.slice(0, 1)
+  sliced[0].push(8)
+  print(nested[0].length); print(sliced[0].length)
+  let notes: Note[] = make()
+  let note_slice = notes.slice()
+  note_slice[0].text = "after"
+  print(notes[0].text); print(note_slice[0].text)
+  const nullable: (int?)[] = [null, 7]
+  const optional_copy = nullable.slice()
+  print(optional_copy[0] ?? -1); print(optional_copy[1] ?? -1)
+  const present = selected(true)
+  print(present?.slice(mark(1), mark(3)).length ?? -1)
+  const absent = selected(false)
+  print(absent?.slice(mark(77), mark(88)).length ?? -1)
+}

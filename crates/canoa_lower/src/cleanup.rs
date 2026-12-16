@@ -438,6 +438,10 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
             }
         }
         ExprKind::Call(call) => {
+            // Native slice copies its container; TS and Kotlin also copy owned elements.
+            if matches!(call.callee, Callee::Intrinsic(Intrinsic::ArraySlice)) {
+                copy(value.ty);
+            }
             if let Callee::Fn(reference) = &mut call.callee {
                 visit(reference);
             }

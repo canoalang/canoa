@@ -1207,7 +1207,8 @@ impl Printer<'_> {
             | Intrinsic::ArrayUnshift
             | Intrinsic::ArrayClear
             | Intrinsic::ArraySwap
-            | Intrinsic::ArrayReverse => Shape::Call,
+            | Intrinsic::ArrayReverse
+            | Intrinsic::ArraySlice => Shape::Call,
             Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
             Intrinsic::FloatConstruct | Intrinsic::StringConstruct
                 if self.passes_through(key, call) =>
@@ -1307,6 +1308,32 @@ impl Printer<'_> {
                         w.text(")");
                     }
                 }
+            }
+            Intrinsic::ArraySlice => {
+                let array = arg(call, 0).ty;
+                let index = self
+                    .ir
+                    .copy_fns
+                    .binary_search_by_key(&array, |copy| copy.of)
+                    .expect("slice array copy function");
+                let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
+                    unreachable!()
+                };
+                w.text(&self.fn_name(self.func_of(reference)));
+                w.text("(cnArrSlice(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(", ");
+                self.expr(w, fx, arg(call, 1));
+                w.text(", ");
+                let end = arg(call, 2);
+                if matches!(self.ty(end.ty), Type::Optional(_)) {
+                    w.text("(");
+                    self.expr(w, fx, end);
+                    w.text(" ?: 9007199254740991L)");
+                } else {
+                    self.expr(w, fx, end);
+                }
+                w.text("))");
             }
             Intrinsic::ArrayAt => {
                 w.text("cnAt(");

@@ -45,3 +45,10 @@ export fn mutator_arguments(values: int[]) {
   local.unshift(...values, 0) //~ spread-argument
   local.swap(&local[0], 0) //~ amp-not-expected
 }
+export fn slice_arguments(values: int[]) {
+  print(values.slice(0.5)) //~ type-mismatch
+  print(values.slice(0, "end")) //~ type-mismatch
+  print(values.slice(0, 1, 2)) //~ argument-count
+  print(values.slice(...values)) //~ spread-argument
+  print(values.slice(&values[0])) //~ amp-not-expected
+}

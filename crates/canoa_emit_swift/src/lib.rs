@@ -1274,6 +1274,22 @@ impl<'a> Body<'a> {
                     w.text(")");
                 }
             }
+            Intrinsic::ArraySlice => {
+                w.text("cnSlice(");
+                self.expr(w, arg(call, 0));
+                w.text(", ");
+                self.expr(w, arg(call, 1));
+                w.text(", ");
+                let end = arg(call, 2);
+                if matches!(self.ty(end.ty), Type::Optional(_)) {
+                    w.text("(");
+                    self.expr(w, end);
+                    w.text(" ?? 9007199254740991)");
+                } else {
+                    self.expr(w, end);
+                }
+                w.text(")");
+            }
             Intrinsic::ArrayAt => {
                 let Type::Array(element) = self.ty(arg(call, 0).ty) else {
                     unreachable!()

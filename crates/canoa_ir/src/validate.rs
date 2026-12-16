@@ -773,10 +773,11 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 | Intrinsic::ArrayClear
                 | Intrinsic::ArraySwap
                 | Intrinsic::ArrayReverse
+                | Intrinsic::ArraySlice
         ) {
             let count = match key {
                 Intrinsic::ArrayAt | Intrinsic::ArrayPush | Intrinsic::ArrayUnshift => 2,
-                Intrinsic::ArraySwap => 3,
+                Intrinsic::ArraySwap | Intrinsic::ArraySlice => 3,
                 _ => 1,
             };
             require(c.args.len() == count, "V3", e.origin);
@@ -802,12 +803,18 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 require(false, "V3", e.origin);
                 unreachable!()
             };
-            for arg in &c.args[1..] {
+            for (index, arg) in c.args[1..].iter().enumerate() {
                 let value = arg.as_value();
                 require(value.is_some(), "V3", e.origin);
                 let value = value.expect("array argument");
                 if matches!(key, Intrinsic::ArrayPush | Intrinsic::ArrayUnshift) {
                     self.same(value.ty, array, value.origin);
+                } else if key == Intrinsic::ArraySlice && index == 1 {
+                    let ty = match *self.ty(value.ty, value.origin) {
+                        Type::Optional(inner) => inner,
+                        _ => value.ty,
+                    };
+                    self.is(ty, Type::Int, value.origin);
                 } else {
                     self.is(value.ty, Type::Int, value.origin);
                 }
@@ -830,6 +837,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     "V3",
                     e.origin,
                 );
+            } else if key == Intrinsic::ArraySlice {
+                self.same(e.ty, array, e.origin);
             } else {
                 self.is(
                     e.ty,
@@ -904,7 +913,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ArrayUnshift
             | Intrinsic::ArrayClear
             | Intrinsic::ArraySwap
-            | Intrinsic::ArrayReverse => {
+            | Intrinsic::ArrayReverse
+            | Intrinsic::ArraySlice => {
                 unreachable!("array intrinsic handled above")
             }
         };

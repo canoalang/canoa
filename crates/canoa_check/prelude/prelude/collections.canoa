@@ -6,6 +6,9 @@ impl Array<T> {
   @intrinsic("array.length") @property
   fn length(self): int
 
+  @intrinsic("array.slice") @consuming
+  fn slice(self, start: int = 0, end?: int): T[]
+
   @intrinsic("array.at") @view
   fn at(self, index: int): T?
 

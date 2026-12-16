@@ -1242,7 +1242,8 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ArrayUnshift
                     | Intrinsic::ArrayClear
                     | Intrinsic::ArraySwap
-                    | Intrinsic::ArrayReverse => false,
+                    | Intrinsic::ArrayReverse
+                    | Intrinsic::ArraySlice => false,
                     Intrinsic::ArrayPush => false,
                 },
             },
@@ -1528,6 +1529,29 @@ impl<'a> Printer<'a> {
                         });
                     }
                 }
+            }
+            Intrinsic::ArraySlice => {
+                let array = arg(call, 0).ty;
+                let index = self
+                    .ir
+                    .copy_fns
+                    .binary_search_by_key(&array, |copy| copy.of)
+                    .expect("slice array copy function");
+                let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
+                    unreachable!()
+                };
+                w.text(&self.callee_name(reference));
+                w.text("(");
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                w.text(".slice(");
+                self.expr(w, fx, arg(call, 1));
+                w.text(", ");
+                let end = arg(call, 2);
+                self.expr(w, fx, end);
+                if matches!(self.ty(end.ty), Type::Optional(_)) {
+                    w.text(" ?? undefined");
+                }
+                w.text("))");
             }
             Intrinsic::ArrayAt => {
                 w.text("(");

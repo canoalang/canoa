@@ -1171,7 +1171,8 @@ impl Body<'_> {
             | Intrinsic::ArrayUnshift
             | Intrinsic::ArrayClear
             | Intrinsic::ArraySwap
-            | Intrinsic::ArrayReverse => true,
+            | Intrinsic::ArrayReverse
+            | Intrinsic::ArraySlice => true,
         }
     }
 
@@ -1555,6 +1556,23 @@ impl Body<'_> {
                         w.text(".flatten()");
                     }
                 }
+            }
+            Intrinsic::ArraySlice => {
+                w.text(&self.rt("arr_slice("));
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(", ");
+                self.expr(w, arg(call, 1), At::Any, Want::Natural);
+                w.text(", ");
+                let end = arg(call, 2);
+                let optional = matches!(self.ty(end.ty), Type::Optional(_));
+                if !optional {
+                    w.text("Some(");
+                }
+                self.expr(w, end, At::Any, Want::Natural);
+                if !optional {
+                    w.text(")");
+                }
+                w.text(")");
             }
             Intrinsic::ArrayAt => {
                 w.text(&self.rt("arr_at("));

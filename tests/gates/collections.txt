@@ -29,3 +29,5 @@ conformance/run/types/arrays-swap-outside
 conformance/run/types/arrays-swap-receiver-outside
 conformance/run/types/arrays-swap-wide
 conformance/run/types/arrays-native-names
+conformance/run/types/arrays-slice
+conformance/run/types/arrays-slice-exits

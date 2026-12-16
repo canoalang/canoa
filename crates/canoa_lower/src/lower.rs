@@ -2200,32 +2200,35 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         let receiver = self.expr(receiver, out, false);
         let mut arguments = Vec::new();
-        let receiver = if operation == i::Intrinsic::ArrayAt {
-            let [h::Arg::Value(index)] = args.as_slice() else {
-                unreachable!("checked at argument")
+        let mut prefix = Vec::new();
+        let mut stable_args = true;
+        for arg in args {
+            let h::Arg::Value(value) = arg else {
+                unreachable!("checked array argument")
             };
-            let mut prefix = Vec::new();
-            let index = self.expr(*index, &mut prefix, false);
-            let receiver = if prefix.is_empty()
-                && stable_read(&receiver)
-                && (simple(&index)
-                    || matches!(&index.kind, i::ExprKind::Use { place, .. } if place.steps.is_empty()))
-            {
-                receiver
-            } else {
-                self.temp(receiver, out)
-            };
-            out.extend(prefix);
-            arguments.push(i::Arg::Value(self.temp(index, out)));
+            let before = prefix.len();
+            let value = self.expr(value, &mut prefix, false);
+            stable_args &= before == prefix.len()
+                && (simple(&value)
+                    || matches!(&value.kind, i::ExprKind::Use { place, .. } if place.steps.is_empty()));
+            arguments.push(i::Arg::Value(self.temp(value, &mut prefix)));
+        }
+        let receiver = if stable_read(&receiver) && stable_args {
             receiver
         } else {
-            assert!(args.is_empty(), "checked endpoint arguments");
-            if stable_read(&receiver) {
-                receiver
-            } else {
-                self.temp(receiver, out)
-            }
+            self.temp(receiver, out)
         };
+        out.extend(prefix);
+        if operation == i::Intrinsic::ArraySlice {
+            let int = self.primitive(i::Type::Int);
+            for default in [0, 9_007_199_254_740_991].into_iter().skip(arguments.len()) {
+                arguments.push(i::Arg::Value(i::Expr {
+                    kind: i::ExprKind::Lit(i::Lit::Int(default)),
+                    ty: int,
+                    origin,
+                }));
+            }
+        }
         arguments.insert(0, i::Arg::Value(receiver));
         let result = i::Expr {
             kind: i::ExprKind::Call(call(
@@ -2238,7 +2241,11 @@ impl<'a, 'b> Function<'a, 'b> {
             origin,
         };
         // A view result becomes independent at a later store, just like an indexed read.
-        let result = self.temp(result, out);
+        let result = if i::info(operation).view_result {
+            self.temp(result, out)
+        } else {
+            result
+        };
         self.convert_and_store(result, want, store)
     }
     fn convert_and_store(&mut self, expr: i::Expr, want: i::TypeId, store: bool) -> i::Expr {
@@ -3356,6 +3363,7 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "array.clear" => i::Intrinsic::ArrayClear,
         "array.swap" => i::Intrinsic::ArraySwap,
         "array.reverse" => i::Intrinsic::ArrayReverse,
+        "array.slice" => i::Intrinsic::ArraySlice,
         _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),
     }
 }

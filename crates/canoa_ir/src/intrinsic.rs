@@ -36,6 +36,7 @@ pub enum Intrinsic {
     ArrayClear,
     ArraySwap,
     ArrayReverse,
+    ArraySlice,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -137,6 +138,11 @@ static ARRAY_LENGTH: IntrinsicInfo = IntrinsicInfo {
     chain: ChainRole::Reducer,
     ..global("array.length", &[], Effect::Pure)
 };
+static ARRAY_SLICE: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    consuming: true,
+    ..global("array.slice", &[PLAIN, PLAIN], Effect::Pure)
+};
 static ARRAY_AT: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     view_result: true,
@@ -234,6 +240,7 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::ArrayClear => &ARRAY_CLEAR,
         Intrinsic::ArraySwap => &ARRAY_SWAP,
         Intrinsic::ArrayReverse => &ARRAY_REVERSE,
+        Intrinsic::ArraySlice => &ARRAY_SLICE,
     }
 }
 
@@ -242,7 +249,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 28] = [
+    const ALL: [Intrinsic; 29] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTrap,
@@ -271,6 +278,7 @@ mod tests {
         I::ArrayClear,
         I::ArraySwap,
         I::ArrayReverse,
+        I::ArraySlice,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.
@@ -310,7 +318,8 @@ mod tests {
                 I::ArrayUnshift,
                 I::ArrayClear,
                 I::ArraySwap,
-                I::ArrayReverse
+                I::ArrayReverse,
+                I::ArraySlice
             ]
         );
         let mutating: Vec<_> = ALL
