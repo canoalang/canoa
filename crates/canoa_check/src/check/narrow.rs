@@ -88,6 +88,9 @@ pub(super) struct Flow {
     suppressed: Vec<bool>,
     unreachable: Vec<Option<Span>>,
     pub(super) completes: bool,
+    graph: Cfg,
+    read_blocks: Vec<Option<BlockId>>,
+    write_blocks: Vec<Option<BlockId>>,
 }
 impl Flow {
     fn enqueue(&mut self, version: Version) {
@@ -210,6 +213,7 @@ impl Flow {
 #[derive(Clone)]
 struct Exit {
     live: bool,
+    block: BlockId,
     changes: Vec<(PathId, Version)>,
 }
 struct Branches {
@@ -227,6 +231,7 @@ struct Loop {
     cutoff: u32,
     phis: Vec<(PathId, Version)>,
     breaks: Vec<Exit>,
+    header: BlockId,
 }
 struct Builder<'a, 'b, 'c> {
     check: &'a BodyCheck<'b, 'c>,
@@ -243,10 +248,16 @@ struct Builder<'a, 'b, 'c> {
     loops: Vec<Loop>,
     effects: FxHashMap<StmtId, LoopEffect>,
     hidden_calls: FxHashSet<Span>,
+    current: BlockId,
 }
 impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
     fn new(check: &'a BodyCheck<'b, 'c>) -> Self {
         let body = check.body;
+        let mut blocks = IdVec::new();
+        let entry = blocks.push(CfgBlock {
+            events: Vec::new(),
+            succ: Vec::new(),
+        });
         let hidden_calls = check
             .calls
             .iter()
@@ -255,6 +266,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         Self {
             check,
             hidden_calls,
+            current: entry,
             flow: Flow {
                 paths: Vec::new(),
                 values: Vec::new(),
@@ -267,6 +279,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 suppressed: vec![false; body.exprs.len() + body.stmts.len()],
                 unreachable: vec![None; body.stmts.len()],
                 completes: true,
+                graph: Cfg { blocks, entry },
+                read_blocks: vec![None; body.exprs.len()],
+                write_blocks: vec![None; body.exprs.len()],
             },
             roots: FxHashMap::default(),
             fields: FxHashMap::default(),
@@ -279,6 +294,31 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             suppressed: false,
             loops: Vec::new(),
             effects: FxHashMap::default(),
+        }
+    }
+    fn graph_block(&mut self) -> BlockId {
+        self.flow.graph.blocks.push(CfgBlock {
+            events: Vec::new(),
+            succ: Vec::new(),
+        })
+    }
+    fn graph_edge(&mut self, from: BlockId, to: BlockId) {
+        if !self.flow.graph.blocks[from].succ.contains(&to) {
+            self.flow.graph.blocks[from].succ.push(to);
+        }
+    }
+    fn split(&mut self) -> (BlockId, BlockId) {
+        let yes = self.graph_block();
+        let no = self.graph_block();
+        if self.live {
+            self.graph_edge(self.current, yes);
+            self.graph_edge(self.current, no);
+        }
+        (yes, no)
+    }
+    fn mark_write(&mut self, expression: ExprId) {
+        if self.live {
+            self.flow.write_blocks[expression.index()] = Some(self.current);
         }
     }
     fn root(&mut self, root: Root) -> PathId {
@@ -719,6 +759,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         let mut seen = FxHashSet::default();
         Exit {
             live: self.live,
+            block: self.current,
             changes: self.journal[checkpoint..]
                 .iter()
                 .filter_map(|(path, _)| {
@@ -730,6 +771,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
     }
     fn apply(&mut self, exit: &Exit) {
         self.live = exit.live;
+        self.current = exit.block;
         for &(path, value) in &exit.changes {
             self.set(path, value);
         }
@@ -737,11 +779,13 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
     fn branch(&mut self, start: &Exit, cutoff: u32, run: impl FnOnce(&mut Self)) -> Exit {
         let checkpoint = self.journal.len();
         let live = self.live;
+        let block = self.current;
         self.apply(start);
         run(self);
         let result = self.capture(checkpoint, cutoff);
         self.rollback(checkpoint);
         self.live = live;
+        self.current = block;
         result
     }
     fn merge(&mut self, exits: &[Exit]) -> Exit {
@@ -749,8 +793,13 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         if live.is_empty() {
             return Exit {
                 live: false,
+                block: self.current,
                 changes: Vec::new(),
             };
+        }
+        let block = self.graph_block();
+        for exit in &live {
+            self.graph_edge(exit.block, block);
         }
         let mut keys = Vec::new();
         let mut seen = FxHashSet::default();
@@ -778,6 +827,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             .collect();
         Exit {
             live: true,
+            block,
             changes,
         }
     }
@@ -851,6 +901,10 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         false
     }
     fn mark(&mut self, expression: ExprId) {
+        if !self.live {
+            self.current = self.graph_block();
+        }
+        self.flow.read_blocks[expression.index()] = Some(self.current);
         self.flow.suppressed[expression.index()] = self.suppressed;
         if self.live
             && let Some(path) = self.expression_paths[expression.index()]
@@ -875,6 +929,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 let a = self.test(a);
                 let checkpoint = self.journal.len();
                 let live = self.live;
+                let block = self.current;
                 self.apply(if op == BinOp::And { &a.yes } else { &a.no });
                 let b = self.test(b);
                 let base = self.journal.len();
@@ -885,6 +940,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 let no = self.capture(checkpoint, u32::MAX);
                 self.rollback(checkpoint);
                 self.live = live;
+                self.current = block;
                 let result = if op == BinOp::And {
                     Branches {
                         yes,
@@ -952,6 +1008,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     }
                     _ => {}
                 }
+                let (yes_block, no_block) = self.split();
+                let block = self.current;
+                self.current = yes_block;
                 for (path, yes, _) in &refinements {
                     if let Some(yes) = yes {
                         self.refine(*path, yes.clone());
@@ -960,6 +1019,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 let yes = self.capture(checkpoint, u32::MAX);
                 self.rollback(checkpoint);
                 self.live = live;
+                self.current = no_block;
                 for (path, _, no) in refinements {
                     if let Some(no) = no {
                         self.refine(path, no);
@@ -968,6 +1028,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 let no = self.capture(checkpoint, u32::MAX);
                 self.rollback(checkpoint);
                 self.live = live;
+                self.current = block;
                 Branches { yes, no }
             }
         }
@@ -975,18 +1036,23 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
     fn coalesce_branches(&mut self, left: ExprId) -> Branches {
         let checkpoint = self.journal.len();
         let live = self.live;
+        let block = self.current;
+        let (yes_block, no_block) = self.split();
+        self.current = yes_block;
         if let Some(path) = self.expression_paths[left.index()] {
             self.refine(path, self.flow.paths[path].all.without(0));
         }
         let yes = self.capture(checkpoint, u32::MAX);
         self.rollback(checkpoint);
         self.live = live;
+        self.current = no_block;
         if let Some(path) = self.expression_paths[left.index()] {
             self.refine(path, self.flow.paths[path].all.only(0));
         }
         let no = self.capture(checkpoint, u32::MAX);
         self.rollback(checkpoint);
         self.live = live;
+        self.current = block;
         Branches { yes, no }
     }
     fn irrefutable(&self, pattern: PatId) -> bool {
@@ -1043,6 +1109,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         let path = self.expression_paths[subject.index()];
         let mut remaining = Exit {
             live: self.live,
+            block: self.current,
             changes: Vec::new(),
         };
         let mut exits = Vec::new();
@@ -1053,6 +1120,8 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             let (mask, total) =
                 path.map_or((Cases::all(2), false), |path| self.pattern(path, arm.pat));
             let base = self.journal.len();
+            let (matched_block, failure_block) = self.split();
+            self.current = matched_block;
             if let Some(path) = path {
                 self.refine(path, mask.clone());
             }
@@ -1068,6 +1137,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             self.expr(arm.body);
             exits.push(self.capture(checkpoint, u32::MAX));
             self.rollback(base);
+            self.current = failure_block;
             self.live = remaining.live;
             if self.covers_anything(arm.pat) {
                 self.live = false;
@@ -1092,9 +1162,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         self.apply(&joined);
     }
     fn expr(&mut self, expression: ExprId) {
-        if self.check.out.chains[expression].is_some()
-            && let Some((base, steps)) = self.check.body.optional_chain(expression)
-        {
+        if let Some((base, steps)) = self.check.body.optional_chain(expression) {
             self.expr(base);
             self.chain(&steps);
             self.mark(expression);
@@ -1159,6 +1227,11 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 for arg in &args {
                     self.expr(arg_expr(arg));
                 }
+                for arg in &args {
+                    if let Arg::Mut(value) = arg {
+                        self.mark_write(*value);
+                    }
+                }
                 for path in self.call_writes(expression) {
                     self.kill(path);
                 }
@@ -1174,6 +1247,12 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 // read-only captures inherit versions from the lambda node.
                 let checkpoint = self.journal.len();
                 let live = self.live;
+                let block = self.current;
+                let entry = self.graph_block();
+                if self.live {
+                    self.graph_edge(block, entry);
+                }
+                self.current = entry;
                 let loops = std::mem::take(&mut self.loops);
                 let cutoff = self.check.spans.exprs[expression].start;
                 for path in 0..self.flow.paths.len() {
@@ -1188,6 +1267,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 self.rollback(checkpoint);
                 self.live = live;
                 self.loops = loops;
+                self.current = block;
                 // Writes in this lambda and nested lambdas end outer facts here.
                 let mut written = Vec::new();
                 self.lambda_writes(body, cutoff, &mut written);
@@ -1220,11 +1300,18 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         };
         let (input, optional) = self.check.body.postfix_input(step).expect("chain step");
         if optional && !self.named_function(input) {
+            let (present_block, skipped_block) = self.split();
             let initial = Exit {
                 live: self.live,
+                block: skipped_block,
                 changes: Vec::new(),
             };
-            let present = self.branch(&initial, u32::MAX, |this| {
+            let present_start = Exit {
+                live: self.live,
+                block: present_block,
+                changes: Vec::new(),
+            };
+            let present = self.branch(&present_start, u32::MAX, |this| {
                 this.chain_step(step);
                 this.chain(rest);
             });
@@ -1347,6 +1434,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
     }
     fn backedge(&mut self, index: usize) {
         if self.live {
+            self.graph_edge(self.current, self.loops[index].header);
             for i in 0..self.loops[index].phis.len() {
                 let (path, phi) = self.loops[index].phis[i];
                 self.flow.add_input(phi, self.environment[path]);
@@ -1362,6 +1450,11 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
     ) {
         let checkpoint = self.journal.len();
         let cutoff = self.check.spans.stmts[statement].start;
+        let header = self.graph_block();
+        if self.live {
+            self.graph_edge(self.current, header);
+        }
+        self.current = header;
         let effect = self.effects.remove(&statement).unwrap_or_default();
         let mut changed: Vec<_> = effect.writes.into_iter().collect();
         if effect.calls {
@@ -1385,19 +1478,26 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             cutoff,
             phis,
             breaks: Vec::new(),
+            header,
         });
+        let before_test = self.current;
         let parts = match cond {
             Some(cond) => self.test(cond),
-            None => Branches {
-                yes: Exit {
-                    live: self.live,
-                    changes: Vec::new(),
-                },
-                no: Exit {
-                    live: self.live,
-                    changes: Vec::new(),
-                },
-            },
+            None => {
+                let (yes, no) = self.split();
+                Branches {
+                    yes: Exit {
+                        live: self.live,
+                        block: yes,
+                        changes: Vec::new(),
+                    },
+                    no: Exit {
+                        live: self.live,
+                        block: no,
+                        changes: Vec::new(),
+                    },
+                }
+            }
         };
         let base = self.journal.len();
         let initial_live = self.live;
@@ -1405,6 +1505,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         if cond
             .is_some_and(|cond| matches!(self.check.body.exprs[cond], Expr::Lit(Lit::Bool(true))))
         {
+            self.flow.graph.blocks[before_test]
+                .succ
+                .retain(|next| *next != parts.no.block);
             self.live = false;
         }
         let normal_exit = self.capture(checkpoint, cutoff);
@@ -1461,6 +1564,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     let parts = self.coalesce_branches(place);
                     let missing = self.branch(&parts.no, u32::MAX, |this| {
                         this.expr(value);
+                        this.mark_write(place);
                         if let Some(path) = this.write_paths[place.index()] {
                             this.write(path, Some(value));
                         }
@@ -1469,6 +1573,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     self.apply(&joined);
                 } else {
                     self.expr(value);
+                    self.mark_write(place);
                     if let Some(path) = self.write_paths[place.index()] {
                         self.write(path, Some(value));
                     }
@@ -1476,6 +1581,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             }
             Stmt::Step { place, .. } => {
                 self.expr(place);
+                self.mark_write(place);
                 if let Some(path) = self.write_paths[place.index()] {
                     self.kill(path);
                     self.refine(path, self.flow.paths[path].all.without(0));
@@ -1517,13 +1623,19 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             Stmt::CfgIf {
                 then, otherwise, ..
             } => {
+                let (yes_block, no_block) = self.split();
                 let start = Exit {
                     live: self.live,
+                    block: yes_block,
                     changes: Vec::new(),
                 };
                 let cutoff = self.check.spans.stmts[statement].start;
                 let yes = self.branch(&start, cutoff, |this| this.block(&then));
-                let no = self.branch(&start, cutoff, |this| this.block(&otherwise));
+                let no_start = Exit {
+                    block: no_block,
+                    ..start
+                };
+                let no = self.branch(&no_start, cutoff, |this| this.block(&otherwise));
                 let joined = self.merge(&[yes, no]);
                 self.apply(&joined);
             }
@@ -1662,6 +1774,22 @@ impl BodyCheck<'_, '_> {
             self.out.exprs[self.body.root] = ty;
             self.out.uncoerced[self.body.root] = ty;
         }
+    }
+    pub(super) fn finish_flow_graph(&mut self) {
+        let mut flow = self.flow.take().expect("settled flow graph");
+        for (_, old) in self.out.cfg.blocks.iter() {
+            for event in &old.events {
+                let blocks = if event.kind == EventKind::Write {
+                    &flow.write_blocks
+                } else {
+                    &flow.read_blocks
+                };
+                if let Some(block) = blocks[event.expr.index()] {
+                    flow.graph.blocks[block].events.push(*event);
+                }
+            }
+        }
+        self.out.cfg = flow.graph;
     }
     pub(super) fn narrowed_type(&mut self, expression: ExprId, ty: TypeId) -> TypeId {
         self.out.narrowed[expression] = false;

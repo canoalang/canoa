@@ -571,8 +571,8 @@ impl<'a> Checker<'a> {
                 conservative,
             });
         }
+        check.finish_flow_graph();
         self.diagnostics.extend(check.diagnostics.finish());
-        check.out.cfg = crate::cfg::build(body, &check.out, &check.table.values);
         self.bodies[id.index()] = Some(check.out);
         if let Some(item) = item
             && !initializer
@@ -4486,6 +4486,85 @@ export fn main() {
         assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
         assert!(types.diagnostics.is_empty(), "{:?}", types.diagnostics);
     }
+    fn reachable_call_count(body: &BodyTypes) -> usize {
+        let mut seen = vec![false; body.cfg.blocks.len()];
+        let mut pending = vec![body.cfg.entry];
+        let mut calls = 0;
+        while let Some(block) = pending.pop() {
+            if std::mem::replace(&mut seen[block.index()], true) {
+                continue;
+            }
+            calls += body.cfg.blocks[block]
+                .events
+                .iter()
+                .filter(|event| event.kind == EventKind::Call)
+                .count();
+            pending.extend(&body.cfg.blocks[block].succ);
+        }
+        calls
+    }
+
+    #[test]
+    fn the_reused_graph_keeps_syntax_edges_and_literal_true_loop_exits() {
+        for (source, calls) in [
+            (
+                "export fn main() { while (true) { print(1) }; print(2) }",
+                1,
+            ),
+            (
+                "export fn main() { while (true) { print(1); break }; print(2) }",
+                2,
+            ),
+            (
+                "export fn main() { while (false) { print(1) }; print(2) }",
+                2,
+            ),
+            (
+                "export fn main() { if (true) { print(1) } else { print(2) } }",
+                2,
+            ),
+            ("export fn main() { trap(\"stop\"); print(2) }", 1),
+            (
+                "export fn main() { _ = false && (trap(\"stop\") == 0); print(2) }",
+                2,
+            ),
+        ] {
+            let (_, _, typed) = checked(source);
+            let (_, body) = typed.bodies.iter().last().unwrap();
+            assert_eq!(reachable_call_count(body), calls, "{source}");
+        }
+    }
+
+    #[test]
+    fn inferred_expression_types_do_not_change_source_graph_edges() {
+        let source =
+            "export fn run(value: int?) { if (value != null) { print(value + 1) }; print(0) }";
+        let mut shapes = Vec::new();
+        for poison in [false, true] {
+            with_body_checker(source, |checker| {
+                if poison {
+                    let never = checker.table.put(TypeData::Never);
+                    for index in 0..checker.body.exprs.len() {
+                        checker.out.exprs[ExprId::new(index)] = never;
+                        checker.out.uncoerced[ExprId::new(index)] = never;
+                    }
+                }
+                checker.run_narrow();
+                checker.finish_flow_graph();
+                shapes.push(
+                    checker
+                        .out
+                        .cfg
+                        .blocks
+                        .iter()
+                        .map(|(_, block)| block.succ.clone())
+                        .collect::<Vec<_>>(),
+                );
+            });
+        }
+        assert_eq!(shapes[0], shapes[1]);
+    }
+
     #[test]
     fn scalar_cfg_has_branches_backedges_and_ordered_writes() {
         let (_, _, typed) = checked(

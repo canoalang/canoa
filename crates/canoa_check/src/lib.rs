@@ -3,7 +3,6 @@
 //! holds the ten declaration files of the prelude and `std`.
 
 mod build;
-mod cfg;
 mod check;
 mod diag;
 mod facts;
