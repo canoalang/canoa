@@ -39,6 +39,7 @@ jobs:
       - run: python3 ci/record.py init -- python3 ci/test_init.py target/debug/canoa
       - run: python3 ci/record.py gate --report target/ci-evidence/gate-result.json -- ./ci/gate.sh m1 --fail-on-test-error
       - run: python3 ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance --list tests/gates/records.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/records --json target/ci-evidence/records.report.json
+      - run: python3 ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance --list tests/gates/optionals.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -67,6 +68,7 @@ jobs:
       - run: python3 ci/record.py workspace -- cargo test --workspace
       - run: python3 ci/record.py gate --report target/ci-evidence/gate-result.json -- ./ci/gate.sh m1 --fail-on-test-error
       - run: python3 ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance --list tests/gates/records.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/records --json target/ci-evidence/records.report.json
+      - run: python3 ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance --list tests/gates/optionals.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -91,6 +93,7 @@ jobs:
       - run: python ci/record.py conformance-build -- cargo build --release -p canoa_conformance
       - run: python ci/record.py m1 --report target/ci-evidence/m1.report.json -- target/release/canoa_conformance.exe --list tests/gates/m1.txt --mode normal --target ts --target rust --json target/ci-evidence/m1.report.json
       - run: python ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance.exe --list tests/gates/records.txt --target ts --target rust --work-dir target/conformance/records --json target/ci-evidence/records.report.json
+      - run: python ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance.exe --list tests/gates/optionals.txt --target ts --target rust --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
