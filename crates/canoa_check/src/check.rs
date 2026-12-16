@@ -61,7 +61,7 @@ pub struct BodyTypes {
     pub cfg: Cfg,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ChainType {
     pub inner: TypeId,
     pub nullable: bool,
@@ -91,7 +91,7 @@ pub struct CfgBlock {
     pub succ: Vec<BlockId>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Event {
     pub expr: ExprId,
     pub kind: EventKind,
@@ -448,6 +448,7 @@ impl<'a> Checker<'a> {
         } else {
             check.expr(body.root, expected)
         };
+        check.settle_types();
         let incomplete_body = item.is_some_and(|item| {
             let span = self.hir.index.items[item];
             self.hir
@@ -674,10 +675,144 @@ fn written_type(
 
 /// Each NARROW node owns its last typing diagnostics; retyping one node
 /// replaces only those entries, without scanning or copying another node.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum TypingNode {
     Expr(ExprId),
     Stmt(StmtId),
+}
+impl TypingNode {
+    fn slot(self, expressions: usize) -> usize {
+        match self {
+            Self::Expr(id) => id.index(),
+            Self::Stmt(id) => expressions + id.index(),
+        }
+    }
+    fn from_slot(slot: usize, expressions: usize) -> Self {
+        if slot < expressions {
+            Self::Expr(ExprId::new(slot))
+        } else {
+            Self::Stmt(StmtId::new(slot - expressions))
+        }
+    }
+}
+#[derive(Clone, Default)]
+struct TypingContext {
+    expected: Option<TypeId>,
+    value: bool,
+    callee: Option<ExprId>,
+    assignment: Option<(ExprId, LocalId)>,
+    // Only exits need their enclosing labels during node-local replay.
+    loops: Option<Vec<Option<Symbol>>>,
+    suppressed: bool,
+    unreachable_statement: bool,
+}
+/// Syntactic facts belong to their typing node too. Flatten in the original
+/// postorder, so a replay cannot duplicate a call or reorder initializer effects.
+#[derive(Clone, Copy)]
+enum BodyFact {
+    Read(DefId, Span),
+    Write(DefId, Span),
+    ConstRead(DefId),
+    Call(FnKey, Span),
+    Event(Event),
+}
+struct NodeFacts {
+    nodes: Vec<Vec<BodyFact>>,
+    outside: Vec<BodyFact>,
+}
+impl NodeFacts {
+    fn new(nodes: usize) -> Self {
+        Self {
+            nodes: vec![Vec::new(); nodes],
+            outside: Vec::new(),
+        }
+    }
+    fn clear(&mut self, slot: usize) {
+        self.nodes[slot].clear();
+    }
+    fn push(&mut self, slot: Option<usize>, fact: BodyFact) {
+        match slot {
+            Some(slot) => self.nodes[slot].push(fact),
+            None => self.outside.push(fact),
+        }
+    }
+    fn ordered(&self, order: &[usize]) -> Vec<BodyFact> {
+        self.outside
+            .iter()
+            .chain(order.iter().flat_map(|slot| &self.nodes[*slot]))
+            .copied()
+            .collect()
+    }
+}
+struct Typing {
+    contexts: Vec<TypingContext>,
+    parents: Vec<Vec<usize>>,
+    local_reads: Vec<Vec<ExprId>>,
+    local_of_expr: Vec<Option<LocalId>>,
+    pending: std::collections::VecDeque<usize>,
+    queued: Vec<bool>,
+    leaves: Vec<bool>,
+    replay: Option<usize>,
+    order: Vec<usize>,
+    seen: Vec<bool>,
+    #[cfg(test)]
+    visits: Vec<usize>,
+}
+impl Typing {
+    fn new(body: &Body) -> Self {
+        let nodes = body.exprs.len() + body.stmts.len();
+        Self {
+            contexts: vec![TypingContext::default(); nodes],
+            parents: vec![Vec::new(); nodes],
+            local_reads: vec![Vec::new(); body.locals.len()],
+            local_of_expr: vec![None; body.exprs.len()],
+            pending: std::collections::VecDeque::new(),
+            queued: vec![false; nodes],
+            leaves: vec![false; body.stmts.len()],
+            replay: None,
+            order: Vec::new(),
+            seen: vec![false; nodes],
+            #[cfg(test)]
+            visits: vec![0; nodes],
+        }
+    }
+    fn finish(&mut self, slot: usize) {
+        if !self.seen[slot] {
+            self.seen[slot] = true;
+            self.order.push(slot);
+        }
+    }
+    fn depend(&mut self, parent: Option<usize>, child: usize) {
+        if let Some(parent) = parent
+            && parent != child
+            && !self.parents[child].contains(&parent)
+        {
+            self.parents[child].push(parent);
+        }
+    }
+    fn enqueue(&mut self, node: usize) {
+        if !self.queued[node] {
+            self.queued[node] = true;
+            self.pending.push_back(node);
+        }
+    }
+    fn changed(&mut self, node: usize) {
+        for index in 0..self.parents[node].len() {
+            self.enqueue(self.parents[node][index]);
+        }
+    }
+    fn read_local(&mut self, local: LocalId, expression: ExprId) {
+        let slot = &mut self.local_of_expr[expression.index()];
+        if *slot != Some(local) {
+            *slot = Some(local);
+            self.local_reads[local.index()].push(expression);
+        }
+    }
+    fn local_changed(&mut self, local: LocalId) {
+        for index in 0..self.local_reads[local.index()].len() {
+            self.enqueue(self.local_reads[local.index()][index].index());
+        }
+    }
 }
 struct BodyDiagnostics {
     nodes: Vec<Vec<usize>>,
@@ -697,10 +832,7 @@ impl BodyDiagnostics {
         }
     }
     fn enter(&mut self, node: TypingNode) -> Option<usize> {
-        let slot = match node {
-            TypingNode::Expr(id) => id.index(),
-            TypingNode::Stmt(id) => self.expr_count + id.index(),
-        };
+        let slot = node.slot(self.expr_count);
         for index in self.nodes[slot].drain(..) {
             self.entries[index] = None;
         }
@@ -736,11 +868,13 @@ struct BodyCheck<'a, 'b> {
     table: &'b mut Table,
     out: BodyTypes,
     diagnostics: BodyDiagnostics,
+    typing: Typing,
     unreachable: Vec<Span>,
     scopes: Vec<FxHashMap<Symbol, LocalId>>,
     declared: Vec<bool>,
     used: Vec<bool>,
     changed: Vec<bool>,
+    inferred_initializers: Vec<Option<ExprId>>,
     result: TypeId,
     written_result: bool,
     item: Option<ItemId>,
@@ -749,6 +883,7 @@ struct BodyCheck<'a, 'b> {
     writes: Vec<(DefId, Span)>,
     const_reads: Vec<DefId>,
     calls: Vec<(FnKey, Span)>,
+    facts: NodeFacts,
     callee: Option<ExprId>,
     assignment: Option<(ExprId, LocalId)>,
 }
@@ -768,6 +903,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     ) -> Self {
         let error = table.put(TypeData::Error);
         let n = body.locals.len();
+        let mut inferred_initializers = vec![None; n];
+        for (_, statement) in body.stmts.iter() {
+            if let Stmt::Bind {
+                pat,
+                ty: None,
+                init,
+                ..
+            } = statement
+                && let Pat::Bind(local) = body.pats[*pat]
+            {
+                inferred_initializers[local.index()] = Some(*init);
+            }
+        }
         Self {
             file,
             hir,
@@ -778,11 +926,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             table,
             out: empty_body(body, error),
             diagnostics: BodyDiagnostics::new(body),
+            typing: Typing::new(body),
             unreachable: Vec::new(),
             scopes: vec![FxHashMap::default()],
             declared: vec![false; n],
             used: vec![false; n],
             changed: vec![false; n],
+            inferred_initializers,
             result,
             written_result,
             item,
@@ -791,9 +941,99 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             writes: Vec::new(),
             const_reads: Vec::new(),
             calls: Vec::new(),
+            facts: NodeFacts::new(body.exprs.len() + body.stmts.len()),
             callee: None,
             assignment: None,
         }
+    }
+    fn settle_types(&mut self) {
+        while let Some(slot) = self.typing.pending.pop_front() {
+            self.typing.queued[slot] = false;
+            #[cfg(test)]
+            {
+                self.typing.visits[slot] += 1;
+            }
+            let node = TypingNode::from_slot(slot, self.body.exprs.len());
+            let context = self.typing.contexts[slot].clone();
+            let previous = self.enter_typing(node);
+            let suppressed = self.diagnostics.suppressed;
+            self.diagnostics.suppressed = context.suppressed;
+            let callee = std::mem::replace(&mut self.callee, context.callee);
+            let assignment = std::mem::replace(&mut self.assignment, context.assignment);
+            let loops = context
+                .loops
+                .map(|loops| std::mem::replace(&mut self.loops, loops));
+            self.typing.replay = Some(slot);
+            match node {
+                TypingNode::Expr(id) => {
+                    let old = (
+                        self.out.exprs[id],
+                        self.out.uncoerced[id],
+                        self.out.chains[id],
+                    );
+                    let ty = self.expr_inner(id, context.expected);
+                    if context.value {
+                        self.value_type(id, ty);
+                    }
+                    if old
+                        != (
+                            self.out.exprs[id],
+                            self.out.uncoerced[id],
+                            self.out.chains[id],
+                        )
+                    {
+                        self.typing.changed(slot);
+                    }
+                }
+                TypingNode::Stmt(id) => {
+                    let leaves = self.stmt_inner(id);
+                    if leaves != self.typing.leaves[id.index()] {
+                        self.typing.leaves[id.index()] = leaves;
+                        self.typing.changed(slot);
+                    }
+                }
+            }
+            if context.unreachable_statement {
+                self.diagnostics.suppressed = false;
+                let TypingNode::Stmt(id) = node else {
+                    unreachable!("statement reachability")
+                };
+                self.error(
+                    "unreachable-code",
+                    self.spans.stmts[id],
+                    "This code is never reached.",
+                );
+            }
+            self.typing.replay = None;
+            self.diagnostics.current = previous;
+            self.diagnostics.suppressed = suppressed;
+            self.callee = callee;
+            self.assignment = assignment;
+            if let Some(loops) = loops {
+                self.loops = loops;
+            }
+        }
+        self.reads.clear();
+        self.writes.clear();
+        self.const_reads.clear();
+        self.calls.clear();
+        self.out.cfg.blocks[self.out.cfg.entry].events.clear();
+        for fact in self.facts.ordered(&self.typing.order) {
+            match fact {
+                BodyFact::Read(def, span) => self.reads.push((def, span)),
+                BodyFact::Write(def, span) => self.writes.push((def, span)),
+                BodyFact::ConstRead(def) => self.const_reads.push(def),
+                BodyFact::Call(key, span) => self.calls.push((key, span)),
+                BodyFact::Event(event) => {
+                    self.out.cfg.blocks[self.out.cfg.entry].events.push(event)
+                }
+            }
+        }
+    }
+    fn enter_typing(&mut self, node: TypingNode) -> Option<usize> {
+        let slot = node.slot(self.body.exprs.len());
+        self.facts.clear(slot);
+        self.diagnostics.enter(node)
     }
     fn function_name(&self) -> &str {
         self.item
@@ -817,12 +1057,37 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             _ => "this expression".into(),
         }
     }
+    fn read_fact(&mut self, (def, span): (DefId, Span)) {
+        self.facts
+            .push(self.diagnostics.current, BodyFact::Read(def, span));
+    }
+    fn write_fact(&mut self, (def, span): (DefId, Span)) {
+        self.facts
+            .push(self.diagnostics.current, BodyFact::Write(def, span));
+    }
+    fn const_read_fact(&mut self, def: DefId) {
+        self.facts
+            .push(self.diagnostics.current, BodyFact::ConstRead(def));
+    }
+    fn call_fact(&mut self, (key, span): (FnKey, Span)) {
+        self.facts
+            .push(self.diagnostics.current, BodyFact::Call(key, span));
+    }
     fn event(&mut self, id: ExprId, kind: EventKind) {
-        self.out.cfg.blocks[self.out.cfg.entry]
-            .events
-            .push(Event { expr: id, kind });
+        self.facts.push(
+            self.diagnostics.current,
+            BodyFact::Event(Event { expr: id, kind }),
+        );
     }
     fn value(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
+        let first_value_use = !self.typing.contexts[id.index()].value;
+        self.typing.contexts[id.index()].value = true;
+        if self.typing.replay.is_some() {
+            if first_value_use {
+                self.typing.enqueue(id.index());
+            }
+            return self.expr(id, expected);
+        }
         let previous = self.diagnostics.current;
         let ty = self.expr(id, expected);
         self.diagnostics.current = Some(id.index());
@@ -846,13 +1111,32 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
 
     fn expr(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
-        let previous = self.diagnostics.enter(TypingNode::Expr(id));
+        let slot = id.index();
+        self.typing.depend(self.diagnostics.current, slot);
+        let context = &mut self.typing.contexts[slot];
+        if self.typing.replay.is_some() {
+            if context.expected != expected {
+                context.expected = expected;
+                self.typing.enqueue(slot);
+            }
+            return self.out.exprs[id];
+        }
+        context.expected = expected;
+        context.callee = self.callee;
+        context.assignment = self.assignment;
+        context.suppressed = self.diagnostics.suppressed;
+        if matches!(self.body.exprs[id], Expr::Break(_) | Expr::Continue(_)) {
+            context.loops = Some(self.loops.clone());
+        }
+        let previous = self.enter_typing(TypingNode::Expr(id));
         let ty = self.expr_inner(id, expected);
+        self.typing.finish(slot);
         self.diagnostics.current = previous;
         ty
     }
     fn expr_inner(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
         let span = self.spans.exprs[id];
+        self.out.chains[id] = None;
         let expr = self.body.exprs[id].clone();
         let ty = match expr {
             Expr::Missing => self.table.put(TypeData::Error),
@@ -1054,7 +1338,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 self.table.put(TypeData::Never)
             }
-            Expr::Block(stmts) => self.block(&stmts, false),
+            Expr::Block(stmts) => {
+                if self.typing.replay.is_some() {
+                    self.out.exprs[id]
+                } else {
+                    self.block(&stmts, false)
+                }
+            }
             _ => {
                 if !self
                     .hir
@@ -1214,7 +1504,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
     fn lookup(&mut self, name: Symbol, id: ExprId) -> TypeId {
-        if let Some(local) = self.scopes.iter().rev().find_map(|s| s.get(&name)).copied() {
+        let local = if self.typing.replay.is_some() {
+            match self.out.res[id] {
+                Some(Res::Local(local)) => Some(local),
+                _ => None,
+            }
+        } else {
+            self.scopes.iter().rev().find_map(|s| s.get(&name)).copied()
+        };
+        if let Some(local) = local {
+            self.typing.read_local(local, id);
             self.used[local.index()] = true;
             self.out.res[id] = Some(Res::Local(local));
             self.event(id, EventKind::Read);
@@ -1248,11 +1547,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         })
                     }
                     DefKind::Const(ty) | DefKind::Let(ty) => {
-                        self.calls.push((FnKey::Def(def), self.spans.exprs[id]));
+                        self.call_fact((FnKey::Def(def), self.spans.exprs[id]));
                         if matches!(sig.kind, DefKind::Let(_)) {
-                            self.reads.push((def, self.spans.exprs[id]));
+                            self.read_fact((def, self.spans.exprs[id]));
                         } else {
-                            self.const_reads.push(def);
+                            self.const_read_fact(def);
                         }
                         self.globals
                             .get(&def)
@@ -1304,21 +1603,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let Some(Res::Local(local)) = self.out.res[id] else {
                 return None;
             };
-            let init = self
-                .body
-                .stmts
-                .iter()
-                .find_map(|(_, statement)| match statement {
-                    Stmt::Bind {
-                        pat,
-                        ty: None,
-                        init,
-                        ..
-                    } if matches!(self.body.pats[*pat], Pat::Bind(found) if found == local) => {
-                        Some(*init)
-                    }
-                    _ => None,
-                })?;
+            let init = self.inferred_initializers[local.index()]?;
             if matches!(self.body.exprs[init], Expr::Record(_)) {
                 return Some((local, init));
             }
@@ -1633,8 +1918,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     && let DefKind::Record { fields, .. } = &self.sigs.defs[&def].kind
                     && fields[index].has_default
                 {
-                    self.calls
-                        .push((FnKey::Default(def, index as u32), self.spans.exprs[id]));
+                    self.call_fact((FnKey::Default(def, index as u32), self.spans.exprs[id]));
                 }
             }
             context.expect("contextual fields")
@@ -1835,7 +2119,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     self.table.text(ty, self.sigs)
                 ),
             );
-            return self.table.put(TypeData::Error);
+            let error = self.table.put(TypeData::Error);
+            for arg in args {
+                self.value(arg_expr(&arg), Some(error));
+            }
+            return error;
         };
         let def = match self.out.res[callee] {
             Some(Res::Def(def)) => Some(def),
@@ -1881,7 +2169,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if let Some(def) = def
             && !def.file.is_declaration()
         {
-            self.calls.push((FnKey::Def(def), span));
+            self.call_fact((FnKey::Def(def), span));
         }
         if intrinsic == Some("int.div")
             && args
@@ -2259,6 +2547,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.diagnostics.push(d);
         }
     }
+    fn set_local_type(&mut self, local: LocalId, ty: TypeId) {
+        if self.out.locals[local] != ty {
+            self.out.locals[local] = ty;
+            self.typing.local_changed(local);
+        }
+    }
     fn bind(&mut self, pat: PatId, mut ty: TypeId, mutable: Option<bool>) {
         self.out.pats[pat] = ty;
         if let Pat::Bind(local) = self.body.pats[pat] {
@@ -2270,6 +2564,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 ));
                 ty = self.table.put(TypeData::Error);
                 self.out.pats[pat] = ty;
+            }
+            if self.typing.replay.is_some() {
+                self.set_local_type(local, ty);
+                return;
             }
             let previous = self
                 .scopes
@@ -2294,7 +2592,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.diagnostics.push(d);
             }
             self.declared[local.index()] = true;
-            self.out.locals[local] = ty;
+            self.set_local_type(local, ty);
             let _ = mutable;
         } else if !matches!(self.body.pats[pat], Pat::Wild | Pat::Missing) {
             self.diagnostics
@@ -2310,6 +2608,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let suppressed = self.diagnostics.suppressed;
             if leaves && !suppressed {
                 self.unreachable.push(self.spans.stmts[id]);
+                self.typing.contexts[TypingNode::Stmt(id).slot(self.body.exprs.len())]
+                    .unreachable_statement = true;
             }
             self.diagnostics.suppressed |= leaves;
             let next = self.stmt(id);
@@ -2367,8 +2667,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         ty
     }
     fn stmt(&mut self, id: StmtId) -> bool {
-        let previous = self.diagnostics.enter(TypingNode::Stmt(id));
+        let slot = TypingNode::Stmt(id).slot(self.body.exprs.len());
+        self.typing.depend(self.diagnostics.current, slot);
+        if self.typing.replay.is_some() {
+            return self.typing.leaves[id.index()];
+        }
+        self.typing.contexts[slot].suppressed = self.diagnostics.suppressed;
+        let previous = self.enter_typing(TypingNode::Stmt(id));
         let leaves = self.stmt_inner(id);
+        self.typing.leaves[id.index()] = leaves;
+        self.typing.finish(slot);
         self.diagnostics.current = previous;
         leaves
     }
@@ -2395,7 +2703,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 let outer_assignment = self.assignment;
                 self.assignment = match self.out.res[place] {
-                    Some(Res::Local(local)) if matches!(self.body.locals[local].kind, crate::LocalKind::Let) && self.body.stmts.iter().any(|(_, st)| matches!(st, Stmt::Bind{pat,ty:None,init,..} if matches!(self.body.pats[*pat], Pat::Bind(id) if id == local) && matches!(self.body.exprs[*init], Expr::Lit(Lit::Int(_))))) => Some((value,local)),
+                    Some(Res::Local(local))
+                        if self.body.locals[local].kind == crate::LocalKind::Let
+                            && self.inferred_initializers[local.index()].is_some_and(|init| {
+                                matches!(self.body.exprs[init], Expr::Lit(Lit::Int(_)))
+                            }) =>
+                    {
+                        Some((value, local))
+                    }
                     _ => None,
                 };
                 if let Some(op) = op {
@@ -2473,6 +2788,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             } => {
                 let t = self.value(cond, None);
                 self.bool(cond, t);
+                if self.typing.replay.is_some() {
+                    return self.typing.leaves[id.index()];
+                }
                 let a = self.block(&then, true);
                 let b = otherwise.map(|b| self.block(&b, true));
                 matches!(self.table.values[a], TypeData::Never)
@@ -2482,6 +2800,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.label_name(label, id);
                 let t = self.value(cond, None);
                 self.bool(cond, t);
+                if self.typing.replay.is_some() {
+                    return false;
+                }
                 self.loops.push(label);
                 self.block(&body, true);
                 self.loops.pop();
@@ -2505,6 +2826,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 let int = self.table.put(TypeData::Int);
                 self.value(over, None);
+                if self.typing.replay.is_some() {
+                    return false;
+                }
                 self.loops.push(label);
                 self.scopes.push(FxHashMap::default());
                 self.bind(pat, int, None);
@@ -2605,7 +2929,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         format!("`{}` is read-only.", self.sigs.defs[&def].name),
                     );
                 }
-                self.writes.push((def, self.spans.exprs[id]));
+                self.write_fact((def, self.spans.exprs[id]));
             }
             _ => self.error(
                 "not-a-place",
@@ -2930,6 +3254,285 @@ mod tests {
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
     }
+    fn with_body_checker(source: &str, run: impl FnOnce(&mut BodyCheck<'_, '_>)) {
+        let (hir, sigs, _) = checked(source);
+        let (item_id, item) = hir.items.iter().last().unwrap();
+        let ItemKind::Fn { sig, body } = &item.kind else {
+            panic!("function")
+        };
+        let spans = &hir.index.bodies[*body];
+        let body = &hir.bodies[*body];
+        let mut table = Table::default();
+        let result = match sig.result {
+            Some(ty) => written_type(&hir, ty, &mut table, &sigs),
+            None => table.put(TypeData::Void),
+        };
+        let globals = FxHashMap::default();
+        let mut checker = BodyCheck::new(
+            FileId(10),
+            &hir,
+            body,
+            spans,
+            &sigs,
+            &globals,
+            &mut table,
+            result,
+            sig.result.is_some(),
+            Some(item_id),
+        );
+        for (pat, param) in body.params.iter().zip(&sig.params) {
+            let ty = written_type(&hir, param.ty, checker.table, &sigs);
+            checker.bind(*pat, ty, None);
+        }
+        checker.expr(body.root, None);
+        checker.settle_types();
+        run(&mut checker);
+    }
+
+    #[test]
+    fn a_bad_callee_still_resolves_its_argument_nodes() {
+        let (_, _, typed) = checked("export fn main() { const value = 1; value(unknown) }");
+        let codes: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                crate::diag::row("not-callable").0,
+                crate::diag::row("unknown-name").0
+            ]
+        );
+    }
+
+    #[test]
+    fn exit_retyping_uses_its_saved_loop_context() {
+        with_body_checker(
+            r#"
+export fn run(flag: bool, value: int?): int {
+  outer: while (flag) {
+    print(value ?? break outer)
+  }
+  return value ?? 0
+}
+"#,
+            |checker| {
+                assert!(checker.diagnostics.is_empty());
+                for (id, expression) in checker.body.exprs.iter() {
+                    if matches!(expression, Expr::Break(_)) {
+                        checker.typing.enqueue(id.index());
+                    }
+                }
+                checker.settle_types();
+                assert!(checker.diagnostics.is_empty());
+            },
+        );
+    }
+
+    #[test]
+    fn type_wakeups_do_not_replay_unrelated_loop_statements() {
+        let mut counts = Vec::new();
+        for size in [1_000, 16_000] {
+            let source = format!(
+                "export fn run(flag: bool) {{ let x = 1; while (flag) {{ const y = x; x = 5; print(y + 1); {} x = 2 }} }}",
+                "print(0);".repeat(size)
+            );
+            with_body_checker(&source, |checker| {
+                let x = checker
+                    .body
+                    .locals
+                    .iter()
+                    .find(|(_, local)| checker.name(local.name) == "x")
+                    .unwrap()
+                    .0;
+                let optional = checker.table.optional(checker.out.locals[x]);
+                checker.set_local_type(x, optional);
+                checker.settle_types();
+                let errors: Vec<_> = checker.diagnostics.iter().map(|error| error.code).collect();
+                assert_eq!(errors, [crate::diag::row("optional-operand").0]);
+                for (id, expression) in checker.body.exprs.iter() {
+                    if matches!(expression, Expr::Lit(Lit::Int(text)) if text.as_ref() == "0") {
+                        assert_eq!(
+                            checker.typing.visits[id.index()],
+                            0,
+                            "unrelated literal was retyped"
+                        );
+                    }
+                }
+                counts.push(checker.typing.visits.iter().sum::<usize>());
+            });
+        }
+        assert!(counts[0] > 0);
+        assert_eq!(
+            counts[0], counts[1],
+            "loop size changed the affected dependency graph"
+        );
+    }
+
+    #[test]
+    fn type_wakeups_replace_optional_chain_types_and_redundancy_diagnostics() {
+        with_body_checker(
+            "export fn run() { let x = \"hi\"; print(x?.count()); x = \"bye\" }",
+            |checker| {
+                let errors: Vec<_> = checker.diagnostics.iter().map(|error| error.code).collect();
+                assert_eq!(errors, [crate::diag::row("redundant-null-check").0]);
+                let x = checker
+                    .body
+                    .locals
+                    .iter()
+                    .find(|(_, local)| checker.name(local.name) == "x")
+                    .unwrap()
+                    .0;
+                let optional = checker.table.optional(checker.out.locals[x]);
+                checker.set_local_type(x, optional);
+                checker.settle_types();
+                assert!(checker.diagnostics.is_empty());
+                let call = checker
+                    .body
+                    .exprs
+                    .iter()
+                    .find_map(|(id, expression)| match expression {
+                        Expr::Call { callee, .. }
+                            if matches!(checker.body.exprs[*callee], Expr::Member { .. }) =>
+                        {
+                            Some(id)
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                assert!(
+                    matches!(checker.table.values[checker.out.exprs[call]], TypeData::Optional(inner) if checker.table.values[inner] == TypeData::Int)
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn inferred_type_changes_wake_transitive_reads_past_an_intervening_write() {
+        with_body_checker(
+            r#"
+export fn run(flag: bool) {
+  let x = 1
+  while (flag) {
+    const y = x
+    x = 5
+    print(y + 1)
+    x = 2
+  }
+}
+"#,
+            |checker| {
+                assert!(checker.diagnostics.is_empty());
+                let x = checker
+                    .body
+                    .locals
+                    .iter()
+                    .find(|(_, local)| checker.name(local.name) == "x")
+                    .unwrap()
+                    .0;
+                let y = checker
+                    .body
+                    .locals
+                    .iter()
+                    .find(|(_, local)| checker.name(local.name) == "y")
+                    .unwrap()
+                    .0;
+                let int = checker.out.locals[x];
+                let optional = checker.table.optional(int);
+                let facts = (
+                    checker.calls.clone(),
+                    checker.out.cfg.blocks[checker.out.cfg.entry].events.len(),
+                );
+                checker.set_local_type(x, optional);
+                checker.settle_types();
+                assert_eq!(checker.out.locals[y], optional);
+                let errors: Vec<_> = checker.diagnostics.iter().map(|error| error.code).collect();
+                assert_eq!(errors, [crate::diag::row("optional-operand").0]);
+                assert_eq!(checker.calls.clone(), facts.0);
+                assert_eq!(
+                    checker.out.cfg.blocks[checker.out.cfg.entry].events.len(),
+                    facts.1
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn node_retyping_retains_closed_scope_binding_identities() {
+        with_body_checker(
+            r#"
+export fn run() {
+  let x = 1
+  if (true) { const y = x; print(y + 1) }
+  if (true) { const x = "shadow"; print(x) }
+  x = 2
+}
+"#,
+            |checker| {
+                let x = checker
+                    .body
+                    .locals
+                    .iter()
+                    .find(|(_, local)| checker.name(local.name) == "x")
+                    .unwrap()
+                    .0;
+                let optional = checker.table.optional(checker.out.locals[x]);
+                checker.set_local_type(x, optional);
+                checker.settle_types();
+                let errors: Vec<_> = checker.diagnostics.iter().collect();
+                assert_eq!(errors.len(), 1, "{errors:?}");
+                assert_eq!(errors[0].code, crate::diag::row("optional-operand").0);
+                let at = errors[0].span;
+                assert_eq!(&checker.hir.text[at.start as usize..at.end as usize], "y");
+            },
+        );
+    }
+
+    #[test]
+    fn node_retyping_preserves_value_and_callee_contexts_and_reachability() {
+        with_body_checker(
+            r#"
+fn take(value: int) { print(value) }
+fn next(): int { return 3 }
+export fn run() {
+  let x = 1
+  take(x)
+  print(next())
+  x = 2
+  return
+  print(x + 1)
+}
+"#,
+            |checker| {
+                let x = checker
+                    .body
+                    .locals
+                    .iter()
+                    .find(|(_, local)| checker.name(local.name) == "x")
+                    .unwrap()
+                    .0;
+                let optional = checker.table.optional(checker.out.locals[x]);
+                let calls = checker.calls.clone();
+                // Force a named callee to be revisited as well as the value reads.
+                for (id, expr) in checker.body.exprs.iter() {
+                    if matches!(expr, Expr::Name(name) if checker.name(*name) == "take")
+                        && matches!(checker.out.res[id], Some(Res::Def(_)))
+                    {
+                        checker.typing.enqueue(id.index());
+                    }
+                }
+                checker.set_local_type(x, optional);
+                checker.settle_types();
+                let errors: Vec<_> = checker.diagnostics.iter().map(|error| error.code).collect();
+                assert_eq!(errors.len(), 2, "{errors:?}");
+                assert!(errors.contains(&crate::diag::row("type-mismatch").0));
+                assert!(errors.contains(&crate::diag::row("unreachable-code").0));
+                assert_eq!(checker.calls.clone(), calls);
+            },
+        );
+    }
+
     #[test]
     fn retyping_replaces_only_that_expression_diagnostics() {
         let (hir, sigs, _) = checked("export fn main() { print(null); print(null) }");
