@@ -1,0 +1,2457 @@
+{
+  "version": 1,
+  "baseline": {
+    "canoa": "4efe022e6faa62110afa7c35edf1daa2a47e4801",
+    "canoa-crm": "bc8113f370600bfdac3fd41ba4e87e94a60f81d6"
+  },
+  "policy": [
+    "Work on this ID only in an isolated checkout of the named repository. Inspect current HEAD, local changes and instructions first. Reconcile drift from the recorded baseline. Preserve user edits. No commits, pushes, publication, remote messages or edits to unrelated projects without authorization.",
+    "Confirm prerequisites against integrated evidence. Treat the task as a proposed work order. If a prerequisite or ruling is missing, report it with the smallest reproduction. Continue independent checks. Never change the specification, budgets or skip rules to obtain a pass.",
+    "Read Canoa spec/README.md §3, spec/decisions/ROAD-scope-and-order.md and spec/toolchain/testing.md §15. Decisions outrank foundation chapters, then remaining chapters. The tour is illustrative. Resolve chapter names under spec/language, spec/toolchain or spec/targets and decision IDs under spec/decisions.",
+    "Write a minimal failing test first for a behavior change. Trace affected code through syntax, checking, IR, lowering, emitters, runtime and build. Modify only the layers required. Implement the plain correct form before optimizing. Every shared feature lands with all four target implementations and conformance cases in the same integrated change. Honor specified platform restrictions.",
+    "Follow crates/README.md. Keep host I/O in canoa_host, stages pure, and Snapshot::build the shared route. Avoid unsafe, placeholders and new dependencies outside the allowed set. Keep diagnostics, formatter, docs and invalidation tests current. No manual edits to generated output.",
+    "Work through numbered steps in order. If a task exceeds one context, split by observable behavior, assign one integrator and report partial progress. Do not mark the parent done until every acceptance item is verified. For a proposal, deliver analysis only.",
+    "Report ID, base and tested revisions, files changed, before/after, commands with exits, targets and variants actually run, artifacts, skipped checks with reasons, blockers, remaining decisions and next IDs. State PASS, PARTIAL or BLOCKED. Never claim a native run from source emission alone.",
+    "An audit assignment can finish with an evidence-backed finding. A feature requires verified behavior. A milestone stays open until its full checklist passes. This plan never authorizes publishing, marking a failing gate green or adopting an unresolved design."
+  ],
+  "core": [
+    "crates/canoa_syntax/",
+    "crates/canoa_check/",
+    "crates/canoa_ir/",
+    "crates/canoa_lower/",
+    "crates/canoa_emit_{ts,rust,swift,kotlin}/",
+    "tests/conformance/run/",
+    "tests/check/",
+    "website/errors/"
+  ],
+  "checks": {
+    "rust": [
+      "cargo fmt --all -- --check",
+      "cargo clippy --workspace --all-targets -- -D warnings",
+      "cargo test --workspace",
+      "cargo build -p canoa_cli",
+      "git diff --check"
+    ],
+    "gate": [
+      "cargo run --release -p canoa_conformance -- --self-test",
+      "cargo run --release -p canoa_conformance -- --list tests/gates/m1.txt --mode normal",
+      "./ci/gate.sh m1 --fail-on-test-error",
+      "Inspect timing, strict audit and tests/gates/met.txt independently of the advisory exit."
+    ],
+    "audit": [
+      "mkdir -p target/conformance",
+      "python3 -m unittest discover -s ci -p test_diagnostic_coverage.py",
+      "cargo run --release -p canoa_conformance -- check --mode normal --json target/conformance/check-report.json",
+      "python3 ci/diagnostic-coverage.py --results target/conformance/check-report.json --json target/conformance/diagnostic-coverage.json",
+      "Exit 3 means incomplete coverage. Compare code sets with the baseline. Only the full coverage task requires zero outstanding codes, and no new gap is acceptable."
+    ],
+    "init": [
+      "cargo build -p canoa_cli",
+      "python3 ci/test_init.py target/debug/canoa",
+      "python3 ci/test_watch.py target/debug/canoa",
+      "From fresh temporary host directories run the built binary with init, check and build. Exercise --ext cn and --ext canoa separately."
+    ],
+    "feature": [
+      "cargo run --release -p canoa_conformance -- --mode normal",
+      "Run new cases alone with --case and their paths relative to tests/. Then run the full list. Compare stdout, end, diagnostics and native compiler warnings across applicable targets. Review every changed golden."
+    ],
+    "differential": [
+      "After M2-04 and M2-15, run all modes together for trace comparisons, followed by replay. Fail on missing modes and verify copies.txt separately.",
+      "cargo run --release -p canoa_conformance -- --mode normal --mode ownership-off --mode facts-conservative --mode probe --mode probe-off",
+      "cargo run --release -p canoa_conformance -- --random tests/random/seeds.txt",
+      "Run the seeded comparisons of testing §8.3. Preserve failing seed and minimized case. Check §15 for the exact applicable Rust output audit."
+    ],
+    "lab": [
+      "Create a rerunnable command in the assigned lab or benchmark folder and run it from a clean checkout. Include exact inputs, reference implementation, tool versions, flags, host, raw results, hashes, gate calculation and written conclusion. Verify expected outputs before timing. Run the negative control.",
+      "git diff --check"
+    ],
+    "docs": [
+      "Check every referenced path, code, decision and test against the candidate revision. Report a checklist with evidence, exceptions and unresolved choices.",
+      "git diff --check"
+    ],
+    "package": [
+      "In each prepared package folder run npm pack --dry-run, then npm pack. Install local artifacts including the matching binary in an isolated consumer. Verify launcher behavior, startup, missing binary and version mismatch. Run prescribed host smoke tests. No public publication.",
+      "git diff --check"
+    ],
+    "hosts": [
+      "Use fresh hosts under examples/hosts with no build cache. Run npm install and npm run build in vite, cargo build in cargo, swift build in swiftpm and ./gradlew build in gradle. Run canoa test in examples/shared."
+    ],
+    "web": [
+      "In examples/web run npm install, canoa test, npx vite build and npx tsc --noEmit. In examples/api run canoa test, cargo build and cargo test. Run the shared contract test and testing §13 load test with teardown."
+    ],
+    "mobile": [
+      "Run canoa test in the assigned examples project. For Swift run swift build and swift test on Linux and macOS. For Kotlin run ./gradlew build test and build the Android module. Compare response bytes against the shared contract on a disposable local server."
+    ],
+    "editor": [
+      "node editors/tests/textmate.cjs",
+      "python3 editors/tests/tree_sitter.py \"$(command -v tree-sitter)\"",
+      "Exercise both extensions in clean test editor profiles. Record server startup and completion evidence."
+    ],
+    "crmBase": [
+      "In a disposable CRM copy install frozen dependencies. Run bun run test, bun run test:db and bun run test:http against temporary local stores. Use a separate source-only copy for the known failing check and builds. Record the compiler path and version. Never access live data or include credentials."
+    ],
+    "crmBuild": [
+      "Work in an isolated CRM migration checkout. Use the candidate compiler on PATH. Run canoa check and canoa build --target ts or canoa build --target rust for the assigned sources. Run both for shared code. Test against the captured fixtures and report any expected whole-app failure until integration.",
+      "git diff --check"
+    ],
+    "crmFinal": [
+      "Use a fresh source-only CRM checkout with no gen, dist or .build files and a pinned candidate compiler on PATH. Use disposable stores only.",
+      "bun install --frozen-lockfile",
+      "canoa check",
+      "canoa build",
+      "canoa build --target ts",
+      "canoa build --target rust",
+      "canoa build",
+      "bun run test",
+      "bun run test:db",
+      "bun run test:http",
+      "git diff --check",
+      "Compare relative output paths and content hashes between runs. Confirm no generation adapter ran and all processes were stopped."
+    ]
+  },
+  "tasks": [
+    {
+      "id": "M1-01",
+      "phase": "M1",
+      "title": "Reproduce the baseline and classify failures",
+      "repo": "canoa",
+      "depends_on": [],
+      "locks": [
+        "baseline"
+      ],
+      "checks": [
+        "rust",
+        "gate",
+        "audit"
+      ],
+      "read": [
+        "testing §§3, 11, 14–15",
+        "ROAD M1/L5"
+      ],
+      "scope": [
+        "STATUS.md",
+        "tests/README.md"
+      ],
+      "steps": [
+        "Record the compiler revision, toolchain versions, native caches and host. Count cases from discovery and the M1 list separately.",
+        "Run the 20-program runner self-test and independently verify L5 corpus batching, fixed tests 1, 2, 4, 5, 7 and the full diagnostic audit. Save cold and warm times separately.",
+        "Reconcile stale counts and CI statements against the exact revision. Separate red tests, missing tools and incomplete milestones."
+      ],
+      "accept": [
+        "Report per-host evidence, all 13 run and 5 check entries, the float table and trap exit 70.",
+        "Reproduce every failure with one command. Never infer completion from the advisory job exit."
+      ]
+    },
+    {
+      "id": "M1-02",
+      "phase": "M1",
+      "title": "Give new projects a working starter",
+      "repo": "canoa",
+      "depends_on": [],
+      "locks": [
+        "init",
+        "cli",
+        "ci",
+        "guides"
+      ],
+      "checks": [
+        "rust",
+        "init"
+      ],
+      "read": [
+        "cli-and-projects CD-cli-23",
+        "architecture §20.1"
+      ],
+      "scope": [
+        "crates/canoa_cli/src/init.rs",
+        "crates/canoa_cli/src/templates/",
+        "ci/test_init.py",
+        "README.md"
+      ],
+      "steps": [
+        "Reproduce init then check in empty Node and Cargo hosts for both extensions. Record the five current Node errors.",
+        "Preserve the specified full templates. Propose a temporary scalar starter using export fn greet and parameterless export fn main. Use it only under an approved transition rule, otherwise deliver a red reproduction outside the blocking suite with a proposed diff.",
+        "Exercise the unedited generated sources. Cover existing files, repeated init, JSON reporting and native entry instructions."
+      ],
+      "accept": [
+        "A finished fix requires check and build with no edits and zero errors on both extensions. Existing user bytes survive.",
+        "If approval is pending report blocked, retain the canonical template and assign the permanent regression to M4-03."
+      ]
+    },
+    {
+      "id": "M1-03",
+      "phase": "M1",
+      "title": "Inventory uncovered diagnostics by owning feature",
+      "repo": "canoa",
+      "depends_on": [],
+      "locks": [
+        "inventory"
+      ],
+      "checks": [
+        "audit"
+      ],
+      "read": [
+        "diagnostics §6",
+        "testing §§3.4, 4",
+        "tests/diagnostics/README.md"
+      ],
+      "scope": [
+        "tests/diagnostics/"
+      ],
+      "steps": [
+        "Join CODES, marked check cases, error pages and actual passing results by code. Separate CN0xxx exemptions.",
+        "Assign each uncovered code to the earliest task that can really emit it, including tool and interop errors. Give each row a sample path and responsible task ID.",
+        "Produce a reproducible backlog and document the discrepancy between fixed test 8 and later milestones."
+      ],
+      "accept": [
+        "Every required code occurs exactly once. Baseline is 346 required, 50 marked and 296 missing. Explain any drift.",
+        "Distinguish missing marks, missing pages and failing execution. CN2699 earns no credit for a different code."
+      ]
+    },
+    {
+      "id": "M1-04",
+      "phase": "M1",
+      "title": "Close reachable scalar diagnostic gaps",
+      "repo": "canoa",
+      "depends_on": [
+        "M1-03"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "audit"
+      ],
+      "read": [
+        "diagnostics §§5–6",
+        "testing §4"
+      ],
+      "scope": [
+        "crates/canoa_syntax/",
+        "crates/canoa_check/",
+        "tests/check/",
+        "website/errors/"
+      ],
+      "steps": [
+        "Take the M1 rows from the inventory in small batches grouped by lexer, parser, resolution and checking.",
+        "Reproduce each error with a minimal marked case. Fix missing or cascading messages at the earliest correct stage. Add a page with failing and corrected source.",
+        "Check UTF-8 spans, labels, applicable safe fixes and one nearby valid example.",
+        "For a missing scalar rule write a minimal failing case first. If no reachable codes remain, provide an empty diff with evidence."
+      ],
+      "accept": [
+        "Every claimed code has a passing marked case and substantive page. Publish the before/after set difference and follow-up IDs.",
+        "No broad snapshots, invented errors or suppression of existing warnings."
+      ]
+    },
+    {
+      "id": "M1-05",
+      "phase": "M1",
+      "title": "Document unresolved specification conflicts",
+      "repo": "canoa",
+      "depends_on": [
+        "M1-01",
+        "M1-03"
+      ],
+      "locks": [
+        "rulings",
+        "baseline"
+      ],
+      "checks": [
+        "docs"
+      ],
+      "read": [
+        "spec/README.md §3",
+        "TOOL4",
+        "TYP8",
+        "testing §15"
+      ],
+      "scope": [
+        "tests/diagnostics/",
+        "STATUS.md"
+      ],
+      "steps": [
+        "Write minimal examples for CN2209 inference versus a syntax-only summary and the transitional CN2699 rule.",
+        "Track source length, cross-module lookup, default roots, timing and runtime dependency exceptions from STATUS.md. Include the M1 starter and all-code audit conflicts.",
+        "For each conflict record the higher authority, impact, alternatives, recommendation and owner of the resolution. Link existing rulings first."
+      ],
+      "accept": [
+        "Each open choice has a reproducible example or exact conflicting clauses. No normative edits or waivers without an explicit decision.",
+        "Route each adopted change to an implementation task and regression."
+      ]
+    },
+    {
+      "id": "M1-06",
+      "phase": "M1",
+      "title": "Make CI evidence reproducible",
+      "repo": "canoa",
+      "depends_on": [
+        "M1-01"
+      ],
+      "locks": [
+        "ci"
+      ],
+      "checks": [
+        "rust",
+        "gate"
+      ],
+      "read": [
+        "testing §§3.4, 11, 14",
+        "TOOL3"
+      ],
+      "scope": [
+        "ci/",
+        ".github/workflows/ci.yml",
+        "tests/gates/"
+      ],
+      "steps": [
+        "Compare required jobs with the current workflow. Fill missing host, core wasm build, L5 and fixed-test checks.",
+        "Archive reports for timing, selected cases and diagnostics even on failure. Keep executable regressions blocking and incomplete gate results visible.",
+        "Exercise exit handling using failing test, missing compiler, incomplete coverage and slow-suite scenarios."
+      ],
+      "accept": [
+        "Linux and macOS exercise the four targets and Windows the prescribed subset. Each report identifies SHA, variants and elapsed time.",
+        "Prove a failed test fails CI even before met.txt changes. Keep met.txt unchanged here."
+      ]
+    },
+    {
+      "id": "M2-01",
+      "phase": "M2",
+      "title": "Run L6 on parameter passing",
+      "repo": "canoa",
+      "depends_on": [
+        "M1-01"
+      ],
+      "locks": [
+        "lab6"
+      ],
+      "checks": [
+        "lab"
+      ],
+      "read": [
+        "ROAD L6",
+        "VAL5",
+        "values-and-ownership §§4–5"
+      ],
+      "scope": [
+        "labs/parameter-modes/"
+      ],
+      "steps": [
+        "Port ownership lab programs 3 and 7 plus the E9 tree and chain. Locate the original research in the surrounding survey/critique-compiler-architecture.md if absent from this clone.",
+        "Compare every-path, some-path and two-entry choices against idiomatic handwritten references on four targets.",
+        "Measure time and copies with identical inputs and output checks. Record the take-over line when needed."
+      ],
+      "accept": [
+        "Attach commands, sources and ratios for all four programs on each target. Apply the 1.5 threshold and documented fallback.",
+        "A proposed rule change needs a written ruling before compiler work relies on it."
+      ]
+    },
+    {
+      "id": "M2-02",
+      "phase": "M2",
+      "title": "Run L7 on Swift string semantics",
+      "repo": "canoa",
+      "depends_on": [
+        "M1-01"
+      ],
+      "locks": [
+        "lab7"
+      ],
+      "checks": [
+        "lab"
+      ],
+      "read": [
+        "ROAD L7",
+        "STR1, STR2, STR5"
+      ],
+      "scope": [
+        "labs/swift-text/"
+      ],
+      "steps": [
+        "Compare scalar equality and hashing in a real record and map, including canonically equivalent but scalar-distinct keys.",
+        "Benchmark an ASCII count path, map cache and text scan. Measure foreign surrogate checks on TypeScript and Kotlin separately.",
+        "Record the native string versus wrapper decision and implications for the printers."
+      ],
+      "accept": [
+        "Goldens preserve scalar distinctions, equal keys hash equally, and Swift ratios meet 1.5 or the specified fallback is resolved in writing.",
+        "Report boundary cost separately from the chosen 0.1 policy."
+      ]
+    },
+    {
+      "id": "M2-03",
+      "phase": "M2",
+      "title": "Run L8 on integer bounds proofs",
+      "repo": "canoa",
+      "depends_on": [
+        "M1-01"
+      ],
+      "locks": [
+        "lab8"
+      ],
+      "checks": [
+        "lab"
+      ],
+      "read": [
+        "ROAD L8",
+        "numbers-and-text §3",
+        "testing §3.3"
+      ],
+      "scope": [
+        "labs/interval-proof/"
+      ],
+      "steps": [
+        "Implement an interval prototype over the eight L2 kernels. Use the specified length and checked-index bounds.",
+        "Compare checked arithmetic against proofs at the same evaluation points. Include overflow, stale lengths and side-effecting indices.",
+        "Document proof classes, missed optimizations and four-target timings."
+      ],
+      "accept": [
+        "No proof removes a possible trap. Include sum, scaled, put and matrix counterexamples.",
+        "Numeric-loop results are measured against the required start value. Publish the accepted rules or the unresolved decision."
+      ]
+    },
+    {
+      "id": "M2-04",
+      "phase": "M2",
+      "title": "Prepare the differential test runner",
+      "repo": "canoa",
+      "depends_on": [
+        "M1-01"
+      ],
+      "locks": [
+        "runner"
+      ],
+      "checks": [
+        "rust",
+        "gate"
+      ],
+      "read": [
+        "testing §§5–8, 10",
+        "TEST7"
+      ],
+      "scope": [
+        "crates/canoa_conformance/",
+        "tests/random/"
+      ],
+      "steps": [
+        "Extend options, case selection, per-mode output folders and JSON reporting for ownership-off, facts-conservative, probe and probe-off.",
+        "Add self-tests with deliberately mismatched output, end status, probe lines and missing copy files. Keep probe modes limited to TS and Kotlin.",
+        "Define the interface for lowerer instrumentation and deterministic seed replay. Reject requests for unavailable modes until wired."
+      ],
+      "accept": [
+        "Current normal-mode tests stay green. Invalid mode combinations fail with usage errors. Simulated discrepancies fail visibly.",
+        "The report identifies mode, target, case and first mismatch. Actual probes are verified in M2-15."
+      ]
+    },
+    {
+      "id": "M2-05",
+      "phase": "M2",
+      "title": "Build the benchmark harness and corpus map",
+      "repo": "canoa",
+      "depends_on": [
+        "M1-01"
+      ],
+      "locks": [
+        "bench",
+        "corpus",
+        "runner"
+      ],
+      "checks": [
+        "lab"
+      ],
+      "read": [
+        "testing §§10, 12",
+        "TEST4"
+      ],
+      "scope": [
+        "benchmarks/",
+        "tests/conformance/README.md",
+        "crates/canoa_conformance/"
+      ],
+      "steps": [
+        "Map each original case to section 10.3, destination, milestone and expected oracle. Flag absent source material explicitly.",
+        "Add deterministic input generation, release settings, reference programs, warmups, output checks and raw measurement capture per §12. Wire --bench into the existing runner.",
+        "Start with numeric and scalar workloads. Give each remaining workload a feature owner and explicit budget."
+      ],
+      "accept": [
+        "Two identical runs use the same workload and record host, versions, hashes, raw samples and prescribed statistic.",
+        "A wrong result is rejected before timing. Missing benchmarks remain visibly pending."
+      ]
+    },
+    {
+      "id": "M2-06",
+      "phase": "M2",
+      "title": "Compile a shared record end to end",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-01",
+        "M2-02",
+        "M2-03",
+        "M1-04"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "types-and-checking §§4, 7, 12–13",
+        "values-and-ownership §§3–5",
+        "ir",
+        "architecture §§7–11",
+        "targets/typescript, rust, swift and kotlin"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Start with an exported Deal containing string, int and bool fields imported from another module. Add construction, projection, nested value stores and assignment checks. Use synthetic fields without importing the CRM repo into the compiler.",
+        "Preserve field identities across summaries, substitution, lowering, validation and generated target names. Implement the conservative copy form first.",
+        "Test missing, unknown and duplicate fields, recursive layouts, immutable writes and side-effecting initializers."
+      ],
+      "accept": [
+        "A copy can be mutated without changing its source on any target. Field evaluation runs once in specified order.",
+        "A cross-module CRM-shaped record builds unchanged and wrong-field errors point at the use."
+      ]
+    },
+    {
+      "id": "M2-07",
+      "phase": "M2",
+      "title": "Implement optionals and narrowing",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-06"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "types-and-checking §§5, 8",
+        "TYP4",
+        "execution §5"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Add null, contextual optional types, branch refinement, coalescing, optional access and checked unwrap.",
+        "Invalidate facts on assignments and shared-state effects. Lower short-circuit paths with single evaluation.",
+        "Add the null-value trap and invalid dereference and narrowing regressions."
+      ],
+      "accept": [
+        "A non-null left side skips the fallback, the null path evaluates it once, and invalid unwrap traps at the same span.",
+        "Check joins, reassignment and nested optional restrictions."
+      ]
+    },
+    {
+      "id": "M2-08",
+      "phase": "M2",
+      "title": "Implement arrays and tuples",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-07"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "TYP5",
+        "values-and-ownership §§4–5",
+        "prelude-and-std"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Add typed literals, contextual empty arrays, tuple fields, destructuring, indexing, at, length, push, iteration and the remaining specified operations.",
+        "Enforce collection-size limits, bounds and nested write-back in each runtime. Preserve receiver and index order.",
+        "Add entry arguments and tests for invalid tuple arity, out-of-range access, negative indices and copy isolation."
+      ],
+      "accept": [
+        "The index-out-of-range fixture traps identically, at handles absence as specified and the size limit is tested without a huge allocation.",
+        "Mutating one nested copy preserves the original. The args and coalescing expressions of the starter check."
+      ]
+    },
+    {
+      "id": "M2-09",
+      "phase": "M2",
+      "title": "Implement enums and exhaustive matching",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-08"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "types-and-checking §9",
+        "SYN5",
+        "TYP"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Resolve payload and empty variants, contextual leading dots, pattern bindings and match result joins.",
+        "Validate exhaustiveness and unreachable arms. Lower the scrutinee once and confine bindings to their arm.",
+        "Exercise nested records, tuple patterns, ambiguity and missing cases."
+      ],
+      "accept": [
+        "Use a sales-stage state machine with payloads. Compare branch values and evaluation counts on all targets.",
+        "Missing cases get precise diagnostics, and payloads cannot escape their scope."
+      ]
+    },
+    {
+      "id": "M2-10",
+      "phase": "M2",
+      "title": "Implement generics, capabilities and methods",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-09"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "types-and-checking §§6, 10–13",
+        "TYP7",
+        "SYN12"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Resolve scoped type parameters, explicit arguments and inference across modules. Check capability requirements and generic bodies.",
+        "Implement impl lookup, self methods, derived functions and Display. Preserve type arguments through lowering and target-specific bounds.",
+        "Exercise generic records and enums, ambiguous calls, unsatisfied capabilities and incompatible method receivers."
+      ],
+      "accept": [
+        "A generic collection helper with a record payload behaves identically on four targets. Bad calls fail in Canoa before native compilation.",
+        "A signature change invalidates importers. Capture emitted size for C-13."
+      ]
+    },
+    {
+      "id": "M2-11",
+      "phase": "M2",
+      "title": "Implement Result and propagation",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-10"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "execution §§5–6",
+        "ERR",
+        "prelude-and-std"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Connect the ordinary generic Result enum and its prelude constructors. Implement try typing, early return and matching.",
+        "Preserve evaluation order, cleanup and the distinction between expected failure and traps.",
+        "Cover Ok, Err, a void success, nested calls, illegal propagation and mismatched error types."
+      ],
+      "accept": [
+        "A failing expression skips later effects exactly once and returns the expected payload. An actual trap retains its specified exit.",
+        "Measure the ordinary enum representation for C-12."
+      ]
+    },
+    {
+      "id": "M2-12",
+      "phase": "M2",
+      "title": "Implement ordered maps and sets",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-10"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "TYP5",
+        "STR5",
+        "prelude-and-std"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Enforce key eligibility, optional lookup, ordered iteration, insertion, update and deletion. Implement the complete specified method set.",
+        "Use scalar string equality and compatible hashing including L7 findings. Enforce size limits and value copies.",
+        "Cover duplicate keys, delete then reinsert, invalid bracket access, nested payloads and unsupported keys."
+      ],
+      "accept": [
+        "Goldens verify order and lookup across all runtimes with Unicode edge cases. No source alias leaks after a value leaves the map.",
+        "Compare map-cache results with its reference."
+      ]
+    },
+    {
+      "id": "M2-13",
+      "phase": "M2",
+      "title": "Implement closures and module state",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-11",
+        "M2-12"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "values-and-ownership §§6, 13",
+        "execution §4",
+        "MOD",
+        "TYP"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Type function values, lambda parameters, captures and callbacks. Implement lexical binding, shared mutable cells and escaping lifetimes.",
+        "Add module state initialization, cycles, lazy access and isolation per target. Propagate effects to invalidate refinements.",
+        "Cover loop captures, two closures sharing a variable, cross-module reads, recursion and callbacks that reenter state."
+      ],
+      "accept": [
+        "Observe one initialization and the prescribed capture behavior on every target. Cycles produce the specified error or trap.",
+        "No Rust borrow panic or Swift exclusivity failure. Capture tests cover independent copies and shared variables."
+      ]
+    },
+    {
+      "id": "M2-14",
+      "phase": "M2",
+      "title": "Enforce places, views and mutation rules",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-13"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "VAL3–VAL13",
+        "values-and-ownership §§4–9",
+        "ir"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Model roots, projections, overlapping views, temporary lifetimes and left-to-right evaluation. Implement & parameters, calls and mutable traversal.",
+        "Reject unsafe overlap and dead changes. Emit W3 and other specified messages with exact spans.",
+        "Start with copy-at-store semantics and conservative call effects. Replay the ownership lab counterexamples."
+      ],
+      "accept": [
+        "Paired positive and negative cases cover siblings, repeated indices, nested stores, capture and reentry.",
+        "The plain path matches expected output and trap points across targets. Every VAL13 error has a fixture and page."
+      ]
+    },
+    {
+      "id": "M2-15",
+      "phase": "M2",
+      "title": "Wire ownership probes and copy reporting",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-04",
+        "M2-14"
+      ],
+      "locks": [
+        "core",
+        "runner",
+        "cli"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "testing §§6.6, 8",
+        "ir CD-ir-37",
+        "VAL9"
+      ],
+      "scope": [
+        "CORE",
+        "crates/canoa_conformance/",
+        "crates/canoa_cli/",
+        "tests/random/"
+      ],
+      "steps": [
+        "Implement check --copies, stable copy-site ordering and reviewed copies.txt data. Instrument TS and Kotlin only in runner probe builds.",
+        "Implement bounded SplitMix64 random programs and deterministic replay with minimized failures. Record the §8.3 async dependency for M5-04. Use seeds 1–200 in CI and the 10,000-seed nightly search of §8.3.",
+        "Connect real modes to the runner. Add a negative self-test proving an illegal alias changes the trace."
+      ],
+      "accept": [
+        "The same seed reproduces identical source. Probe pairs agree line by line and ordinary builds contain no probe output.",
+        "Report any portion of §8.3 pending async instead of silently weakening the corpus."
+      ]
+    },
+    {
+      "id": "M2-16",
+      "phase": "M2",
+      "title": "Solve effects and optimize safe copies",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-15",
+        "M2-05"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature",
+        "differential"
+      ],
+      "read": [
+        "values-and-ownership §§7–13",
+        "architecture §§10, 17",
+        "TEST7"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Implement local and transitive facts, recursion convergence, cache invalidation and conservative fallback.",
+        "Enable one proven move, alias, capture or consuming-call optimization at a time. Keep a unit test and benchmark for each.",
+        "Audit generated Rust reference counts, reentrant state and last-use decisions. Compare copy deltas against reviewed goldens."
+      ],
+      "accept": [
+        "Optimized and oracle runs agree on results, traps and probes. Measure solver time against 10 ms and run the four linear-time inputs.",
+        "Report copy improvements and any remaining slow paths without changing budgets."
+      ]
+    },
+    {
+      "id": "M2-17",
+      "phase": "M2",
+      "title": "Implement integer parsing and interval optimizations",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-16"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature",
+        "differential"
+      ],
+      "read": [
+        "NUM1, NUM5",
+        "numbers-and-text §3",
+        "testing §§3.3, 5.10"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Implement int.parse and its edge table. Apply the accepted L8 proof classes to checked operations.",
+        "Keep the unchecked fast path behind proof, with the original operation as fallback. Test invalidation on effects and length changes.",
+        "Add interval_proof_marks snapshots with proof on and off, including matrix indices."
+      ],
+      "accept": [
+        "All four targets pass the three index-rule cases and parsing limits. Scaled and side-effecting counterexamples retain checks.",
+        "Numeric kernels match the references and meet the specified budgets."
+      ]
+    },
+    {
+      "id": "M2-18",
+      "phase": "M2",
+      "title": "Audit M2 parity and performance",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-17",
+        "M1-06"
+      ],
+      "locks": [
+        "ci",
+        "runner",
+        "bench"
+      ],
+      "checks": [
+        "rust",
+        "differential",
+        "audit"
+      ],
+      "read": [
+        "testing §§8, 10, 12, 15",
+        "ROAD M2"
+      ],
+      "scope": [
+        "ci/",
+        "tests/gates/m2.txt",
+        "tests/conformance/",
+        "benchmarks/"
+      ],
+      "steps": [
+        "Complete the 99 M1–M2 corpus entries plus index, ownership and trap fixtures. Add a real m2 branch to the gate script and CI.",
+        "Check every required mode and Rust Rc and Arc forms exactly as §15 specifies. Run all ten workloads, C-12, C-13 and solver budgets.",
+        "Publish a clause-by-clause evidence table. Assign uncovered behavior to its feature owner."
+      ],
+      "accept": [
+        "Missing cases, modes or measurements are explicit failures. Unsupported gate invocations cannot count as evidence.",
+        "Record remaining cross-milestone obligations separately and leave met.txt for sign-off.",
+        "This card closes the audit when all currently executable checks pass and every cross-stage exception has an explicit owner. Only M6-06 can close those exceptions after full evidence."
+      ]
+    },
+    {
+      "id": "M3-01",
+      "phase": "M3",
+      "title": "Complete fixed-width numbers and conversions",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-18"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "NUM",
+        "numbers-and-text",
+        "testing §15"
+      ],
+      "scope": [
+        "CORE",
+        "benchmarks/numeric-loop-i32/",
+        "benchmarks/numeric-loop-i64/"
+      ],
+      "steps": [
+        "Implement remaining numeric types, literals, overflow, conversions, shifts and operators from the target tables.",
+        "Include TS bigint boundaries, signed extrema, float conversion failures and division corner cases. Generate deterministic operator fixtures from an independent oracle.",
+        "Measure i32 and i64 loops with equal work and release flags."
+      ],
+      "accept": [
+        "The fixed-width-table case covers 200 pairs per operator and type plus boundaries. Results and traps agree across targets.",
+        "Both numeric benchmark ratios meet their budgets."
+      ]
+    },
+    {
+      "id": "M3-02",
+      "phase": "M3",
+      "title": "Complete Unicode text, char and Bytes",
+      "repo": "canoa",
+      "depends_on": [
+        "M3-01"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "STR",
+        "numbers-and-text",
+        "prelude-and-std"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Fill remaining prelude declarations and implementations for char, scalar traversal, slicing, builders, conversions and Bytes.",
+        "Use L7 results for scalar identity and native boundaries. Test composed and decomposed text, astral values, empty buffers, invalid input and index bounds.",
+        "Verify formatting and parsing against NUM5 and STR tables."
+      ],
+      "accept": [
+        "The same samples produce the specified bytes or errors everywhere. Copied buffers remain independent.",
+        "Record text-scan and builder results against the reference."
+      ]
+    },
+    {
+      "id": "M3-03",
+      "phase": "M3",
+      "title": "Complete grammar, diagnostics and safe fixes",
+      "repo": "canoa",
+      "depends_on": [
+        "M3-02"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature",
+        "audit"
+      ],
+      "read": [
+        "SYN",
+        "grammar",
+        "typescript-forms",
+        "diagnostics"
+      ],
+      "scope": [
+        "CORE",
+        "crates/canoa_fmt/",
+        "tests/format/"
+      ],
+      "steps": [
+        "Inventory each remaining 0.1 syntax rule and prelude operation by actual support. Implement remaining M3 forms in fixture-led batches, including TextWriter and remaining numeric, text and collection operations and preserve later-stage diagnostics.",
+        "Add SYN14 row tests, SYN15 cases and VAL13 coverage including both unary exponentiation examples. Test safe fixes, manual suggestions and formatter recovery.",
+        "Compare full tree text, significant tokens and a second format pass."
+      ],
+      "accept": [
+        "All row keys have their required examples. Formatting keeps the 52 goldens and every valid input is idempotent.",
+        "Rechecking after a safe fix removes its intended problem without changing unrelated source."
+      ]
+    },
+    {
+      "id": "M3-04",
+      "phase": "M3",
+      "title": "Run test blocks from the CLI",
+      "repo": "canoa",
+      "depends_on": [
+        "M3-03"
+      ],
+      "locks": [
+        "core",
+        "cli",
+        "host",
+        "project"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "execution §8",
+        "testing §9",
+        "MOD4",
+        "cli-and-projects §§4, 11"
+      ],
+      "scope": [
+        "CORE",
+        "crates/canoa_cli/",
+        "crates/canoa_project/",
+        "crates/canoa_host/"
+      ],
+      "steps": [
+        "Implement discovery, filtering, test-only lowering, isolated execution, source locations and stable aggregation across targets.",
+        "Preserve stdout, traps and human and JSON reports. Reuse the existing build path and host boundary. Exercise the six cases with private declarations before public API support lands in M4.",
+        "Add pass, fail-message, trap-in-test, compare-targets, module-state and canoa-extension examples."
+      ],
+      "accept": [
+        "One command yields one result list across four targets. A failed test exits as specified, diagnostics point to source and state does not leak.",
+        "Ordinary builds exclude tests. Defer await-in-test only to M5-04."
+      ]
+    },
+    {
+      "id": "M3-05",
+      "phase": "M3",
+      "title": "Emit source maps for generated TypeScript",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-18"
+      ],
+      "locks": [
+        "core",
+        "project"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "architecture §14",
+        "TOOL11",
+        "targets/typescript"
+      ],
+      "scope": [
+        "crates/canoa_ir/src/writer.rs",
+        "crates/canoa_emit_ts/",
+        "crates/canoa_project/"
+      ],
+      "steps": [
+        "Trace spans from the typed tree through temporaries, legalize and printing. Implement Source Map v3 and link maps to outputs per spec.",
+        "Test UTF-8 offsets, UTF-16 columns, CRLF, empty final lines, synthetic helpers and multiple source files.",
+        "Exercise a real generated failure and map its position back to Canoa."
+      ],
+      "accept": [
+        "Map bytes are deterministic across directories as specified. Known locations round-trip correctly without mapping synthetic code to a misleading user token.",
+        "Supply reusable position fixtures for M5-06."
+      ]
+    },
+    {
+      "id": "M3-06",
+      "phase": "M3",
+      "title": "Audit the full core before syntax freeze",
+      "repo": "canoa",
+      "depends_on": [
+        "M3-04",
+        "M3-05"
+      ],
+      "locks": [
+        "ci",
+        "runner"
+      ],
+      "checks": [
+        "rust",
+        "differential",
+        "audit"
+      ],
+      "read": [
+        "testing §§3–4, 10, 15",
+        "ROAD M3"
+      ],
+      "scope": [
+        "ci/",
+        "tests/gates/m3.txt",
+        "tests/check/",
+        "tests/conformance/"
+      ],
+      "steps": [
+        "Wire M3 checks and add the 25 rewritten programs, 13 corpus negatives and six test scenarios.",
+        "Verify fixed-width coverage, formatter goldens, diagnostics and performance. Reconcile every normative syntax row with a test or later milestone. Track the syntax accepted by the parser for M5 separately from its availability in the checker.",
+        "Report remaining exceptions to the coordinator before declaring a syntax freeze."
+      ],
+      "accept": [
+        "List each passing gate item with evidence. Verify intentional failures fail the check and no gate case is xfailed.",
+        "A pending clause prevents a freeze claim. A documented M5-only feature dependency can remain open in this audit, with final verification in M6-06."
+      ]
+    },
+    {
+      "id": "M4-01",
+      "phase": "M4",
+      "title": "Finish packages and incremental project builds",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-18"
+      ],
+      "locks": [
+        "project",
+        "host",
+        "ci"
+      ],
+      "checks": [
+        "rust",
+        "init"
+      ],
+      "read": [
+        "cli-and-projects §§5–10",
+        "architecture §§12–13",
+        "PRJ4"
+      ],
+      "scope": [
+        "crates/canoa_project/",
+        "crates/canoa_host/",
+        "ci/test_watch.py"
+      ],
+      "steps": [
+        "Audit existing manifests, source discovery, dependency lookup and hooks. Implement missing package resolution, duplicate and cycle checks and native folder defaults.",
+        "Exercise changed signatures, body-only edits, stale outputs, source moves and config changes. Keep writes confined to owned outputs.",
+        "Compare watch rounds with one-shot builds on all targets."
+      ],
+      "accept": [
+        "A root package imports a shared package, invalid graphs report the correct path and rebuilding unchanged input writes nothing.",
+        "No user file is overwritten or removed. Record invalidation counts and byte parity."
+      ]
+    },
+    {
+      "id": "M4-02",
+      "phase": "M4",
+      "title": "Expose public APIs and record signatures",
+      "repo": "canoa",
+      "depends_on": [
+        "M4-01"
+      ],
+      "locks": [
+        "core",
+        "project",
+        "cli"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "MOD2",
+        "FFI9–10",
+        "architecture §11.5"
+      ],
+      "scope": [
+        "CORE",
+        "crates/canoa_project/",
+        "crates/canoa_cli/"
+      ],
+      "steps": [
+        "Distinguish private, export and public declarations. Implement native names, visibility, entry conversions, stable generic signatures and isolation.",
+        "Implement stage A and .canoa/api records for each target. Compare only after successful checks and report additions, changes, deletions and effect chains.",
+        "Add native callers and body-only edit regressions."
+      ],
+      "accept": [
+        "Native callers compile across all four targets. Pure body changes preserve signatures except specified effects.",
+        "check warns without writing records. build updates deterministically. sync verification continues in M5-07."
+      ]
+    },
+    {
+      "id": "M4-03",
+      "phase": "M4",
+      "title": "Deliver new, run and canonical starters",
+      "repo": "canoa",
+      "depends_on": [
+        "M4-02",
+        "M3-04"
+      ],
+      "locks": [
+        "init",
+        "cli",
+        "host",
+        "project",
+        "ci"
+      ],
+      "checks": [
+        "rust",
+        "init",
+        "feature"
+      ],
+      "read": [
+        "cli-and-projects §§4, 9–12",
+        "MOD3–4"
+      ],
+      "scope": [
+        "crates/canoa_cli/",
+        "crates/canoa_project/",
+        "crates/canoa_host/",
+        "ci/test_init.py"
+      ],
+      "steps": [
+        "Implement new and run for the current stage, selecting host toolchains and forwarding arguments and exit codes.",
+        "Exercise the exact canonical templates including public greet, string array args, ?? and test. Retire any interim M1 starter. Re-evaluate M1-02 against these results and close it as superseded only if the same regression passes.",
+        "Test both extensions, spaces in paths, occupied destinations, missing tools and read-only setup."
+      ],
+      "accept": [
+        "Untouched supported starters pass check, build and test. Run prints the expected greeting with and without an argument.",
+        "A second init preserves existing projects. A missing tool has a useful remedy."
+      ]
+    },
+    {
+      "id": "M4-04",
+      "phase": "M4",
+      "title": "Build the semantic editor service",
+      "repo": "canoa",
+      "depends_on": [
+        "M4-01"
+      ],
+      "locks": [
+        "ide",
+        "workspace"
+      ],
+      "checks": [
+        "rust"
+      ],
+      "read": [
+        "editors-and-lsp",
+        "architecture §§4, 12–13"
+      ],
+      "scope": [
+        "crates/canoa_ide/",
+        "Cargo.toml",
+        "Cargo.lock",
+        "deps.txt"
+      ],
+      "steps": [
+        "Add the allowed crate and snapshot-based queries for diagnostics, hover, completion, definitions and formatting.",
+        "Reuse parser recovery and type data. Keep open document buffers independent of disk.",
+        "Exercise incomplete expressions, shadowed names, renamed modules, imports and Unicode offsets."
+      ],
+      "accept": [
+        "Query tests assert exact ranges and symbol identities in both extensions. No editor-only type checker or filesystem access.",
+        "Measure cache hits and invalidate after edits to a dependency."
+      ]
+    },
+    {
+      "id": "M4-05",
+      "phase": "M4",
+      "title": "Connect LSP and VS Code",
+      "repo": "canoa",
+      "depends_on": [
+        "M4-04",
+        "M3-03"
+      ],
+      "locks": [
+        "ide",
+        "workspace",
+        "cli",
+        "host",
+        "editors"
+      ],
+      "checks": [
+        "rust"
+      ],
+      "read": [
+        "editors-and-lsp",
+        "testing §§3.4, 12.6",
+        "TOOL7"
+      ],
+      "scope": [
+        "crates/canoa_lsp/",
+        "crates/canoa_ide/",
+        "crates/canoa_cli/",
+        "crates/canoa_host/",
+        "editors/vscode/",
+        "Cargo.toml",
+        "Cargo.lock",
+        "deps.txt"
+      ],
+      "steps": [
+        "Implement stdio lifecycle, incremental document changes, diagnostics, cancellation, completion, hover, definition and formatting.",
+        "Adapt existing syntax support and executable discovery. Test stale responses and multi-file edits.",
+        "Script both memory and real stdio scenes on both extensions. Build the specified 500-module latency fixture."
+      ],
+      "accept": [
+        "All prescribed scenes pass and stale diagnostics never replace newer edits. Measure edit-to-diagnostics against 50 ms under §12.6.",
+        "Report any host limitations and exclude foreign engine features until M7."
+      ]
+    },
+    {
+      "id": "M4-06",
+      "phase": "M4",
+      "title": "Prepare two local npm binary packages",
+      "repo": "canoa",
+      "depends_on": [
+        "M2-18"
+      ],
+      "locks": [
+        "npm"
+      ],
+      "checks": [
+        "package"
+      ],
+      "read": [
+        "npm-and-vite §§3–4",
+        "O1, O2, O7"
+      ],
+      "scope": [
+        "npm/"
+      ],
+      "steps": [
+        "Inspect existing name and license decisions. Flag unresolved ownership before distribution.",
+        "Build the launcher plus linux-x64 and darwin-arm64 package layouts with exact version matching. Test local tarballs in clean consumers.",
+        "Test missing optional platform binaries, path quoting, executable selection and exit forwarding."
+      ],
+      "accept": [
+        "Local package installs run check and preserve the underlying exit status on both hosts. Include packed-file listings and version evidence.",
+        "No registry publication, tag or unapproved license choice."
+      ]
+    },
+    {
+      "id": "M4-07",
+      "phase": "M4",
+      "title": "Exercise four clean host integrations",
+      "repo": "canoa",
+      "depends_on": [
+        "M4-03",
+        "M4-05",
+        "M4-06",
+        "M3-06"
+      ],
+      "locks": [
+        "examples",
+        "ci"
+      ],
+      "checks": [
+        "rust",
+        "init",
+        "hosts",
+        "audit"
+      ],
+      "read": [
+        "testing §§13–15",
+        "cli-and-projects §13",
+        "ROAD M4"
+      ],
+      "scope": [
+        "examples/shared/",
+        "examples/hosts/",
+        "ci/",
+        "tests/gates/m4.txt"
+      ],
+      "steps": [
+        "Create one shared package and Vite, Cargo, SwiftPM and Gradle consumers. Build each in a fresh uncached checkout.",
+        "Use files on disk for Vite at this stage. Verify a public change propagates and a deleted generated module does not linger.",
+        "Wire the M4 checklist including shared test aggregation, editor scenes and latency."
+      ],
+      "accept": [
+        "Every host consumes the same shared logic successfully. One canoa test invocation reports all four targets.",
+        "Archive commands and outputs per host and include a clean regeneration check."
+      ]
+    },
+    {
+      "id": "M5-01",
+      "phase": "M5",
+      "title": "Run L3 on Rust HTTP throughput",
+      "repo": "canoa",
+      "depends_on": [
+        "M4-07"
+      ],
+      "locks": [
+        "lab3"
+      ],
+      "checks": [
+        "lab"
+      ],
+      "read": [
+        "ROAD L3",
+        "testing §13",
+        "STD4"
+      ],
+      "scope": [
+        "labs/rust-server/"
+      ],
+      "steps": [
+        "Create equivalent rendered-page and JSON handlers on a single current-thread runtime using pinned dependencies.",
+        "Check status and body first, then alternate release builds under identical load. Record machine, load tool, versions, concurrency and duration.",
+        "Send a trapping request and a valid follow-up. Evaluate the runtime versus template fallback."
+      ],
+      "accept": [
+        "Every request kind has a reference-to-Canoa median throughput ratio at most 1.2 or a documented fallback decision.",
+        "Trap returns 500 and the next request succeeds. Retain the reference and reproduction commands."
+      ]
+    },
+    {
+      "id": "M5-02",
+      "phase": "M5",
+      "title": "Run L4 on typed TypeScript interop",
+      "repo": "canoa",
+      "depends_on": [
+        "M4-07"
+      ],
+      "locks": [
+        "lab4"
+      ],
+      "checks": [
+        "lab"
+      ],
+      "read": [
+        "ROAD L4",
+        "FFI5a, FFI11",
+        "TOOL9"
+      ],
+      "scope": [
+        "labs/ts-engine/"
+      ],
+      "steps": [
+        "Measure no-emit checking of generated web files with span mapping on supported compiler versions.",
+        "Exercise a wrong extern, a foreign any conversion and hover inside a raw TS block on 7.0 and 7.1 as specified.",
+        "Record elapsed time, client size and compatibility. Document the prescribed fallback for each failed experiment."
+      ],
+      "accept": [
+        "A wrong signature resolves to its original Canoa token. Report the sub-second check target, any rejection matrix and engine feasibility.",
+        "Record the decision before downstream agents assume support."
+      ]
+    },
+    {
+      "id": "M5-03",
+      "phase": "M5",
+      "title": "Compile target guards and platform-specific modules",
+      "repo": "canoa",
+      "depends_on": [
+        "M5-01",
+        "M5-02"
+      ],
+      "locks": [
+        "core",
+        "project"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "interop",
+        "SYN13",
+        "MOD",
+        "architecture §12"
+      ],
+      "scope": [
+        "CORE",
+        "crates/canoa_project/"
+      ],
+      "steps": [
+        "Resolve #if over target, platform and mode using the specified configuration sets. Filter declarations and imports at the correct stage.",
+        "Check availability across configurations and invalidate affected caches on target changes.",
+        "Add a CRM-shaped TS-only client, Rust-only server and shared model, plus Swift and Kotlin branches."
+      ],
+      "accept": [
+        "Each native output contains only selected code. An unavailable symbol has a Canoa diagnostic and correct configuration.",
+        "Compare separate builds, a combined build and a target switch in watch."
+      ]
+    },
+    {
+      "id": "M5-04",
+      "phase": "M5",
+      "title": "Implement native async and tasks",
+      "repo": "canoa",
+      "depends_on": [
+        "M5-03"
+      ],
+      "locks": [
+        "core",
+        "runner"
+      ],
+      "checks": [
+        "rust",
+        "feature",
+        "differential"
+      ],
+      "read": [
+        "ASY",
+        "execution §§7–9",
+        "testing §§8.3, 10.5"
+      ],
+      "scope": [
+        "CORE",
+        "crates/canoa_conformance/",
+        "tests/random/"
+      ],
+      "steps": [
+        "Type async functions, await, spawn, Task.all and async entries. Lower native task start, failure and shutdown semantics per target.",
+        "Invalidate shared state facts across suspension. Preserve allowed scheduling differences only.",
+        "Add eight async cases plus await in tests. Complete the seeded generator, cases 1–200 and nightly replay contract."
+      ],
+      "accept": [
+        "Check observable output and termination, including failure at await, unobserved traps and Task.all. All seed runs agree across eight executions.",
+        "Verify Swift render loops have no unintended actor hop and report any remaining M2 dependency."
+      ]
+    },
+    {
+      "id": "M5-05",
+      "phase": "M5",
+      "title": "Compile extern declarations and raw blocks",
+      "repo": "canoa",
+      "depends_on": [
+        "M5-04"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "interop §§3–5",
+        "FFI1–4, FFI9–10"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Implement host and inline extern functions, extern types, extern async functions, imports and fenced target blocks.",
+        "Apply availability, effects, thread and boundary rules. Preserve raw bytes and native positions while formatting surrounding syntax.",
+        "Cover foreign errors as Result, thrown exceptions as traps and opaque handle lifetimes."
+      ],
+      "accept": [
+        "The nine target-code fixtures pass including triple fences and out-of-configuration errors. Host and inline variants compile against actual native code.",
+        "No stub that traps replaces a supported binding."
+      ]
+    },
+    {
+      "id": "M5-06",
+      "phase": "M5",
+      "title": "Report native errors at the Canoa call site",
+      "repo": "canoa",
+      "depends_on": [
+        "M5-05",
+        "M3-05"
+      ],
+      "locks": [
+        "project",
+        "host",
+        "cli"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "interop §12",
+        "architecture §14",
+        "FFI11"
+      ],
+      "scope": [
+        "crates/canoa_project/",
+        "crates/canoa_host/",
+        "crates/canoa_cli/",
+        "tests/check/"
+      ],
+      "steps": [
+        "Implement check --compile and stage B with pinned native tools launched by the host.",
+        "Parse diagnostics and map primary and related spans, retaining native context if mapping is impossible.",
+        "Add one wrong-host-function fixture per target, Unicode before the error, tool absence and malformed tool output."
+      ],
+      "accept": [
+        "All four signature errors land on the correct extern line and column with stable human and JSON output.",
+        "Tool failures remain distinguishable from source errors. A valid sibling project still passes."
+      ]
+    },
+    {
+      "id": "M5-07",
+      "phase": "M5",
+      "title": "Support typed TS libraries and sync",
+      "repo": "canoa",
+      "depends_on": [
+        "M5-06"
+      ],
+      "locks": [
+        "core",
+        "project",
+        "cli",
+        "host"
+      ],
+      "checks": [
+        "rust",
+        "feature",
+        "init"
+      ],
+      "read": [
+        "interop §§5–6, 10, 12",
+        "npm-and-vite",
+        "FFI5a"
+      ],
+      "scope": [
+        "CORE",
+        "crates/canoa_project/",
+        "crates/canoa_cli/",
+        "crates/canoa_host/"
+      ],
+      "steps": [
+        "Implement ts imports, foreign members, constructors, callbacks and typed conversions per L4. Handle reentrant getters and invalidated facts.",
+        "Implement declaration mirrors, sync and watch parity for recorded APIs and TypeScript stages.",
+        "Test real project checking with the supported TypeScript versions, including a typed Nuclo callback and on-disk .cn.ts import."
+      ],
+      "accept": [
+        "Pass the foreign-value cases under the recorded L4 decision. Wrong arguments point to Canoa.",
+        "A repeated sync is stable and deletions clear owned stale mirror files. Node executes the generated import fixture."
+      ]
+    },
+    {
+      "id": "M5-08",
+      "phase": "M5",
+      "title": "Generate JSON codecs for shared records",
+      "repo": "canoa",
+      "depends_on": [
+        "M5-04"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "STD3",
+        "prelude-and-std §17",
+        "ir"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Implement std:json and derive wire encoders and decoders per the full 0.1 table. Preserve key handling, number policy, enum tags and nested error paths.",
+        "Add shared fixtures for Deal, optionals, arrays, Result, numeric limits, invalid fields, malformed JSON and unsupported types.",
+        "Cross-decode outputs from every producer on every consumer."
+      ],
+      "accept": [
+        "One fixture per wire row and decode rule passes. Include exact output where required and reject invalid values according to the spec.",
+        "A valid CRM response round-trips without a custom generated validator."
+      ]
+    },
+    {
+      "id": "M5-09",
+      "phase": "M5",
+      "title": "Complete standard modules and HTTP",
+      "repo": "canoa",
+      "depends_on": [
+        "M5-08",
+        "M5-05"
+      ],
+      "locks": [
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "feature"
+      ],
+      "read": [
+        "STD4",
+        "prelude-and-std §§15–19",
+        "ROAD L3"
+      ],
+      "scope": [
+        "CORE"
+      ],
+      "steps": [
+        "Implement time, env, process and html with deterministic fixtures for permitted platforms.",
+        "Add shared HTTP types, Rust serve under the L3 ruling and TS fetch. Enforce platform availability elsewhere.",
+        "Exercise escaping, status, body, headers, invalid payloads, expected failures and trap isolation against a loopback server."
+      ],
+      "accept": [
+        "Supported configurations work and unsupported calls fail with the intended diagnostic. A trapping route returns 500 without stopping the server.",
+        "No new cross-platform API is implied beyond STD4."
+      ]
+    },
+    {
+      "id": "M5-10",
+      "phase": "M5",
+      "title": "Integrate Vite, build service and Bun",
+      "repo": "canoa",
+      "depends_on": [
+        "M5-07"
+      ],
+      "locks": [
+        "npm",
+        "core",
+        "host",
+        "project",
+        "cli"
+      ],
+      "checks": [
+        "rust",
+        "package"
+      ],
+      "read": [
+        "npm-and-vite §§5–12",
+        "architecture §§11.6, 13.5"
+      ],
+      "scope": [
+        "npm/",
+        "crates/canoa_cli/",
+        "crates/canoa_host/",
+        "crates/canoa_project/",
+        "crates/canoa_emit_ts/"
+      ],
+      "steps": [
+        "Implement service framing and shutdown, JS output, Vite resolution, updates and the Bun loader.",
+        "Reuse incremental snapshots and declaration mirrors. Exercise .cn and .canoa imports, switching modes, invalid files and recovery.",
+        "Check source maps, production output and stale module removal on rename."
+      ],
+      "accept": [
+        "A clean dev session and production build use the same semantics. Failed edits recover without a restart.",
+        "Type checking sees the current declarations and shutdown leaves no child service behind."
+      ]
+    },
+    {
+      "id": "M5-11",
+      "phase": "M5",
+      "title": "Prove the web and API contract",
+      "repo": "canoa",
+      "depends_on": [
+        "M5-09",
+        "M5-10"
+      ],
+      "locks": [
+        "examples",
+        "ci",
+        "bench"
+      ],
+      "checks": [
+        "web",
+        "differential",
+        "audit",
+        "rust"
+      ],
+      "read": [
+        "testing §§10.5, 12–15",
+        "ROAD M5"
+      ],
+      "scope": [
+        "examples/shared/",
+        "examples/web/",
+        "examples/api/",
+        "ci/",
+        "tests/gates/m5.txt",
+        "benchmarks/"
+      ],
+      "steps": [
+        "Build the specified web and API examples. Use shared request fixtures, a free loopback port, readiness checks and guaranteed teardown.",
+        "Complete the 16 M5 corpus entries, interop groups and wire cases. Wire M5 CI and run render, both JSON workloads, text scan and module state.",
+        "On the benchmark host run 11 alternating load pairs per request kind and discard the first pair."
+      ],
+      "accept": [
+        "The TS client verifies exact responses. No wrong status or body enters timing. The reference/API median ratio is at most 1.2 per kind.",
+        "Report all budgets, Swift actor-hop inspection and unresolved coverage by code."
+      ]
+    },
+    {
+      "id": "CRM-01",
+      "phase": "CRM",
+      "title": "Capture Orla CRM behavior before migration",
+      "repo": "canoa-crm",
+      "depends_on": [],
+      "locks": [
+        "crm-tests"
+      ],
+      "checks": [
+        "crmBase"
+      ],
+      "read": [
+        "CRM README.md",
+        "scripts/generate.ts",
+        "tests/http.ts",
+        "Canoa interop"
+      ],
+      "scope": [
+        "tests/",
+        "README.md"
+      ],
+      "steps": [
+        "Use an isolated CRM copy and inspect the current server.cn diff without overwriting it. Inventory every adapter transformation, generated path, platform file, entry and consumer.",
+        "Verify the existing generated application and archive fixtures for validation, cents rounding, stage totals, date handling and stale revisions.",
+        "Generate source from pipeline.cn by itself on all four targets. Reproduce both full build failures against an isolated copy."
+      ],
+      "accept": [
+        "Record current outputs and the exact failing Canoa diagnostics. Include empty list, create, update, stale update 409, delete and invalid input.",
+        "Tests use synthetic data and the existing disposable DB and HTTP test modes only."
+      ]
+    },
+    {
+      "id": "CRM-02",
+      "phase": "CRM",
+      "title": "Move shared Deal and validation into typed Canoa",
+      "repo": "canoa-crm",
+      "depends_on": [
+        "CRM-01",
+        "M5-08",
+        "M5-03"
+      ],
+      "locks": [
+        "crm-core"
+      ],
+      "checks": [
+        "crmBuild"
+      ],
+      "read": [
+        "Canoa STD3",
+        "app/model.cn",
+        "app/pipeline.cn",
+        "scripts/generate.ts"
+      ],
+      "scope": [
+        "app/model.cn",
+        "app/pipeline.cn",
+        "canoa.json",
+        "tests/"
+      ],
+      "steps": [
+        "Work on a migration branch with isolated output roots. Replace the flat-record parser and copied field checks in the candidate path with compiler-generated types and JSON.",
+        "Pass Deal to validation where appropriate. Preserve safe integer cents, dates, revision keys, required fields and error messages.",
+        "Test the shared module in a minimal two-target project before replacing application entries."
+      ],
+      "accept": [
+        "Identical fixtures pass in TS and Rust. Invalid or incomplete responses fail deterministically.",
+        "Document the generated public names and expected wire shape for both integration agents. Keep the working application available until CRM-05."
+      ]
+    },
+    {
+      "id": "CRM-03",
+      "phase": "CRM",
+      "title": "Compile the Nuclo frontend directly",
+      "repo": "canoa-crm",
+      "depends_on": [
+        "CRM-02",
+        "M5-07"
+      ],
+      "locks": [
+        "crm-web"
+      ],
+      "checks": [
+        "crmBuild"
+      ],
+      "read": [
+        "Canoa interop §§3–6",
+        "platform/ui.cn",
+        "platform/nuclo.cn"
+      ],
+      "scope": [
+        "app/client.cn",
+        "app/ui.cn",
+        "platform/ui.cn",
+        "platform/browser.cn",
+        "platform/nuclo.cn",
+        "web/",
+        "tests/ui.test.ts"
+      ],
+      "steps": [
+        "Consolidate binding sources under a configured source root with the TS guard. Replace generated field accessors and the fabricated ui module with typed imports and explicit bindings. Move the TS bindings under app/ or another valid source root and update module imports.",
+        "Keep UI behavior in Canoa. Use genuine Nuclo and DOM bindings only for host integration. Wire browser entry, generated types, async HTTP and response validation.",
+        "Test create, edit, search, stage changes, agenda, conflict and failed request recovery."
+      ],
+      "accept": [
+        "In a clean isolated TS build the bundle, strict checks and UI tests pass without fabricated externs or reads from previous gen output.",
+        "No database credentials or Rust implementation appears in the client."
+      ]
+    },
+    {
+      "id": "CRM-04",
+      "phase": "CRM",
+      "title": "Compile the Rust server directly",
+      "repo": "canoa-crm",
+      "depends_on": [
+        "CRM-02",
+        "M5-09",
+        "M5-06"
+      ],
+      "locks": [
+        "crm-server"
+      ],
+      "checks": [
+        "crmBuild"
+      ],
+      "read": [
+        "Canoa interop §§3–4",
+        "platform/http.cn",
+        "app/server.cn"
+      ],
+      "scope": [
+        "app/server.cn",
+        "platform/http.cn",
+        "Cargo.toml",
+        "Cargo.lock",
+        "tests/native/"
+      ],
+      "steps": [
+        "Preserve the existing server edits. Bring Rust integration into the configured source tree behind the Rust guard. Replace concatenation and include rewriting with supported compiler output and host entry conventions. Update the current gen/rust/server.rs binary path as needed.",
+        "Keep routes, validation, revision logic and queries in Canoa. Isolate native SurrealDB and HTTP calls in explicit bindings.",
+        "Keep parameterized queries, atomic revision checks, loopback defaults and existing status behavior."
+      ],
+      "accept": [
+        "A fresh Rust build has no dependency on generated TS glue. Rust unit and disposable DB tests pass.",
+        "Reject stale update and delete without mutating the row. Confirm secrets remain server-side."
+      ]
+    },
+    {
+      "id": "CRM-05",
+      "phase": "CRM",
+      "title": "Remove the custom generator and verify full CRUD",
+      "repo": "canoa-crm",
+      "depends_on": [
+        "CRM-03",
+        "CRM-04"
+      ],
+      "locks": [
+        "crm-core",
+        "crm-web",
+        "crm-server",
+        "crm-tests"
+      ],
+      "checks": [
+        "crmFinal"
+      ],
+      "read": [
+        "CRM README.md",
+        "scripts/local.sh",
+        "package.json"
+      ],
+      "scope": [
+        "scripts/",
+        "package.json",
+        "canoa.json",
+        "tsconfig.json",
+        "tsconfig.tests.json",
+        "tests/",
+        "README.md",
+        "gen/"
+      ],
+      "steps": [
+        "Integrate the two branches. Update scripts and consumers to use compiler-owned output names. Remove scripts/generate.ts only after both direct builds pass.",
+        "In a fresh disposable checkout omit generated artifacts, run check, combined and separate builds twice, then all application suites.",
+        "Replace generated files only through the compiler according to repository policy. Document exact tool versions and a fresh-clone workflow. Keep all shared and target-specific application logic in .cn sources. Restrict handwritten host code to required native interfaces."
+      ],
+      "accept": [
+        "No source preprocessing, regex extraction, concatenation, post-build patching or stale output is required. Searches find no dependency on the deleted adapter.",
+        "Verify deterministic builds, UI, real local HTTP, transient SurrealDB and conflict handling, including the CRM-01 fixture set."
+      ]
+    },
+    {
+      "id": "M6-01",
+      "phase": "M6",
+      "title": "Run L9 on the Android runtime floor",
+      "repo": "canoa",
+      "depends_on": [
+        "M5-11"
+      ],
+      "locks": [
+        "lab9"
+      ],
+      "checks": [
+        "lab"
+      ],
+      "read": [
+        "ROAD L9",
+        "NUM5–6",
+        "STR3",
+        "TGT5"
+      ],
+      "scope": [
+        "labs/android-text/"
+      ],
+      "steps": [
+        "Run the text of one million floats plus integer and float parsing, toFixed and STR3 tables on the oldest supported Android emulator and the JVM.",
+        "Record platform images, versions, seeds and hashes. Minimize every mismatch.",
+        "If needed specify the Android-only fallback and rerun through the real runtime before closing."
+      ],
+      "accept": [
+        "The same tables match the JVM byte for byte. Any fallback has written rationale, a regression and measurements on the emulator."
+      ]
+    },
+    {
+      "id": "M6-02",
+      "phase": "M6",
+      "title": "Validate Swift, SwiftPM and Xcode",
+      "repo": "canoa",
+      "depends_on": [
+        "M6-01"
+      ],
+      "locks": [
+        "swift-host",
+        "init"
+      ],
+      "checks": [
+        "mobile"
+      ],
+      "read": [
+        "PRJ2",
+        "TGT4",
+        "testing §13"
+      ],
+      "scope": [
+        "examples/swift/",
+        "crates/canoa_cli/src/templates/"
+      ],
+      "steps": [
+        "Implement the Swift consumer and remaining Swift template hooks. Reuse shared requests from M5.",
+        "Build and test on Linux and macOS. In Xcode check script order, a first build with no output and an incompatible edit requiring regeneration.",
+        "Test main-actor isolation and generated native API visibility."
+      ],
+      "accept": [
+        "Swift responses match the TypeScript contract byte for byte. Supply both build logs, Xcode first-build evidence and a successful incremental change."
+      ]
+    },
+    {
+      "id": "M6-03",
+      "phase": "M6",
+      "title": "Validate Kotlin, Gradle and Android",
+      "repo": "canoa",
+      "depends_on": [
+        "M6-01"
+      ],
+      "locks": [
+        "kotlin-host",
+        "init"
+      ],
+      "checks": [
+        "mobile"
+      ],
+      "read": [
+        "PRJ2",
+        "TGT5",
+        "testing §13"
+      ],
+      "scope": [
+        "examples/kotlin/",
+        "crates/canoa_cli/src/templates/"
+      ],
+      "steps": [
+        "Implement the JVM consumer, Android module and remaining Gradle template hooks using the accepted L9 behavior.",
+        "Exercise clean builds, invalid inputs, source renames and Gradle rebuilds.",
+        "Run the shared client fixtures against the same API and verify the target package names."
+      ],
+      "accept": [
+        "Gradle build and test pass, the Android module builds, and Kotlin output equals the TS response fixture. Cross-check Swift in M6-06.",
+        "Capture JDK and emulator versions and generated-file ownership."
+      ]
+    },
+    {
+      "id": "M6-04",
+      "phase": "M6",
+      "title": "Complete editor packaging and user guides",
+      "repo": "canoa",
+      "depends_on": [
+        "M6-01"
+      ],
+      "locks": [
+        "editors",
+        "guides"
+      ],
+      "checks": [
+        "docs",
+        "editor"
+      ],
+      "read": [
+        "TOOL8",
+        "editors-and-lsp",
+        "O13",
+        "SYN14"
+      ],
+      "scope": [
+        "editors/",
+        "grammars/",
+        "website/",
+        "README.md"
+      ],
+      "steps": [
+        "Audit current generated syntax assets for both extensions before adding missing tree-sitter and Zed integration.",
+        "Verify real editor diagnostics, completion, formatting and executable discovery.",
+        "Write a tested quick start, language guide, TypeScript differences, performance costs and native boundary limitations. Reconcile all error-page links."
+      ],
+      "accept": [
+        "Run existing editor tests and record live .cn and .canoa smoke sessions. Build every quick-start snippet.",
+        "No unsupported feature appears as shipped and no license is assumed."
+      ]
+    },
+    {
+      "id": "M6-05",
+      "phase": "M6",
+      "title": "Rehearse packaging on all six platforms",
+      "repo": "canoa",
+      "depends_on": [
+        "M6-01",
+        "M4-06",
+        "M6-02",
+        "M6-03"
+      ],
+      "locks": [
+        "npm",
+        "ci"
+      ],
+      "checks": [
+        "package"
+      ],
+      "read": [
+        "npm-and-vite §4.4",
+        "O1, O2, O14",
+        "TEST6"
+      ],
+      "scope": [
+        "npm/",
+        ".github/workflows/",
+        "ci/"
+      ],
+      "steps": [
+        "Build remaining binary pairs and templates. Check archive contents, executable bits, version matching, checksum verification and platform selection.",
+        "Rehearse with local tarballs or an isolated test registry on six native hosts. Capture install, new and check output under the intended package names.",
+        "Identify any name, license, signing or release-host decision that needs the owner."
+      ],
+      "accept": [
+        "Matrix covers Darwin, Linux and Windows on x64 and arm64. Missing binary or wrong version fails clearly.",
+        "Supply artifacts and rehearsal evidence only. A rehearsal cannot substitute for required published-package checks."
+      ]
+    },
+    {
+      "id": "M6-06",
+      "phase": "M6",
+      "title": "Reconcile diagnostic coverage and earlier gates",
+      "repo": "canoa",
+      "depends_on": [
+        "M5-11",
+        "M1-05",
+        "M6-02",
+        "M6-03",
+        "M6-04",
+        "M6-05"
+      ],
+      "locks": [
+        "ci",
+        "inventory",
+        "core"
+      ],
+      "checks": [
+        "rust",
+        "audit",
+        "differential"
+      ],
+      "read": [
+        "testing §§3.4, 14–15",
+        "diagnostics §6",
+        "tests/diagnostics/README.md"
+      ],
+      "scope": [
+        "ci/",
+        "tests/diagnostics/",
+        "tests/check/",
+        "website/errors/",
+        "tests/gates/",
+        "STATUS.md"
+      ],
+      "steps": [
+        "Regenerate the M1-03 inventory. Assign remaining codes to owners in small batches and integrate only real fixes with passing cases and pages.",
+        "Rerun strict coverage including all later-stage features. Resolve outstanding L5, random-async and other cross-stage evidence. Recheck the unedited starter even if M1-02 was superseded. Compare the TS, Swift and Kotlin response bytes together.",
+        "Recheck each M1–M5 requirement on the required machines against the same revision. Record each gate independently."
+      ],
+      "accept": [
+        "No missing required codes or pages and strict result-backed coverage exits zero. Each claimed gate has every item evidenced.",
+        "Update met.txt only for independently met gates with enforced CI. Otherwise provide the exact outstanding list."
+      ]
+    },
+    {
+      "id": "M6-07",
+      "phase": "M6",
+      "title": "Prepare the 0.1 release decision",
+      "repo": "canoa",
+      "depends_on": [
+        "M6-06"
+      ],
+      "locks": [
+        "ci",
+        "release"
+      ],
+      "checks": [
+        "docs",
+        "audit"
+      ],
+      "read": [
+        "ROAD M6",
+        "testing §§13–15",
+        "npm-and-vite §4.4"
+      ],
+      "scope": [
+        "STATUS.md",
+        "tests/gates/m6.txt",
+        "ci/"
+      ],
+      "steps": [
+        "Assemble a candidate report for a single revision with all prior gate proofs, examples, editor checks, platform matrix, performance, license decision and rollback procedure.",
+        "Verify which checks require an actual authorized release. Keep publication, tagging and registry changes outside the assignment.",
+        "Record residual risk and assign an owner for each missing item."
+      ],
+      "accept": [
+        "A reviewer can reproduce each green item from a command and artifact. Clearly label blocked or pending public-install tests.",
+        "No release or M6-complete claim based on rehearsals alone."
+      ]
+    },
+    {
+      "id": "M7-01",
+      "phase": "M7",
+      "title": "Add foreign TypeScript editor intelligence",
+      "repo": "canoa",
+      "depends_on": [
+        "M5-02",
+        "M5-07",
+        "M4-05"
+      ],
+      "locks": [
+        "ide",
+        "host"
+      ],
+      "checks": [
+        "rust"
+      ],
+      "read": [
+        "ROAD M7",
+        "editors-and-lsp",
+        "FFI5a"
+      ],
+      "scope": [
+        "crates/canoa_ide/",
+        "crates/canoa_lsp/",
+        "crates/canoa_host/"
+      ],
+      "steps": [
+        "Proceed only if L4 confirms the engine interface. Otherwise document the deferral to next.",
+        "Map virtual and raw TypeScript positions in both directions. Add hover, completion and signature help with cancellation and restart handling.",
+        "Test document member access and an npm type at both supported version endpoints."
+      ],
+      "accept": [
+        "A scripted stdio session returns completion after document. and hover at the Canoa position. Stale and unavailable engines degrade cleanly.",
+        "This task never blocks 0.1."
+      ]
+    },
+    {
+      "id": "B-01",
+      "phase": "Backlog",
+      "title": "Specify the next value and interop features",
+      "repo": "canoa",
+      "depends_on": [
+        "M6-07"
+      ],
+      "locks": [
+        "proposal"
+      ],
+      "checks": [
+        "docs"
+      ],
+      "read": [
+        "ROAD next items 1–3",
+        "FFI5b",
+        "VAL11",
+        "TYP7"
+      ],
+      "scope": [
+        "proposal-only"
+      ],
+      "steps": [
+        "Write independent proposals for imported foreign signatures, immutable records and interface dispatch in ROAD order.",
+        "Include history workload, ABI compatibility, copy counts, Swift constraints and TypeScript user examples.",
+        "Deliver a design note for review only. Scheduling this research does not authorize implementing a new feature."
+      ],
+      "accept": [
+        "Each proposal has alternatives, one invalid example, four-target test cases and measurable graduation criteria. No changes to 0.1."
+      ]
+    },
+    {
+      "id": "B-02",
+      "phase": "Backlog",
+      "title": "Design structured concurrency and library expansion",
+      "repo": "canoa",
+      "depends_on": [
+        "M6-07"
+      ],
+      "locks": [
+        "proposal"
+      ],
+      "checks": [
+        "docs"
+      ],
+      "read": [
+        "ROAD next items 4–7",
+        "ASY4",
+        "STD4"
+      ],
+      "scope": [
+        "proposal-only"
+      ],
+      "steps": [
+        "Specify cancellation propagation, race, timeouts and channels before multi-isolate workers.",
+        "Map HTTP parity and filesystem, regex, bytes, crypto, async, random and IO modules to host capabilities. Keep decimal and bigint in later.",
+        "Deliver a design note for review only. Scheduling this research does not authorize implementing a new feature."
+      ],
+      "accept": [
+        "Include a deterministic timeout and cancellation test plan, ownership across isolates and an availability table. No unapproved public APIs."
+      ]
+    },
+    {
+      "id": "B-03",
+      "phase": "Backlog",
+      "title": "Evaluate shared API contracts and Nuclo ergonomics",
+      "repo": "canoa",
+      "depends_on": [
+        "CRM-05"
+      ],
+      "locks": [
+        "proposal"
+      ],
+      "checks": [
+        "docs"
+      ],
+      "read": [
+        "STD3",
+        "FFI5a",
+        "TEST5"
+      ],
+      "scope": [
+        "proposal-only"
+      ],
+      "steps": [
+        "Compare the working CRM with a typed endpoint declaration and Nuclo bindings. Separate possible library helpers from required language changes.",
+        "Specify wire compatibility, schema evolution, error handling and an optional binary codec experiment.",
+        "Deliver a design note for review only. Scheduling this research does not authorize implementing a new feature."
+      ],
+      "accept": [
+        "Provide one end-to-end Deal example, a malformed request, a backward-compatibility scenario and a measurement plan for boilerplate and bundle size."
+      ]
+    },
+    {
+      "id": "B-04",
+      "phase": "Backlog",
+      "title": "Evaluate a browser playground and Wasm output separately",
+      "repo": "canoa",
+      "depends_on": [
+        "M6-07"
+      ],
+      "locks": [
+        "proposal"
+      ],
+      "checks": [
+        "docs"
+      ],
+      "read": [
+        "ROAD later",
+        "TOOL3",
+        "TGT"
+      ],
+      "scope": [
+        "proposal-only"
+      ],
+      "steps": [
+        "Scope a browser-hosted compiler using the existing portable core. Separately assess a new output target, runtime dependencies and conformance cost.",
+        "Define isolated execution, time and memory budgets and test inputs without running arbitrary user code on a server.",
+        "Deliver a design note for review only. Scheduling this research does not authorize implementing a new feature."
+      ],
+      "accept": [
+        "Present separate go or defer recommendations for the playground and output target. Neither changes the four-target release promise."
+      ]
+    },
+    {
+      "id": "B-05",
+      "phase": "Backlog",
+      "title": "Scope package distribution and performance tooling",
+      "repo": "canoa",
+      "depends_on": [
+        "M6-07"
+      ],
+      "locks": [
+        "proposal"
+      ],
+      "checks": [
+        "docs"
+      ],
+      "read": [
+        "PRJ4",
+        "VAL9",
+        "ROAD later"
+      ],
+      "scope": [
+        "proposal-only"
+      ],
+      "steps": [
+        "Compare local package paths and host dependency managers with a possible registry, version solver and lockfile.",
+        "Design a separate report for measured allocations versus compiler-inferred copies. Include source links and reproducible benchmark examples.",
+        "Deliver a design note for review only. Scheduling this research does not authorize implementing a new feature."
+      ],
+      "accept": [
+        "Provide independent decision records, compatibility constraints, reproducibility tests and data needed before funding either change."
+      ]
+    }
+  ]
+}
