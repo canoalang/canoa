@@ -1,5 +1,6 @@
 //! Step 3: the check of one file (architecture, section 9).
 
+mod collections;
 mod names;
 mod narrow;
 
@@ -198,6 +199,7 @@ impl Table {
             Ty::Fixed(t) => TypeData::Fixed(*t),
             Ty::Optional(t) => TypeData::Optional(self.ty(t)),
             Ty::Array(t) => TypeData::Array(self.ty(t)),
+            Ty::Tuple(parts) => TypeData::Tuple(parts.iter().map(|part| self.ty(part)).collect()),
             Ty::Named(def, args) => {
                 TypeData::Named(*def, args.iter().map(|arg| self.ty(arg)).collect())
             }
@@ -233,6 +235,14 @@ impl Table {
             TypeData::String => "string".into(),
             TypeData::Optional(t) => format!("{}?", self.text(*t, sigs)),
             TypeData::Array(t) => format!("{}[]", self.text(*t, sigs)),
+            TypeData::Tuple(parts) => format!(
+                "[{}]",
+                parts
+                    .iter()
+                    .map(|part| self.text(*part, sigs))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             TypeData::Named(def, args) => {
                 let name = &sigs.defs[def].name;
                 if args.is_empty() {
@@ -710,6 +720,12 @@ fn written_type(
         ),
         crate::TypeExpr::Optional(t) => TypeData::Optional(written_type(hir, *t, table, sigs)),
         crate::TypeExpr::Array(t) => TypeData::Array(written_type(hir, *t, table, sigs)),
+        crate::TypeExpr::Tuple(parts) => TypeData::Tuple(
+            parts
+                .iter()
+                .map(|part| written_type(hir, *part, table, sigs))
+                .collect(),
+        ),
         _ => TypeData::Error,
     };
     table.put(ty)
@@ -1198,6 +1214,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Expr::Lit(lit) => self.literal(lit, id, expected),
             Expr::Name(name) => self.lookup(name, id),
             Expr::Record(parts) => self.record(parts, id, expected),
+            Expr::Array(parts) => self.collection_literal(parts, id, expected),
+            Expr::Index {
+                receiver,
+                index,
+                optional,
+            } => self.collection_index(receiver, index, id, optional),
             Expr::Template(parts) => {
                 for part in parts {
                     if let TemplatePart::Value(value) = part {
@@ -2068,6 +2090,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return self.table.put(TypeData::Error);
         }
         match self.table.values[ty].clone() {
+            TypeData::Array(_) if word == "length" => {
+                self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
+                return self.table.put(TypeData::Int);
+            }
             TypeData::Named(def, _) => {
                 if let DefKind::Record { fields, .. } = &self.sigs.defs[&def].kind {
                     if let Some((index, field)) = fields
@@ -2719,6 +2745,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 crate::TypeExpr::Optional(inner) | crate::TypeExpr::Array(inner) => {
                     pending.push(*inner);
                 }
+                crate::TypeExpr::Tuple(parts) => pending.extend(parts.iter().copied()),
                 _ => {}
             }
         }
@@ -3348,6 +3375,197 @@ mod tests {
         checker.expr(body.root, None);
         checker.settle_types();
         run(&mut checker);
+    }
+
+    #[test]
+    fn collection_literals_use_array_and_tuple_contexts() {
+        let source = r#"
+            fn accepts(values: float?[]) { print(values.length) }
+            export fn run() {
+                const empty: int[] = []
+                const pair: [string, int] = ["Ada", 2]
+                const nested: int[][] = [[1, 2], []]
+                print(empty.length)
+                print(pair[0])
+                print(pair[1])
+                print(nested[0].length)
+                accepts([null, 1, 2.5])
+            }
+        "#;
+        let (hir, signatures, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(signatures.errors.is_empty(), "{:?}", signatures.errors);
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|d| d.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn collection_literal_inference_handles_null_and_numeric_order() {
+        for literal in ["[null, 1, 2.5]", "[2.5, null, 1]", "[1, 2.5, null]"] {
+            let source = format!(
+                "fn accepts(values: float?[]) {{ print(values.length) }}; export fn run() {{ const values = {literal}; accepts(values) }}"
+            );
+            let (hir, signatures, typed) = checked(&source);
+            assert!(
+                hir.diagnostics.is_empty(),
+                "{literal}: {:?}",
+                hir.diagnostics
+            );
+            assert!(
+                signatures.errors.is_empty(),
+                "{literal}: {:?}",
+                signatures.errors
+            );
+            assert!(
+                typed
+                    .diagnostics
+                    .iter()
+                    .all(|d| d.severity != canoa_base::Severity::Error),
+                "{literal}: {:?}",
+                typed.diagnostics
+            );
+        }
+    }
+
+    #[test]
+    fn collection_numeric_context_applies_to_signed_literals() {
+        let source = "fn accepts(values: float[]) { print(values.length) }; export fn run() { const values = [-9007199254740992, 1.5]; accepts(values) }";
+        let (hir, signatures, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(signatures.errors.is_empty(), "{:?}", signatures.errors);
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|d| d.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn collection_element_inference_reaches_the_loop_solution() {
+        let source = r#"
+            export fn run(flag: bool) {
+                let current: int? = 1
+                while (flag) {
+                    const values = [current]
+                    current = 1
+                    print(values[0] + 1)
+                    current = null
+                }
+            }
+        "#;
+        let (hir, signatures, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(signatures.errors.is_empty(), "{:?}", signatures.errors);
+        let errors: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == canoa_base::Severity::Error)
+            .collect();
+        assert_eq!(errors.len(), 1, "{:?}", typed.diagnostics);
+        assert_eq!(errors[0].code, crate::diag::row("optional-operand").0);
+    }
+
+    #[test]
+    fn collection_reads_use_optional_receiver_facts_and_literal_spreads() {
+        let source = r#"
+            export fn run(values: int[]?) {
+                if (values == null) { return }
+                const joined = [...values, 3]
+                print(joined[0])
+                const maybe: int?[] = [null, 2]
+                print(maybe[1] ?? 0)
+            }
+        "#;
+        let (hir, signatures, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(signatures.errors.is_empty(), "{:?}", signatures.errors);
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|d| d.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn collection_tuple_inference_keeps_individual_numeric_types() {
+        let source = "fn takes_int(value: int) { print(value) }; export fn run() { const pair = [1, \"text\", 2.5]; takes_int(pair[0]); print(pair[2]) }";
+        let (hir, signatures, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(signatures.errors.is_empty(), "{:?}", signatures.errors);
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|d| d.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn collection_index_diagnostics_identify_the_operation() {
+        for (source, code) in [
+            (
+                "export fn run(pair: [int, string], index: int) { print(pair[index]) }",
+                "tuple-index",
+            ),
+            (
+                "export fn run(pair: [int, string]) { print(pair[2]) }",
+                "tuple-index",
+            ),
+            (
+                "export fn run(pair: [int, string]) { print(pair[0.5]) }",
+                "tuple-index",
+            ),
+            (
+                "export fn run(text: string) { print(text[0]) }",
+                "string-index",
+            ),
+            (
+                "export fn run(value: int) { print(value[0]) }",
+                "not-indexable",
+            ),
+            (
+                "export fn run() { const values = []; _ = values }",
+                "empty-array-no-type",
+            ),
+        ] {
+            let (hir, signatures, typed) = checked(source);
+            assert!(
+                hir.diagnostics.is_empty(),
+                "{source}: {:?}",
+                hir.diagnostics
+            );
+            assert!(
+                signatures.errors.is_empty(),
+                "{source}: {:?}",
+                signatures.errors
+            );
+            let errors: Vec<_> = typed
+                .diagnostics
+                .iter()
+                .filter(|d| d.severity == canoa_base::Severity::Error)
+                .collect();
+            assert_eq!(errors.len(), 1, "{source}: {:?}", typed.diagnostics);
+            assert_eq!(
+                errors[0].code,
+                crate::diag::row(code).0,
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+        }
     }
 
     #[test]

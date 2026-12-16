@@ -10,11 +10,11 @@ use canoa_syntax::{NodeId, Parse, SyntaxKind as K};
 use crate::diag::{diag, fix, unsupported};
 use crate::syntax::{El, Syntax};
 use crate::{
-    Arg, BinOp, BindingText, Body, BodyId, BodySpans, DeclIndex, DeclKind, DeclSig, Expr, ExprId,
-    Field, FieldText, FileHir, FnSig, FnSigText, ImportNames, ImportSig, Item, ItemId, ItemKind,
-    Lit, Local, LocalId, LocalKind, Marks, Occurrence, ParamDecl, ParamText, Pat, PatId,
-    RecordPart, Role, SourceIndex, Stmt, StmtId, Summary, TemplatePart, TypeExpr, TypeExprId,
-    TypeParam, TypeParamText, TypeText, UnOp, Vis, Written,
+    Arg, ArrayPart, BinOp, BindingText, Body, BodyId, BodySpans, DeclIndex, DeclKind, DeclSig,
+    Expr, ExprId, Field, FieldText, FileHir, FnSig, FnSigText, ImportNames, ImportSig, Item,
+    ItemId, ItemKind, Lit, Local, LocalId, LocalKind, Marks, Occurrence, ParamDecl, ParamText, Pat,
+    PatId, RecordPart, Role, SourceIndex, Stmt, StmtId, Summary, TemplatePart, TypeExpr,
+    TypeExprId, TypeParam, TypeParamText, TypeText, UnOp, Vis, Written,
 };
 
 /// The type names of the prelude that are not in the language of M1.
@@ -1375,7 +1375,30 @@ impl<'a> Builder<'a> {
                 let fields = self.record_type_fields(node, true);
                 self.new_type(TypeExpr::Shape(fields), span)
             }
-            K::OptionalType | K::ArrayType if !user || self.kind(node) == K::OptionalType => {
+            K::TupleType => {
+                let parts: Vec<_> = self
+                    .syn
+                    .children(node)
+                    .into_iter()
+                    .filter(|&child| is_type_kind(self.kind(child)))
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .map(|child| self.ty(child))
+                    .collect();
+                if !(2..=6).contains(&parts.len()) {
+                    self.report(
+                        node,
+                        diag(
+                            "tuple-size",
+                            span,
+                            "A tuple has two to six elements. Use a record for a larger value.",
+                        ),
+                    );
+                    return self.new_type(TypeExpr::Missing, span);
+                }
+                self.new_type(TypeExpr::Tuple(parts), span)
+            }
+            K::OptionalType | K::ArrayType => {
                 let inner = match self.child(node, is_type_kind) {
                     Some(inner) => self.ty(inner),
                     None => self.new_type(TypeExpr::Missing, span),
@@ -1434,6 +1457,9 @@ impl<'a> Builder<'a> {
             ),
             TypeExpr::Optional(inner) => TypeText::Optional(Box::new(self.text(*inner))),
             TypeExpr::Array(inner) => TypeText::Array(Box::new(self.text(*inner))),
+            TypeExpr::Tuple(parts) => {
+                TypeText::Tuple(parts.iter().map(|part| self.text(*part)).collect())
+            }
             _ => TypeText::Missing,
         }
     }
@@ -1897,6 +1923,31 @@ impl<'a> Builder<'a> {
                         cond,
                         then,
                         otherwise,
+                    }
+                } else {
+                    Expr::Missing
+                }
+            }
+            K::ArrayExpr => Expr::Array(
+                self.syn
+                    .children(node)
+                    .into_iter()
+                    .map(|child| {
+                        if self.kind(child) == K::SpreadExpr {
+                            ArrayPart::Spread(self.expr_child(b, child))
+                        } else {
+                            ArrayPart::Item(self.expr(b, child))
+                        }
+                    })
+                    .collect(),
+            ),
+            K::IndexExpr => {
+                let parts = self.syn.children(node);
+                if let [receiver, index] = parts.as_slice() {
+                    Expr::Index {
+                        receiver: self.expr(b, *receiver),
+                        index: self.expr(b, *index),
+                        optional: self.token(node, K::QuestionDot).is_some(),
                     }
                 } else {
                     Expr::Missing
@@ -2551,7 +2602,6 @@ mod tests {
             "import * as m from \"./m\"\ntype P = { x: int }\nexport fn f(xs: int[], c: char) {\n  const g = (x: int) => x\n  print(null)\n}\n",
             expect![[r#"
                 CN2699 not-supported-yet `import * as m from "./m"`: `import * as` is not supported yet in this version.
-                CN2699 not-supported-yet `int[]`: An array type is not supported yet in this version.
                 CN2699 not-supported-yet `char`: The type `char` is not supported yet in this version.
                 CN2699 not-supported-yet `(x: int) => x`: A lambda is not supported yet in this version.
             "#]],

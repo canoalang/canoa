@@ -1042,6 +1042,12 @@ impl Types<'_> {
             ),
             TypeText::Optional(inner) => Ty::Optional(Box::new(self.ty(inner, params, at, errors))),
             TypeText::Array(inner) => Ty::Array(Box::new(self.ty(inner, params, at, errors))),
+            TypeText::Tuple(parts) => Ty::Tuple(
+                parts
+                    .iter()
+                    .map(|part| self.ty(part, params, at, errors))
+                    .collect(),
+            ),
             TypeText::Named { path, args } => {
                 let args: Vec<Ty> = args
                     .iter()
