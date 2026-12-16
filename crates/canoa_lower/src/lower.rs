@@ -3399,7 +3399,15 @@ impl<'a, 'b> Function<'a, 'b> {
                             let local = i::LocalId(local.0);
                             self.locals[local].kind = i::LocalKind::Const;
                             self.locals[local].counter = None;
-                            out.push(stmt(i::StmtKind::Let { local, init: None }, origin));
+                            out.push(stmt(
+                                i::StmtKind::Scope(i::Block {
+                                    stmts: vec![stmt(
+                                        i::StmtKind::Let { local, init: None },
+                                        origin,
+                                    )],
+                                }),
+                                origin,
+                            ));
                         }
                         let kind = match source.kind {
                             i::ExprKind::Exit(i::Exit::Return(value)) => {

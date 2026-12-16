@@ -1,1 +1,1 @@
-export fn main() { print("before"); for (const value of trap("stop")) {} }
+export fn main() { const value = "before"; print(value); for (const value of trap("stop")) {} }
