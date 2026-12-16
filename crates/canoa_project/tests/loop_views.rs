@@ -263,15 +263,13 @@ fn native_rust_views_compile_and_run() {
     let entry = dir.join("entry.rs");
     std::fs::write(&entry, "#![forbid(unsafe_code)]\ninclude!(\"cn_root.rs\");\nfn main() { std::process::exit(canoa::main::cn_main(std::env::args_os())); }\n").unwrap();
     let program = dir.join("loop_views");
-    for toolchain in [None, Some("stable")] {
+    for toolchain in [env!("CARGO_PKG_RUST_VERSION"), "stable"] {
         for flags in [
             ["-C", "overflow-checks=on"].as_slice(),
             ["-C", "opt-level=2", "-C", "panic=abort"].as_slice(),
         ] {
             let mut compiler = std::process::Command::new("rustc");
-            if let Some(toolchain) = toolchain {
-                compiler.env("RUSTUP_TOOLCHAIN", toolchain);
-            }
+            compiler.env("RUSTUP_TOOLCHAIN", toolchain);
             let built = compiler
                 .args(["--edition", "2024", "-D", "warnings"])
                 .args(flags)
@@ -282,7 +280,7 @@ fn native_rust_views_compile_and_run() {
                 .unwrap();
             assert!(
                 built.status.success(),
-                "{}",
+                "{toolchain} {flags:?}: {}",
                 String::from_utf8_lossy(&built.stderr)
             );
             let run = std::process::Command::new(&program).output().unwrap();
