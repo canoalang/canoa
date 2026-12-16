@@ -221,6 +221,14 @@ fn printed_type_uses<'a>(
         match &expr.kind {
             ExprKind::Exit(Exit::Return(Some(expr))) => value(expr, need, target),
             ExprKind::Exit(_) => {}
+            ExprKind::Tuple(parts) => {
+                if matches!(target, Target::Swift | Target::Kotlin) {
+                    need(expr.ty, true);
+                }
+                for part in parts {
+                    value(part, need, target);
+                }
+            }
             ExprKind::Record { ty, fields } => {
                 if target != Target::Ts {
                     need(*ty, false);
@@ -313,6 +321,7 @@ fn printed_type_uses<'a>(
                     pending.extend(args);
                 }
                 Type::Shape { args, .. } if include_args => pending.extend(args),
+                Type::Tuple(parts) if include_args => pending.extend(parts),
                 _ => {}
             }
         }
@@ -392,6 +401,11 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
     match &mut value.kind {
         ExprKind::Exit(Exit::Return(Some(value))) => expr(value, visit, copy),
         ExprKind::Exit(_) => {}
+        ExprKind::Tuple(parts) => {
+            for part in parts {
+                expr(part, visit, copy);
+            }
+        }
         ExprKind::Record { fields, .. } => {
             for field in fields {
                 expr(&mut field.value, visit, copy);

@@ -199,6 +199,17 @@ impl<'a> File<'a> {
             Type::Float => "Double",
             Type::String => "String",
             Type::Optional(inner) => return format!("{}?", self.type_name(*inner)),
+            Type::Tuple(parts) => {
+                return format!(
+                    "CnTuple{}<{}>",
+                    parts.len(),
+                    parts
+                        .iter()
+                        .map(|part| self.type_name(*part))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
             Type::Named { decl, .. } => return self.top(&plain_name(&self.ir.decls[*decl].name)),
             Type::Shape { shape, args } => {
                 let name = self.top(&self.ir.shapes[*shape].native_name());
@@ -648,6 +659,10 @@ impl<'a> Body<'a> {
                     text.push_str(&swift_name(&plain_name(field.name)));
                     ty = field.ty;
                 }
+                canoa_ir::Step::Elem(index) => {
+                    text.push_str(&format!(".p{index}"));
+                    ty = self.file.ir.projected_type(ty, &[*step]);
+                }
                 canoa_ir::Step::Unwrap { proved } => {
                     text.push_str(if *proved { "!" } else { ".cnPlace" });
                     let Type::Optional(inner) = self.file.ir.types[ty] else {
@@ -901,6 +916,17 @@ impl<'a> Body<'a> {
                     self.expr(w, operand);
                     w.text(")");
                 }
+            }
+            ExprKind::Tuple(values) => {
+                w.text(&self.file.type_name(e.ty));
+                w.text("(");
+                for (index, value) in values.iter().enumerate() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, value);
+                }
+                w.text(")");
             }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.file.ir.record_fields(*ty).expect("record constructor");
@@ -1176,6 +1202,7 @@ impl<'a> Body<'a> {
                 Type::Bool => self.call_form(w, "String", args),
                 Type::Void
                 | Type::Never
+                | Type::Tuple(_)
                 | Type::Named { .. }
                 | Type::Shape { .. }
                 | Type::Optional(_) => {
@@ -1255,7 +1282,11 @@ impl<'a> Body<'a> {
                     }
                     w.text(&format!(" }} else {{ {out}.write(\"null\") }}"));
                 }
-                Type::Void | Type::Never | Type::Named { .. } | Type::Shape { .. } => {
+                Type::Void
+                | Type::Never
+                | Type::Named { .. }
+                | Type::Shape { .. }
+                | Type::Tuple(_) => {
                     panic!("a hole of a template has a `Display` type")
                 }
             },

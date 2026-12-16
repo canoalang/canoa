@@ -2976,6 +2976,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 {
                     root = receiver
                 }
+                Expr::Index { receiver, .. }
+                    if matches!(
+                        self.table.values[self.out.exprs[receiver]],
+                        TypeData::Tuple(_)
+                    ) =>
+                {
+                    self.error("tuple-part-assignment", self.spans.exprs[id],
+                        "A tuple is replaced as a whole. Construct a new tuple and assign it to a `let` binding.");
+                    return;
+                }
                 Expr::Force(value) => root = value,
                 _ => break,
             }

@@ -1,0 +1,4 @@
+conformance/run/types/tuples-basic
+conformance/run/types/tuples-exits
+conformance/run/types/tuples-modules
+check/types-tuple-operations.cn

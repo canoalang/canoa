@@ -1,0 +1,52 @@
+type User = { name: string }
+
+fn mark(value: int): int {
+  print(value)
+  return value
+}
+
+fn created(): [string, int] {
+  return ["Ada", mark(2)]
+}
+
+fn show(pair: [string, int]) {
+  print(pair[0])
+  print(pair[1])
+}
+
+fn nullable(pair: [int, string]?) {
+  print(pair?.[0] ?? -1)
+}
+
+fn plain_first(pair: [int, bool]): int {
+  return pair[0]
+}
+
+export fn main() {
+  const pair = created()
+  const saved = pair
+  let next = pair
+  show(next)
+  next = ["Grace", 3]
+  show(pair)
+  show(saved)
+  show(next)
+  const ordered: [int, int] = [mark(4), mark(5)]
+  print(ordered[0])
+  print(ordered[1])
+  const nested: [User, [int, string]] = [{ name: "before" }, [6, "six"]]
+  let user = nested[0]
+  user.name = "after"
+  print(nested[0].name)
+  print(user.name)
+  print(nested[1][0])
+  print(nested[1][1])
+  const maybe: [int, string]? = null
+  nullable(maybe)
+  nullable([10, "ten"])
+  const plain: [int, bool] = [7, true]
+  print(plain_first(plain))
+  print(plain[1])
+  const six: [int, int, int, int, int, int] = [1, 2, 3, 4, 5, 6]
+  print(six[5])
+}

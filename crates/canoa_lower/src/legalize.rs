@@ -204,6 +204,11 @@ impl Pass<'_> {
         }
         let logic_or = matches!(expr.kind, ExprKind::Or(..));
         match &mut expr.kind {
+            ExprKind::Tuple(parts) => {
+                for part in parts {
+                    self.expr(part, prefix);
+                }
+            }
             ExprKind::Record { fields, .. } => {
                 let reorder = matches!(self.target, Target::Ts | Target::Swift)
                     && fields.windows(2).any(|pair| pair[0].field > pair[1].field);
@@ -255,7 +260,10 @@ impl Pass<'_> {
                                 how: Use::Store(
                                     if matches!(
                                         self.types[ty],
-                                        Type::Named { .. } | Type::Shape { .. } | Type::String
+                                        Type::Named { .. }
+                                            | Type::Shape { .. }
+                                            | Type::Tuple(_)
+                                            | Type::String
                                     ) {
                                         StoreMark::Move
                                     } else {

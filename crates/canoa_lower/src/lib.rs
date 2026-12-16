@@ -178,6 +178,33 @@ mod source_tests {
         )
     }
     #[test]
+    fn tuple_values_and_elements_validate_on_every_target() {
+        use canoa_ir::{Type, TypeClass};
+        let ir = from_source(include_str!(
+            "../../../tests/conformance/run/types/tuples-basic/main.cn"
+        ));
+        canoa_ir::validate(&ir);
+        let classes: Vec<_> = ir
+            .types
+            .iter()
+            .filter_map(|(id, ty)| matches!(ty, Type::Tuple(_)).then_some(ir.classes[id]))
+            .collect();
+        assert!(classes.contains(&TypeClass::Plain));
+        assert!(classes.contains(&TypeClass::SharedHeap));
+        assert!(classes.contains(&TypeClass::Owned));
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+        let exits = from_source(include_str!(
+            "../../../tests/conformance/run/types/tuples-exits/main.cn"
+        ));
+        canoa_ir::validate(&exits);
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&exits, caps(target)));
+        }
+    }
+
+    #[test]
     fn optional_record_stores_retain_a_copy_function() {
         let ir = from_source(
             "type Note = { text: string }; fn keep(value: Note?): Note? { return value }; export fn main() { const note = keep({ text: \"original\" }); print(note != null) }",

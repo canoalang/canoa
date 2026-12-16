@@ -1,0 +1,11 @@
+export fn dynamic(pair: [int, string], index: int) {
+  print(pair[index]) //~ tuple-index
+}
+
+export fn outside(pair: [int, string]) {
+  print(pair[2]) //~ tuple-index
+}
+
+export fn replace_part(pair: [int, string]) {
+  pair[0] = 2 //~ tuple-part-assignment
+}

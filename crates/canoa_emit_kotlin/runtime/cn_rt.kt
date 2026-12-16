@@ -405,3 +405,9 @@ class CnCell<T>(private val name: String, private val init: () -> T) {
 }
 
 // endregion
+
+class CnTuple2<A, B>(@JvmField val v0: A, @JvmField val v1: B)
+class CnTuple3<A, B, C>(@JvmField val v0: A, @JvmField val v1: B, @JvmField val v2: C)
+class CnTuple4<A, B, C, D>(@JvmField val v0: A, @JvmField val v1: B, @JvmField val v2: C, @JvmField val v3: D)
+class CnTuple5<A, B, C, D, E>(@JvmField val v0: A, @JvmField val v1: B, @JvmField val v2: C, @JvmField val v3: D, @JvmField val v4: E)
+class CnTuple6<A, B, C, D, E, F>(@JvmField val v0: A, @JvmField val v1: B, @JvmField val v2: C, @JvmField val v3: D, @JvmField val v4: E, @JvmField val v5: F)

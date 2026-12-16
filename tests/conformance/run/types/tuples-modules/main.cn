@@ -1,0 +1,16 @@
+import { Note, make } from "./models"
+
+fn pass(value: [Note, int]): [Note, int] {
+  return value
+}
+
+export fn main() {
+  const original = make("old")
+  const kept = pass(original)
+  let note = kept[0]
+  note.text = "new"
+  print(original[0].text)
+  print(kept[0].text)
+  print(note.text)
+  print(kept[1])
+}

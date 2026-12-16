@@ -749,3 +749,95 @@ fn v5_calls_invalidate_shared_state_but_keep_read_only_roots() {
         assert_eq!(std::panic::catch_unwind(|| validate(&ir)).is_err(), is_let);
     }
 }
+
+fn tuple_sample() -> FileIr {
+    let mut ir = sample();
+    let tuple = ir.types.push(Type::Tuple(vec![INT, INT]));
+    ir.classes.push(TypeClass::Plain);
+    let ItemKind::Fn(func) = &mut ir.items[0].kind else {
+        unreachable!()
+    };
+    func.locals[LocalId(0)].ty = tuple;
+    let StmtKind::Let { init, .. } = &mut func.body.stmts[0].kind else {
+        unreachable!()
+    };
+    *init = Some(expr(ExprKind::Tuple(vec![lit(7), lit(8)]), tuple));
+    let StmtKind::Return(Some(value)) = &mut func.body.stmts[1].kind else {
+        unreachable!()
+    };
+    let ExprKind::Use { place, .. } = &mut value.kind else {
+        unreachable!()
+    };
+    place.steps.push(Step::Elem(0));
+    ir
+}
+
+#[test]
+fn tuple_literal_and_constant_projection_validate() {
+    validate(&tuple_sample());
+}
+
+#[test]
+#[should_panic(expected = "V3")]
+fn tuple_literal_count_must_match_its_type() {
+    let mut ir = tuple_sample();
+    let ItemKind::Fn(func) = &mut ir.items[0].kind else {
+        unreachable!()
+    };
+    let StmtKind::Let {
+        init: Some(value), ..
+    } = &mut func.body.stmts[0].kind
+    else {
+        unreachable!()
+    };
+    let ExprKind::Tuple(parts) = &mut value.kind else {
+        unreachable!()
+    };
+    parts.pop();
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V3")]
+fn tuple_projection_must_be_in_range() {
+    let mut ir = tuple_sample();
+    let ItemKind::Fn(func) = &mut ir.items[0].kind else {
+        unreachable!()
+    };
+    let StmtKind::Return(Some(value)) = &mut func.body.stmts[1].kind else {
+        unreachable!()
+    };
+    let ExprKind::Use { place, .. } = &mut value.kind else {
+        unreachable!()
+    };
+    place.steps[0] = Step::Elem(2);
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V2")]
+fn tuple_class_must_follow_its_parts() {
+    let mut ir = tuple_sample();
+    ir.classes[TypeId(3)] = TypeClass::Owned;
+    validate(&ir);
+}
+
+#[test]
+#[should_panic(expected = "V3")]
+fn tuple_component_must_match_its_type() {
+    let mut ir = tuple_sample();
+    let ItemKind::Fn(func) = &mut ir.items[0].kind else {
+        unreachable!()
+    };
+    let StmtKind::Let {
+        init: Some(value), ..
+    } = &mut func.body.stmts[0].kind
+    else {
+        unreachable!()
+    };
+    let ExprKind::Tuple(parts) = &mut value.kind else {
+        unreachable!()
+    };
+    parts[0] = expr(ExprKind::Lit(Lit::Bool(true)), BOOL);
+    validate(&ir);
+}

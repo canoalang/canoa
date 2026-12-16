@@ -19,11 +19,24 @@ pub fn validate(ir: &FileIr) {
             require((inner.0 as usize) < ir.types.len(), "V1", origin);
             require(!matches!(ir.types[*inner], Type::Optional(_)), "V2", origin);
         }
+        if let Type::Tuple(parts) = t {
+            require((2..=6).contains(&parts.len()), "V2", origin);
+            require(
+                parts.iter().all(|part| (part.0 as usize) < ir.types.len()),
+                "V1",
+                origin,
+            );
+        }
         require(
             ir.classes[id]
                 == match t {
                     Type::String => TypeClass::SharedHeap,
                     Type::Optional(inner) => ir.classes[*inner],
+                    Type::Tuple(parts) => parts
+                        .iter()
+                        .map(|part| ir.classes[*part])
+                        .max()
+                        .unwrap_or(TypeClass::Plain),
                     Type::Named { .. } | Type::Shape { .. } => TypeClass::Owned,
                     _ => TypeClass::Plain,
                 },
@@ -386,6 +399,13 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     require(field.is_some(), "V3", o);
                     field.expect("record field").ty
                 }
+                Step::Elem(index) => match self.ty(ty, o) {
+                    Type::Tuple(parts) if (*index as usize) < parts.len() => parts[*index as usize],
+                    _ => {
+                        require(false, "V3", o);
+                        unreachable!()
+                    }
+                },
                 Step::Unwrap { .. } => match self.ty(ty, o) {
                     Type::Optional(inner) => *inner,
                     _ => {
@@ -491,6 +511,17 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         self.same(e.ty, f.result, e.origin);
                     }
                     Callee::Intrinsic(key) => self.intrinsic(key, c, e),
+                }
+            }
+            ExprKind::Tuple(values) => {
+                let Type::Tuple(parts) = self.ty(e.ty, e.origin).clone() else {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                };
+                require(values.len() == parts.len(), "V3", e.origin);
+                for (value, ty) in values.iter().zip(parts) {
+                    self.expr(value);
+                    self.same(value.ty, ty, value.origin);
                 }
             }
             ExprKind::Record { ty, fields } => {

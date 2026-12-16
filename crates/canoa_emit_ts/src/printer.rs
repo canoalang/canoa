@@ -159,6 +159,16 @@ fn ts_type(ir: &FileIr, ty: &Type) -> String {
         Type::Int | Type::Float => "number",
         Type::String => "string",
         Type::Optional(inner) => return format!("{} | null", ts_type(ir, &ir.types[*inner])),
+        Type::Tuple(parts) => {
+            return format!(
+                "readonly [{}]",
+                parts
+                    .iter()
+                    .map(|part| ts_type(ir, &ir.types[*part]))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         Type::Named { decl, .. } => return spell(&ir.decls[*decl].name),
         Type::Shape { shape, args } => {
             return format!(
@@ -967,6 +977,10 @@ impl<'a> Printer<'a> {
                     text.push_str(&canonical(field.name));
                     ty = field.ty;
                 }
+                canoa_ir::Step::Elem(index) => {
+                    text.push_str(&format!("[{index}]"));
+                    ty = self.ir.projected_type(ty, &[*step]);
+                }
                 canoa_ir::Step::Unwrap { proved } => {
                     if *proved {
                         text.push('!');
@@ -1018,6 +1032,16 @@ impl<'a> Printer<'a> {
                     self.expr(w, fx, operand);
                     w.text(")");
                 }
+            }
+            ExprKind::Tuple(values) => {
+                w.text("[");
+                for (index, value) in values.iter().enumerate() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, fx, value);
+                }
+                w.text("] as const");
             }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.ir.record_fields(*ty).expect("record constructor");
@@ -1116,7 +1140,8 @@ impl<'a> Printer<'a> {
             | ExprKind::Unwrap { .. }
             | ExprKind::Use { .. }
             | ExprKind::Template(_)
-            | ExprKind::Record { .. } => true,
+            | ExprKind::Record { .. }
+            | ExprKind::Tuple(_) => true,
             ExprKind::Unary { op, .. } => *op == UnOp::Neg,
             ExprKind::And(..) | ExprKind::Or(..) => false,
             ExprKind::Binary {
@@ -1135,6 +1160,7 @@ impl<'a> Printer<'a> {
                         | Type::Optional(_)
                         | Type::Void
                         | Type::Never
+                        | Type::Tuple(_)
                         | Type::Named { .. }
                         | Type::Shape { .. } => true,
                     }
@@ -1496,7 +1522,11 @@ impl<'a> Printer<'a> {
                 self.expr(w, fx, value);
                 w.text(")");
             }
-            ty @ (Type::Void | Type::Never | Type::Named { .. } | Type::Shape { .. }) => {
+            ty @ (Type::Void
+            | Type::Never
+            | Type::Named { .. }
+            | Type::Shape { .. }
+            | Type::Tuple(_)) => {
                 panic!("a value of type {ty:?} has no text")
             }
         }

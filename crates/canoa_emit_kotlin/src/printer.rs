@@ -111,6 +111,17 @@ fn kotlin_type(ir: &FileIr, ty: &Type) -> String {
         Type::Float => "Double",
         Type::String => "String",
         Type::Optional(inner) => return format!("{}?", kotlin_type(ir, &ir.types[*inner])),
+        Type::Tuple(parts) => {
+            return format!(
+                "CnTuple{}<{}>",
+                parts.len(),
+                parts
+                    .iter()
+                    .map(|part| kotlin_type(ir, &ir.types[*part]))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         Type::Named { decl, .. } => return spell(&ir.decls[*decl].name),
         Type::Shape { shape, args } => {
             let name = ir.shapes[*shape].native_name();
@@ -787,6 +798,10 @@ impl Printer<'_> {
                     text.push_str(&spell(field.name));
                     ty = field.ty;
                 }
+                canoa_ir::Step::Elem(index) => {
+                    text.push_str(&format!(".v{index}"));
+                    ty = self.ir.projected_type(ty, &[*step]);
+                }
                 canoa_ir::Step::Unwrap { proved } => {
                     text = if *proved {
                         format!("({text})!!")
@@ -850,6 +865,17 @@ impl Printer<'_> {
                     self.expr(w, fx, operand);
                     w.text(")");
                 }
+            }
+            ExprKind::Tuple(values) => {
+                w.text(&kotlin_type(self.ir, self.ty(expr.ty)));
+                w.text("(");
+                for (index, value) in values.iter().enumerate() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, fx, value);
+                }
+                w.text(")");
             }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.ir.record_fields(*ty).expect("record constructor");
@@ -936,7 +962,7 @@ impl Printer<'_> {
             ExprKind::Lit(_) => Shape::Atom,
             ExprKind::Coalesce(..) => Shape::Paren,
             ExprKind::Unwrap { .. } => Shape::Call,
-            ExprKind::Record { .. } => Shape::Call,
+            ExprKind::Record { .. } | ExprKind::Tuple(_) => Shape::Call,
             ExprKind::Use {
                 how: canoa_ir::Use::Store(canoa_ir::StoreMark::Copy(_)),
                 ..
@@ -1242,6 +1268,7 @@ impl Printer<'_> {
                     | Type::Bool
                     | Type::Void
                     | Type::Never
+                    | Type::Tuple(_)
                     | Type::Named { .. }
                     | Type::Shape { .. } => {
                         self.operand(w, fx, Opd::Expr(value), Ctx::Tight);

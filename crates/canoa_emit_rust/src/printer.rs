@@ -417,6 +417,21 @@ impl Module<'_> {
             Type::Float => self.native_type("f64"),
             Type::String if view => return format!("&{}", self.native_type("str")),
             Type::String => self.native_type("String"),
+            Type::Tuple(parts) => {
+                let text = format!(
+                    "({})",
+                    parts
+                        .iter()
+                        .map(|part| self.type_text(*part, false))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+                return if view && self.ir.classes[ty] != canoa_ir::TypeClass::Plain {
+                    format!("&{text}")
+                } else {
+                    text
+                };
+            }
             Type::Optional(inner) => {
                 return format!("::std::option::Option<{}>", self.type_text(*inner, view));
             }
@@ -828,6 +843,11 @@ impl Body<'_> {
                     ty = field.ty;
                     view = false;
                 }
+                canoa_ir::Step::Elem(index) => {
+                    text.push_str(&format!(".{index}"));
+                    ty = self.m.ir.projected_type(ty, &[*step]);
+                    view = false;
+                }
                 canoa_ir::Step::Unwrap { proved } => {
                     let Type::Optional(inner) = self.ty(ty) else {
                         unreachable!()
@@ -946,7 +966,10 @@ impl Body<'_> {
                 ("", "")
             };
         }
-        if matches!(self.ty(e.ty), Type::Named { .. } | Type::Shape { .. }) {
+        if matches!(self.ty(e.ty), Type::Named { .. } | Type::Shape { .. })
+            || matches!(self.ty(e.ty), Type::Tuple(_))
+                && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain
+        {
             if matches!(
                 e.kind,
                 ExprKind::Use {
@@ -1054,7 +1077,8 @@ impl Body<'_> {
             ExprKind::Lit(_)
             | ExprKind::Use { .. }
             | ExprKind::Template(_)
-            | ExprKind::Record { .. } => true,
+            | ExprKind::Record { .. }
+            | ExprKind::Tuple(_) => true,
             ExprKind::Call(call) => match call.callee {
                 Callee::Fn(_) => true,
                 Callee::Intrinsic(key) => self.intrinsic_atomic(key, call),
@@ -1132,6 +1156,19 @@ impl Body<'_> {
                     self.expr(w, operand, At::Any, Want::Natural);
                     w.text(")");
                 }
+            }
+            ExprKind::Tuple(values) => {
+                let Type::Tuple(parts) = self.ty(e.ty) else {
+                    unreachable!()
+                };
+                w.text("(");
+                for (index, (value, ty)) in values.iter().zip(parts).enumerate() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    self.expected(w, value, At::Any, Want::Owned, *ty);
+                }
+                w.text(")");
             }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.m.ir.record_fields(*ty).expect("record constructor");
@@ -1557,7 +1594,11 @@ impl Body<'_> {
                 }
                 w.text(&format!(", None => {}.push_str(\"null\") }}", out.name));
             }
-            other @ (Type::Void | Type::Never | Type::Named { .. } | Type::Shape { .. }) => {
+            other @ (Type::Void
+            | Type::Never
+            | Type::Named { .. }
+            | Type::Shape { .. }
+            | Type::Tuple(_)) => {
                 panic!("a template hole of type {other:?}")
             }
         }

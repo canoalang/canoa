@@ -581,3 +581,73 @@ nonisolated public struct CnWriter: @unchecked Sendable {
 @inline(__always) nonisolated public func cnBoolCompare(_ a: Bool, _ b: Bool) -> Int {
     a == b ? 0 : a ? 1 : -1
 }
+
+nonisolated public struct CnTuple2<A, B> {
+    public var p0: A
+    public var p1: B
+    public init(_ p0: A, _ p1: B) {
+        self.p0 = p0
+        self.p1 = p1
+    }
+}
+extension CnTuple2: Sendable where A: Sendable, B: Sendable {}
+
+nonisolated public struct CnTuple3<A, B, C> {
+    public var p0: A
+    public var p1: B
+    public var p2: C
+    public init(_ p0: A, _ p1: B, _ p2: C) {
+        self.p0 = p0
+        self.p1 = p1
+        self.p2 = p2
+    }
+}
+extension CnTuple3: Sendable where A: Sendable, B: Sendable, C: Sendable {}
+
+nonisolated public struct CnTuple4<A, B, C, D> {
+    public var p0: A
+    public var p1: B
+    public var p2: C
+    public var p3: D
+    public init(_ p0: A, _ p1: B, _ p2: C, _ p3: D) {
+        self.p0 = p0
+        self.p1 = p1
+        self.p2 = p2
+        self.p3 = p3
+    }
+}
+extension CnTuple4: Sendable where A: Sendable, B: Sendable, C: Sendable, D: Sendable {}
+
+nonisolated public struct CnTuple5<A, B, C, D, E> {
+    public var p0: A
+    public var p1: B
+    public var p2: C
+    public var p3: D
+    public var p4: E
+    public init(_ p0: A, _ p1: B, _ p2: C, _ p3: D, _ p4: E) {
+        self.p0 = p0
+        self.p1 = p1
+        self.p2 = p2
+        self.p3 = p3
+        self.p4 = p4
+    }
+}
+extension CnTuple5: Sendable where A: Sendable, B: Sendable, C: Sendable, D: Sendable, E: Sendable {}
+
+nonisolated public struct CnTuple6<A, B, C, D, E, F> {
+    public var p0: A
+    public var p1: B
+    public var p2: C
+    public var p3: D
+    public var p4: E
+    public var p5: F
+    public init(_ p0: A, _ p1: B, _ p2: C, _ p3: D, _ p4: E, _ p5: F) {
+        self.p0 = p0
+        self.p1 = p1
+        self.p2 = p2
+        self.p3 = p3
+        self.p4 = p4
+        self.p5 = p5
+    }
+}
+extension CnTuple6: Sendable where A: Sendable, B: Sendable, C: Sendable, D: Sendable, E: Sendable, F: Sendable {}

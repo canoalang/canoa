@@ -56,6 +56,7 @@ impl Quiet<'_> {
         match &value.kind {
             ExprKind::Lit(_) => true,
             ExprKind::Record { fields, .. } => fields.iter().all(|field| self.expr(&field.value)),
+            ExprKind::Tuple(parts) => parts.iter().all(|part| self.expr(part)),
             ExprKind::Use { place, .. }
                 if place
                     .steps
@@ -271,6 +272,11 @@ fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
     match &value.kind {
         ExprKind::Exit(Exit::Return(Some(value))) => read_expr(value, read),
         ExprKind::Exit(_) => {}
+        ExprKind::Tuple(parts) => {
+            for part in parts {
+                read_expr(part, read);
+            }
+        }
         ExprKind::Record { fields, .. } => {
             for field in fields {
                 read_expr(&field.value, read);

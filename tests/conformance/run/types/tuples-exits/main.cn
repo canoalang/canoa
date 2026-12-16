@@ -1,0 +1,15 @@
+fn mark(): int {
+  print("before")
+  return 1
+}
+
+fn build(value: int?): [int, int]? {
+  return [mark(), value ?? return null]
+}
+
+export fn main() {
+  print(build(null) != null)
+  const present = build(2)!
+  print(present[0])
+  print(present[1])
+}

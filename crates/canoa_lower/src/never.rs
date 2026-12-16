@@ -134,6 +134,7 @@ fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
         ExprKind::Exit(_) => Vec::new(),
         ExprKind::Call(call) => call.args.iter().map(|Arg::Value(value)| value).collect(),
         ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
+        ExprKind::Tuple(parts) => parts.iter().collect(),
         ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => vec![operand],
         ExprKind::Binary { lhs, rhs, .. } => vec![lhs, rhs],
         ExprKind::And(lhs, rhs) | ExprKind::Or(lhs, rhs) | ExprKind::Coalesce(lhs, rhs) => {

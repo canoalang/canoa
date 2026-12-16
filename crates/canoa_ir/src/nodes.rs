@@ -184,6 +184,10 @@ impl FileIr {
                         .expect("record field")
                         .ty
                 }
+                Step::Elem(index) => match &self.types[ty] {
+                    Type::Tuple(parts) => parts[*index as usize],
+                    _ => panic!("tuple element needs a tuple"),
+                },
                 Step::Unwrap { .. } => match self.types[ty] {
                     Type::Optional(inner) => inner,
                     _ => panic!("unwrap place needs an optional"),
@@ -229,7 +233,7 @@ pub struct LowerOptions {
 }
 
 /// The class of a type (`language/values-and-ownership.md`, section 3.1).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum TypeClass {
     Plain,
     Handle,
@@ -597,6 +601,7 @@ pub enum ExprKind {
         ty: TypeId,
         fields: Vec<FieldInit>,
     },
+    Tuple(Vec<Expr>),
     Unary {
         op: UnOp,
         operand: Box<Expr>,
@@ -775,7 +780,11 @@ pub struct Place {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     Field(u32),
-    Unwrap { proved: bool },
+    /// A constant element of a tuple (TYP5).
+    Elem(u32),
+    Unwrap {
+        proved: bool,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -838,6 +847,7 @@ pub enum Type {
     Float,
     String,
     Optional(TypeId),
+    Tuple(Vec<TypeId>),
     Shape { shape: ShapeId, args: Vec<TypeId> },
     Named { decl: DeclId, args: Vec<TypeId> },
 }

@@ -123,6 +123,12 @@ pub(crate) fn lower(
             h::TypeData::Float => i::Type::Float,
             h::TypeData::String => i::Type::String,
             h::TypeData::Optional(inner) => i::Type::Optional(ctx.type_ids[inner.index()]),
+            h::TypeData::Tuple(parts) => i::Type::Tuple(
+                parts
+                    .iter()
+                    .map(|part| ctx.type_ids[part.index()])
+                    .collect(),
+            ),
             h::TypeData::Shape(fields) => {
                 let fields = fields
                     .iter()
@@ -352,6 +358,11 @@ fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
     ir.classes.push(match ty {
         i::Type::String => i::TypeClass::SharedHeap,
         i::Type::Optional(inner) => ir.classes[inner],
+        i::Type::Tuple(ref parts) => parts
+            .iter()
+            .map(|part| ir.classes[*part])
+            .max()
+            .unwrap_or(i::TypeClass::Plain),
         i::Type::Named { .. } | i::Type::Shape { .. } => i::TypeClass::Owned,
         _ => i::TypeClass::Plain,
     });
@@ -499,6 +510,41 @@ impl Module<'_> {
                 native: false,
             };
         }
+        if let i::Type::Tuple(parts) = &self.out.types[ty] {
+            let values = parts
+                .iter()
+                .enumerate()
+                .map(|(index, part)| i::Expr {
+                    kind: i::ExprKind::Use {
+                        place: i::Place {
+                            root: i::Root::Local(i::LocalId(0)),
+                            steps: vec![i::Step::Elem(index as u32)],
+                        },
+                        how: i::Use::Store(if self.out.classes[*part] == i::TypeClass::Plain {
+                            i::StoreMark::Plain
+                        } else {
+                            i::StoreMark::Copy(i::CopyReason::Unproved)
+                        }),
+                    },
+                    ty: *part,
+                    origin,
+                })
+                .collect();
+            func.body.stmts.push(stmt(
+                i::StmtKind::Return(Some(i::Expr {
+                    kind: i::ExprKind::Tuple(values),
+                    ty,
+                    origin,
+                })),
+                origin,
+            ));
+            return i::Derived {
+                kind: i::DerivedKind::Copy,
+                of: ty,
+                func,
+                native: false,
+            };
+        }
         let fields = self
             .out
             .record_fields(ty)
@@ -547,7 +593,8 @@ impl Module<'_> {
             .types
             .iter()
             .filter_map(|(ty, kind)| {
-                (matches!(kind, i::Type::Shape { .. })
+                (matches!(kind, i::Type::Tuple(_)) && self.out.classes[ty] == i::TypeClass::Owned
+                    || matches!(kind, i::Type::Shape { .. })
                     || matches!(kind, i::Type::Optional(_))
                         && self.out.classes[ty] == i::TypeClass::Owned)
                     .then_some(ty)
@@ -785,6 +832,9 @@ impl Module<'_> {
             h::Ty::Bool => i::Type::Bool,
             h::Ty::String => i::Type::String,
             h::Ty::Optional(inner) => i::Type::Optional(self.type_of(inner)),
+            h::Ty::Tuple(parts) => {
+                i::Type::Tuple(parts.iter().map(|part| self.type_of(part)).collect())
+            }
             h::Ty::Never => i::Type::Never,
             h::Ty::Shape(fields) => {
                 let fields = fields
@@ -1275,6 +1325,34 @@ impl<'a, 'b> Function<'a, 'b> {
                 };
                 let raw = self.narrow_read(id, raw);
                 return self.convert_and_store(raw, ty, store);
+            }
+            h::Expr::Array(parts) if matches!(self.ctx.out.types[original], i::Type::Tuple(_)) => {
+                let values = parts
+                    .into_iter()
+                    .map(|part| {
+                        let h::ArrayPart::Item(value) = part else {
+                            unreachable!("tuple spread rejected")
+                        };
+                        let value = self.expr(value, out, true);
+                        self.field_value(value, out)
+                    })
+                    .collect();
+                i::ExprKind::Tuple(values)
+            }
+            h::Expr::Index {
+                receiver, index, ..
+            } => {
+                let receiver = self.expr(receiver, out, false);
+                assert!(
+                    matches!(self.ctx.out.types[receiver.ty], i::Type::Tuple(_)),
+                    "array indexing remains pending"
+                );
+                let index = self.expr(index, out, false);
+                let i::ExprKind::Lit(i::Lit::Int(index)) = index.kind else {
+                    unreachable!("tuple literal index checked")
+                };
+                let value = self.project_step(receiver, i::Step::Elem(index as u32), out, origin);
+                return self.convert_and_store(value, ty, store);
             }
             h::Expr::Member { receiver, name, .. } => {
                 if let Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) =
@@ -2025,21 +2103,25 @@ impl<'a, 'b> Function<'a, 'b> {
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
     ) -> i::Expr {
+        self.project_step(receiver, i::Step::Field(index), out, origin)
+    }
+    fn project_step(
+        &mut self,
+        receiver: i::Expr,
+        step: i::Step,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::Expr {
         let receiver = if matches!(receiver.kind, i::ExprKind::Use { .. }) {
             receiver
         } else {
             self.temp(receiver, out)
         };
-        let ty = self
-            .ctx
-            .out
-            .record_field(receiver.ty, index as usize)
-            .expect("record projection")
-            .ty;
+        let ty = self.ctx.out.projected_type(receiver.ty, &[step]);
         let i::ExprKind::Use { mut place, .. } = receiver.kind else {
             unreachable!()
         };
-        place.steps.push(i::Step::Field(index));
+        place.steps.push(step);
         i::Expr {
             kind: i::ExprKind::Use {
                 place,

@@ -138,7 +138,7 @@ impl<'a> Proofs<'a> {
     fn path(&mut self, place: &Place) -> Path {
         let mut path = self.root(place.root);
         for step in &place.steps {
-            if let Step::Field(field) = step {
+            if let Step::Field(field) | Step::Elem(field) = step {
                 path = self.field(path, *field);
             }
         }
@@ -434,7 +434,7 @@ impl<'a> Proofs<'a> {
         let mut path = self.root(place.root);
         for step in &place.steps {
             match step {
-                Step::Field(field) => path = self.field(path, *field),
+                Step::Field(field) | Step::Elem(field) => path = self.field(path, *field),
                 Step::Unwrap { proved: true } => self.require_present(Some(path), origin),
                 Step::Unwrap { proved: false } => {}
             }
@@ -745,6 +745,7 @@ fn children(expr: &Expr) -> Vec<&Expr> {
     match &expr.kind {
         ExprKind::Call(call) => call.args.iter().map(|Arg::Value(value)| value).collect(),
         ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
+        ExprKind::Tuple(parts) => parts.iter().collect(),
         ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => vec![operand],
         ExprKind::Binary { lhs, rhs, .. }
         | ExprKind::And(lhs, rhs)

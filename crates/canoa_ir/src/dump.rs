@@ -149,6 +149,16 @@ fn ty(ir: &FileIr, id: TypeId) -> String {
         Type::Float => "float",
         Type::String => "string",
         Type::Optional(inner) => return format!("{}?", ty(ir, inner)),
+        Type::Tuple(ref parts) => {
+            return format!(
+                "[{}]",
+                parts
+                    .iter()
+                    .map(|part| ty(ir, *part))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         Type::Named { decl, .. } => return name(&ir.decls[decl].name),
         Type::Shape { ref args, shape } => {
             return format!(
@@ -269,6 +279,10 @@ impl Dump<'_> {
                     text.push('.');
                     text.push_str(&name(field.name));
                     ty = field.ty;
+                }
+                Step::Elem(index) => {
+                    text.push_str(&format!("[{index}]"));
+                    ty = self.ir.projected_type(ty, &[*step]);
                 }
                 Step::Unwrap { proved } => {
                     text.push('!');
@@ -406,6 +420,17 @@ impl Dump<'_> {
                     11,
                 )
             }
+            ExprKind::Tuple(parts) => (
+                format!(
+                    "[{}]",
+                    parts
+                        .iter()
+                        .map(|part| self.expr(part, 0))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                12,
+            ),
             ExprKind::Record { ty: record, fields } => {
                 let declarations = self.ir.record_fields(*record).expect("record constructor");
                 let fields = fields
