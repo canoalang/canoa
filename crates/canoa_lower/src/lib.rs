@@ -178,6 +178,27 @@ mod source_tests {
         )
     }
     #[test]
+    fn optional_record_stores_retain_a_copy_function() {
+        let ir = from_source(
+            "type Note = { text: string }; fn keep(value: Note?): Note? { return value }; export fn main() { const note = keep({ text: \"original\" }); print(note != null) }",
+        );
+        canoa_ir::validate(&ir);
+        assert!(
+            ir.copy_fns
+                .iter()
+                .any(|copy| matches!(ir.types[copy.of], canoa_ir::Type::Optional(_)))
+        );
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+        let mut missing = ir.clone();
+        missing
+            .copy_fns
+            .retain(|copy| !matches!(ir.types[copy.of], canoa_ir::Type::Optional(_)));
+        assert!(std::panic::catch_unwind(|| canoa_ir::validate(&missing)).is_err());
+    }
+
+    #[test]
     fn record_declarations_keep_recursive_layouts_and_hidden_defaults() {
         use canoa_ir as i;
         let ir = from_source(

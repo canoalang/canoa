@@ -854,6 +854,40 @@ impl Body<'_> {
     /// The text before and after the form of a `string` value that gives what its context takes,
     /// with the copy of `Store(Copy(_))`: `.clone()` (`toolchain/ir.md`, section 12.4).
     fn around(&self, e: &Expr, want: Want) -> (&'static str, &'static str) {
+        if let Type::Optional(inner) = self.ty(e.ty)
+            && self.m.ir.classes[*inner] != canoa_ir::TypeClass::Plain
+        {
+            let copy = matches!(
+                e.kind,
+                ExprKind::Use {
+                    how: Use::Store(StoreMark::Copy(_)),
+                    ..
+                }
+            );
+            let string = self.ty(*inner) == &Type::String;
+            if self.is_view(e) {
+                return if want == Want::Owned || copy {
+                    (
+                        "",
+                        if string {
+                            ".map(::std::borrow::ToOwned::to_owned)"
+                        } else {
+                            ".cloned()"
+                        },
+                    )
+                } else {
+                    ("", "")
+                };
+            }
+            if want == Want::View {
+                return ("", if string { ".as_deref()" } else { ".as_ref()" });
+            }
+            return if copy {
+                ("::std::clone::Clone::clone(&", ")")
+            } else {
+                ("", "")
+            };
+        }
         if matches!(self.ty(e.ty), Type::Named { .. } | Type::Shape { .. }) {
             if matches!(
                 e.kind,
@@ -1149,6 +1183,22 @@ impl Body<'_> {
     /// A comparison. A cast before `<` stands in parentheses by rule 1, as rustc needs: it reads
     /// `a as f64 < b` as the start of generic arguments.
     fn comparison(&self, w: &mut CodeWriter, lhs: &Expr, op: &str, rhs: &Expr) {
+        if matches!(lhs.kind, ExprKind::Lit(Lit::Null))
+            || matches!(rhs.kind, ExprKind::Lit(Lit::Null))
+        {
+            let value = if matches!(lhs.kind, ExprKind::Lit(Lit::Null)) {
+                rhs
+            } else {
+                lhs
+            };
+            self.expr(w, value, At::Operand, Want::Natural);
+            w.text(if op.trim() == "==" {
+                ".is_none()"
+            } else {
+                ".is_some()"
+            });
+            return;
+        }
         // `String` and `&str` have `==` both ways but no common `<`, so a `String` beside a view is
         // compared as a `&str`.
         let want =

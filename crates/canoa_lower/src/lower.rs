@@ -404,6 +404,97 @@ impl Module<'_> {
         mut func: i::Func,
         origin: i::Origin,
     ) -> i::Derived {
+        if let i::Type::Optional(inner) = self.out.types[ty] {
+            let read = || i::Expr {
+                kind: i::ExprKind::Use {
+                    place: i::Place {
+                        root: i::Root::Local(i::LocalId(0)),
+                        steps: Vec::new(),
+                    },
+                    how: i::Use::Read,
+                },
+                ty,
+                origin,
+            };
+            let null = i::Expr {
+                kind: i::ExprKind::Lit(i::Lit::Null),
+                ty,
+                origin,
+            };
+            let boolean = self
+                .out
+                .types
+                .iter()
+                .find_map(|(id, ty)| (*ty == i::Type::Bool).then_some(id))
+                .expect("bool type");
+            func.body.stmts.push(stmt(
+                i::StmtKind::If {
+                    cond: i::Expr {
+                        kind: i::ExprKind::Binary {
+                            op: i::BinOp::Eq,
+                            lhs: Box::new(read()),
+                            rhs: Box::new(null.clone()),
+                            mark: mark(false, false),
+                            scratch: i::Scratch::default(),
+                        },
+                        ty: boolean,
+                        origin,
+                    },
+                    then: i::Block {
+                        stmts: vec![stmt(i::StmtKind::Return(Some(null)), origin)],
+                    },
+                    els: i::Block::default(),
+                },
+                origin,
+            ));
+            let local = func.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::T,
+                    n: 1,
+                },
+                ty: inner,
+                kind: i::LocalKind::Temp,
+                repr: i::LocalRepr::Plain,
+                changed: false,
+                unused: false,
+                counter: None,
+                origin,
+            });
+            func.body.stmts.push(stmt(
+                i::StmtKind::Let {
+                    local,
+                    init: Some(i::Expr {
+                        kind: i::ExprKind::Unwrap {
+                            operand: Box::new(read()),
+                            proved: true,
+                        },
+                        ty: inner,
+                        origin,
+                    }),
+                },
+                origin,
+            ));
+            func.body.stmts.push(stmt(
+                i::StmtKind::Return(Some(i::Expr {
+                    kind: i::ExprKind::Use {
+                        place: i::Place {
+                            root: i::Root::Local(local),
+                            steps: Vec::new(),
+                        },
+                        how: i::Use::Store(i::StoreMark::Copy(i::CopyReason::Unproved)),
+                    },
+                    ty: inner,
+                    origin,
+                })),
+                origin,
+            ));
+            return i::Derived {
+                kind: i::DerivedKind::Copy,
+                of: ty,
+                func,
+                native: false,
+            };
+        }
         let fields = self
             .out
             .record_fields(ty)
@@ -451,7 +542,12 @@ impl Module<'_> {
             .out
             .types
             .iter()
-            .filter_map(|(ty, kind)| matches!(kind, i::Type::Shape { .. }).then_some(ty))
+            .filter_map(|(ty, kind)| {
+                (matches!(kind, i::Type::Shape { .. })
+                    || matches!(kind, i::Type::Optional(_))
+                        && self.out.classes[ty] == i::TypeClass::Owned)
+                    .then_some(ty)
+            })
             .collect();
         for (index, ty) in shapes.into_iter().enumerate() {
             let origin = i::Origin::Made(Span::default());
