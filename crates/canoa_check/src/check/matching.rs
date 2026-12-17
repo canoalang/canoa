@@ -1342,17 +1342,23 @@ mod tests {
 
     #[test]
     fn scalar_execution_gate_rejects_wildcard_subjects_from_pending_families() {
-        for ty in ["string", "int[]", "[int, bool]"] {
-            expect_codes(
-                &format!("export fn f(n: {ty}): int {{ return match (n) {{ _ => 1 }} }}"),
-                &["not-supported-yet"],
-            );
-        }
-        for ty in ["bool", "int", "float", "int?", "bool?"] {
-            expect_codes(
-                &format!("export fn f(n: {ty}): int {{ return match (n) {{ _ => 1 }} }}"),
-                &[],
-            );
+        for pattern in ["_", "value"] {
+            for ty in ["string", "int[]", "[int, bool]"] {
+                expect_codes(
+                    &format!(
+                        "export fn f(n: {ty}): int {{ return match (n) {{ {pattern} => 1 }} }}"
+                    ),
+                    &["not-supported-yet"],
+                );
+            }
+            for ty in ["bool", "int", "float", "int?", "bool?"] {
+                expect_codes(
+                    &format!(
+                        "export fn f(n: {ty}): int {{ return match (n) {{ {pattern} => 1 }} }}"
+                    ),
+                    &[],
+                );
+            }
         }
     }
 

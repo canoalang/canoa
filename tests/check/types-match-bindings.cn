@@ -1,0 +1,7 @@
+export fn readOnly(n: int) {
+  match (n) { value => { value = 1; print(value) } } //~ assign-to-read-only
+}
+export fn scoped(n: int) {
+  match (n) { value => print(value) }
+  print(value) //~ use-before-declaration
+}

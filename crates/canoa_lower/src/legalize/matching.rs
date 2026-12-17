@@ -2,6 +2,28 @@
 use super::*;
 
 impl Pass<'_> {
+    /// Plain bindings become a scoped local before either guard work or body.
+    /// Borrowed bindings keep their separate ownership preparation gate.
+    pub(super) fn scalar_binding(&mut self, pattern: &mut Pattern, subject: &Expr) -> Option<Stmt> {
+        let Pattern::Bind { local, mark } = *pattern else {
+            return None;
+        };
+        assert!(
+            self.classes[subject.ty] == TypeClass::Plain && mark == BindMark::View,
+            "V14: non-plain pattern binding preparation is pending"
+        );
+        self.locals[local].kind = LocalKind::Const;
+        let origin = self.locals[local].origin;
+        *pattern = Pattern::Wild;
+        Some(statement(
+            StmtKind::Let {
+                local,
+                init: Some(subject.clone()),
+            },
+            origin,
+        ))
+    }
+
     pub(super) fn guard_expr(&mut self, guard: &mut Expr, prefix: &mut Vec<Stmt>) {
         // A contextual bool match can leave through every arm. Keep those
         // exits as statements; its guarded arm body can never be reached.

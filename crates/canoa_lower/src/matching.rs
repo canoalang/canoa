@@ -18,7 +18,7 @@ fn plain() -> OpMark {
     }
 }
 
-/// The subject is already captured once; bindings remain gated until their rewrite exists.
+/// The subject is captured once; a binding keeps its canonical arm scope.
 pub(crate) fn guard_fallthrough(
     subject: Expr,
     arms: Vec<Arm>,
@@ -66,7 +66,23 @@ pub(crate) fn guard_fallthrough(
         if source_completes.is_none() {
             crate::never::block(&mut body, types, &crate::locals::Quiet::conservative(types));
         }
-        if always {
+        if matches!(arm.pattern, Pattern::Bind { .. }) {
+            // Guard prefixes may read this binding before the arm body. Keep
+            // their common scope until native preparation makes the local.
+            stmts.push(statement(
+                StmtKind::Match {
+                    subject: subject.clone(),
+                    arms: vec![Arm {
+                        pattern: arm.pattern,
+                        guard: None,
+                        body,
+                    }],
+                    consumed: false,
+                },
+                origin,
+            ));
+            closed |= final_arm;
+        } else if always {
             if final_arm {
                 stmts.extend(body.stmts);
                 closed = true;
@@ -123,7 +139,7 @@ fn scalar_test(
         origin,
     };
     match pattern {
-        Pattern::Wild => Expr {
+        Pattern::Wild | Pattern::Bind { .. } => Expr {
             kind: ExprKind::Lit(Lit::Bool(true)),
             ty: boolean,
             origin,

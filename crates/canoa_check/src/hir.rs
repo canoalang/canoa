@@ -458,7 +458,7 @@ pub(crate) fn scalar_match_pattern(pats: &IdVec<PatId, Pat>, pat: PatId) -> bool
         )
     };
     match &pats[pat] {
-        Pat::Wild => true,
+        Pat::Wild | Pat::Bind(_) => true,
         Pat::Or(parts) => parts.iter().all(|part| literal(*part)),
         _ => literal(pat),
     }

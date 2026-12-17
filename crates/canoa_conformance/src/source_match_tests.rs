@@ -4,12 +4,22 @@ use canoa_base::Target;
 #[test]
 #[ignore = "requires all native toolchains; exercised explicitly for source matching"]
 fn source_numeric_matches_run_on_all_native_profiles() {
+    run_source_profiles("types/match-numeric", "CANOA_SOURCE_MATCH_OUT");
+}
+
+#[test]
+#[ignore = "requires all native toolchains; exercised explicitly for source bindings"]
+fn source_match_bindings_run_on_all_native_profiles() {
+    run_source_profiles("types/match-bindings", "CANOA_BIND_MATCH_OUT");
+}
+
+fn run_source_profiles(name: &str, out_var: &str) {
     let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
     let mut case = crate::cases::load(&tests)
         .unwrap()
         .run
         .into_iter()
-        .find(|case| case.name == "types/match-numeric")
+        .find(|case| case.name == name)
         .expect("source matching corpus");
     case.id = "c0001".into();
     let printed = crate::compile::print_case(
@@ -18,7 +28,7 @@ fn source_numeric_matches_run_on_all_native_profiles() {
         crate::compile::build_options(crate::options::Mode::Normal),
     );
     crate::labeled_tests::run_profiles(
-        "CANOA_SOURCE_MATCH_OUT",
+        out_var,
         Target::ALL
             .into_iter()
             .zip(printed)

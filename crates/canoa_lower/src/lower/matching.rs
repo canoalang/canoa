@@ -27,9 +27,17 @@ impl Function<'_, '_> {
         assert_eq!(value.ty, expected);
         value
     }
-    fn match_pattern(&self, pat: h::PatId) -> i::Pattern {
+    fn match_pattern(&mut self, pat: h::PatId) -> i::Pattern {
         match self.body.pats[pat].clone() {
             h::Pat::Wild => i::Pattern::Wild,
+            h::Pat::Bind(local) => {
+                let local = i::LocalId(local.0);
+                self.locals[local].kind = i::LocalKind::PatternBind;
+                i::Pattern::Bind {
+                    local,
+                    mark: i::BindMark::View,
+                }
+            }
             h::Pat::Lit(h::Lit::Null) => i::Pattern::Null,
             h::Pat::Lit(value) => {
                 let ty = self.ctx.type_ids[self.typed.pats[pat].index()];

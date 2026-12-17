@@ -222,7 +222,7 @@ fn scalar_arms<'a>(
             }
             if !guarded {
                 match pattern {
-                    Pattern::Wild => complete = true,
+                    Pattern::Wild | Pattern::Bind { .. } => complete = true,
                     Pattern::Or(parts) => covered.extend(parts.iter().cloned()),
                     _ => covered.push(pattern.clone()),
                 }
@@ -377,7 +377,8 @@ impl Pass<'_> {
                 }
                 StmtKind::Match { subject, arms, .. } => {
                     assert!(
-                        arms.iter().all(|arm| arm.pattern.is_scalar()),
+                        arms.iter().all(|arm| arm.pattern.is_scalar()
+                            || matches!(arm.pattern, Pattern::Bind { .. })),
                         "V14: structural match target preparation is pending"
                     );
                     let mut keep = scalar_arms(
@@ -389,10 +390,23 @@ impl Pass<'_> {
                     .into_iter();
                     arms.retain(|_| keep.next().expect("arm plan"));
                     self.expr(subject, &mut prefix);
+                    if arms
+                        .iter()
+                        .any(|arm| matches!(arm.pattern, Pattern::Bind { .. }))
+                    {
+                        *subject = self.capture_value(subject.clone(), &mut prefix);
+                    }
                     self.block_depth += usize::from(self.target == Target::Swift);
                     let mut guards = Vec::new();
                     for arm in arms.iter_mut() {
                         let mut branch = Vec::new();
+                        if let Some(binding) = self.scalar_binding(&mut arm.pattern, subject) {
+                            if arm.guard.is_some() {
+                                branch.push(binding);
+                            } else {
+                                arm.body.stmts.insert(0, binding);
+                            }
+                        }
                         if let Some(guard) = &mut arm.guard {
                             self.guard_expr(guard, &mut branch);
                         }
@@ -549,7 +563,8 @@ impl Pass<'_> {
             unreachable!()
         };
         assert!(
-            arms.iter().all(|arm| arm.pattern.is_scalar()),
+            arms.iter()
+                .all(|arm| arm.pattern.is_scalar() || matches!(arm.pattern, Pattern::Bind { .. })),
             "V14: structural match target preparation is pending"
         );
         let mut keep = scalar_arms(
@@ -561,18 +576,32 @@ impl Pass<'_> {
         .into_iter();
         arms.retain(|_| keep.next().expect("arm plan"));
         self.expr(subject, prefix);
+        if arms
+            .iter()
+            .any(|arm| matches!(arm.pattern, Pattern::Bind { .. }))
+        {
+            **subject = self.capture_value((**subject).clone(), prefix);
+        }
         let mut bodies = Vec::new();
         let mut guards = Vec::new();
         self.block_depth += usize::from(self.target == Target::Swift);
         let mut split = self.target == Target::Ts || self.target == Target::Swift && !whole;
         for arm in arms.iter_mut() {
             let mut branch = Vec::new();
+            let binding = self.scalar_binding(&mut arm.pattern, subject);
+            let mut body = Vec::new();
+            if let Some(binding) = binding {
+                if arm.guard.is_some() {
+                    branch.push(binding);
+                } else {
+                    body.push(binding);
+                }
+            }
             if let Some(guard) = &mut arm.guard {
                 self.guard_expr(guard, &mut branch);
             }
             split |= !branch.is_empty();
             guards.push(branch);
-            let mut body = Vec::new();
             match &mut arm.value {
                 ArmValue::Expr(expr) => {
                     self.whole_expr(expr, &mut body);

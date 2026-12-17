@@ -1,0 +1,50 @@
+fn mark(n: int): int { print(n); return n }
+fn index(): int { print("index"); return 0 }
+
+fn choose(n: int, flags: bool[]): int {
+  return match (mark(n)) {
+    x if (flags[index()] && x == 1) => x + 10,
+    x if (x == 2) => x + 20,
+    fallback => fallback + 100,
+  }
+}
+fn nullable(n: int?): int? {
+  return match (n) { null => null, value => value }
+}
+fn narrowed(n: int?): int {
+  return match (n) { value if (value != null) => value, _ => 0 }
+}
+fn boolean(flag: bool): int {
+  return match (flag) { value if (value) => 1, value => 2 }
+}
+fn actions(n: int, flags: bool[]) {
+  match (n) {
+    value if (flags[index()]) => { const doubled = value * 2; print(doubled) },
+    value => { print(value) },
+  }
+}
+fn leaving(n: int, flags: bool[]): int {
+  return match (n) {
+    value if (flags[index()]) => { const doubled = value * 2; return doubled },
+    value => { return value },
+  }
+}
+fn loopHeader(): int {
+  let sum = 0
+  for (const i of 0..<4) {
+    sum += 1
+    while (match (i) { value if (value < 3) => { continue }, _ => false }) {}
+    sum += 100
+  }
+  return sum
+}
+export fn main() {
+  print(choose(1, [true])); print(choose(1, [false]))
+  print(choose(2, [false])); print(choose(7, [true]))
+  print(nullable(null)); print(nullable(7))
+  print(narrowed(null)); print(narrowed(7))
+  print(boolean(true)); print(boolean(false))
+  actions(3, [true]); actions(3, [false])
+  print(leaving(4, [true])); print(leaving(4, [false]))
+  print(loopHeader())
+}
