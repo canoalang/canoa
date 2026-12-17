@@ -238,9 +238,13 @@ impl BodyCheck<'_, '_> {
             TypeData::Optional(inner) => inner,
             _ => ty,
         };
-        if arms
-            .iter()
-            .all(|arm| crate::hir::scalar_match_pattern(&self.body.pats, arm.pat))
+        let unit_enum = matches!(&self.table.values[base], TypeData::Named(def, _)
+            if matches!(&self.sigs.defs[def].kind, DefKind::Enum { variants, .. }
+                if variants.iter().all(|variant| variant.fields.is_empty())));
+        if !unit_enum
+            && arms
+                .iter()
+                .all(|arm| crate::hir::scalar_match_pattern(&self.body.pats, arm.pat))
             && !matches!(
                 self.table.values[base],
                 TypeData::Bool
@@ -497,6 +501,7 @@ impl BodyCheck<'_, '_> {
                         .iter()
                         .position(|variant| variant.name.as_ref() == self.name(name))
                     {
+                        self.out.pattern_variants.insert(pat, index as u32);
                         let variant = &variants[index];
                         if let Some(fields) = fields {
                             if fields.len() != variant.fields.len() || fields.is_empty() {
@@ -1360,6 +1365,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn unit_enum_execution_does_not_admit_payload_subjects() {
+        expect_codes(
+            "enum E { A, B(n: int) }; export fn f(n: E): int { return match (n) { .A => 1, _ => 2 } }",
+            &["not-supported-yet"],
+        );
     }
 
     #[test]

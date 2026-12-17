@@ -80,6 +80,20 @@ impl Pass<'_> {
         origin: Origin,
     ) -> Stmt {
         assert_eq!(arms.len(), guards.len());
+        if arms
+            .iter()
+            .any(|arm| crate::matching::variant_test(&arm.pattern))
+        {
+            let base = match self.types[subject.ty] {
+                Type::Optional(inner) => inner,
+                _ => subject.ty,
+            };
+            assert!(
+                self.unit_enums[base.0 as usize],
+                "V14: payload variant preparation is pending"
+            );
+        }
+
         assert!(
             self.classes[subject.ty] == TypeClass::Plain,
             "V14: borrowed match subjects need view preparation before guard fallthrough"

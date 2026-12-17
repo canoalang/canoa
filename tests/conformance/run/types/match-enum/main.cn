@@ -1,0 +1,45 @@
+enum Stage { New, Active, Won }
+fn subject(stage: Stage): Stage { print("subject"); return stage }
+fn guard(flag: bool): bool { print("guard"); return flag }
+fn index(): int { print("index"); return 0 }
+fn choose(stage: Stage, flag: bool): int {
+  return match (subject(stage)) {
+    .New | Stage.Active if (guard(flag)) => 10,
+    .New => 11,
+    .Active => 12,
+    .Won => 20,
+  }
+}
+fn optional(stage: Stage?): int {
+  return match (stage) { null => 0, .New => 1, Stage.Active => 2, .Won => 3 }
+}
+fn binding(stage: Stage): bool {
+  return match (stage) { value if (value == .New) => true, value => value == .Won }
+}
+fn prefixed(stage: Stage, flags: bool[]): int {
+  return match (stage) { .New if (flags[index()]) => 7, _ => 9 }
+}
+fn leaving(stage: Stage): int {
+  return match (stage) { .New => { return 1 }, .Active => { return 2 }, .Won => { return 3 } }
+}
+fn actions(stage: Stage) {
+  match (stage) { .New | .Active => { print("open") }, .Won => { print("closed") } }
+}
+fn cycle(stage: Stage): Stage {
+  return match (stage) { .New => .Active, .Active => .Won, .Won => .New }
+}
+fn optionalCycle(stage: Stage?): Stage? {
+  return match (stage) { null => null, .New => null, .Active => .Won, .Won => .New }
+}
+
+export fn main() {
+  print(choose(.New, true)); print(choose(.New, false))
+  print(choose(.Active, true)); print(choose(.Active, false)); print(choose(.Won, true))
+  print(optional(null)); print(optional(.New)); print(optional(.Active)); print(optional(.Won))
+  print(binding(.New)); print(binding(.Active)); print(binding(.Won))
+  print(prefixed(.New, [true])); print(prefixed(.New, [false])); print(prefixed(.Won, []))
+  print(leaving(.New)); print(leaving(.Active)); print(leaving(.Won))
+  actions(.New); actions(.Active); actions(.Won)
+  print(cycle(.New) == .Active); print(cycle(.Active) == .Won); print(cycle(.Won) == .New)
+  print(optionalCycle(null) == null); print(optionalCycle(.New) == null); print(optionalCycle(.Active) == .Won)
+}

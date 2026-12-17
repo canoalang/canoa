@@ -245,6 +245,17 @@ mod source_tests {
     }
 
     #[test]
+    fn unit_enum_matches_lower_and_prepare_on_all_targets() {
+        let ir = from_source(include_str!(
+            "../../../tests/conformance/run/types/match-enum/main.cn"
+        ));
+        canoa_ir::validate(&ir);
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+    }
+
+    #[test]
     fn tuple_values_and_elements_validate_on_every_target() {
         use canoa_ir::{Type, TypeClass};
         let ir = from_source(include_str!(

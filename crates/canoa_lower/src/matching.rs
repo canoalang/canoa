@@ -145,7 +145,20 @@ fn scalar_test(
             origin,
         },
         Pattern::Null => binary(BinOp::Eq, subject.clone(), null()),
-        Pattern::Lit(value) => {
+        Pattern::Lit(_) | Pattern::Variant { payload: None, .. } => {
+            let base = match types[subject.ty] {
+                Type::Optional(inner) => inner,
+                _ => subject.ty,
+            };
+            let kind = match pattern {
+                Pattern::Lit(value) => ExprKind::Lit(value.clone()),
+                Pattern::Variant { variant, .. } => ExprKind::Variant {
+                    ty: base,
+                    variant: *variant,
+                    payload: Vec::new(),
+                },
+                _ => unreachable!(),
+            };
             let mut read = subject.clone();
             if let Type::Optional(inner) = types[subject.ty] {
                 let ExprKind::Use { place, .. } = &mut read.kind else {
@@ -154,7 +167,7 @@ fn scalar_test(
                 place.steps.push(Step::Unwrap { proved: true });
                 read.ty = inner;
                 let literal = Expr {
-                    kind: ExprKind::Lit(value.clone()),
+                    kind: kind.clone(),
                     ty: inner,
                     origin,
                 };
@@ -171,7 +184,7 @@ fn scalar_test(
                     BinOp::Eq,
                     read,
                     Expr {
-                        kind: ExprKind::Lit(value.clone()),
+                        kind,
                         ty: subject.ty,
                         origin,
                     },
@@ -235,4 +248,28 @@ pub(crate) fn header_jumps(body: &mut Block, jump: &mut impl FnMut(&mut Option<L
         }
     }
     block(body, jump);
+}
+
+/// Unit variants use value tests instead of requiring a native pattern syntax.
+pub(crate) fn variant_test(pattern: &Pattern) -> bool {
+    match pattern {
+        Pattern::Variant { payload: None, .. } => true,
+        Pattern::Or(parts) => parts.iter().any(variant_test),
+        _ => false,
+    }
+}
+
+pub(crate) fn scalar_or_unit_pattern(pattern: &Pattern) -> bool {
+    match pattern {
+        Pattern::Variant { payload: None, .. } | Pattern::Bind { .. } => true,
+        Pattern::Or(parts) => parts.iter().all(|part| {
+            matches!(
+                part,
+                Pattern::Null
+                    | Pattern::Lit(Lit::Bool(_) | Lit::Int(_) | Lit::Float(_))
+                    | Pattern::Variant { payload: None, .. }
+            )
+        }),
+        _ => pattern.is_scalar(),
+    }
 }

@@ -66,6 +66,8 @@ pub struct BodyTypes {
     /// The expression type before its contextual conversion (TYP8).
     pub uncoerced: IdVec<ExprId, TypeId>,
     pub pats: IdVec<PatId, TypeId>,
+    /// Enum pattern variants, resolved to declaration indices.
+    pub pattern_variants: FxHashMap<PatId, u32>,
     /// The declared match subject type, before flow narrowing of its read.
     pub match_subjects: FxHashMap<ExprId, TypeId>,
     pub locals: IdVec<LocalId, TypeId>,
@@ -677,6 +679,7 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         exprs,
         pats,
         match_subjects: FxHashMap::default(),
+        pattern_variants: FxHashMap::default(),
         locals,
         res,
         cfg: Cfg { blocks, entry },

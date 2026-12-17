@@ -1,0 +1,11 @@
+enum Stage { New, Active, Won }
+enum Other { New }
+export fn missing(stage: Stage): int {
+  return match (stage) { .New => 1, .Active => 2 } //~ non-exhaustive
+}
+export fn owner(stage: Stage): int {
+  return match (stage) { Other.New => 1, _ => 2 } //~ pattern-type
+}
+export fn repeated(stage: Stage): int {
+  return match (stage) { .New => 1, Stage.New => 2, _ => 3 } //~ unreachable-arm
+}

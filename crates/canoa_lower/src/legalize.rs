@@ -18,6 +18,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         declaration.native.swift_equatable = plain_enum && caps.target == Target::Swift;
         declaration.native.swift_hashable = plain_enum && caps.target == Target::Swift;
     }
+    let unit_enums: Vec<_> = types.iter().map(|(ty, _)| ir.is_plain_enum(ty)).collect();
     for item in &mut ir.items {
         if let ItemKind::Derived(derived) = &mut item.kind {
             derived.native = derived.kind == DerivedKind::Copy
@@ -35,6 +36,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                 let mut pass = Pass {
                     target: caps.target,
                     types: &types,
+                    unit_enums: &unit_enums,
                     classes: &classes,
                     locals: &mut func.locals,
                     labels: Some(&mut func.labels),
@@ -62,6 +64,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                     let mut pass = Pass {
                         target: caps.target,
                         types: &types,
+                        unit_enums: &unit_enums,
                         classes: &classes,
                         locals: &mut state.locals,
                         labels: None,
@@ -80,6 +83,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                     let mut pass = Pass {
                         target: caps.target,
                         types: &types,
+                        unit_enums: &unit_enums,
                         classes: &classes,
                         locals: &mut state.locals,
                         labels: None,
@@ -108,6 +112,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
 struct Pass<'a> {
     target: Target,
     types: &'a IdVec<TypeId, Type>,
+    unit_enums: &'a [bool],
     classes: &'a IdVec<TypeId, TypeClass>,
     locals: &'a mut IdVec<LocalId, Local>,
     next: u32,
@@ -377,8 +382,8 @@ impl Pass<'_> {
                 }
                 StmtKind::Match { subject, arms, .. } => {
                     assert!(
-                        arms.iter().all(|arm| arm.pattern.is_scalar()
-                            || matches!(arm.pattern, Pattern::Bind { .. })),
+                        arms.iter()
+                            .all(|arm| crate::matching::scalar_or_unit_pattern(&arm.pattern)),
                         "V14: structural match target preparation is pending"
                     );
                     let mut keep = scalar_arms(
@@ -414,7 +419,11 @@ impl Pass<'_> {
                         self.block(&mut arm.body);
                     }
                     self.block_depth -= usize::from(self.target == Target::Swift);
-                    if guards.iter().any(|guard| !guard.is_empty()) {
+                    if guards.iter().any(|guard| !guard.is_empty())
+                        || arms
+                            .iter()
+                            .any(|arm| crate::matching::variant_test(&arm.pattern))
+                    {
                         replacement = Some(self.guarded_match(
                             subject.clone(),
                             std::mem::take(arms),
@@ -564,7 +573,7 @@ impl Pass<'_> {
         };
         assert!(
             arms.iter()
-                .all(|arm| arm.pattern.is_scalar() || matches!(arm.pattern, Pattern::Bind { .. })),
+                .all(|arm| crate::matching::scalar_or_unit_pattern(&arm.pattern)),
             "V14: structural match target preparation is pending"
         );
         let mut keep = scalar_arms(
@@ -585,7 +594,11 @@ impl Pass<'_> {
         let mut bodies = Vec::new();
         let mut guards = Vec::new();
         self.block_depth += usize::from(self.target == Target::Swift);
-        let mut split = self.target == Target::Ts || self.target == Target::Swift && !whole;
+        let mut split = self.target == Target::Ts
+            || self.target == Target::Swift && !whole
+            || arms
+                .iter()
+                .any(|arm| crate::matching::variant_test(&arm.pattern));
         for arm in arms.iter_mut() {
             let mut branch = Vec::new();
             let binding = self.scalar_binding(&mut arm.pattern, subject);
@@ -666,7 +679,11 @@ impl Pass<'_> {
                 }
             })
             .collect();
-        if guards.iter().any(|guard| !guard.is_empty()) {
+        if guards.iter().any(|guard| !guard.is_empty())
+            || arms
+                .iter()
+                .any(|arm| crate::matching::variant_test(&arm.pattern))
+        {
             let lowered = self.guarded_match((**subject).clone(), lowered, guards, prefix, origin);
             prefix.push(lowered);
         } else {

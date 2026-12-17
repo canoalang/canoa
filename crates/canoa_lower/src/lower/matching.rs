@@ -38,6 +38,10 @@ impl Function<'_, '_> {
                     mark: i::BindMark::View,
                 }
             }
+            h::Pat::Variant { fields: None, .. } => i::Pattern::Variant {
+                variant: self.typed.pattern_variants[&pat],
+                payload: None,
+            },
             h::Pat::Lit(h::Lit::Null) => i::Pattern::Null,
             h::Pat::Lit(value) => {
                 let ty = self.ctx.type_ids[self.typed.pats[pat].index()];
