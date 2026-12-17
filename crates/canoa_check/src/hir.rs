@@ -454,7 +454,7 @@ pub(crate) fn scalar_match_pattern(pats: &IdVec<PatId, Pat>, pat: PatId) -> bool
     let literal = |pat: PatId| {
         matches!(
             &pats[pat],
-            Pat::Lit(Lit::Int(_) | Lit::Float(_) | Lit::Bool(_) | Lit::Null)
+            Pat::Lit(Lit::Int(_) | Lit::Float(_) | Lit::Bool(_) | Lit::Str(_) | Lit::Null)
                 | Pat::Variant { fields: None, .. }
         )
     };

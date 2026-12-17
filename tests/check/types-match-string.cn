@@ -1,0 +1,6 @@
+export fn missing(text: string): int {
+  return match (text) { "open" => 1 } //~ non-exhaustive
+}
+export fn repeated(text: string): int {
+  return match (text) { "á" => 1, "á" => 2, _ => 3 } //~ unreachable-arm
+}

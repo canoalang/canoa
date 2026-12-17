@@ -241,13 +241,20 @@ impl BodyCheck<'_, '_> {
         let unit_enum = matches!(&self.table.values[base], TypeData::Named(def, _)
             if matches!(&self.sigs.defs[def].kind, DefKind::Enum { variants, .. }
                 if variants.iter().all(|variant| variant.fields.is_empty())));
+        let record = matches!(&self.table.values[base], TypeData::Named(def, _)
+            if matches!(&self.sigs.defs[def].kind, DefKind::Record { .. }));
         if !unit_enum
+            && !record
             && arms
                 .iter()
                 .all(|arm| crate::hir::scalar_match_pattern(&self.body.pats, arm.pat))
             && !matches!(
                 self.table.values[base],
-                TypeData::Bool
+                TypeData::String
+                    | TypeData::Array(_)
+                    | TypeData::Tuple(_)
+                    | TypeData::Shape(_)
+                    | TypeData::Bool
                     | TypeData::Int
                     | TypeData::Float
                     | TypeData::Never
@@ -1346,14 +1353,14 @@ mod tests {
     }
 
     #[test]
-    fn scalar_execution_gate_rejects_wildcard_subjects_from_pending_families() {
+    fn whole_value_execution_admits_supported_subject_types() {
         for pattern in ["_", "value"] {
             for ty in ["string", "int[]", "[int, bool]"] {
                 expect_codes(
                     &format!(
                         "export fn f(n: {ty}): int {{ return match (n) {{ {pattern} => 1 }} }}"
                     ),
-                    &["not-supported-yet"],
+                    &[],
                 );
             }
             for ty in ["bool", "int", "float", "int?", "bool?"] {

@@ -402,3 +402,44 @@ fn generated_pattern_bindings_follow_canonical_local_order() {
         }
     );
 }
+
+#[test]
+fn copied_bindings_keep_their_reported_copy_site_after_native_preparation() {
+    let mut ir = from_source(
+        "export fn f(value: int[]): int { return match (value) { bound => bound.length } }",
+    );
+    let f = func(&mut ir);
+    let arms = f
+        .body
+        .stmts
+        .iter_mut()
+        .find_map(|stmt| match &mut stmt.kind {
+            StmtKind::Return(Some(Expr {
+                kind: ExprKind::Match { arms, .. },
+                ..
+            })) => Some(arms),
+            _ => None,
+        })
+        .expect("canonical value match");
+    let Pattern::Bind { local, mark } = &mut arms[0].pattern else {
+        panic!("binding pattern")
+    };
+    *mark = BindMark::Copied(CopyReason::UsedLater);
+    let origin = f.locals[*local].origin;
+    let ty = f.locals[*local].ty;
+    ir.copies.push(CopySite {
+        origin,
+        ty,
+        reason: CopyReason::UsedLater,
+        in_loop: false,
+        targets: TargetSet::ALL,
+    });
+    validate(&ir);
+    for target in Target::ALL {
+        let prepared = crate::legalize(&ir, crate::caps(target));
+        validate(&prepared);
+        assert_eq!(prepared.copies.len(), 1);
+        assert_eq!(prepared.copies[0].origin, origin);
+        assert_eq!(prepared.copies[0].reason, CopyReason::UsedLater);
+    }
+}

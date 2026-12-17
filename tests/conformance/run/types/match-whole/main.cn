@@ -1,0 +1,48 @@
+type Box = { values: int[] }
+fn subject(text: string): string { print("subject"); return text }
+fn index(): int { print("index"); return 0 }
+fn text(value: string, flags: bool[]): int {
+  return match (subject(value)) {
+    "" => 0,
+    "á" | "hi" if (flags[index()]) => 1,
+    "á" => 2,
+    _ => 3,
+  }
+}
+fn optional(value: string?): string {
+  return match (value) { null => "none", "" => "empty", bound => bound ?? "bad" }
+}
+fn snapshot(): int {
+  let values = [1, 2, 3]
+  const result = match (values) {
+    bound if (values.pop() == 3) => bound.length,
+    bound => bound.length,
+  }
+  print(values.length)
+  return result
+}
+fn array(values: int[]): int[] { return match (values) { bound => bound } }
+fn record(value: Box): Box { return match (value) { bound => bound } }
+fn tuple(value: [int[], string]): [int[], string] { return match (value) { bound => bound } }
+fn joined(prefix: string, n: int): string {
+  return prefix + match (n) { bound if (bound > 0) => "yes", _ => "no" }
+}
+
+export fn main() {
+  print(text("", [])); print(text("á", [true])); print(text("á", [false]))
+  print(text("hi", [false])); print(text("other", []))
+  print(optional(null)); print(optional("")); print(optional("hi"))
+  print(snapshot())
+  const values = [1, 2]
+  let copied = array(values); copied.push(9)
+  print(values.length); print(copied.length)
+  const box: Box = { values: [1, 2] }
+  let copy = record(box); copy.values.push(9)
+  print(box.values.length); print(copy.values.length)
+  const pair: [int[], string] = [[1, 2], "hi"]
+  const pairCopy = tuple(pair)
+  let extracted = pairCopy[0]; extracted.push(9)
+  print(pair[0].length); print(pairCopy[0].length); print(extracted.length); print(pairCopy[1])
+  print(joined("pre", 1)); print(joined("pre", 0))
+  print(text("á", []))
+}

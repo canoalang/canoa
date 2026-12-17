@@ -35,6 +35,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                 }
                 let mut pass = Pass {
                     target: caps.target,
+                    ownership: ir.options.ownership,
                     types: &types,
                     unit_enums: &unit_enums,
                     classes: &classes,
@@ -63,6 +64,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                 StateInit::Constant(expr) => {
                     let mut pass = Pass {
                         target: caps.target,
+                        ownership: ir.options.ownership,
                         types: &types,
                         unit_enums: &unit_enums,
                         classes: &classes,
@@ -82,6 +84,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                 StateInit::Lazy(body) => {
                     let mut pass = Pass {
                         target: caps.target,
+                        ownership: ir.options.ownership,
                         types: &types,
                         unit_enums: &unit_enums,
                         classes: &classes,
@@ -111,6 +114,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
 }
 struct Pass<'a> {
     target: Target,
+    ownership: bool,
     types: &'a IdVec<TypeId, Type>,
     unit_enums: &'a [bool],
     classes: &'a IdVec<TypeId, TypeClass>,
@@ -266,7 +270,21 @@ impl Pass<'_> {
         }
         self.capture_value(value, prefix)
     }
-    fn capture_value(&mut self, value: Expr, prefix: &mut Vec<Stmt>) -> Expr {
+    fn capture_value(&mut self, mut value: Expr, prefix: &mut Vec<Stmt>) -> Expr {
+        if self.classes[value.ty] != TypeClass::Plain
+            && let ExprKind::Use { how, .. } = &mut value.kind
+            && matches!(how, Use::Read | Use::Store(StoreMark::Alias))
+        {
+            assert!(
+                !self.ownership
+                    && matches!(
+                        self.classes[value.ty],
+                        TypeClass::SharedHeap | TypeClass::Owned
+                    ),
+                "V14: borrowed capture needs ownership preparation"
+            );
+            *how = Use::Store(StoreMark::Copy(CopyReason::Unproved));
+        }
         self.next += 1;
         let ty = value.ty;
         let origin = Origin::Made(span(value.origin));
@@ -422,7 +440,7 @@ impl Pass<'_> {
                     if guards.iter().any(|guard| !guard.is_empty())
                         || arms
                             .iter()
-                            .any(|arm| crate::matching::variant_test(&arm.pattern))
+                            .any(|arm| crate::matching::value_test(&arm.pattern))
                     {
                         replacement = Some(self.guarded_match(
                             subject.clone(),
@@ -598,7 +616,7 @@ impl Pass<'_> {
             || self.target == Target::Swift && !whole
             || arms
                 .iter()
-                .any(|arm| crate::matching::variant_test(&arm.pattern));
+                .any(|arm| crate::matching::value_test(&arm.pattern));
         for arm in arms.iter_mut() {
             let mut branch = Vec::new();
             let binding = self.scalar_binding(&mut arm.pattern, subject);
@@ -682,7 +700,7 @@ impl Pass<'_> {
         if guards.iter().any(|guard| !guard.is_empty())
             || arms
                 .iter()
-                .any(|arm| crate::matching::variant_test(&arm.pattern))
+                .any(|arm| crate::matching::value_test(&arm.pattern))
         {
             let lowered = self.guarded_match((**subject).clone(), lowered, guards, prefix, origin);
             prefix.push(lowered);
@@ -790,7 +808,8 @@ impl Pass<'_> {
             return;
         }
         assert!(
-            self.classes[value.ty] == TypeClass::Plain
+            !self.ownership
+                || self.classes[value.ty] == TypeClass::Plain
                 || !matches!(
                     value.kind,
                     ExprKind::Use {

@@ -1,4 +1,4 @@
-//! Checked numeric/boolean matches, with arm-local work and one subject evaluation.
+//! Checked value matches, with arm-local work and one subject evaluation.
 use super::*;
 
 impl Function<'_, '_> {
@@ -25,6 +25,9 @@ impl Function<'_, '_> {
             }
         }
         assert_eq!(value.ty, expected);
+        if self.ctx.out.classes[expected] != i::TypeClass::Plain {
+            value = self.temp(value, out);
+        }
         value
     }
     fn match_pattern(&mut self, pat: h::PatId) -> i::Pattern {
@@ -35,7 +38,11 @@ impl Function<'_, '_> {
                 self.locals[local].kind = i::LocalKind::PatternBind;
                 i::Pattern::Bind {
                     local,
-                    mark: i::BindMark::View,
+                    mark: if self.ctx.out.classes[self.locals[local].ty] == i::TypeClass::Plain {
+                        i::BindMark::View
+                    } else {
+                        i::BindMark::Copied(i::CopyReason::Unproved)
+                    },
                 }
             }
             h::Pat::Variant { fields: None, .. } => i::Pattern::Variant {
@@ -87,7 +94,6 @@ impl Function<'_, '_> {
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
     ) -> i::Stmt {
-        assert_eq!(self.ctx.out.classes[subject.ty], i::TypeClass::Plain);
         let subject = self.temp(subject, out);
         let label = self
             .labels

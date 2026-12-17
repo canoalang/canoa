@@ -126,7 +126,7 @@ mod source_tests {
         solve_facts,
     };
     #[test]
-    fn non_scalar_matches_are_rejected_before_native_preparation() {
+    fn string_patterns_prepare_as_value_tests() {
         use canoa_ir as i;
         let mut ir = from_source("export fn main() {}");
         let ty = ir
@@ -158,14 +158,7 @@ mod source_tests {
         });
         i::validate(&ir);
         for target in [&TS, &RUST, &SWIFT, &KOTLIN] {
-            let panic = std::panic::catch_unwind(|| legalize(&ir, target))
-                .expect_err("canonical match reached native preparation");
-            let message = panic
-                .downcast_ref::<String>()
-                .map(String::as_str)
-                .or_else(|| panic.downcast_ref::<&str>().copied())
-                .unwrap_or("");
-            assert!(message.contains("V14"), "{message}");
+            i::validate(&legalize(&ir, target));
         }
     }
 
@@ -248,6 +241,17 @@ mod source_tests {
     fn unit_enum_matches_lower_and_prepare_on_all_targets() {
         let ir = from_source(include_str!(
             "../../../tests/conformance/run/types/match-enum/main.cn"
+        ));
+        canoa_ir::validate(&ir);
+        for target in Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+    }
+
+    #[test]
+    fn whole_value_matches_lower_and_prepare_on_all_targets() {
+        let ir = from_source(include_str!(
+            "../../../tests/conformance/run/types/match-whole/main.cn"
         ));
         canoa_ir::validate(&ir);
         for target in Target::ALL {

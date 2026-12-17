@@ -250,7 +250,6 @@ pub(crate) fn header_jumps(body: &mut Block, jump: &mut impl FnMut(&mut Option<L
     block(body, jump);
 }
 
-/// Unit variants use value tests instead of requiring a native pattern syntax.
 pub(crate) fn variant_test(pattern: &Pattern) -> bool {
     match pattern {
         Pattern::Variant { payload: None, .. } => true,
@@ -259,14 +258,25 @@ pub(crate) fn variant_test(pattern: &Pattern) -> bool {
     }
 }
 
+/// Strings and unit variants use value tests across native targets.
+pub(crate) fn value_test(pattern: &Pattern) -> bool {
+    match pattern {
+        Pattern::Variant { payload: None, .. } | Pattern::Lit(Lit::Str(_)) => true,
+        Pattern::Or(parts) => parts.iter().any(value_test),
+        _ => false,
+    }
+}
+
 pub(crate) fn scalar_or_unit_pattern(pattern: &Pattern) -> bool {
     match pattern {
-        Pattern::Variant { payload: None, .. } | Pattern::Bind { .. } => true,
+        Pattern::Variant { payload: None, .. }
+        | Pattern::Bind { .. }
+        | Pattern::Lit(Lit::Str(_)) => true,
         Pattern::Or(parts) => parts.iter().all(|part| {
             matches!(
                 part,
                 Pattern::Null
-                    | Pattern::Lit(Lit::Bool(_) | Lit::Int(_) | Lit::Float(_))
+                    | Pattern::Lit(Lit::Bool(_) | Lit::Int(_) | Lit::Float(_) | Lit::Str(_))
                     | Pattern::Variant { payload: None, .. }
             )
         }),

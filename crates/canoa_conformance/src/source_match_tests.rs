@@ -25,6 +25,12 @@ fn source_enum_import_matches_run_on_all_native_profiles() {
     run_source_profiles("types/match-enum-import", "CANOA_ENUM_IMPORT_OUT");
 }
 
+#[test]
+#[ignore = "requires all native toolchains; exercised explicitly for whole-value matching"]
+fn source_whole_matches_run_on_all_native_profiles() {
+    run_source_profiles("types/match-whole", "CANOA_WHOLE_MATCH_OUT");
+}
+
 fn run_source_profiles(name: &str, out_var: &str) {
     let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
     let mut case = crate::cases::load(&tests)

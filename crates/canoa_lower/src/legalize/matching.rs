@@ -2,23 +2,31 @@
 use super::*;
 
 impl Pass<'_> {
-    /// Plain bindings become a scoped local before either guard work or body.
+    /// Plain and copied bindings become a scoped local before guard work or body.
     /// Borrowed bindings keep their separate ownership preparation gate.
     pub(super) fn scalar_binding(&mut self, pattern: &mut Pattern, subject: &Expr) -> Option<Stmt> {
         let Pattern::Bind { local, mark } = *pattern else {
             return None;
         };
-        assert!(
-            self.classes[subject.ty] == TypeClass::Plain && mark == BindMark::View,
-            "V14: non-plain pattern binding preparation is pending"
-        );
+        let mut init = subject.clone();
+        match mark {
+            BindMark::View if self.classes[subject.ty] == TypeClass::Plain => {}
+            BindMark::Copied(reason) => {
+                let ExprKind::Use { how, .. } = &mut init.kind else {
+                    unreachable!("captured subject")
+                };
+                *how = Use::Store(StoreMark::Copy(reason));
+            }
+            _ => panic!("V14: borrowed pattern binding preparation is pending"),
+        }
+        init.origin = self.locals[local].origin;
         self.locals[local].kind = LocalKind::Const;
         let origin = self.locals[local].origin;
         *pattern = Pattern::Wild;
         Some(statement(
             StmtKind::Let {
                 local,
-                init: Some(subject.clone()),
+                init: Some(init),
             },
             origin,
         ))
@@ -95,7 +103,7 @@ impl Pass<'_> {
         }
 
         assert!(
-            self.classes[subject.ty] == TypeClass::Plain,
+            self.classes[subject.ty] == TypeClass::Plain || !self.ownership,
             "V14: borrowed match subjects need view preparation before guard fallthrough"
         );
         let origin = Origin::Made(span(origin));
