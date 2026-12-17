@@ -1323,6 +1323,29 @@ struct Function<'a, 'b> {
     temps: u32,
     in_loop: bool,
 }
+// Keep branch-local work attached to the condition that establishes its facts.
+struct Condition {
+    origin: i::Origin,
+    kind: ConditionKind,
+}
+enum ConditionKind {
+    Value(i::Expr, Vec<i::Stmt>),
+    And(Box<Condition>, Box<Condition>),
+    Or(Box<Condition>, Box<Condition>),
+    Not(Box<Condition>),
+}
+impl Condition {
+    fn work(&self) -> bool {
+        match &self.kind {
+            ConditionKind::Value(_, prefix) => !prefix.is_empty(),
+            ConditionKind::And(a, b) | ConditionKind::Or(a, b) => a.work() || b.work(),
+            ConditionKind::Not(value) => value.work(),
+        }
+    }
+    fn structured(&self) -> bool {
+        !matches!(self.kind, ConditionKind::Value(..)) && self.work()
+    }
+}
 impl<'a, 'b> Function<'a, 'b> {
     fn new(ctx: &'b mut Module<'a>, body: h::BodyId) -> Self {
         let hir = &ctx.hir.bodies[body];
@@ -1649,6 +1672,9 @@ impl<'a, 'b> Function<'a, 'b> {
                         Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) => {
                             place.steps.push(i::Step::Field(index))
                         }
+                        Some(h::Res::Payload(_, variant, field)) => {
+                            place.steps.push(i::Step::Payload { variant, field })
+                        }
                         _ => return None,
                     },
                     h::Expr::Index { .. } => {
@@ -1721,6 +1747,38 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         let expression = self.body.exprs[id].clone();
         let kind = match expression {
+            h::Expr::Is { value, .. } => {
+                let variant = self.typed.variant_tests[&id];
+                if let Some(test) = self.optional_path_test(value, true, Some(variant), out, origin)
+                {
+                    return self.convert_and_store(test, ty, store);
+                }
+                let mut value = self.expr(value, out, false);
+                if matches!(self.ctx.out.types[value.ty], i::Type::Optional(_)) {
+                    if !stable_read(&value) {
+                        value = self.temp(value, out);
+                    }
+                    let i::Type::Optional(inner) = self.ctx.out.types[value.ty] else {
+                        unreachable!()
+                    };
+                    let test = equality::binary(
+                        i::BinOp::Ne,
+                        value.clone(),
+                        equality::expr(i::ExprKind::Lit(i::Lit::Null), value.ty, origin),
+                        origin,
+                    );
+                    let inner = equality::project(value, i::Step::Unwrap { proved: true }, inner);
+                    i::ExprKind::And(
+                        Box::new(test),
+                        Box::new(equality::variant_test(inner, variant, origin)),
+                    )
+                } else {
+                    i::ExprKind::Is {
+                        operand: Box::new(value),
+                        variant,
+                    }
+                }
+            }
             h::Expr::Lit(lit) => i::ExprKind::Lit(match lit {
                 h::Lit::Null => i::Lit::Null,
                 h::Lit::Bool(v) => i::Lit::Bool(v),
@@ -1888,6 +1946,17 @@ impl<'a, 'b> Function<'a, 'b> {
                     );
                 }
 
+                if let Some(h::Res::Payload(_, variant, field)) = self.typed.res[id] {
+                    let receiver = self.expr(receiver, out, false);
+                    let value = self.project_step(
+                        receiver,
+                        i::Step::Payload { variant, field },
+                        out,
+                        origin,
+                    );
+                    let value = self.narrow_read(id, value);
+                    return self.convert_and_store(value, ty, store);
+                }
                 if let Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) =
                     self.typed.res[id]
                 {
@@ -2076,7 +2145,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 };
                 if let Some(tested) = tested
                     && let Some(value) =
-                        self.optional_path_test(tested, op == h::BinOp::Ne, out, origin)
+                        self.optional_path_test(tested, op == h::BinOp::Ne, None, out, origin)
                 {
                     return self.convert_and_store(value, ty, store);
                 }
@@ -2296,12 +2365,15 @@ impl<'a, 'b> Function<'a, 'b> {
                 then,
                 otherwise,
             } => {
-                let cond = self.expr(cond, out, false);
+                let cond = self.source_condition(cond);
                 let mut a = Vec::new();
                 let then = self.expr(then, &mut a, store);
                 let mut b = Vec::new();
                 let els = self.expr(otherwise, &mut b, store);
-                return self.conditional(cond, (then, a), (els, b), out, origin, ty);
+                let (value, then, els) =
+                    self.conditional_parts((then, a), (els, b), out, origin, ty);
+                self.condition_branch(cond, then, els, out, origin);
+                return value;
             }
             h::Expr::Return(value) => {
                 let value = value.map(|id| self.expr(id, out, true));
@@ -2714,6 +2786,18 @@ impl<'a, 'b> Function<'a, 'b> {
         origin: i::Origin,
         ty: i::TypeId,
     ) -> i::Expr {
+        let (value, then, els) = self.conditional_parts(then_branch, else_branch, out, origin, ty);
+        out.push(stmt(i::StmtKind::If { cond, then, els }, origin));
+        value
+    }
+    fn conditional_parts(
+        &mut self,
+        then_branch: (i::Expr, Vec<i::Stmt>),
+        else_branch: (i::Expr, Vec<i::Stmt>),
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+        ty: i::TypeId,
+    ) -> (i::Expr, i::Block, i::Block) {
         let (then, mut a) = then_branch;
         let (els, mut b) = else_branch;
         self.temps += 1;
@@ -2755,15 +2839,192 @@ impl<'a, 'b> Function<'a, 'b> {
             },
             origin,
         ));
+        (
+            self.read(local, origin),
+            i::Block { stmts: a },
+            i::Block { stmts: b },
+        )
+    }
+    fn source_condition(&mut self, id: h::ExprId) -> Condition {
+        let kind = match self.body.exprs[id] {
+            h::Expr::Binary(h::BinOp::And, a, b) => ConditionKind::And(
+                Box::new(self.source_condition(a)),
+                Box::new(self.source_condition(b)),
+            ),
+            h::Expr::Binary(h::BinOp::Or, a, b) => ConditionKind::Or(
+                Box::new(self.source_condition(a)),
+                Box::new(self.source_condition(b)),
+            ),
+            h::Expr::Unary(h::UnOp::Not, value) => {
+                ConditionKind::Not(Box::new(self.source_condition(value)))
+            }
+            _ => {
+                let mut prefix = Vec::new();
+                let value = self.expr(id, &mut prefix, false);
+                ConditionKind::Value(value, prefix)
+            }
+        };
+        Condition {
+            origin: i::Origin::Source(self.spans.exprs[id]),
+            kind,
+        }
+    }
+    fn condition_header_jumps(&mut self, condition: &mut Condition) {
+        match &mut condition.kind {
+            ConditionKind::And(a, b) | ConditionKind::Or(a, b) => {
+                self.condition_header_jumps(a);
+                self.condition_header_jumps(b);
+            }
+            ConditionKind::Not(value) => self.condition_header_jumps(value),
+            ConditionKind::Value(value, prefix) => {
+                let mut header = i::Block {
+                    stmts: std::mem::take(prefix),
+                };
+                header
+                    .stmts
+                    .push(stmt(i::StmtKind::Drop(value.clone()), value.origin));
+                crate::matching::header_jumps(&mut header, &mut |label| {
+                    if label.is_none() {
+                        let frame = self.loop_labels.last_mut().expect("checked enclosing loop");
+                        *label = Some(*frame.1.get_or_insert_with(|| {
+                            self.labels
+                                .push(i::Name::Label(self.labels.len() as u32 + 1))
+                        }));
+                    }
+                });
+                let i::StmtKind::Drop(expr) = header.stmts.pop().expect("condition").kind else {
+                    unreachable!()
+                };
+                *value = expr;
+                *prefix = header.stmts;
+            }
+        }
+    }
+    fn condition_expr(&mut self, condition: Condition, out: &mut Vec<i::Stmt>) -> i::Expr {
+        let kind = match condition.kind {
+            ConditionKind::Value(value, mut prefix) => {
+                out.append(&mut prefix);
+                return value;
+            }
+            ConditionKind::And(a, b) => i::ExprKind::And(
+                Box::new(self.condition_expr(*a, out)),
+                Box::new(self.condition_expr(*b, out)),
+            ),
+            ConditionKind::Or(a, b) => i::ExprKind::Or(
+                Box::new(self.condition_expr(*a, out)),
+                Box::new(self.condition_expr(*b, out)),
+            ),
+            ConditionKind::Not(value) => i::ExprKind::Unary {
+                op: i::UnOp::Not,
+                operand: Box::new(self.condition_expr(*value, out)),
+                mark: mark(false, false),
+                scratch: i::Scratch::default(),
+            },
+        };
+        i::Expr {
+            kind,
+            ty: self.primitive(i::Type::Bool),
+            origin: condition.origin,
+        }
+    }
+    fn condition_label(&mut self) -> i::LabelId {
+        self.labels
+            .push(i::Name::Label(self.labels.len() as u32 + 1))
+    }
+    fn condition_jumps(
+        &mut self,
+        condition: Condition,
+        yes: i::LabelId,
+        no: i::LabelId,
+    ) -> Vec<i::Stmt> {
+        let origin = i::Origin::Made(origin_span(condition.origin));
+        match condition.kind {
+            ConditionKind::Not(value) => self.condition_jumps(*value, no, yes),
+            ConditionKind::And(a, b) => {
+                let next = self.condition_label();
+                let first = self.condition_jumps(*a, next, no);
+                let mut stmts = vec![stmt(
+                    i::StmtKind::Labeled {
+                        label: next,
+                        body: i::Block { stmts: first },
+                    },
+                    origin,
+                )];
+                stmts.extend(self.condition_jumps(*b, yes, no));
+                stmts
+            }
+            ConditionKind::Or(a, b) => {
+                let next = self.condition_label();
+                let first = self.condition_jumps(*a, yes, next);
+                let mut stmts = vec![stmt(
+                    i::StmtKind::Labeled {
+                        label: next,
+                        body: i::Block { stmts: first },
+                    },
+                    origin,
+                )];
+                stmts.extend(self.condition_jumps(*b, yes, no));
+                stmts
+            }
+            ConditionKind::Value(cond, mut prefix) => {
+                prefix.push(stmt(
+                    i::StmtKind::If {
+                        cond,
+                        then: i::Block {
+                            stmts: vec![stmt(i::StmtKind::Break(Some(yes)), origin)],
+                        },
+                        els: i::Block {
+                            stmts: vec![stmt(i::StmtKind::Break(Some(no)), origin)],
+                        },
+                    },
+                    origin,
+                ));
+                prefix
+            }
+        }
+    }
+    fn condition_branch(
+        &mut self,
+        condition: Condition,
+        mut then: i::Block,
+        els: i::Block,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) {
+        if !condition.structured() {
+            let cond = self.condition_expr(condition, out);
+            out.push(stmt(i::StmtKind::If { cond, then, els }, origin));
+            return;
+        }
+        let origin = i::Origin::Made(origin_span(origin));
+        let done = self.condition_label();
+        let no = self.condition_label();
+        let yes = self.condition_label();
+        let decisions = self.condition_jumps(condition, yes, no);
+        let mut matched = vec![stmt(
+            i::StmtKind::Labeled {
+                label: yes,
+                body: i::Block { stmts: decisions },
+            },
+            origin,
+        )];
+        matched.append(&mut then.stmts);
+        matched.push(stmt(i::StmtKind::Break(Some(done)), origin));
+        let mut body = vec![stmt(
+            i::StmtKind::Labeled {
+                label: no,
+                body: i::Block { stmts: matched },
+            },
+            origin,
+        )];
+        body.extend(els.stmts);
         out.push(stmt(
-            i::StmtKind::If {
-                cond,
-                then: i::Block { stmts: a },
-                els: i::Block { stmts: b },
+            i::StmtKind::Labeled {
+                label: done,
+                body: i::Block { stmts: body },
             },
             origin,
         ));
-        self.read(local, origin)
     }
     fn lazy_bool(
         &mut self,
@@ -2957,6 +3218,7 @@ impl<'a, 'b> Function<'a, 'b> {
         &mut self,
         source: h::ExprId,
         non_null: bool,
+        variant: Option<u32>,
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
     ) -> Option<i::Expr> {
@@ -2976,7 +3238,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     ..
                 } if matches!(
                     self.typed.res[at],
-                    Some(h::Res::Field(..) | h::Res::ShapeField(_))
+                    Some(h::Res::Field(..) | h::Res::ShapeField(_) | h::Res::Payload(..))
                 ) =>
                 {
                     at = receiver
@@ -2988,7 +3250,7 @@ impl<'a, 'b> Function<'a, 'b> {
             if !matches!(self.body.exprs[step], h::Expr::Member { .. })
                 || !matches!(
                     self.typed.res[step],
-                    Some(h::Res::Field(..) | h::Res::ShapeField(_))
+                    Some(h::Res::Field(..) | h::Res::ShapeField(_) | h::Res::Payload(..))
                 )
             {
                 return None;
@@ -3023,11 +3285,17 @@ impl<'a, 'b> Function<'a, 'b> {
                 push_unwrap(place, true);
                 value.ty = inner;
             }
-            let index = match self.typed.res[step] {
-                Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) => index,
+            let projection = match self.typed.res[step] {
+                Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) => i::Step::Field(index),
+                Some(h::Res::Payload(_, variant, field)) => i::Step::Payload { variant, field },
                 _ => unreachable!(),
             };
-            value = self.project(value, index, out, i::Origin::Source(self.spans.exprs[step]));
+            value = self.project_step(
+                value,
+                projection,
+                out,
+                i::Origin::Source(self.spans.exprs[step]),
+            );
         }
         if matches!(self.ctx.out.types[value.ty], i::Type::Optional(_)) {
             guards.push(i::Expr {
@@ -3045,6 +3313,13 @@ impl<'a, 'b> Function<'a, 'b> {
                 ty: boolean,
                 origin,
             });
+        }
+        if let Some(variant) = variant {
+            if let i::Type::Optional(inner) = self.ctx.out.types[value.ty] {
+                value = self.project_step(value, i::Step::Unwrap { proved: true }, out, origin);
+                debug_assert_eq!(value.ty, inner);
+            }
+            guards.push(equality::variant_test(value, variant, origin));
         }
         let mut result = guards
             .into_iter()
@@ -3750,36 +4025,60 @@ impl<'a, 'b> Function<'a, 'b> {
                 then,
                 otherwise,
             } => {
-                let cond = self.expr(cond, out, false);
+                let cond = self.source_condition(cond);
                 let mut a = Vec::new();
                 self.block(&then, &mut a);
                 let mut b = Vec::new();
                 if let Some(els) = otherwise {
                     self.block(&els, &mut b);
                 }
-                out.push(stmt(
-                    i::StmtKind::If {
-                        cond,
-                        then: i::Block { stmts: a },
-                        els: i::Block { stmts: b },
-                    },
+                self.condition_branch(
+                    cond,
+                    i::Block { stmts: a },
+                    i::Block { stmts: b },
+                    out,
                     origin,
-                ));
+                );
             }
             h::Stmt::While { label, cond, body } => {
+                let mut source_condition = self.source_condition(cond);
+                let structured = source_condition.structured();
+                if structured {
+                    self.condition_header_jumps(&mut source_condition);
+                }
                 let mut condition = Vec::new();
-                let mut cond = self.expr(cond, &mut condition, false);
+                let mut cond = if structured {
+                    self.condition_branch(
+                        source_condition,
+                        i::Block::default(),
+                        i::Block {
+                            stmts: vec![stmt(i::StmtKind::Break(None), origin)],
+                        },
+                        &mut condition,
+                        origin,
+                    );
+                    i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Bool(true)),
+                        ty: self.primitive(i::Type::Bool),
+                        origin,
+                    }
+                } else {
+                    self.condition_expr(source_condition, &mut condition)
+                };
                 condition.push(stmt(i::StmtKind::Drop(cond), origin));
                 let mut header = i::Block { stmts: condition };
-                crate::matching::header_jumps(&mut header, &mut |label| {
-                    if label.is_none() {
-                        let frame = self.loop_labels.last_mut().expect("checked enclosing loop");
-                        *label = Some(*frame.1.get_or_insert_with(|| {
-                            self.labels
-                                .push(i::Name::Label(self.labels.len() as u32 + 1))
-                        }));
-                    }
-                });
+                if !structured {
+                    crate::matching::header_jumps(&mut header, &mut |label| {
+                        if label.is_none() {
+                            let frame =
+                                self.loop_labels.last_mut().expect("checked enclosing loop");
+                            *label = Some(*frame.1.get_or_insert_with(|| {
+                                self.labels
+                                    .push(i::Name::Label(self.labels.len() as u32 + 1))
+                            }));
+                        }
+                    });
+                }
                 let i::StmtKind::Drop(value) = header.stmts.pop().expect("condition").kind else {
                     unreachable!()
                 };
@@ -3793,6 +4092,8 @@ impl<'a, 'b> Function<'a, 'b> {
                 let mut stmts = Vec::new();
                 if has_prefix {
                     stmts.append(&mut condition);
+                }
+                if has_prefix && !structured {
                     let ty = self.primitive(i::Type::Bool);
                     let not = i::Expr {
                         kind: i::ExprKind::Unary {

@@ -68,11 +68,17 @@ fn plain() -> OpMark {
     }
 }
 
+pub(crate) struct Guard {
+    pub prefix: Vec<Stmt>,
+    // A source condition with branch-local work skips only this arm on false.
+    pub exit: Option<LabelId>,
+}
+
 /// The subject is captured once; a binding keeps its canonical arm scope.
 pub(crate) fn guard_fallthrough(
     subject: Expr,
     arms: Vec<Arm>,
-    guards: Vec<Vec<Stmt>>,
+    guards: Vec<Guard>,
     label: LabelId,
     schema: PatternTypes<'_>,
     origin: Origin,
@@ -85,7 +91,12 @@ pub(crate) fn guard_fallthrough(
     let mut stmts = Vec::new();
     let mut closed = false;
     let last = arms.len() - 1;
-    for (index, (arm, mut guard_prefix)) in arms.into_iter().zip(guards).enumerate() {
+    for (index, (arm, guard)) in arms.into_iter().zip(guards).enumerate() {
+        let start = stmts.len();
+        let Guard {
+            prefix: mut guard_prefix,
+            exit,
+        } = guard;
         let test = pattern_test(schema, &arm.pattern, &subject, origin);
         let always = matches!(test.kind, ExprKind::Lit(Lit::Bool(true)));
         let final_arm = index == last && always && arm.guard.is_none();
@@ -153,6 +164,12 @@ pub(crate) fn guard_fallthrough(
                 },
                 origin,
             ));
+        }
+        if let Some(label) = exit {
+            let body = Block {
+                stmts: stmts.split_off(start),
+            };
+            stmts.push(statement(StmtKind::Labeled { label, body }, origin));
         }
     }
     if !closed {

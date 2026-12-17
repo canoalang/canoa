@@ -231,7 +231,10 @@ impl Pass<'_> {
         let matched = crate::matching::guard_fallthrough(
             subject,
             arms,
-            guards,
+            guards
+                .into_iter()
+                .map(|prefix| crate::matching::Guard { prefix, exit: None })
+                .collect(),
             label,
             crate::matching::PatternTypes {
                 types: self.types,

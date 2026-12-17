@@ -68,6 +68,8 @@ pub struct BodyTypes {
     pub pats: IdVec<PatId, TypeId>,
     /// Enum pattern variants, resolved to declaration indices.
     pub pattern_variants: FxHashMap<PatId, u32>,
+    /// Enum tests resolved to declaration variant indices.
+    pub variant_tests: FxHashMap<ExprId, u32>,
     /// Record pattern fields in written order, resolved to declaration indices.
     pub pattern_fields: FxHashMap<PatId, Vec<u32>>,
     /// The declared match subject type, before flow narrowing of its read.
@@ -89,6 +91,7 @@ pub enum Res {
     Local(LocalId),
     Def(DefId),
     Field(DefId, u32),
+    Payload(DefId, u32, u32),
     ShapeField(u32),
     Variant(DefId, u32),
     Module(FileId),
@@ -682,6 +685,7 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         pats,
         match_subjects: FxHashMap::default(),
         pattern_variants: FxHashMap::default(),
+        variant_tests: FxHashMap::default(),
         pattern_fields: FxHashMap::default(),
         locals,
         res,
@@ -1441,6 +1445,44 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     );
                 }
                 self.table.put(TypeData::Never)
+            }
+            Expr::Is { value, variant } => {
+                self.out.variant_tests.remove(&id);
+                let ty = self.value(value, None);
+                let base = if let TypeData::Optional(inner) = self.table.values[ty] {
+                    inner
+                } else {
+                    ty
+                };
+                if let TypeData::Named(def, _) = self.table.values[base]
+                    && let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind
+                {
+                    if let Some(index) = variants
+                        .iter()
+                        .position(|item| item.name.as_ref() == self.name(variant))
+                    {
+                        self.out.variant_tests.insert(id, index as u32);
+                    } else {
+                        self.error(
+                            "unknown-variant",
+                            span,
+                            format!("This enum has no variant `{}`.", self.name(variant)),
+                        );
+                    }
+                } else if matches!(self.table.values[base], TypeData::Foreign) {
+                    self.error(
+                        "foreign-needs-type",
+                        span,
+                        "Give this foreign value an enum type before testing its variant.",
+                    );
+                } else if !matches!(self.table.values[base], TypeData::Error) {
+                    self.error(
+                        "pattern-type",
+                        span,
+                        "`is` tests an enum or an optional enum.",
+                    );
+                }
+                self.table.put(TypeData::Bool)
             }
             Expr::Match { on, arms } => self.match_type(id, on, &arms, expected),
             Expr::Block(stmts) => {
@@ -2392,6 +2434,51 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 });
             }
             TypeData::Named(def, _) => {
+                if let DefKind::Enum { variants, .. } = self.sigs.defs[&def].kind.clone() {
+                    let possible = self
+                        .flow
+                        .as_ref()
+                        .and_then(|flow| flow.possible_variants(receiver));
+                    let mut candidates = variants.iter().enumerate().filter(|(_, variant)| {
+                        possible
+                            .as_ref()
+                            .is_some_and(|names| names.contains(&variant.name.as_ref()))
+                    });
+                    if let Some((variant, declaration)) = candidates.next()
+                        && candidates.next().is_none()
+                    {
+                        if let Some((field, declaration)) = declaration
+                            .fields
+                            .iter()
+                            .enumerate()
+                            .find(|(_, field)| field.name.as_ref() == word)
+                        {
+                            self.out.res[id] =
+                                Some(Res::Payload(def, variant as u32, field as u32));
+                            return self.table.ty(&declaration.ty);
+                        }
+                        self.error(
+                            "unknown-member",
+                            self.spans.exprs[id],
+                            format!("`.{}` has no field `{word}`.", declaration.name),
+                        );
+                        return self.table.put(TypeData::Error);
+                    }
+                    if let Some((variant, field)) =
+                        variants.iter().enumerate().find_map(|(variant, item)| {
+                            item.fields
+                                .iter()
+                                .position(|field| field.name.as_ref() == word)
+                                .map(|field| (variant, field))
+                        })
+                    {
+                        self.out.res[id] = Some(Res::Payload(def, variant as u32, field as u32));
+                        let q = &self.hir.text[self.spans.exprs[receiver].start as usize
+                            ..self.spans.exprs[receiver].end as usize];
+                        self.error("payload-needs-narrowing", self.spans.exprs[id], format!("`{word}` is a field of `.{}`, and `{q}` can be another variant. Test it first: `if ({q} is .{}) {{ ... }}`, or use `match`.", variants[variant].name, variants[variant].name));
+                        return self.table.put(TypeData::Error);
+                    }
+                }
                 if let DefKind::Record { fields, .. } = &self.sigs.defs[&def].kind {
                     if let Some((index, field)) = fields
                         .iter()
@@ -3784,6 +3871,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 };
                 if self.typing.replay.is_some() {
                     self.bind(pat, element, None);
+                    if in_place {
+                        self.check_loop_uses(over, pat, &body);
+                    }
                     return false;
                 }
                 self.loops.push(label);
@@ -3844,6 +3934,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         loop {
             if self.out.chains[root].is_some() && !mutating {
                 break;
+            }
+            if matches!(self.out.res[root], Some(Res::Payload(..))) {
+                self.diagnostics
+                    .push(unsupported(self.spans.exprs[id], "Mutable payload access"));
+                return;
             }
             match self.body.exprs[root] {
                 Expr::Member { receiver, .. }

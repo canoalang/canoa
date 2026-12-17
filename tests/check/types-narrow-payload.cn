@@ -1,0 +1,60 @@
+enum Stage { Won(amount: int), Lost(reason: string), Empty }
+enum Shared { First(value: int), Second(value: int), Empty }
+type Box = { stage: Stage }
+
+export fn unproven(stage: Stage, shared: Shared) {
+  print(stage.amount) //~ payload-needs-narrowing
+  print(shared.value) //~ payload-needs-narrowing
+  if (!(shared is .Empty)) {
+    print(shared.value) //~ payload-needs-narrowing
+  }
+  if (stage is .Empty) {
+    print(stage.amount) //~ unknown-member
+  }
+  if (stage is .Lost) {
+    print(stage.amount) //~ unknown-member
+  }
+}
+export fn invalidTests(stage: Stage, number: int) {
+  _ = number is .Won //~ pattern-type
+  _ = stage is .Missing //~ unknown-variant
+  _ = stage is .Won(value) //~ is-payload-pattern
+}
+export fn assigned(input: Stage, replacement: Stage) {
+  let stage = input
+  if (stage is .Won) {
+    stage = replacement
+    print(stage.amount) //~ payload-needs-narrowing
+  }
+}
+export fn joined(input: Stage, replacement: Stage, flag: bool) {
+  let stage = input
+  if (stage is .Won) {
+    if (flag) { stage = replacement }
+    print(stage.amount) //~ payload-needs-narrowing
+  }
+}
+export fn loop(input: Stage, replacement: Stage, flag: bool) {
+  let stage = input
+  if (stage is .Won) {
+    while (flag) {
+      print(stage.amount) //~ payload-needs-narrowing
+      stage = replacement
+    }
+  }
+}
+export fn descendant(input: Box, replacement: Box) {
+  let box = input
+  if (box.stage is .Won) {
+    box = replacement
+    print(box.stage.amount) //~ payload-needs-narrowing
+  }
+}
+export fn knownConstructor() {
+  const stage = Stage.Won(1)
+  _ = match (stage) {
+    .Won(_) => 1,
+    .Empty => 0, //~ unreachable-arm
+  }
+}
+export fn main() {}

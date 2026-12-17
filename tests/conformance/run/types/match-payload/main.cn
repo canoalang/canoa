@@ -34,7 +34,7 @@ fn choose(stage: Stage): int {
 enum Pair { Both(values: [int, string]), Empty }
 fn tuplePayload(): int {
   const pair = Pair.Both([5, "ok"])
-  return match (pair) { .Both([n, "ok"]) => n, .Both(_) => -1, .Empty => 0 }
+  return match (pair) { .Both([n, "ok"]) => n, .Both(_) => -1 }
 }
 fn joined(flag: bool): int {
   const next = match (flag) { true => Stage.New(11), false => .Lost("no") }

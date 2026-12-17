@@ -2389,6 +2389,54 @@ impl<'a> Builder<'a> {
                     Expr::Missing
                 }
             }
+            K::IsExpr => {
+                let value = self
+                    .syn
+                    .children(node)
+                    .first()
+                    .copied()
+                    .map(|child| self.expr(b, child))
+                    .unwrap_or_else(|| b.expr(Expr::Missing, self.span(node)));
+                let pattern = self.child(node, is_pattern_kind);
+                let variant = pattern
+                    .filter(|pattern| self.kind(*pattern) == K::VariantPattern)
+                    .and_then(|pattern| {
+                        let path: Vec<_> = self
+                            .syn
+                            .elems(pattern)
+                            .into_iter()
+                            .take_while(|element| {
+                                !matches!(element, El::Token(token) if self.syn.tok(*token) == K::LParen)
+                            })
+                            .filter_map(|element| match element {
+                                El::Token(token) if self.syn.tok(token) != K::Dot => Some(token),
+                                _ => None,
+                            })
+                            .collect();
+                        (path.len() == 1).then(|| (pattern, path[0]))
+                    });
+                match variant {
+                    Some((pattern, token)) => {
+                        self.occ(self.syn.tok_span(token), Role::Member);
+                        let name = self.sym(token);
+                        if self.token(pattern, K::LParen).is_some() {
+                            self.diagnostics.push(crate::diag::diag("is-payload-pattern", self.span(node), "`is` takes a variant with no pattern. Test the variant, then read its fields."));
+                        }
+                        Expr::Is {
+                            value,
+                            variant: name,
+                        }
+                    }
+                    _ => {
+                        self.diagnostics.push(crate::diag::diag(
+                            "pattern-type",
+                            self.span(node),
+                            "`is` takes an enum variant such as `.Circle`.",
+                        ));
+                        Expr::Missing
+                    }
+                }
+            }
             K::ReturnExpr => {
                 let value = self.syn.children(node).first().map(|&c| self.expr(b, c));
                 Expr::Return(value)
@@ -2684,6 +2732,16 @@ mod tests {
         let parsed = canoa_syntax::parse(source);
         assert!(parsed.errors.is_empty(), "{source}: {:?}", parsed.errors);
         build(FileId(10), source, &parsed)
+    }
+
+    #[test]
+    fn invalid_is_patterns_do_not_declare_bindings() {
+        let hir = initializer(
+            "export fn test(value: int) { _ = value is .Won(binding); _ = value is other }",
+        );
+        assert_eq!(hir.diagnostics.len(), 2);
+        let (_, body) = hir.bodies.iter().next().expect("function body");
+        assert_eq!(body.locals.len(), 1);
     }
 
     #[test]

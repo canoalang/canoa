@@ -136,6 +136,16 @@ mod source_tests {
     }
 
     #[test]
+    fn source_variant_narrowing_validates_before_and_after_preparation() {
+        let source = include_str!("../../../tests/conformance/run/types/narrow-payload/main.cn");
+        let ir = from_source(source);
+        canoa_ir::validate(&ir);
+        for target in canoa_base::Target::ALL {
+            canoa_ir::validate(&legalize(&ir, caps(target)));
+        }
+    }
+
+    #[test]
     fn string_patterns_prepare_as_value_tests() {
         use canoa_ir as i;
         let mut ir = from_source("export fn main() {}");

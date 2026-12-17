@@ -58,6 +58,12 @@ fn source_payload_import_matches_run_on_all_native_profiles() {
     );
 }
 
+#[test]
+#[ignore = "requires all native toolchains; exercised explicitly for variant narrowing"]
+fn source_variant_narrowing_runs_on_all_native_profiles() {
+    run_source_profiles("types/narrow-payload", "CANOA_VARIANT_SOURCE_OUT");
+}
+
 fn run_source_profiles(name: &str, out_var: &str) {
     let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
     let mut case = crate::cases::load(&tests)

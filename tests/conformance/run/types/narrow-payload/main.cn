@@ -1,0 +1,127 @@
+type Details = { score: int }
+enum Stage { Won(amount: int), Lost(reason: string), Nested(details: Details), Empty }
+type Box = { stage: Stage }
+enum Chain { More(value: int, next: Chain?), End }
+
+fn direct(stage: Stage): int {
+  if (stage is .Won) { return stage.amount }
+  return -1
+}
+fn optional(stage: Stage?): int {
+  if (stage is .Won) { return stage.amount }
+  return -2
+}
+fn conjunction(stage: Stage): int {
+  if (stage is .Won && stage.amount > 3) { return stage.amount + 1 }
+  return -3
+}
+fn disjunction(stage: Stage): int {
+  if (!(stage is .Won) || stage.amount == 0) { return -4 }
+  return stage.amount + 2
+}
+fn exclusion(stage: Stage): int {
+  if (stage is .Lost || stage is .Nested || stage is .Empty) { return -5 }
+  return stage.amount + 3
+}
+fn negation(stage: Stage): int {
+  if (!(stage is .Won)) { return -6 }
+  return stage.amount + 4
+}
+fn originalSubject(stage: Stage): int {
+  return match (stage) { .Won(_) => stage.amount, .Nested(_) => stage.details.score, _ => -7 }
+}
+fn mutableSubject(input: Stage): int {
+  let stage = input
+  const result = match (stage) { .Won(_) => stage.amount, _ => -8 }
+  stage = .Empty
+  return result
+}
+fn nested(box: Box): int {
+  if (box.stage is .Nested) { return box.stage.details.score }
+  return -9
+}
+fn optionalReceiver(box: Box?): int {
+  if (box?.stage is .Won) { return box.stage.amount }
+  return -11
+}
+fn recordSnapshot(input: Box, replacement: Box): int {
+  let box = input
+  if (box.stage is .Won) {
+    const saved = box
+    box = replacement
+    return saved.stage.amount
+  }
+  return -12
+}
+fn snapshot(input: Stage): int {
+  let stage = input
+  if (stage is .Won) {
+    const saved = stage
+    stage = .Empty
+    return saved.amount
+  }
+  return -10
+}
+fn recursive(chain: Chain): int {
+  if (chain is .More) {
+    const next = chain.next
+    if (next is .More) { return chain.value + next.value }
+    return chain.value
+  }
+  return 0
+}
+fn known(): int {
+  const stage = Stage.Won(31)
+  return stage.amount
+}
+fn predicate(amount: int): bool {
+  print(amount)
+  return amount > 0
+}
+fn conditionalCall(stage: Stage): int {
+  if (stage is .Won && predicate(stage.amount)) { return stage.amount }
+  return -13
+}
+fn guardedSubject(stage: Stage): int {
+  return match (stage) {
+    .Won(_) if (predicate(stage.amount)) => stage.amount,
+    _ => -15,
+  }
+}
+fn conditionalValue(stage: Stage): int {
+  return stage is .Won && stage.amount > 0 ? stage.amount : -14
+}
+fn conditionalLoop(input: Stage): int {
+  let stage = input
+  let count = 0
+  while (stage is .Won && stage.amount > 0) {
+    count += stage.amount
+    stage = .Empty
+  }
+  return count
+}
+fn unrelatedGuard(stage: Stage): int {
+  return match (1) { 1 if (stage is .Won && predicate(stage.amount)) => stage.amount, _ => -16 }
+}
+export fn main() {
+  print(direct(.Won(7))); print(direct(.Empty))
+  print(optional(.Won(8))); print(optional(null)); print(optional(.Lost("no")))
+  print(conjunction(.Won(9))); print(conjunction(.Won(2))); print(conjunction(.Empty))
+  print(disjunction(.Won(10))); print(disjunction(.Won(0))); print(disjunction(.Empty))
+  print(exclusion(.Won(11))); print(exclusion(.Nested({ score: 90 })))
+  print(negation(.Won(12))); print(negation(.Empty))
+  print(originalSubject(.Won(13))); print(originalSubject(.Nested({ score: 14 })))
+  print(mutableSubject(.Won(15))); print(mutableSubject(.Empty))
+  print(nested({ stage: .Nested({ score: 16 }) })); print(nested({ stage: .Empty }))
+  print(snapshot(.Won(17))); print(snapshot(.Empty))
+  print(recursive(.More(18, .More(19, null)))); print(recursive(.More(20, .End)))
+  print(recursive(.End)); print(known())
+  print(optionalReceiver({ stage: .Won(21) })); print(optionalReceiver(null))
+  print(recordSnapshot({ stage: .Won(22) }, { stage: .Empty }))
+  print(recordSnapshot({ stage: .Empty }, { stage: .Won(23) }))
+  print(conditionalCall(.Won(24))); print(conditionalCall(.Won(0))); print(conditionalCall(.Empty))
+  print(conditionalValue(.Won(25))); print(conditionalValue(.Won(0))); print(conditionalValue(.Empty))
+  print(conditionalLoop(.Won(26))); print(conditionalLoop(.Won(0))); print(conditionalLoop(.Empty))
+  print(guardedSubject(.Won(27))); print(guardedSubject(.Won(0))); print(guardedSubject(.Empty))
+  print(unrelatedGuard(.Won(28))); print(unrelatedGuard(.Won(0))); print(unrelatedGuard(.Empty))
+}

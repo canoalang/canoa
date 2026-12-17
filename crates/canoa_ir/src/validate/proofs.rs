@@ -21,6 +21,7 @@ enum Part {
     Variant(u32),
     NotVariant(u32),
     Payload(u32, u32),
+    Equivalent(Path),
 }
 #[derive(Default)]
 struct Effect {
@@ -31,6 +32,7 @@ struct Effect {
 }
 struct Node {
     root: Root,
+    parent: Option<Path>,
     field: Option<Part>,
     children: Vec<Path>,
     shared: bool,
@@ -57,6 +59,7 @@ struct Proofs<'a> {
     locals: &'a IdVec<LocalId, Local>,
     roots: FxHashMap<Root, Path>,
     fields: FxHashMap<(Path, Part), Path>,
+    equivalents: Vec<(Path, Path, Path)>,
     nodes: Vec<Node>,
     present: Vec<Version>,
     values: Vec<Value>,
@@ -79,6 +82,7 @@ impl<'a> Proofs<'a> {
             locals,
             roots: FxHashMap::default(),
             fields: FxHashMap::default(),
+            equivalents: Vec::new(),
             nodes: Vec::new(),
             present: Vec::new(),
             values: vec![
@@ -130,6 +134,7 @@ impl<'a> Proofs<'a> {
         let path = self.nodes.len();
         self.nodes.push(Node {
             root,
+            parent: None,
             field: None,
             children: Vec::new(),
             shared,
@@ -137,6 +142,110 @@ impl<'a> Proofs<'a> {
         self.present.push(UNKNOWN);
         self.roots.insert(root, path);
         path
+    }
+    fn copied_path(&mut self, value: &Expr) -> Option<Path> {
+        let ExprKind::Use { place, .. } = &value.kind else {
+            return None;
+        };
+        place
+            .steps
+            .iter()
+            .all(|step| !matches!(step, Step::Unwrap { proved: false } | Step::Index { .. }))
+            .then(|| self.path(place))
+    }
+    // Equality of snapshots is a journaled fact, so a later test can refine
+    // either path only while neither value has changed.
+    fn discover_copy(&mut self, dest: Path, value: &Expr) {
+        // State destination evaluation can initialize another cell after the
+        // value read. Local snapshots have no such intervening effects.
+        if !matches!(self.nodes[dest].root, Root::Local(_)) {
+            return;
+        }
+        let Some(source) = self.copied_path(value) else {
+            return;
+        };
+        if self.suffix(source, dest).is_some()
+            || self.suffix(dest, source).is_some()
+            || self
+                .equivalents
+                .iter()
+                .any(|&(a, b, _)| a == dest && b == source)
+        {
+            return;
+        }
+        let token = self.member(dest, Part::Equivalent(source));
+        self.nodes[token].shared = [dest, source]
+            .into_iter()
+            .any(|path| self.nodes[path].shared);
+        self.equivalents.push((dest, source, token));
+    }
+    fn suffix(&self, mut path: Path, ancestor: Path) -> Option<Vec<Part>> {
+        let mut suffix = Vec::new();
+        while path != ancestor {
+            suffix.push(self.nodes[path].field?);
+            path = self.nodes[path].parent?;
+        }
+        suffix.reverse();
+        Some(suffix)
+    }
+    fn affected(&self, path: Path, keep_root: bool) -> Vec<Path> {
+        let mut paths = self.descendants(path);
+        if keep_root {
+            paths.retain(|child| *child != path);
+        }
+        paths.extend(self.equivalents.iter().filter_map(|&(a, b, token)| {
+            [a, b]
+                .into_iter()
+                .any(|endpoint| {
+                    (self.suffix(endpoint, path).is_some() && (endpoint != path || !keep_root))
+                        || self.suffix(path, endpoint).is_some()
+                })
+                .then_some(token)
+        }));
+        paths
+    }
+    fn equivalent_paths(&mut self, path: Path) -> Vec<(Path, Version)> {
+        let mut paths = vec![(path, PRESENT)];
+        let mut seen = FxHashSet::from_iter([path]);
+        let mut at = 0;
+        while at < paths.len() {
+            let (path, proof) = paths[at];
+            for (a, b, token) in self.equivalents.clone() {
+                if self.present[token] == UNKNOWN {
+                    continue;
+                }
+                for (source, dest) in [(a, b), (b, a)] {
+                    let Some(suffix) = self.suffix(path, source) else {
+                        continue;
+                    };
+                    let other = suffix
+                        .into_iter()
+                        .try_fold(dest, |at, part| self.fields.get(&(at, part)).copied());
+                    let Some(other) = other else { continue };
+                    if seen.insert(other) {
+                        let valid = self.value(&[proof, self.present[token]]);
+                        paths.push((other, valid));
+                    }
+                }
+            }
+            at += 1;
+        }
+        paths
+    }
+    fn establish(&mut self, path: Path, part: Option<Part>, version: Version) {
+        for (other, equivalent) in self.equivalent_paths(path) {
+            let target = part.map_or(other, |part| self.member(other, part));
+            let proof = if version == UNKNOWN {
+                UNKNOWN
+            } else {
+                self.value(&[version, equivalent])
+            };
+            // A condition on a snapshot gives no negative information about
+            // a path whose equivalence is conditional; retain existing facts.
+            if other == path || version != UNKNOWN {
+                self.set(target, proof);
+            }
+        }
     }
     fn field(&mut self, parent: Path, field: u32) -> Path {
         self.member(parent, Part::Field(field))
@@ -148,6 +257,7 @@ impl<'a> Proofs<'a> {
         let path = self.nodes.len();
         self.nodes.push(Node {
             root: self.nodes[parent].root,
+            parent: Some(parent),
             field: Some(field),
             children: Vec::new(),
             shared: self.nodes[parent].shared,
@@ -341,10 +451,16 @@ impl<'a> Proofs<'a> {
     }
     fn variant_facts(&mut self, path: Path, ty: TypeId, variant: u32) {
         for other in 0..self.ir.enum_variants(ty).expect("enum").len() as u32 {
-            let tag = self.member(path, Part::Variant(other));
-            let excluded = self.member(path, Part::NotVariant(other));
-            self.set(tag, if other == variant { PRESENT } else { UNKNOWN });
-            self.set(excluded, if other == variant { UNKNOWN } else { PRESENT });
+            self.establish(
+                path,
+                Some(Part::Variant(other)),
+                if other == variant { PRESENT } else { UNKNOWN },
+            );
+            self.establish(
+                path,
+                Some(Part::NotVariant(other)),
+                if other == variant { UNKNOWN } else { PRESENT },
+            );
         }
     }
     fn require_present(&mut self, path: Option<Path>, origin: Origin) {
@@ -391,16 +507,17 @@ impl<'a> Proofs<'a> {
         paths
     }
     fn kill(&mut self, path: Path, keep_root: bool) {
-        for child in self.descendants(path) {
-            if child != path || !keep_root {
-                self.set(child, UNKNOWN);
-            }
+        for child in self.affected(path, keep_root) {
+            self.set(child, UNKNOWN);
         }
     }
     fn copied_facts(&self, dest: Path, source: Path, facts: &mut Vec<(Path, Version)>) {
         facts.push((dest, self.present[source]));
         for &child in &self.nodes[dest].children {
             let field = self.nodes[child].field.expect("child field");
+            if matches!(field, Part::Equivalent(_)) {
+                continue;
+            }
             if let Some(&source) = self.fields.get(&(source, field)) {
                 self.copied_facts(child, source, facts);
             }
@@ -456,15 +573,34 @@ impl<'a> Proofs<'a> {
         for (path, version) in facts {
             self.set(path, version);
         }
+        if let Some(source) = value.and_then(|value| self.copied_path(value)) {
+            let tokens: Vec<_> = self
+                .equivalents
+                .iter()
+                .filter_map(|&(a, b, token)| (a == path && b == source).then_some(token))
+                .collect();
+            for token in tokens {
+                self.set(token, PRESENT);
+            }
+        }
     }
-    fn call(&mut self, exempt: Option<Root>) {
-        let paths: Vec<_> = self
-            .shared
+    fn call_paths(&self, exempt: Option<Root>) -> Vec<Path> {
+        self.shared
             .iter()
             .copied()
-            .filter(|path| Some(self.nodes[*path].root) != exempt)
-            .collect();
-        for path in paths {
+            .filter(|path| {
+                Some(self.nodes[*path].root) != exempt
+                    || self.equivalents.iter().any(|&(a, b, token)| {
+                        token == *path
+                            && [a, b]
+                                .into_iter()
+                                .any(|endpoint| Some(self.nodes[endpoint].root) != exempt)
+                    })
+            })
+            .collect()
+    }
+    fn call(&mut self, exempt: Option<Root>) {
+        for path in self.call_paths(exempt) {
             self.set(path, UNKNOWN);
         }
     }
@@ -578,7 +714,10 @@ impl<'a> Proofs<'a> {
                     }
                     self.local_depth[local.index()] = self.depth;
                     self.local_order[local.index()] = self.order;
-                    self.root(Root::Local(*local));
+                    let dest = self.root(Root::Local(*local));
+                    if let Some(init) = init {
+                        self.discover_copy(dest, init);
+                    }
                 }
                 StmtKind::Assign { place, value, .. } => {
                     for index in place.indices() {
@@ -586,6 +725,7 @@ impl<'a> Proofs<'a> {
                     }
                     self.discover_expr(value);
                     let path = self.path(place);
+                    self.discover_copy(path, value);
                     self.effect_write(
                         path,
                         place.indices().next().is_none()
@@ -769,10 +909,8 @@ impl<'a> Proofs<'a> {
                 });
                 let no = self.branch(&start, |this| {
                     if let Some(path) = path {
-                        let tag = this.member(path, Part::Variant(*variant));
-                        let excluded = this.member(path, Part::NotVariant(*variant));
-                        this.set(tag, UNKNOWN);
-                        this.set(excluded, PRESENT);
+                        this.establish(path, Some(Part::Variant(*variant)), UNKNOWN);
+                        this.establish(path, Some(Part::NotVariant(*variant)), PRESENT);
                     }
                 });
                 Branches { yes, no }
@@ -808,12 +946,12 @@ impl<'a> Proofs<'a> {
         };
         let yes = self.branch(&start, |this| {
             if let Some(path) = path {
-                this.set(path, if non_null { PRESENT } else { UNKNOWN });
+                this.establish(path, None, if non_null { PRESENT } else { UNKNOWN });
             }
         });
         let no = self.branch(&start, |this| {
             if let Some(path) = path {
-                this.set(path, if non_null { UNKNOWN } else { PRESENT });
+                this.establish(path, None, if non_null { UNKNOWN } else { PRESENT });
             }
         });
         Branches { yes, no }
@@ -828,7 +966,7 @@ impl<'a> Proofs<'a> {
             Pattern::Wild | Pattern::Bind { .. } | Pattern::Null | Pattern::Or(_)
         ) && let Some(path) = path
         {
-            self.set(path, PRESENT);
+            self.establish(path, None, PRESENT);
         }
         match pattern {
             Pattern::Bind { local, .. } => {
@@ -1125,19 +1263,10 @@ impl<'a> Proofs<'a> {
         let checkpoint = self.journal.len();
         let mut changed = FxHashSet::default();
         for (path, kill_root) in effect.writes {
-            for child in self.descendants(path) {
-                if child != path || kill_root {
-                    changed.insert(child);
-                }
-            }
+            changed.extend(self.affected(path, !kill_root));
         }
         if let Some(exempt) = effect.calls {
-            changed.extend(
-                self.shared
-                    .iter()
-                    .copied()
-                    .filter(|path| Some(self.nodes[*path].root) != exempt),
-            );
+            changed.extend(self.call_paths(exempt));
         }
         let mut phis = Vec::new();
         for path in changed {
@@ -1335,6 +1464,114 @@ pub(super) fn validate(ir: &FileIr) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn snapshot_case(run: impl FnOnce(&mut Proofs<'_>, Path, Path, &Expr)) {
+        let (ir, ty) = crate::tests::optional_proof_ir();
+        let ItemKind::Fn(func) = &ir.items[0].kind else {
+            unreachable!()
+        };
+        let mut locals = func.locals.clone();
+        let copy = locals.push(locals[LocalId(0)].clone());
+        let mut proofs = Proofs::new(&ir, &locals);
+        let source = proofs.root(Root::Local(LocalId(0)));
+        let dest = proofs.root(Root::Local(copy));
+        let value = Expr {
+            kind: ExprKind::Use {
+                place: Place {
+                    root: Root::Local(LocalId(0)),
+                    steps: Vec::new(),
+                },
+                how: Use::Store(StoreMark::Copy(CopyReason::Unproved)),
+            },
+            ty,
+            origin: func.body.stmts[0].origin,
+        };
+        proofs.discover_copy(dest, &value);
+        proofs.store(dest, Some(&value));
+        run(&mut proofs, source, dest, &value);
+    }
+    #[test]
+    fn snapshot_test_refines_unchanged_original() {
+        snapshot_case(|proofs, source, dest, value| {
+            proofs.establish(dest, Some(Part::Variant(0)), PRESENT);
+            finish_checked(proofs, source, value.origin);
+        });
+    }
+    #[test]
+    fn writes_on_either_side_break_snapshot_equivalence() {
+        for original in [false, true] {
+            snapshot_case(|proofs, source, dest, _| {
+                proofs.kill(if original { source } else { dest }, false);
+                proofs.establish(dest, Some(Part::Variant(0)), PRESENT);
+                let tag = proofs.member(source, Part::Variant(0));
+                assert_eq!(proofs.present[tag], UNKNOWN);
+            });
+        }
+    }
+    fn finish_checked(proofs: &mut Proofs<'_>, source: Path, origin: Origin) {
+        let tag = proofs.member(source, Part::Variant(0));
+        proofs.requirements.push((proofs.present[tag], origin));
+        let mut done = Proofs::new(proofs.ir, proofs.locals);
+        std::mem::swap(&mut done, proofs);
+        done.finish();
+    }
+    #[test]
+    #[should_panic(expected = "V5")]
+    fn branch_write_prevents_snapshot_refining_original_after_join() {
+        snapshot_case(|proofs, source, dest, value| {
+            let start = Exit {
+                live: true,
+                changes: Vec::new(),
+            };
+            let unchanged = proofs.branch(&start, |_| {});
+            let changed = proofs.branch(&start, |this| this.kill(source, false));
+            proofs.merge(&[unchanged, changed]);
+            proofs.establish(dest, Some(Part::Variant(0)), PRESENT);
+            finish_checked(proofs, source, value.origin);
+        });
+    }
+    #[test]
+    #[should_panic(expected = "V5")]
+    fn loop_backedge_invalidates_deferred_snapshot_equivalence() {
+        snapshot_case(|proofs, source, dest, value| {
+            let token = proofs.equivalents[0].2;
+            let phi = proofs.value(&[PRESENT]);
+            proofs.set(token, phi);
+            proofs.establish(dest, Some(Part::Variant(0)), PRESENT);
+            // The backedge may replace either endpoint after the first test.
+            proofs.values[UNKNOWN].users.push(phi);
+            finish_checked(proofs, source, value.origin);
+        });
+    }
+    #[test]
+    fn calls_break_shared_snapshot_equivalence() {
+        snapshot_case(|proofs, source, dest, _| {
+            let token = proofs.equivalents[0].2;
+            proofs.set(token, UNKNOWN);
+            proofs.nodes[token].shared = true;
+            proofs.set(token, PRESENT);
+            proofs.call(None);
+            proofs.establish(dest, Some(Part::Variant(0)), PRESENT);
+            let tag = proofs.member(source, Part::Variant(0));
+            assert_eq!(proofs.present[tag], UNKNOWN);
+        });
+    }
+    #[test]
+    fn conditional_recursive_snapshot_relations_remain_finite() {
+        snapshot_case(|proofs, source, dest, _| {
+            let source_child = proofs.field(source, 0);
+            let dest_child = proofs.field(dest, 0);
+            let token = proofs.member(source, Part::Equivalent(dest_child));
+            proofs.equivalents.push((source, dest_child, token));
+            proofs.set(token, PRESENT);
+            let token = proofs.member(dest, Part::Equivalent(source_child));
+            proofs.equivalents.push((dest, source_child, token));
+            proofs.set(token, PRESENT);
+            let before = proofs.nodes.len();
+            let paths = proofs.equivalent_paths(source);
+            assert!(paths.len() <= before);
+            assert_eq!(proofs.nodes.len(), before);
+        });
+    }
     #[test]
     fn path_index_stores_one_edge_per_field() {
         let (ir, _) = crate::tests::optional_proof_ir();

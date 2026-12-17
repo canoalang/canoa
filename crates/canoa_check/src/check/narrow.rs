@@ -65,7 +65,8 @@ enum Rule {
     Join(Vec<Version>),
     LoopPhi(Vec<Version>),
     Restrict(Version, Cases),
-    Write(ExprId),
+    Copy(Version),
+    Write(ExprId, Option<Version>),
 }
 #[derive(Clone, Copy)]
 enum Cause {
@@ -129,6 +130,18 @@ impl Flow {
                 .collect(),
         )
     }
+    pub(super) fn possible_variants(&self, expression: ExprId) -> Option<Vec<&str>> {
+        let cases = self.possible_cases(expression)?;
+        let value = &self.values[self.reads[expression.index()]?];
+        Some(
+            self.paths[value.path]
+                .variants
+                .iter()
+                .enumerate()
+                .filter_map(|(index, name)| cases[index + 1].then_some(name.as_ref()))
+                .collect(),
+        )
+    }
     fn enqueue(&mut self, version: Version) {
         if !self.queued[version] {
             self.queued[version] = true;
@@ -148,8 +161,13 @@ impl Flow {
                     self.values[input].users.push(id);
                 }
             }
-            Rule::Restrict(input, _) => self.values[*input].users.push(id),
-            Rule::Write(expr) => self.type_users[expr.index()].push(id),
+            Rule::Restrict(input, _) | Rule::Copy(input) => self.values[*input].users.push(id),
+            Rule::Write(expr, source) => {
+                self.type_users[expr.index()].push(id);
+                if let Some(source) = source {
+                    self.values[*source].users.push(id);
+                }
+            }
             Rule::All => {}
         }
         self.values.push(Value {
@@ -191,7 +209,7 @@ impl Flow {
     fn start_writes(&mut self) {
         self.writes_started = true;
         for version in 0..self.values.len() {
-            if matches!(self.values[version].rule, Rule::Write(_)) {
+            if matches!(self.values[version].rule, Rule::Write(..)) {
                 self.enqueue(version);
             }
         }
@@ -201,7 +219,41 @@ impl Flow {
             self.enqueue(self.type_users[expression.index()][i]);
         }
     }
-    fn propagate(&mut self, typed: &BodyTypes, types: &IdVec<TypeId, TypeData>) -> Vec<ExprId> {
+    fn copied_cases(&self, path: PathId, source: Version) -> Cases {
+        let path = &self.paths[path];
+        let source = &self.values[source];
+        let domain = &self.paths[source.path];
+        let mut result = path.all.empty();
+        if source.cases.has_null() {
+            result.grow(&path.all.only(0));
+        }
+        if path.variants.is_empty() || domain.variants.is_empty() {
+            if source
+                .cases
+                .0
+                .iter()
+                .enumerate()
+                .any(|(index, word)| *word & if index == 0 { !1 } else { u64::MAX } != 0)
+            {
+                result.grow(&path.all.without(0));
+            }
+        } else {
+            for (index, name) in path.variants.iter().enumerate() {
+                if let Some(bit) = domain.variants.iter().position(|other| other == name)
+                    && source.cases.0[(bit + 1) / 64] & (1 << ((bit + 1) % 64)) != 0
+                {
+                    result.grow(&path.all.only(index + 1));
+                }
+            }
+        }
+        result
+    }
+    fn propagate(
+        &mut self,
+        typed: &BodyTypes,
+        types: &IdVec<TypeId, TypeData>,
+        sigs: &Signatures,
+    ) -> Vec<ExprId> {
         let mut reads = Vec::new();
         while let Some(id) = self.pending.pop_front() {
             self.queued[id] = false;
@@ -217,11 +269,31 @@ impl Flow {
                     result
                 }
                 Rule::Restrict(input, mask) => self.values[*input].cases.intersect(mask),
-                Rule::Write(_) if !self.writes_started => continue,
-                Rule::Write(expr) => match types[typed.uncoerced[*expr]] {
-                    TypeData::Optional(_) | TypeData::Error | TypeData::Foreign => all.clone(),
-                    _ => all.without(0),
-                },
+                Rule::Copy(input) => self.copied_cases(value.path, *input),
+                Rule::Write(..) if !self.writes_started => continue,
+                Rule::Write(expr, source) => {
+                    let path = &self.paths[value.path];
+                    let mut result = if let Some(source) = source {
+                        self.copied_cases(value.path, *source)
+                    } else if let Some(Res::Variant(def, variant)) = typed.res[*expr]
+                        && let DefKind::Enum { variants, .. } = &sigs.defs[&def].kind
+                        && let Some(index) = path
+                            .variants
+                            .iter()
+                            .position(|name| *name == variants[variant as usize].name)
+                    {
+                        all.only(index + 1)
+                    } else {
+                        all.clone()
+                    };
+                    if !matches!(
+                        types[typed.uncoerced[*expr]],
+                        TypeData::Optional(_) | TypeData::Error | TypeData::Foreign
+                    ) {
+                        result = result.without(0);
+                    }
+                    result
+                }
             };
             if self.values[id].cases.grow(&next) {
                 reads.extend_from_slice(&self.values[id].reads);
@@ -262,7 +334,9 @@ impl Flow {
                             users[input].push(id);
                         }
                     }
-                    Rule::Restrict(input, _) => users[*input].push(id),
+                    Rule::Restrict(input, _) | Rule::Copy(input) | Rule::Write(_, Some(input)) => {
+                        users[*input].push(id)
+                    }
                     _ => {}
                 }
             }
@@ -289,8 +363,8 @@ impl Flow {
                             users[input].push(id);
                         }
                     }
-                    Rule::Restrict(input, _) => users[*input].push(id),
-                    Rule::Write(expr)
+                    Rule::Restrict(input, _) | Rule::Copy(input) => users[*input].push(id),
+                    Rule::Write(expr, _)
                         if matches!(
                             types[typed.uncoerced[*expr]],
                             TypeData::Optional(_) | TypeData::Error | TypeData::Foreign
@@ -675,9 +749,17 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                         }
                     }
                 }
-                Expr::Binary(BinOp::Coalesce, a, _)
-                | Expr::Is { value: a, .. }
-                | Expr::Match { on: a, .. } => {
+                Expr::Member { receiver, .. } => {
+                    if let Some(path) = self.expression_paths[receiver.index()] {
+                        self.track(path);
+                    }
+                }
+                Expr::Is { value, .. } => {
+                    for path in self.tested_paths(*value) {
+                        self.track(path);
+                    }
+                }
+                Expr::Binary(BinOp::Coalesce, a, _) | Expr::Match { on: a, .. } => {
                     if let Some(path) = self.expression_paths[a.index()] {
                         self.track(path);
                     }
@@ -688,6 +770,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         for path in 0..self.flow.paths.len() {
             let variants = self.variants(path);
             self.flow.paths[path].all = Cases::all(1 + variants.len().max(1));
+            if !variants.is_empty() {
+                self.track(path);
+            }
             self.flow.paths[path].variants = variants;
             let initial = self.flow.value(path, Rule::All);
             self.flow.paths[path].initial = initial;
@@ -696,103 +781,137 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         self.discover_effects(self.check.body.root, &mut Vec::new());
     }
     fn variants(&self, path: PathId) -> Vec<Box<str>> {
+        #[derive(Clone, Copy, PartialEq, Eq)]
         enum Type<'a> {
             Checked(TypeId),
             Signature(&'a Ty),
         }
-        let mut ty = match self.flow.paths[path].root {
-            Root::Local(local) => Type::Checked(self.check.out.locals[local]),
-            Root::Global(def) => match &self.check.sigs.defs[&def].kind {
-                DefKind::Const(Some(ty)) | DefKind::Let(Some(ty)) => Type::Signature(ty),
-                _ => return Vec::new(),
-            },
+        let unwrap = |mut ty| {
+            loop {
+                ty = match ty {
+                    Type::Checked(id) => match self.check.table.values[id] {
+                        TypeData::Optional(inner) => Type::Checked(inner),
+                        _ => return ty,
+                    },
+                    Type::Signature(Ty::Optional(inner)) => Type::Signature(inner),
+                    _ => return ty,
+                };
+            }
         };
         let mut fields = Vec::new();
         let mut at = path;
-        while let Some(parent) = self.flow.paths[at].parent {
-            fields.push(self.flow.paths[at].field.expect("field"));
-            at = parent;
-        }
+        let mut seen = FxHashSet::default();
+        // A payload read can initially have Error type until its enclosing test
+        // settles. Recover its declared path domain without choosing a variant.
+        let root = loop {
+            while let Some(parent) = self.flow.paths[at].parent {
+                fields.push(self.flow.paths[at].field.expect("field"));
+                at = parent;
+            }
+            if !seen.insert(at) {
+                return Vec::new();
+            }
+            match self.flow.paths[at].root {
+                Root::Local(local) => {
+                    let ty = self.check.out.locals[local];
+                    if !matches!(self.check.table.values[ty], TypeData::Error) {
+                        break Type::Checked(ty);
+                    }
+                    let source = self.check.body.stmts.iter().find_map(|(_, statement)| {
+                        let Stmt::Bind { pat, init, .. } = statement else {
+                            return None;
+                        };
+                        matches!(self.check.body.pats[*pat], Pat::Bind(bound) if bound == local)
+                            .then(|| self.expression_paths[init.index()])
+                            .flatten()
+                    });
+                    let Some(source) = source else {
+                        return Vec::new();
+                    };
+                    at = source;
+                }
+                Root::Global(def) => match &self.check.sigs.defs[&def].kind {
+                    DefKind::Const(Some(ty)) | DefKind::Let(Some(ty)) => break Type::Signature(ty),
+                    _ => return Vec::new(),
+                },
+            }
+        };
+        let mut types = vec![root];
         for field in fields.into_iter().rev() {
             let word = self.check.name(field);
-            loop {
-                ty = match ty {
-                    Type::Checked(id) => {
-                        if let TypeData::Optional(inner) = self.check.table.values[id] {
-                            Type::Checked(inner)
-                        } else {
-                            break;
+            let mut next = Vec::new();
+            for ty in types.into_iter().map(&unwrap) {
+                let def = match ty {
+                    Type::Checked(id) => match &self.check.table.values[id] {
+                        TypeData::Named(def, _) => Some(*def),
+                        TypeData::Shape(fields) => {
+                            next.extend(
+                                fields
+                                    .iter()
+                                    .filter(|(name, _)| name.as_ref() == word)
+                                    .map(|(_, ty)| Type::Checked(*ty)),
+                            );
+                            None
                         }
-                    }
-                    Type::Signature(Ty::Optional(inner)) => Type::Signature(inner),
-                    _ => break,
-                };
-            }
-            ty = match ty {
-                Type::Checked(id) => match &self.check.table.values[id] {
-                    TypeData::Named(def, _) => match &self.check.sigs.defs[def].kind {
-                        DefKind::Record { fields, .. } => {
-                            match fields.iter().find(|field| field.name.as_ref() == word) {
-                                Some(field) => Type::Signature(&field.ty),
-                                None => return Vec::new(),
-                            }
-                        }
-                        _ => return Vec::new(),
+                        _ => None,
                     },
-                    TypeData::Shape(fields) => {
-                        match fields.iter().find(|(name, _)| name.as_ref() == word) {
-                            Some((_, ty)) => Type::Checked(*ty),
-                            None => return Vec::new(),
-                        }
+                    Type::Signature(Ty::Named(def, _)) => Some(*def),
+                    Type::Signature(Ty::Shape(fields)) => {
+                        next.extend(
+                            fields
+                                .iter()
+                                .filter(|(name, _)| name.as_ref() == word)
+                                .map(|(_, ty)| Type::Signature(ty)),
+                        );
+                        None
                     }
-                    _ => return Vec::new(),
-                },
-                Type::Signature(Ty::Named(def, _)) => match &self.check.sigs.defs[def].kind {
-                    DefKind::Record { fields, .. } => {
-                        match fields.iter().find(|field| field.name.as_ref() == word) {
-                            Some(field) => Type::Signature(&field.ty),
-                            None => return Vec::new(),
-                        }
-                    }
-                    _ => return Vec::new(),
-                },
-                Type::Signature(Ty::Shape(fields)) => {
-                    match fields.iter().find(|(name, _)| name.as_ref() == word) {
-                        Some((_, ty)) => Type::Signature(ty),
-                        None => return Vec::new(),
-                    }
-                }
-                _ => return Vec::new(),
-            };
-        }
-        loop {
-            ty = match ty {
-                Type::Checked(id) => {
-                    if let TypeData::Optional(inner) = self.check.table.values[id] {
-                        Type::Checked(inner)
-                    } else {
-                        break;
+                    _ => None,
+                };
+                if let Some(def) = def {
+                    match &self.check.sigs.defs[&def].kind {
+                        DefKind::Record { fields, .. } => next.extend(
+                            fields
+                                .iter()
+                                .filter(|field| field.name.as_ref() == word)
+                                .map(|field| Type::Signature(&field.ty)),
+                        ),
+                        DefKind::Enum { variants, .. } => next.extend(
+                            variants
+                                .iter()
+                                .flat_map(|variant| &variant.fields)
+                                .filter(|field| field.name.as_ref() == word)
+                                .map(|field| Type::Signature(&field.ty)),
+                        ),
+                        _ => {}
                     }
                 }
-                Type::Signature(Ty::Optional(inner)) => Type::Signature(inner),
-                _ => break,
+            }
+            types = Vec::new();
+            for ty in next {
+                if !types.contains(&ty) {
+                    types.push(ty);
+                }
+            }
+        }
+        let mut names = Vec::new();
+        for ty in types.into_iter().map(unwrap) {
+            let def = match ty {
+                Type::Checked(id) => match self.check.table.values[id] {
+                    TypeData::Named(def, _) => def,
+                    _ => continue,
+                },
+                Type::Signature(Ty::Named(def, _)) => *def,
+                _ => continue,
             };
+            if let DefKind::Enum { variants, .. } = &self.check.sigs.defs[&def].kind {
+                for variant in variants {
+                    if !names.contains(&variant.name) {
+                        names.push(variant.name.clone());
+                    }
+                }
+            }
         }
-        let def = match ty {
-            Type::Checked(id) => match self.check.table.values[id] {
-                TypeData::Named(def, _) => def,
-                _ => return Vec::new(),
-            },
-            Type::Signature(Ty::Named(def, _)) => *def,
-            _ => return Vec::new(),
-        };
-        match &self.check.sigs.defs[&def].kind {
-            DefKind::Enum { variants, .. } => variants
-                .iter()
-                .map(|variant| variant.name.clone())
-                .collect(),
-            _ => Vec::new(),
-        }
+        names
     }
     fn visible(&self, path: PathId, cutoff: u32) -> bool {
         match self.flow.paths[path].root {
@@ -1100,6 +1219,29 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         self.write_at(path, value, None);
     }
     fn write_at(&mut self, path: PathId, value: Option<ExprId>, cause: Option<Cause>) {
+        // Capture the read version before invalidating the destination (including x = x).
+        let source = value.and_then(|value| self.flow.reads[value.index()]);
+        let mut snapshots = Vec::new();
+        if let Some(source) = source {
+            let source_path = self.flow.values[source].path;
+            for &child in &self.flow.paths[path].descendants {
+                if child == path {
+                    continue;
+                }
+                let mut fields = Vec::new();
+                let mut at = child;
+                while at != path {
+                    fields.push(self.flow.paths[at].field.expect("descendant field"));
+                    at = self.flow.paths[at].parent.expect("descendant parent");
+                }
+                let counterpart = fields.into_iter().rev().try_fold(source_path, |at, field| {
+                    self.fields.get(&(at, field)).copied()
+                });
+                if let Some(counterpart) = counterpart {
+                    snapshots.push((child, self.environment[counterpart]));
+                }
+            }
+        }
         if let Some(cause) = cause {
             self.kill_at(path, cause);
         } else {
@@ -1110,9 +1252,15 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             && let Some(value) = value
         {
             let prior = self.environment[path];
-            let version = self.flow.value(path, Rule::Write(value));
+            let version = self.flow.value(path, Rule::Write(value, source));
             self.flow.values[version].prior = Some(prior);
             self.set(path, version);
+        }
+        if self.live {
+            for (child, source) in snapshots {
+                let version = self.flow.value(child, Rule::Copy(source));
+                self.set(child, version);
+            }
         }
     }
     fn call(&mut self, exempt: Option<Root>, expression: ExprId) {
@@ -1256,7 +1404,8 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                         }
                     }
                     Expr::Is { value, variant } => {
-                        if let Some(path) = self.expression_paths[value.index()]
+                        let paths = self.tested_paths(value);
+                        if let Some(&path) = paths.first()
                             && let Some(index) = self.flow.paths[path]
                                 .variants
                                 .iter()
@@ -1268,6 +1417,13 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                                 Some(all.only(index + 1)),
                                 Some(all.without(index + 1)),
                             ));
+                            for &parent in &paths[1..] {
+                                refinements.push((
+                                    parent,
+                                    Some(self.flow.paths[parent].all.without(0)),
+                                    None,
+                                ));
+                            }
                         }
                     }
                     _ => {}
@@ -2074,7 +2230,7 @@ impl BodyCheck<'_, '_> {
             .take()
             .expect("control graph precedes expression typing");
         let mut flow = Builder::with_control(self, Some(control)).build();
-        flow.propagate(&self.out, &self.table.values);
+        flow.propagate(&self.out, &self.table.values, self.sigs);
         self.unreachable = flow.unreachable.iter().flatten().copied().collect();
         self.unreachable.sort_by_key(|span| span.start);
         for slot in 0..self.typing.contexts.len() {
@@ -2101,11 +2257,11 @@ impl BodyCheck<'_, '_> {
         self.settle_types();
         self.flow.as_mut().expect("flow graph").start_writes();
         loop {
-            let reads = self
-                .flow
-                .as_mut()
-                .expect("flow graph")
-                .propagate(&self.out, &self.table.values);
+            let reads = self.flow.as_mut().expect("flow graph").propagate(
+                &self.out,
+                &self.table.values,
+                self.sigs,
+            );
             for expression in reads {
                 self.typing.enqueue(expression.index());
                 self.typing.changed(expression.index());
@@ -2354,15 +2510,85 @@ mod tests {
             );
             checker.out = original;
             let mut flow = Builder::new(&checker).build();
-            flow.propagate(&checker.out, &checker.table.values);
+            flow.propagate(&checker.out, &checker.table.values, checker.sigs);
             flow.start_writes();
-            flow.propagate(&checker.out, &checker.table.values);
+            flow.propagate(&checker.out, &checker.table.values, checker.sigs);
             assert_eq!(
                 flow.non_null(read.unwrap()),
                 !mutating,
                 "only a mutating argument kills the fact on the backedge; constructor={constructor}"
             );
         }
+    }
+
+    #[test]
+    fn enum_constructor_and_copy_facts_survive_source_reassignment() {
+        let source = r#"
+            enum Stage { Won(amount: int), Lost(reason: string), Empty }
+            export fn run(input: Stage) {
+                let known: Stage = .Won(3)
+                print(known.amount)
+                known = known
+                print(known.amount)
+                let current = input
+                if (current is .Won) {
+                    const saved = current
+                    current = .Lost("changed")
+                    print(saved.amount)
+                    print(current.reason)
+                }
+            }
+        "#;
+        let (_, _, typed) = super::super::tests::checked(source);
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|d| d.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn nested_payload_domains_and_copied_descendants_retain_their_tags() {
+        let source = r#"
+            enum A { Yes(number: int), No }
+            enum B { Other, Fine(number: int) }
+            enum Envelope { First(value: A), Second(value: B), Empty }
+            enum Chain { More(value: int, next: Chain?), End }
+            type Box = { stage: A }
+            export fn recursive(chain: Chain): int {
+                if (chain is .More) {
+                    const next = chain.next
+                    if (next is .More) { return chain.value + next.value }
+                }
+                return 0
+            }
+            export fn run(envelope: Envelope, original: Box, replacement: Box) {
+                if (envelope is .First && envelope.value is .Yes) {
+                    print(envelope.value.number)
+                }
+                if (envelope is .Second && envelope.value is .Fine) {
+                    print(envelope.value.number)
+                }
+                let box = original
+                if (box.stage is .Yes) {
+                    const saved = box
+                    box = replacement
+                    print(saved.stage.number)
+                }
+            }
+        "#;
+        let (_, _, typed) = super::super::tests::checked(source);
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|d| d.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
     }
 
     #[test]

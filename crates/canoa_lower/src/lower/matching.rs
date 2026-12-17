@@ -88,10 +88,34 @@ impl Function<'_, '_> {
             _ => unreachable!("unchecked match execution family"),
         }
     }
-    fn match_guard(&mut self, guard: Option<h::ExprId>) -> (Option<i::Expr>, Vec<i::Stmt>) {
+    fn match_guard(
+        &mut self,
+        guard: Option<h::ExprId>,
+    ) -> (Option<i::Expr>, crate::matching::Guard) {
         let mut prefix = Vec::new();
+        let mut exit = None;
         let guard = guard.map(|id| {
-            let value = self.expr(id, &mut prefix, false);
+            let condition = self.source_condition(id);
+            if condition.structured() {
+                let label = self.condition_label();
+                let origin = i::Origin::Made(origin_span(condition.origin));
+                self.condition_branch(
+                    condition,
+                    i::Block::default(),
+                    i::Block {
+                        stmts: vec![stmt(i::StmtKind::Break(Some(label)), origin)],
+                    },
+                    &mut prefix,
+                    origin,
+                );
+                exit = Some(label);
+                return i::Expr {
+                    kind: i::ExprKind::Lit(i::Lit::Bool(true)),
+                    ty: self.primitive(i::Type::Bool),
+                    origin,
+                };
+            }
+            let value = self.condition_expr(condition, &mut prefix);
             if self.ctx.out.types[value.ty] == i::Type::Never {
                 let origin = value.origin;
                 prefix.push(stmt(i::StmtKind::Expr(value), origin));
@@ -104,13 +128,13 @@ impl Function<'_, '_> {
                 value
             }
         });
-        (guard, prefix)
+        (guard, crate::matching::Guard { prefix, exit })
     }
     fn match_fallthrough(
         &mut self,
         subject: i::Expr,
         arms: Vec<i::Arm>,
-        guards: Vec<Vec<i::Stmt>>,
+        guards: Vec<crate::matching::Guard>,
         completes: &[bool],
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
@@ -161,7 +185,7 @@ impl Function<'_, '_> {
             });
             guards.push(prefix);
         }
-        if guards.iter().any(|prefix| !prefix.is_empty()) {
+        if guards.iter().any(|prefix| !prefix.prefix.is_empty()) {
             let matched = self.match_fallthrough(subject, lowered, guards, &completes, out, origin);
             out.push(matched);
         } else {
@@ -212,7 +236,7 @@ impl Function<'_, '_> {
                 i::ArmValue::Expr(value)
             };
             completes.push(self.ctx.types.types[self.typed.exprs[arm.body]] != h::TypeData::Never);
-            split |= !guard_prefix.is_empty();
+            split |= !guard_prefix.prefix.is_empty();
             split |= matches!(value, i::ArmValue::Leave(_));
             values.push(i::ValueArm {
                 pattern,
@@ -248,7 +272,7 @@ impl Function<'_, '_> {
             let subject = self.temp(subject, out);
             let captured = subject.clone();
             let mut body = Vec::new();
-            if guards.iter().any(|prefix| !prefix.is_empty()) {
+            if guards.iter().any(|prefix| !prefix.prefix.is_empty()) {
                 let matched =
                     self.match_fallthrough(subject, lowered, guards, &completes, &mut body, origin);
                 body.push(matched);
@@ -318,7 +342,7 @@ impl Function<'_, '_> {
                 body: i::Block { stmts: body },
             });
         }
-        if guards.iter().any(|prefix| !prefix.is_empty()) {
+        if guards.iter().any(|prefix| !prefix.prefix.is_empty()) {
             let matched = self.match_fallthrough(subject, lowered, guards, &completes, out, origin);
             out.push(matched);
         } else {
