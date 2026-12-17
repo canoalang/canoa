@@ -540,18 +540,18 @@ fn execute(
         let case = source_case(&dir, name)?;
         let printed = crate::compile::print_benchmark(&case, target)?;
         let generated_files = native::benchmark_project(target, &printed)?;
-        let generated = root
+        let generated_dir = root
             .join(&options.work_dir)
             .join(name)
             .join(canoa_project::target_name(target));
         let work = root.join(&options.work_dir);
-        project_output(&work, &generated, &dir)?;
-        project_output(&work, &generated, &reference)?;
+        project_output(&work, &generated_dir, &dir)?;
+        project_output(&work, &generated_dir, &reference)?;
         for file in &generated_files {
-            project_output(&work, &generated.join(&*file.path), &dir)?;
+            project_output(&work, &generated_dir.join(&*file.path), &dir)?;
         }
-        project_output(&work, &generated.join(canoa_host::MANIFEST), &dir)?;
-        native::write_project(&generated, &generated_files)?;
+        project_output(&work, &generated_dir.join(canoa_host::MANIFEST), &dir)?;
+        native::write_project(&generated_dir, &generated_files)?;
         copy_inputs(report, root, &dir, &work, name)?;
         let reference_outputs: Vec<_> = reference_files
             .iter()
@@ -580,15 +580,17 @@ fn execute(
         )?;
         let generated = native::build_benchmark(
             target,
-            &generated,
+            &generated_dir,
             &generated_files,
             &tools,
             false,
             &mut build,
         )?;
+        let copied_inputs = files(&work.join(name).join("input"))?;
         for path in files(&dir)?
             .into_iter()
-            .chain(files(&root.join(&options.work_dir).join(name))?)
+            .chain(files(&generated_dir)?)
+            .chain(copied_inputs)
         {
             let current = report.hash(root, &path)?;
             if report.hashes[&path] != current {
@@ -992,5 +994,53 @@ mod tests {
             type_text: Vec::new(),
         };
         native::write(path.parent().unwrap(), &[output]).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn stale_sibling_target_outputs_do_not_poison_hashes() {
+        let root = resolved(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
+        let work_dir = root.join("target/benchmark-sibling-fixture");
+        let stale_kotlin = work_dir.join("numeric-loop-float/kotlin/src/conformance/cn_rt.kt");
+        canoa_host::create_file(&stale_kotlin, b"// stale kotlin runtime\n").unwrap();
+        let options = Options {
+            bench: Some(vec!["numeric-loop-float".into()]),
+            targets: vec![Target::Ts],
+            modes: vec![crate::options::Mode::Normal],
+            work_dir: work_dir.clone(),
+            json: work_dir.join("report.json"),
+            node: "node".into(),
+            kotlin_lib: None,
+            jobs: 1,
+            bless: false,
+            list: None,
+            cases: Vec::new(),
+            random: None,
+            timeout: std::time::Duration::from_secs(10),
+            self_test: false,
+            help: false,
+        };
+        let budgets =
+            bench_config::budgets(&required(&root.join("benchmarks/budgets.toml")).unwrap())
+                .unwrap();
+        let mut report = initial(&root).unwrap();
+        execute(
+            &mut report,
+            &root,
+            &options,
+            &budgets,
+            "numeric-loop-float",
+            Target::Ts,
+        );
+        assert!(
+            !report.hashes.contains_key(&stale_kotlin),
+            "Target::Ts should not hash sibling kotlin generated files"
+        );
+        let _ = canoa_host::run(
+            Path::new("rm"),
+            &["-rf", "--", work_dir.to_str().unwrap()],
+            &root,
+            None,
+        );
     }
 }
