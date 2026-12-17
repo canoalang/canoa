@@ -26,6 +26,12 @@ impl PatternTypes<'_> {
                 };
                 fields[*index as usize].ty
             }
+            (Type::Named { decl, .. }, Step::Payload { variant, field }) => {
+                let DeclKind::Enum { variants, .. } = &self.decls[*decl].kind else {
+                    unreachable!("enum pattern")
+                };
+                variants[*variant as usize].fields[*field as usize].ty
+            }
             _ => unreachable!("checked structural pattern projection"),
         };
         place.steps.push(step);
@@ -38,6 +44,10 @@ pub(crate) fn has_bindings(pattern: &Pattern) -> bool {
         Pattern::Bind { .. } => true,
         Pattern::Tuple(parts) | Pattern::Or(parts) => parts.iter().any(has_bindings),
         Pattern::Record(fields) => fields.iter().any(|(_, part)| has_bindings(part)),
+        Pattern::Variant {
+            payload: Some(parts),
+            ..
+        } => parts.iter().any(has_bindings),
         _ => false,
     }
 }
@@ -76,7 +86,7 @@ pub(crate) fn guard_fallthrough(
     let mut closed = false;
     let last = arms.len() - 1;
     for (index, (arm, mut guard_prefix)) in arms.into_iter().zip(guards).enumerate() {
-        let test = scalar_test(schema, &arm.pattern, &subject, origin);
+        let test = pattern_test(schema, &arm.pattern, &subject, origin);
         let always = matches!(test.kind, ExprKind::Lit(Lit::Bool(true)));
         let final_arm = index == last && always && arm.guard.is_none();
         let mut body = arm.body;
@@ -157,7 +167,7 @@ pub(crate) fn guard_fallthrough(
     )
 }
 
-pub(crate) fn scalar_test(
+pub(crate) fn pattern_test(
     schema: PatternTypes<'_>,
     pattern: &Pattern,
     subject: &Expr,
@@ -191,29 +201,8 @@ pub(crate) fn scalar_test(
             origin,
         },
         Pattern::Null => binary(BinOp::Eq, subject.clone(), null()),
-        Pattern::Lit(_) | Pattern::Variant { payload: None, .. } => {
-            let base = match types[subject.ty] {
-                Type::Optional(inner) => inner,
-                _ => subject.ty,
-            };
-            let kind = match pattern {
-                Pattern::Lit(value) => ExprKind::Lit(value.clone()),
-                Pattern::Variant { variant, .. } => {
-                    let Type::Named { decl, .. } = types[base] else {
-                        unreachable!("checked enum pattern")
-                    };
-                    assert!(
-                        matches!(&schema.decls[decl].kind, DeclKind::Enum { variants, .. } if variants.iter().all(|variant| variant.fields.is_empty())),
-                        "V14: payload variant preparation is pending"
-                    );
-                    ExprKind::Variant {
-                        ty: base,
-                        variant: *variant,
-                        payload: Vec::new(),
-                    }
-                }
-                _ => unreachable!(),
-            };
+        Pattern::Lit(value) => {
+            let kind = ExprKind::Lit(value.clone());
             let mut read = subject.clone();
             if let Type::Optional(inner) = types[subject.ty] {
                 let ExprKind::Use { place, .. } = &mut read.kind else {
@@ -246,7 +235,7 @@ pub(crate) fn scalar_test(
                 )
             }
         }
-        Pattern::Tuple(_) | Pattern::Record(_) => {
+        Pattern::Tuple(_) | Pattern::Record(_) | Pattern::Variant { .. } => {
             let parts: Vec<_> = match pattern {
                 Pattern::Tuple(parts) => parts
                     .iter()
@@ -257,14 +246,46 @@ pub(crate) fn scalar_test(
                     .iter()
                     .map(|(index, part)| (Step::Field(*index), part))
                     .collect(),
+                Pattern::Variant { variant, payload } => payload
+                    .iter()
+                    .flatten()
+                    .enumerate()
+                    .map(|(index, part)| {
+                        (
+                            Step::Payload {
+                                variant: *variant,
+                                field: index as u32,
+                            },
+                            part,
+                        )
+                    })
+                    .collect(),
                 _ => unreachable!(),
             };
             let mut tests = Vec::new();
             if matches!(types[subject.ty], Type::Optional(_)) {
                 tests.push(binary(BinOp::Ne, subject.clone(), null()));
             }
+            if let Pattern::Variant { variant, .. } = pattern {
+                let mut operand = subject.clone();
+                if let Type::Optional(inner) = types[subject.ty] {
+                    let ExprKind::Use { place, .. } = &mut operand.kind else {
+                        unreachable!("captured subject")
+                    };
+                    place.steps.push(Step::Unwrap { proved: true });
+                    operand.ty = inner;
+                }
+                tests.push(Expr {
+                    kind: ExprKind::Is {
+                        operand: Box::new(operand),
+                        variant: *variant,
+                    },
+                    ty: boolean,
+                    origin,
+                });
+            }
             for (step, part) in parts {
-                tests.push(scalar_test(
+                tests.push(pattern_test(
                     schema,
                     part,
                     &schema.project(subject, step),
@@ -295,7 +316,7 @@ pub(crate) fn scalar_test(
         Pattern::Or(parts) => {
             let mut tests = parts
                 .iter()
-                .map(|part| scalar_test(schema, part, subject, origin));
+                .map(|part| pattern_test(schema, part, subject, origin));
             let first = tests.next().expect("nonempty alternatives");
             tests.fold(first, |lhs, rhs| {
                 if matches!(lhs.kind, ExprKind::Lit(Lit::Bool(true))) {
@@ -311,7 +332,6 @@ pub(crate) fn scalar_test(
                 }
             })
         }
-        _ => unreachable!("V14: guard fallthrough pattern preparation is pending"),
     }
 }
 
@@ -359,26 +379,14 @@ pub(crate) fn header_jumps(body: &mut Block, jump: &mut impl FnMut(&mut Option<L
     block(body, jump);
 }
 
-/// Strings and unit variants use value tests across native targets.
+/// These patterns use conditional tests across native targets.
 pub(crate) fn value_test(pattern: &Pattern) -> bool {
     match pattern {
-        Pattern::Variant { payload: None, .. }
+        Pattern::Variant { .. }
         | Pattern::Lit(Lit::Str(_))
         | Pattern::Tuple(_)
         | Pattern::Record(_) => true,
         Pattern::Or(parts) => !pattern.is_scalar() || parts.iter().any(value_test),
         _ => false,
-    }
-}
-
-pub(crate) fn scalar_or_unit_pattern(pattern: &Pattern) -> bool {
-    match pattern {
-        Pattern::Variant { payload: None, .. }
-        | Pattern::Bind { .. }
-        | Pattern::Lit(Lit::Str(_)) => true,
-        Pattern::Tuple(parts) => parts.iter().all(scalar_or_unit_pattern),
-        Pattern::Record(fields) => fields.iter().all(|(_, part)| scalar_or_unit_pattern(part)),
-        Pattern::Or(parts) => parts.iter().all(scalar_or_unit_pattern),
-        _ => pattern.is_scalar(),
     }
 }

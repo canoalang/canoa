@@ -47,7 +47,7 @@ impl Pass<'_> {
                 let mut locals = Vec::new();
                 let mut choices = Vec::new();
                 for part in parts {
-                    let test = crate::matching::scalar_test(schema, part, subject, subject.origin);
+                    let test = crate::matching::pattern_test(schema, part, subject, subject.origin);
                     let mut bindings = self.pattern_bindings(part, subject);
                     Self::binding_assignments(&mut bindings, &mut locals);
                     choices.push((test, Block { stmts: bindings }));
@@ -95,6 +95,25 @@ impl Pass<'_> {
                 .iter_mut()
                 .flat_map(|(index, part)| {
                     self.pattern_bindings(part, &schema.project(subject, Step::Field(*index)))
+                })
+                .collect(),
+            Pattern::Variant {
+                variant,
+                payload: Some(parts),
+            } => parts
+                .iter_mut()
+                .enumerate()
+                .flat_map(|(index, part)| {
+                    self.pattern_bindings(
+                        part,
+                        &schema.project(
+                            subject,
+                            Step::Payload {
+                                variant: *variant,
+                                field: index as u32,
+                            },
+                        ),
+                    )
                 })
                 .collect(),
             _ => self.scalar_binding(pattern, subject).into_iter().collect(),

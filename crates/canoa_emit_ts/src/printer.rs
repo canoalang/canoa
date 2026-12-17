@@ -1346,6 +1346,9 @@ impl<'a> Printer<'a> {
                 let variants = self.ir.enum_variants(operand.ty).expect("enum test");
                 w.text("(");
                 self.expr(w, fx, operand);
+                // Canonical flow owns the proof. Avoid TypeScript narrowing
+                // the captured variable across repeated alternative tests.
+                w.type_text(|w| w.text(&format!(" as {}", ts_type(self.ir, self.ty(operand.ty)))));
                 if variants.iter().any(|variant| !variant.fields.is_empty()) {
                     w.text(").kind === ");
                 } else {

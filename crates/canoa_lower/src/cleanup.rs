@@ -218,18 +218,19 @@ fn printed_type_uses<'a>(
     target: Target,
 ) -> FxHashSet<DeclId> {
     fn value(
+        ir: &FileIr,
         expr: &Expr,
         locals: &IdVec<LocalId, Local>,
         need: &mut impl FnMut(TypeId, bool),
         target: Target,
     ) {
         match &expr.kind {
-            ExprKind::Exit(Exit::Return(Some(expr))) => value(expr, locals, need, target),
+            ExprKind::Exit(Exit::Return(Some(expr))) => value(ir, expr, locals, need, target),
             ExprKind::Exit(_) => {}
             ExprKind::Array(parts) => {
                 need(expr.ty, true);
                 for part in parts {
-                    value(part.value(), locals, need, target);
+                    value(ir, part.value(), locals, need, target);
                 }
             }
             ExprKind::Tuple(parts) => {
@@ -237,7 +238,7 @@ fn printed_type_uses<'a>(
                     need(expr.ty, true);
                 }
                 for part in parts {
-                    value(part, locals, need, target);
+                    value(ir, part, locals, need, target);
                 }
             }
             ExprKind::Variant { ty, payload, .. } => {
@@ -245,7 +246,7 @@ fn printed_type_uses<'a>(
                     need(*ty, false);
                 }
                 for part in payload {
-                    value(part, locals, need, target);
+                    value(ir, part, locals, need, target);
                 }
             }
             ExprKind::Record { ty, fields } => {
@@ -253,7 +254,7 @@ fn printed_type_uses<'a>(
                     need(*ty, false);
                 }
                 for field in fields {
-                    value(&field.value, locals, need, target);
+                    value(ir, &field.value, locals, need, target);
                 }
             }
             ExprKind::Call(call) => {
@@ -263,53 +264,79 @@ fn printed_type_uses<'a>(
                     pending.extend(&argument.hidden);
                 }
                 for arg in call.args.iter().flat_map(Arg::children) {
-                    value(arg, locals, need, target);
+                    value(ir, arg, locals, need, target);
                 }
             }
-            ExprKind::Unary { operand, .. }
-            | ExprKind::Unwrap { operand, .. }
-            | ExprKind::Is { operand, .. } => value(operand, locals, need, target),
+            ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => {
+                value(ir, operand, locals, need, target)
+            }
+            ExprKind::Is { operand, .. } => {
+                need(operand.ty, false);
+                value(ir, operand, locals, need, target);
+            }
             ExprKind::Binary { lhs, rhs, .. }
             | ExprKind::And(lhs, rhs)
             | ExprKind::Coalesce(lhs, rhs)
             | ExprKind::Or(lhs, rhs) => {
-                value(lhs, locals, need, target);
-                value(rhs, locals, need, target);
+                value(ir, lhs, locals, need, target);
+                value(ir, rhs, locals, need, target);
             }
             ExprKind::Match { subject, arms, .. } => {
                 need(subject.ty, true);
-                value(subject, locals, need, target);
+                value(ir, subject, locals, need, target);
                 for arm in arms {
                     if let Some(guard) = &arm.guard {
-                        value(guard, locals, need, target);
+                        value(ir, guard, locals, need, target);
                     }
                     match &arm.value {
-                        ArmValue::Expr(expr) => value(expr, locals, need, target),
-                        ArmValue::Leave(block) => body(block, locals, need, target),
+                        ArmValue::Expr(expr) => value(ir, expr, locals, need, target),
+                        ArmValue::Leave(block) => body(ir, block, locals, need, target),
                     }
                 }
             }
             ExprKind::Cond { cond, then, els } => {
-                value(cond, locals, need, target);
-                value(then, locals, need, target);
-                value(els, locals, need, target);
+                value(ir, cond, locals, need, target);
+                value(ir, then, locals, need, target);
+                value(ir, els, locals, need, target);
             }
             ExprKind::Template(template) => {
                 for part in &template.parts {
                     if let TemplatePart::Hole(expr) = part {
-                        value(expr, locals, need, target);
+                        value(ir, expr, locals, need, target);
                     }
                 }
             }
             ExprKind::Use { place, .. } => {
-                for index in place.indices() {
-                    value(index, locals, need, target);
+                let mut ty = match place.root {
+                    Root::Local(local) => locals[local].ty,
+                    Root::State(ItemRef::Own(item)) => {
+                        let ItemKind::State(state) = &ir.items[item.0 as usize].kind else {
+                            unreachable!()
+                        };
+                        state.ty
+                    }
+                    Root::State(ItemRef::Other(item)) => {
+                        let OtherKind::State { ty, .. } = ir.others[item].kind else {
+                            unreachable!()
+                        };
+                        ty
+                    }
+                };
+                for step in &place.steps {
+                    if matches!(step, Step::Payload { .. }) {
+                        need(ty, false);
+                    }
+                    if let Step::Index { index, .. } = step {
+                        value(ir, index, locals, need, target);
+                    }
+                    ty = ir.projected_type(ty, std::slice::from_ref(step));
                 }
             }
             ExprKind::Lit(_) => {}
         }
     }
     fn body(
+        ir: &FileIr,
         block: &Block,
         locals: &IdVec<LocalId, Local>,
         need: &mut impl FnMut(TypeId, bool),
@@ -322,49 +349,49 @@ fn printed_type_uses<'a>(
                         need(locals[*local].ty, true);
                     }
                     if let Some(expr) = init {
-                        value(expr, locals, need, target);
+                        value(ir, expr, locals, need, target);
                     }
                 }
                 StmtKind::Return(Some(expr)) | StmtKind::Expr(expr) | StmtKind::Drop(expr) => {
-                    value(expr, locals, need, target)
+                    value(ir, expr, locals, need, target)
                 }
-                StmtKind::Assign { value: expr, .. } => value(expr, locals, need, target),
+                StmtKind::Assign { value: expr, .. } => value(ir, expr, locals, need, target),
                 StmtKind::Match { subject, arms, .. } => {
                     need(subject.ty, true);
-                    value(subject, locals, need, target);
+                    value(ir, subject, locals, need, target);
                     for arm in arms {
                         if let Some(guard) = &arm.guard {
-                            value(guard, locals, need, target);
+                            value(ir, guard, locals, need, target);
                         }
-                        body(&arm.body, locals, need, target);
+                        body(ir, &arm.body, locals, need, target);
                     }
                 }
                 StmtKind::If { cond, then, els } => {
-                    value(cond, locals, need, target);
-                    body(then, locals, need, target);
-                    body(els, locals, need, target);
+                    value(ir, cond, locals, need, target);
+                    body(ir, then, locals, need, target);
+                    body(ir, els, locals, need, target);
                 }
                 StmtKind::While {
                     cond, body: block, ..
                 } => {
-                    value(cond, locals, need, target);
-                    body(block, locals, need, target);
+                    value(ir, cond, locals, need, target);
+                    body(ir, block, locals, need, target);
                 }
                 StmtKind::ForRange {
                     range, body: block, ..
                 } => {
-                    value(&range.from, locals, need, target);
-                    value(&range.to, locals, need, target);
-                    body(block, locals, need, target);
+                    value(ir, &range.from, locals, need, target);
+                    value(ir, &range.to, locals, need, target);
+                    body(ir, block, locals, need, target);
                 }
                 StmtKind::ForEach {
                     over, body: block, ..
                 } => {
-                    value(over, locals, need, target);
-                    body(block, locals, need, target);
+                    value(ir, over, locals, need, target);
+                    body(ir, block, locals, need, target);
                 }
                 StmtKind::Scope(block) | StmtKind::Labeled { body: block, .. } => {
-                    body(block, locals, need, target)
+                    body(ir, block, locals, need, target)
                 }
                 _ => {}
             }
@@ -405,13 +432,13 @@ fn printed_type_uses<'a>(
                 for param in &func.params {
                     need(func.locals[param.local].ty, true);
                 }
-                body(&func.body, &func.locals, &mut need, target);
+                body(ir, &func.body, &func.locals, &mut need, target);
             }
             ItemKind::State(state) => {
                 need(state.ty, true);
                 match &state.init {
-                    StateInit::Constant(expr) => value(expr, &state.locals, &mut need, target),
-                    StateInit::Lazy(block) => body(block, &state.locals, &mut need, target),
+                    StateInit::Constant(expr) => value(ir, expr, &state.locals, &mut need, target),
+                    StateInit::Lazy(block) => body(ir, block, &state.locals, &mut need, target),
                 }
             }
             ItemKind::Main(_) | ItemKind::Derived(_) => {}

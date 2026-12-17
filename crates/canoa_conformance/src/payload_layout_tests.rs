@@ -982,3 +982,6 @@ fn constructor_proofs_support_optional_and_tuple_projections() {
         i::validate(&ir);
     }
 }
+
+#[path = "payload_match_tests.rs"]
+mod matching;

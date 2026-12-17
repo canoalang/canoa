@@ -1245,15 +1245,23 @@ impl Printer<'_> {
                 let parts = self.parts(Opd::Expr(expr));
                 self.template_value(w, fx, &parts);
             }
-            ExprKind::Match { subject, arms, .. } => self.scalar_match(
-                w,
-                fx,
-                subject,
-                arms.iter().map(|arm| match &arm.value {
-                    ArmValue::Expr(value) => (&arm.pattern, arm.guard.as_ref(), None, Some(value)),
-                    ArmValue::Leave(body) => (&arm.pattern, arm.guard.as_ref(), Some(body), None),
-                }),
-            ),
+            ExprKind::Match { subject, arms, .. } => {
+                w.text("(");
+                self.scalar_match(
+                    w,
+                    fx,
+                    subject,
+                    arms.iter().map(|arm| match &arm.value {
+                        ArmValue::Expr(value) => {
+                            (&arm.pattern, arm.guard.as_ref(), None, Some(value))
+                        }
+                        ArmValue::Leave(body) => {
+                            (&arm.pattern, arm.guard.as_ref(), Some(body), None)
+                        }
+                    }),
+                );
+                w.text(")");
+            }
             ExprKind::Cond { cond, then, els } => {
                 w.text("(if (");
                 self.expr(w, fx, cond);

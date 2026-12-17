@@ -408,11 +408,6 @@ impl Pass<'_> {
                     self.whole_expr(value, &mut prefix);
                 }
                 StmtKind::Match { subject, arms, .. } => {
-                    assert!(
-                        arms.iter()
-                            .all(|arm| crate::matching::scalar_or_unit_pattern(&arm.pattern)),
-                        "V14: structural match target preparation is pending"
-                    );
                     let mut keep = scalar_arms(
                         arms.iter_mut()
                             .map(|arm| (&mut arm.pattern, arm.guard.is_some())),
@@ -598,11 +593,6 @@ impl Pass<'_> {
         else {
             unreachable!()
         };
-        assert!(
-            arms.iter()
-                .all(|arm| crate::matching::scalar_or_unit_pattern(&arm.pattern)),
-            "V14: structural match target preparation is pending"
-        );
         let mut keep = scalar_arms(
             arms.iter_mut()
                 .map(|arm| (&mut arm.pattern, arm.guard.is_some())),
