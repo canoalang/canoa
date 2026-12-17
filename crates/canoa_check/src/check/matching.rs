@@ -126,6 +126,44 @@ pub(super) fn statement_matches(body: &Body) -> canoa_base::FxHashSet<ExprId> {
 }
 
 impl BodyCheck<'_, '_> {
+    fn executable_match_type(
+        &mut self,
+        ty: TypeId,
+        seen: &mut canoa_base::FxHashSet<TypeId>,
+    ) -> bool {
+        if !seen.insert(ty) {
+            return true;
+        }
+        match self.table.values[ty].clone() {
+            TypeData::Optional(inner) | TypeData::Array(inner) => {
+                self.executable_match_type(inner, seen)
+            }
+            TypeData::Tuple(parts) => parts
+                .iter()
+                .all(|part| self.executable_match_type(*part, seen)),
+            TypeData::Shape(fields) => fields
+                .iter()
+                .all(|(_, ty)| self.executable_match_type(*ty, seen)),
+            TypeData::Named(def, _) => match self.sigs.defs[&def].kind.clone() {
+                DefKind::Enum { variants, .. } => {
+                    variants.iter().all(|variant| variant.fields.is_empty())
+                }
+                DefKind::Record { fields, .. } => fields.iter().all(|field| {
+                    let ty = self.table.ty(&field.ty);
+                    self.executable_match_type(ty, seen)
+                }),
+                _ => false,
+            },
+            TypeData::String
+            | TypeData::Bool
+            | TypeData::Int
+            | TypeData::Float
+            | TypeData::Never
+            | TypeData::Error => true,
+            _ => false,
+        }
+    }
+
     fn matched_type(&mut self, subject: ExprId) -> TypeId {
         self.value(subject, None);
         self.declared_match_type(subject)
@@ -234,32 +272,10 @@ impl BodyCheck<'_, '_> {
             ty
         };
         self.out.match_subjects.insert(id, ty);
-        let base = match self.table.values[ty] {
-            TypeData::Optional(inner) => inner,
-            _ => ty,
-        };
-        let unit_enum = matches!(&self.table.values[base], TypeData::Named(def, _)
-            if matches!(&self.sigs.defs[def].kind, DefKind::Enum { variants, .. }
-                if variants.iter().all(|variant| variant.fields.is_empty())));
-        let record = matches!(&self.table.values[base], TypeData::Named(def, _)
-            if matches!(&self.sigs.defs[def].kind, DefKind::Record { .. }));
-        if !unit_enum
-            && !record
-            && arms
-                .iter()
-                .all(|arm| crate::hir::scalar_match_pattern(&self.body.pats, arm.pat))
-            && !matches!(
-                self.table.values[base],
-                TypeData::String
-                    | TypeData::Array(_)
-                    | TypeData::Tuple(_)
-                    | TypeData::Shape(_)
-                    | TypeData::Bool
-                    | TypeData::Int
-                    | TypeData::Float
-                    | TypeData::Never
-                    | TypeData::Error
-            )
+        if arms
+            .iter()
+            .all(|arm| crate::hir::scalar_match_pattern(&self.body.pats, arm.pat))
+            && !self.executable_match_type(ty, &mut canoa_base::FxHashSet::default())
         {
             self.error(
                 "not-supported-yet",
@@ -585,6 +601,7 @@ impl BodyCheck<'_, '_> {
             Pat::Record(fields) => {
                 if let Some(types) = self.record_fields(base) {
                     let mut parts = vec![Pattern::Wild; types.len()];
+                    let mut indices = Vec::new();
                     let mut seen = canoa_base::FxHashSet::default();
                     let mut valid = true;
                     for (name, field) in fields {
@@ -600,6 +617,7 @@ impl BodyCheck<'_, '_> {
                             .iter()
                             .position(|(field, _, _)| field.as_ref() == self.name(name))
                         {
+                            indices.push(index as u32);
                             parts[index] = self.pattern_part(field, types[index].1, &mut bindings);
                         } else {
                             self.pattern_error(
@@ -612,6 +630,7 @@ impl BodyCheck<'_, '_> {
                         }
                     }
                     if valid {
+                        self.out.pattern_fields.insert(pat, indices);
                         Pattern::Constructor(Key::Product, parts)
                     } else {
                         Pattern::Bad
@@ -1376,10 +1395,13 @@ mod tests {
 
     #[test]
     fn unit_enum_execution_does_not_admit_payload_subjects() {
-        expect_codes(
+        for source in [
             "enum E { A, B(n: int) }; export fn f(n: E): int { return match (n) { .A => 1, _ => 2 } }",
-            &["not-supported-yet"],
-        );
+            "enum E { A, B(n: int) }; type R = { inner: E }; export fn f(n: R): int { return match (n) { {inner: .A} => 1, _ => 2 } }",
+            "enum E { A, B(n: int) }; export fn f(n: E[]): int { return match (n) { _ => 1 } }",
+        ] {
+            expect_codes(source, &["not-supported-yet"]);
+        }
     }
 
     #[test]

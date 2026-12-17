@@ -68,6 +68,8 @@ pub struct BodyTypes {
     pub pats: IdVec<PatId, TypeId>,
     /// Enum pattern variants, resolved to declaration indices.
     pub pattern_variants: FxHashMap<PatId, u32>,
+    /// Record pattern fields in written order, resolved to declaration indices.
+    pub pattern_fields: FxHashMap<PatId, Vec<u32>>,
     /// The declared match subject type, before flow narrowing of its read.
     pub match_subjects: FxHashMap<ExprId, TypeId>,
     pub locals: IdVec<LocalId, TypeId>,
@@ -680,6 +682,7 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         pats,
         match_subjects: FxHashMap::default(),
         pattern_variants: FxHashMap::default(),
+        pattern_fields: FxHashMap::default(),
         locals,
         res,
         cfg: Cfg { blocks, entry },

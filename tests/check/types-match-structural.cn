@@ -1,0 +1,14 @@
+type Value = { count: int }
+export fn missing(value: [bool, int]): int {
+  return match (value) { [true, _] => 1 } //~ non-exhaustive
+}
+export fn unknown(value: Value): int {
+  return match (value) { { missing: _ } => 1, _ => 2 } //~ unknown-field
+}
+export fn readOnly(value: Value) {
+  match (value) { { count: n } => { n = 1; print(n) } } //~ assign-to-read-only
+}
+export fn scoped(value: Value) {
+  match (value) { { count: n } => print(n) }
+  print(n) //~ use-before-declaration
+}

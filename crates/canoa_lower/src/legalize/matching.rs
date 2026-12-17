@@ -32,6 +32,32 @@ impl Pass<'_> {
         ))
     }
 
+    pub(super) fn pattern_bindings(&mut self, pattern: &mut Pattern, subject: &Expr) -> Vec<Stmt> {
+        if !crate::matching::has_bindings(pattern) {
+            return Vec::new();
+        }
+        let schema = crate::matching::PatternTypes {
+            types: self.types,
+            decls: self.decls,
+        };
+        match pattern {
+            Pattern::Tuple(parts) => parts
+                .iter_mut()
+                .enumerate()
+                .flat_map(|(index, part)| {
+                    self.pattern_bindings(part, &schema.project(subject, Step::Elem(index as u32)))
+                })
+                .collect(),
+            Pattern::Record(fields) => fields
+                .iter_mut()
+                .flat_map(|(index, part)| {
+                    self.pattern_bindings(part, &schema.project(subject, Step::Field(*index)))
+                })
+                .collect(),
+            _ => self.scalar_binding(pattern, subject).into_iter().collect(),
+        }
+    }
+
     pub(super) fn guard_expr(&mut self, guard: &mut Expr, prefix: &mut Vec<Stmt>) {
         // A contextual bool match can leave through every arm. Keep those
         // exits as statements; its guarded arm body can never be reached.
@@ -88,32 +114,45 @@ impl Pass<'_> {
         origin: Origin,
     ) -> Stmt {
         assert_eq!(arms.len(), guards.len());
-        if arms
-            .iter()
-            .any(|arm| crate::matching::variant_test(&arm.pattern))
-        {
-            let base = match self.types[subject.ty] {
-                Type::Optional(inner) => inner,
-                _ => subject.ty,
-            };
-            assert!(
-                self.unit_enums[base.0 as usize],
-                "V14: payload variant preparation is pending"
-            );
-        }
 
         assert!(
             self.classes[subject.ty] == TypeClass::Plain || !self.ownership,
             "V14: borrowed match subjects need view preparation before guard fallthrough"
         );
         let origin = Origin::Made(span(origin));
-        let subject = self.capture_value(subject, prefix);
+        // Binding projections and their presence tests must use the same
+        // captured path, including optional record/tuple subjects.
+        let captured = matches!(&subject.kind,
+            ExprKind::Use { place: Place { root: Root::Local(local), steps }, how: Use::Read }
+            if steps.is_empty() && self.locals[*local].kind == LocalKind::Temp && !self.locals[*local].changed);
+        let subject = if captured {
+            subject
+        } else {
+            self.capture_value(subject, prefix)
+        };
         let labels = self
             .labels
             .as_mut()
             .expect("V6: labeled match belongs to a function");
         let label = labels.push(Name::Label(labels.len() as u32 + 1));
-        crate::matching::guard_fallthrough(subject, arms, guards, label, self.types, origin, None)
+        let matched = crate::matching::guard_fallthrough(
+            subject,
+            arms,
+            guards,
+            label,
+            crate::matching::PatternTypes {
+                types: self.types,
+                decls: self.decls,
+            },
+            origin,
+            None,
+        );
+        // A newly introduced labeled block must preserve enclosing loop exits.
+        let mut matched = vec![matched];
+        if !self.loops.is_empty() && matches!(self.target, Target::Rust | Target::Swift) {
+            self.header_jumps(&mut matched);
+        }
+        matched.pop().expect("prepared match")
     }
 
     /// Prefixes moved into a while body must keep the loop targets they had

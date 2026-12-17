@@ -833,7 +833,7 @@ mod tests {
         );
     }
     #[test]
-    fn preserved_match_hir_is_still_gated_before_all_target_emission() {
+    fn structural_match_hir_reaches_all_target_emission() {
         let mut workspace = Workspace::new(2);
         workspace.set_text("canoa.json", Arc::from(
             r#"{"main":"main.cn","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"AppCore"},"kotlin":{"platform":"jvm","package":"dev.app"}}}"#,
@@ -849,29 +849,11 @@ mod tests {
                 emit: EmitOptions::default(),
             }));
             assert!(
-                built
-                    .diagnostics
-                    .iter()
-                    .any(|(_, diagnostic)| diagnostic.code == Code(2699)
-                        && diagnostic.message.starts_with("`match`")),
+                built.diagnostics.is_empty(),
                 "{target:?}: {:?}",
                 built.diagnostics
             );
-            let errors: Vec<_> = built
-                .diagnostics
-                .iter()
-                .filter(|(_, diagnostic)| diagnostic.severity == Severity::Error)
-                .map(|(_, diagnostic)| diagnostic.code)
-                .collect();
-            assert_eq!(errors, [Code(2699)], "{target:?}: {:?}", built.diagnostics);
-            assert!(
-                built.outputs.is_empty(),
-                "{target:?}: emission must stay gated"
-            );
-            assert!(
-                built.irs.is_empty(),
-                "{target:?}: matching has no executable IR yet"
-            );
+            assert!(!built.outputs.is_empty(), "{target:?}: matching must emit");
         }
     }
 

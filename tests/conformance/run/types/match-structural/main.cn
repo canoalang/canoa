@@ -1,0 +1,58 @@
+enum Stage { New, Won }
+type Details = { count: int, tags: int[] }
+type Deal = { stage: Stage, details: Details? }
+fn subject(value: Deal): Deal { print("subject"); return value }
+fn index(): int { print("index"); return 0 }
+fn choose(value: Deal, flags: bool[]): int {
+  return match (subject(value)) {
+    { details: { count: count, tags: tags }, stage: .New } if (flags[index()]) => count + tags.length,
+    { stage: .New, details: { count: count } } => count,
+    { stage: .Won } => 100,
+    _ => 0,
+  }
+}
+fn pair(value: [int?, string]): int {
+  return match (value) { [null, _] => 0, [7, "yes"] => 1, [n, text] => (n ?? 0) + (text == "hi" ? 2 : 0) }
+}
+fn nullable(value: Deal?): int {
+  return match (value) { null => -1, { details: null } => 0, { details: { count: n } } => n }
+}
+fn detached(value: Deal): int[] {
+  return match (value) { { details: { tags: values } } => values, _ => [] }
+}
+fn leave(value: [bool, int]): int {
+  return match (value) { [true, n] => { return n }, [false, n] => { return n + 1 } }
+}
+fn looping(): int {
+  let sum = 0
+  for (const i of 0..<4) {
+    match ([i % 2, i]) {
+      [0, _] => { continue },
+      [_, value] => { sum += value; if (value == 3) { break } },
+    }
+  }
+  return sum
+}
+
+fn optionalPair(value: [bool, int]?): int {
+  return match (value) { null => -1, [true, n] => n, [false, n] => n + 1 }
+}
+fn shape(): int {
+  const value = { x: 7, ok: true }
+  return match (value) { { x: n, ok: true } => n, _ => 0 }
+}
+fn present(value: Deal?): bool { return match (value) { null => false, {} => true } }
+
+export fn main() {
+  const deal: Deal = { stage: .New, details: { count: 7, tags: [1, 2] } }
+  print(choose(deal, [true])); print(choose(deal, [false]))
+  print(choose({ stage: .New, details: null }, [])); print(choose({ stage: .Won, details: null }, []))
+  print(pair([null, "no"])); print(pair([7, "yes"])); print(pair([4, "hi"]))
+  print(nullable(null)); print(nullable({ stage: .Won, details: null })); print(nullable(deal))
+  let tags = detached(deal); tags.push(3)
+  print(deal.details!.tags.length); print(tags.length)
+  print(leave([true, 8])); print(leave([false, 8]))
+  print(looping())
+  print(optionalPair(null)); print(optionalPair([true, 8])); print(optionalPair([false, 8]))
+  print(shape()); print(present(null)); print(present(deal))
+}

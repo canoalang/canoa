@@ -113,6 +113,7 @@ pub(crate) fn error_types(hir: &FileHir, panic: Diagnostic) -> FileTypes {
             pats: filled(body.pats.len(), error),
             match_subjects: Default::default(),
             pattern_variants: Default::default(),
+            pattern_fields: Default::default(),
             locals: filled(body.locals.len(), error),
             res: filled(body.exprs.len(), None),
             cfg: Cfg { blocks, entry },

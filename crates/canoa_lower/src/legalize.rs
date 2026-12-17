@@ -18,7 +18,6 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         declaration.native.swift_equatable = plain_enum && caps.target == Target::Swift;
         declaration.native.swift_hashable = plain_enum && caps.target == Target::Swift;
     }
-    let unit_enums: Vec<_> = types.iter().map(|(ty, _)| ir.is_plain_enum(ty)).collect();
     for item in &mut ir.items {
         if let ItemKind::Derived(derived) = &mut item.kind {
             derived.native = derived.kind == DerivedKind::Copy
@@ -37,7 +36,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                     target: caps.target,
                     ownership: ir.options.ownership,
                     types: &types,
-                    unit_enums: &unit_enums,
+                    decls: &ir.decls,
                     classes: &classes,
                     locals: &mut func.locals,
                     labels: Some(&mut func.labels),
@@ -66,7 +65,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         target: caps.target,
                         ownership: ir.options.ownership,
                         types: &types,
-                        unit_enums: &unit_enums,
+                        decls: &ir.decls,
                         classes: &classes,
                         locals: &mut state.locals,
                         labels: None,
@@ -86,7 +85,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         target: caps.target,
                         ownership: ir.options.ownership,
                         types: &types,
-                        unit_enums: &unit_enums,
+                        decls: &ir.decls,
                         classes: &classes,
                         locals: &mut state.locals,
                         labels: None,
@@ -116,7 +115,7 @@ struct Pass<'a> {
     target: Target,
     ownership: bool,
     types: &'a IdVec<TypeId, Type>,
-    unit_enums: &'a [bool],
+    decls: &'a IdVec<DeclId, TypeDecl>,
     classes: &'a IdVec<TypeId, TypeClass>,
     locals: &'a mut IdVec<LocalId, Local>,
     next: u32,
@@ -415,7 +414,7 @@ impl Pass<'_> {
                     self.expr(subject, &mut prefix);
                     if arms
                         .iter()
-                        .any(|arm| matches!(arm.pattern, Pattern::Bind { .. }))
+                        .any(|arm| crate::matching::has_bindings(&arm.pattern))
                     {
                         *subject = self.capture_value(subject.clone(), &mut prefix);
                     }
@@ -423,12 +422,12 @@ impl Pass<'_> {
                     let mut guards = Vec::new();
                     for arm in arms.iter_mut() {
                         let mut branch = Vec::new();
-                        if let Some(binding) = self.scalar_binding(&mut arm.pattern, subject) {
-                            if arm.guard.is_some() {
-                                branch.push(binding);
-                            } else {
-                                arm.body.stmts.insert(0, binding);
-                            }
+                        let mut bindings = self.pattern_bindings(&mut arm.pattern, subject);
+                        if arm.guard.is_some() {
+                            branch.append(&mut bindings);
+                        } else {
+                            bindings.append(&mut arm.body.stmts);
+                            arm.body.stmts = bindings;
                         }
                         if let Some(guard) = &mut arm.guard {
                             self.guard_expr(guard, &mut branch);
@@ -605,7 +604,7 @@ impl Pass<'_> {
         self.expr(subject, prefix);
         if arms
             .iter()
-            .any(|arm| matches!(arm.pattern, Pattern::Bind { .. }))
+            .any(|arm| crate::matching::has_bindings(&arm.pattern))
         {
             **subject = self.capture_value((**subject).clone(), prefix);
         }
@@ -619,14 +618,12 @@ impl Pass<'_> {
                 .any(|arm| crate::matching::value_test(&arm.pattern));
         for arm in arms.iter_mut() {
             let mut branch = Vec::new();
-            let binding = self.scalar_binding(&mut arm.pattern, subject);
+            let mut bindings = self.pattern_bindings(&mut arm.pattern, subject);
             let mut body = Vec::new();
-            if let Some(binding) = binding {
-                if arm.guard.is_some() {
-                    branch.push(binding);
-                } else {
-                    body.push(binding);
-                }
+            if arm.guard.is_some() {
+                branch.append(&mut bindings);
+            } else {
+                body.append(&mut bindings);
             }
             if let Some(guard) = &mut arm.guard {
                 self.guard_expr(guard, &mut branch);

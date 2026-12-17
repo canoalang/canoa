@@ -2,6 +2,46 @@
 use canoa_base::IdVec;
 use canoa_ir::*;
 
+#[derive(Clone, Copy)]
+pub(crate) struct PatternTypes<'a> {
+    pub types: &'a IdVec<TypeId, Type>,
+    pub decls: &'a IdVec<DeclId, TypeDecl>,
+}
+impl PatternTypes<'_> {
+    pub(crate) fn project(self, subject: &Expr, step: Step) -> Expr {
+        let mut value = subject.clone();
+        let ExprKind::Use { place, .. } = &mut value.kind else {
+            unreachable!("captured pattern subject")
+        };
+        if let Type::Optional(inner) = self.types[value.ty] {
+            place.steps.push(Step::Unwrap { proved: true });
+            value.ty = inner;
+        }
+        value.ty = match (&self.types[value.ty], &step) {
+            (Type::Tuple(parts), Step::Elem(index)) => parts[*index as usize],
+            (Type::Shape { args, .. }, Step::Field(index)) => args[*index as usize],
+            (Type::Named { decl, .. }, Step::Field(index)) => {
+                let DeclKind::Record { fields } = &self.decls[*decl].kind else {
+                    unreachable!("record pattern")
+                };
+                fields[*index as usize].ty
+            }
+            _ => unreachable!("checked structural pattern projection"),
+        };
+        place.steps.push(step);
+        value
+    }
+}
+
+pub(crate) fn has_bindings(pattern: &Pattern) -> bool {
+    match pattern {
+        Pattern::Bind { .. } => true,
+        Pattern::Tuple(parts) | Pattern::Or(parts) => parts.iter().any(has_bindings),
+        Pattern::Record(fields) => fields.iter().any(|(_, part)| has_bindings(part)),
+        _ => false,
+    }
+}
+
 fn statement(kind: StmtKind, origin: Origin) -> Stmt {
     Stmt {
         kind,
@@ -24,7 +64,7 @@ pub(crate) fn guard_fallthrough(
     arms: Vec<Arm>,
     guards: Vec<Vec<Stmt>>,
     label: LabelId,
-    types: &IdVec<TypeId, Type>,
+    schema: PatternTypes<'_>,
     origin: Origin,
     source_completes: Option<&[bool]>,
 ) -> Stmt {
@@ -36,7 +76,7 @@ pub(crate) fn guard_fallthrough(
     let mut closed = false;
     let last = arms.len() - 1;
     for (index, (arm, mut guard_prefix)) in arms.into_iter().zip(guards).enumerate() {
-        let test = scalar_test(types, &arm.pattern, &subject, origin);
+        let test = scalar_test(schema, &arm.pattern, &subject, origin);
         let always = matches!(test.kind, ExprKind::Lit(Lit::Bool(true)));
         let final_arm = index == last && always && arm.guard.is_none();
         let mut body = arm.body;
@@ -64,25 +104,30 @@ pub(crate) fn guard_fallthrough(
         // Source lowering keeps original declarations, including unreachable
         // ones, until native preparation can discard their local-table entries.
         if source_completes.is_none() {
-            crate::never::block(&mut body, types, &crate::locals::Quiet::conservative(types));
+            crate::never::block(
+                &mut body,
+                schema.types,
+                &crate::locals::Quiet::conservative(schema.types),
+            );
         }
-        if matches!(arm.pattern, Pattern::Bind { .. }) {
-            // Guard prefixes may read this binding before the arm body. Keep
-            // their common scope until native preparation makes the local.
-            stmts.push(statement(
-                StmtKind::Match {
-                    subject: subject.clone(),
-                    arms: vec![Arm {
-                        pattern: arm.pattern,
-                        guard: None,
-                        body,
-                    }],
-                    consumed: false,
-                },
-                origin,
-            ));
-            closed |= final_arm;
-        } else if always {
+        if has_bindings(&arm.pattern) {
+            // Retain canonical binding scope until native preparation creates locals.
+            body = Block {
+                stmts: vec![statement(
+                    StmtKind::Match {
+                        subject: subject.clone(),
+                        arms: vec![Arm {
+                            pattern: arm.pattern,
+                            guard: None,
+                            body,
+                        }],
+                        consumed: false,
+                    },
+                    origin,
+                )],
+            };
+        }
+        if always {
             if final_arm {
                 stmts.extend(body.stmts);
                 closed = true;
@@ -113,11 +158,12 @@ pub(crate) fn guard_fallthrough(
 }
 
 fn scalar_test(
-    types: &IdVec<TypeId, Type>,
+    schema: PatternTypes<'_>,
     pattern: &Pattern,
     subject: &Expr,
     origin: Origin,
 ) -> Expr {
+    let types = schema.types;
     let boolean = types
         .iter()
         .find_map(|(id, ty)| (*ty == Type::Bool).then_some(id))
@@ -152,11 +198,20 @@ fn scalar_test(
             };
             let kind = match pattern {
                 Pattern::Lit(value) => ExprKind::Lit(value.clone()),
-                Pattern::Variant { variant, .. } => ExprKind::Variant {
-                    ty: base,
-                    variant: *variant,
-                    payload: Vec::new(),
-                },
+                Pattern::Variant { variant, .. } => {
+                    let Type::Named { decl, .. } = types[base] else {
+                        unreachable!("checked enum pattern")
+                    };
+                    assert!(
+                        matches!(&schema.decls[decl].kind, DeclKind::Enum { variants, .. } if variants.iter().all(|variant| variant.fields.is_empty())),
+                        "V14: payload variant preparation is pending"
+                    );
+                    ExprKind::Variant {
+                        ty: base,
+                        variant: *variant,
+                        payload: Vec::new(),
+                    }
+                }
                 _ => unreachable!(),
             };
             let mut read = subject.clone();
@@ -191,10 +246,48 @@ fn scalar_test(
                 )
             }
         }
+        Pattern::Tuple(_) | Pattern::Record(_) => {
+            let parts: Vec<_> = match pattern {
+                Pattern::Tuple(parts) => parts
+                    .iter()
+                    .enumerate()
+                    .map(|(index, part)| (Step::Elem(index as u32), part))
+                    .collect(),
+                Pattern::Record(fields) => fields
+                    .iter()
+                    .map(|(index, part)| (Step::Field(*index), part))
+                    .collect(),
+                _ => unreachable!(),
+            };
+            let mut tests = Vec::new();
+            if matches!(types[subject.ty], Type::Optional(_)) {
+                tests.push(binary(BinOp::Ne, subject.clone(), null()));
+            }
+            for (step, part) in parts {
+                tests.push(scalar_test(
+                    schema,
+                    part,
+                    &schema.project(subject, step),
+                    origin,
+                ));
+            }
+            tests
+                .into_iter()
+                .reduce(|lhs, rhs| Expr {
+                    kind: ExprKind::And(Box::new(lhs), Box::new(rhs)),
+                    ty: boolean,
+                    origin,
+                })
+                .unwrap_or(Expr {
+                    kind: ExprKind::Lit(Lit::Bool(true)),
+                    ty: boolean,
+                    origin,
+                })
+        }
         Pattern::Or(parts) => {
             let mut tests = parts
                 .iter()
-                .map(|part| scalar_test(types, part, subject, origin));
+                .map(|part| scalar_test(schema, part, subject, origin));
             let first = tests.next().expect("nonempty alternatives");
             tests.fold(first, |lhs, rhs| Expr {
                 kind: ExprKind::Or(Box::new(lhs), Box::new(rhs)),
@@ -250,18 +343,13 @@ pub(crate) fn header_jumps(body: &mut Block, jump: &mut impl FnMut(&mut Option<L
     block(body, jump);
 }
 
-pub(crate) fn variant_test(pattern: &Pattern) -> bool {
-    match pattern {
-        Pattern::Variant { payload: None, .. } => true,
-        Pattern::Or(parts) => parts.iter().any(variant_test),
-        _ => false,
-    }
-}
-
 /// Strings and unit variants use value tests across native targets.
 pub(crate) fn value_test(pattern: &Pattern) -> bool {
     match pattern {
-        Pattern::Variant { payload: None, .. } | Pattern::Lit(Lit::Str(_)) => true,
+        Pattern::Variant { payload: None, .. }
+        | Pattern::Lit(Lit::Str(_))
+        | Pattern::Tuple(_)
+        | Pattern::Record(_) => true,
         Pattern::Or(parts) => parts.iter().any(value_test),
         _ => false,
     }
@@ -272,6 +360,8 @@ pub(crate) fn scalar_or_unit_pattern(pattern: &Pattern) -> bool {
         Pattern::Variant { payload: None, .. }
         | Pattern::Bind { .. }
         | Pattern::Lit(Lit::Str(_)) => true,
+        Pattern::Tuple(parts) => parts.iter().all(scalar_or_unit_pattern),
+        Pattern::Record(fields) => fields.iter().all(|(_, part)| scalar_or_unit_pattern(part)),
         Pattern::Or(parts) => parts.iter().all(|part| {
             matches!(
                 part,

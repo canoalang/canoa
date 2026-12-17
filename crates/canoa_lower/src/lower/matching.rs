@@ -49,6 +49,22 @@ impl Function<'_, '_> {
                 variant: self.typed.pattern_variants[&pat],
                 payload: None,
             },
+            h::Pat::Tuple(parts) => i::Pattern::Tuple(
+                parts
+                    .into_iter()
+                    .map(|part| self.match_pattern(part))
+                    .collect(),
+            ),
+            h::Pat::Record(fields) => {
+                let indices = self.typed.pattern_fields[&pat].clone();
+                let mut fields: Vec<_> = fields
+                    .into_iter()
+                    .zip(indices)
+                    .map(|((_, part), index)| (index, self.match_pattern(part)))
+                    .collect();
+                fields.sort_by_key(|(index, _)| *index);
+                i::Pattern::Record(fields)
+            }
             h::Pat::Lit(h::Lit::Null) => i::Pattern::Null,
             h::Pat::Lit(value) => {
                 let ty = self.ctx.type_ids[self.typed.pats[pat].index()];
@@ -103,7 +119,10 @@ impl Function<'_, '_> {
             arms,
             guards,
             label,
-            &self.ctx.out.types,
+            crate::matching::PatternTypes {
+                types: &self.ctx.out.types,
+                decls: &self.ctx.out.decls,
+            },
             i::Origin::Made(origin_span(origin)),
             Some(completes),
         )
