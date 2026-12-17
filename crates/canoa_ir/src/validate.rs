@@ -14,6 +14,35 @@ fn require(ok: bool, check: &str, origin: Origin) {
 
 pub fn validate(ir: &FileIr) {
     let origin = Origin::Made(canoa_base::Span::default());
+    require(ir.options.tests || ir.tests.is_empty(), "V2", origin);
+    let mut test_items = FxHashSet::default();
+    let mut test_names = FxHashSet::default();
+    for test in &ir.tests {
+        require(
+            test_items.insert(test.item) && (test.item.0 as usize) < ir.items.len(),
+            "V1",
+            origin,
+        );
+        require(
+            test.line > 0
+                && !test.name.is_empty()
+                && !test.name.chars().any(|c| c <= '\u{1f}' || c == '\u{7f}')
+                && test_names.insert(&test.name),
+            "V2",
+            origin,
+        );
+        let ItemKind::Fn(function) = &ir.items[test.item.0 as usize].kind else {
+            panic!("V3 at {origin:?}")
+        };
+        require((function.result.0 as usize) < ir.types.len(), "V1", origin);
+        require(
+            function.params.is_empty()
+                && function.type_params.is_empty()
+                && ir.types[function.result] == Type::Void,
+            "V3",
+            origin,
+        );
+    }
     require(ir.types.len() == ir.classes.len(), "V2", origin);
     let mut seen = FxHashSet::default();
     for (_, t) in ir.types.iter() {
@@ -24,11 +53,7 @@ pub fn validate(ir: &FileIr) {
         }
         if let Type::Array(element) = t {
             require((element.0 as usize) < ir.types.len(), "V1", origin);
-            require(
-                !matches!(ir.types[*element], Type::Void | Type::Never),
-                "V3",
-                origin,
-            );
+            require(!matches!(ir.types[*element], Type::Void), "V3", origin);
         }
         if let Type::Tuple(parts) = t {
             require((2..=6).contains(&parts.len()), "V2", origin);
@@ -45,7 +70,11 @@ pub fn validate(ir: &FileIr) {
                 "V1",
                 origin,
             );
-            require(args.is_empty(), "V3", origin);
+            require(
+                args.len() == ir.decls[*decl].type_params.len(),
+                "V3",
+                origin,
+            );
         }
     }
     // Validate graph edges before the shared capability analysis follows them.
@@ -131,6 +160,7 @@ pub fn validate(ir: &FileIr) {
                     &mut visited,
                     &mut copies,
                 );
+                v.type_params = &f.type_params;
                 v.ty(f.result, item.origin);
                 for p in &f.params {
                     v.declare(p.local, true, item.origin);
@@ -141,19 +171,27 @@ pub fn validate(ir: &FileIr) {
                     );
                 }
                 if let ItemKind::Derived(derived) = &item.kind
-                    && matches!(derived.kind, DerivedKind::Eq | DerivedKind::Cmp)
+                    && matches!(
+                        derived.kind,
+                        DerivedKind::Eq | DerivedKind::Cmp | DerivedKind::Show | DerivedKind::Inner
+                    )
                 {
                     v.ty(derived.of, item.origin);
                     if derived.kind == DerivedKind::Cmp {
                         require(comparable[derived.of.0 as usize], "V3", item.origin);
                     }
                     require(
-                        f.params.len() == 2
+                        f.params.len()
+                            == if matches!(derived.kind, DerivedKind::Show | DerivedKind::Inner) {
+                                1
+                            } else {
+                                2
+                            }
                             && ir.types[f.result]
-                                == if derived.kind == DerivedKind::Eq {
-                                    Type::Bool
-                                } else {
-                                    Type::Int
+                                == match derived.kind {
+                                    DerivedKind::Eq => Type::Bool,
+                                    DerivedKind::Cmp => Type::Int,
+                                    _ => Type::String,
                                 },
                         "V3",
                         item.origin,
@@ -201,7 +239,14 @@ pub fn validate(ir: &FileIr) {
     );
     for copy in &ir.copy_fns {
         require((copy.of.0 as usize) < ir.types.len(), "V1", origin);
-        require(ir.classes[copy.of] == TypeClass::Owned, "V3", origin);
+        require(
+            copy.type_args
+                .iter()
+                .all(|ty| (ty.0 as usize) < ir.types.len()),
+            "V1",
+            origin,
+        );
+        require(ir.needs_value_copy(copy.of), "V3", origin);
         let empty_locals = IdVec::new();
         let empty_labels = IdVec::new();
         let mut visitor = Visitor::new(
@@ -222,17 +267,71 @@ pub fn validate(ir: &FileIr) {
             unreachable!()
         };
         require(
-            func.params.len() == 1 && func.result == copy.of,
+            func.params.len() == 1
+                && func.type_params.len() == copy.type_args.len()
+                && ir.substitute_type(func.result, &copy.type_args) == Some(copy.of),
             "V3",
             origin,
         );
         require(
-            func.locals[func.params[0].local].ty == copy.of,
+            ir.substitute_type(func.locals[func.params[0].local].ty, &copy.type_args)
+                == Some(copy.of),
             "V3",
             origin,
         );
+        // Open copy applications live in a symbolic binder scope; consuming calls
+        // separately validate the dictionaries against their actual function binders.
+        let count = ir
+            .types
+            .iter()
+            .filter_map(|(_, ty)| match ty {
+                Type::Param(index) => Some(*index as usize + 1),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        let symbolic: Vec<_> = (0..count)
+            .map(|index| TypeParam {
+                name: Name::User(format!("T{index}").into()),
+                constraints: CapSet {
+                    equatable: true,
+                    ..Default::default()
+                },
+                needs: [DerivedKind::Copy, DerivedKind::Eq]
+                    .into_iter()
+                    .map(|kind| HiddenParam {
+                        kind: HiddenKind::Derived(kind),
+                        unused: false,
+                    })
+                    .collect(),
+            })
+            .collect();
+        visitor.type_params = &symbolic;
+        let needs: Vec<_> = func
+            .type_params
+            .iter()
+            .enumerate()
+            .flat_map(|(index, param)| param.needs.iter().map(move |need| (index, need.kind)))
+            .collect();
+        require(needs.len() == copy.hidden.len(), "V3", origin);
+        for ((index, kind), argument) in needs.into_iter().zip(&copy.hidden) {
+            require(
+                argument.kind == kind && copy.type_args.get(index) == Some(&argument.of),
+                "V3",
+                origin,
+            );
+            visitor.hidden_argument(argument, origin);
+        }
     }
-    for (_, declaration) in ir.decls.iter() {
+    for (id, declaration) in ir.decls.iter() {
+        if matches!(declaration.kind, DeclKind::Opaque) {
+            require(
+                declaration.name == Name::Made(MadeName::Error)
+                    && declaration.type_params.is_empty(),
+                "V3",
+                origin,
+            );
+        }
         if let DeclKind::Enum {
             variants,
             raw,
@@ -240,7 +339,11 @@ pub fn validate(ir: &FileIr) {
         } = &declaration.kind
         {
             require(!variants.is_empty(), "V2", origin);
-            require(raw.is_none(), "V3", origin);
+            require(
+                raw.is_none() || variants.iter().all(|variant| variant.fields.is_empty()),
+                "V3",
+                origin,
+            );
             require(
                 !*swift_moved_case
                     || (declaration.vis != Vis::Public
@@ -249,17 +352,14 @@ pub fn validate(ir: &FileIr) {
                 origin,
             );
             let unit = variants.iter().all(|variant| variant.fields.is_empty());
-            let copy = variants
-                .iter()
-                .flat_map(|variant| &variant.fields)
-                .all(|field| !field.indirect && ir.classes[field.ty] == TypeClass::Plain);
+            let copy = ir.rust_enum_copyable(id);
             let rust = ir.legal_for == Some(canoa_base::Target::Rust);
             let swift = ir.legal_for == Some(canoa_base::Target::Swift);
             let native = declaration.native;
             require(
                 native.rust_clone == rust
                     && native.rust_copy == (rust && copy)
-                    && native.rust_partial_eq == (rust && unit)
+                    && native.rust_partial_eq == rust
                     && native.rust_eq_hash == (rust && unit)
                     && native.swift_equatable == (swift && unit)
                     && native.swift_hashable == (swift && unit),
@@ -267,6 +367,7 @@ pub fn validate(ir: &FileIr) {
                 origin,
             );
             let mut names = FxHashSet::default();
+            let mut raw_values = FxHashSet::default();
             for variant in variants {
                 require(names.insert(&variant.name), "V2", origin);
                 let mut fields = FxHashSet::default();
@@ -279,7 +380,31 @@ pub fn validate(ir: &FileIr) {
                     );
                     require(!field.optional && field.default.is_none(), "V3", origin);
                 }
-                require(variant.raw.is_none(), "V3", origin);
+                require(
+                    matches!(
+                        (raw, &variant.raw),
+                        (None, None)
+                            | (Some(RawKind::String), Some(Lit::Str(_)))
+                            | (Some(RawKind::Int), Some(Lit::Int(_)))
+                    ),
+                    "V3",
+                    origin,
+                );
+                if let Some(value) = &variant.raw {
+                    let key = match value {
+                        Lit::Str(value) => value.to_string(),
+                        Lit::Int(value) => {
+                            require(
+                                (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(value),
+                                "V3",
+                                origin,
+                            );
+                            value.to_string()
+                        }
+                        _ => unreachable!("validated raw literal"),
+                    };
+                    require(raw_values.insert(key), "V2", origin);
+                }
             }
         }
         let fields = declaration.kind.fields();
@@ -393,6 +518,7 @@ struct Visitor<'a, 'b> {
     locals: &'a IdVec<LocalId, Local>,
     labels: &'a IdVec<LabelId, Name>,
     result: Option<TypeId>,
+    void_try_statement: bool,
     declared: Vec<bool>,
     available: Vec<bool>,
     initialized: Vec<bool>,
@@ -404,6 +530,7 @@ struct Visitor<'a, 'b> {
     block_exits: FxHashMap<LabelId, Vec<Vec<bool>>>,
     reachable: bool,
     scratch: FxHashSet<LocalId>,
+    type_params: &'a [TypeParam],
     next_temp: u32,
     next_label: u32,
     others: &'b mut Vec<OtherId>,
@@ -425,6 +552,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             locals,
             labels,
             result,
+            void_try_statement: false,
             declared: vec![false; locals.len()],
             available: vec![false; locals.len()],
             initialized: vec![false; locals.len()],
@@ -436,6 +564,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             block_exits: FxHashMap::default(),
             reachable: true,
             scratch: FxHashSet::default(),
+            type_params: &[],
             next_temp: 1,
             next_label: 1,
             others,
@@ -444,6 +573,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
     }
     fn ty(&self, t: TypeId, o: Origin) -> &Type {
         require((t.0 as usize) < self.ir.types.len(), "V1", o);
+        if let Type::Param(index) = self.ir.types[t] {
+            require((index as usize) < self.type_params.len(), "V3", o);
+        }
         &self.ir.types[t]
     }
     fn same(&self, actual: TypeId, want: TypeId, o: Origin) {
@@ -459,6 +591,39 @@ impl<'a, 'b> Visitor<'a, 'b> {
             o,
         );
     }
+    fn same_bound(&self, actual: TypeId, want: TypeId, bindings: &[TypeId], origin: Origin) {
+        match (&self.ir.types[actual], &self.ir.types[want]) {
+            (_, Type::Param(index)) => {
+                require((*index as usize) < bindings.len(), "V3", origin);
+                self.same(actual, bindings[*index as usize], origin);
+            }
+            (Type::Optional(actual), Type::Optional(want))
+            | (Type::Array(actual), Type::Array(want)) => {
+                self.same_bound(*actual, *want, bindings, origin)
+            }
+            (_, Type::Optional(want)) => self.same_bound(actual, *want, bindings, origin),
+            (Type::Shape { shape: a, args: aa }, Type::Shape { shape: b, args: bb }) => {
+                require(a == b && aa.len() == bb.len(), "V3", origin);
+                for (a, b) in aa.iter().zip(bb) {
+                    self.same_bound(*a, *b, bindings, origin);
+                }
+            }
+            (Type::Named { decl: a, args: aa }, Type::Named { decl: b, args: bb }) => {
+                require(a == b && aa.len() == bb.len(), "V3", origin);
+                for (a, b) in aa.iter().zip(bb) {
+                    self.same_bound(*a, *b, bindings, origin);
+                }
+            }
+            (Type::Tuple(a), Type::Tuple(b)) => {
+                require(a.len() == b.len(), "V3", origin);
+                for (a, b) in a.iter().zip(b) {
+                    self.same_bound(*a, *b, bindings, origin);
+                }
+            }
+            _ => self.same(actual, want, origin),
+        }
+    }
+
     fn is(&self, t: TypeId, want: Type, o: Origin) {
         require(
             *self.ty(t, o) == want || *self.ty(t, o) == Type::Never,
@@ -549,9 +714,11 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         .get(*variant as usize)
                         .map(|variant| &variant.fields);
                     require(fields.is_some(), "V1", o);
-                    let field = fields.expect("variant").get(*field as usize);
-                    require(field.is_some(), "V1", o);
-                    field.expect("payload field").ty
+                    let payload = fields.expect("variant").get(*field as usize);
+                    require(payload.is_some(), "V1", o);
+                    self.ir
+                        .enum_variant_field(ty, *variant as usize, *field as usize)
+                        .expect("applied enum payload")
                 }
                 Step::Elem(index) => match self.ty(ty, o) {
                     Type::Tuple(parts) if (*index as usize) < parts.len() => parts[*index as usize],
@@ -568,7 +735,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     self.expr(index);
                     self.is(index.ty, Type::Int, index.origin);
                     require(
-                        check.elem_may_be_null == matches!(self.ty(element, o), Type::Optional(_)),
+                        check.elem_may_be_null
+                            == matches!(self.ty(element, o), Type::Optional(_) | Type::Param(_)),
                         "V3",
                         o,
                     );
@@ -583,6 +751,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 },
             };
         }
+        require(self.ir.types[ty] != Type::Void, "V3", o);
         ty
     }
     fn require_writable(&self, place: &Place, origin: Origin) {
@@ -600,6 +769,128 @@ impl<'a, 'b> Visitor<'a, 'b> {
             require(self.scratch.insert(id), "V15", o);
         }
     }
+    fn hidden_argument(&mut self, argument: &HiddenArg, origin: Origin) {
+        self.ty(argument.of, origin);
+        for argument in &argument.type_args {
+            self.ty(*argument, origin);
+        }
+        let HiddenKind::Derived(kind) = argument.kind;
+        if let Some(reference) = argument.item {
+            self.item(reference, origin);
+            let derived = match reference {
+                ItemRef::Own(id) => match &self.ir.items[id.0 as usize].kind {
+                    ItemKind::Derived(value) => Some(value),
+                    _ => None,
+                },
+                ItemRef::Other(id) => match &self.ir.others[id].kind {
+                    OtherKind::Derived(value) => Some(value),
+                    _ => None,
+                },
+            };
+            require(
+                derived.is_some_and(|value| {
+                    value.kind == kind
+                        && self.ir.substitute_type(value.of, &argument.type_args)
+                            == Some(argument.of)
+                }),
+                "V3",
+                origin,
+            );
+            let head = &derived.expect("validated dictionary").func;
+            require(
+                argument.type_args.len() == head.type_params.len(),
+                "V3",
+                origin,
+            );
+            require(
+                head.params.len()
+                    == if matches!(kind, DerivedKind::Eq | DerivedKind::Cmp) {
+                        2
+                    } else {
+                        1
+                    },
+                "V3",
+                origin,
+            );
+            require(
+                head.params.iter().all(|param| {
+                    param.mode == ParamMode::Read
+                        && self
+                            .ir
+                            .substitute_type(head.locals[param.local].ty, &argument.type_args)
+                            == Some(argument.of)
+                }),
+                "V3",
+                origin,
+            );
+            require(
+                if kind == DerivedKind::Copy {
+                    self.ir.substitute_type(head.result, &argument.type_args) == Some(argument.of)
+                } else {
+                    self.ir.types[head.result]
+                        == match kind {
+                            DerivedKind::Eq => Type::Bool,
+                            DerivedKind::Cmp => Type::Int,
+                            _ => Type::String,
+                        }
+                },
+                "V3",
+                origin,
+            );
+            let needs: Vec<_> = head
+                .type_params
+                .iter()
+                .enumerate()
+                .flat_map(|(index, param)| param.needs.iter().map(move |need| (index, need.kind)))
+                .collect();
+            require(needs.len() == argument.hidden.len(), "V3", origin);
+            for ((index, kind), nested) in needs.into_iter().zip(&argument.hidden) {
+                require(
+                    nested.kind == kind && argument.type_args.get(index) == Some(&nested.of),
+                    "V3",
+                    origin,
+                );
+                self.hidden_argument(nested, origin);
+            }
+        } else {
+            require(
+                argument.hidden.is_empty() && argument.type_args.is_empty(),
+                "V3",
+                origin,
+            );
+            if let Type::Param(index) = self.ir.types[argument.of] {
+                require(
+                    self.type_params.get(index as usize).is_some_and(|param| {
+                        param.needs.iter().any(|need| need.kind == argument.kind)
+                    }),
+                    "V3",
+                    origin,
+                );
+            } else {
+                require(
+                    kind == DerivedKind::Copy && self.ir.classes[argument.of] != TypeClass::Owned
+                        || matches!(
+                            kind,
+                            DerivedKind::Eq | DerivedKind::Show | DerivedKind::Inner
+                        ) && self.ir.is_error(argument.of)
+                        || matches!(
+                            self.ir.types[argument.of],
+                            Type::Never
+                                | Type::Void
+                                | Type::Bool
+                                | Type::Int
+                                | Type::Float
+                                | Type::String
+                                | Type::Char
+                        ),
+                    "V3",
+                    origin,
+                );
+                require(kind != DerivedKind::Cmp, "V3", origin);
+            }
+        }
+    }
+
     fn expr(&mut self, e: &Expr) {
         require(!matches!(e.kind, ExprKind::Exit(_)), "V6", e.origin);
         self.expr_inner(e, false);
@@ -645,7 +936,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         self.ir
                             .copy_fns
                             .binary_search_by_key(&local.ty, |copy| copy.of)
-                            .is_ok(),
+                            .is_ok()
+                            || matches!(self.ir.types[local.ty], Type::Param(index) if
+                                self.type_params.get(index as usize).is_some_and(|param|
+                                    param.needs.iter().any(|need| need.kind == HiddenKind::Derived(DerivedKind::Copy)))),
                         "V11",
                         local.origin,
                     );
@@ -685,6 +979,45 @@ impl<'a, 'b> Visitor<'a, 'b> {
         check_origin(e.origin);
         self.ty(e.ty, e.origin);
         match &e.kind {
+            ExprKind::Try(operand) => {
+                let statement = std::mem::replace(&mut self.void_try_statement, false);
+                require(
+                    self.ir.types[e.ty] != Type::Void || statement,
+                    "V3",
+                    e.origin,
+                );
+                require(
+                    self.ir.legal_for.is_none()
+                        || self.ir.legal_for == Some(canoa_base::Target::Rust),
+                    "V3",
+                    e.origin,
+                );
+                let Type::Named { decl, args } = &self.ir.types[operand.ty] else {
+                    panic!("V3: try operand")
+                };
+                require(
+                    self.ir.decls[*decl].name == Name::Made(MadeName::Result)
+                        && args.len() == 2
+                        && args[0] == e.ty,
+                    "V3",
+                    e.origin,
+                );
+                let Some(Type::Named {
+                    decl: output,
+                    args: result,
+                }) = self.result.map(|ty| &self.ir.types[ty])
+                else {
+                    panic!("V3: try result")
+                };
+                require(
+                    self.ir.decls[*output].name == Name::Made(MadeName::Result)
+                        && result.len() == 2
+                        && result[1] == args[1],
+                    "V3",
+                    e.origin,
+                );
+                self.expr(operand);
+            }
             ExprKind::Lit(Lit::Null) => require(
                 matches!(self.ty(e.ty, e.origin), Type::Optional(_)),
                 "V3",
@@ -698,6 +1031,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     Lit::Int(_) => Type::Int,
                     Lit::Float(_) => Type::Float,
                     Lit::Str(_) => Type::String,
+                    Lit::Char(_) => Type::Char,
                 },
                 e.origin,
             ),
@@ -762,71 +1096,32 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             | Intrinsic::ArrayMax
                     )
                 );
-                let expected_kind = if ordering {
+                let filled = matches!(c.callee, Callee::Intrinsic(Intrinsic::ArrayFilled));
+                let expected_kind = if filled {
+                    DerivedKind::Copy
+                } else if ordering {
                     DerivedKind::Cmp
                 } else {
                     DerivedKind::Eq
                 };
                 require(
-                    c.hidden.len() == usize::from(search || ordering),
+                    matches!(c.callee, Callee::Fn(_))
+                        || filled && c.hidden.len() <= 1
+                        || c.hidden.len() == usize::from(search || ordering),
                     "V3",
                     e.origin,
                 );
-                for argument in &c.hidden {
-                    self.ty(argument.of, e.origin);
+                for argument in c
+                    .hidden
+                    .iter()
+                    .filter(|_| !matches!(c.callee, Callee::Fn(_)))
+                {
                     require(
-                        argument.kind == HiddenKind::Derived(expected_kind)
-                            && argument.hidden.is_empty(),
+                        argument.kind == HiddenKind::Derived(expected_kind),
                         "V3",
                         e.origin,
                     );
-                    if let Some(reference) = argument.item {
-                        self.item(reference, e.origin);
-                        let derived = match reference {
-                            ItemRef::Own(id) => match &self.ir.items[id.0 as usize].kind {
-                                ItemKind::Derived(derived) => Some(derived),
-                                _ => None,
-                            },
-                            ItemRef::Other(id) => match &self.ir.others[id].kind {
-                                OtherKind::Derived(derived) => Some(derived),
-                                _ => None,
-                            },
-                        };
-                        require(
-                            derived.is_some_and(|derived| {
-                                derived.kind == expected_kind && derived.of == argument.of
-                            }),
-                            "V3",
-                            e.origin,
-                        );
-                        let derived = derived.expect("validated equality item");
-                        let head = &derived.func;
-                        require(
-                            head.params.len() == 2
-                                && self.ir.types[head.result]
-                                    == if ordering { Type::Int } else { Type::Bool },
-                            "V3",
-                            e.origin,
-                        );
-                        require(
-                            head.params.iter().all(|param| {
-                                param.mode == ParamMode::Read
-                                    && head.locals[param.local].ty == argument.of
-                            }),
-                            "V3",
-                            e.origin,
-                        );
-                    } else {
-                        require(!ordering, "V3", e.origin);
-                        require(
-                            matches!(
-                                self.ir.types[argument.of],
-                                Type::Bool | Type::Int | Type::Float | Type::String
-                            ),
-                            "V3",
-                            e.origin,
-                        );
-                    }
+                    self.hidden_argument(argument, e.origin);
                 }
                 for arg in &c.args {
                     match arg {
@@ -852,13 +1147,72 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             require(false, "V3", e.origin);
                             unreachable!()
                         };
-                        require(c.args.len() == f.params.len(), "V3", e.origin);
+                        require(
+                            c.args.len() == f.params.len()
+                                && c.type_args.len() == f.type_params.len(),
+                            "V3",
+                            e.origin,
+                        );
+                        let needs: Vec<_> = f
+                            .type_params
+                            .iter()
+                            .enumerate()
+                            .flat_map(|(index, param)| {
+                                param.needs.iter().map(move |need| (index, need.kind))
+                            })
+                            .collect();
+                        require(needs.len() == c.hidden.len(), "V3", e.origin);
+                        for ((index, kind), argument) in needs.into_iter().zip(&c.hidden) {
+                            require(argument.kind == kind, "V3", e.origin);
+                            self.same(argument.of, c.type_args[index], e.origin);
+                            self.hidden_argument(argument, e.origin);
+                        }
                         for (arg, p) in c.args.iter().zip(&f.params) {
                             let a = arg.as_value().expect("validated value argument");
                             require((p.local.0 as usize) < f.locals.len(), "V1", e.origin);
-                            self.same(a.ty, f.locals[p.local].ty, a.origin);
+                            self.same_bound(a.ty, f.locals[p.local].ty, &c.type_args, a.origin);
                         }
-                        self.same(e.ty, f.result, e.origin);
+                        self.same_bound(e.ty, f.result, &c.type_args, e.origin);
+                    }
+                    Callee::Hidden { kind, param } => {
+                        require((param as usize) < self.type_params.len(), "V3", e.origin);
+                        require(
+                            self.type_params[param as usize]
+                                .needs
+                                .iter()
+                                .any(|need| need.kind == HiddenKind::Derived(kind)),
+                            "V3",
+                            e.origin,
+                        );
+                        require(
+                            c.type_args.is_empty()
+                                && c.hidden.is_empty()
+                                && c.args.len()
+                                    == if matches!(kind, DerivedKind::Eq | DerivedKind::Cmp) {
+                                        2
+                                    } else {
+                                        1
+                                    },
+                            "V3",
+                            e.origin,
+                        );
+                        for argument in &c.args {
+                            let argument = argument.as_value().expect("hidden value argument");
+                            self.is(argument.ty, Type::Param(param), argument.origin);
+                        }
+                        if kind == DerivedKind::Copy {
+                            self.is(e.ty, Type::Param(param), e.origin)
+                        } else {
+                            self.is(
+                                e.ty,
+                                match kind {
+                                    DerivedKind::Eq => Type::Bool,
+                                    DerivedKind::Cmp => Type::Int,
+                                    _ => Type::String,
+                                },
+                                e.origin,
+                            )
+                        }
                     }
                     Callee::Intrinsic(key) => self.intrinsic(key, c, e),
                 }
@@ -899,13 +1253,26 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 payload,
             } => {
                 self.same(e.ty, *ty, e.origin);
-                let variants = self.ir.enum_variants(*ty).expect("V3: enum variant type");
+                let variants = self.ir.enum_variants(*ty).unwrap_or_else(|| {
+                    panic!("V3: enum variant type {ty:?}: {:?}", self.ir.types[*ty])
+                });
                 require((*variant as usize) < variants.len(), "V3", e.origin);
                 let fields = &variants[*variant as usize].fields;
-                require(payload.len() == fields.len(), "V3", e.origin);
-                for (value, field) in payload.iter().zip(fields) {
+                require(
+                    payload.len() == fields.len() && !self.ir.is_void_result_ok(*ty, *variant)
+                        || payload.is_empty() && self.ir.is_void_result_ok(*ty, *variant),
+                    "V3",
+                    e.origin,
+                );
+                for (index, value) in payload.iter().enumerate() {
                     self.expr(value);
-                    self.same(value.ty, field.ty, value.origin);
+                    self.same(
+                        value.ty,
+                        self.ir
+                            .enum_variant_field(*ty, *variant as usize, index)
+                            .expect("applied enum payload"),
+                        value.origin,
+                    );
                 }
             }
             ExprKind::Record { ty, fields } => {
@@ -984,13 +1351,18 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 require(
                     if comparison {
                         if matches!(op, BinOp::Eq | BinOp::Ne) {
-                            matches!(operand, Type::Bool | Type::Int | Type::Float | Type::String)
-                                || self.ir.is_plain_enum(lhs.ty)
+                            matches!(
+                                operand,
+                                Type::Bool | Type::Int | Type::Float | Type::String | Type::Char
+                            ) || self.ir.is_plain_enum(lhs.ty)
                                 || matches!(operand, Type::Optional(_))
                                     && (matches!(lhs.kind, ExprKind::Lit(Lit::Null))
                                         || matches!(rhs.kind, ExprKind::Lit(Lit::Null)))
                         } else {
-                            matches!(operand, Type::Bool | Type::Int | Type::Float | Type::String)
+                            matches!(
+                                operand,
+                                Type::Bool | Type::Int | Type::Float | Type::String | Type::Char
+                            )
                         }
                     } else {
                         matches!(operand, Type::Int | Type::Float)
@@ -1158,6 +1530,49 @@ impl<'a, 'b> Visitor<'a, 'b> {
         if let Some(target) = self.ir.legal_for {
             require(info(key).targets.contains(target), "V7", e.origin);
         }
+        if matches!(
+            key,
+            Intrinsic::ErrorFrom
+                | Intrinsic::ErrorName
+                | Intrinsic::ErrorMessage
+                | Intrinsic::ErrorEq
+                | Intrinsic::ErrorShow
+        ) {
+            let count = if matches!(key, Intrinsic::ErrorFrom | Intrinsic::ErrorEq) {
+                2
+            } else {
+                1
+            };
+            require(
+                c.args.len() == count && c.type_args.is_empty() && c.hidden.is_empty(),
+                "V3",
+                e.origin,
+            );
+            for argument in &c.args {
+                let Some(value) = argument.as_value() else {
+                    panic!("V3: error intrinsic value")
+                };
+                require(
+                    if key == Intrinsic::ErrorFrom {
+                        self.ir.types[value.ty] == Type::String
+                    } else {
+                        self.ir.is_error(value.ty)
+                    },
+                    "V3",
+                    value.origin,
+                );
+            }
+            require(
+                match key {
+                    Intrinsic::ErrorFrom => self.ir.is_error(e.ty),
+                    Intrinsic::ErrorEq => self.ir.types[e.ty] == Type::Bool,
+                    _ => self.ir.types[e.ty] == Type::String,
+                },
+                "V3",
+                e.origin,
+            );
+            return;
+        }
         if key == Intrinsic::ArrayJoin {
             require(c.args.len() == 2 && c.type_args.is_empty(), "V3", e.origin);
             let Some(receiver) = c.args[0].as_value() else {
@@ -1169,7 +1584,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 unreachable!()
             };
             require(
-                matches!(self.ty(receiver.ty, e.origin), Type::Array(element) if matches!(self.ir.types[*element], Type::Bool | Type::Int | Type::Float | Type::String)),
+                matches!(self.ty(receiver.ty, e.origin), Type::Array(element) if matches!(self.ir.types[*element], Type::Bool | Type::Int | Type::Float | Type::String | Type::Char)),
                 "V3",
                 e.origin,
             );
@@ -1434,7 +1849,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::MathTrunc
             | Intrinsic::MathRound
             | Intrinsic::MathSqrt
-            | Intrinsic::StringCount => 1,
+            | Intrinsic::StringCount
+            | Intrinsic::CoreTestQuote
+            | Intrinsic::CoreTestCheck => 1,
             Intrinsic::CoreAssert => {
                 if args.len() == 1 {
                     1
@@ -1442,7 +1859,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     2
                 }
             }
-            Intrinsic::IntDiv => 2,
+            Intrinsic::IntDiv | Intrinsic::CoreTestFail => 2,
+            Intrinsic::CoreTestFailEqual => 3,
             Intrinsic::CoreTrap => {
                 if args.is_empty() {
                     0
@@ -1454,7 +1872,16 @@ impl<'a, 'b> Visitor<'a, 'b> {
         };
         require(args.len() == count, "V3", e.origin);
         let result = match key {
-            Intrinsic::CorePrint | Intrinsic::CoreAssert => Type::Void,
+            Intrinsic::CorePrint
+            | Intrinsic::CoreAssert
+            | Intrinsic::CoreTestFail
+            | Intrinsic::CoreTestFailEqual => Type::Void,
+            Intrinsic::ErrorFrom
+            | Intrinsic::ErrorName
+            | Intrinsic::ErrorMessage
+            | Intrinsic::ErrorEq
+            | Intrinsic::ErrorShow => unreachable!("error intrinsic handled above"),
+            Intrinsic::CoreTestCheck => Type::Bool,
             Intrinsic::CoreTrap => Type::Never,
             Intrinsic::IntParse => unreachable!("optional result handled above"),
             Intrinsic::IntConstruct
@@ -1470,7 +1897,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::FloatNaN
             | Intrinsic::FloatInfinity
             | Intrinsic::MathSqrt => Type::Float,
-            Intrinsic::StringConstruct => Type::String,
+            Intrinsic::StringConstruct | Intrinsic::CoreTestQuote => Type::String,
             Intrinsic::ArrayLength
             | Intrinsic::ArrayPush
             | Intrinsic::ArrayAt
@@ -1510,8 +1937,28 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     };
                     matches!(
                         display,
-                        Type::Bool | Type::Int | Type::Float | Type::String | Type::Never
+                        Type::Bool
+                            | Type::Int
+                            | Type::Float
+                            | Type::String
+                            | Type::Char
+                            | Type::Never
                     )
+                }
+                Intrinsic::CoreTestCheck => *t == Type::Bool,
+                Intrinsic::CoreTestFail => {
+                    if n == 0 {
+                        *t == Type::String
+                    } else {
+                        *t == Type::Int
+                    }
+                }
+                Intrinsic::CoreTestFailEqual => {
+                    if n == 2 {
+                        *t == Type::Int
+                    } else {
+                        *t == Type::String
+                    }
                 }
                 Intrinsic::CoreAssert => {
                     if n == 0 {
@@ -1520,7 +1967,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         *t == Type::String
                     }
                 }
-                Intrinsic::CoreTrap | Intrinsic::StringCount => *t == Type::String,
+                Intrinsic::CoreTrap | Intrinsic::StringCount | Intrinsic::CoreTestQuote => {
+                    *t == Type::String
+                }
                 Intrinsic::IntDiv => *t == Type::Int,
                 Intrinsic::IntConstruct | Intrinsic::FloatConstruct => {
                     matches!(t, Type::Int | Type::Float)
@@ -1616,7 +2065,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     }
                 }
                 StmtKind::Expr(e) | StmtKind::Drop(e) => {
+                    self.void_try_statement =
+                        matches!(st.kind, StmtKind::Expr(_)) && matches!(e.kind, ExprKind::Try(_));
                     self.whole_expr(e);
+                    self.void_try_statement = false;
                     if self.ty(e.ty, e.origin) == &Type::Never {
                         completes = false;
                     }
@@ -1734,13 +2186,18 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 } => {
                     self.expr(over);
                     self.scratch(*scratch, st.origin);
+                    let mutable_object = match self.ty(self.local(*local, st.origin).ty, st.origin)
+                    {
+                        Type::Array(_) | Type::Shape { .. } => true,
+                        Type::Named { decl, .. } => {
+                            matches!(self.ir.decls[*decl].kind, DeclKind::Record { .. })
+                        }
+                        _ => false,
+                    };
                     let index_loop = matches!(kind, LoopKind::Mut(MutPass::InPlace))
                         && (self.ir.legal_for == Some(canoa_base::Target::Swift)
                             || self.ir.legal_for == Some(canoa_base::Target::Ts)
-                                && !matches!(
-                                    self.ty(self.local(*local, st.origin).ty, st.origin),
-                                    Type::Array(_) | Type::Named { .. } | Type::Shape { .. }
-                                )
+                                && !mutable_object
                             || self.ir.legal_for == Some(canoa_base::Target::Ts)
                                 && self.ir.classes[self.local(*local, st.origin).ty]
                                     == TypeClass::Plain);

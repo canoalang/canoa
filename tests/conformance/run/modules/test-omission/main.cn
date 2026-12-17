@@ -1,0 +1,20 @@
+let count: int = 0
+
+fn onlyTest(): int {
+  count++
+  return count
+}
+
+public fn preview(value: int): int {
+  return value + 1
+}
+
+export fn main() {
+  print("normal entry")
+  print(preview(1))
+}
+
+test "normal builds omit this body" {
+  assertEqual(onlyTest(), 1)
+  trap("a normal build ran a test")
+}

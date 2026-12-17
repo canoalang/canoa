@@ -1,0 +1,2 @@
+export enum Mode { Dark, Light }
+export fn choose(dark: bool): Mode { return dark ?.Dark : .Light } //~ ts-ternary-dot

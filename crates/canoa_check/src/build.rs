@@ -18,8 +18,7 @@ use crate::{
 };
 
 /// The type names of the prelude that are not in the language of M1.
-const LATER_TYPES: [&str; 19] = [
-    "char",
+const LATER_TYPES: [&str; 16] = [
     "i8",
     "i16",
     "i32",
@@ -33,8 +32,6 @@ const LATER_TYPES: [&str; 19] = [
     "Map",
     "Set",
     "Task",
-    "Result",
-    "Error",
     "Bytes",
     "Range",
     "TextWriter",
@@ -51,7 +48,9 @@ const PRELUDE_MARKS: [&str; 6] = [
 ];
 
 /// The names that an `impl` of a user file cannot extend: the types and name spaces of the prelude.
-const PRELUDE_TYPES: [&str; 7] = ["int", "float", "bool", "string", "void", "never", "Math"];
+const PRELUDE_TYPES: [&str; 8] = [
+    "int", "float", "bool", "string", "char", "void", "never", "Math",
+];
 
 pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
     let mut b = Builder {
@@ -101,6 +100,12 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
             .iter()
             .filter(|d| d.severity == canoa_base::Severity::Error)
             .map(|d| d.span)
+            .collect(),
+        syntax_diagnostics: parse
+            .errors
+            .iter()
+            .filter(|d| d.severity == canoa_base::Severity::Error)
+            .map(|d| (d.code, d.span))
             .collect(),
         diagnostics: b.diagnostics,
     }
@@ -363,7 +368,7 @@ impl<'a> Builder<'a> {
 
     fn vis(&mut self, node: NodeId) -> Vis {
         if let Some(t) = self.token(node, K::PublicKw) {
-            if !self.prelude {
+            if !self.prelude && self.kind(node) != K::FnDecl {
                 let span = self.syn.tok_span(t);
                 self.diagnostics
                     .push(unsupported(span, "A `public` declaration"));
@@ -453,18 +458,60 @@ impl<'a> Builder<'a> {
             self.later(node, "An `async fn`");
         }
         let type_params = match self.child(node, |k| k == K::TypeParamList) {
-            Some(list) if user => {
-                self.later(list, "A type parameter");
+            Some(list) if user && is_extern => {
+                self.later(list, "A generic extern function");
                 Vec::new()
             }
             Some(list) => self.type_params(list),
             None => Vec::new(),
         };
+        if user {
+            for parameter in &type_params {
+                for &bound in &parameter.bounds {
+                    let text = self.text(bound);
+                    if matches!(text, TypeText::Missing) {
+                        continue;
+                    }
+                    let name = match &text {
+                        TypeText::Named { path, args } if path.len() == 1 && args.is_empty() => {
+                            Some(path[0].as_ref())
+                        }
+                        _ => None,
+                    };
+                    match name {
+                        Some("Equatable" | "Display") => {},
+                        Some(name @ ("Hashable" | "Comparable" | "Json")) => self.diagnostics.push(unsupported(self.type_spans[bound], &format!("A generic `{name}` constraint"))),
+                        _ => self.diagnostics.push(diag("constraint-not-met", self.type_spans[bound], "A user type parameter is constrained by Equatable, Hashable, Comparable, Display or Json.")),
+                    }
+                }
+            }
+        }
+        if user && vis == Vis::Public && !type_params.is_empty() {
+            self.diagnostics
+                .push(unsupported(span, "A generic public native entry"));
+        }
         let list = self.child(node, |k| k == K::ParamList);
         let (receiver, params, texts, patterns) = match list {
             Some(list) => self.params(list, owner.is_some()),
             None => (None, Vec::new(), Vec::new(), Vec::new()),
         };
+        if user
+            && vis == Vis::Public
+            && owner.is_none()
+            && let Some(list) = list
+        {
+            for param in self.syn.children(list) {
+                if let Some(pattern) = self.child(param, is_pattern_kind)
+                    && self.kind(pattern) != K::BindPattern
+                {
+                    self.diagnostics.push(diag(
+                        "public-pattern-parameter",
+                        self.span(pattern),
+                        "A public function parameter has one name. Destructure it inside the body.",
+                    ));
+                }
+            }
+        }
         let after_params = self
             .syn
             .children(node)
@@ -477,14 +524,36 @@ impl<'a> Builder<'a> {
             let error = diag("missing-body", span, "A function needs a body: `{ ... }`.");
             self.diagnostics.push(error);
         }
-        let body = self.body(&patterns, block, span);
+        let body = (!is_extern).then(|| self.body(&patterns, block, span));
+        let inline: Vec<_> = if is_extern {
+            self.child(node, |kind| kind == K::RawBody)
+                .into_iter()
+                .flat_map(|body| self.syn.elems(body))
+                .filter_map(|element| match element {
+                    El::Token(token) if self.syn.tok(token) == K::RawText => self.raw_entry(token),
+                    _ => None,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let sig_text = FnSigText {
             type_params: type_params.iter().map(|p| self.param_text(p)).collect(),
             receiver,
             params: texts,
             result: result.map(|ty| self.text(ty)),
             is_async,
-            marks: Marks::default(),
+            marks: if self.prelude
+                && self.syn.children(node).iter().any(|child| {
+                    self.kind(*child) == K::Mark
+                        && self
+                            .token(*child, K::Ident)
+                            .is_some_and(|token| self.syn.tok_text(token) == "property")
+                }) {
+                Marks(1 << 4)
+            } else {
+                Marks::default()
+            },
         };
         let decl = self.push_decl(DeclSig {
             name: name_text,
@@ -492,7 +561,14 @@ impl<'a> Builder<'a> {
             cfg: CfgExpr::True,
             owner: owner.map(|(decl, _)| decl),
             intrinsic,
-            kind: DeclKind::Fn(sig_text),
+            kind: if is_extern {
+                DeclKind::ExternFn {
+                    sig: sig_text,
+                    inline: inline.iter().map(|entry| entry.target).collect(),
+                }
+            } else {
+                DeclKind::Fn(sig_text)
+            },
         });
         let sig = FnSig {
             type_params,
@@ -509,10 +585,42 @@ impl<'a> Builder<'a> {
                 decl: Some(decl),
                 parent: owner.map(|(_, item)| item),
                 attrs: Vec::new(),
-                kind: ItemKind::Fn { sig, body },
+                kind: if is_extern {
+                    ItemKind::ExternFn { sig, inline }
+                } else {
+                    ItemKind::Fn {
+                        sig,
+                        body: body.expect("ordinary function body"),
+                    }
+                },
             },
             span,
         )
+    }
+
+    /// Preserve the exact bytes inside a native fence without interpreting them.
+    fn raw_entry(&self, token: u32) -> Option<crate::RawText> {
+        let text = self.syn.tok_text(token);
+        let fence = text.find('`')?;
+        let target = match text[..fence].trim_end() {
+            "ts" => canoa_base::Target::Ts,
+            "rust" => canoa_base::Target::Rust,
+            "swift" => canoa_base::Target::Swift,
+            "kotlin" => canoa_base::Target::Kotlin,
+            _ => return None,
+        };
+        let width = text[fence..]
+            .bytes()
+            .take_while(|&byte| byte == b'`')
+            .count();
+        let start = fence + width;
+        let end = text.len().checked_sub(width)?.max(start);
+        let offset = self.syn.tok_span(token).start;
+        Some(crate::RawText {
+            target,
+            text: text.get(start..end)?.into(),
+            span: Span::new(offset + start as u32, offset + end as u32),
+        })
     }
 
     /// A parse error starts in `span` or after it on its last line: `fn f(): R => e` is reported by the
@@ -531,15 +639,49 @@ impl<'a> Builder<'a> {
 
     fn type_params(&mut self, list: NodeId) -> Vec<TypeParam> {
         let mut out = Vec::new();
+        let mut names = canoa_base::FxHashMap::default();
         for param in self.syn.children(list) {
             let (name, _) = self.decl_name(param);
+            let span = self
+                .token(param, K::Ident)
+                .map_or(self.span(param), |token| self.syn.tok_span(token));
+            if !self.prelude && crate::diag::reserved_prefix(self.names.name(name)) {
+                self.report(
+                    param,
+                    crate::diag::reserved_name(self.names.name(name), span),
+                );
+            }
+            if let Some(first) = names.insert(name, span) {
+                let mut error = diag(
+                    "duplicate-name",
+                    span,
+                    format!(
+                        "Type parameter `{}` is declared two times.",
+                        self.names.name(name)
+                    ),
+                );
+                error.labels.push(crate::diag::label(
+                    self.file,
+                    first,
+                    "First type parameter.",
+                ));
+                self.report(param, error);
+            }
             let bounds = self
                 .syn
                 .children(param)
                 .into_iter()
                 .filter(|&c| is_type_kind(self.kind(c)))
                 .collect::<Vec<_>>();
-            let bounds = bounds.into_iter().map(|b| self.ty(b)).collect();
+            let mut pending: Vec<_> = bounds.into_iter().rev().collect();
+            let mut bounds = Vec::new();
+            while let Some(bound) = pending.pop() {
+                if self.kind(bound) == K::IntersectionType {
+                    pending.extend(self.syn.children(bound).into_iter().rev());
+                } else {
+                    bounds.push(self.ty(bound));
+                }
+            }
             out.push(TypeParam { name, bounds });
         }
         out
@@ -711,6 +853,15 @@ impl<'a> Builder<'a> {
             span,
         );
         if user {
+            for member in self.syn.children(node) {
+                if self.kind(member) == K::FnDecl
+                    && let Some(token) = self
+                        .token(member, K::PublicKw)
+                        .or_else(|| self.token(member, K::ExportKw))
+                {
+                    self.diagnostics.push(diag("visibility-in-impl", self.syn.tok_span(token), "A function of an `impl` has the visibility of its type; remove this visibility word."));
+                }
+            }
             return;
         }
         let mut members = Vec::new();
@@ -747,7 +898,7 @@ impl<'a> Builder<'a> {
                 Some(lambda) if vis != Vis::Private && self.kind(lambda) == K::LambdaExpr => {
                     self.exported_lambda(node, lambda, &name_text)
                 }
-                _ if is_let => self.later(node, "A top-level `let`"),
+                _ if is_let && vis != Vis::Private => self.later(node, "A top-level `let`"),
                 _ => {}
             }
         }
@@ -974,6 +1125,33 @@ impl<'a> Builder<'a> {
     }
 
     fn type_decl(&mut self, node: NodeId) {
+        if self.prelude
+            && self.child(node, is_type_kind).is_none()
+            && let Some(intrinsic) = self.marks(node)
+        {
+            let (name, name_text) = self.decl_name(node);
+            let decl = self.push_decl(DeclSig {
+                name: name_text,
+                vis: Vis::Private,
+                cfg: CfgExpr::True,
+                owner: None,
+                intrinsic: Some(intrinsic),
+                kind: DeclKind::Opaque,
+            });
+            self.push_item(
+                Item {
+                    name,
+                    vis: Vis::Private,
+                    cfg: CfgExpr::True,
+                    decl: Some(decl),
+                    parent: None,
+                    attrs: Vec::new(),
+                    kind: ItemKind::Opaque,
+                },
+                self.span(node),
+            );
+            return;
+        }
         let Some(record) = self.child(node, |kind| kind == K::RecordType) else {
             self.other_decl(node, "A `type` declaration");
             return;
@@ -983,14 +1161,29 @@ impl<'a> Builder<'a> {
         let (name, name_text) = self.decl_name(node);
         let type_params = self
             .child(node, |kind| kind == K::TypeParamList)
-            .map(|list| {
-                if !self.prelude {
-                    self.later(list, "A generic record");
-                }
-                self.type_params(list)
-            })
+            .map(|list| self.type_params(list))
             .unwrap_or_default();
         let fields = self.record_type_fields(record, false);
+        if !self.prelude && !type_params.is_empty() {
+            if vis == Vis::Public {
+                self.later(node, "A public generic native record");
+            }
+            for parameter in &type_params {
+                for &bound in &parameter.bounds {
+                    match self.text(bound) {
+                        TypeText::Named { path, args }
+                            if path.len() == 1
+                                && args.is_empty()
+                                && matches!(path[0].as_ref(), "Equatable" | "Display") => {}
+                        TypeText::Missing => {}
+                        _ => self.diagnostics.push(unsupported(
+                            self.type_spans[bound],
+                            "This generic record capability constraint",
+                        )),
+                    }
+                }
+            }
+        }
         let texts = fields
             .iter()
             .map(|field| FieldText {
@@ -1033,14 +1226,36 @@ impl<'a> Builder<'a> {
 
     fn enum_decl(&mut self, node: NodeId) {
         let span = self.span(node);
+        let intrinsic = self.marks(node);
         let vis = self.vis(node);
         let (name, name_text) = self.decl_name(node);
         let type_params = self
             .child(node, |kind| kind == K::TypeParamList)
             .map(|list| self.type_params(list))
             .unwrap_or_default();
+        if !self.prelude && !type_params.is_empty() {
+            if vis == Vis::Public {
+                self.later(node, "A public generic native enum");
+            }
+            for parameter in &type_params {
+                for &bound in &parameter.bounds {
+                    match self.text(bound) {
+                        TypeText::Named { path, args }
+                            if path.len() == 1
+                                && args.is_empty()
+                                && matches!(path[0].as_ref(), "Equatable" | "Display") => {}
+                        TypeText::Missing => {}
+                        _ => self.diagnostics.push(unsupported(
+                            self.type_spans[bound],
+                            "This generic enum capability constraint",
+                        )),
+                    }
+                }
+            }
+        }
         let raw = self.child(node, is_type_kind).map(|ty| self.ty(ty));
         let mut variants = Vec::new();
+        let mut raw_nodes = Vec::new();
         for variant in self.syn.children(node) {
             if self.kind(variant) != K::Variant {
                 continue;
@@ -1078,21 +1293,146 @@ impl<'a> Builder<'a> {
                     default: None,
                 });
             }
+            raw_nodes.push((variant, self.token(variant, K::Eq).is_some()));
             let raw = self.node_after(variant, K::Eq).and_then(|value| {
                 let mut body = BodyB::default();
                 let root = self.expr(&mut body, value);
                 match &body.exprs[root] {
                     Expr::Lit(literal) => Some(literal.clone()),
+                    Expr::Template(parts)
+                        if parts
+                            .iter()
+                            .all(|part| matches!(part, TemplatePart::Text(_))) =>
+                    {
+                        Some(Lit::Str(
+                            parts
+                                .iter()
+                                .map(|part| {
+                                    let TemplatePart::Text(text) = part else {
+                                        unreachable!()
+                                    };
+                                    text.as_ref()
+                                })
+                                .collect::<String>()
+                                .into(),
+                        ))
+                    }
                     _ => None,
                 }
             });
             variants.push(Variant { name, fields, raw });
         }
-        if !type_params.is_empty()
-            || raw.is_some()
-            || variants.iter().any(|variant| variant.raw.is_some())
-        {
-            self.later(node, "An enum with raw values or type parameters");
+        let has_raw = raw.is_some() || raw_nodes.iter().any(|(_, written)| *written);
+        if has_raw {
+            let raw_name = raw.and_then(|ty| match self.text(ty) {
+                TypeText::Named { path, args }
+                    if path.len() == 1
+                        && args.is_empty()
+                        && matches!(path[0].as_ref(), "string" | "int") =>
+                {
+                    Some(path[0].clone())
+                }
+                _ => None,
+            });
+            if raw_name.is_none() {
+                let inferred = variants.first().and_then(|variant| match variant.raw {
+                    Some(Lit::Str(_)) => Some("string"),
+                    Some(Lit::Int(_)) => Some("int"),
+                    _ => None,
+                });
+                let mut diagnostic = diag(
+                    "raw-value-enum",
+                    span,
+                    "An enum with raw values names their type: `enum Name: string { ... }` or `enum Name: int { ... }`.",
+                );
+                if raw.is_none()
+                    && type_params.is_empty()
+                    && let Some(inferred) = inferred
+                    && variants.iter().all(|variant| {
+                        variant.fields.is_empty()
+                            && matches!(
+                                (&variant.raw, inferred),
+                                (Some(Lit::Str(_)), "string") | (Some(Lit::Int(_)), "int")
+                            )
+                    })
+                    && variants
+                        .iter()
+                        .filter_map(|variant| match &variant.raw {
+                            Some(Lit::Str(value)) => Some(value.to_string()),
+                            Some(Lit::Int(value)) => crate::check::integer(value)
+                                .filter(|value| {
+                                    (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(value)
+                                })
+                                .map(|value| value.to_string()),
+                            _ => None,
+                        })
+                        .collect::<canoa_base::FxHashSet<_>>()
+                        .len()
+                        == variants.len()
+                    && let Some(token) = self.token(node, K::Ident)
+                {
+                    let at = self.syn.tok_span(token).end;
+                    diagnostic.fixes.push(fix(
+                        self.file,
+                        "Write the raw type",
+                        true,
+                        vec![(Span::new(at, at), format!(": {inferred}"))],
+                    ));
+                }
+                self.report(node, diagnostic);
+            }
+            if !type_params.is_empty() {
+                self.report(
+                    node,
+                    diag(
+                        "raw-value-enum",
+                        span,
+                        "A raw-value enum has no type parameters.",
+                    ),
+                );
+            }
+            let mut values = canoa_base::FxHashSet::default();
+            for (variant, (syntax, _)) in variants.iter().zip(&raw_nodes) {
+                let key = match &variant.raw {
+                    Some(Lit::Str(value)) if raw_name.as_deref() == Some("string") => {
+                        Some(value.to_string())
+                    }
+                    Some(Lit::Int(value)) if raw_name.as_deref() == Some("int") => {
+                        let value = crate::check::integer(value);
+                        if value.is_some_and(|value| {
+                            !(-9_007_199_254_740_991..=9_007_199_254_740_991).contains(&value)
+                        }) {
+                            self.report(
+                                *syntax,
+                                diag(
+                                    "literal-out-of-range",
+                                    self.span(*syntax),
+                                    "This raw value is outside the range of `int`.",
+                                ),
+                            );
+                            Some(format!("invalid:{value:?}"))
+                        } else {
+                            value.map(|value| value.to_string())
+                        }
+                    }
+                    _ => None,
+                };
+                if !variant.fields.is_empty() || (raw_name.is_some() && key.is_none()) {
+                    self.report(*syntax, diag("raw-value-enum", self.span(*syntax),
+                        "Every variant of a raw-value enum has a literal of its raw type and no payload."));
+                } else if let Some(key) = key
+                    && !values.insert(key)
+                {
+                    self.report(
+                        *syntax,
+                        diag(
+                            "raw-value-enum",
+                            self.span(*syntax),
+                            "Two variants cannot have the same raw value.",
+                        ),
+                    );
+                }
+            }
         }
         let texts = variants
             .iter()
@@ -1116,7 +1456,7 @@ impl<'a> Builder<'a> {
             vis,
             cfg: CfgExpr::True,
             owner: None,
-            intrinsic: None,
+            intrinsic,
             kind: DeclKind::Enum {
                 type_params: type_params
                     .iter()
@@ -1194,15 +1534,39 @@ impl<'a> Builder<'a> {
 
     fn test_decl(&mut self, node: NodeId) {
         let span = self.span(node);
-        self.later(node, "A `test` block");
-        let name = self
-            .token(node, K::StringLit)
-            .map(|t| string_value(self.syn.tok_text(t)))
-            .unwrap_or_default();
+        let literal = self.token(node, K::StringLit);
+        let template = self
+            .child(node, |kind| kind == K::TemplateExpr)
+            .filter(|template| self.syn.children(*template).is_empty());
+        let name = if let Some(literal) = literal {
+            string_value(self.syn.tok_text(literal))
+        } else if let Some(template) = template {
+            self.syn
+                .elems(template)
+                .into_iter()
+                .filter_map(|element| match element {
+                    El::Token(token) if self.syn.tok(token) == K::TemplateText => {
+                        Some(unescape(self.syn.tok_text(token)))
+                    }
+                    _ => None,
+                })
+                .collect::<String>()
+        } else {
+            String::new()
+        };
+        if name.is_empty()
+            || name.chars().any(|ch| ch <= '\u{1f}' || ch == '\u{7f}')
+            || literal.is_none() && template.is_none()
+        {
+            self.diagnostics.push(diag(
+                "test-name",
+                span,
+                "A test name is a plain, unique string literal.",
+            ));
+        }
         self.summary.tests.push(name.as_str().into());
-        let mut body = BodyB::default();
-        let root = body.expr(Expr::Missing, span);
-        let body = self.finish(body, root);
+        let block = self.child(node, |kind| kind == K::Block);
+        let body = self.body(&[], block, span);
         let symbol = self.names.intern(&name);
         self.push_item(
             Item {
@@ -1442,7 +1806,7 @@ impl<'a> Builder<'a> {
                 let args = self.child(node, |k| k == K::TypeArgList);
                 let first = idents.first().map(|&t| self.syn.tok_text(t));
                 let later = first.is_some_and(|name| LATER_TYPES.contains(&name));
-                if user && (idents.len() != 1 || args.is_some() || later) {
+                if user && (idents.len() != 1 || later) {
                     let what = match first {
                         Some(name) if later => format!("The type `{name}`"),
                         _ => "This type".to_string(),
@@ -1686,7 +2050,10 @@ impl<'a> Builder<'a> {
         };
         let pattern = self.child(node, is_pattern_kind);
         if let Some(pattern) = pattern
-            && matches!(self.kind(pattern), K::TuplePattern | K::WildcardPattern)
+            && matches!(
+                self.kind(pattern),
+                K::TuplePattern | K::RecordPattern | K::WildcardPattern
+            )
         {
             let keyword = if mutable { K::LetKw } else { K::ConstKw };
             let keyword = self
@@ -1785,6 +2152,40 @@ impl<'a> Builder<'a> {
                 };
                 b.local_keywords[local] = keyword;
                 return pat;
+            }
+            K::RecordPattern => {
+                let mut fields = Vec::new();
+                for field in self.syn.children(node) {
+                    if self.kind(field) != K::FieldPattern {
+                        continue;
+                    }
+                    let Some(token) =
+                        self.syn
+                            .elems(field)
+                            .into_iter()
+                            .find_map(|element| match element {
+                                El::Token(token) => Some(token),
+                                _ => None,
+                            })
+                    else {
+                        continue;
+                    };
+                    self.occ(self.syn.tok_span(token), Role::Member);
+                    let name = self.sym(token);
+                    let value = if let Some(child) = self.child(field, is_pattern_kind) {
+                        self.local_pattern(b, child, kind, keyword)
+                    } else {
+                        let span = self.syn.tok_span(token);
+                        self.occ(span, Role::Decl);
+                        let pat = b.bind(name, kind, span);
+                        if let Pat::Bind(local) = b.pats[pat] {
+                            b.local_keywords[local] = keyword;
+                        }
+                        pat
+                    };
+                    fields.push((name, value));
+                }
+                Pat::Record(fields)
             }
             K::WildcardPattern => Pat::Wild,
             K::TuplePattern => {
@@ -2319,6 +2720,7 @@ impl<'a> Builder<'a> {
                     Expr::Missing
                 }
             }
+            K::TryExpr => Expr::Try(self.expr_child(b, node)),
             K::ArrayExpr => Expr::Array(
                 self.syn
                     .children(node)
@@ -2437,6 +2839,7 @@ impl<'a> Builder<'a> {
                     }
                 }
             }
+            K::LambdaExpr => return self.lambda(b, node),
             K::ReturnExpr => {
                 let value = self.syn.children(node).first().map(|&c| self.expr(b, c));
                 Expr::Return(value)
@@ -2467,6 +2870,56 @@ impl<'a> Builder<'a> {
             }
         };
         b.expr(expr, span)
+    }
+
+    fn lambda(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
+        let mut params = Vec::new();
+        let mut param_types = Vec::new();
+        if let Some(list) = self.child(node, |kind| kind == K::ParamList) {
+            for param in self.syn.children(list) {
+                if self.token(param, K::Amp).is_some()
+                    || self.token(param, K::Dot3).is_some()
+                    || self.token(param, K::Question).is_some()
+                    || self.token(param, K::SelfKw).is_some()
+                    || self.node_after(param, K::Eq).is_some()
+                {
+                    self.later(param, "This lambda parameter form");
+                }
+                let Some(pattern) = self.child(param, is_pattern_kind) else {
+                    continue;
+                };
+                params.push(self.local_pattern(b, pattern, LocalKind::Param(Written::Plain), None));
+                param_types.push(self.child(param, is_type_kind).map(|ty| self.ty(ty)));
+            }
+        }
+        let children = self.syn.children(node);
+        let body_node = children.last().copied();
+        let result = children
+            .iter()
+            .copied()
+            .filter(|child| Some(*child) != body_node)
+            .find(|child| is_type_kind(self.kind(*child)))
+            .map(|ty| self.ty(ty));
+        let body = if let Some(body) = body_node {
+            if self.kind(body) == K::Block {
+                let statements = self.block(b, body);
+                b.expr(Expr::Block(statements), self.span(body))
+            } else {
+                self.expr(b, body)
+            }
+        } else {
+            b.expr(Expr::Missing, self.span(node))
+        };
+        b.expr(
+            Expr::Lambda {
+                params,
+                param_types,
+                result,
+                body,
+                is_async: self.token(node, K::AsyncKw).is_some(),
+            },
+            self.span(node),
+        )
     }
 
     /// The member name of `q.name`: the word after the dot.
@@ -2501,8 +2954,14 @@ impl<'a> Builder<'a> {
             K::FalseKw => Lit::Bool(false),
             K::NullKw => Lit::Null,
             K::CharLit => {
-                self.later(node, "A `char` literal");
-                return None;
+                let raw = text.strip_prefix('\'')?.strip_suffix('\'')?;
+                let decoded = unescape(raw);
+                let mut chars = decoded.chars();
+                let value = chars.next()?;
+                if chars.next().is_some() {
+                    return None;
+                }
+                Lit::Char(value)
             }
             _ => {
                 self.later(node, "This literal");
@@ -2891,9 +3350,9 @@ mod tests {
     }
 
     #[test]
-    fn nested_matches_and_unsupported_literal_patterns_keep_the_execution_gate() {
+    fn nested_character_match_patterns_are_preserved() {
         let hir = initializer(
-            "export fn f(value: int) { match (value) { _ => match (value) { 'a' => print(1), _ => print(2), }, } }",
+            "export fn f(value: char) { match (value) { _ => match (value) { 'a' => print(1), _ => print(2), }, } }",
         );
         let (_, body) = hir.bodies.iter().next().unwrap();
         assert_eq!(
@@ -2903,13 +3362,17 @@ mod tests {
                 .count(),
             2
         );
-        assert_eq!(hir.diagnostics.len(), 2, "{:?}", hir.diagnostics);
+        assert_eq!(hir.diagnostics.len(), 0, "{:?}", hir.diagnostics);
         assert!(
             hir.diagnostics
                 .iter()
                 .all(|diagnostic| diagnostic.code == crate::diag::row("not-supported-yet").0)
         );
-        assert!(body.pats.iter().any(|(_, pat)| matches!(pat, Pat::Missing)));
+        assert!(
+            body.pats
+                .iter()
+                .any(|(_, pat)| matches!(pat, Pat::Lit(Lit::Char('a'))))
+        );
         for source in [
             "fn f() { match (x) { .A( => 0, } }",
             "fn f() { match () {} }",
@@ -3175,6 +3638,40 @@ mod tests {
     }
 
     #[test]
+    fn raw_enum_declarations_validate_literals_and_only_fix_unambiguous_types() {
+        for source in [
+            "enum E: int { A = 0x2a, B = 42 }",
+            "enum E: int { A = -0, B = 0 }",
+            "enum E: int { A }",
+            "enum E: int { A = 1 + 1 }",
+            "enum E: string { A = 1 }",
+            "enum E<T>: int { A = 1 }",
+            "enum E: int { A(value: int) = 1 }",
+        ] {
+            let hir = build(FileId(10), source, &canoa_syntax::parse(source));
+            assert_eq!(hir.diagnostics.len(), 1, "{source}: {:?}", hir.diagnostics);
+            assert_eq!(
+                hir.diagnostics[0].code,
+                crate::diag::row("raw-value-enum").0
+            );
+        }
+        for (source, fixes) in [
+            ("enum E { A = 1, B = 2 }", 1),
+            ("enum E { A = 1, B = 0x1 }", 0),
+        ] {
+            let hir = build(FileId(10), source, &canoa_syntax::parse(source));
+            assert_eq!(hir.diagnostics[0].fixes.len(), fixes);
+        }
+        let source = "enum E: int { A = 9007199254740992 }";
+        let hir = build(FileId(10), source, &canoa_syntax::parse(source));
+        assert_eq!(hir.diagnostics.len(), 1);
+        assert_eq!(
+            hir.diagnostics[0].code,
+            crate::diag::row("literal-out-of-range").0
+        );
+    }
+
+    #[test]
     fn enum_declarations_keep_variants_payloads_and_raw_values() {
         let source = r#"export enum Event<T extends Equatable> {
             Empty,
@@ -3185,13 +3682,7 @@ mod tests {
         let parse = canoa_syntax::parse(source);
         assert!(parse.errors.is_empty(), "{:?}", parse.errors);
         let hir = build(FileId(10), source, &parse);
-        // Declarations remain gated until the four native targets can represent their values.
-        assert_eq!(hir.diagnostics.len(), 3);
-        assert!(
-            hir.diagnostics
-                .iter()
-                .all(|error| error.code == canoa_base::Code(2699))
-        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
         let ItemKind::Enum {
             type_params,
             raw,
@@ -3339,13 +3830,57 @@ mod tests {
     }
 
     #[test]
+    fn gated_extern_functions_preserve_host_and_inline_metadata() {
+        let source = "extern fn host(value: int): int\nextern fn inline(value: int): int { rust``value + `1` `` ts`value + 1` }";
+        let parse = canoa_syntax::parse(source);
+        assert!(parse.errors.is_empty(), "{:?}", parse.errors);
+        let hir = build(FileId(10), source, &parse);
+        assert_eq!(hir.diagnostics.len(), 2, "{:?}", hir.diagnostics);
+        assert!(
+            hir.diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.code.0 == 2699)
+        );
+        for (index, (_, item)) in hir.items.iter().enumerate() {
+            let ItemKind::ExternFn { sig, inline } = &item.kind else {
+                panic!("extern identity");
+            };
+            assert_eq!(sig.params.len(), 1);
+            assert!(sig.result.is_some());
+            let DeclKind::ExternFn {
+                sig,
+                inline: targets,
+            } = &hir.summary.decls[item.decl.unwrap().0 as usize].kind
+            else {
+                panic!("extern summary");
+            };
+            assert_eq!(sig.params.len(), 1);
+            assert_eq!(
+                *targets,
+                inline.iter().map(|entry| entry.target).collect::<Vec<_>>()
+            );
+            assert_eq!(inline.len(), if index == 0 { 0 } else { 2 });
+            for entry in inline {
+                assert_eq!(
+                    &source[entry.span.start as usize..entry.span.end as usize],
+                    &*entry.text
+                );
+            }
+            if index == 1 {
+                assert_eq!(&*inline[0].text, "value + `1` ");
+                assert_eq!(inline[0].target, canoa_base::Target::Rust);
+                assert_eq!(&*inline[1].text, "value + 1");
+            }
+        }
+        assert!(hir.bodies.is_empty(), "native bodies are not Canoa bodies");
+    }
+
+    #[test]
     fn forms_outside_m1_get_one_diagnostic_each() {
         check(
             "import * as m from \"./m\"\ntype P = { x: int }\nexport fn f(xs: int[], c: char) {\n  const g = (x: int) => x\n  print(null)\n}\n",
             expect![[r#"
                 CN2699 not-supported-yet `import * as m from "./m"`: `import * as` is not supported yet in this version.
-                CN2699 not-supported-yet `char`: The type `char` is not supported yet in this version.
-                CN2699 not-supported-yet `(x: int) => x`: A lambda is not supported yet in this version.
             "#]],
         );
     }

@@ -370,3 +370,135 @@ fn array_size_limits_cannot_be_caught_as_traps() {
         assert!(!String::from_utf8_lossy(&output.stderr).contains("canoa: trap:"));
     }
 }
+
+#[test]
+fn native_entry_preserves_traps_and_converts_foreign_panics() {
+    assert_eq!(run(|| cn_rt::cn_entry(|| 42)), Ok(42));
+    assert_eq!(
+        run(|| cn_rt::cn_entry(|| cn_rt::trap("conversion out of range"))),
+        Err("canoa: trap: conversion out of range".into())
+    );
+    assert_eq!(
+        run(|| cn_rt::cn_entry(|| panic!("foreign failure"))),
+        Err("canoa: trap: foreign exception".into())
+    );
+}
+
+#[test]
+fn module_cells_initialize_once_and_guard_initialized_reads() {
+    cn_rt::isolate();
+    let cell = cn_rt::CnCell::new("count", || 1i64);
+    assert_eq!(cell.get(), 1);
+    cell.set(4);
+    assert_eq!(cell.get(), 4);
+    assert_eq!(
+        std::thread::spawn(move || run(|| cell.get()))
+            .join()
+            .unwrap(),
+        if cfg!(debug_assertions) {
+            Err("canoa: trap: wrong thread".into())
+        } else {
+            Ok(4)
+        }
+    );
+
+    let failed = cn_rt::CnCell::<i64>::new("failed", || cn_rt::trap("first failure"));
+    assert_eq!(
+        run(|| failed.get()),
+        Err("canoa: trap: first failure".into())
+    );
+    assert_eq!(
+        run(|| failed.set(2)),
+        Err("canoa: trap: initializer of failed failed".into())
+    );
+
+    thread_local! {
+        static CYCLE: cn_rt::CnCell<i64> = cn_rt::CnCell::new("cycle", || CYCLE.with(|cell| cell.get()));
+    }
+    assert_eq!(
+        run(|| CYCLE.with(|cell| cell.get())),
+        Err("canoa: trap: cycle is used while it is being initialized".into())
+    );
+    assert_eq!(
+        run(|| CYCLE.with(|cell| cell.get())),
+        Err("canoa: trap: initializer of cycle failed".into())
+    );
+}
+
+#[test]
+fn nested_test_strings_quote_scalars_without_json_escape_rules() {
+    assert_eq!(
+        cn_rt::test_quote("\"\\\n\r\t\u{0}\u{b}\u{1f}\u{7f}é😀"),
+        "\"\\\"\\\\\\n\\r\\t\\u{0}\\u{b}\\u{1f}\u{7f}é😀\""
+    );
+}
+
+#[test]
+fn test_conditions_require_an_active_test_for_both_boolean_values() {
+    for value in [false, true] {
+        assert_eq!(
+            run(|| cn_rt::test_check(value)),
+            Err("canoa: trap: test assertion outside a test".into())
+        );
+    }
+}
+
+#[test]
+fn opaque_errors_share_data_and_preserve_scalar_equality_and_display() {
+    let source = cn_rt::error_from("Error".to_owned(), "message".to_owned());
+    let copy = source.clone();
+    assert!(std::sync::Arc::ptr_eq(&source, &copy));
+    assert_eq!(cn_rt::error_name(&copy), "Error");
+    assert_eq!(
+        cn_rt::error_message(&copy).as_ptr(),
+        source.message.as_ptr()
+    );
+    for (name, message, expected) in [
+        ("", "", ""),
+        ("Name", "", "Name"),
+        ("", "message", "message"),
+        ("Name", "message", "Name: message"),
+    ] {
+        let value = cn_rt::error_from(name.to_owned(), message.to_owned());
+        assert_eq!(cn_rt::error_show(&value), expected);
+        assert!(cn_rt::error_eq(
+            &value,
+            &cn_rt::error_from(name.to_owned(), message.to_owned())
+        ));
+    }
+    let composed = cn_rt::error_from("é".to_owned(), "é".to_owned());
+    let decomposed = cn_rt::error_from("e\u{301}".to_owned(), "é".to_owned());
+    assert!(!cn_rt::error_eq(&composed, &decomposed));
+    let decomposed = cn_rt::error_from("é".to_owned(), "e\u{301}".to_owned());
+    assert!(!cn_rt::error_eq(&composed, &decomposed));
+    assert_eq!(cn_rt::CnError::new("message").name, "Error");
+}
+
+#[test]
+fn display_keeps_outer_and_inner_text_distinct_through_generic_containers() {
+    assert_eq!(cn_rt::show_text(&"text".to_owned()), "text");
+    assert_eq!(cn_rt::inner_text(&"text".to_owned()), "\"text\"");
+    assert_eq!(cn_rt::show_text(&Some("text".to_owned())), "text");
+    assert_eq!(cn_rt::inner_text(&Some("text".to_owned())), "\"text\"");
+    assert_eq!(cn_rt::show_text(&None::<String>), "null");
+    assert_eq!(
+        cn_rt::show_text(&vec![Some("text".to_owned()), None]),
+        "[\"text\", null]"
+    );
+    assert_eq!(
+        cn_rt::show_text(&("text".to_owned(), f64::NAN)),
+        "[\"text\", NaN]"
+    );
+    assert_eq!(cn_rt::show_text(&-0.0f64), "0");
+    assert_eq!(cn_rt::show_text(&Ok::<(), String>(())), "Ok()");
+    assert_eq!(
+        cn_rt::show_text(&Err::<std::convert::Infallible, _>("message".to_owned())),
+        "Err(\"message\")"
+    );
+    let error = cn_rt::error_from("Error".to_owned(), "message".to_owned());
+    assert_eq!(cn_rt::show_text(&vec![error]), "[Error: message]");
+    assert_eq!(
+        cn_rt::show_text(&Vec::<std::convert::Infallible>::new()),
+        "[]"
+    );
+}

@@ -50,6 +50,8 @@ pub struct DeclSig {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum DeclKind {
+    /// Opaque prelude type; it has no source fields or structural constructor.
+    Opaque,
     Fn(FnSigText),
     Record {
         type_params: Vec<TypeParamText>,

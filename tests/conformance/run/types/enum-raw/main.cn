@@ -1,0 +1,55 @@
+import { State as Status, Code, Single } from "./model"
+
+type Envelope = { state: Status }
+
+fn raw(): string {
+  print("raw once")
+  return "done"
+}
+
+fn state(): Status {
+  print("state once")
+  return .Draft
+}
+
+export fn main() {
+  print(Status.Draft.raw)
+  print(state().raw)
+  print(Status.from(raw())!.raw)
+  assert(Status.from("missing") == null)
+  assert(Status.from("e\u{301}") == null)
+  assert(Status.from("é") == .Unicode)
+  const envelope: Envelope = { state: .Done }
+  print(envelope.state.raw)
+  const absent: Status? = null
+  const present: Status? = .Done
+  print(absent?.raw ?? "absent")
+  print(present?.raw ?? "absent")
+  const choices = Status.all
+  for (const choice of choices) {
+    print(choice.raw)
+  }
+  let changed = Status.all
+  changed[0] = .Done
+  assert(Status.all[0] == .Draft)
+  assert(choices[0] == .Draft)
+  assert(Status.all.length == 3)
+  assert(Code.Ready < Code.Missing)
+  assert(Code.Missing < Code.Zero)
+  assert(Code.from(42) == .Ready)
+  assert(Code.from(-1) == .Missing)
+  assert(Code.from(1) == null)
+  assert(Code.from(0) == .Zero)
+  for (const code of Code.all) {
+    print(code.raw)
+  }
+  assert(Single.from("only") == .Only)
+  assert(Single.from("other") == null)
+  print(Single.Only.raw)
+  print(Status.Draft)
+  print(Code.Ready)
+  print(absent)
+  print(present)
+  print(`${Status.Done} ${Code.Missing} ${absent}`)
+  print("ok raw enums")
+}

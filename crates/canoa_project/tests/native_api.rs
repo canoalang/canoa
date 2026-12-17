@@ -1,0 +1,281 @@
+use canoa_base::Target;
+use canoa_project::Workspace;
+use std::sync::Arc;
+
+#[test]
+fn recorded_native_entries_are_stable_across_function_body_edits() {
+    let mut workspace = Workspace::new(1);
+    workspace.set_text("canoa.json", Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"PublicApi"},"kotlin":{"platform":"jvm","package":"example"}}}"#));
+    workspace.set_text(
+        "src/api.cn",
+        Arc::from("public fn greet(name: string): string { return name }"),
+    );
+    let snapshot = workspace.snapshot();
+    let def = *snapshot
+        .signatures()
+        .defs
+        .iter()
+        .find(|(_, declaration)| declaration.name.as_ref() == "greet")
+        .unwrap()
+        .0;
+    let mut before = Vec::new();
+    for target in [Target::Ts, Target::Rust, Target::Swift, Target::Kotlin] {
+        let recorded = snapshot
+            .recorded_api(target)
+            .expect("valid public scalar API");
+        let head = snapshot.native_head(def, target).expect("native head");
+        assert!(
+            recorded.contains(&format!("fn greet: {head}\n")),
+            "{recorded}"
+        );
+        assert!(!recorded.contains("cn_b_"));
+        match target {
+            Target::Ts => assert_eq!(head, "export function greet(name: string): string [free]"),
+            Target::Rust => assert_eq!(head, "pub fn greet(name: &str) -> String [free]"),
+            Target::Swift => assert!(
+                head.contains("public func greet(_ name: String) -> String"),
+                "{head}"
+            ),
+            Target::Kotlin => assert_eq!(head, "fun greet(name: String): String [free]"),
+        }
+        before.push((target, recorded));
+    }
+    workspace.set_text(
+        "src/api.cn",
+        Arc::from("public fn greet(name: string): string { return `Hello ${name}` }"),
+    );
+    for (target, text) in before {
+        assert_eq!(workspace.snapshot().recorded_api(target).unwrap(), text);
+    }
+    workspace.set_text(
+        "src/api.cn",
+        Arc::from("public fn greet(name: string): string { return 1 }"),
+    );
+    assert!(workspace.snapshot().native_head(def, Target::Ts).is_none());
+}
+
+#[test]
+fn free_isolation_follows_pure_recursive_calls_and_native_constants() {
+    let mut workspace = Workspace::new(1);
+    workspace.set_text(
+        "canoa.json",
+        Arc::from(
+            r#"{"src":"src","targets":{"ts":{"platform":"node"},"swift":{"module":"PublicApi"}}}"#,
+        ),
+    );
+    let pure = "fn helper(value: int): int { if (value == 0) { return 0 }; return helper(value - 1) }; public fn run(value: int): int { return helper(value) }";
+    workspace.set_text("src/api.cn", Arc::from(pure));
+    let before = workspace.snapshot();
+    let def = *before
+        .signatures()
+        .defs
+        .iter()
+        .find(|(_, signature)| signature.name.as_ref() == "run")
+        .unwrap()
+        .0;
+    let text = before.recorded_api(Target::Swift).unwrap_or_else(|| {
+        let checked = before.build(&canoa_project::Request {
+            files: canoa_project::Files::All,
+            goal: canoa_project::Goal::Check,
+            options: canoa_project::BuildOptions {
+                debug: true,
+                ownership: true,
+                facts: canoa_project::FactsMode::Inferred,
+                probe: false,
+            },
+        });
+        panic!("{:?}", checked.diagnostics)
+    });
+    assert!(
+        text.contains("nonisolated public func run") && text.contains("[free]"),
+        "{text}"
+    );
+    workspace.set_text(
+        "src/api.cn",
+        Arc::from(pure.replace("return 0", "print(\"effect\"); return 0")),
+    );
+    let after = workspace.snapshot();
+    assert_eq!(after.recorded_api(Target::Swift).unwrap(), text);
+    assert!(after.api_body_change(def).is_none());
+    workspace.set_text(
+        "src/api.cn",
+        Arc::from("const literal: int = 1; public fn run(): int { return literal }"),
+    );
+    assert!(
+        workspace
+            .snapshot()
+            .recorded_api(Target::Ts)
+            .unwrap()
+            .contains("[free]")
+    );
+    workspace.set_text("src/api.cn", Arc::from("fn seed(): int { return 1 }; const value: int = seed(); public fn run(): int { return value }"));
+    assert!(workspace.snapshot().recorded_api(Target::Ts).is_none());
+}
+
+#[test]
+fn record_default_definitions_and_imported_heads_share_the_free_proof() {
+    let mut workspace = Workspace::new(1);
+    workspace.set_text(
+        "canoa.json",
+        Arc::from(r#"{"src":"src","targets":{"swift":{"module":"Defaults"}}}"#),
+    );
+    workspace.set_text(
+        "src/models.cn",
+        Arc::from("fn seed(): int { return 1 }; export type Item = { count: int = seed() }"),
+    );
+    workspace.set_text("src/main.cn", Arc::from("import { Item } from \"./models\"; export fn main() { const item: Item = {}; print(item.count) }"));
+    let snapshot = workspace.snapshot();
+    let built = snapshot.build(&canoa_project::Request {
+        files: canoa_project::Files::All,
+        goal: canoa_project::Goal::Copies,
+        options: canoa_project::BuildOptions {
+            debug: true,
+            ownership: true,
+            facts: canoa_project::FactsMode::Inferred,
+            probe: false,
+        },
+    });
+    assert!(
+        !built
+            .diagnostics
+            .iter()
+            .any(|(_, diagnostic)| diagnostic.severity == canoa_base::Severity::Error),
+        "{:?}",
+        built.diagnostics
+    );
+    let mut definition = false;
+    let mut imported = false;
+    for (_, _, ir) in &built.irs {
+        for item in &ir.items {
+            if let canoa_ir::ItemKind::Fn(function) = &item.kind
+                && matches!(
+                    &function.name,
+                    canoa_ir::Name::Made(canoa_ir::MadeName::DefaultField { .. })
+                )
+            {
+                assert_eq!(function.isolation, canoa_ir::Isolation::Nonisolated);
+                definition = true;
+            }
+        }
+        for (_, item) in ir.others.iter() {
+            if let canoa_ir::OtherKind::Fn(function) = &item.kind
+                && matches!(
+                    &function.name,
+                    canoa_ir::Name::Made(canoa_ir::MadeName::DefaultField { .. })
+                )
+            {
+                assert_eq!(function.isolation, canoa_ir::Isolation::Nonisolated);
+                imported = true;
+            }
+        }
+    }
+    assert!(definition && imported);
+}
+
+#[test]
+fn module_state_changes_public_isolation_with_a_source_call_chain() {
+    let mut workspace = Workspace::new(1);
+    workspace.set_text("canoa.json", Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"StateApi"},"kotlin":{"platform":"jvm","package":"example"}}}"#));
+    workspace.set_text(
+        "src/api.cn",
+        Arc::from("fn helper(): int { return 1 }; public fn current(): int { return helper() }"),
+    );
+    let recorded: Vec<_> = [Target::Ts, Target::Rust, Target::Swift, Target::Kotlin]
+        .into_iter()
+        .map(|target| {
+            let text = workspace.snapshot().recorded_api(target).unwrap();
+            assert!(text.contains("[free]"));
+            (target, Some(Arc::<str>::from(text)))
+        })
+        .collect();
+    workspace.set_text("src/api.cn", Arc::from("let counter: int = 1; fn helper(): int { return counter }; public fn current(): int { return helper() }"));
+    let snapshot = workspace.snapshot();
+    let def = *snapshot
+        .signatures()
+        .defs
+        .iter()
+        .find(|(_, signature)| signature.name.as_ref() == "current")
+        .unwrap()
+        .0;
+    for target in [Target::Ts, Target::Rust, Target::Swift, Target::Kotlin] {
+        let text = snapshot
+            .recorded_api(target)
+            .expect("private scalar state has valid public signatures");
+        assert!(!text.contains("[free]"), "{text}");
+        if target == Target::Swift {
+            assert!(text.contains("@MainActor public func current"), "{text}");
+        }
+    }
+    assert_eq!(
+        snapshot.api_body_change(def),
+        Some((
+            "helper".into(),
+            "`current` calls `helper`, and `helper` reads the module state `counter`.".into()
+        ))
+    );
+    let built = snapshot.build(&canoa_project::Request {
+        files: canoa_project::Files::All,
+        goal: canoa_project::Goal::Facts { recorded },
+        options: canoa_project::BuildOptions {
+            debug: true,
+            ownership: true,
+            facts: canoa_project::FactsMode::Inferred,
+            probe: false,
+        },
+    });
+    let changes: Vec<_> = built
+        .diagnostics
+        .iter()
+        .filter(|(_, diagnostic)| diagnostic.code == canoa_base::Code(4501))
+        .collect();
+    assert_eq!(changes.len(), 4, "{:?}", built.diagnostics);
+    for (_, diagnostic) in changes {
+        assert!(
+            diagnostic.message.contains("body of `helper`"),
+            "{diagnostic:?}"
+        );
+        assert!(
+            diagnostic
+                .notes
+                .iter()
+                .any(|note| note.contains("`current` calls `helper`")
+                    && note.contains("reads the module state `counter`")),
+            "{diagnostic:?}"
+        );
+    }
+    assert!(built.outputs.is_empty() && built.tool_files.is_empty());
+    workspace.set_text("src/api.cn", Arc::from("let counter: int = 1; fn helper(): int { counter = 2; return 1 }; public fn current(): int { return helper() }"));
+    let snapshot = workspace.snapshot();
+    let def = *snapshot
+        .signatures()
+        .defs
+        .iter()
+        .find(|(_, signature)| signature.name.as_ref() == "current")
+        .unwrap()
+        .0;
+    assert_eq!(
+        snapshot.api_body_change(def),
+        Some((
+            "helper".into(),
+            "`current` calls `helper`, and `helper` writes the module state `counter`.".into()
+        ))
+    );
+}
+
+#[test]
+fn pure_local_lambda_keeps_public_signatures_free() {
+    let mut workspace = Workspace::new(1);
+    workspace.set_text("canoa.json", Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"LambdaApi"},"kotlin":{"platform":"jvm","package":"example"}}}"#));
+    workspace.set_text("src/api.cn", Arc::from("public fn transformed(value: int): int { const step = (x: int) => x + 1; return step(value) }"));
+    let snapshot = workspace.snapshot();
+    for target in [Target::Ts, Target::Rust, Target::Swift, Target::Kotlin] {
+        let text = snapshot
+            .recorded_api(target)
+            .expect("typed pure lambda has a native public signature");
+        assert!(text.contains("[free]"), "{text}");
+        assert!(
+            !text.contains("lambda"),
+            "private lifted functions are not API entries: {text}"
+        );
+    }
+}

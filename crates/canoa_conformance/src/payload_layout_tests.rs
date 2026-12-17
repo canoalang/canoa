@@ -36,6 +36,8 @@ fn enumeration(
     let swift_moved_case =
         !variants.is_empty() && variants.iter().all(|variant| !variant.fields.is_empty());
     let decl = ir.decls.push(i::TypeDecl {
+        local_name: None,
+        type_params: Vec::new(),
         name: i::Name::User(name.into()),
         module: ir.module.clone(),
         source: ir.source.file.clone(),
@@ -165,6 +167,7 @@ fn construct(ty: i::TypeId, variant: u32, payload: Vec<i::Expr>) -> i::Expr {
 fn factory(ir: &mut i::FileIr, name: &str, value: i::Expr) {
     ir.items.push(i::Item {
         kind: i::ItemKind::Fn(i::Func {
+            type_params: Vec::new(),
             name: i::Name::User(name.into()),
             vis: i::Vis::Export,
             params: Vec::new(),
@@ -262,6 +265,7 @@ fn reader(
     }
     ir.items.push(i::Item {
         kind: i::ItemKind::Fn(i::Func {
+            type_params: Vec::new(),
             name: i::Name::User(name.into()),
             vis: i::Vis::Export,
             params: vec![i::Param {
@@ -288,7 +292,15 @@ fn program() -> i::FileIr {
     workspace.set_text("canoa.json", r#"{"src":".","targets":{"rust":{}}}"#.into());
     workspace.set_text(
         "main.cn",
-        "export fn mark(n: int): int { print(n); return n }; export fn exercise() {}; export fn main() {}".into(),
+        r#"
+export enum Event { Pair(left:int,right:int), Text(name:string), Meta(__proto__:string), Items(value:int[]), Opt(value:int?), Empty }
+export enum Scalar { One(value:int), Two(value:int) }
+export enum Tree { Node(next:Tree), Empty }
+export enum Phase { Open, Closed }
+export fn mark(n:int):int { print(n); return n }
+export fn exercise() {}
+export fn main() {}
+"#.into(),
     );
     let built = workspace.snapshot().build(&Request {
         files: Files::All,
@@ -322,36 +334,31 @@ fn program() -> i::FileIr {
             INT,
         )
     };
-    let optional = ir.types.push(i::Type::Optional(INT));
-    let array = ir.types.push(i::Type::Array(INT));
-    let (_, event) = enumeration(
-        &mut ir,
-        "Event",
-        vec![
-            variant(
-                "Pair",
-                vec![field("left", INT, false), field("right", INT, false)],
-            ),
-            variant("Text", vec![field("name", STR, false)]),
-            variant("Meta", vec![field("__proto__", STR, false)]),
-            variant("Items", vec![field("value", array, false)]),
-            variant("Opt", vec![field("value", optional, false)]),
-            variant("Empty", Vec::new()),
-        ],
-    );
-    let (_, scalar) = enumeration(
-        &mut ir,
-        "Scalar",
-        vec![
-            variant("One", vec![field("value", INT, false)]),
-            variant("Two", vec![field("value", INT, false)]),
-        ],
-    );
-    let (tree_decl, tree) = enumeration(&mut ir, "Tree", vec![variant("Empty", Vec::new())]);
-    let i::DeclKind::Enum { variants, .. } = &mut ir.decls[tree_decl].kind else {
-        unreachable!()
+    // Use the production declaration lowerer so structural copy metadata stays complete.
+    let named = |name: &str| {
+        ir.types
+            .iter()
+            .find_map(|(ty, kind)| match kind {
+                i::Type::Named { decl, .. }
+                    if ir.decls[*decl].name == i::Name::User(name.into()) =>
+                {
+                    Some(ty)
+                }
+                _ => None,
+            })
+            .unwrap()
     };
-    variants.insert(0, variant("Node", vec![field("next", tree, true)]));
+    let (event, scalar, tree, phase) = (
+        named("Event"),
+        named("Scalar"),
+        named("Tree"),
+        named("Phase"),
+    );
+    let array = ir
+        .types
+        .iter()
+        .find_map(|(ty, kind)| (*kind == i::Type::Array(INT)).then_some(ty))
+        .unwrap();
     let exercise = ir
         .items
         .iter_mut()
@@ -460,11 +467,6 @@ fn program() -> i::FileIr {
         expr(i::ExprKind::Lit(i::Lit::Int(-1)), INT),
     );
     reader(&mut ir, "read_tree", tree, 0, 0, construct(tree, 1, vec![]));
-    let (_, phase) = enumeration(
-        &mut ir,
-        "Phase",
-        vec![variant("Open", vec![]), variant("Closed", vec![])],
-    );
     factory(&mut ir, "unit_is", is(construct(phase, 0, vec![]), 0));
     ir.classes = ir.type_classes();
     assert_eq!(ir.classes[event], i::TypeClass::Owned);

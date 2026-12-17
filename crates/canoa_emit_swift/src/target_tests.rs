@@ -358,3 +358,118 @@ fn the_runtime_passes_its_native_tests() {
         "1.4142135623730951\nNaN\nNaN\nNaN\n1\nInfinity\nNaN\n1e+21\n3\n-2\n0\n0\n2\n-1\n";
     assert_text(&run(&program, &["float"], None).stdout, expected, "float");
 }
+
+#[test]
+fn test_runtime_flushes_protocol_before_traps_in_both_isolation_modes() {
+    let Some(dir) = out_dir("test-protocol") else {
+        return;
+    };
+    let entry = dir.join("main.swift");
+    fs::write(
+        &entry,
+        r#"import Foundation
+let tests = [
+    CnTestCase(file: "a.cn", name: "direct", line: 1, run: { cnFailTest("first\nsecond", 9) }),
+    CnTestCase(file: "a.cn", name: "trapped", line: 2, run: { cnTrap("helper failed") }),
+    CnTestCase(file: "a.cn", name: "fatal", line: 4, run: { cnPrint { $0.write("before fatal") }; fatalError("foreign fatal") }),
+    CnTestCase(file: "a.cn", name: "last", line: 3, run: { assert(cnArgs.isEmpty); assert(cnTestCheck(true)); assert(!cnTestCheck(false)) })
+]
+exit(await cnTestRun(CommandLine.arguments, tests))
+"#,
+    )
+    .unwrap();
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/cn_rt.swift");
+    for main_actor in [false, true] {
+        let program = dir.join("test-runtime");
+        swiftc(&[runtime.clone(), entry.clone()], &program, main_actor);
+        let output = run(&program, &[], None);
+        assert_eq!(output.status.code(), Some(70));
+        assert_text(
+            &output.stdout,
+            "FAILED direct: first\\nsecond at a.cn:9\nFAILED trapped: trap: helper failed at a.cn:2\n",
+            "test trap",
+        );
+        assert_eq!(first_line(&output.stderr), "canoa: trap: helper failed");
+        let output = run(&program, &["last"], None);
+        assert_eq!(output.status.code(), Some(0));
+        assert_text(&output.stdout, "ok last\n", "test selector");
+        let fatal = run(&program, &["fatal"], None);
+        assert_eq!(fatal.status.code(), Some(70));
+        assert_text(
+            &fatal.stdout,
+            "before fatal\nFAILED fatal: trap: foreign exception at a.cn:4\n",
+            "terminating native failure",
+        );
+        let output = run(&program, &["missing"], None);
+        assert_eq!(output.status.code(), Some(2));
+        assert_text(
+            &output.stderr,
+            "canoa: unknown test missing\n",
+            "unknown selector",
+        );
+    }
+}
+
+#[test]
+fn test_restart_selectors_distinguish_canonically_equivalent_names() {
+    let Some(dir) = out_dir("test-unicode-selectors") else {
+        return;
+    };
+    let entry = dir.join("main.swift");
+    fs::write(
+        &entry,
+        r#"import Foundation
+var counter = 0
+let tests = [
+    CnTestCase(file: "a.cn", name: "é", line: 1, run: { counter = 1 }),
+    CnTestCase(file: "a.cn", name: "trap between names", line: 2, run: { cnTrap("middle") }),
+    CnTestCase(file: "a.cn", name: "e\u{301}", line: 3, run: { assert(counter == 0) }),
+    CnTestCase(file: "a.cn", name: "last", line: 4, run: { assert(counter == 0) })
+]
+exit(await cnTestRun(CommandLine.arguments, tests))
+"#,
+    )
+    .unwrap();
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/cn_rt.swift");
+    for main_actor in [false, true] {
+        let program = dir.join("unicode-selectors");
+        swiftc(&[runtime.clone(), entry.clone()], &program, main_actor);
+        let initial = run(&program, &[], None);
+        assert_eq!(initial.status.code(), Some(70));
+        assert_text(
+            &initial.stdout,
+            "ok é\nFAILED trap between names: trap: middle at a.cn:2\n",
+            "initial process",
+        );
+        let restarted = run(&program, &["e\u{301}"], None);
+        assert_eq!(restarted.status.code(), Some(0));
+        assert_text(
+            &restarted.stdout,
+            "ok e\u{301}\nok last\n",
+            "scalar-exact restart selector",
+        );
+        assert!(restarted.stderr.is_empty());
+    }
+}
+
+#[test]
+fn deeply_nested_array_signatures_compile() {
+    let Some(dir) = out_dir("deep-array-signature") else {
+        return;
+    };
+    let output = emit(
+        &crate::tests::deep_array_signature(),
+        &EmitOptions::default(),
+    );
+    let source = dir.join("deep.swift");
+    fs::write(&source, &output.files[0].text).unwrap();
+    let entry = dir.join("main.swift");
+    fs::write(&entry, "print(deepSignature([]))\n").unwrap();
+    for main_actor in [false, true] {
+        let program = dir.join("deep-array");
+        swiftc(&[source.clone(), entry.clone()], &program, main_actor);
+        let output = run(&program, &[], None);
+        assert!(output.status.success());
+        assert_text(&output.stdout, "false\n", "deep array signature");
+    }
+}

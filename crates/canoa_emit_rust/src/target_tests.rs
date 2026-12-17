@@ -169,3 +169,51 @@ fn every_case_compiles_and_runs() {
         assert!(output.stderr.is_empty());
     }
 }
+
+/// The current-test context must survive both unwind and abort panic strategies.
+#[test]
+fn test_runtime_flushes_protocol_before_unwind_and_abort() {
+    let Some(dir) = out_dir("test-protocol") else {
+        return;
+    };
+    write(&dir, "cn_rt.rs", crate::RUNTIME);
+    write(
+        &dir,
+        "main.rs",
+        r#"#![forbid(unsafe_code)]
+#[allow(dead_code)] mod cn_rt { include!("cn_rt.rs"); }
+fn direct() { cn_rt::fail_test("first\nsecond", 9); }
+fn trapped() { cn_rt::trap("helper failed") }
+fn last() { assert!(cn_rt::args().is_empty()); assert!(cn_rt::test_check(true)); assert!(!cn_rt::test_check(false)); }
+fn main() { std::process::exit(cn_rt::cn_test_run(std::env::args_os(), &[
+cn_rt::CnTest{name:"direct",file:"a.cn",line:1,run:direct},
+cn_rt::CnTest{name:"trapped",file:"a.cn",line:2,run:trapped},
+cn_rt::CnTest{name:"last",file:"a.cn",line:3,run:last}])); }
+"#,
+    );
+    for flags in [
+        &["-C", "panic=unwind"][..],
+        &["-C", "panic=abort", "-O"][..],
+    ] {
+        let program = dir.join("test-runtime");
+        rustc(&dir.join("main.rs"), &program, flags);
+        let output = Command::new(&program).output().unwrap();
+        assert_eq!(output.status.code(), Some(70));
+        assert_text(
+            &output.stdout,
+            "FAILED direct: first\\nsecond at a.cn:9\nFAILED trapped: trap: helper failed at a.cn:2\n",
+            "test trap",
+        );
+        assert_eq!(first_line(&output.stderr), "canoa: trap: helper failed");
+        let output = run(&program, "last");
+        assert_eq!(output.status.code(), Some(0));
+        assert_text(&output.stdout, "ok last\n", "test selector");
+        let output = run(&program, "missing");
+        assert_eq!(output.status.code(), Some(2));
+        assert_text(
+            &output.stderr,
+            "canoa: unknown test missing\n",
+            "unknown selector",
+        );
+    }
+}

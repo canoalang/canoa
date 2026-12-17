@@ -1,0 +1,4 @@
+conformance/run/errors/error-conversion
+conformance/run/types/uninhabited-arrays
+check/types-error.cn
+check/types-error-shadow

@@ -1,0 +1,527 @@
+//! Native package ownership and independent incremental workspaces.
+use crate::{Server, decode_uri, encode_path, load_workspace};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+struct Root {
+    server: Server,
+    watch: Option<canoa_host::Watch>,
+    job: Option<crate::jobs::Job>,
+    edited: canoa_host::Stopwatch,
+    dirty: bool,
+}
+#[derive(Default)]
+pub(crate) struct Session {
+    control: Server,
+    roots: BTreeMap<String, Root>,
+    order: Vec<String>,
+    loose_announced: BTreeSet<String>,
+    documents: BTreeMap<String, String>,
+    initialization: Option<Value>,
+    ready: bool,
+    pub manual_idle: bool,
+    stage_queue: VecDeque<String>,
+    stage_job: Option<(String, crate::jobs::StageJob)>,
+}
+impl Session {
+    pub fn handle(&mut self, input: Value) -> Result<(Vec<Value>, Option<u8>), String> {
+        if input.is_null() {
+            return self.idle(false);
+        }
+        let method = input["method"].as_str().unwrap_or("");
+        if self.manual_idle && method == "canoa/idle" {
+            return self.idle(true);
+        }
+        if method == "initialize" && !self.control.initialized {
+            self.initialization = Some(input.clone());
+            let result = self.control.handle(input.clone());
+            return Ok((result, None));
+        }
+        if method == "initialized"
+            && self.control.initialized
+            && !self.control.shutdown
+            && !self.ready
+        {
+            self.ready = true;
+            let init = self
+                .initialization
+                .clone()
+                .expect("initialization was received");
+            let params = &init["params"];
+            let folders: Vec<_> = params["workspaceFolders"]
+                .as_array()
+                .map(|folders| {
+                    folders
+                        .iter()
+                        .filter_map(|folder| folder["uri"].as_str())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_else(|| {
+                    params["rootUri"]
+                        .as_str()
+                        .into_iter()
+                        .map(str::to_string)
+                        .collect()
+                });
+            for uri in folders {
+                if let Some(path) = file_path(&uri) {
+                    match canoa_host::path_exists(&path.join("canoa.json")) {
+                        Ok(true) => self.add_root(uri, false)?,
+                        Ok(false) => {}
+                        Err(error) => canoa_host::lsp_log(&error.to_string()),
+                    }
+                }
+            }
+            let mut messages = self.control.handle(input);
+            if params["capabilities"]["workspace"]["didChangeWatchedFiles"]["dynamicRegistration"]
+                == true
+            {
+                messages.push(json!({"jsonrpc":"2.0","id":"canoa/watch","method":"client/registerCapability","params":{"registrations":[{"id":"canoa-source-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.cn"},{"globPattern":"**/*.canoa"},{"globPattern":"**/canoa.json"}]}}]}}));
+            }
+            return Ok((messages, None));
+        }
+        if self.control.initialized
+            && !self.ready
+            && !matches!(method, "initialize" | "shutdown" | "exit")
+        {
+            return Ok((input.get("id").map(|id|vec![json!({"jsonrpc":"2.0","id":id,"error":{"code":-32002,"message":"Server not initialized"}})]).unwrap_or_default(),None));
+        }
+        if !self.control.initialized
+            || self.control.shutdown
+            || matches!(method, "initialize" | "shutdown" | "exit")
+        {
+            let messages = self.control.handle(input);
+            return Ok((messages, self.control.exit));
+        }
+        if method.starts_with("textDocument/")
+            && !matches!(
+                method,
+                "textDocument/didOpen"
+                    | "textDocument/didChange"
+                    | "textDocument/didSave"
+                    | "textDocument/didClose"
+                    | "textDocument/diagnostic"
+                    | "textDocument/completion"
+                    | "textDocument/hover"
+                    | "textDocument/definition"
+                    | "textDocument/signatureHelp"
+                    | "textDocument/documentSymbol"
+                    | "textDocument/formatting"
+                    | "textDocument/codeAction"
+            )
+        {
+            return Ok((self.control.handle(input), None));
+        }
+        if method == "workspace/didChangeWatchedFiles" {
+            for root in self.roots.values_mut() {
+                refresh(root)?;
+            }
+            return Ok((Vec::new(), None));
+        }
+        let uri = input["params"]["textDocument"]["uri"]
+            .as_str()
+            .or_else(|| input["params"]["data"]["uri"].as_str());
+        if let Some(uri) = uri {
+            let normalized = file_path(uri)
+                .map(|path| file_uri(&path))
+                .unwrap_or_else(|| uri.to_string());
+            let uri = normalized.as_str();
+            if !self.documents.contains_key(uri) && method != "textDocument/didOpen" {
+                return Ok((
+                    input
+                        .get("id")
+                        .map(|id| vec![json!({"jsonrpc":"2.0","id":id,"result":if method=="completionItem/resolve" {input["params"].clone()}else{crate::empty_result(method)}})])
+                        .unwrap_or_default(),
+                    None,
+                ));
+            }
+            let key = if let Some(key) = self
+                .documents
+                .get(uri)
+                .filter(|_| method != "textDocument/didOpen")
+            {
+                key.clone()
+            } else if let Some(owner) = owner(uri) {
+                if !self.roots.contains_key(&owner) {
+                    self.add_root(owner.clone(), false)?;
+                }
+                owner
+            } else {
+                let parent = uri
+                    .rsplit_once('/')
+                    .map_or(uri, |(parent, _)| parent)
+                    .to_string();
+                if !self.roots.contains_key(&parent) {
+                    self.add_root(parent.clone(), true)?;
+                }
+                parent
+            };
+            self.documents.insert(uri.to_string(), key.clone());
+            let root = self.roots.get_mut(&key).expect("root was inserted");
+            let previous = root.server.workspace.snapshot();
+            if !root.server.loose
+                && (matches!(
+                    method,
+                    "textDocument/didOpen" | "textDocument/didSave" | "textDocument/didClose"
+                ) || root.watch.as_mut().is_some_and(|watch| watch.has_changes()))
+            {
+                refresh(root)?;
+            }
+            let mut messages = root.server.handle(input.clone());
+            if uri.ends_with("/canoa.json")
+                && matches!(
+                    method,
+                    "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didClose"
+                )
+            {
+                refresh(root)?;
+                messages = root.server.diagnostic_refresh();
+            }
+
+            if method == "textDocument/didOpen"
+                && let Some(path) = root.server.path(uri)
+            {
+                let snapshot = root.server.workspace.snapshot();
+                let outside_source = snapshot
+                    .file(&path)
+                    .is_some_and(|file| snapshot.package_index(file).is_none())
+                    && path != "canoa.json";
+                if (root.server.loose || outside_source)
+                    && self.loose_announced.insert(uri.to_string())
+                {
+                    let text = if root.server.loose {
+                        "This file is not inside a Canoa package: no `canoa.json` above it. Only syntax errors and formatting work.".to_string()
+                    } else {
+                        format!(
+                            "This file is outside the source folder of its package `{}/canoa.json`. Only syntax errors and formatting work.",
+                            root.server.root
+                        )
+                    };
+                    messages.push(json!({"jsonrpc":"2.0","method":"window/showMessage","params":{"type":3,"message":text}}));
+                }
+            }
+            if method == "textDocument/didOpen"
+                || !Arc::ptr_eq(&previous, &root.server.workspace.snapshot())
+            {
+                root.edited = canoa_host::Stopwatch::start();
+                root.dirty = true;
+            }
+            let exit = root.server.exit;
+            if matches!(
+                method,
+                "textDocument/didOpen"
+                    | "textDocument/didChange"
+                    | "textDocument/didSave"
+                    | "textDocument/didClose"
+            ) {
+                for (other_key, other) in &mut self.roots {
+                    if *other_key != key && other.server.path(uri).is_some() {
+                        other.server.handle(input.clone());
+                        if uri.ends_with("/canoa.json") {
+                            refresh(other)?;
+                        }
+                        other.edited = canoa_host::Stopwatch::start();
+                        other.dirty = true;
+                    }
+                }
+            }
+            if method == "textDocument/didSave" {
+                for root_key in &self.order {
+                    let root = &self.roots[root_key];
+                    if !root.server.loose
+                        && root.server.path(uri).is_some()
+                        && !self.stage_queue.contains(root_key)
+                    {
+                        self.stage_queue.push_back(root_key.clone());
+                    }
+                }
+            }
+            return Ok((messages, exit));
+        }
+        if method.is_empty() && input.get("error").is_some() {
+            canoa_host::lsp_log(&format!("Client response error: {}", input["error"]));
+        }
+        let messages = self.control.handle(input);
+        Ok((messages, self.control.exit))
+    }
+    fn idle(&mut self, force: bool) -> Result<(Vec<Value>, Option<u8>), String> {
+        if !self.control.initialized || self.control.shutdown {
+            return Ok((Vec::new(), None));
+        }
+        let mut output = Vec::new();
+        if let Some(result) = self.stage_job.as_ref().and_then(|(_, job)| job.poll()) {
+            let (key, job) = self.stage_job.take().expect("stage B job was polled");
+            if let Some(root) = self.roots.get_mut(&key) {
+                let current = root.server.workspace.snapshot();
+                if Arc::ptr_eq(&current, &job.snapshot) {
+                    let previous = root.server.diagnostics();
+                    root.server.stage_b = Some((current, result));
+                    if previous != root.server.diagnostics() {
+                        output.extend(root.server.diagnostic_refresh());
+                    }
+                }
+            }
+        }
+        if self.stage_job.is_none() {
+            while let Some(key) = self.stage_queue.pop_front() {
+                let root = self.roots.get_mut(&key).expect("queued root exists");
+                let snapshot = root.server.workspace.snapshot();
+                if root.server.loose
+                    || !snapshot
+                        .project()
+                        .targets
+                        .iter()
+                        .any(|target| canoa_project::target_name(target.target) == "ts")
+                    || crate::build(&snapshot)
+                        .diagnostics
+                        .iter()
+                        .any(|(_, diagnostic)| diagnostic.severity == canoa_base::Severity::Error)
+                {
+                    continue;
+                }
+                if let Some(path) = file_path(&root.server.root) {
+                    self.stage_job = Some((key, crate::jobs::StageJob::start(snapshot, path)));
+                    break;
+                }
+            }
+        }
+
+        for key in &self.order {
+            let root = self.roots.get_mut(key).expect("root order is indexed");
+            if root.server.loose {
+                continue;
+            }
+            if root.watch.as_mut().is_some_and(|watch| watch.has_changes()) {
+                refresh(root)?;
+                root.edited = canoa_host::Stopwatch::start();
+                root.dirty = true;
+                output.extend(root.server.diagnostic_refresh());
+            }
+            if let Some(result) = root.job.as_ref().and_then(|job| job.poll()) {
+                let job = root.job.take().expect("job was polled");
+                let current = root.server.workspace.snapshot();
+                if Arc::ptr_eq(&current, &job.snapshot) {
+                    let previous = root.server.diagnostics();
+                    root.server.tier2 = Some((current, result));
+                    if previous != root.server.diagnostics() {
+                        output.extend(root.server.diagnostic_refresh());
+                    }
+                } else {
+                    root.dirty = true;
+                }
+            }
+        }
+        if (!self.manual_idle || force) && !self.roots.values().any(|root| root.job.is_some()) {
+            for key in &self.order {
+                let root = self.roots.get_mut(key).expect("root order is indexed");
+                if root.server.loose
+                    || !root.dirty
+                    || (!force && root.edited.elapsed() < std::time::Duration::from_millis(100))
+                {
+                    continue;
+                }
+                let snapshot = root.server.workspace.snapshot();
+                let files: Vec<_> = root
+                    .server
+                    .open
+                    .keys()
+                    .filter(|path| self.documents.get(&root.server.uri(path)) == Some(key))
+                    .filter_map(|path| snapshot.file(path))
+                    .collect();
+                if files.is_empty() {
+                    continue;
+                }
+                root.job = Some(crate::jobs::Job::start(snapshot, files));
+                root.dirty = false;
+                break;
+            }
+        }
+        Ok((output, None))
+    }
+    fn add_root(&mut self, uri: String, loose: bool) -> Result<(), String> {
+        let uri = file_path(&uri).map(|path| file_uri(&path)).unwrap_or(uri);
+        let mut init = self
+            .initialization
+            .clone()
+            .unwrap_or_else(|| json!({"method":"initialize","params":{}}));
+        init["params"]["rootUri"] = json!(uri);
+        init["params"]
+            .as_object_mut()
+            .expect("initialize params is an object")
+            .remove("workspaceFolders");
+        let mut server = Server::default();
+        server.handle(init);
+        server.loose = loose;
+        let mut root = Root {
+            server,
+            watch: None,
+            job: None,
+            edited: canoa_host::Stopwatch::start(),
+            dirty: true,
+        };
+        if loose {
+            root.server
+                .workspace
+                .set_text("canoa.json", Arc::from(r#"{"src":""}"#));
+        } else {
+            refresh(&mut root)?;
+        }
+        self.order.push(uri.clone());
+        self.roots.insert(uri, root);
+        Ok(())
+    }
+}
+fn refresh(root: &mut Root) -> Result<(), String> {
+    let (deep, flat) = load_workspace(&mut root.server)?;
+    if let Some(watch) = &mut root.watch {
+        if let Err(error) = watch.set_roots(&deep, &flat) {
+            canoa_host::lsp_log(&error.to_string());
+        }
+    } else {
+        match canoa_host::Watch::new(&deep, &flat) {
+            Ok(watch) => root.watch = Some(watch),
+            Err(error) => canoa_host::lsp_log(&error.to_string()),
+        }
+    }
+    Ok(())
+}
+fn owner(uri: &str) -> Option<String> {
+    let path = file_path(uri)?;
+    for folder in path.parent()?.ancestors() {
+        if canoa_host::path_exists(&folder.join("canoa.json")).ok()? {
+            return Some(file_uri(folder));
+        }
+    }
+    None
+}
+pub(crate) fn file_path(uri: &str) -> Option<PathBuf> {
+    let encoded = uri.strip_prefix("file://")?;
+    if !encoded.starts_with('/') && !cfg!(windows) {
+        return None;
+    }
+    let mut path = if !encoded.starts_with('/') {
+        format!("//{}", decode_uri(encoded))
+    } else {
+        decode_uri(encoded)
+    };
+    if cfg!(windows) && path.starts_with('/') && path.as_bytes().get(2) == Some(&b':') {
+        path.remove(0);
+    }
+    if cfg!(windows) && path.as_bytes().get(1) == Some(&b':') {
+        let drive = path[..1].to_ascii_uppercase();
+        path.replace_range(..1, &drive);
+    }
+    Some(normalize(Path::new(&path)))
+}
+pub(crate) fn file_uri(path: &Path) -> String {
+    let raw = path.to_string_lossy().replace('\\', "/");
+    let path = if let Some(share) = raw.strip_prefix("//?/UNC/") {
+        format!("//{share}")
+    } else {
+        raw.strip_prefix("//?/").unwrap_or(&raw).to_string()
+    };
+    if path.starts_with("//") {
+        return format!("file:{}", encode_path(&path));
+    }
+    format!(
+        "file://{}{}",
+        if path.starts_with('/') { "" } else { "/" },
+        encode_path(&path)
+    )
+}
+
+pub(crate) use canoa_project::{normalize_path as normalize, relative_path as relative};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[allow(clippy::disallowed_methods, clippy::disallowed_types)] // A real disk fixture exercises save jobs.
+    fn stage_b_runs_on_save_serializes_and_discards_edited_snapshots() {
+        let folder = std::env::temp_dir().join(format!(
+            "canoa-lsp-save-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(folder.join("src")).unwrap();
+        let manifest = r#"{"name":"save-test","targets":{"ts":{"platform":"node"}}}"#;
+        std::fs::write(folder.join("canoa.json"), manifest).unwrap();
+        let text = "export fn main() {}";
+        std::fs::write(folder.join("src/main.cn"), text).unwrap();
+        let root_uri = file_uri(&folder);
+        let uri = file_uri(&folder.join("src/main.cn"));
+        let mut session = Session {
+            manual_idle: true,
+            ..Session::default()
+        };
+        session.handle(json!({"id":1,"method":"initialize","params":{"rootUri":root_uri,"capabilities":{"textDocument":{"diagnostic":{}}}}})).unwrap();
+        session
+            .handle(json!({"method":"initialized","params":{}}))
+            .unwrap();
+        session.handle(json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":text}}})).unwrap();
+        session.idle(false).unwrap();
+        assert!(
+            session.stage_job.is_none(),
+            "opening never runs the native compiler"
+        );
+        let save = json!({"method":"textDocument/didSave","params":{"textDocument":{"uri":uri}}});
+        session.handle(save.clone()).unwrap();
+        session.handle(save.clone()).unwrap();
+        assert_eq!(session.stage_queue.len(), 1);
+        session.idle(true).unwrap();
+        assert!(session.stage_job.is_some());
+        session.handle(save.clone()).unwrap();
+        assert_eq!(
+            session.stage_queue.len(),
+            1,
+            "a save during the job queues a second run"
+        );
+        // An edit invalidates the running result and the next queued run takes the new snapshot.
+        session.handle(json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":"export fn main() { print(1) }"}]}})).unwrap();
+        for _ in 0..1000 {
+            session.idle(false).unwrap();
+            if session.stage_job.is_none() && session.stage_queue.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(session.stage_job.is_none(), "native check completed");
+        let root = session.roots.get_mut(&root_uri).unwrap();
+        let (snapshot, diagnostics) = root
+            .server
+            .stage_b
+            .as_ref()
+            .expect("second save check was accepted");
+        assert!(Arc::ptr_eq(snapshot, &root.server.workspace.snapshot()));
+        assert!(
+            diagnostics
+                .iter()
+                .any(|(_, diagnostic)| diagnostic.code.0 == 5202),
+            "{diagnostics:?}"
+        );
+        // With no second save, a stale job must never replace the accepted current result.
+        session.handle(save).unwrap();
+        session.idle(true).unwrap();
+        session.handle(json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":3},"contentChanges":[{"text":"export fn main() { print(2) }"}]}})).unwrap();
+        for _ in 0..1000 {
+            session.idle(false).unwrap();
+            if session.stage_job.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let root = session.roots.get_mut(&root_uri).unwrap();
+        assert!(!Arc::ptr_eq(
+            &root.server.stage_b.as_ref().unwrap().0,
+            &root.server.workspace.snapshot()
+        ));
+        drop(session);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}

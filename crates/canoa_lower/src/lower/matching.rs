@@ -34,7 +34,7 @@ impl Function<'_, '_> {
         match self.body.pats[pat].clone() {
             h::Pat::Wild => i::Pattern::Wild,
             h::Pat::Bind(local) => {
-                let local = i::LocalId(local.0);
+                let local = self.local(local);
                 self.locals[local].kind = i::LocalKind::PatternBind;
                 i::Pattern::Bind {
                     local,

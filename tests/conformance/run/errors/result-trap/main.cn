@@ -1,0 +1,13 @@
+fn failed(): Result<int, string> {
+  trap("failure is not an Err")
+}
+
+fn propagate(): Result<int, string> {
+  return .Ok(try failed())
+}
+
+export fn main() {
+  print("before")
+  _ = propagate()
+  print("not reached")
+}

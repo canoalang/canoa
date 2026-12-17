@@ -8,13 +8,13 @@ package canoa.main
 import canoa.*
 
 // src/main.cn:3
-private val cn_cell_a = CnCell<Long>("a") {
+private val cn_cell_a = CnCell<Long>("a", false) {
     return@CnCell cnIntAdd(cn_get_b().value, 1L)
 }
 private fun cn_get_a(): CnCell<Long> = cn_cell_a.use()
 
 // src/main.cn:7
-private val cn_cell_b = CnCell<Long>("b") {
+private val cn_cell_b = CnCell<Long>("b", false) {
     return@CnCell cnIntAdd(cn_get_a().value, 1L)
 }
 private fun cn_get_b(): CnCell<Long> = cn_cell_b.use()

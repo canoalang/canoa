@@ -22,6 +22,8 @@ pub struct FileHir {
     pub lines: LineIndex,
     pub diagnostics: Vec<Diagnostic>,
     pub syntax_errors: Vec<Span>,
+    /// Syntax provenance for narrowly suppressing diagnostics on mapped error forms.
+    pub syntax_diagnostics: Vec<(canoa_base::Code, Span)>,
 }
 
 #[derive(Clone, Debug)]
@@ -48,6 +50,7 @@ pub enum Vis {
 
 #[derive(Clone, Debug)]
 pub enum ItemKind {
+    Opaque,
     Fn {
         sig: FnSig,
         body: BodyId,
@@ -267,6 +270,7 @@ pub enum Expr {
     Array(Vec<ArrayPart>),
     Lambda {
         params: Vec<PatId>,
+        param_types: Vec<Option<TypeExprId>>,
         result: Option<TypeExprId>,
         body: ExprId,
         is_async: bool,
@@ -454,8 +458,9 @@ pub(crate) fn scalar_match_pattern(pats: &IdVec<PatId, Pat>, pat: PatId) -> bool
     let literal = |pat: PatId| {
         matches!(
             &pats[pat],
-            Pat::Lit(Lit::Int(_) | Lit::Float(_) | Lit::Bool(_) | Lit::Str(_) | Lit::Null)
-                | Pat::Variant { fields: None, .. }
+            Pat::Lit(
+                Lit::Int(_) | Lit::Float(_) | Lit::Bool(_) | Lit::Str(_) | Lit::Char(_) | Lit::Null
+            ) | Pat::Variant { fields: None, .. }
         )
     };
     match &pats[pat] {

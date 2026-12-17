@@ -1,2 +1,3 @@
 enum Stage { Won, won } //~ swift-variant-collision
 enum Reserved { cn_hidden } //~ reserved-prefix
+enum RawReserved: string { AllCases = "all" } //~ swift-variant-collision

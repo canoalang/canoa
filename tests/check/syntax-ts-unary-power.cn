@@ -1,0 +1,1 @@
+export fn main() { print(-2 ** 2) } //~ ts-unary-power

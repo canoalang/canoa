@@ -1,4 +1,4 @@
-enum Stage { New, Won }
+export enum Stage { New, Won }
 enum Other { New }
 export fn invalid(stage: Stage) {
   const a: Stage = .Missing //~ unknown-variant

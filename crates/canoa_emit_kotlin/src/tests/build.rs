@@ -158,7 +158,16 @@ pub(crate) fn call(item: ItemRef, args: Vec<Expr>, ty: TypeId) -> Expr {
 /// A call of an intrinsic; its type follows from the key and its argument.
 pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
     let ty = match key {
-        Intrinsic::CorePrint | Intrinsic::CoreAssert | Intrinsic::ArrayPush => VOID,
+        Intrinsic::ErrorFrom => panic!("opaque Error calls specify their nominal type explicitly"),
+        Intrinsic::ErrorName | Intrinsic::ErrorMessage | Intrinsic::ErrorShow => STRING,
+        Intrinsic::ErrorEq => BOOL,
+        Intrinsic::CorePrint
+        | Intrinsic::CoreAssert
+        | Intrinsic::CoreTestFail
+        | Intrinsic::CoreTestFailEqual
+        | Intrinsic::ArrayPush => VOID,
+        Intrinsic::CoreTestQuote => STRING,
+        Intrinsic::CoreTestCheck => BOOL,
         Intrinsic::CoreTrap => NEVER,
         Intrinsic::ArrayIncludes => BOOL,
         Intrinsic::IntParse | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
@@ -417,6 +426,7 @@ impl Body {
 
     pub(crate) fn func(self, name: &str, vis: Vis, result: TypeId, stmts: Vec<Stmt>) -> Func {
         Func {
+            type_params: Vec::new(),
             name: Name::User(name.into()),
             vis,
             params: self
@@ -508,6 +518,7 @@ pub(crate) fn other_fn(
         body.param(param, ty);
     }
     OtherItem {
+        local_name: None,
         source: "".into(),
         module: module.into(),
         kind: OtherKind::Fn(body.func(name, vis, result, Vec::new())),
@@ -522,6 +533,7 @@ pub(crate) fn other_state(
     constant: bool,
 ) -> OtherItem {
     OtherItem {
+        local_name: None,
         source: "".into(),
         module: module.into(),
         kind: OtherKind::State {
@@ -581,6 +593,7 @@ pub(crate) fn module_with(path: &str, others: Vec<OtherItem>, items: Vec<ItemKin
         .collect();
     FileIr {
         spawns: false,
+        tests: Vec::new(),
         module: path.into(),
         source: SourceInfo {
             file: format!("src/{path}.cn").into(),

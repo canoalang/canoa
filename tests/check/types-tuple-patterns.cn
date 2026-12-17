@@ -1,4 +1,4 @@
-type User = { name: string }
+export type User = { name: string }
 
 export fn array(values: int[]) {
   const [first, second] = values //~ array-pattern

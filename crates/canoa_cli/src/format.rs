@@ -14,9 +14,9 @@ pub(super) fn execute(
     let mut selected = HashSet::new();
     for operand in operands {
         let path = normalize(&cwd.join(operand));
-        let file = snapshot
-            .file(&workspace_path(root, &path))
-            .filter(|file| snapshot.source_files().contains(file));
+        let file = snapshot.file(&workspace_path(root, &path)).filter(|file| {
+            snapshot.source_files().contains(file) && snapshot.package_index(*file) == Some(0)
+        });
         let Some(file) = file else {
             return Err(Failure {
                 kind: "usage",
@@ -29,7 +29,11 @@ pub(super) fn execute(
         selected.insert(file);
     }
     let clock = Stopwatch::start();
-    for &file in snapshot.source_files() {
+    for &file in snapshot
+        .source_files()
+        .iter()
+        .filter(|&&file| snapshot.package_index(file) == Some(0))
+    {
         if !operands.is_empty() && !selected.contains(&file) {
             continue;
         }

@@ -15,6 +15,8 @@ rustc-hash = "2.1.4"
 unicode-ident = "1.0.27"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+lsp-server = "0.10.0"
+gen-lsp-types = "0.11.0"
 lexopt = "0.3.2"
 annotate-snippets = "0.12.18"
 expect-test = "1.5.1"
@@ -34,6 +36,8 @@ canoa_emit_swift = { path = "crates/canoa_emit_swift" }
 canoa_emit_kotlin = { path = "crates/canoa_emit_kotlin" }
 canoa_project = { path = "crates/canoa_project" }
 canoa_host = { path = "crates/canoa_host" }
+canoa_ide = { path = "crates/canoa_ide" }
+canoa_lsp = { path = "crates/canoa_lsp" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

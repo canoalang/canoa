@@ -1,0 +1,2 @@
+type Combined = { x: int } & { y: int } //~ ts-intersection
+export fn main() {}

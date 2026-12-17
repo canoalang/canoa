@@ -15,7 +15,26 @@ impl Pass<'_> {
                 let ExprKind::Use { how, .. } = &mut init.kind else {
                     unreachable!("captured subject")
                 };
-                *how = Use::Store(StoreMark::Copy(reason));
+                *how = Use::Read;
+                if let Type::Param(param) = self.types[subject.ty] {
+                    init.kind = ExprKind::Call(Call {
+                        callee: Callee::Hidden {
+                            kind: DerivedKind::Copy,
+                            param,
+                        },
+                        type_args: Vec::new(),
+                        hidden: Vec::new(),
+                        args: vec![Arg::Value(init.clone())],
+                        mark: plain(),
+                        fit_test: false,
+                        scratch: Scratch::default(),
+                    });
+                } else {
+                    let ExprKind::Use { how, .. } = &mut init.kind else {
+                        unreachable!()
+                    };
+                    *how = Use::Store(StoreMark::Copy(reason));
+                }
             }
             _ => panic!("V14: borrowed pattern binding preparation is pending"),
         }

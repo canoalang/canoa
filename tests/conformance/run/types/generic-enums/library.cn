@@ -1,0 +1,44 @@
+export type User = { name: string }
+
+export enum Envelope<T> { Empty, Value(value: T) }
+export enum Duo<A, B> { First(value: A), Second(value: B), None }
+export enum OptionalPayload<T> { Absent, Present(value: T?) }
+export enum Only<T> { Value(value: T) }
+
+export fn envelope<T>(value: T): Envelope<T> {
+  return .Value(value)
+}
+
+export fn empty<T>(): Envelope<T> {
+  return .Empty
+}
+
+export fn second<A, B>(value: B): Duo<A, B> {
+  return .Second(value)
+}
+
+export fn same<T extends Equatable>(left: Envelope<T>, right: Envelope<T>): bool {
+  return left == right
+}
+
+export fn unwrap<T>(value: Envelope<T>, fallback: T): T {
+  return match (value) {
+    .Value(inner) => inner,
+    .Empty => fallback,
+  }
+}
+
+export fn label<T>(value: Envelope<T>): string {
+  return match (value) {
+    .Empty => "empty",
+    .Value(_) => "value",
+  }
+}
+
+export fn readSecond<A, B>(value: Duo<A, B>, fallback: B): B {
+  return match (value) {
+    .Second(inner) => inner,
+    .First(_) => fallback,
+    .None => fallback,
+  }
+}

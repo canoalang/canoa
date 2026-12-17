@@ -1,0 +1,2 @@
+type User = { name: string }
+export fn main() { const user: User = { name: "Ada" }; _ = user; print(user instanceof User) } //~ ts-instanceof

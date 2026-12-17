@@ -1,0 +1,1 @@
+export fn main() { const user = { name: "Ada" }; _ = user; print("name" in user) } //~ ts-in

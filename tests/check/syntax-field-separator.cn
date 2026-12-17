@@ -1,0 +1,2 @@
+type Point = { x: int; y: int } //~ field-separator
+export fn main() {}

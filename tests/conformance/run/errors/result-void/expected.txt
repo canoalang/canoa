@@ -1,0 +1,8 @@
+ok
+ignored
+1
+stop
+twice
+stop
+no error
+6

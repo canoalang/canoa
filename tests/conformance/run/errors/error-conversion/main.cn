@@ -1,0 +1,76 @@
+import { failure, calls, noFailure, voidFailure } from "./operations"
+
+fn convertInt<T>(value: Result<T, int>): Result<T, Error> {
+  return .Ok(try value)
+}
+
+fn convertBool(value: Result<int, bool>): Result<int, Error> {
+  return .Ok(try value)
+}
+
+fn convertFloat(value: Result<int, float>): Result<int, Error> {
+  return .Ok(try value)
+}
+
+fn convertString(value: Result<int, string>): Result<int, Error> {
+  return .Ok(try value)
+}
+
+fn convertInline(): Result<int, Error> {
+  return .Ok(try .Err(8))
+}
+
+fn keepError(value: Result<int, Error>): Result<int, Error> {
+  return .Ok(try value)
+}
+
+fn cannotFail(): Result<int, Error> {
+  return .Ok(try noFailure())
+}
+
+fn consumeVoid(): Result<int, Error> {
+  try voidFailure()
+  return .Ok(5)
+}
+
+fn show(value: Result<int, Error>) {
+  match (value) {
+    .Ok(number) => print(number),
+    .Err(error) => {
+      print(error.name)
+      print(error.message)
+      print(error)
+    }
+  }
+}
+
+fn equal<T extends Equatable>(left: T, right: T): bool {
+  return left == right
+}
+
+export fn main() {
+  const empty = Error("")
+  assert(empty.name == "Error")
+  assert(empty.message == "")
+  print(empty)
+  const defined = Error("failed")
+  assert(equal(defined, Error("failed")))
+  assert(!equal(defined, Error("other")))
+  assert(Error("é") != Error("e\u{301}"))
+  print(defined.message)
+  print(`wrapped ${defined}`)
+  assert(string(defined) == "Error: failed")
+  const copied = [defined].slice()
+  assert(copied[0] == defined)
+
+  show(convertInt(failure()))
+  assert(calls() == 1)
+  show(convertBool(.Err(false)))
+  show(convertFloat(.Err(0.0 / 0.0)))
+  show(convertString(.Err("raw")))
+  show(convertString(.Err("")))
+  show(convertInline())
+  show(keepError(.Err(Error("kept"))))
+  show(cannotFail())
+  show(consumeVoid())
+}

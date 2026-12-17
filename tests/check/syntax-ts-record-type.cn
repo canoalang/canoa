@@ -1,0 +1,2 @@
+type Table = { [key: string]: int } //~ ts-record-type
+export fn main() {}

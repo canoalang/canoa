@@ -123,7 +123,10 @@ impl<'a> Quiet<'a> {
             ExprKind::Cond { cond, then, els } => {
                 self.expr(cond) && self.expr(then) && self.expr(els)
             }
-            ExprKind::Template(_) | ExprKind::Exit(_) | ExprKind::Match { .. } => false,
+            ExprKind::Try(_)
+            | ExprKind::Template(_)
+            | ExprKind::Exit(_)
+            | ExprKind::Match { .. } => false,
         }
     }
 }
@@ -753,7 +756,8 @@ fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
                 }
             }
         }
-        ExprKind::Unary { operand, .. }
+        ExprKind::Try(operand)
+        | ExprKind::Unary { operand, .. }
         | ExprKind::Unwrap { operand, .. }
         | ExprKind::Is { operand, .. } => read_expr(operand, read),
         ExprKind::Binary { lhs, rhs, .. }

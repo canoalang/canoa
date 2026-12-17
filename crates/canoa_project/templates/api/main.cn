@@ -1,0 +1,16 @@
+import * as http from "std:http"
+import { greet } from "./greet"
+
+async fn handle(request: http.Request): http.Response {
+  return http.Response.text(200, greet(request.path))
+}
+
+export async fn main(): int {
+  match (await http.serve({ port: 8080 }, handle)) {
+    .Ok(_) => { return 0 }
+    .Err(error) => {
+      print(`cannot listen: ${error.message}`)
+      return 1
+    }
+  }
+}

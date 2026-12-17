@@ -1,4 +1,4 @@
-type Note = { value: int }
+export type Note = { value: int }
 export fn read_only(values: Note[]) {
   for (const note of values) {
     note.value = 3 //~ assign-to-read-only

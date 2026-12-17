@@ -21,6 +21,8 @@ use crate::{Memo, MemoSet};
 pub struct Project {
     /// The root package first, then each dependency (PRJ4).
     pub packages: Vec<Package>,
+    /// Referenced manifests the host has not supplied yet, in discovery order.
+    pub pending_manifests: Vec<Box<str>>,
     pub targets: Vec<TargetConfig>,
     pub configs: Configs,
     /// The thread count of `par_map`.
@@ -37,6 +39,7 @@ pub struct Package {
 }
 
 /// One target of the root `canoa.json`, in the order of the file (PRJ1).
+#[derive(Clone)]
 pub struct TargetConfig {
     pub target: Target,
     /// `out` of PRJ1, as a workspace path; `None` gives the default place of PRJ2.
@@ -75,6 +78,7 @@ const ROOT_PATH: &str = "canoa.json";
 const PRELUDE: [FileId; 4] = [FileId(0), FileId(1), FileId(2), FileId(3)];
 
 /// Mutable, owned by one thread.
+#[derive(Clone)]
 pub struct Workspace {
     slots: Vec<Option<Arc<Slot>>>,
     ids: Arc<FxHashMap<Box<str>, FileId>>,
@@ -82,7 +86,9 @@ pub struct Workspace {
     paths: Arc<Vec<Box<str>>>,
     projects: Arc<FxHashMap<FileId, Arc<str>>>,
     project: Arc<Project>,
+    root_folder: Box<str>,
     project_file: ProjectFile,
+    project_errors: Vec<(FileId, Diagnostic)>,
     project_gen: u64,
     missing_folders: Vec<Box<str>>,
     next_gen: u64,
@@ -119,6 +125,20 @@ pub(crate) struct Unit {
 }
 
 impl Workspace {
+    /// Host-provided root path, used only for textual package identities and default name.
+    pub fn set_root_folder(&mut self, path: &str) {
+        if self.root_folder.as_ref() != path {
+            self.root_folder = path.into();
+            self.changed = true;
+            self.project_changed = true;
+        }
+    }
+
+    /// An independent mutable workspace sharing immutable cached slots.
+    pub fn fork(&self) -> Self {
+        self.clone()
+    }
+
     /// Parses the ten declaration files and gives them the ids 0 to 9; the root `canoa.json` gets the id 10.
     pub fn new(threads: usize) -> Workspace {
         let mut workspace = Workspace {
@@ -128,11 +148,14 @@ impl Workspace {
             projects: Arc::default(),
             project: Arc::new(Project {
                 packages: Vec::new(),
+                pending_manifests: Vec::new(),
                 targets: Vec::new(),
                 configs: Configs::default(),
                 threads: threads.max(1),
             }),
+            root_folder: "".into(),
             project_file: read_project(""),
+            project_errors: Vec::new(),
             project_gen: 0,
             missing_folders: Vec::new(),
             next_gen: 0,
@@ -241,33 +264,24 @@ impl Workspace {
             return last.clone();
         }
         if self.project_changed {
-            // spec gap: packages are step M4 (PRJ4), so only the root `canoa.json` makes the model in M1.
             let text = self
                 .projects
                 .get(&ROOT)
                 .cloned()
                 .unwrap_or_else(|| Arc::from(""));
             self.project_file = read_project(&text);
-            let file = &self.project_file;
+            let manifests = self
+                .projects
+                .iter()
+                .map(|(&id, text)| (self.paths[id.0 as usize].clone(), (id, text.clone())))
+                .collect();
+            let graph = crate::packages::build(&self.project_file, &manifests, &self.root_folder);
+            self.project_errors = graph.diagnostics;
             self.project = Arc::new(Project {
-                packages: vec![Package {
-                    name: file.name.clone(),
-                    dir: "".into(),
-                    source: file.source.clone(),
-                    main: file.main.clone(),
-                    deps: Vec::new(),
-                }],
-                configs: configs(&file.targets),
-                targets: file
-                    .targets
-                    .iter()
-                    .map(|config| TargetConfig {
-                        target: config.target,
-                        out: config.out.clone(),
-                        platforms: config.platforms.clone(),
-                        native: config.native.clone(),
-                    })
-                    .collect(),
+                packages: graph.packages,
+                pending_manifests: graph.pending,
+                configs: configs(&self.project_file.targets),
+                targets: self.project_file.targets.clone(),
                 threads: self.project.threads,
             });
             self.project_gen += 1;
@@ -343,7 +357,9 @@ impl Workspace {
         let slot = |file: FileId| self.slots[file.0 as usize].as_deref();
         let mut files: Vec<FileId> = (ROOT.0 + 1..self.slots.len() as u32)
             .map(FileId)
-            .filter(|&file| slot(file).is_some_and(|slot| inside(&slot.path, &source)))
+            .filter(|&file| {
+                slot(file).is_some_and(|slot| owner(&self.project.packages, &slot.path).is_some())
+            })
             .collect();
         files.sort_by(|a, b| self.paths[a.0 as usize].cmp(&self.paths[b.0 as usize]));
         let by_path: FxHashMap<&str, FileId> = files
@@ -351,18 +367,19 @@ impl Workspace {
             .map(|&file| (&*self.paths[file.0 as usize], file))
             .collect();
 
-        let mut diagnostics: Vec<(FileId, Diagnostic)> = self
-            .project_file
-            .diagnostics
-            .iter()
-            .map(|error| (ROOT, error.clone()))
-            .collect();
+        let mut diagnostics = self.project_errors.clone();
         let mut modules = FxHashMap::default();
         let mut by_module: FxHashMap<Box<str>, FileId> = FxHashMap::default();
         let mut by_native: FxHashMap<String, FileId> = FxHashMap::default();
         for &file in &files {
             let path = &*self.paths[file.0 as usize];
-            let module = module_path(path, &source);
+            let (package_id, package) = owner(&self.project.packages, path).unwrap();
+            let local = module_path(path, &package.source);
+            let module = if package_id == 0 {
+                local
+            } else {
+                format!("{}/{}", package.name, local).into()
+            };
             if let Some(message) = bad_module_name(&module, path) {
                 diagnostics.push((file, Diagnostic::new(Code(2205), Span::default(), message)));
             }
@@ -386,6 +403,61 @@ impl Workspace {
             modules.insert(file, module);
         }
 
+        // Dependency namespaces cannot shadow top-level modules or folders.
+        for (package_index, package) in self.project.packages.iter().enumerate() {
+            let manifest = join(&package.dir, "canoa.json").unwrap();
+            let Some(&manifest_file) = self.ids.get(manifest.as_str()) else {
+                continue;
+            };
+            let Some(text) = self.projects.get(&manifest_file) else {
+                continue;
+            };
+            let parsed = read_project(text);
+            let mut names = FxHashSet::default();
+            for (key, first) in &package.deps {
+                let mut pending = vec![*first];
+                let mut seen = FxHashSet::default();
+                while let Some(index) = pending.pop() {
+                    if !seen.insert(index) {
+                        continue;
+                    }
+                    let target = &self.project.packages[index];
+                    let name = target.name.replace('-', "_");
+                    if names.insert(name.clone())
+                        && let Some(&file) = files.iter().find(|&&file| {
+                            let path = &self.paths[file.0 as usize];
+                            owner(&self.project.packages, path)
+                                .is_some_and(|(index, _)| index == package_index)
+                                && module_path(path, &package.source)
+                                    .split('/')
+                                    .next()
+                                    .is_some_and(|part| part.replace('-', "_") == name)
+                        })
+                    {
+                        let span = parsed
+                            .dependencies
+                            .iter()
+                            .find(|d| &d.name == key)
+                            .map_or(Span::default(), |d| d.key_span);
+                        let mut error = Diagnostic::new(
+                            Code(5109),
+                            span,
+                            format!(
+                                "Module namespace `{name}` collides with dependency package `{}`.",
+                                target.name
+                            ),
+                        );
+                        error.labels.push(Label {
+                            file,
+                            span: Span::default(),
+                            message: "This module uses the dependency namespace.".into(),
+                        });
+                        diagnostics.push((manifest_file, error));
+                    }
+                    pending.extend(target.deps.iter().map(|(_, index)| *index));
+                }
+            }
+        }
         // Point 3.1: the import target of every import of the declaration files and the unit.
         let mut imports: Vec<Option<Arc<[ImportTarget]>>> = vec![None; self.slots.len()];
         let resolved: Vec<FileId> = (0..FileId::DECLARATION_FILES)
@@ -394,16 +466,17 @@ impl Workspace {
             .collect();
         for &file in &resolved {
             let Some(slot) = slot(file) else { continue };
-            let targets = slot
-                .hir
-                .summary
-                .imports
-                .iter()
-                .map(|import| import_target(&slot.path, &import.spec, &source, &by_path));
+            let targets = slot.hir.summary.imports.iter().map(|import| {
+                package_import(&slot.path, &import.spec, &self.project.packages, &by_path)
+            });
             imports[file.0 as usize] = Some(targets.collect());
         }
 
-        let missing_source = self.missing_folders.contains(&source) && files.is_empty();
+        let missing_source = self.missing_folders.contains(&source)
+            && !files.iter().any(|&file| {
+                owner(&self.project.packages, &self.paths[file.0 as usize])
+                    .is_some_and(|(index, _)| index == 0)
+            });
         if missing_source {
             diagnostics.push((
                 ROOT,
@@ -416,6 +489,29 @@ impl Workspace {
                     ),
                 ),
             ));
+        }
+        for (index, package) in self.project.packages.iter().enumerate().skip(1) {
+            if self.missing_folders.contains(&package.source)
+                && !files.iter().any(|&file| {
+                    owner(&self.project.packages, &self.paths[file.0 as usize])
+                        .is_some_and(|(owner, _)| owner == index)
+                })
+            {
+                let path = join(&package.dir, "canoa.json").unwrap();
+                if let Some(&file) = self.ids.get(path.as_str())
+                    && let Some(text) = self.projects.get(&file)
+                {
+                    let parsed = read_project(text);
+                    diagnostics.push((
+                        file,
+                        Diagnostic::new(
+                            Code(5103),
+                            parsed.source_span,
+                            format!("The source folder `{}` does not exist.", package.source),
+                        ),
+                    ));
+                }
+            }
         }
         // The entry module of `main` (MOD3; `language/execution.md`, section 10).
         if let Some((main, span)) = &self.project_file.main
@@ -525,6 +621,19 @@ impl Workspace {
                 Ok(signatures) => (signatures, None),
                 Err(panic) => (Signatures::default(), Some(panic)),
             };
+        for package in 0..self.project.packages.len() {
+            let summaries: Vec<_> = inputs
+                .iter()
+                .filter(|input| {
+                    owner(&self.project.packages, input.path)
+                        .is_some_and(|(index, _)| index == package)
+                })
+                .map(|input| (input.file, input.summary))
+                .collect();
+            signatures
+                .errors
+                .extend(canoa_check::check_test_names(&summaries));
+        }
         signatures.modules = modules
             .iter()
             .map(|(&file, module)| (file, (module.clone(), self.paths[file.0 as usize].clone())))
@@ -606,6 +715,37 @@ fn bad_module_name(module: &str, path: &str) -> Option<String> {
     }
 }
 
+fn owner<'a>(packages: &'a [Package], path: &str) -> Option<(usize, &'a Package)> {
+    packages
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| inside(path, &p.source))
+        .max_by_key(|(_, p)| p.source.len())
+}
+
+fn package_import(
+    from: &str,
+    spec: &str,
+    packages: &[Package],
+    files: &FxHashMap<&str, FileId>,
+) -> ImportTarget {
+    let package = owner(packages, from)
+        .map(|(_, p)| p)
+        .unwrap_or(&packages[0]);
+    if spec.contains(':') || spec.starts_with('.') {
+        return import_target(from, spec, &package.source, files);
+    }
+    let Some((name, rest)) = spec.split_once('/') else {
+        return ImportTarget::Missing;
+    };
+    let Some((_, index)) = package.deps.iter().find(|(key, _)| key.as_ref() == name) else {
+        return ImportTarget::Missing;
+    };
+    let source = &packages[*index].source;
+    let from = join(source, "__import.cn").unwrap();
+    import_target(&from, &format!("./{rest}"), source, files)
+}
+
 /// Where the import `spec` of the file at `from` leads (section 12.2, point 3.1), with the error of
 /// `language/types-and-checking.md`, section 3.5, point 5, when it leads nowhere.
 fn import_target(
@@ -634,7 +774,7 @@ fn import_target(
             };
         }
     }
-    // Packages are M4; M1 resolves named imports between modules of one package.
+    // Relative imports stay inside the importing package source folder.
     if !(spec == "." || spec == ".." || spec.starts_with("./") || spec.starts_with("../")) {
         return ImportTarget::Missing;
     }
@@ -671,6 +811,16 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// Index of the package owning this source in the current build unit.
+    pub fn package_index(&self, file: FileId) -> Option<usize> {
+        owner(&self.project.packages, self.path(file)).map(|(index, _)| index)
+    }
+
+    /// Compiler-resolved target of an import in source summary order.
+    pub fn import_target(&self, file: FileId, index: usize) -> Option<&ImportTarget> {
+        self.keys.get(file.0 as usize)?.as_ref()?.imports.get(index)
+    }
+
     pub fn project(&self) -> &Project {
         &self.project
     }
@@ -750,6 +900,11 @@ impl Snapshot {
             .get(&file)
             .cloned()
             .unwrap_or_else(|| Arc::from(""))
+    }
+
+    /// The cached semantic source representation for editor navigation.
+    pub fn hir(&self, file: FileId) -> Option<Arc<FileHir>> {
+        self.slot(file).map(|slot| slot.hir.clone())
     }
 
     pub(crate) fn slot(&self, file: FileId) -> Option<&Arc<Slot>> {

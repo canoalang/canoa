@@ -1,0 +1,70 @@
+fn identity<T>(value: T): T {
+  return value
+}
+
+fn firstOfBoth<T>(left: T[], right: T[]): T {
+  return left[0]
+}
+
+fn unbound<T>(value: int): int {
+  return value
+}
+
+fn equal<T extends Equatable>(left: T, right: T): bool {
+  return left == right
+}
+
+fn optional<T>(value: T): T? {
+  return value
+}
+
+export fn conflicting(left: int[], right: float[]) {
+  print(firstOfBoth(left, right)) //~ conflicting-type-arguments
+}
+
+export fn explicitArity() {
+  print(identity<int, string>(1)) //~ type-argument-count
+}
+
+export fn missingInference() {
+  print(unbound(1)) //~ cannot-infer
+}
+
+export fn missingBodyBound<T>(left: T, right: T): bool {
+  return left == right //~ not-equatable
+}
+
+export fn missingCallBound<U>(value: U): bool {
+  return equal(value, value) //~ constraint-not-met
+}
+
+export fn optionalArgument(value: int?) {
+  print(optional<int?>(value)) //~ optional-type-argument
+}
+
+export fn optionalInBody<T>(value: T): T {
+  const item: T? = value //~ optional-of-type-parameter
+  _ = item
+  return value
+}
+
+export fn optionalNullTest<T>(value: T): bool {
+  return value == null //~ optional-of-type-parameter
+}
+
+export fn functionValue() {
+  const value = identity //~ generic-value-no-type
+  _ = value
+}
+
+export fn explicitMismatch() {
+  print(identity<string>(1)) //~ type-mismatch
+}
+
+// Equality and display constraints have executable source coverage. Other
+// capabilities remain gated until their implementations pass native validation.
+// CN2699 is transitional and cannot be a normative conformance expectation.
+
+export fn invalidCapability<T extends string>(value: T): T { //~ constraint-not-met
+  return value
+}

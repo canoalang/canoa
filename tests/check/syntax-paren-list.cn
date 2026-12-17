@@ -1,0 +1,1 @@
+export fn main() { const pair = (1, 2); print(pair) } //~ paren-list

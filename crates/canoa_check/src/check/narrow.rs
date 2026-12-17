@@ -781,28 +781,15 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         self.discover_effects(self.check.body.root, &mut Vec::new());
     }
     fn variants(&self, path: PathId) -> Vec<Box<str>> {
-        #[derive(Clone, Copy, PartialEq, Eq)]
-        enum Type<'a> {
-            Checked(TypeId),
-            Signature(&'a Ty),
-        }
-        let unwrap = |mut ty| {
-            loop {
-                ty = match ty {
-                    Type::Checked(id) => match self.check.table.values[id] {
-                        TypeData::Optional(inner) => Type::Checked(inner),
-                        _ => return ty,
-                    },
-                    Type::Signature(Ty::Optional(inner)) => Type::Signature(inner),
-                    _ => return ty,
-                };
+        let unwrap = |mut ty: Ty| loop {
+            match ty {
+                Ty::Optional(inner) => ty = *inner,
+                _ => break ty,
             }
         };
         let mut fields = Vec::new();
         let mut at = path;
         let mut seen = FxHashSet::default();
-        // A payload read can initially have Error type until its enclosing test
-        // settles. Recover its declared path domain without choosing a variant.
         let root = loop {
             while let Some(parent) = self.flow.paths[at].parent {
                 fields.push(self.flow.paths[at].field.expect("field"));
@@ -815,7 +802,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 Root::Local(local) => {
                     let ty = self.check.out.locals[local];
                     if !matches!(self.check.table.values[ty], TypeData::Error) {
-                        break Type::Checked(ty);
+                        break self.check.table.signature(ty);
                     }
                     let source = self.check.body.stmts.iter().find_map(|(_, statement)| {
                         let Stmt::Bind { pat, init, .. } = statement else {
@@ -831,7 +818,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     at = source;
                 }
                 Root::Global(def) => match &self.check.sigs.defs[&def].kind {
-                    DefKind::Const(Some(ty)) | DefKind::Let(Some(ty)) => break Type::Signature(ty),
+                    DefKind::Const(Some(ty)) | DefKind::Let(Some(ty)) => break ty.clone(),
                     _ => return Vec::new(),
                 },
             }
@@ -841,49 +828,30 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             let word = self.check.name(field);
             let mut next = Vec::new();
             for ty in types.into_iter().map(&unwrap) {
-                let def = match ty {
-                    Type::Checked(id) => match &self.check.table.values[id] {
-                        TypeData::Named(def, _) => Some(*def),
-                        TypeData::Shape(fields) => {
-                            next.extend(
-                                fields
-                                    .iter()
-                                    .filter(|(name, _)| name.as_ref() == word)
-                                    .map(|(_, ty)| Type::Checked(*ty)),
-                            );
-                            None
-                        }
-                        _ => None,
-                    },
-                    Type::Signature(Ty::Named(def, _)) => Some(*def),
-                    Type::Signature(Ty::Shape(fields)) => {
+                match ty {
+                    Ty::Named(def, arguments) => {
+                        let declarations: Vec<_> = match &self.check.sigs.defs[&def].kind {
+                            DefKind::Record { fields, .. } => fields.iter().collect(),
+                            DefKind::Enum { variants, .. } => {
+                                variants.iter().flat_map(|v| &v.fields).collect()
+                            }
+                            _ => Vec::new(),
+                        };
                         next.extend(
-                            fields
-                                .iter()
-                                .filter(|(name, _)| name.as_ref() == word)
-                                .map(|(_, ty)| Type::Signature(ty)),
+                            declarations
+                                .into_iter()
+                                .filter(|field| field.name.as_ref() == word)
+                                .map(|field| crate::substitute_ty(&field.ty, &arguments)),
                         );
-                        None
                     }
-                    _ => None,
-                };
-                if let Some(def) = def {
-                    match &self.check.sigs.defs[&def].kind {
-                        DefKind::Record { fields, .. } => next.extend(
-                            fields
-                                .iter()
-                                .filter(|field| field.name.as_ref() == word)
-                                .map(|field| Type::Signature(&field.ty)),
-                        ),
-                        DefKind::Enum { variants, .. } => next.extend(
-                            variants
-                                .iter()
-                                .flat_map(|variant| &variant.fields)
-                                .filter(|field| field.name.as_ref() == word)
-                                .map(|field| Type::Signature(&field.ty)),
-                        ),
-                        _ => {}
-                    }
+                    Ty::Shape(fields) => next.extend(
+                        fields
+                            .into_vec()
+                            .into_iter()
+                            .filter(|(name, _)| name.as_ref() == word)
+                            .map(|(_, ty)| ty),
+                    ),
+                    _ => {}
                 }
             }
             types = Vec::new();
@@ -895,15 +863,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         }
         let mut names = Vec::new();
         for ty in types.into_iter().map(unwrap) {
-            let def = match ty {
-                Type::Checked(id) => match self.check.table.values[id] {
-                    TypeData::Named(def, _) => def,
-                    _ => continue,
-                },
-                Type::Signature(Ty::Named(def, _)) => *def,
-                _ => continue,
-            };
-            if let DefKind::Enum { variants, .. } = &self.check.sigs.defs[&def].kind {
+            if let Ty::Named(def, _) = ty
+                && let DefKind::Enum { variants, .. } = &self.check.sigs.defs[&def].kind
+            {
                 for variant in variants {
                     if !names.contains(&variant.name) {
                         names.push(variant.name.clone());
@@ -1652,6 +1614,21 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 self.apply(&joined);
             }
             Expr::Match { on, arms } => self.match_arms(on, &arms),
+            Expr::Try(operand) => {
+                self.expr(operand);
+                self.mark(expression);
+                let inline_error = matches!(self.check.body.exprs[operand], Expr::Call { callee, .. }
+                    if matches!(self.check.body.exprs[callee], Expr::Variant(name) if self.check.name(name) == "Err"));
+                if inline_error {
+                    self.live = false;
+                } else {
+                    // Err exits this function. Only Ok reaches the next event;
+                    // both branches are fixed before any expression is typed.
+                    let (success, _) = self.split();
+                    self.current = success;
+                }
+                return;
+            }
             Expr::Return(value) => {
                 if let Some(value) = value {
                     self.expr(value);
@@ -1684,7 +1661,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 for arg in &args {
                     self.expr(arg_expr(arg));
                 }
-                self.call_effects(expression);
+                if !self.check.pure_local_lambda(callee) {
+                    self.call_effects(expression);
+                }
                 self.mark(expression);
                 if self.never_call(callee) {
                     self.live = false;
@@ -2275,6 +2254,20 @@ impl BodyCheck<'_, '_> {
         for (id, _) in self.body.exprs.iter() {
             self.out.store_narrowed[id] = flow.store_reads[id.index()]
                 .is_some_and(|value| !flow.values[value].cases.has_null());
+            let ty = match self.table.values[self.out.exprs[id]] {
+                TypeData::Optional(inner) => inner,
+                _ => self.out.exprs[id],
+            };
+            if let TypeData::Named(def, _) = self.table.values[ty]
+                && let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind
+                && let Some(possible) = flow.possible_variants(id)
+                && let [name] = possible.as_slice()
+                && let Some(index) = variants
+                    .iter()
+                    .position(|variant| variant.name.as_ref() == *name)
+            {
+                self.out.narrowed_variants.insert(id, index as u32);
+            }
         }
         self.add_flow_notes();
         if matches!(self.body.exprs[self.body.root], Expr::Block(_)) {

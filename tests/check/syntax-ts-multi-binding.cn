@@ -1,0 +1,1 @@
+export fn main() { const a = 1, b = 2; print(a + b) } //~ ts-multi-binding

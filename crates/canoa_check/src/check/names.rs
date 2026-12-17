@@ -72,8 +72,15 @@ impl BodyCheck<'_, '_> {
                     scopes.pop();
                 }
             }
-            // Body binding and typing are owned by M2-13 and M5-03.
-            Expr::Lambda { .. } | Expr::New { .. } => {}
+            Expr::Lambda { params, body, .. } => {
+                scopes.push(FxHashMap::default());
+                for param in params {
+                    self.resolve_names_bind(param, scopes);
+                }
+                self.resolve_names_expr(body, scopes);
+                scopes.pop();
+            }
+            Expr::New { .. } => {}
             expression => {
                 for child in narrow::expression_children(&expression) {
                     self.resolve_names_expr(child, scopes);

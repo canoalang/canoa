@@ -1,0 +1,1 @@
+export fn main() { try { print(1) } finally { print(2) } } //~ ts-finally

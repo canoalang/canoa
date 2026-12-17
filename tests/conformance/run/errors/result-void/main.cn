@@ -1,0 +1,95 @@
+import { operation, callCount } from "./operations"
+
+fn count(fails: bool): Result<int, string> {
+  try operation(fails)
+  return .Ok(callCount())
+}
+
+fn twice(): Result<void, string> {
+  try operation(false)
+  try operation(false)
+  return .Ok()
+}
+
+fn stringResult(): Result<string, string> {
+  try operation(true)
+  return .Ok("not reached")
+}
+
+fn pass(value: Result<void, string>): Result<void, string> {
+  try value
+  return .Ok()
+}
+
+fn inlineUnit(): Result<int, string> {
+  try .Ok()
+  return .Ok(6)
+}
+
+fn tagOnly(value: Result<void, string>): string {
+  return match (value) {
+    .Ok => "ok",
+    .Err(error) => error,
+  }
+}
+
+fn ignoredPayload(value: Result<void, string>): string {
+  return match (value) {
+    .Ok(_) => "ignored",
+    .Err(error) => error,
+  }
+}
+
+export fn main() {
+  const success: Result<void, string> = .Ok()
+  const explicit = Result.Ok<void, string>()
+  assert(success == explicit)
+  assert(success == pass(success))
+  const failure: Result<void, string> = .Err("failed")
+  assert(failure == pass(failure))
+  assert(success != failure)
+  print(tagOnly(success))
+  print(ignoredPayload(explicit))
+
+  match (count(false)) {
+    .Ok(value) => print(value),
+    .Err(error) => print(error),
+  }
+  assert(callCount() == 1)
+  match (count(true)) {
+    .Ok(value) => print(value),
+    .Err(error) => print(error),
+  }
+  assert(callCount() == 2)
+  match (twice()) {
+    .Ok(_) => print("twice"),
+    .Err(error) => print(error),
+  }
+  assert(callCount() == 4)
+  match (stringResult()) {
+    .Ok(value) => print(value),
+    .Err(error) => print(error),
+  }
+  assert(callCount() == 5)
+
+  const values: Result<void, string>[] = [success, failure]
+  let copied = values.slice()
+  copied[0] = .Err("changed")
+  assert(values[0] != copied[0])
+  for (&value of copied) {
+    value = .Ok()
+  }
+  assert(copied[1] == success)
+  assert(values[1] == failure)
+
+  const nan: Result<void, float> = .Err(0.0 / 0.0)
+  assert(nan != nan)
+  const noError: Result<void, never> = .Ok()
+  print(match (noError) {
+    .Ok => "no error",
+  })
+  match (inlineUnit()) {
+    .Ok(value) => print(value),
+    .Err(error) => print(error),
+  }
+}

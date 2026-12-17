@@ -240,6 +240,11 @@ fun cnStart(args: Array<String>, main: () -> Long): Int {
 /** A trap, a limit or a foreign exception that reaches the boundary of the main task (execution, section 5.6). */
 private fun cnStop(e: Throwable): Nothing {
     if (e is CancellationException) throw e
+    val test = cnCurrentTest
+    if (test != null) {
+        val line = when (e) { is CnTrap -> e.line; is VirtualMachineError -> e.toString(); else -> "canoa: trap: foreign exception" }
+        cnPrint { out -> out.append("FAILED ").append(test.name).append(": ").append(line.removePrefix("canoa: ").replace("\n", "\\n")).append(" at ").append(test.file).append(':').append(test.line) }
+    }
     cnFlush()
     cnWriteErr(
         when (e) {
@@ -275,6 +280,23 @@ inline fun <T> cnEntry(body: () -> T): T =
 fun cnIntIn(x: Long): Long {
     if (x > 9007199254740991L || x < -9007199254740991L) cnTrap("conversion out of range")
     return x
+}
+
+/** Replaces unpaired UTF-16 surrogates at a native string boundary (G10). */
+fun cnStringIn(value: String): String {
+    val out = StringBuilder(value.length)
+    var index = 0
+    while (index < value.length) {
+        val character = value[index++]
+        if (character.code in 0xD800..0xDBFF) {
+            if (index < value.length && value[index].code in 0xDC00..0xDFFF) {
+                out.append(character)
+                out.append(value[index++])
+            } else out.append('\uFFFD')
+        } else if (character.code in 0xDC00..0xDFFF) out.append('\uFFFD')
+        else out.append(character)
+    }
+    return out.toString()
 }
 
 // endregion
@@ -526,13 +548,16 @@ fun cnStrCount(s: String): Long = s.codePointCount(0, s.length).toLong()
 // region cell
 
 /** A lazy cell of module state with its four states (VAL8; execution, section 4.2). `name` is the binding. */
-class CnCell<T>(private val name: String, private val init: () -> T) {
+class CnCell<T>(private val name: String, private val debug: Boolean = true, private val init: () -> T) {
     /** 0: not initialized, 1: running, 2: done, 3: failed. */
     private var state = 0
     private var stored: Any? = null
 
     /** One use: runs the initializer at the first use, or traps in the states "running" and "failed". */
     fun use(): CnCell<T> {
+        val thread = Thread.currentThread()
+        cnIsolate.compareAndSet(null, thread)
+        if (debug && cnIsolate.get() !== thread) cnTrap("wrong thread")
         when (state) {
             2 -> return this
             1 -> cnTrap("$name is used while it is being initialized")
@@ -564,3 +589,60 @@ class CnTuple3<A, B, C>(@JvmField val v0: A, @JvmField val v1: B, @JvmField val 
 class CnTuple4<A, B, C, D>(@JvmField val v0: A, @JvmField val v1: B, @JvmField val v2: C, @JvmField val v3: D)
 class CnTuple5<A, B, C, D, E>(@JvmField val v0: A, @JvmField val v1: B, @JvmField val v2: C, @JvmField val v3: D, @JvmField val v4: E)
 class CnTuple6<A, B, C, D, E, F>(@JvmField val v0: A, @JvmField val v1: B, @JvmField val v2: C, @JvmField val v3: D, @JvmField val v4: E, @JvmField val v5: F)
+
+data class CnTest(val name: String, val file: String, val line: Int, val run: () -> Unit)
+private var cnCurrentTest: CnTest? = null
+private var cnTestFailure: String? = null
+fun cnFailTest(message: String, line: Long) {
+    val test = cnCurrentTest ?: return
+    if (cnTestFailure == null) cnTestFailure = message.replace("\n", "\\n") + " at " + test.file + ":" + line
+}
+fun cnFailTestEqual(actual: String, expected: String, line: Long) {
+    cnFailTest("expected $expected, got $actual", line)
+}
+fun cnTestRun(args: Array<String>, tests: Array<CnTest>): Int {
+    val start = if (args.isEmpty()) 0 else tests.indexOfFirst { it.name == args[0] }
+    if (args.size > 1 || start < 0) {
+        cnWriteErr("canoa: unknown test " + args[0])
+        return 2
+    }
+    return cnStart(emptyArray()) {
+        for (i in start until tests.size) {
+            val test = tests[i]
+            cnCurrentTest = test
+            cnTestFailure = null
+            try { test.run() } catch (error: Throwable) { cnStop(error) }
+            val failure = cnTestFailure
+            cnPrint { out -> out.append(if (failure == null) "ok " + test.name else "FAILED " + test.name + ": " + failure) }
+            cnCurrentTest = null
+        }
+        0L
+    }
+}
+fun cnTestQuote(text: String): String = buildString {
+    append('"')
+    for (c in text) when (c) {
+        '"' -> append("\\\"")
+        '\\' -> append("\\\\")
+        '\n' -> append("\\n")
+        '\r' -> append("\\r")
+        '\t' -> append("\\t")
+        else -> if (c.code < 32) append("\\u{").append(c.code.toString(16)).append('}') else append(c)
+    }
+    append('"')
+}
+
+fun cnTestCheck(condition: Boolean): Boolean {
+    if (cnCurrentTest == null) cnTrap("test assertion outside a test")
+    return condition
+}
+
+sealed interface Result<T, E> {
+    class Ok<T, E>(@JvmField var value: T) : Result<T, E>
+    class Err<T, E>(@JvmField var error: E) : Result<T, E>
+}
+
+// Opaque immutable failure values (ERR5).
+class CnError(@JvmField val name: String, @JvmField val message: String)
+fun cnErrorEq(left: CnError, right: CnError): Boolean = left.name == right.name && left.message == right.message
+fun cnShowError(value: CnError): String = if (value.name.isEmpty()) value.message else if (value.message.isEmpty()) value.name else value.name + ": " + value.message

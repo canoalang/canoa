@@ -1,1 +1,9 @@
-[]
+[
+  {
+    "case": "conformance/run/types/generic-import-names",
+    "target": "swift",
+    "kind": "unsupported",
+    "decision": "MOD5",
+    "reason": "Swift rejects duplicate exported Box/box names across modules; rejection is checked by types-swift-export-collision. The runtime import-alias case configures TypeScript, Rust and Kotlin."
+  }
+]

@@ -1,0 +1,21 @@
+export type Box<T> = { value: T }
+
+fn text<T extends Display>(value: T): string {
+  return string(value)
+}
+
+export fn missingPrintBound<T>(value: T) {
+  print(value) //~ constraint-not-met
+}
+
+export fn missingNestedBound<T>(value: Box<T>) {
+  print(value) //~ constraint-not-met
+}
+
+export fn missingCallBound<T>(value: T): string {
+  return text(value) //~ constraint-not-met
+}
+
+export fn missingTemplateBound<T>(value: Box<T>): string {
+  return `${value}` //~ not-display
+}

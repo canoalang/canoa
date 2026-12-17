@@ -67,6 +67,11 @@ impl Watch {
         Ok(watch)
     }
 
+    /// Poll pending filesystem events without blocking an interactive protocol loop.
+    pub fn has_changes(&mut self) -> bool {
+        self.events.try_iter().count() > 0
+    }
+
     /// Add new roots before removing old ones so a configuration change has no unwatched interval.
     pub fn set_roots(&mut self, deep: &[PathBuf], flat: &[PathBuf]) -> Result<(), HostError> {
         let desired = folders(deep, flat)?;

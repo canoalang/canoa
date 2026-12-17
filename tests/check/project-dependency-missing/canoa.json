@@ -1,0 +1,1 @@
+{"src":".","dependencies":{"missing":"absent"},"targets":{"rust":{}}} //~ dependency-not-found

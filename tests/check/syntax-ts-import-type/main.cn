@@ -1,0 +1,3 @@
+export type User = { name: string }
+import type { User as Imported } from "./main" //~ ts-import-type
+export fn show(value: Imported) { print(value) }

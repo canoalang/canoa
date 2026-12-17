@@ -8,6 +8,7 @@ mod diagnostic;
 mod ids;
 mod interner;
 mod line_index;
+mod native_names;
 mod par;
 mod span;
 pub mod ts_forms;
@@ -18,6 +19,10 @@ pub use diagnostic::{Code, Diagnostic, Fix, Label, Severity, TextEdit};
 pub use ids::{IdVec, Idx};
 pub use interner::{Interner, Symbol};
 pub use line_index::{Encoding, LineCol, LineIndex};
+pub use native_names::{
+    KOTLIN_STANDARD_NAMES, SWIFT_RUNTIME_NAMES, SWIFT_STANDARD_NAMES, native_camel_name,
+    native_snake_name,
+};
 pub use par::{STACK_SIZE, par_map};
 pub use rustc_hash::{FxHashMap, FxHashSet};
 pub use span::{FileId, Span};

@@ -1,0 +1,2 @@
+function value(): int { return 1 } //~ ts-function
+export fn main() { print(value()) }

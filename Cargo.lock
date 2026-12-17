@@ -80,6 +80,8 @@ dependencies = [
  "canoa_base",
  "canoa_fmt",
  "canoa_host",
+ "canoa_ide",
+ "canoa_lsp",
  "canoa_project",
  "expect-test",
  "lexopt",
@@ -157,6 +159,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "canoa_ide"
+version = "0.1.0"
+dependencies = [
+ "canoa_base",
+ "canoa_check",
+ "canoa_fmt",
+ "canoa_project",
+ "canoa_syntax",
+]
+
+[[package]]
 name = "canoa_ir"
 version = "0.1.0"
 dependencies = [
@@ -173,6 +186,19 @@ dependencies = [
  "canoa_ir",
  "canoa_syntax",
  "expect-test",
+]
+
+[[package]]
+name = "canoa_lsp"
+version = "0.1.0"
+dependencies = [
+ "canoa_base",
+ "canoa_host",
+ "canoa_ide",
+ "canoa_project",
+ "gen-lsp-types",
+ "lsp-server",
+ "serde_json",
 ]
 
 [[package]]
@@ -242,6 +268,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
+name = "crossbeam-channel"
+version = "0.5.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "crossbeam-utils"
+version = "0.8.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
 name = "ctrlc"
 version = "3.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -308,6 +349,16 @@ dependencies = [
  "futures-task",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "gen-lsp-types"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b64887ac3a8083427ae935a7296db876871582cd57eac077564f8bc18fa49116"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -408,6 +459,19 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "lsp-server"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ee25a31f2e571e426eef2896179450cafc7e2f5be00d8a93b1c2d21c0ff7656"
+dependencies = [
+ "crossbeam-channel",
+ "log",
+ "serde",
+ "serde_derive",
+ "serde_json",
+]
 
 [[package]]
 name = "memchr"

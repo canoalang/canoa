@@ -1,0 +1,1337 @@
+//! Instantiation of source generic functions, retaining arguments for lowering.
+use super::*;
+
+#[derive(Clone, Copy)]
+struct Candidate {
+    ty: TypeId,
+    span: Span,
+    tight: bool,
+    expected: bool,
+}
+
+impl BodyCheck<'_, '_> {
+    pub(super) fn type_parameters(&self) -> &[crate::TypeParamTy] {
+        self.item
+            .and_then(|item| self.hir.items[item].decl)
+            .and_then(|decl| {
+                self.sigs.defs.get(&DefId {
+                    file: self.file,
+                    decl,
+                })
+            })
+            .and_then(|definition| match &definition.kind {
+                DefKind::Fn { type_params, .. }
+                | DefKind::Record { type_params, .. }
+                | DefKind::Enum { type_params, .. } => Some(type_params.as_slice()),
+                _ => None,
+            })
+            .unwrap_or(&[])
+    }
+
+    pub(super) fn parameter_bound(&self, index: u32, bit: u8) -> bool {
+        self.type_parameters()
+            .get(index as usize)
+            .is_some_and(|parameter| {
+                let bounds = parameter.bounds.0;
+                bounds & (1 << bit) != 0 || bit == 0 && bounds & ((1 << 1) | (1 << 2)) != 0
+            })
+    }
+
+    pub(super) fn optional_parameter(&self, ty: TypeId) -> bool {
+        if let TypeData::Param(index) = self.table.values[ty] {
+            return self
+                .type_parameters()
+                .get(index as usize)
+                .is_some_and(|parameter| !parameter.no_optional)
+                && !self.parameter_bound(index, 1)
+                && !self.parameter_bound(index, 2);
+        }
+        false
+    }
+
+    pub(super) fn constraint_fix(
+        &self,
+        ty: TypeId,
+        bit: u8,
+        capability: &str,
+    ) -> Option<canoa_base::Fix> {
+        let mut pending = vec![ty];
+        let index = loop {
+            let ty = pending.pop()?;
+            match &self.table.values[ty] {
+                TypeData::Param(index) if !self.parameter_bound(*index, bit) => break *index,
+                TypeData::Optional(inner) | TypeData::Array(inner) | TypeData::Set(inner) => {
+                    pending.push(*inner)
+                }
+                TypeData::Tuple(parts) | TypeData::Named(_, parts) => {
+                    pending.extend(parts.iter().rev().copied())
+                }
+                TypeData::Shape(fields) => pending.extend(fields.iter().rev().map(|(_, ty)| *ty)),
+                _ => {}
+            }
+        };
+        let item = self.item?;
+        let ItemKind::Fn { sig, .. } = &self.hir.items[item].kind else {
+            return None;
+        };
+        let parameter = sig.type_params.get(index as usize)?;
+        let name = self.name(parameter.name);
+        let whole = self.hir.index.items[item];
+        let (at, text) = if let Some(bound) = parameter.bounds.last() {
+            (self.hir.index.types[*bound].end, format!(" & {capability}"))
+        } else {
+            let occurrence = self.hir.index.occurrences.iter().find(|occurrence| {
+                occurrence.role == crate::Role::Decl
+                    && whole.start <= occurrence.span.start
+                    && occurrence.span.end <= whole.end
+                    && &self.hir.text[occurrence.span.start as usize..occurrence.span.end as usize]
+                        == name
+            })?;
+            (occurrence.span.end, format!(" extends {capability}"))
+        };
+        Some(fix(
+            self.file,
+            format!("Add `{capability}` to `{name}`"),
+            false,
+            vec![(Span::new(at, at), text)],
+        ))
+    }
+
+    pub(super) fn substitute_type(&mut self, ty: TypeId, arguments: &[TypeId]) -> TypeId {
+        let data = match self.table.values[ty].clone() {
+            TypeData::Param(index) => {
+                return arguments
+                    .get(index as usize)
+                    .copied()
+                    .unwrap_or_else(|| self.table.put(TypeData::Error));
+            }
+            TypeData::Optional(inner) => TypeData::Optional(self.substitute_type(inner, arguments)),
+            TypeData::Array(inner) => TypeData::Array(self.substitute_type(inner, arguments)),
+            TypeData::Map(key, value) => TypeData::Map(
+                self.substitute_type(key, arguments),
+                self.substitute_type(value, arguments),
+            ),
+            TypeData::Set(inner) => TypeData::Set(self.substitute_type(inner, arguments)),
+            TypeData::Tuple(parts) => TypeData::Tuple(
+                parts
+                    .iter()
+                    .map(|part| self.substitute_type(*part, arguments))
+                    .collect(),
+            ),
+            TypeData::Shape(fields) => TypeData::Shape(
+                fields
+                    .iter()
+                    .map(|(name, ty)| (name.clone(), self.substitute_type(*ty, arguments)))
+                    .collect(),
+            ),
+            TypeData::Named(def, params) => TypeData::Named(
+                def,
+                params
+                    .iter()
+                    .map(|param| self.substitute_type(*param, arguments))
+                    .collect(),
+            ),
+            TypeData::Fn {
+                params,
+                result,
+                is_async,
+            } => TypeData::Fn {
+                params: params
+                    .iter()
+                    .map(|param| self.substitute_type(*param, arguments))
+                    .collect(),
+                result: self.substitute_type(result, arguments),
+                is_async,
+            },
+            _ => return ty,
+        };
+        let invalid = match &data {
+            TypeData::Optional(inner) | TypeData::Array(inner) | TypeData::Set(inner) => {
+                matches!(self.table.values[*inner], TypeData::Error)
+            }
+            TypeData::Map(key, value) => {
+                matches!(self.table.values[*key], TypeData::Error)
+                    || matches!(self.table.values[*value], TypeData::Error)
+            }
+            TypeData::Tuple(parts) | TypeData::Named(_, parts) => parts
+                .iter()
+                .any(|part| matches!(self.table.values[*part], TypeData::Error)),
+            TypeData::Shape(fields) => fields
+                .iter()
+                .any(|(_, ty)| matches!(self.table.values[*ty], TypeData::Error)),
+            _ => false,
+        };
+        self.table.put(if invalid { TypeData::Error } else { data })
+    }
+
+    fn unbound_type(&self, ty: TypeId, bindings: &[Option<TypeId>]) -> bool {
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
+            match &self.table.values[ty] {
+                TypeData::Param(index)
+                    if bindings.get(*index as usize).is_none_or(Option::is_none) =>
+                {
+                    return true;
+                }
+                TypeData::Optional(inner) | TypeData::Array(inner) | TypeData::Set(inner) => {
+                    pending.push(*inner)
+                }
+                TypeData::Map(key, value) => pending.extend([*key, *value]),
+                TypeData::Tuple(parts) | TypeData::Named(_, parts) => {
+                    pending.extend(parts.iter().copied())
+                }
+                TypeData::Shape(fields) => pending.extend(fields.iter().map(|(_, ty)| *ty)),
+                TypeData::Fn { params, result, .. } => {
+                    pending.extend(params.iter().copied());
+                    pending.push(*result);
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn infer_argument(
+        &mut self,
+        pattern: TypeId,
+        actual: TypeId,
+        candidates: &mut [Vec<Candidate>],
+        span: Span,
+        tight: bool,
+        expected: bool,
+    ) {
+        let mut pending = vec![(pattern, actual, tight)];
+        while let Some((pattern, actual, tight)) = pending.pop() {
+            if matches!(self.table.values[actual], TypeData::Error)
+                || !tight && matches!(self.table.values[actual], TypeData::Never)
+            {
+                continue;
+            }
+            if let (TypeData::Named(def, arguments), TypeData::Shape(actuals)) = (
+                self.table.values[pattern].clone(),
+                self.table.values[actual].clone(),
+            ) && let DefKind::Record { fields, .. } = self.sigs.defs[&def].kind.clone()
+            {
+                for field in fields {
+                    if let Some((_, actual)) = actuals.iter().find(|(name, _)| *name == field.name)
+                    {
+                        let template = self.table.ty(&field.ty);
+                        let pattern = self.substitute_type(template, &arguments);
+                        pending.push((pattern, *actual, tight));
+                    }
+                }
+                continue;
+            }
+            match (&self.table.values[pattern], &self.table.values[actual]) {
+                (TypeData::Param(index), _) => {
+                    if let Some(candidates) = candidates.get_mut(*index as usize) {
+                        candidates.push(Candidate {
+                            ty: actual,
+                            span,
+                            tight,
+                            expected,
+                        });
+                    }
+                }
+                (TypeData::Optional(pattern), TypeData::Optional(actual)) => {
+                    pending.push((*pattern, *actual, tight))
+                }
+                (TypeData::Optional(pattern), _) => pending.push((*pattern, actual, tight)),
+                (TypeData::Array(pattern), TypeData::Array(actual))
+                | (TypeData::Set(pattern), TypeData::Set(actual)) => {
+                    pending.push((*pattern, *actual, true))
+                }
+                (TypeData::Map(pk, pv), TypeData::Map(ak, av)) => {
+                    pending.extend([(*pv, *av, true), (*pk, *ak, true)])
+                }
+                (TypeData::Tuple(patterns), TypeData::Tuple(actuals)) => pending.extend(
+                    patterns
+                        .iter()
+                        .zip(actuals.iter())
+                        .rev()
+                        .map(|(&p, &a)| (p, a, true)),
+                ),
+                (TypeData::Named(pd, patterns), TypeData::Named(ad, actuals)) if pd == ad => {
+                    pending.extend(
+                        patterns
+                            .iter()
+                            .zip(actuals.iter())
+                            .rev()
+                            .map(|(&p, &a)| (p, a, true)),
+                    )
+                }
+                (TypeData::Shape(patterns), TypeData::Shape(actuals)) => {
+                    for ((pn, p), (an, a)) in patterns.iter().zip(actuals.iter()).rev() {
+                        if pn == an {
+                            pending.push((*p, *a, true));
+                        }
+                    }
+                }
+                (
+                    TypeData::Fn {
+                        params: pp,
+                        result: pr,
+                        ..
+                    },
+                    TypeData::Fn {
+                        params: ap,
+                        result: ar,
+                        ..
+                    },
+                ) => {
+                    pending.push((*pr, *ar, true));
+                    pending.extend(pp.iter().zip(ap.iter()).rev().map(|(&p, &a)| (p, a, true)));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn bind_candidates(
+        &mut self,
+        candidates: &[Vec<Candidate>],
+        report: bool,
+    ) -> Vec<Option<TypeId>> {
+        candidates
+            .iter()
+            .map(|candidates| {
+                let tight = candidates.iter().any(|candidate| candidate.tight);
+                let arguments = candidates.iter().any(|candidate| !candidate.expected);
+                let selected: Vec<_> = candidates
+                    .iter()
+                    .filter(|candidate| {
+                        if tight {
+                            candidate.tight
+                        } else if arguments {
+                            !candidate.expected
+                        } else {
+                            true
+                        }
+                    })
+                    .collect();
+                let mut bound = None;
+                for candidate in &selected {
+                    if let Some(previous) = bound {
+                        let joined = if tight {
+                            (previous == candidate.ty).then_some(previous)
+                        } else {
+                            self.table.join(previous, candidate.ty)
+                        };
+                        if let Some(joined) = joined {
+                            bound = Some(joined);
+                        } else {
+                            let mut diagnostic = diag(
+                                "conflicting-type-arguments",
+                                candidate.span,
+                                format!(
+                                    "The same type parameter is inferred as both `{}` and `{}`.",
+                                    self.table.text(previous, self.sigs),
+                                    self.table.text(candidate.ty, self.sigs)
+                                ),
+                            );
+                            if let Some(first) = selected.first() {
+                                diagnostic.labels.push(label(
+                                    self.file,
+                                    first.span,
+                                    "The first candidate comes from here.",
+                                ));
+                            }
+                            if report {
+                                self.diagnostics.push(diagnostic);
+                            }
+                            return Some(self.table.put(TypeData::Error));
+                        }
+                    } else {
+                        bound = Some(candidate.ty);
+                    }
+                }
+                bound
+            })
+            .collect()
+    }
+
+    fn generic_context_form(&self, expression: ExprId) -> bool {
+        if self.empty_array(expression)
+            || self.needs_variant_context(expression)
+            || matches!(
+                self.body.exprs[expression],
+                Expr::Lit(Lit::Null) | Expr::Lambda { .. }
+            )
+        {
+            return true;
+        }
+        if let Expr::Call {
+            callee, ref args, ..
+        } = self.body.exprs[expression]
+            && args.is_empty()
+            && let Some(Res::Def(def)) = self.out.res[callee]
+            && matches!(&self.sigs.defs[&def].kind, DefKind::Fn { type_params, .. } if !type_params.is_empty())
+        {
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn display_argument_problem(&mut self, ty: TypeId) -> Option<&'static str> {
+        (!crate::resolve::displayable(&self.table.signature(ty), self.type_parameters(), self.sigs))
+            .then_some("it contains a value without Display")
+    }
+
+    pub(super) fn instantiate_call(
+        &mut self,
+        callee: ExprId,
+        args: &[Arg],
+        written: &[crate::TypeExprId],
+        call: ExprId,
+        expected: Option<TypeId>,
+        ty: TypeId,
+    ) -> (TypeId, FxHashMap<ExprId, TypeId>) {
+        let mut checked_arguments = FxHashMap::default();
+        let signature = match self.out.res[callee] {
+            Some(Res::Def(def)) => match &self.sigs.defs[&def].kind {
+                DefKind::Fn {
+                    type_params,
+                    params,
+                    result,
+                    is_async,
+                    intrinsic,
+                    ..
+                } if intrinsic
+                    .as_deref()
+                    .is_none_or(|key| matches!(key, "core.assertEqual" | "string.construct")) =>
+                {
+                    Some((
+                        type_params.clone(),
+                        params.clone(),
+                        result.clone(),
+                        *is_async,
+                    ))
+                }
+                _ => None,
+            },
+            Some(Res::Variant(def, variant)) => {
+                let DefKind::Enum {
+                    type_params,
+                    variants,
+                    ..
+                } = &self.sigs.defs[&def].kind
+                else {
+                    unreachable!("enum constructor")
+                };
+                let params = variants[variant as usize]
+                    .fields
+                    .iter()
+                    .map(|field| crate::ParamTy {
+                        name: field.name.clone(),
+                        ty: field.ty.clone(),
+                        written: crate::Written::Plain,
+                        has_default: false,
+                        rest: false,
+                        marks: crate::Marks::default(),
+                    })
+                    .collect();
+                let result = Ty::Named(
+                    def,
+                    (0..type_params.len())
+                        .map(|index| Ty::Param(index as u32))
+                        .collect(),
+                );
+                Some((type_params.clone(), params, result, false))
+            }
+            _ => None,
+        };
+        let Some((type_params, declared_params, declared_result, is_async)) = signature else {
+            if !written.is_empty() {
+                self.error(
+                    "type-argument-count",
+                    self.spans.exprs[call],
+                    "This value takes no explicit type arguments.",
+                );
+            }
+            return (ty, checked_arguments);
+        };
+        if type_params.is_empty() {
+            if !written.is_empty() {
+                self.error(
+                    "type-argument-count",
+                    self.spans.exprs[call],
+                    "This function has no type parameters.",
+                );
+            }
+            return (ty, checked_arguments);
+        }
+        // A replay may see the callee's previous instantiation. Infer again from
+        // its declaration so call-site arguments cannot erase its binders.
+        let ty = self
+            .table
+            .function(&declared_params, &declared_result, is_async);
+        let TypeData::Fn { params, result, .. } = self.table.values[ty].clone() else {
+            return (ty, checked_arguments);
+        };
+        let conversion_error_slot = self.typing.contexts[call.index()]
+            .partial_result
+            .filter(|partial| self.is_core_error(partial.error))
+            .and_then(|_| match &declared_result {
+                Ty::Named(def, args) if self.sigs.prelude_result == Some(*def) => match args.get(1)
+                {
+                    Some(Ty::Param(slot)) => Some(*slot as usize),
+                    _ => None,
+                },
+                _ => None,
+            });
+        let mut bindings = vec![None; type_params.len()];
+        let explicit = !written.is_empty();
+        if explicit {
+            if written.len() != bindings.len() {
+                self.error(
+                    "type-argument-count",
+                    self.spans.exprs[call],
+                    format!(
+                        "This function takes {} type arguments, and {} are given.",
+                        bindings.len(),
+                        written.len()
+                    ),
+                );
+            }
+            for (index, (binding, written)) in bindings.iter_mut().zip(written).enumerate() {
+                let void_success = index == 0
+                    && matches!(self.out.res[callee], Some(Res::Variant(owner, _)) if self.sigs.prelude_result == Some(owner));
+                *binding = Some(self.local_type_with_void(*written, void_success));
+            }
+        } else {
+            let mut candidates = vec![Vec::new(); type_params.len()];
+            let empty_bindings = vec![None; type_params.len()];
+            for (arg, &pattern) in args.iter().zip(params.iter()) {
+                let value = arg_expr(arg);
+                if !self.unbound_type(pattern, &empty_bindings)
+                    || collections::numeric_literal(self.body, value).is_some()
+                    || self.generic_context_form(value)
+                    || self.typing.record_arguments[value.index()]
+                {
+                    continue;
+                }
+                let actual = self.value(value, None);
+                let actual = if matches!(self.table.values[actual], TypeData::Error) {
+                    actual
+                } else {
+                    self.out.uncoerced[value]
+                };
+                checked_arguments.insert(value, actual);
+                self.infer_argument(
+                    pattern,
+                    actual,
+                    &mut candidates,
+                    self.spans.exprs[value],
+                    false,
+                    false,
+                );
+            }
+            if let Some(expected) = expected {
+                let actual_error_candidates =
+                    conversion_error_slot.map(|slot| (slot, candidates[slot].clone()));
+                self.infer_argument(
+                    result,
+                    expected,
+                    &mut candidates,
+                    self.spans.exprs[call],
+                    false,
+                    true,
+                );
+                if let Some((slot, actual)) = actual_error_candidates {
+                    candidates[slot] = actual;
+                }
+            }
+            bindings = self.bind_candidates(&candidates, false);
+            // A record literal is materialized after peer arguments bind a named
+            // record type. Coercing an already-created anonymous record is too late.
+            for (arg, &pattern) in args.iter().zip(params.iter()) {
+                let value = arg_expr(arg);
+                if !self.typing.record_arguments[value.index()]
+                    || !self.unbound_type(pattern, &empty_bindings)
+                {
+                    continue;
+                }
+                let context = if self.unbound_type(pattern, &bindings) {
+                    None
+                } else {
+                    let arguments: Vec<_> = bindings
+                        .iter()
+                        .map(|binding| binding.unwrap_or_else(|| self.table.put(TypeData::Error)))
+                        .collect();
+                    Some(self.substitute_type(pattern, &arguments))
+                };
+                let actual = self.value(value, context);
+                checked_arguments.insert(value, actual);
+                self.infer_argument(
+                    pattern,
+                    actual,
+                    &mut candidates,
+                    self.spans.exprs[value],
+                    false,
+                    false,
+                );
+            }
+            bindings = self.bind_candidates(&candidates, false);
+            for (arg, &pattern) in args.iter().zip(params.iter()) {
+                let value = arg_expr(arg);
+                let Some(float) = collections::numeric_literal(self.body, value) else {
+                    continue;
+                };
+                let variable = match self.table.values[pattern] {
+                    TypeData::Param(index) => Some(index),
+                    TypeData::Optional(inner) => match self.table.values[inner] {
+                        TypeData::Param(index) => Some(index),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(index) = variable {
+                    let slot = index as usize;
+                    let loose_int = bindings[slot]
+                        .is_some_and(|ty| matches!(self.table.values[ty], TypeData::Int))
+                        && !candidates[slot].iter().any(|candidate| candidate.tight);
+                    if bindings[slot].is_none() || float && loose_int {
+                        let ty = self.table.put(if float {
+                            TypeData::Float
+                        } else {
+                            TypeData::Int
+                        });
+                        candidates[slot].push(Candidate {
+                            ty,
+                            span: self.spans.exprs[value],
+                            tight: false,
+                            expected: false,
+                        });
+                    }
+                }
+            }
+            bindings = self.bind_candidates(&candidates, true);
+        }
+        if let Some(slot) = conversion_error_slot
+            && !explicit
+            && let Some(partial) = self.typing.contexts[call.index()].partial_result
+        {
+            let common = self.partial_error.get(&partial.group).copied();
+            if bindings[slot].is_none() {
+                bindings[slot] = Some(common.unwrap_or(partial.error));
+            } else if matches!(self.out.res[callee], Some(Res::Variant(_, 1)))
+                && let (Some(found), Some(common)) = (bindings[slot], common)
+                && self.table.fits(found, common)
+            {
+                bindings[slot] = Some(common);
+            }
+        }
+        if let Some(partial) = self.typing.contexts[call.index()].partial_result
+            && let Ty::Named(def, result_args) = &declared_result
+            && self.sigs.prelude_result == Some(*def)
+            && let Some(Ty::Param(slot)) = result_args.first()
+        {
+            let slot = *slot as usize;
+            let common = self.partial_success.get(&partial.group).copied();
+            if !explicit
+                && matches!(self.out.res[callee], Some(Res::Variant(owner, 1)) if self.sigs.prelude_result == Some(owner))
+                && bindings[slot].is_none()
+            {
+                bindings[slot] = Some(common.unwrap_or_else(|| self.table.put(TypeData::Never)));
+            } else if !explicit
+                && let (Some(found), Some(common)) = (bindings[slot], common)
+                && self.table.fits(found, common)
+            {
+                bindings[slot] = Some(common);
+            }
+        }
+        if args.is_empty()
+            && matches!(self.out.res[callee], Some(Res::Variant(owner, 0)) if self.sigs.prelude_result == Some(owner))
+            && bindings[0].is_none()
+        {
+            bindings[0] = Some(self.table.put(TypeData::Void));
+        }
+        let error = self.table.put(TypeData::Error);
+        let arguments: Vec<_> = bindings
+            .into_iter()
+            .enumerate()
+            .map(|(index, binding)| {
+                binding.unwrap_or_else(|| {
+                    if !explicit
+                        && !checked_arguments
+                            .values()
+                            .any(|ty| matches!(self.table.values[*ty], TypeData::Error))
+                    {
+                        self.error(
+                            "cannot-infer",
+                            self.spans.exprs[call],
+                            format!(
+                                "Cannot infer `{}`. Write the type arguments explicitly.",
+                                type_params[index].name
+                            ),
+                        );
+                    }
+                    error
+                })
+            })
+            .collect();
+        for (index, (parameter, &argument)) in type_params.iter().zip(&arguments).enumerate() {
+            if matches!(self.table.values[argument], TypeData::Error) {
+                continue;
+            }
+            let void_success = index == 0
+                && matches!(self.out.res[callee], Some(Res::Variant(owner, _)) if self.sigs.prelude_result == Some(owner));
+            if crate::resolve::invalid_void_type(
+                &self.table.signature(argument),
+                void_success,
+                self.sigs,
+            ) {
+                self.error(
+                    "void-value",
+                    self.spans.exprs[call],
+                    format!(
+                        "Type argument for `{}` cannot contain `void` in this position.",
+                        parameter.name
+                    ),
+                );
+            }
+            let can_be_optional = match self.table.values[argument] {
+                TypeData::Optional(_) => true,
+                TypeData::Param(index) => {
+                    self.type_parameters()
+                        .get(index as usize)
+                        .is_none_or(|parameter| {
+                            !parameter.no_optional
+                                && parameter.bounds.0 & ((1 << 1) | (1 << 2)) == 0
+                        })
+                }
+                _ => false,
+            };
+            if parameter.no_optional && can_be_optional {
+                self.error("optional-type-argument", self.spans.exprs[call], format!("`{}` is written with `?` in this function's signature, so its type argument must be nonoptional.", parameter.name));
+            }
+            if parameter.bounds.0 & 1 != 0
+                && let Some(reason) = self.equality_problem(argument)
+            {
+                let mut diagnostic = diag(
+                    "constraint-not-met",
+                    self.spans.exprs[call],
+                    format!("`{}` needs `Equatable`: {reason}.", parameter.name),
+                );
+                if let Some(fix) = self.constraint_fix(argument, 0, "Equatable") {
+                    diagnostic.fixes.push(fix);
+                }
+                self.diagnostics.push(diagnostic);
+            }
+            if parameter.bounds.0 & (1 << 3) != 0
+                && let Some(reason) = self.display_argument_problem(argument)
+            {
+                let mut diagnostic = diag(
+                    "constraint-not-met",
+                    self.spans.exprs[call],
+                    format!("`{}` needs `Display`: {reason}.", parameter.name),
+                );
+                if let Some(fix) = self.constraint_fix(argument, 3, "Display") {
+                    diagnostic.fixes.push(fix);
+                }
+                self.diagnostics.push(diagnostic);
+            }
+            if parameter.bounds.0 & (1 << 1) != 0 {
+                let hashable = match &self.table.values[argument] {
+                    TypeData::Bool | TypeData::Int | TypeData::Char | TypeData::String => true,
+                    TypeData::Fixed(fixed) => !matches!(fixed, crate::Fixed::F32),
+                    TypeData::Named(def, _) => {
+                        matches!(&self.sigs.defs[def].kind, DefKind::Enum { variants, .. } if variants.iter().all(|variant| variant.fields.is_empty()))
+                    }
+                    TypeData::Param(index) => self.parameter_bound(*index, 1),
+                    _ => false,
+                };
+                if !hashable {
+                    let mut diagnostic = diag(
+                        "constraint-not-met",
+                        self.spans.exprs[call],
+                        format!("`{}` needs a `Hashable` type argument.", parameter.name),
+                    );
+                    if let Some(fix) = self.constraint_fix(argument, 1, "Hashable") {
+                        diagnostic.fixes.push(fix);
+                    }
+                    self.diagnostics.push(diagnostic);
+                }
+            }
+            if parameter.bounds.0 & (1 << 2) != 0
+                && let Some(reason) = self.ordering_problem(argument)
+            {
+                self.error(
+                    "constraint-not-met",
+                    self.spans.exprs[call],
+                    format!("`{}` needs `Comparable`: {reason}.", parameter.name),
+                );
+            }
+        }
+        self.out.type_args.insert(call, arguments.clone());
+        let mut instantiated = self.substitute_type(ty, &arguments);
+        if matches!(self.out.res[callee], Some(Res::Variant(owner, 0)) if self.sigs.prelude_result == Some(owner))
+            && matches!(self.table.values[arguments[0]], TypeData::Void)
+            && let TypeData::Fn {
+                result, is_async, ..
+            } = self.table.values[instantiated]
+        {
+            instantiated = self.table.put(TypeData::Fn {
+                params: Box::new([]),
+                result,
+                is_async,
+            });
+        }
+        if let TypeData::Fn { params, .. } = self.table.values[instantiated].clone() {
+            for (argument, expected) in args.iter().zip(params.iter()) {
+                let value = arg_expr(argument);
+                if self.typing.record_arguments[value.index()]
+                    && !matches!(self.table.values[*expected], TypeData::Error)
+                {
+                    let actual = self.value(value, Some(*expected));
+                    checked_arguments.insert(value, actual);
+                }
+            }
+        }
+        self.out.exprs[callee] = instantiated;
+        self.out.uncoerced[callee] = instantiated;
+        (instantiated, checked_arguments)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::check::tests::checked;
+
+    #[test]
+    fn source_generic_function_infers_record_array_and_keeps_type_arguments() {
+        let (hir, sigs, typed) = checked(
+            r#"
+            type User = { name: string }
+            fn first<T>(items: T[]): T { const value: T = items[0]; return value }
+            export fn main() { const users: User[] = [{ name: "Ada" }]; const user = first(users); print(user.name); print(first<int>([42])) }
+        "#,
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|d| d.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
+        let arguments: Vec<_> = typed
+            .bodies
+            .iter()
+            .flat_map(|(_, body)| body.type_args.values())
+            .collect();
+        assert_eq!(arguments.len(), 2);
+        assert!(
+            arguments
+                .iter()
+                .any(|args| matches!(typed.types[args[0]], TypeData::Named(..)))
+        );
+        assert!(
+            arguments
+                .iter()
+                .any(|args| matches!(typed.types[args[0]], TypeData::Int))
+        );
+    }
+
+    #[test]
+    fn generic_inference_reports_conflicts_arity_and_missing_arguments() {
+        for (source, code) in [
+            (
+                "fn same<T>(a: T, b: T): T { return a }; export fn main() { const n = 1; const text = \"x\"; print(same(n, text)) }",
+                2306,
+            ),
+            (
+                "fn identity<T>(a: T): T { return a }; export fn main() { print(identity<int, string>(1)) }",
+                2102,
+            ),
+            (
+                "fn identity<T>(a: int): int { return a }; export fn main() { print(identity(1)) }",
+                2308,
+            ),
+        ] {
+            let (_, _, typed) = checked(source);
+            assert!(
+                typed
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.code == canoa_base::Code(code)),
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+        }
+    }
+
+    #[test]
+    fn generic_inference_uses_peer_arguments_and_result_context() {
+        let (_, _, typed) = checked(
+            r#"
+            fn choose<T>(items: T[], fallback: T): T { if (items.length == 0) { return fallback }; return items[0] }
+            fn identity<T>(value: T): T { return value }
+            fn forward<U>(value: U): U { return identity(value) }
+            export fn main() { print(choose([], 42)); const value: float = identity(1); print(value); print(forward(3)) }
+        "#,
+        );
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|d| d.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn optional_type_parameter_contract_is_enforced_at_uses_and_in_bodies() {
+        for (source, code) in [
+            (
+                "fn optional<T>(value: T): T? { return value }; export fn main() { const value: int? = 1; print(optional<int?>(value)) }",
+                2111,
+            ),
+            (
+                "fn free<T>(value: T): T { const item: T? = value; print(0); return value }; export fn main() {}",
+                2112,
+            ),
+            (
+                "fn optional<T>(value: T): T? { return value }; fn forward<U>(value: U): U { return optional(value)! }; export fn main() {}",
+                2111,
+            ),
+        ] {
+            let (_, _, typed) = checked(source);
+            assert!(
+                typed
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.code == canoa_base::Code(code)),
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+        }
+        let (_, _, valid) = checked(
+            "fn optional<T>(value: T): T? { return value }; fn forward<U>(value: U): U? { return optional(value) }; export fn main() { print(forward(1)) }",
+        );
+        assert!(
+            valid
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.severity != canoa_base::Severity::Error),
+            "{:?}",
+            valid.diagnostics
+        );
+    }
+
+    #[test]
+    fn generic_operations_require_their_own_capabilities() {
+        for (source, code) in [
+            (
+                "fn log<T>(value: T) { print(value) }; export fn main() {}",
+                2501,
+            ),
+            (
+                r#"fn text<T>(value: T): string { return `${value}` }; export fn main() {}"#,
+                2127,
+            ),
+        ] {
+            let (_, _, typed) = checked(source);
+            let diagnostic = typed
+                .diagnostics
+                .iter()
+                .find(|diagnostic| diagnostic.code == canoa_base::Code(code))
+                .unwrap_or_else(|| panic!("{source}: {:?}", typed.diagnostics));
+            assert!(diagnostic.fixes.iter().any(
+                |fix| !fix.safe && fix.edits.iter().any(|edit| edit.text == " extends Display")
+            ));
+        }
+        let (hir, _, typed) = checked(
+            r#"fn text<T extends Display>(value: T): string { return `${value}` }; export fn main() {}"#,
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
+        let (hir, _, _) = checked(
+            "fn invalid<T extends string>(value: T): T { return value }; export fn main() {}",
+        );
+        assert!(
+            hir.diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == canoa_base::Code(2501))
+        );
+    }
+
+    #[test]
+    fn gated_capabilities_still_check_bounds_and_generic_operators() {
+        let (_, _, invalid) =
+            checked("fn less<T>(a: T, b: T): bool { return a < b }; export fn main() {}");
+        let diagnostic = invalid
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.code == crate::diag::row("not-comparable").0)
+            .unwrap();
+        assert!(diagnostic.fixes.iter().any(|fix| {
+            !fix.safe
+                && fix
+                    .edits
+                    .iter()
+                    .any(|edit| edit.text == " extends Comparable")
+        }));
+        let (hir, _, valid) = checked(
+            "fn less<T extends Comparable>(a: T, b: T): bool { return a < b }; export fn main() {}",
+        );
+        assert!(
+            hir.diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == canoa_base::Code(2699))
+        );
+        assert!(
+            valid
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.severity != canoa_base::Severity::Error),
+            "{:?}",
+            valid.diagnostics
+        );
+        let (_, _, invalid) = checked(
+            "fn identity<T extends Hashable>(value: T): T { return value }; export fn main() { print(identity(1.5)) }",
+        );
+        assert!(
+            invalid
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == canoa_base::Code(2501)),
+            "{:?}",
+            invalid.diagnostics
+        );
+    }
+
+    #[test]
+    fn inference_joins_loose_numbers_and_preserves_tight_candidates() {
+        let (_, _, typed) = checked(
+            r#"
+            fn same<T>(a: T, b: T): T { return a }
+            fn first<T>(items: T[]): T { return items[0] }
+            export fn main() { const n = 1; print(same(1, 2.5)); print(same(n, 2.5)); const value: float = first([1]); print(value) }
+        "#,
+        );
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
+        let arguments: Vec<_> = typed
+            .bodies
+            .iter()
+            .flat_map(|(_, body)| body.type_args.values())
+            .collect();
+        assert_eq!(
+            arguments
+                .iter()
+                .filter(|args| matches!(typed.types[args[0]], TypeData::Float))
+                .count(),
+            2
+        );
+        assert_eq!(
+            arguments
+                .iter()
+                .filter(|args| matches!(typed.types[args[0]], TypeData::Int))
+                .count(),
+            1
+        );
+        let (_, _, invalid) = checked(
+            "fn both<T>(a: T[], b: T[]): T { return a[0] }; export fn main() { const a = [1]; const b = [1.5]; print(both(a, b)) }",
+        );
+        assert!(
+            invalid
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == canoa_base::Code(2306)),
+            "{:?}",
+            invalid.diagnostics
+        );
+    }
+
+    #[test]
+    fn nested_generic_calls_type_each_argument_once() {
+        for depth in [12, 24, 48] {
+            let expression = format!("{}1{}", "identity(".repeat(depth), ")".repeat(depth));
+            let source = format!(
+                "fn identity<T>(value: T): T {{ return value }}; export fn main() {{ print({expression}) }}"
+            );
+            crate::check::tests::with_body_checker(&source, |checker| {
+                assert!(
+                    checker.typing.evaluations <= checker.body.exprs.len() * 2,
+                    "depth {depth}: {} evaluations for {} expressions",
+                    checker.typing.evaluations,
+                    checker.body.exprs.len()
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn generic_null_operations_do_not_assume_a_parameter_is_nonoptional() {
+        for body in [
+            "return value!",
+            "return value ?? fallback",
+            "if (value == null) { return fallback }; return value",
+            "let copy = value; copy ??= fallback; return copy",
+        ] {
+            let source = format!(
+                "fn invalid<T>(value: T, fallback: T): T {{ {body} }}; export fn main() {{}}"
+            );
+            let (_, _, typed) = checked(&source);
+            let errors: Vec<_> = typed
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.severity == canoa_base::Severity::Error)
+                .collect();
+            assert_eq!(errors.len(), 1, "{source}: {errors:?}");
+            assert_eq!(
+                errors[0].code,
+                canoa_base::Code(2112),
+                "{source}: {errors:?}"
+            );
+        }
+        let (_, _, invalid) =
+            checked("fn invalid<T>(items: T[]): T { return items.pop()! }; export fn main() {}");
+        assert!(
+            invalid
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == canoa_base::Code(2112)),
+            "{:?}",
+            invalid.diagnostics
+        );
+        let (_, _, valid) = checked(
+            "fn discard<T>(&items: T[]) { items.pop(); _ = items.shift() }; export fn main() {}",
+        );
+        assert!(
+            valid
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.severity != canoa_base::Severity::Error),
+            "{:?}",
+            valid.diagnostics
+        );
+        let (_, _, valid) = checked(
+            "fn fallback<T>(value: T?, other: T): T { return value ?? other }; export fn main() { print(fallback(null, 7)) }",
+        );
+        assert!(
+            valid
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.severity != canoa_base::Severity::Error),
+            "{:?}",
+            valid.diagnostics
+        );
+    }
+
+    #[test]
+    fn record_arguments_materialize_after_generic_peer_inference() {
+        let (hir, _, typed) = checked(
+            r#"
+            type User = { name: string }
+            fn same<T>(first: T, second: T): T { return second }
+            export fn main() { const initial: User = { name: "Ada" }; print(same(initial, { name: "Other" }).name); print(same(initial, true ? { name: "A" } : { name: "B" }).name) }
+        "#,
+        );
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
+        for (body, source) in hir.bodies.iter() {
+            for (expression, value) in source.exprs.iter() {
+                if matches!(value, Expr::Record(_)) {
+                    assert!(
+                        matches!(
+                            typed.types[typed.bodies[body].uncoerced[expression]],
+                            TypeData::Named(..)
+                        ),
+                        "Record lost its nominal construction context"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn generic_equatable_bound_checks_body_and_instantiation() {
+        let (_, _, valid) = checked(
+            "fn equal<T extends Equatable>(a: T, b: T): bool { return a == b }; export fn main() { print(equal(1, 2)) }",
+        );
+        assert!(
+            valid
+                .diagnostics
+                .iter()
+                .all(|d| d.severity != canoa_base::Severity::Error),
+            "{:?}",
+            valid.diagnostics
+        );
+        let (_, _, invalid) = checked(
+            "fn equal<T>(a: T, b: T): bool { return a == b }; export fn main() { print(equal(1, 2)) }",
+        );
+        let diagnostic = invalid
+            .diagnostics
+            .iter()
+            .find(|d| d.code == crate::diag::row("not-equatable").0)
+            .unwrap();
+        assert!(diagnostic.fixes.iter().any(|fix| {
+            !fix.safe
+                && fix
+                    .edits
+                    .iter()
+                    .any(|edit| edit.text == " extends Equatable")
+        }));
+        let (_, _, missing) = checked(
+            "fn identity<T>(value: T): T { return value }; export fn main() { const value = identity; print(0) }",
+        );
+        assert!(
+            missing
+                .diagnostics
+                .iter()
+                .any(|d| d.code == crate::diag::row("generic-value-no-type").0)
+        );
+    }
+}
+
+#[cfg(test)]
+mod display_tests {
+    use super::*;
+    use crate::check::tests::checked;
+    use crate::resolve::displayable;
+    use crate::{Capabilities, TypeParamTy};
+    #[test]
+    fn symbolic_display_follows_all_fields_without_expanding_applied_families() {
+        let mut source = String::from("export enum E0<T>{Value(value:T)}\n");
+        for i in 1..32 {
+            source.push_str(&format!(
+                "export enum E{i}<T>{{A(value:E{}<T>),B(value:E{}<T[]>)}}\n",
+                i - 1,
+                i - 1
+            ));
+        }
+        source.push_str(
+            "export fn format<T extends Display>(value:E31<T>):string{return string(value)}",
+        );
+        let (hir, sigs, typed) = checked(&source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        let root = sigs
+            .defs
+            .iter()
+            .find_map(|(def, sig)| (sig.name.as_ref() == "E31").then_some(*def))
+            .unwrap();
+        assert!(displayable(
+            &Ty::Named(root, Box::from([Ty::Int])),
+            &[],
+            &sigs
+        ));
+        assert!(!displayable(
+            &Ty::Named(
+                root,
+                Box::from([Ty::Fn {
+                    params: Box::new([]),
+                    result: Box::new(Ty::Int),
+                    is_async: false
+                }])
+            ),
+            &[],
+            &sigs
+        ));
+    }
+    #[test]
+    fn only_declared_display_bounds_and_canonical_void_erasure_have_text() {
+        let (_, sigs, _) = checked("");
+        let result = sigs.prelude_result.unwrap();
+        assert!(displayable(
+            &Ty::Named(result, Box::from([Ty::Void, Ty::String])),
+            &[],
+            &sigs
+        ));
+        assert!(!displayable(&Ty::Void, &[], &sigs));
+        let mut owner = vec![TypeParamTy {
+            name: "T".into(),
+            bounds: Capabilities(0),
+            no_optional: false,
+        }];
+        assert!(!displayable(
+            &Ty::Array(Box::new(Ty::Param(0))),
+            &owner,
+            &sigs
+        ));
+        owner[0].bounds = Capabilities(1 << 3);
+        assert!(displayable(
+            &Ty::Array(Box::new(Ty::Param(0))),
+            &owner,
+            &sigs
+        ));
+        assert!(displayable(
+            &Ty::Optional(Box::new(Ty::Param(0))),
+            &owner,
+            &sigs
+        ));
+    }
+    #[test]
+    fn closed_error_names_keep_nested_arguments_and_expand_alias_metadata() {
+        let (_, mut sigs, _) =
+            checked("export type Box<T>={value:T}; export type Alias={value:int}");
+        let box_id = sigs
+            .defs
+            .iter()
+            .find_map(|(def, sig)| (sig.name.as_ref() == "Box").then_some(*def))
+            .unwrap();
+        let alias = sigs
+            .defs
+            .iter()
+            .find_map(|(def, sig)| (sig.name.as_ref() == "Alias").then_some(*def))
+            .unwrap();
+        let boxed = Ty::Named(box_id, Box::from([Ty::Int]));
+        sigs.defs.get_mut(&alias).unwrap().kind = DefKind::Alias {
+            type_params: vec![],
+            ty: boxed.clone(),
+        };
+        let alias_ty = Ty::Named(alias, Box::new([]));
+        for (ty, name) in [
+            (boxed.clone(), "Box"),
+            (Ty::Array(Box::new(boxed.clone())), "Box<int>[]"),
+            (
+                Ty::Tuple(Box::from([
+                    boxed.clone(),
+                    Ty::Optional(Box::new(Ty::String)),
+                ])),
+                "[Box<int>, string?]",
+            ),
+            (
+                Ty::Shape(Box::from([("value".into(), boxed)])),
+                "{ value: Box<int> }",
+            ),
+            (alias_ty.clone(), "Box"),
+            (Ty::Array(Box::new(alias_ty)), "Box<int>[]"),
+        ] {
+            assert_eq!(
+                crate::closed_error_type_name(&ty, &sigs).as_deref(),
+                Some(name)
+            );
+        }
+        assert!(
+            crate::closed_error_type_name(&Ty::Named(box_id, Box::from([Ty::Param(0)])), &sigs)
+                .is_none()
+        );
+    }
+}

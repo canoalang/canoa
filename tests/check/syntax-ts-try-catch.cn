@@ -1,0 +1,1 @@
+export fn main() { try { print(1) } catch (error) { print(error) } } //~ ts-try-catch

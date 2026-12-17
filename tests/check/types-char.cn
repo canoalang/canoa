@@ -1,0 +1,39 @@
+export fn charAsString(): string {
+  return 'a' //~ char-string
+}
+
+export fn stringAsChar(): char {
+  return "a" //~ char-string
+}
+
+export fn numberAsChar(): char {
+  return 65 //~ type-mismatch
+}
+
+export fn emptyChar() {
+  _ = '' //~ ts-single-quote
+}
+
+export fn multipleScalars() {
+  _ = 'ab' //~ ts-single-quote
+}
+
+export fn surrogate() {
+  _ = '\uD800' //~ surrogate-escape
+}
+
+export fn mixedEquality(left: char, right: string): bool {
+  return left == right //~ char-string
+}
+
+export fn mixedOrder(left: char, right: string): bool {
+  return left < right //~ char-string
+}
+
+fn take(value: char) {
+  print(value)
+}
+
+export fn wrongArgument(value: string) {
+  take(value) //~ char-string
+}

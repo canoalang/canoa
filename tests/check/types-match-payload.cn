@@ -1,4 +1,4 @@
-enum Stage { New(id: int), Won(amount: float), Empty }
+export enum Stage { New(id: int), Won(amount: float), Empty }
 export fn invalid(stage: Stage) {
   _ = Stage.New //~ variant-args
   _ = Stage.New() //~ variant-args
@@ -22,7 +22,7 @@ export fn repeat(stage: Stage): int {
 export fn ambiguous() {
   const n = .New(1) //~ variant-no-type
 }
-enum Nullable { Value(n: int?), Empty }
+export enum Nullable { Value(n: int?), Empty }
 export fn unordered(a: Nullable, b: Nullable) {
   print(a < b) //~ operator-types
   let values: Nullable[] = [a, b]

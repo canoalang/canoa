@@ -1,0 +1,13 @@
+let calls = 0
+
+export fn operation(fails: bool): Result<void, string> {
+  calls++
+  if (fails) {
+    return .Err("stop")
+  }
+  return .Ok()
+}
+
+export fn callCount(): int {
+  return calls
+}

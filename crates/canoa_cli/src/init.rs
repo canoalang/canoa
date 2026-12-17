@@ -6,9 +6,8 @@ use canoa_project::{init_config, init_has_package, init_tsconfig};
 const BUILD: &str = include_str!("templates/build.rs.txt");
 const JVM: &str = include_str!("templates/gradle-jvm.kts.txt");
 const ANDROID: &str = include_str!("templates/gradle-android.kts.txt");
-// Temporary M1 transition; the full canonical templates remain for M4-03.
-const MAIN: &str = include_str!("templates/m1-main.cn.txt");
-const GREET: &str = include_str!("templates/m1-greet.cn.txt");
+const MAIN: &str = include_str!("templates/main.cn.txt");
+const GREET: &str = include_str!("templates/greet.cn.txt");
 const INCLUDE: &str = "include!(concat!(env!(\"OUT_DIR\"), \"/canoa/cn_root.rs\"));\n";
 const IGNORE: &str =
     "# Canoa: tool files, except the recorded API (MOD2)\n.canoa/*\n!.canoa/api/\n";
@@ -132,10 +131,10 @@ pub(super) fn execute(cwd: &Path, extension: &str, report: &mut Report) -> Resul
         files.push((format!("{source}/main.{extension}"), MAIN.into()));
         report.notes.push((
             None,
-            "Created the M1 scalar starter (greet and a parameterless main).".into(),
+            "Created the canonical starter with argument handling and a greeting test.".into(),
         ));
         if ecosystem == Ecosystem::Cargo {
-            instructions.push(("src/main.rs".into(), "When adding a Rust executable, call the library's canoa::main::cn_main(std::env::args_os().skip(1)) and exit with its returned status.\n".into()));
+            instructions.push(("src/main.rs".into(), "When adding a Rust executable, call the library's canoa::main::cn_main(std::env::args_os()) and exit with its returned status.\n".into()));
         }
     }
     if matches!(ecosystem, Ecosystem::Node | Ecosystem::Vite) {

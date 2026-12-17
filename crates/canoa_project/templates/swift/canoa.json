@@ -1,0 +1,7 @@
+{
+  "name": "<name>",
+  "src": "Sources/AppCore/canoa",
+  "targets": {
+    "swift": { "module": "AppCore" }
+  }
+}

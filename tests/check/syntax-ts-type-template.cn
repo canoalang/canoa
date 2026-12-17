@@ -1,0 +1,2 @@
+type Name<T> = keyof T //~ ts-type-template
+export fn main() {}

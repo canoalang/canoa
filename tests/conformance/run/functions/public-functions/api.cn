@@ -1,0 +1,23 @@
+public fn greet_person(name: string): string {
+  return "Hello, " + name
+}
+
+public fn identity_string(value: string): string {
+  return value
+}
+
+public fn sum(left: int, right: int): int {
+  return left + right
+}
+
+public fn ratio(value: float): float {
+  return value / 2.0
+}
+
+public fn choose(value: bool): bool {
+  return !value
+}
+
+public fn ping() {
+  print("ready")
+}

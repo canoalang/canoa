@@ -1,0 +1,50 @@
+import { User, first, identity, forward, same, copyList, box, pair, nested, listSame, directListSame, optionalIdentity, secondListSame, contains, repeat, repeatNested, repeatSecond } from "./library"
+
+export fn main() {
+  const users: User[] = [{ name: "Ada", age: 20 }, { name: "Lin", age: 30 }]
+  let chosen = first(users)
+  chosen.name = "Changed"
+  assert(users[0].name == "Ada")
+  const initial: User = { name: "Initial", age: 10 }
+  let copied = forward(initial)
+  copied.age += 1
+  assert(initial.age == 10)
+  print(chosen.name)
+  print(copied.age)
+  print(first<int>([42]))
+  print(identity(2.0))
+  const nullable: (int?)[] = [null, 1]
+  assert(first(nullable) == null)
+  assert(same(1, 1))
+  assert(!same("é", "e\u{301}"))
+  assert(same(initial, { name: "Initial", age: 10 }))
+  let list = copyList(users)
+  list[0].age = 99
+  assert(users[0].age == 20)
+  let wrapped = box(initial)
+  wrapped.item.age = 99
+  assert(initial.age == 10)
+  const entries = pair(initial)
+  assert(entries[0].age == 10 && entries[1].age == 10)
+  let repeated = nested(users)
+  repeated[0].age = 99
+  assert(users[0].age == 20)
+  assert(listSame([initial], [initial]))
+  assert(same(box(1), box(1)))
+  assert(!same<int?>(null, 1))
+  assert(directListSame([initial], [initial]))
+  assert(optionalIdentity<int>(null) == null)
+  assert(optionalIdentity(initial) != null)
+  assert(secondListSame("unused", [initial], [initial]))
+  assert(contains([initial], initial))
+  let copies = repeat(initial)
+  copies[0].age = 99
+  assert(copies[1].age == 10 && initial.age == 10)
+  let nestedCopies = repeatNested(initial)
+  nestedCopies[0][0].age = 99
+  assert(nestedCopies[1][0].age == 10 && initial.age == 10)
+  let secondCopies = repeatSecond("unused", initial)
+  secondCopies[0][0].age = 99
+  assert(secondCopies[1][0].age == 10 && initial.age == 10)
+  print("ok generic functions")
+}

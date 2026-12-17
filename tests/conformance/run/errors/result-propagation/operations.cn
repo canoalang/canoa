@@ -1,0 +1,30 @@
+export type Failure = { message: string }
+
+export fn forward<T, E>(value: Result<T, E>): Result<T, E> {
+  return .Ok(try value)
+}
+
+export fn renamedSuccess(value: Result<int, string>): Result<string, string> {
+  const number = try value
+  return .Ok(`value ${number}`)
+}
+
+export fn describe(value: Result<string, string>): string {
+  return match (value) {
+    .Ok(text) => text,
+    .Err(error) => `error ${error}`,
+  }
+}
+
+export fn same<T extends Equatable, E extends Equatable>(
+  left: Result<T, E>,
+  right: Result<T, E>,
+): bool {
+  return left == right
+}
+
+export fn readError(value: Result<never, string>): string {
+  return match (value) {
+    .Err(error) => error,
+  }
+}

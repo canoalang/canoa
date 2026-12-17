@@ -1,0 +1,38 @@
+export type User = { name: string, age: int }
+export type Box<T> = { value: T }
+export type Batch<T> = { values: T[] }
+export type Maybe<T> = { value: T? }
+export type Pair<A, B> = { first: A, second: B }
+export type Container<T> = { boxed: Box<T> }
+
+export fn box<T>(value: T): Box<T> {
+  return { value: value }
+}
+
+export fn batch<T>(values: T[]): Batch<T> {
+  return { values: values }
+}
+
+export fn forward<A, B>(unused: A, value: Box<B>): Box<B> {
+  return value
+}
+
+export fn same<T extends Equatable>(left: Box<T>, right: Box<T>): bool {
+  return left == right
+}
+
+export fn sameBatch<T extends Equatable>(left: Batch<T>, right: Batch<T>): bool {
+  return left == right
+}
+
+export fn sameSecond<A, B extends Equatable>(unused: A, left: Box<B>, right: Box<B>): bool {
+  return left == right
+}
+
+export fn copySlice<T>(values: Box<T>[]): Box<T>[] {
+  return values.slice(0, values.length)
+}
+
+export fn filledNumbers(): Box<int[]>[] {
+  return Array.filled<Box<int[]>>(2, { value: [1] })
+}

@@ -1,0 +1,19 @@
+Box
+{ value: "failed" }
+Box<int>[]
+[{ value: 3 }]
+[Box<int>, string?]
+[{ value: 5 }, null]
+int?
+7
+int?
+null
+State
+ready
+char
+é
+Choice
+Value("detail")
+Box
+{ value: 9 }
+4

@@ -1,0 +1,39 @@
+fn success(): Result<int, string> {
+  return .Ok(1)
+}
+
+fn numericError(): Result<int, int> {
+  return .Err(1)
+}
+
+fn outside() {
+  _ = try success() //~ try-outside-result
+}
+
+const initializer: Result<int, string> = .Ok(try success()) //~ try-outside-result
+
+test "try is not a test return" {
+  _ = try success() //~ try-outside-result
+}
+
+fn optional(value: int?): Result<int, string> {
+  return .Ok(try value) //~ try-on-optional
+}
+
+fn wrongError(): Result<int, float> {
+  return .Ok(try numericError()) //~ try-error-type
+}
+
+fn dropped() {
+  success() //~ dropped-result
+  _ = success()
+}
+
+fn nested(): Result<Result<int, string>, string> {
+  return .Ok(success())
+}
+
+fn droppedNested(): Result<int, string> {
+  try nested() //~ dropped-result
+  return .Ok(0)
+}

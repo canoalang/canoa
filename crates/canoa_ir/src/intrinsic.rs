@@ -10,7 +10,16 @@ use crate::TargetSet;
 pub enum Intrinsic {
     CorePrint,
     CoreAssert,
+    CoreTestFail,
+    CoreTestQuote,
+    CoreTestCheck,
+    CoreTestFailEqual,
     CoreTrap,
+    ErrorFrom,
+    ErrorName,
+    ErrorMessage,
+    ErrorEq,
+    ErrorShow,
     IntConstruct,
     IntParse,
     IntMIN,
@@ -274,6 +283,32 @@ static ARRAY_SPLICE: IntrinsicInfo = IntrinsicInfo {
         Effect::Effect,
     )
 };
+static ERROR_FROM: IntrinsicInfo = global(
+    "error.from",
+    &[
+        ParamInfo {
+            stored: true,
+            ..PLAIN
+        },
+        ParamInfo {
+            stored: true,
+            ..PLAIN
+        },
+    ],
+    Effect::Pure,
+);
+static ERROR_NAME: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    view_result: true,
+    ..global("error.name", &[], Effect::Pure)
+};
+static ERROR_MESSAGE: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    view_result: true,
+    ..global("error.message", &[], Effect::Pure)
+};
+static ERROR_EQ: IntrinsicInfo = global("error.eq", &[PLAIN, PLAIN], Effect::Pure);
+static ERROR_SHOW: IntrinsicInfo = global("error.show", &[PLAIN], Effect::Pure);
 static ARRAY_CONCAT: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     consuming: true,
@@ -286,6 +321,11 @@ static ARRAY_CONCAT: IntrinsicInfo = IntrinsicInfo {
         Effect::Pure,
     )
 };
+static CORE_TEST_CHECK: IntrinsicInfo = global("core.testCheck", &[PLAIN], Effect::MayTrap);
+static CORE_TEST_QUOTE: IntrinsicInfo = global("core.testQuote", &[PLAIN], Effect::Pure);
+static CORE_TEST_FAIL: IntrinsicInfo = global("core.testFail", &[PLAIN, PLAIN], Effect::Effect);
+static CORE_TEST_FAIL_EQUAL: IntrinsicInfo =
+    global("core.testFailEqual", &[PLAIN, PLAIN, PLAIN], Effect::Effect);
 static ARRAY_CLEAR: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     changes_receiver: true,
@@ -305,8 +345,17 @@ static ARRAY_REVERSE: IntrinsicInfo = IntrinsicInfo {
 /// One `match` with no `_` arm.
 pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
     match key {
+        Intrinsic::ErrorFrom => &ERROR_FROM,
+        Intrinsic::ErrorName => &ERROR_NAME,
+        Intrinsic::ErrorMessage => &ERROR_MESSAGE,
+        Intrinsic::ErrorEq => &ERROR_EQ,
+        Intrinsic::ErrorShow => &ERROR_SHOW,
         Intrinsic::CorePrint => &CORE_PRINT,
         Intrinsic::CoreAssert => &CORE_ASSERT,
+        Intrinsic::CoreTestCheck => &CORE_TEST_CHECK,
+        Intrinsic::CoreTestQuote => &CORE_TEST_QUOTE,
+        Intrinsic::CoreTestFail => &CORE_TEST_FAIL,
+        Intrinsic::CoreTestFailEqual => &CORE_TEST_FAIL_EQUAL,
         Intrinsic::CoreTrap => &CORE_TRAP,
         Intrinsic::IntConstruct => &INT_CONSTRUCT,
         Intrinsic::IntParse => &INT_PARSE,
@@ -356,10 +405,19 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 43] = [
+    const ALL: [Intrinsic; 52] = [
         I::CorePrint,
         I::CoreAssert,
+        I::CoreTestFail,
+        I::CoreTestQuote,
+        I::CoreTestCheck,
+        I::CoreTestFailEqual,
         I::CoreTrap,
+        I::ErrorFrom,
+        I::ErrorName,
+        I::ErrorMessage,
+        I::ErrorEq,
+        I::ErrorShow,
         I::IntConstruct,
         I::IntParse,
         I::IntMIN,
@@ -427,6 +485,8 @@ mod tests {
         assert_eq!(
             methods,
             [
+                I::ErrorName,
+                I::ErrorMessage,
                 I::IntDiv,
                 I::StringCount,
                 I::ArrayLength,

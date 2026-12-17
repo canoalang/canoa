@@ -1,0 +1,6 @@
+type Under<cn_Value> = { value: cn_Value } //~ reserved-prefix
+type Upper<CnType> = { value: CnType } //~ reserved-prefix
+type Camel<cnType> = { value: cnType } //~ reserved-prefix
+type Duplicate<T, T> = { value: T } //~ duplicate-name
+fn duplicate<T, T>(value: T): T { return value } //~ duplicate-name
+fn reserved<cnValue>(value: cnValue): cnValue { return value } //~ reserved-prefix

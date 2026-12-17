@@ -7,6 +7,16 @@ use crate::TargetConfig;
 use crate::json::{Entry, Json, Value, parse_jsonc};
 
 /// What the root `canoa.json` says, with its diagnostics.
+#[derive(Clone)]
+pub(crate) struct Dependency {
+    pub name: Box<str>,
+    pub path: Box<str>,
+    pub key_span: Span,
+    pub value_span: Span,
+}
+
+/// Parsed package manifest, before dependency graph validation.
+#[derive(Clone)]
 pub(crate) struct ProjectFile {
     pub name: Box<str>,
     /// The source folder, as a workspace path.
@@ -14,6 +24,7 @@ pub(crate) struct ProjectFile {
     pub source_span: Span,
     /// The workspace path of the entry module (MOD3) and the span of the value `main`.
     pub main: Option<(Box<str>, Span)>,
+    pub dependencies: Vec<Dependency>,
     pub targets: Vec<TargetConfig>,
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -51,6 +62,7 @@ pub(crate) fn read_project(text: &str) -> ProjectFile {
         source: DEFAULT_SOURCE.into(),
         source_span: Span::default(),
         main: None,
+        dependencies: Vec::new(),
         targets: Vec::new(),
         diagnostics: Vec::new(),
     };
@@ -93,8 +105,37 @@ pub(crate) fn read_project(text: &str) -> ProjectFile {
                     main = Some((path, entry.value.span));
                 }
             }
-            // spec gap: packages and dependencies are step M4 (ROAD). M1 accepts the key of PRJ1 and reads nothing from it.
-            "dependencies" => {}
+            "dependencies" => {
+                if let Value::Object(entries) = &entry.value.value {
+                    for dependency in entries {
+                        if !is_package_name(&dependency.key) {
+                            errors.push(Diagnostic::new(
+                                Code(5004),
+                                dependency.key_span,
+                                "A dependency key must be a package name.",
+                            ));
+                            continue;
+                        }
+                        if let Some(path) = string(dependency, errors)
+                            && let Some(path) = checked_path(dependency, path, false, errors)
+                        {
+                            file.dependencies.push(Dependency {
+                                name: dependency.key.as_str().into(),
+                                path: path.into(),
+                                key_span: dependency.key_span,
+                                value_span: dependency.value.span,
+                            });
+                        }
+                    }
+                } else {
+                    errors.push(value_error(
+                        &entry.value,
+                        "dependencies",
+                        "an object",
+                        false,
+                    ));
+                }
+            }
             "targets" => {
                 has_targets = true;
                 read_targets(&entry.value, &mut file.targets, errors);
@@ -479,7 +520,7 @@ fn tool_path(path: &str) -> bool {
     path == ".canoa" || path.starts_with(".canoa/")
 }
 
-fn is_package_name(name: &str) -> bool {
+pub(crate) fn is_package_name(name: &str) -> bool {
     let normalized = name.replace('-', "_");
     let bytes = normalized.as_bytes();
     !name.is_empty()
@@ -492,7 +533,7 @@ fn is_package_name(name: &str) -> bool {
             && bytes.get(2).is_some_and(u8::is_ascii_uppercase))
 }
 
-fn kotlin_keyword(word: &str) -> bool {
+pub(crate) fn kotlin_keyword(word: &str) -> bool {
     matches!(
         word,
         "as" | "break"
@@ -559,10 +600,7 @@ pub(crate) fn join(base: &str, path: &str) -> Option<String> {
 
 /// Whether the workspace path `path` is the folder `folder` or lies below it; `""` is the root.
 pub(crate) fn inside(path: &str, folder: &str) -> bool {
-    if path == ".." || path.starts_with("../") {
-        return false;
-    }
-    folder.is_empty()
+    (folder.is_empty() && path != ".." && !path.starts_with("../"))
         || path == folder
         || path
             .strip_prefix(folder)
@@ -810,4 +848,86 @@ mod tests {
         assert!(valid.diagnostics.is_empty(), "{:?}", valid.diagnostics);
         assert_eq!(valid.targets[0].native.as_deref(), Some("AppCore"));
     }
+}
+
+/// Resolve dot components without filesystem access; leading relative parents are preserved.
+pub fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::Component;
+    let mut output = std::path::PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if matches!(output.components().next_back(), Some(Component::Normal(_))) {
+                    output.pop();
+                } else if !output.has_root() {
+                    output.push("..");
+                }
+            }
+            part => output.push(part.as_os_str()),
+        }
+    }
+    output
+}
+
+/// Relative text between folders on one root, or the target itself on different roots.
+pub fn relative_path(from: &std::path::Path, to: &std::path::Path) -> String {
+    let from = normalize_path(from);
+    let to = normalize_path(to);
+    let a: Vec<_> = from.components().collect();
+    let b: Vec<_> = to.components().collect();
+    let same = a.iter().zip(&b).take_while(|(a, b)| a == b).count();
+    if same == 0
+        && (from.has_root()
+            || to.has_root()
+            || matches!(a.first(), Some(std::path::Component::Prefix(_)))
+            || matches!(b.first(), Some(std::path::Component::Prefix(_))))
+    {
+        return to.to_string_lossy().replace('\\', "/");
+    }
+    std::iter::repeat_n("..".to_string(), a.len() - same)
+        .chain(
+            b[same..]
+                .iter()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned()),
+        )
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+#[cfg(test)]
+mod native_paths_tests {
+    use super::*;
+    use std::path::Path;
+    #[test]
+    fn textual_paths_preserve_relative_parents_and_sibling_identity() {
+        assert_eq!(
+            normalize_path(Path::new("../../shared/./src/../api")),
+            Path::new("../../shared/api")
+        );
+        assert_eq!(
+            relative_path(
+                Path::new("/workspace/app"),
+                Path::new("/workspace/shared/src/api.cn")
+            ),
+            "../shared/src/api.cn"
+        );
+        assert_eq!(
+            relative_path(Path::new("src"), Path::new("lib/api.cn")),
+            "../lib/api.cn"
+        );
+        assert_eq!(
+            relative_path(
+                Path::new("/workspace/app"),
+                Path::new("/workspace/app/../app")
+            ),
+            ""
+        );
+    }
+}
+
+/// Explicit root name before the host-folder default is applied.
+pub fn written_project_name(text: &str) -> Option<Box<str>> {
+    let name = read_project(text).name;
+    (!name.is_empty()).then_some(name)
 }

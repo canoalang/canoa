@@ -1,4 +1,4 @@
-type User = { name: string }
+export type User = { name: string }
 
 fn take(first: int, second: string) {
   print(first)

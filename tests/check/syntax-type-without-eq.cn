@@ -1,0 +1,2 @@
+type User { name: string } //~ type-without-eq
+export fn main() {}

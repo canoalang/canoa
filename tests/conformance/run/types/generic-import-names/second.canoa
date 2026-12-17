@@ -1,0 +1,5 @@
+export type Box<T> = { other: T }
+
+export fn box<T>(value: T): Box<T> {
+  return { other: value }
+}

@@ -1,0 +1,27 @@
+enum MissingType { A = "a" } //~ raw-value-enum
+enum MissingValue: string { A } //~ raw-value-enum
+enum WrongValue: string { A = 1 } //~ raw-value-enum
+enum WrongType: bool { A = true } //~ raw-value-enum
+enum Duplicate: int { A = 0x2a, B = 42 } //~ raw-value-enum
+enum DuplicateZero: int { A = -0, B = 0 } //~ raw-value-enum
+enum DuplicateString: string { A = "a", B = "\u{61}" } //~ raw-value-enum
+enum Payload: int { A(value: int) = 1 } //~ raw-value-enum
+enum Generic<T>: int { A = 1 } //~ raw-value-enum
+enum Expression: int { A = 1 + 1 } //~ raw-value-enum
+enum Template: string { A = `hello${1}` } //~ raw-value-enum
+export enum Valid: int { A = -1, B = 42 }
+export fn invalid(value: Valid) {
+  const wrong: string = value.raw //~ type-mismatch
+  const all: string[] = Valid.all //~ type-mismatch
+  const parsed = Valid.from("42") //~ type-mismatch
+  const method = Valid.from //~ method-without-call
+  Valid.from() //~ argument-count
+  Valid.from(1, 2) //~ argument-count
+  const literal: Valid = 42 //~ type-mismatch
+  const equal = value == -1 //~ type-mismatch
+  const reverse = 42 != value //~ type-mismatch
+  const arithmetic = value + 1 //~ operator-types
+  const ordering = value < 2 //~ operator-types
+  assert(parsed == .A)
+  value.raw = 2 //~ not-a-place
+}

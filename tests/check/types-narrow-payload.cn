@@ -1,6 +1,6 @@
-enum Stage { Won(amount: int), Lost(reason: string), Empty }
-enum Shared { First(value: int), Second(value: int), Empty }
-type Box = { stage: Stage }
+export enum Stage { Won(amount: int), Lost(reason: string), Empty }
+export enum Shared { First(value: int), Second(value: int), Empty }
+export type Box = { stage: Stage }
 
 export fn unproven(stage: Stage, shared: Shared) {
   print(stage.amount) //~ payload-needs-narrowing

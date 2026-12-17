@@ -1,0 +1,132 @@
+export type Box<T> = { value: T }
+export fn second<A, B extends Display>(_unused: A, value: Box<B>): string {
+  return string(value)
+}
+export type Layer0<T> = { value: T }
+export type Layer1<T> = { value: Layer0<T[]> }
+export type Layer2<T> = { value: Layer1<T[]> }
+export type Layer3<T> = { value: Layer2<T[]> }
+export type Layer4<T> = { value: Layer3<T[]> }
+export type Layer5<T> = { value: Layer4<T[]> }
+export type Layer6<T> = { value: Layer5<T[]> }
+export type Layer7<T> = { value: Layer6<T[]> }
+export type Layer8<T> = { value: Layer7<T[]> }
+export type Layer9<T> = { value: Layer8<T[]> }
+export type Layer10<T> = { value: Layer9<T[]> }
+export type Layer11<T> = { value: Layer10<T[]> }
+export type Layer12<T> = { value: Layer11<T[]> }
+export type Layer13<T> = { value: Layer12<T[]> }
+export type Layer14<T> = { value: Layer13<T[]> }
+export type Layer15<T> = { value: Layer14<T[]> }
+export type Layer16<T> = { value: Layer15<T[]> }
+export type Layer17<T> = { value: Layer16<T[]> }
+export type Layer18<T> = { value: Layer17<T[]> }
+export type Layer19<T> = { value: Layer18<T[]> }
+export type Layer20<T> = { value: Layer19<T[]> }
+export type Layer21<T> = { value: Layer20<T[]> }
+export type Layer22<T> = { value: Layer21<T[]> }
+export type Layer23<T> = { value: Layer22<T[]> }
+export type Layer24<T> = { value: Layer23<T[]> }
+export type Layer25<T> = { value: Layer24<T[]> }
+export type Layer26<T> = { value: Layer25<T[]> }
+export type Layer27<T> = { value: Layer26<T[]> }
+export type Layer28<T> = { value: Layer27<T[]> }
+export type Layer29<T> = { value: Layer28<T[]> }
+export type Layer30<T> = { value: Layer29<T[]> }
+export type Layer31<T> = { value: Layer30<T[]> }
+export fn make0<T>(value: T): Layer0<T> {
+  return { value: value }
+}
+export fn make1<T>(value: T): Layer1<T> {
+  return { value: make0([value]) }
+}
+export fn make2<T>(value: T): Layer2<T> {
+  return { value: make1([value]) }
+}
+export fn make3<T>(value: T): Layer3<T> {
+  return { value: make2([value]) }
+}
+export fn make4<T>(value: T): Layer4<T> {
+  return { value: make3([value]) }
+}
+export fn make5<T>(value: T): Layer5<T> {
+  return { value: make4([value]) }
+}
+export fn make6<T>(value: T): Layer6<T> {
+  return { value: make5([value]) }
+}
+export fn make7<T>(value: T): Layer7<T> {
+  return { value: make6([value]) }
+}
+export fn make8<T>(value: T): Layer8<T> {
+  return { value: make7([value]) }
+}
+export fn make9<T>(value: T): Layer9<T> {
+  return { value: make8([value]) }
+}
+export fn make10<T>(value: T): Layer10<T> {
+  return { value: make9([value]) }
+}
+export fn make11<T>(value: T): Layer11<T> {
+  return { value: make10([value]) }
+}
+export fn make12<T>(value: T): Layer12<T> {
+  return { value: make11([value]) }
+}
+export fn make13<T>(value: T): Layer13<T> {
+  return { value: make12([value]) }
+}
+export fn make14<T>(value: T): Layer14<T> {
+  return { value: make13([value]) }
+}
+export fn make15<T>(value: T): Layer15<T> {
+  return { value: make14([value]) }
+}
+export fn make16<T>(value: T): Layer16<T> {
+  return { value: make15([value]) }
+}
+export fn make17<T>(value: T): Layer17<T> {
+  return { value: make16([value]) }
+}
+export fn make18<T>(value: T): Layer18<T> {
+  return { value: make17([value]) }
+}
+export fn make19<T>(value: T): Layer19<T> {
+  return { value: make18([value]) }
+}
+export fn make20<T>(value: T): Layer20<T> {
+  return { value: make19([value]) }
+}
+export fn make21<T>(value: T): Layer21<T> {
+  return { value: make20([value]) }
+}
+export fn make22<T>(value: T): Layer22<T> {
+  return { value: make21([value]) }
+}
+export fn make23<T>(value: T): Layer23<T> {
+  return { value: make22([value]) }
+}
+export fn make24<T>(value: T): Layer24<T> {
+  return { value: make23([value]) }
+}
+export fn make25<T>(value: T): Layer25<T> {
+  return { value: make24([value]) }
+}
+export fn make26<T>(value: T): Layer26<T> {
+  return { value: make25([value]) }
+}
+export fn make27<T>(value: T): Layer27<T> {
+  return { value: make26([value]) }
+}
+export fn make28<T>(value: T): Layer28<T> {
+  return { value: make27([value]) }
+}
+export fn make29<T>(value: T): Layer29<T> {
+  return { value: make28([value]) }
+}
+export fn make30<T>(value: T): Layer30<T> {
+  return { value: make29([value]) }
+}
+export fn make31<T>(value: T): Layer31<T> {
+  return { value: make30([value]) }
+}

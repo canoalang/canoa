@@ -1,0 +1,1 @@
+export fn main() { do { print(1) } while (false) } //~ ts-do-while

@@ -1,6 +1,14 @@
 mod comparison;
+mod display;
 mod equality;
+mod error;
+mod generic_records;
+pub(crate) mod generics;
+mod imports;
+mod lambda;
 mod matching;
+mod result;
+mod testing;
 
 use canoa_base::{FileId, FxHashMap, IdVec, Idx, Span, Symbol};
 use canoa_check as h;
@@ -44,6 +52,7 @@ pub(crate) fn lower(
         others: IdVec::new(),
         imports: Vec::new(),
         spawns: false,
+        tests: Vec::new(),
         items: Vec::new(),
         copies: Vec::new(),
         copy_fns: Vec::new(),
@@ -64,9 +73,19 @@ pub(crate) fn lower(
     let mut default_own = FxHashMap::default();
     let mut copy_own = FxHashMap::default();
     let mut eq_own = FxHashMap::default();
+    let mut format_own = FxHashMap::default();
     let mut record_items = FxHashMap::default();
     let mut index = 0;
+    let mut test_indices = FxHashMap::default();
+    let mut next_test = 0;
     for (hir_id, item) in hir.items.iter() {
+        if matches!(item.kind, h::ItemKind::Test { .. }) {
+            test_indices.insert(hir_id, next_test);
+            next_test += 1;
+            if options.tests {
+                index += 1;
+            }
+        }
         let fields = match &item.kind {
             h::ItemKind::Record { fields, .. } => Some(fields.as_slice()),
             h::ItemKind::Enum { .. } => Some(&[][..]),
@@ -94,6 +113,10 @@ pub(crate) fn lower(
             }
             eq_own.insert(def, i::ItemId(index));
             index += 1;
+            for kind in [i::DerivedKind::Show, i::DerivedKind::Inner] {
+                format_own.insert((def, kind), i::ItemId(index));
+                index += 1;
+            }
         } else if matches!(
             item.kind,
             h::ItemKind::Fn { .. } | h::ItemKind::Const { .. } | h::ItemKind::Let { .. }
@@ -104,6 +127,7 @@ pub(crate) fn lower(
             index += 1;
         }
     }
+    let (lambda_items, lambda_order) = lambda::slots(hir, options.tests, &mut index);
     let mut ctx = Module {
         file,
         hir,
@@ -112,11 +136,20 @@ pub(crate) fn lower(
         facts,
         out,
         type_ids: Vec::new(),
+        lambda_items,
+        lambda_order,
+        raw_from: Vec::new(),
+        raw_from_base: 0,
+        format_fns: FxHashMap::default(),
+        format_types: Vec::new(),
+        format_own,
+        format_other: FxHashMap::default(),
         own,
         default_own,
         copy_own,
         eq_own,
         eq_fns: FxHashMap::default(),
+        eq_other: FxHashMap::default(),
         eq_structural: Vec::new(),
         eq_finite: Vec::new(),
         cmp_fns: FxHashMap::default(),
@@ -141,12 +174,14 @@ pub(crate) fn lower(
     }
     for (_, ty) in types.types.iter() {
         let ty = match ty {
+            h::TypeData::Param(index) => i::Type::Param(*index),
             h::TypeData::Void => i::Type::Void,
             h::TypeData::Never => i::Type::Never,
             h::TypeData::Bool => i::Type::Bool,
             h::TypeData::Int => i::Type::Int,
             h::TypeData::Float => i::Type::Float,
             h::TypeData::String => i::Type::String,
+            h::TypeData::Char => i::Type::Char,
             h::TypeData::Optional(inner) => i::Type::Optional(ctx.type_ids[inner.index()]),
             h::TypeData::Array(element) => i::Type::Array(ctx.type_ids[element.index()]),
             h::TypeData::Tuple(parts) => i::Type::Tuple(
@@ -162,18 +197,31 @@ pub(crate) fn lower(
                     .collect();
                 ctx.shape(fields)
             }
-            h::TypeData::Named(def, _) => i::Type::Named {
-                decl: ctx.declaration(*def),
-                args: Vec::new(),
-            },
+            h::TypeData::Named(def, args) => {
+                if args.is_empty() && !ctx.nominal_arguments(*def).is_empty() {
+                    // A type namespace in a constructor callee is not a closed application.
+                    let template = ctx.nominal_type(*def);
+                    ctx.out.types[template].clone()
+                } else {
+                    i::Type::Named {
+                        decl: ctx.declaration(*def),
+                        args: args.iter().map(|ty| ctx.type_ids[ty.index()]).collect(),
+                    }
+                }
+            }
             _ => i::Type::Void,
         };
         let id = intern(&mut ctx.out, ty);
         ctx.type_ids.push(id);
     }
     ctx.finish_declarations();
+    for def in ctx.decl_order.clone() {
+        let ty = ctx.nominal_type(def);
+        ctx.out.materialize_record_fields(ty);
+    }
     ctx.prepare_equality(index);
     ctx.prepare_comparison(index + ctx.eq_structural.len() as u32);
+    ctx.raw_from_base = index + ctx.eq_structural.len() as u32 + ctx.cmp_types.len() as u32;
     for (id, item) in hir.items.iter() {
         let fields = match &item.kind {
             h::ItemKind::Record { fields, .. } => Some(fields.as_slice()),
@@ -203,6 +251,7 @@ pub(crate) fn lower(
                     let value = body_ctx.expr(root, &mut stmts, true);
                     stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
                     let func = i::Func {
+                        type_params: Vec::new(),
                         name: default_name(hir.names.name(item.name), hir.names.name(field.name)),
                         vis: if item.vis == h::Vis::Private {
                             i::Vis::Private
@@ -212,7 +261,11 @@ pub(crate) fn lower(
                         params: Vec::new(),
                         result,
                         is_async: false,
-                        isolation: i::Isolation::MainActor,
+                        isolation: if facts.free.contains(&h::FnKey::Default(def, index as u32)) {
+                            i::Isolation::Nonisolated
+                        } else {
+                            i::Isolation::MainActor
+                        },
                         kotlin_inline: false,
                         locals: body_ctx.locals,
                         labels: body_ctx.labels,
@@ -239,16 +292,32 @@ pub(crate) fn lower(
                     origin,
                 });
             }
-            let ty = ctx.type_of(&h::Ty::Named(def, Box::new([])));
+            let ty = ctx.nominal_type(def);
             let derived = ctx.equality_function(ty);
             assert_eq!(ctx.eq_own[&def].index(), ctx.out.items.len());
             ctx.out.items.push(i::Item {
                 kind: i::ItemKind::Derived(derived),
                 origin,
             });
+            for kind in [i::DerivedKind::Show, i::DerivedKind::Inner] {
+                let item = ctx.format_own[&(def, kind)];
+                ctx.format_fns.insert((kind, ty), i::ItemRef::Own(item));
+                let func = ctx.format_function(kind, ty, None);
+                assert_eq!(item.index(), ctx.out.items.len());
+                ctx.out.items.push(i::Item {
+                    kind: i::ItemKind::Derived(i::Derived {
+                        kind,
+                        of: ty,
+                        func,
+                        native: false,
+                    }),
+                    origin,
+                });
+            }
             continue;
         }
         let (body, result) = match &item.kind {
+            h::ItemKind::Test { body, .. } if options.tests => (*body, i::TypeId(0)),
             h::ItemKind::Fn { body, .. } => (*body, ctx.type_ids[types.items[id].index()]),
             h::ItemKind::Const { init, .. } | h::ItemKind::Let { init, .. } => {
                 (*init, ctx.type_ids[types.items[id].index()])
@@ -257,18 +326,61 @@ pub(crate) fn lower(
         };
         let def = item.decl.map(|decl| h::DefId { file, decl });
         let mut body_ctx = Function::new(&mut ctx, body);
+        body_ctx.result = Some(result);
         let kind = match &item.kind {
+            h::ItemKind::Test { name, .. } => {
+                let mut stmts = Vec::new();
+                body_ctx.direct_test = true;
+                body_ctx.root(&mut stmts);
+                let body = i::Block { stmts };
+                let func = i::Func {
+                    type_params: Vec::new(),
+                    name: i::Name::Made(i::MadeName::Test(test_indices[&id])),
+                    vis: i::Vis::Export,
+                    params: Vec::new(),
+                    result,
+                    is_async: false,
+                    isolation: i::Isolation::MainActor,
+                    kotlin_inline: false,
+                    locals: body_ctx.locals,
+                    labels: body_ctx.labels,
+                    body,
+                };
+                ctx.out.tests.push(i::Test {
+                    item: i::ItemId(ctx.out.items.len() as u32),
+                    name: name.clone(),
+                    line: hir
+                        .lines
+                        .starts()
+                        .partition_point(|&at| at <= hir.index.items[id].start)
+                        as u32,
+                });
+                i::ItemKind::Fn(func)
+            }
             h::ItemKind::Fn { sig, .. } => {
                 let mut stmts = Vec::new();
                 let params = body_ctx.parameters(&mut stmts);
                 body_ctx.root(&mut stmts);
+                let h::DefKind::Fn { type_params, .. } =
+                    &sigs.defs[&def.expect("function definition")].kind
+                else {
+                    unreachable!()
+                };
                 i::ItemKind::Fn(i::Func {
+                    type_params: generic_parameters(type_params),
                     name: i::Name::User(hir.names.name(item.name).into()),
                     vis: visibility(item.vis),
                     params,
                     result,
                     is_async: sig.is_async,
-                    isolation: i::Isolation::MainActor,
+                    isolation: if facts
+                        .free
+                        .contains(&h::FnKey::Def(def.expect("function definition")))
+                    {
+                        i::Isolation::Nonisolated
+                    } else {
+                        i::Isolation::MainActor
+                    },
                     kotlin_inline: false,
                     locals: body_ctx.locals,
                     labels: body_ctx.labels,
@@ -278,7 +390,8 @@ pub(crate) fn lower(
             h::ItemKind::Const { .. } | h::ItemKind::Let { .. } => {
                 let mut prefix = Vec::new();
                 let root = body_ctx.body.root;
-                let constant = def.is_some_and(|def| facts.constants.contains(&def));
+                let constant = matches!(item.kind, h::ItemKind::Const { .. })
+                    && def.is_some_and(|def| facts.constants.contains(&def));
                 let expr = if let Some(value) = h::constant_value(hir, body_ctx.body, root) {
                     let ty = match body_ctx.ctx.out.types[result] {
                         i::Type::Optional(inner) if !matches!(value, h::Lit::Null) => inner,
@@ -300,7 +413,7 @@ pub(crate) fn lower(
                         h::Lit::Float(s) => i::Lit::Float(s.parse().expect("constant float")),
                         h::Lit::Bool(v) => i::Lit::Bool(v),
                         h::Lit::Str(s) => i::Lit::Str(s),
-                        _ => unreachable!("scalar constant"),
+                        h::Lit::Char(value) => i::Lit::Char(value),
                     });
                     i::Expr { kind, ty, origin }
                 } else {
@@ -337,8 +450,16 @@ pub(crate) fn lower(
             // Added after source items below, so all preassigned own item references keep their number.
         }
     }
+    ctx.finish_lambdas();
     ctx.finish_equality();
     ctx.finish_comparison();
+    for (offset, (_, func, origin)) in std::mem::take(&mut ctx.raw_from).into_iter().enumerate() {
+        assert_eq!(ctx.out.items.len(), ctx.raw_from_base as usize + offset);
+        ctx.out.items.push(i::Item {
+            kind: i::ItemKind::Fn(func),
+            origin,
+        });
+    }
     if sigs.entry == Some(file)
         && let Some((id, item)) = hir.items.iter().find(|(_, item)| {
             item.parent.is_none()
@@ -363,8 +484,10 @@ pub(crate) fn lower(
             origin: i::Origin::Made(hir.index.items[id]),
         });
     }
+    ctx.finish_formats();
     ctx.finish_copy_functions();
     ctx.out.copy_fns.sort_by_key(|copy| copy.of);
+    ctx.resolve_hidden_copies();
     for item in &mut ctx.out.items {
         match &mut item.kind {
             i::ItemKind::Fn(func) | i::ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
@@ -379,9 +502,47 @@ pub(crate) fn lower(
             i::ItemKind::Main(_) | i::ItemKind::Type(_) => {}
         }
     }
+    ctx.finish_import_bindings();
     crate::cleanup::order_others(&mut ctx.out);
     ctx.out
 }
+fn generic_parameters(parameters: &[h::TypeParamTy]) -> Vec<i::TypeParam> {
+    parameters
+        .iter()
+        .map(|parameter| {
+            let equal = parameter.bounds.0 & 1 != 0;
+            let display = parameter.bounds.0 & 8 != 0;
+            let mut needs = vec![i::HiddenParam {
+                kind: i::HiddenKind::Derived(i::DerivedKind::Copy),
+                unused: false,
+            }];
+            if equal {
+                needs.push(i::HiddenParam {
+                    kind: i::HiddenKind::Derived(i::DerivedKind::Eq),
+                    unused: false,
+                });
+            }
+            if display {
+                for kind in [i::DerivedKind::Show, i::DerivedKind::Inner] {
+                    needs.push(i::HiddenParam {
+                        kind: i::HiddenKind::Derived(kind),
+                        unused: false,
+                    });
+                }
+            }
+            i::TypeParam {
+                name: i::Name::User(parameter.name.clone()),
+                constraints: i::CapSet {
+                    equatable: equal,
+                    display,
+                    ..i::CapSet::default()
+                },
+                needs,
+            }
+        })
+        .collect()
+}
+
 fn visibility(vis: h::Vis) -> i::Vis {
     match vis {
         h::Vis::Private => i::Vis::Private,
@@ -389,7 +550,7 @@ fn visibility(vis: h::Vis) -> i::Vis {
         h::Vis::Public => i::Vis::Public,
     }
 }
-fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
+pub(crate) fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
     if let Some((id, _)) = ir.types.iter().find(|(_, t)| **t == ty) {
         return id;
     }
@@ -402,7 +563,7 @@ fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
             .max()
             .unwrap_or(i::TypeClass::Plain),
         i::Type::Named { decl, .. } if matches!(ir.decls[decl].kind, i::DeclKind::Enum { ref variants, .. } if variants.iter().all(|variant| variant.fields.is_empty())) => i::TypeClass::Plain,
-        i::Type::Array(_) | i::Type::Named { .. } | i::Type::Shape { .. } => i::TypeClass::Owned,
+        i::Type::Param(_) | i::Type::Array(_) | i::Type::Named { .. } | i::Type::Shape { .. } => i::TypeClass::Owned,
         _ => i::TypeClass::Plain,
     });
     ir.types.push(ty)
@@ -434,12 +595,21 @@ struct Module<'a> {
     facts: &'a h::FactsView,
     out: i::FileIr,
     type_ids: Vec<i::TypeId>,
+    lambda_items: FxHashMap<(h::BodyId, h::ExprId), i::ItemId>,
+    lambda_order: Vec<(h::BodyId, h::ExprId)>,
+    raw_from: Vec<(h::DefId, i::Func, i::Origin)>,
+    raw_from_base: u32,
+    format_fns: FxHashMap<(i::DerivedKind, i::TypeId), i::ItemRef>,
+    format_types: Vec<(i::DerivedKind, i::TypeId)>,
+    format_own: FxHashMap<(h::DefId, i::DerivedKind), i::ItemId>,
+    format_other: FxHashMap<(h::DefId, i::DerivedKind), i::OtherId>,
     own: FxHashMap<h::DefId, i::ItemId>,
     other: FxHashMap<h::DefId, i::OtherId>,
     default_own: FxHashMap<(h::DefId, u32), i::ItemId>,
     copy_own: FxHashMap<h::DefId, i::ItemId>,
     eq_own: FxHashMap<h::DefId, i::ItemId>,
     eq_fns: FxHashMap<i::TypeId, i::ItemRef>,
+    eq_other: FxHashMap<h::DefId, i::OtherId>,
     eq_structural: Vec<i::TypeId>,
     eq_finite: Vec<bool>,
     cmp_fns: FxHashMap<i::TypeId, i::ItemRef>,
@@ -452,7 +622,7 @@ struct Module<'a> {
 }
 impl Module<'_> {
     fn copy_function(&mut self, def: h::DefId, origin: i::Origin) -> i::Derived {
-        let ty = self.type_of(&h::Ty::Named(def, Box::new([])));
+        let ty = self.type_of(&h::Ty::Named(def, self.nominal_arguments(def)));
         let declaration = &self.out.decls[self.decl_ids[&def]];
         let func = copy_head(ty, &self.sigs.defs[&def].name, declaration.vis, origin);
         self.fill_copy_function(ty, func, origin)
@@ -464,6 +634,37 @@ impl Module<'_> {
         mut func: i::Func,
         origin: i::Origin,
     ) -> i::Derived {
+        let finite = |ty: i::TypeId| {
+            self.eq_finite
+                .get(ty.index())
+                .copied()
+                .unwrap_or_else(|| self.out.finite_values()[ty.index()])
+        };
+        let terminal = if !finite(ty) {
+            Some(stmt(i::StmtKind::Unreachable, origin))
+        } else {
+            match self.out.types[ty] {
+                i::Type::Array(element) if !finite(element) => Some(equality::returned(
+                    equality::expr(i::ExprKind::Array(Vec::new()), ty, origin),
+                    origin,
+                )),
+                i::Type::Optional(inner) if !finite(inner) => Some(equality::returned(
+                    equality::expr(i::ExprKind::Lit(i::Lit::Null), ty, origin),
+                    origin,
+                )),
+                _ => None,
+            }
+        };
+        if let Some(terminal) = terminal {
+            func.locals[i::LocalId(0)].unused = true;
+            func.body.stmts.push(terminal);
+            return i::Derived {
+                kind: i::DerivedKind::Copy,
+                of: ty,
+                func,
+                native: false,
+            };
+        }
         if let i::Type::Optional(inner) = self.out.types[ty] {
             let read = || i::Expr {
                 kind: i::ExprKind::Use {
@@ -541,7 +742,11 @@ impl Module<'_> {
                             root: i::Root::Local(local),
                             steps: Vec::new(),
                         },
-                        how: i::Use::Store(i::StoreMark::Copy(i::CopyReason::Unproved)),
+                        how: i::Use::Store(if self.out.classes[inner] == i::TypeClass::Plain {
+                            i::StoreMark::Plain
+                        } else {
+                            i::StoreMark::Copy(i::CopyReason::Unproved)
+                        }),
                     },
                     ty: inner,
                     origin,
@@ -556,7 +761,7 @@ impl Module<'_> {
             };
         }
         if let i::Type::Array(element) = self.out.types[ty] {
-            if self.out.classes[element] != i::TypeClass::Owned {
+            if !self.out.needs_value_copy(element) {
                 func.body.stmts.push(stmt(
                     i::StmtKind::Return(Some(i::Expr {
                         kind: i::ExprKind::Array(vec![i::ArrayPart::Spread(i::Expr {
@@ -649,7 +854,7 @@ impl Module<'_> {
                             check: i::IndexCheck {
                                 elem_may_be_null: matches!(
                                     self.out.types[element],
-                                    i::Type::Optional(_)
+                                    i::Type::Optional(_) | i::Type::Param(_)
                                 ),
                             },
                         }],
@@ -860,17 +1065,21 @@ impl Module<'_> {
     }
 
     fn finish_copy_functions(&mut self) {
+        // Formatting may add applied field types. Solve once before generating their copiers.
+        self.eq_finite = self.out.finite_values();
         let shapes: Vec<_> = self
             .out
             .types
             .iter()
             .filter_map(|(ty, kind)| {
-                (matches!(kind, i::Type::Array(_) | i::Type::Tuple(_))
-                    && self.out.classes[ty] == i::TypeClass::Owned
-                    || matches!(kind, i::Type::Shape { .. })
-                    || matches!(kind, i::Type::Optional(_))
-                        && self.out.classes[ty] == i::TypeClass::Owned)
-                    .then_some(ty)
+                (matches!(
+                    kind,
+                    i::Type::Array(_)
+                        | i::Type::Tuple(_)
+                        | i::Type::Shape { .. }
+                        | i::Type::Optional(_)
+                ) && self.out.needs_value_copy(ty))
+                .then_some(ty)
             })
             .collect();
         for (index, ty) in shapes.into_iter().enumerate() {
@@ -887,6 +1096,8 @@ impl Module<'_> {
                 origin,
             });
             self.out.copy_fns.push(i::CopyFn {
+                type_args: Vec::new(),
+                hidden: Vec::new(),
                 of: ty,
                 callee: i::Callee::Fn(reference),
             });
@@ -896,7 +1107,10 @@ impl Module<'_> {
             .types
             .iter()
             .filter_map(|(ty, kind)| match kind {
-                i::Type::Named { decl, .. } if self.out.classes[ty] == i::TypeClass::Owned => {
+                i::Type::Named { decl, args }
+                    if args.len() == self.out.decls[*decl].type_params.len()
+                        && self.out.needs_value_copy(ty) =>
+                {
                     Some((ty, *decl))
                 }
                 _ => None,
@@ -904,24 +1118,41 @@ impl Module<'_> {
             .collect();
         for (ty, declaration) in named {
             let def = self.decl_order[declaration.index()];
-            let reference = if def.file == self.file {
+            let template = self.nominal_type(def);
+            let reference = if self.sigs.prelude_result == Some(def) {
+                if let Some(id) = self.copy_own.get(&def) {
+                    i::ItemRef::Own(*id)
+                } else {
+                    let origin = i::Origin::Made(Span::default());
+                    let head = copy_head(template, "cn_Result", i::Vis::Private, origin);
+                    let derived = self.fill_copy_function(template, head, origin);
+                    let id = i::ItemId(self.out.items.len() as u32);
+                    self.out.items.push(i::Item {
+                        kind: i::ItemKind::Derived(derived),
+                        origin,
+                    });
+                    self.copy_own.insert(def, id);
+                    i::ItemRef::Own(id)
+                }
+            } else if def.file == self.file {
                 i::ItemRef::Own(self.copy_own[&def])
             } else if let Some(id) = self.copy_other.get(&def) {
                 i::ItemRef::Other(*id)
             } else {
                 let declaration = &self.out.decls[declaration];
                 let func = copy_head(
-                    ty,
+                    template,
                     &self.sigs.defs[&def].name,
                     i::Vis::Export,
                     i::Origin::Made(Span::default()),
                 );
                 let id = self.out.others.push(i::OtherItem {
+                    local_name: None,
                     module: declaration.module.clone(),
                     source: declaration.source.clone(),
                     kind: i::OtherKind::Derived(i::Derived {
                         kind: i::DerivedKind::Copy,
-                        of: ty,
+                        of: template,
                         func,
                         native: false,
                     }),
@@ -930,6 +1161,8 @@ impl Module<'_> {
                 i::ItemRef::Other(id)
             };
             self.out.copy_fns.push(i::CopyFn {
+                type_args: Vec::new(),
+                hidden: Vec::new(),
                 of: ty,
                 callee: i::Callee::Fn(reference),
             });
@@ -955,6 +1188,19 @@ impl Module<'_> {
         }
     }
 
+    fn nominal_arguments(&self, def: h::DefId) -> Box<[h::Ty]> {
+        let count = match &self.sigs.defs[&def].kind {
+            h::DefKind::Record { type_params, .. } | h::DefKind::Enum { type_params, .. } => {
+                type_params.len()
+            }
+            _ => 0,
+        };
+        (0..count).map(|index| h::Ty::Param(index as u32)).collect()
+    }
+    fn nominal_type(&mut self, def: h::DefId) -> i::TypeId {
+        let args = self.nominal_arguments(def);
+        self.type_of(&h::Ty::Named(def, args))
+    }
     fn declaration(&mut self, def: h::DefId) -> i::DeclId {
         if let Some(id) = self.decl_ids.get(&def) {
             return *id;
@@ -967,15 +1213,21 @@ impl Module<'_> {
             .cloned()
             .unwrap_or_else(|| (self.out.module.clone(), self.out.source.file.clone()));
         let id = self.out.decls.push(i::TypeDecl {
-            name: i::Name::User(signature.name.clone()),
+            local_name: None,
+            type_params: match &signature.kind {
+                h::DefKind::Record { type_params, .. } | h::DefKind::Enum { type_params, .. } => generic_parameters(type_params),
+                _ => Vec::new(),
+            },
+            name: if self.sigs.prelude_result == Some(def) { i::Name::Made(i::MadeName::Result) } else if self.sigs.prelude_error == Some(def) {i::Name::Made(i::MadeName::Error)} else { i::Name::User(signature.name.clone()) },
             module,
             source,
             vis: visibility(signature.vis),
-            kind: if matches!(signature.kind, h::DefKind::Enum { .. }) {
+            kind: if self.sigs.prelude_error == Some(def) { i::DeclKind::Opaque } else if matches!(signature.kind, h::DefKind::Enum { .. }) {
                 i::DeclKind::Enum {
                     variants: Vec::new(),
                     raw: None,
-                    swift_moved_case: visibility(signature.vis) != i::Vis::Public
+                    swift_moved_case: self.sigs.prelude_result != Some(def)
+                        && visibility(signature.vis) != i::Vis::Public
                         && matches!(&signature.kind, h::DefKind::Enum { variants, .. }
                             if !variants.is_empty() && variants.iter().all(|variant| !variant.fields.is_empty())),
                 }
@@ -993,8 +1245,18 @@ impl Module<'_> {
         let mut index = 0;
         while index < self.decl_order.len() {
             let def = self.decl_order[index];
-            if let h::DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind {
-                let swift_moved_case = self.out.decls[self.decl_ids[&def]].vis != i::Vis::Public
+            if self.sigs.prelude_error == Some(def) {
+                index += 1;
+                continue;
+            }
+            if let h::DefKind::Enum { raw, variants, .. } = &self.sigs.defs[&def].kind {
+                let raw = raw.as_ref().map(|raw| match raw {
+                    h::Ty::String => i::RawKind::String,
+                    h::Ty::Int => i::RawKind::Int,
+                    _ => unreachable!("checked raw type"),
+                });
+                let swift_moved_case = self.sigs.prelude_result != Some(def)
+                    && self.out.decls[self.decl_ids[&def]].vis != i::Vis::Public
                     && !variants.is_empty()
                     && variants.iter().all(|variant| !variant.fields.is_empty());
                 let variants = variants.clone();
@@ -1013,12 +1275,21 @@ impl Module<'_> {
                                 indirect: field.indirect,
                             })
                             .collect(),
-                        raw: None,
+                        raw: variant.raw.map(|value| {
+                            constant_literal(
+                                value,
+                                &if raw == Some(i::RawKind::String) {
+                                    i::Type::String
+                                } else {
+                                    i::Type::Int
+                                },
+                            )
+                        }),
                     })
                     .collect();
                 self.out.decls[self.decl_ids[&def]].kind = i::DeclKind::Enum {
                     variants,
-                    raw: None,
+                    raw,
                     swift_moved_case,
                 };
                 index += 1;
@@ -1105,15 +1376,21 @@ impl Module<'_> {
         let module = declaration.module.clone();
         let source = declaration.source.clone();
         let id = self.out.others.push(i::OtherItem {
+            local_name: None,
             module: module.clone(),
             source: source.clone(),
             kind: i::OtherKind::Fn(i::Func {
+                type_params: Vec::new(),
                 name,
                 vis: i::Vis::Export,
                 params: Vec::new(),
                 result,
                 is_async: false,
-                isolation: i::Isolation::MainActor,
+                isolation: if self.facts.free.contains(&h::FnKey::Default(def, field)) {
+                    i::Isolation::Nonisolated
+                } else {
+                    i::Isolation::MainActor
+                },
                 kotlin_inline: false,
                 locals: IdVec::new(),
                 labels: IdVec::new(),
@@ -1141,12 +1418,107 @@ impl Module<'_> {
             });
         }
     }
+    fn raw_from_function(&mut self, def: h::DefId, origin: i::Origin) -> i::ItemRef {
+        if let Some(index) = self
+            .raw_from
+            .iter()
+            .position(|(candidate, _, _)| *candidate == def)
+        {
+            return i::ItemRef::Own(i::ItemId(self.raw_from_base + index as u32));
+        }
+        let h::DefKind::Enum {
+            raw: Some(raw),
+            variants,
+            ..
+        } = &self.sigs.defs[&def].kind
+        else {
+            unreachable!()
+        };
+        let raw = raw.clone();
+        let variants = variants.clone();
+        let enum_ty = self.type_of(&h::Ty::Named(def, self.nominal_arguments(def)));
+        let optional = self.type_of(&h::Ty::Optional(Box::new(h::Ty::Named(
+            def,
+            self.nominal_arguments(def),
+        ))));
+        let raw_ty = self.type_of(&raw);
+        let origin = i::Origin::Made(origin_span(origin));
+        let index = self.raw_from.len() as u32;
+        let mut locals = IdVec::new();
+        let local = locals.push(i::Local {
+            name: i::Name::Made(i::MadeName::DerivedValue),
+            ty: raw_ty,
+            kind: i::LocalKind::Param,
+            repr: i::LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: None,
+            origin,
+        });
+        let mut body = i::Block::default();
+        for (index, variant) in variants.into_iter().enumerate() {
+            let value = i::Expr {
+                kind: i::ExprKind::Lit(constant_literal(
+                    variant.raw.unwrap(),
+                    &self.out.types[raw_ty],
+                )),
+                ty: raw_ty,
+                origin,
+            };
+            let condition = equality::binary(
+                i::BinOp::Eq,
+                equality::read(local, raw_ty, origin),
+                value,
+                origin,
+            );
+            let value = i::Expr {
+                kind: i::ExprKind::Variant {
+                    ty: enum_ty,
+                    variant: index as u32,
+                    payload: Vec::new(),
+                },
+                ty: enum_ty,
+                origin,
+            };
+            body.stmts
+                .push(equality::conditional(condition, value, origin));
+        }
+        body.stmts.push(equality::returned(
+            i::Expr {
+                kind: i::ExprKind::Lit(i::Lit::Null),
+                ty: optional,
+                origin,
+            },
+            origin,
+        ));
+        let func = i::Func {
+            type_params: Vec::new(),
+            name: i::Name::Made(i::MadeName::EnumFrom(index + 1)),
+            vis: i::Vis::Private,
+            params: vec![i::Param {
+                local,
+                mode: i::ParamMode::Read,
+            }],
+            result: optional,
+            is_async: false,
+            isolation: i::Isolation::Nonisolated,
+            kotlin_inline: false,
+            locals,
+            labels: IdVec::new(),
+            body,
+        };
+        self.raw_from.push((def, func, origin));
+        i::ItemRef::Own(i::ItemId(self.raw_from_base + index))
+    }
+
     fn type_of(&mut self, ty: &h::Ty) -> i::TypeId {
         let ty = match ty {
+            h::Ty::Param(index) => i::Type::Param(*index),
             h::Ty::Int => i::Type::Int,
             h::Ty::Float => i::Type::Float,
             h::Ty::Bool => i::Type::Bool,
             h::Ty::String => i::Type::String,
+            h::Ty::Char => i::Type::Char,
             h::Ty::Optional(inner) => i::Type::Optional(self.type_of(inner)),
             h::Ty::Array(element) => i::Type::Array(self.type_of(element)),
             h::Ty::Tuple(parts) => {
@@ -1160,9 +1532,9 @@ impl Module<'_> {
                     .collect();
                 self.shape(fields)
             }
-            h::Ty::Named(def, _) => i::Type::Named {
+            h::Ty::Named(def, args) => i::Type::Named {
                 decl: self.declaration(*def),
-                args: Vec::new(),
+                args: args.iter().map(|ty| self.type_of(ty)).collect(),
             },
             _ => i::Type::Void,
         };
@@ -1184,6 +1556,7 @@ impl Module<'_> {
             .unwrap_or_else(|| ("module".into(), "module.cn".into()));
         let kind = match &sig.kind {
             h::DefKind::Fn {
+                type_params,
                 params,
                 result,
                 is_async,
@@ -1219,12 +1592,17 @@ impl Module<'_> {
                     .collect();
                 let result = self.type_of(result);
                 i::OtherKind::Fn(i::Func {
+                    type_params: generic_parameters(type_params),
                     name: i::Name::User(sig.name.clone()),
                     vis: visibility(sig.vis),
                     params,
                     result,
                     is_async: *is_async,
-                    isolation: i::Isolation::MainActor,
+                    isolation: if self.facts.free.contains(&h::FnKey::Def(def)) {
+                        i::Isolation::Nonisolated
+                    } else {
+                        i::Isolation::MainActor
+                    },
                     kotlin_inline: false,
                     locals,
                     labels: IdVec::new(),
@@ -1241,12 +1619,14 @@ impl Module<'_> {
                     vis: visibility(sig.vis),
                     ty,
                     is_let: matches!(sig.kind, h::DefKind::Let(_)),
-                    constant: self.facts.constants.contains(&def),
+                    constant: matches!(sig.kind, h::DefKind::Const(_))
+                        && self.facts.constants.contains(&def),
                 }
             }
             _ => unreachable!("a checked M1 reference names a function or a binding"),
         };
         let id = self.out.others.push(i::OtherItem {
+            local_name: None,
             module: module.clone(),
             source: source.clone(),
             kind,
@@ -1277,6 +1657,7 @@ fn copy_head(ty: i::TypeId, name: &str, vis: i::Vis, origin: i::Origin) -> i::Fu
         origin,
     });
     i::Func {
+        type_params: Vec::new(),
         name: i::Name::Made(i::MadeName::Derived {
             kind: i::DerivedKind::Copy,
             of: i::DerivedOf::Named(name.into()),
@@ -1305,6 +1686,7 @@ fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
         h::Lit::Null => i::Lit::Null,
         h::Lit::Bool(value) => i::Lit::Bool(value),
         h::Lit::Str(value) => i::Lit::Str(value),
+        h::Lit::Char(value) => i::Lit::Char(value),
         h::Lit::Float(value) => {
             i::Lit::Float(value.replace('_', "").parse().expect("checked float"))
         }
@@ -1312,10 +1694,12 @@ fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
             i::Lit::Float(h::whole_literal_float(&value).expect("exact floating literal"))
         }
         h::Lit::Int(value) => i::Lit::Int(parse_int(&value) as i64),
-        _ => unreachable!("only implemented scalar constants are folded"),
     }
 }
 struct Function<'a, 'b> {
+    body_id: h::BodyId,
+    result: Option<i::TypeId>,
+    local_ids: Vec<Option<i::LocalId>>,
     chain_inputs: FxHashMap<h::ExprId, i::Expr>,
     chain_places: FxHashMap<h::ExprId, i::Place>,
     ctx: &'b mut Module<'a>,
@@ -1327,6 +1711,7 @@ struct Function<'a, 'b> {
     loop_labels: Vec<(Option<Symbol>, Option<i::LabelId>)>,
     temps: u32,
     in_loop: bool,
+    direct_test: bool,
 }
 // Keep branch-local work attached to the condition that establishes its facts.
 struct Condition {
@@ -1353,11 +1738,20 @@ impl Condition {
 }
 impl<'a, 'b> Function<'a, 'b> {
     fn new(ctx: &'b mut Module<'a>, body: h::BodyId) -> Self {
+        Self::new_scoped(ctx, body, None)
+    }
+    fn new_scoped(ctx: &'b mut Module<'a>, body: h::BodyId, lambda: Option<h::ExprId>) -> Self {
         let hir = &ctx.hir.bodies[body];
         let typed = &ctx.types.bodies[body];
         let spans = &ctx.hir.index.bodies[body];
         let mut locals = IdVec::new();
+        let included = lambda::local_scope(hir, lambda);
+        let mut local_ids = vec![None; hir.locals.len()];
         for (id, local) in hir.locals.iter() {
+            if !included.contains(&id) {
+                continue;
+            }
+            local_ids[id.index()] = Some(i::LocalId(locals.len() as u32));
             let ty = ctx.type_ids[typed.locals[id].index()];
             let unused = !typed.res.iter().any(|(_, r)| *r == Some(h::Res::Local(id)));
             let changed = hir.stmts.iter().any(|(_, stmt)| match stmt {
@@ -1404,6 +1798,9 @@ impl<'a, 'b> Function<'a, 'b> {
             });
         }
         Self {
+            body_id: body,
+            result: None,
+            local_ids,
             chain_inputs: FxHashMap::default(),
             chain_places: FxHashMap::default(),
             ctx,
@@ -1415,7 +1812,11 @@ impl<'a, 'b> Function<'a, 'b> {
             loop_labels: Vec::new(),
             temps: 0,
             in_loop: false,
+            direct_test: false,
         }
+    }
+    fn local(&self, local: h::LocalId) -> i::LocalId {
+        self.local_ids[local.index()].expect("a runtime local in this function scope")
     }
     fn parameters(&mut self, out: &mut Vec<i::Stmt>) -> Vec<i::Param> {
         self.body
@@ -1424,7 +1825,7 @@ impl<'a, 'b> Function<'a, 'b> {
             .enumerate()
             .map(|(index, &pat)| {
                 let local = if let h::Pat::Bind(local) = self.body.pats[pat] {
-                    let local = i::LocalId(local.0);
+                    let local = self.local(local);
                     self.locals[local].kind = i::LocalKind::Param;
                     local
                 } else {
@@ -1516,6 +1917,25 @@ impl<'a, 'b> Function<'a, 'b> {
         }
     }
     fn store(&mut self, mut expr: i::Expr) -> i::Expr {
+        if let i::Type::Param(param) = self.ctx.out.types[expr.ty]
+            && matches!(expr.kind, i::ExprKind::Use { .. })
+        {
+            let ty = expr.ty;
+            let origin = expr.origin;
+            return i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Hidden {
+                        kind: i::DerivedKind::Copy,
+                        param,
+                    },
+                    vec![i::Arg::Value(expr)],
+                    false,
+                    false,
+                )),
+                ty,
+                origin,
+            };
+        }
         if let i::ExprKind::Use { how, .. } = &mut expr.kind {
             let mark = if matches!(
                 self.ctx.out.classes[expr.ty],
@@ -1729,7 +2149,18 @@ impl<'a, 'b> Function<'a, 'b> {
             self.ctx.type_ids[self.typed.uncoerced[id].index()]
         };
         let origin = i::Origin::Source(self.spans.exprs[id]);
+        if let Some(res @ (h::Res::EnumRaw(_) | h::Res::EnumFrom(_) | h::Res::EnumAll(_))) =
+            self.typed.res[id]
+        {
+            let value = self.raw_enum(id, res, original, out, origin);
+            return self.convert_and_store(value, ty, store);
+        }
         if let Some(h::Res::Variant(_, variant)) = self.typed.res[id] {
+            let constructed = match self.ctx.out.types[original] {
+                i::Type::Optional(inner) => inner,
+                _ => original,
+            };
+            self.ctx.out.materialize_record_fields(constructed);
             let payload = if let h::Expr::Call { args, .. } = self.body.exprs[id].clone() {
                 args.into_iter()
                     .map(|arg| {
@@ -1745,11 +2176,11 @@ impl<'a, 'b> Function<'a, 'b> {
             };
             let value = i::Expr {
                 kind: i::ExprKind::Variant {
-                    ty: original,
+                    ty: constructed,
                     variant,
                     payload,
                 },
-                ty: original,
+                ty: constructed,
                 origin,
             };
             return self.convert_and_store(value, ty, store);
@@ -1788,10 +2219,15 @@ impl<'a, 'b> Function<'a, 'b> {
                     }
                 }
             }
+            h::Expr::Try(operand) => {
+                let value = self.expr(operand, out, true);
+                i::ExprKind::Try(Box::new(self.convert_error(value, origin)))
+            }
             h::Expr::Lit(lit) => i::ExprKind::Lit(match lit {
                 h::Lit::Null => i::Lit::Null,
                 h::Lit::Bool(v) => i::Lit::Bool(v),
                 h::Lit::Str(s) => i::Lit::Str(s),
+                h::Lit::Char(value) => i::Lit::Char(value),
                 h::Lit::Int(s) => {
                     if self.ctx.out.types[original] == i::Type::Float {
                         i::Lit::Float(
@@ -1805,11 +2241,10 @@ impl<'a, 'b> Function<'a, 'b> {
                 h::Lit::Float(s) => {
                     i::Lit::Float(s.replace('_', "").parse().expect("a checked float literal"))
                 }
-                _ => unreachable!("unsupported literals never lower"),
             }),
             h::Expr::Name(_) => {
                 let root = match self.typed.res[id].expect("a checked name resolves") {
-                    h::Res::Local(local) => i::Root::Local(i::LocalId(local.0)),
+                    h::Res::Local(local) => i::Root::Local(self.local(local)),
                     h::Res::Def(def) => i::Root::State(self.ctx.item(def)),
                     _ => unreachable!("an M1 value names storage"),
                 };
@@ -1913,7 +2348,7 @@ impl<'a, 'b> Function<'a, 'b> {
                             check: i::IndexCheck {
                                 elem_may_be_null: matches!(
                                     self.ctx.out.types[element],
-                                    i::Type::Optional(_)
+                                    i::Type::Optional(_) | i::Type::Param(_)
                                 ),
                             },
                         },
@@ -1930,6 +2365,27 @@ impl<'a, 'b> Function<'a, 'b> {
                 return self.convert_and_store(value, ty, store);
             }
             h::Expr::Member { receiver, name, .. } => {
+                if let Some(h::Res::Def(def)) = self.typed.res[id]
+                    && let h::DefKind::Fn {
+                        intrinsic: Some(key),
+                        ..
+                    } = &self.ctx.sigs.defs[&def].kind
+                    && matches!(key.as_ref(), "error.name" | "error.message")
+                {
+                    let key = key.clone();
+                    let value = self.expr(receiver, out, false);
+                    let value = equality::expr(
+                        i::ExprKind::Call(call(
+                            i::Callee::Intrinsic(intrinsic(&key)),
+                            vec![i::Arg::Value(value)],
+                            false,
+                            false,
+                        )),
+                        original,
+                        origin,
+                    );
+                    return self.convert_and_store(value, ty, store);
+                }
                 let receiver_ty = self
                     .chain_inputs
                     .get(&receiver)
@@ -2014,6 +2470,9 @@ impl<'a, 'b> Function<'a, 'b> {
                 }
             }
             h::Expr::Call { callee, args, .. } => {
+                if let Some(item) = self.lambda_callee(callee) {
+                    return self.lambda_call(item, args, ty, out, store, origin);
+                }
                 let def = match self.typed.res[callee] {
                     Some(h::Res::Def(def)) => def,
                     _ => unreachable!("M1 calls name functions"),
@@ -2035,6 +2494,22 @@ impl<'a, 'b> Function<'a, 'b> {
                         origin,
                     );
                 }
+                if key == Some("core.assertEqual") || self.direct_test && key == Some("core.assert")
+                {
+                    let common = self
+                        .typed
+                        .type_args
+                        .get(&id)
+                        .and_then(|args| args.first())
+                        .map(|ty| self.ctx.type_ids[ty.index()]);
+                    return self.test_assertion(
+                        args,
+                        key == Some("core.assertEqual"),
+                        common,
+                        out,
+                        origin,
+                    );
+                }
                 let operation = key.map(intrinsic);
                 let callee_kind = if let Some(op) = operation {
                     i::Callee::Intrinsic(op)
@@ -2042,6 +2517,13 @@ impl<'a, 'b> Function<'a, 'b> {
                     i::Callee::Fn(self.ctx.item(def))
                 };
                 let mut values = Vec::new();
+                if key == Some("error.construct") {
+                    values.push(i::Arg::Value(equality::expr(
+                        i::ExprKind::Lit(i::Lit::Str("Error".into())),
+                        self.primitive(i::Type::String),
+                        origin,
+                    )));
+                }
                 if let h::Expr::Member { receiver, .. } = self.body.exprs[callee]
                     && operation.is_none_or(|op| i::info(op).receiver)
                 {
@@ -2064,6 +2546,13 @@ impl<'a, 'b> Function<'a, 'b> {
                     if self.ctx.out.types[value.ty] == i::Type::Never {
                         return value;
                     }
+                    let value = if operation == Some(i::Intrinsic::CorePrint)
+                        || operation == Some(i::Intrinsic::StringConstruct)
+                    {
+                        self.display_value(value, out)
+                    } else {
+                        value
+                    };
                     let value = if simple(&value) {
                         value
                     } else {
@@ -2071,14 +2560,55 @@ impl<'a, 'b> Function<'a, 'b> {
                     };
                     values.push(i::Arg::Value(value));
                 }
+                if operation == Some(i::Intrinsic::CoreAssert) {
+                    values.truncate(1);
+                }
                 let div = key == Some("int.div");
+                let mut invocation = call(callee_kind, values, div, div);
+                if let Some(arguments) = self.typed.type_args.get(&id) {
+                    invocation.type_args = arguments
+                        .iter()
+                        .map(|ty| self.ctx.type_ids[ty.index()])
+                        .collect();
+                    let h::DefKind::Fn { type_params, .. } = &sig.kind else {
+                        unreachable!()
+                    };
+                    for (index, parameter) in generic_parameters(type_params).iter().enumerate() {
+                        for need in &parameter.needs {
+                            let of = invocation.type_args[index];
+                            let i::HiddenKind::Derived(kind) = need.kind;
+                            let item = match kind {
+                                i::DerivedKind::Eq => self.ctx.eq_fns.get(&of).copied(),
+                                i::DerivedKind::Show | i::DerivedKind::Inner => {
+                                    self.ctx.format_reference(kind, of)
+                                }
+                                _ => None,
+                            };
+                            invocation.hidden.push(i::HiddenArg {
+                                type_args: Vec::new(),
+                                kind: need.kind,
+                                of,
+                                item,
+                                hidden: Vec::new(),
+                            });
+                        }
+                    }
+                }
+                if operation == Some(i::Intrinsic::StringConstruct) {
+                    invocation.type_args.clear();
+                    invocation.hidden.clear();
+                }
                 let result = match &sig.kind {
                     h::DefKind::Fn { result, .. } => result.clone(),
                     _ => unreachable!("a checked function"),
                 };
-                let actual = self.ctx.type_of(&result);
+                let actual = if invocation.type_args.is_empty() {
+                    self.ctx.type_of(&result)
+                } else {
+                    original
+                };
                 let value = i::Expr {
-                    kind: i::ExprKind::Call(call(callee_kind, values, div, div)),
+                    kind: i::ExprKind::Call(invocation),
                     ty: actual,
                     origin,
                 };
@@ -2295,7 +2825,9 @@ impl<'a, 'b> Function<'a, 'b> {
                     let common = self.ctx.type_ids[self.typed.exprs[left].index()];
                     if matches!(op, h::BinOp::Eq | h::BinOp::Ne)
                         && tested.is_none()
-                        && self.ctx.eq_fns.contains_key(&common)
+                        && (self.ctx.eq_fns.contains_key(&common)
+                            || self.ctx.out.is_error(common)
+                            || matches!(self.ctx.out.types[common], i::Type::Param(_)))
                     {
                         let equal = self.ctx.equal_as(common, lhs, rhs, origin);
                         let value = if op == h::BinOp::Eq {
@@ -2355,6 +2887,7 @@ impl<'a, 'b> Function<'a, 'b> {
                         h::TemplatePart::Text(s) => i::TemplatePart::Text(s),
                         h::TemplatePart::Value(id) => {
                             let expr = self.expr(id, out, false);
+                            let expr = self.display_value(expr, out);
                             i::TemplatePart::Hole(if simple(&expr) {
                                 expr
                             } else {
@@ -2419,6 +2952,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 i::Lit::Int(_) => self.primitive(i::Type::Int),
                 i::Lit::Float(_) => self.primitive(i::Type::Float),
                 i::Lit::Str(_) => self.primitive(i::Type::String),
+                i::Lit::Char(_) => self.primitive(i::Type::Char),
             },
             i::ExprKind::Binary { op, lhs, rhs, .. }
                 if !matches!(
@@ -2482,6 +3016,17 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             let mut call = call(i::Callee::Intrinsic(operation), arguments, false, false);
             call.type_args.push(element);
+            let mut parameters = Vec::new();
+            generics::collect_parameters(&self.ctx.out.types, element, &mut parameters);
+            if !parameters.is_empty() {
+                call.hidden.push(i::HiddenArg {
+                    type_args: Vec::new(),
+                    kind: i::HiddenKind::Derived(i::DerivedKind::Copy),
+                    of: element,
+                    item: None,
+                    hidden: Vec::new(),
+                });
+            }
             let result = i::Expr {
                 kind: i::ExprKind::Call(call),
                 ty: actual,
@@ -2585,6 +3130,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 };
                 invocation.type_args.push(element);
                 invocation.hidden.push(i::HiddenArg {
+                    type_args: Vec::new(),
                     kind: i::HiddenKind::Derived(i::DerivedKind::Cmp),
                     of: element,
                     item: Some(self.ctx.cmp_fns[&element]),
@@ -2645,6 +3191,7 @@ impl<'a, 'b> Function<'a, 'b> {
             );
             search.type_args.push(element);
             search.hidden.push(i::HiddenArg {
+                type_args: Vec::new(),
                 kind: i::HiddenKind::Derived(i::DerivedKind::Eq),
                 of: element,
                 item: self.ctx.eq_fns.get(&element).copied(),
@@ -2746,6 +3293,7 @@ impl<'a, 'b> Function<'a, 'b> {
             };
             invocation.type_args.push(element);
             invocation.hidden.push(i::HiddenArg {
+                type_args: Vec::new(),
                 kind: i::HiddenKind::Derived(i::DerivedKind::Cmp),
                 of: element,
                 item: Some(self.ctx.cmp_fns[&element]),
@@ -2765,6 +3313,127 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         self.convert_and_store(result, want, store)
     }
+    fn enum_raw_value(
+        &mut self,
+        input: i::Expr,
+        mut values: Vec<i::Lit>,
+        ty: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let mut result = i::Expr {
+            kind: i::ExprKind::Lit(values.pop().unwrap()),
+            ty,
+            origin,
+        };
+        for (index, literal) in values.into_iter().enumerate().rev() {
+            let value = i::Expr {
+                kind: i::ExprKind::Lit(literal),
+                ty,
+                origin,
+            };
+            let condition = equality::variant_test(input.clone(), index as u32, origin);
+            result = self.conditional(
+                condition,
+                (value, Vec::new()),
+                (result, Vec::new()),
+                out,
+                origin,
+                ty,
+            );
+        }
+        result
+    }
+
+    fn display_value(&mut self, value: i::Expr, _out: &mut Vec<i::Stmt>) -> i::Expr {
+        if matches!(
+            self.ctx.out.types[value.ty],
+            i::Type::Bool | i::Type::Int | i::Type::Float | i::Type::String | i::Type::Char
+        ) {
+            return value;
+        }
+        let origin = value.origin;
+        self.ctx.show_text(value, origin)
+    }
+
+    fn raw_enum(
+        &mut self,
+        id: h::ExprId,
+        resolution: h::Res,
+        ty: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let (h::Res::EnumRaw(def) | h::Res::EnumFrom(def) | h::Res::EnumAll(def)) = resolution
+        else {
+            unreachable!()
+        };
+        let h::DefKind::Enum {
+            raw: Some(raw),
+            variants,
+            ..
+        } = &self.ctx.sigs.defs[&def].kind
+        else {
+            unreachable!("checked raw-value enum")
+        };
+        let raw = raw.clone();
+        let variants = variants.clone();
+        let enum_ty = self.ctx.nominal_type(def);
+        let raw_ty = self.ctx.type_of(&raw);
+        let variant = |index| i::Expr {
+            kind: i::ExprKind::Variant {
+                ty: enum_ty,
+                variant: index,
+                payload: Vec::new(),
+            },
+            ty: enum_ty,
+            origin,
+        };
+        if matches!(resolution, h::Res::EnumAll(_)) {
+            return i::Expr {
+                kind: i::ExprKind::Array(
+                    (0..variants.len())
+                        .map(|index| i::ArrayPart::Elem(variant(index as u32)))
+                        .collect(),
+                ),
+                ty,
+                origin,
+            };
+        }
+        let input = match self.body.exprs[id].clone() {
+            h::Expr::Member { receiver, .. } => receiver,
+            h::Expr::Call { args, .. } => {
+                let h::Arg::Value(value) = args[0] else {
+                    unreachable!("checked raw argument")
+                };
+                value
+            }
+            _ => unreachable!(),
+        };
+        let input = self.expr(input, out, false);
+        let input = self.temp(input, out);
+        let raw_kind = self.ctx.out.types[raw_ty].clone();
+        if matches!(resolution, h::Res::EnumRaw(_)) {
+            let values = variants
+                .iter()
+                .map(|variant| constant_literal(variant.raw.clone().unwrap(), &raw_kind))
+                .collect();
+            self.enum_raw_value(input, values, raw_ty, out, origin)
+        } else {
+            let callee = self.ctx.raw_from_function(def, origin);
+            i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Fn(callee),
+                    vec![i::Arg::Value(input)],
+                    false,
+                    false,
+                )),
+                ty,
+                origin,
+            }
+        }
+    }
+
     fn convert_and_store(&mut self, expr: i::Expr, want: i::TypeId, store: bool) -> i::Expr {
         let base = match self.ctx.out.types[want] {
             i::Type::Optional(inner) => inner,
@@ -3139,7 +3808,10 @@ impl<'a, 'b> Function<'a, 'b> {
             i::Step::Index {
                 index: Box::new(self.read(counter, origin)),
                 check: i::IndexCheck {
-                    elem_may_be_null: matches!(self.ctx.out.types[element], i::Type::Optional(_)),
+                    elem_may_be_null: matches!(
+                        self.ctx.out.types[element],
+                        i::Type::Optional(_) | i::Type::Param(_)
+                    ),
                 },
             },
             &mut body,
@@ -3469,7 +4141,7 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         steps.reverse();
         let root = match self.typed.res[root_id].expect("a checked place resolves") {
-            h::Res::Local(local) => i::Root::Local(i::LocalId(local.0)),
+            h::Res::Local(local) => i::Root::Local(self.local(local)),
             h::Res::Def(def) => i::Root::State(self.ctx.item(def)),
             _ => unreachable!("a record place ends at storage"),
         };
@@ -3513,6 +4185,9 @@ impl<'a, 'b> Function<'a, 'b> {
         } else {
             self.temp(receiver, out)
         };
+        if matches!(step, i::Step::Field(_) | i::Step::Payload { .. }) {
+            self.ctx.out.materialize_record_fields(receiver.ty);
+        }
         let ty = self
             .ctx
             .out
@@ -3551,6 +4226,7 @@ impl<'a, 'b> Function<'a, 'b> {
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
     ) -> i::Expr {
+        self.ctx.out.materialize_record_fields(ty);
         let declarations = self
             .ctx
             .out
@@ -3584,6 +4260,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 }
                 h::RecordPart::Spread(value) => {
                     let source_ty = self.ctx.type_ids[self.typed.exprs[*value].index()];
+                    self.ctx.out.materialize_record_fields(source_ty);
                     let fields: Vec<_> = self
                         .ctx
                         .out
@@ -3698,6 +4375,56 @@ impl<'a, 'b> Function<'a, 'b> {
             origin,
         }
     }
+    fn prepare_state_store(&self, target: &i::Place, out: &mut Vec<i::Stmt>, origin: i::Origin) {
+        let i::Root::State(item) = target.root else {
+            return;
+        };
+        let (ty, lazy) = match item {
+            i::ItemRef::Own(id) => {
+                let def = *self
+                    .ctx
+                    .own
+                    .iter()
+                    .find(|(_, item)| **item == id)
+                    .expect("own state definition")
+                    .0;
+                let (item, _) = self
+                    .ctx
+                    .hir
+                    .items
+                    .iter()
+                    .find(|(_, item)| item.decl == Some(def.decl))
+                    .expect("state HIR item");
+                (
+                    self.ctx.type_ids[self.ctx.types.items[item].index()],
+                    matches!(self.ctx.hir.items[item].kind, h::ItemKind::Let { .. })
+                        || !self.ctx.facts.constants.contains(&def),
+                )
+            }
+            i::ItemRef::Other(id) => {
+                let i::OtherKind::State { ty, constant, .. } = self.ctx.out.others[id].kind else {
+                    unreachable!()
+                };
+                (ty, !constant)
+            }
+        };
+        if lazy {
+            out.push(stmt(
+                i::StmtKind::Expr(i::Expr {
+                    kind: i::ExprKind::Use {
+                        place: i::Place {
+                            root: target.root,
+                            steps: Vec::new(),
+                        },
+                        how: i::Use::Read,
+                    },
+                    ty,
+                    origin,
+                }),
+                origin,
+            ));
+        }
+    }
     fn assignment_read(
         &mut self,
         source: h::ExprId,
@@ -3790,7 +4517,7 @@ impl<'a, 'b> Function<'a, 'b> {
             unreachable!("checked array iteration")
         };
         let binding = if let h::Pat::Bind(local) = self.body.pats[pat] {
-            let local = i::LocalId(local.0);
+            let local = self.local(local);
             self.locals[local].kind = i::LocalKind::LoopVar;
             self.locals[local].counter = None;
             local
@@ -3845,7 +4572,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let h::Pat::Bind(local) = self.body.pats[pat] else {
             unreachable!("checked mutable loop name")
         };
-        let local = i::LocalId(local.0);
+        let local = self.local(local);
         self.locals[local].kind = i::LocalKind::LoopVar;
         self.locals[local].counter = None;
         let label_id = self.label(label);
@@ -3894,14 +4621,15 @@ impl<'a, 'b> Function<'a, 'b> {
     ) {
         match self.body.pats[pat].clone() {
             h::Pat::Bind(local) => {
-                if self.locals[i::LocalId(local.0)].kind == i::LocalKind::LoopVar {
-                    self.locals[i::LocalId(local.0)].kind = i::LocalKind::Const;
-                    self.locals[i::LocalId(local.0)].counter = None;
+                let local = self.local(local);
+                if self.locals[local].kind == i::LocalKind::LoopVar {
+                    self.locals[local].kind = i::LocalKind::Const;
+                    self.locals[local].counter = None;
                 }
                 let value = self.store(value);
                 out.push(stmt(
                     i::StmtKind::Let {
-                        local: i::LocalId(local.0),
+                        local,
                         init: Some(value),
                     },
                     origin,
@@ -3918,6 +4646,28 @@ impl<'a, 'b> Function<'a, 'b> {
                     let part_value =
                         self.project_step(value.clone(), i::Step::Elem(index as u32), out, origin);
                     self.bind_pattern(part, part_value, out, origin);
+                }
+            }
+            h::Pat::Record(parts) => {
+                self.ctx.out.materialize_record_fields(value.ty);
+                let value = if stable_read(&value) {
+                    value
+                } else {
+                    self.temp(value, out)
+                };
+                for (name, part) in parts {
+                    let field_name = i::Name::User(self.ctx.hir.names.name(name).into());
+                    let index = self
+                        .ctx
+                        .out
+                        .record_fields(value.ty)
+                        .expect("record binding")
+                        .iter()
+                        .position(|field| *field.name == field_name)
+                        .expect("checked record field");
+                    let field =
+                        self.project_step(value.clone(), i::Step::Field(index as u32), out, origin);
+                    self.bind_pattern(part, field, out, origin);
                 }
             }
             _ => unreachable!("checked binding pattern"),
@@ -3955,7 +4705,13 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             _ => {
                 let value = self.expr(expr, out, false);
-                out.push(stmt(i::StmtKind::Expr(value), origin));
+                let assertion_marker = self.direct_test
+                    && matches!(&value.kind,
+                    i::ExprKind::Call(invocation) if matches!(invocation.callee, i::Callee::Intrinsic(i::Intrinsic::CoreAssert))
+                        && matches!(invocation.args.as_slice(), [i::Arg::Value(i::Expr { kind: i::ExprKind::Lit(i::Lit::Bool(true)), .. })]));
+                if !assertion_marker {
+                    out.push(stmt(i::StmtKind::Expr(value), origin));
+                }
             }
         }
     }
@@ -3963,11 +4719,17 @@ impl<'a, 'b> Function<'a, 'b> {
         let origin = i::Origin::Source(self.spans.stmts[id]);
         match self.body.stmts[id].clone() {
             h::Stmt::Bind { pat, init, .. } => {
+                if matches!(self.body.exprs[init], h::Expr::Lambda { .. }) {
+                    return;
+                }
                 let value = self.expr(init, out, true);
                 self.bind_pattern(pat, value, out, origin);
             }
             h::Stmt::Assign { place, op, value } => {
                 let target = self.place(place, out);
+                if op.is_none() {
+                    self.prepare_state_store(&target, out, origin);
+                }
                 if op == Some(h::BinOp::Coalesce) {
                     let old = self.assignment_read(place, &target, out);
                     let boolean = self.primitive(i::Type::Bool);
@@ -4203,7 +4965,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     let to = self.expr(to, out, false);
                     let to = if simple(&to) { to } else { self.temp(to, out) };
                     let counter = if let h::Pat::Bind(local) = self.body.pats[pat] {
-                        i::LocalId(local.0)
+                        self.local(local)
                     } else {
                         self.iteration_counter(origin)
                     };
@@ -4230,7 +4992,7 @@ impl<'a, 'b> Function<'a, 'b> {
                         // A nonreturning source never initializes its loop binding.
                         // A nonempty body is already rejected as unreachable.
                         if let h::Pat::Bind(local) = self.body.pats[pat] {
-                            let local = i::LocalId(local.0);
+                            let local = self.local(local);
                             self.locals[local].kind = i::LocalKind::Const;
                             self.locals[local].counter = None;
                             out.push(stmt(
@@ -4344,11 +5106,15 @@ fn call(callee: i::Callee, args: Vec<i::Arg>, int: bool, zero: bool) -> i::Call 
 }
 fn intrinsic(key: &str) -> i::Intrinsic {
     match key {
+        "error.construct" => i::Intrinsic::ErrorFrom,
+        "error.name" => i::Intrinsic::ErrorName,
+        "error.message" => i::Intrinsic::ErrorMessage,
         "core.print" => i::Intrinsic::CorePrint,
         "core.assert" => i::Intrinsic::CoreAssert,
         "core.trap" => i::Intrinsic::CoreTrap,
         "int.parse" => i::Intrinsic::IntParse,
         "int.div" => i::Intrinsic::IntDiv,
+        "string.construct" => i::Intrinsic::StringConstruct,
         "string.count" => i::Intrinsic::StringCount,
         "array.at" => i::Intrinsic::ArrayAt,
         "array.includes" => i::Intrinsic::ArrayIncludes,

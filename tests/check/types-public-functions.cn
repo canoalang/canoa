@@ -1,0 +1,29 @@
+type PrivateValue = { value: int }
+export type ExportedValue = { value: int }
+
+public fn greet(name: string): string {
+  return name
+}
+
+public fn number(value: int, enabled: bool): float {
+  if (enabled) {
+    return value
+  }
+  return 0.0
+}
+
+public fn privateParameter(value: PrivateValue[]) { //~ non-public-type-in-public
+  _ = value
+}
+
+public fn exportedParameter(value: ExportedValue?) { //~ non-public-type-in-public
+  _ = value
+}
+
+public fn inlineParameter(value: { name: string }[]) { //~ inline-record-in-public
+  _ = value
+}
+
+public fn impossibleParameter(value: never) { //~ boundary-type
+  _ = value
+}

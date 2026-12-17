@@ -1,0 +1,2 @@
+check/test-names.cn
+conformance/run/modules/test-omission

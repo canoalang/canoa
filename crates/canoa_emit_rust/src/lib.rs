@@ -1,12 +1,9 @@
 //! The Rust printer: step 6, the second part, and step 7 of TOOL2 (architecture, section 11.3;
 //! `toolchain/ir.md`, section 12).
 
-// M4: `print_api` is still a `todo!`. Remove this line with it.
-#![allow(clippy::todo)]
-
 use std::collections::BTreeMap;
 
-use canoa_base::Target;
+use canoa_base::{Idx, Target};
 use canoa_ir::{
     CodeWriter, EmitOptions, FileIr, ItemKind, ModuleMeta, Output, OutputFile, RuntimeNeeds,
     header_line,
@@ -59,7 +56,24 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             .items
             .iter()
             .any(|item| matches!(item.kind, ItemKind::Main(_))),
-        tests: Vec::new(),
+        tests: ir
+            .tests
+            .iter()
+            .map(|test| {
+                let ItemKind::Fn(func) = &ir.items[test.item.index()].kind else {
+                    unreachable!("test function")
+                };
+                let canoa_ir::Name::Made(canoa_ir::MadeName::Test(index)) = func.name else {
+                    unreachable!("test name")
+                };
+                canoa_ir::TestMeta {
+                    index,
+                    name: test.name.clone(),
+                    line: test.line,
+                    is_async: func.is_async,
+                }
+            })
+            .collect(),
         native_if: false,
         mirror: "".into(),
     };
@@ -73,7 +87,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
 /// runtime and the declarations of the inline record types. A case gets its own root and record
 /// file under its namespace; all cases share the runtime.
 pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<OutputFile> {
-    let mut root = root_file(modules, options.namespace.is_some());
+    let mut root = root_file(modules, options.namespace.is_some(), options.tests);
     let rec = options
         .namespace
         .as_ref()
@@ -81,11 +95,15 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
     if let Some(ns) = &options.namespace {
         root.path = format!("{ns}/{ROOT_FILE}").into();
     }
-    vec![
+    let mut files = vec![
         root,
         project_file("cn_rt.rs", RUNTIME),
         project_file(&rec, &record_types(modules)),
-    ]
+    ];
+    if options.tests {
+        files.push(test_entry(modules));
+    }
+    files
 }
 
 fn record_types(modules: &[ModuleMeta]) -> String {
@@ -100,20 +118,70 @@ fn record_types(modules: &[ModuleMeta]) -> String {
             format!("<{}>", params.join(", "))
         };
         out.push_str(&format!(
-            "#[derive(Clone)]\npub struct {name}{generic} {{\n"
+            "#[derive(Clone, PartialEq)]\npub struct {name}{generic} {{\n"
         ));
         for (field, param) in fields.iter().zip(params) {
             out.push_str(&format!("    pub {}: {param},\n", printer::ident(field)));
         }
         out.push_str("}\n");
+        let runtime = "crate::canoa::cn_rt::CnShow";
+        let bounds = (0..fields.len())
+            .map(|index| format!("F{index}: {runtime}"))
+            .collect::<Vec<_>>();
+        let head = if bounds.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", bounds.join(", "))
+        };
+        out.push_str(&format!("impl{head} {runtime} for {name}{generic} {{\n    fn cn_show(&self, cn_out: &mut String) {{\n"));
+        if fields.is_empty() {
+            out.push_str("        cn_out.push_str(\"{}\");\n");
+        } else {
+            out.push_str("        cn_out.push_str(\"{ \");\n");
+            for (index, field) in fields.iter().enumerate() {
+                let label = format!("{}{field}: ", if index == 0 { "" } else { ", " });
+                out.push_str(&format!("        cn_out.push_str({});\n        {runtime}::cn_inner(&self.{}, cn_out);\n", printer::string_literal(&label), printer::ident(field)));
+            }
+            out.push_str("        cn_out.push_str(\" }\");\n");
+        }
+        out.push_str("    }\n}\n");
     }
     out
 }
 
 /// The lines of the recorded API (MOD2) for the declarations of `lower_api`, after `legalize` (section 11.5).
 pub fn print_api(api: &FileIr) -> String {
-    let _ = api;
-    todo!("M4 canoa_emit_rust: the recorded API")
+    let mut entries: Vec<_> = api
+        .items
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ItemKind::Fn(func) if func.vis == canoa_ir::Vis::Public => Some((
+                match &func.name {
+                    canoa_ir::Name::User(name) => name.to_string(),
+                    _ => return None,
+                },
+                format!(
+                    "{}{}",
+                    printer::entry_head(api, func),
+                    if func.isolation == canoa_ir::Isolation::Nonisolated {
+                        " [free]"
+                    } else {
+                        ""
+                    }
+                ),
+            )),
+            _ => None,
+        })
+        .collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    if entries.is_empty() {
+        return String::new();
+    }
+    let mut text = format!("\nmodule {}\n", api.module);
+    for (name, head) in entries {
+        text.push_str(&format!("fn {name}: {head}\n"));
+    }
+    text
 }
 
 /// The path of the file of a module: `-` becomes `_` (MOD5).
@@ -138,7 +206,7 @@ struct ModNode<'a> {
 
 /// `pub mod canoa { ... }` with one inline `mod` for each module and each folder, each module holding
 /// one `include!` of its file (architecture, section 11.4).
-fn root_file(modules: &[ModuleMeta], case: bool) -> OutputFile {
+fn root_file(modules: &[ModuleMeta], case: bool, tests: bool) -> OutputFile {
     let mut tree = ModNode::default();
     for meta in modules {
         let node = meta.module.split('/').fold(&mut tree, |node, part| {
@@ -163,6 +231,10 @@ fn root_file(modules: &[ModuleMeta], case: bool) -> OutputFile {
             w.text("pub mod cn_rt { include!(\"cn_rt.rs\"); }");
             w.newline();
             w.text("pub mod cn_rec { include!(\"cn_rec.rs\"); }");
+            if tests {
+                w.newline();
+                w.text("pub mod cn_test { include!(\"cn_test.rs\"); }");
+            }
             write_tree(w, &tree);
             w.text("\n");
             w.newline();
@@ -203,4 +275,43 @@ fn write_tree(w: &mut CodeWriter, node: &ModNode) {
             }
         }
     }
+}
+
+/// Native module path of MOD5, shared with scratch-host entry files.
+pub fn module_path(module: &str) -> String {
+    module
+        .split('/')
+        .map(|part| printer::ident(&part.replace('-', "_")))
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+#[cfg(test)]
+#[test]
+fn scratch_module_paths_share_reserved_name_escaping() {
+    assert_eq!(
+        module_path("nested/type/my-file"),
+        "nested::r#type::my_file"
+    );
+    assert_eq!(module_path("self/crate"), "cn_self::cn_crate");
+}
+
+fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
+    let mut modules: Vec<_> = modules.iter().collect();
+    modules.sort_by(|a, b| a.module.cmp(&b.module));
+    let mut text = String::from(
+        "pub fn cn_test_main(args: impl IntoIterator<Item=std::ffi::OsString>) -> i32 { super::cn_rt::cn_test_run(args, &[\n",
+    );
+    for module in modules {
+        for test in &module.tests {
+            let extension = if module.source.ends_with(".canoa") {
+                "canoa"
+            } else {
+                "cn"
+            };
+            text.push_str(&format!("super::cn_rt::CnTest {{ name: {:?}, file: {:?}, line: {}, run: super::{}::cn_test_{} }},\n",test.name,format!("{}.{}",module.module,extension),test.line,module_path(&module.module),test.index));
+        }
+    }
+    text.push_str("]) }\n");
+    project_file("cn_test.rs", &text)
 }

@@ -1,4 +1,4 @@
-enum Stage { New, Active, Won }
+export enum Stage { New, Active, Won }
 enum Other { New }
 export fn missing(stage: Stage): int {
   return match (stage) { .New => 1, .Active => 2 } //~ non-exhaustive

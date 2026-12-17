@@ -1,4 +1,4 @@
-type Missing = { key: int, value: int? }
+export type Missing = { key: int, value: int? }
 export fn invalid(input: int[], maybe: (int?)[], missing: Missing[]) {
   let values = input
   let nullable = maybe

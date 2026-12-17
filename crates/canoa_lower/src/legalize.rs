@@ -25,13 +25,18 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
             Some((ItemRef::Other(id), ty))
         }))
         .collect();
+    let rust_copy: Vec<_> = ir
+        .decls
+        .iter()
+        .map(|(decl, _)| ir.rust_enum_copyable(decl))
+        .collect();
     for index in 0..ir.decls.len() {
         let declaration = &mut ir.decls[DeclId(index as u32)];
         declaration.native.rust_clone = caps.target == Target::Rust;
         let plain_enum = matches!(&declaration.kind, DeclKind::Enum { variants, .. } if variants.iter().all(|variant| variant.fields.is_empty()));
-        let copy_enum = matches!(&declaration.kind, DeclKind::Enum { variants, .. } if variants.iter().flat_map(|variant| &variant.fields).all(|field| !field.indirect && classes[field.ty] == TypeClass::Plain));
+        let copy_enum = rust_copy[index];
         declaration.native.rust_copy = copy_enum && caps.target == Target::Rust;
-        declaration.native.rust_partial_eq = plain_enum && caps.target == Target::Rust;
+        declaration.native.rust_partial_eq = caps.target == Target::Rust;
         declaration.native.rust_eq_hash = plain_enum && caps.target == Target::Rust;
         declaration.native.swift_equatable = plain_enum && caps.target == Target::Swift;
         declaration.native.swift_hashable = plain_enum && caps.target == Target::Swift;
@@ -52,6 +57,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                 }
                 let mut pass = Pass {
                     target: caps.target,
+                    result: Some(func.result),
                     ownership: ir.options.ownership,
                     types: &types,
                     decls: &ir.decls,
@@ -82,6 +88,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                 StateInit::Constant(expr) => {
                     let mut pass = Pass {
                         target: caps.target,
+                        result: None,
                         ownership: ir.options.ownership,
                         types: &types,
                         decls: &ir.decls,
@@ -103,6 +110,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                 StateInit::Lazy(body) => {
                     let mut pass = Pass {
                         target: caps.target,
+                        result: None,
                         ownership: ir.options.ownership,
                         types: &types,
                         decls: &ir.decls,
@@ -128,12 +136,14 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         }
     }
     ir.legal_for = Some(caps.target);
-    crate::locals::run(&mut ir, !caps.code_after_never);
+    crate::locals::run(&mut ir, !caps.code_after_never || input.options.tests);
     crate::cleanup::run(&mut ir, caps.target);
+    crate::lower::generics::mark_hidden_usage(&mut ir);
     ir
 }
 struct Pass<'a> {
     target: Target,
+    result: Option<TypeId>,
     ownership: bool,
     types: &'a IdVec<TypeId, Type>,
     decls: &'a IdVec<DeclId, TypeDecl>,
@@ -265,6 +275,26 @@ fn scalar_arms<'a>(
         .collect()
 }
 impl Pass<'_> {
+    fn copy_parameter(&self, value: &mut Expr) {
+        if let Type::Param(param) = self.types[value.ty]
+            && let ExprKind::Use { how, .. } = &mut value.kind
+            && matches!(how, Use::Store(StoreMark::Copy(_)))
+        {
+            *how = Use::Read;
+            value.kind = ExprKind::Call(Call {
+                callee: Callee::Hidden {
+                    kind: DerivedKind::Copy,
+                    param,
+                },
+                type_args: Vec::new(),
+                hidden: Vec::new(),
+                args: vec![Arg::Value(value.clone())],
+                mark: plain(),
+                fit_test: false,
+                scratch: Scratch::default(),
+            });
+        }
+    }
     fn jump(&self, label: &mut Option<LabelId>, continuing: bool) {
         if (self.target == Target::Rust || self.target == Target::Swift && !continuing)
             && label.is_none()
@@ -408,6 +438,18 @@ impl Pass<'_> {
             }
             let mut prefix = Vec::new();
             let mut replacement = None;
+            if self.target != Target::Rust
+                && let StmtKind::Expr(Expr {
+                    kind: ExprKind::Try(operand),
+                    ty,
+                    origin,
+                }) = &mut statement.kind
+                && self.types[*ty] == Type::Void
+            {
+                self.propagate_result(operand, &mut prefix, *origin);
+                result.extend(prefix);
+                continue;
+            }
             match &mut statement.kind {
                 StmtKind::Let {
                     init: Some(expr), ..
@@ -576,13 +618,16 @@ impl Pass<'_> {
                     ..
                 } => {
                     self.expr(over, &mut prefix);
+                    let mutable_object = match self.types[self.locals[*local].ty] {
+                        Type::Array(_) | Type::Shape { .. } => true,
+                        Type::Named { decl, .. } => {
+                            matches!(self.decls[decl].kind, DeclKind::Record { .. })
+                        }
+                        _ => false,
+                    };
                     if matches!(kind, LoopKind::Mut(MutPass::InPlace))
                         && (self.target == Target::Swift
-                            || self.target == Target::Ts
-                                && !matches!(
-                                    self.types[self.locals[*local].ty],
-                                    Type::Array(_) | Type::Named { .. } | Type::Shape { .. }
-                                )
+                            || self.target == Target::Ts && !mutable_object
                             || self.target == Target::Ts
                                 && self.classes[self.locals[*local].ty] == TypeClass::Plain)
                     {
@@ -788,17 +833,23 @@ impl Pass<'_> {
                 (Step::Index { .. }, Type::Array(inner)) => *inner,
                 (Step::Elem(index), Type::Tuple(parts)) => parts[*index as usize],
                 (Step::Field(index), Type::Shape { args, .. }) => args[*index as usize],
-                (Step::Field(index), Type::Named { decl, .. }) => {
+                (Step::Field(index), Type::Named { decl, args }) => {
                     let DeclKind::Record { fields } = &self.decls[*decl].kind else {
                         unreachable!()
                     };
-                    fields[*index as usize].ty
+                    canoa_ir::substitute_type(self.types, fields[*index as usize].ty, args)
+                        .expect("applied record field")
                 }
-                (Step::Payload { variant, field }, Type::Named { decl, .. }) => {
+                (Step::Payload { variant, field }, Type::Named { decl, args }) => {
                     let DeclKind::Enum { variants, .. } = &self.decls[*decl].kind else {
                         unreachable!()
                     };
-                    variants[*variant as usize].fields[*field as usize].ty
+                    canoa_ir::substitute_type(
+                        self.types,
+                        variants[*variant as usize].fields[*field as usize].ty,
+                        args,
+                    )
+                    .expect("applied enum payload")
                 }
                 _ => unreachable!("validated mutation place"),
             };
@@ -1019,7 +1070,104 @@ impl Pass<'_> {
             }
         }
     }
+    fn propagate_result(
+        &mut self,
+        operand: &mut Expr,
+        prefix: &mut Vec<Stmt>,
+        origin: Origin,
+    ) -> Expr {
+        self.expr(operand, prefix);
+        let captured = self.capture_value(operand.clone(), prefix);
+        let result = self.result.expect("try inside function");
+        let Type::Named { args, .. } = &self.types[captured.ty] else {
+            unreachable!()
+        };
+        let error_ty = args[1];
+        let mut error = captured.clone();
+        let ExprKind::Use { place, how } = &mut error.kind else {
+            unreachable!()
+        };
+        place.steps.push(Step::Payload {
+            variant: 1,
+            field: 0,
+        });
+        error.ty = error_ty;
+        *how = Use::Store(if self.classes[error_ty] == TypeClass::Plain {
+            StoreMark::Plain
+        } else {
+            StoreMark::Copy(CopyReason::Unproved)
+        });
+        self.copy_parameter(&mut error);
+        let condition = Expr {
+            kind: ExprKind::Is {
+                operand: Box::new(captured.clone()),
+                variant: 1,
+            },
+            ty: self
+                .types
+                .iter()
+                .find_map(|(id, ty)| (*ty == Type::Bool).then_some(id))
+                .expect("bool type"),
+            origin,
+        };
+        let returned = Expr {
+            kind: ExprKind::Variant {
+                ty: result,
+                variant: 1,
+                payload: vec![error],
+            },
+            ty: result,
+            origin,
+        };
+        prefix.push(statement(
+            StmtKind::If {
+                cond: condition,
+                then: Block {
+                    stmts: vec![statement(StmtKind::Return(Some(returned)), origin)],
+                },
+                els: Block::default(),
+            },
+            origin,
+        ));
+        captured
+    }
     fn expr(&mut self, expr: &mut Expr, prefix: &mut Vec<Stmt>) {
+        if let ExprKind::Try(operand) = &mut expr.kind {
+            if self.target == Target::Rust {
+                self.expr(operand, prefix);
+                return;
+            }
+            let captured = self.propagate_result(operand, prefix, expr.origin);
+            let ExprKind::Use { mut place, .. } = captured.kind else {
+                unreachable!()
+            };
+            place.steps.push(Step::Payload {
+                variant: 0,
+                field: 0,
+            });
+            expr.kind = ExprKind::Use {
+                place,
+                how: Use::Store(if self.classes[expr.ty] == TypeClass::Plain {
+                    StoreMark::Plain
+                } else {
+                    StoreMark::Copy(CopyReason::Unproved)
+                }),
+            };
+            self.copy_parameter(expr);
+            return;
+        }
+        if let ExprKind::Call(invocation) = &expr.kind
+            && matches!(
+                invocation.callee,
+                Callee::Intrinsic(Intrinsic::StringConstruct)
+            )
+            && let [Arg::Value(value)] = invocation.args.as_slice()
+        {
+            expr.kind = ExprKind::Template(Template {
+                parts: vec![TemplatePart::Hole(value.clone())],
+                scratch: Scratch::default(),
+            });
+        }
         if let ExprKind::Exit(Exit::Break(label)) = &mut expr.kind {
             self.jump(label, false);
         }

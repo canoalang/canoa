@@ -26,16 +26,32 @@ impl BodyCheck<'_, '_> {
             if !seen.insert(ty) {
                 continue;
             }
+            if self.is_core_error(ty) {
+                if ordered {
+                    return Some("Error is not Comparable".into());
+                }
+                continue;
+            }
+            if let TypeData::Named(def, _) = self.table.values[ty]
+                && matches!(&self.sigs.defs[&def].kind, DefKind::Record { type_params, .. } if !type_params.is_empty())
+                && crate::resolve::recursive_record(def, self.sigs)
+            {
+                return Some("a recursive generic record is not supported in this version".into());
+            }
             let children: Vec<(TypeId, Option<Part>)> = match self.table.values[ty].clone() {
                 TypeData::Error
                 | TypeData::Never
-                | TypeData::Void
                 | TypeData::Bool
                 | TypeData::Int
                 | TypeData::Float
                 | TypeData::String
                 | TypeData::Char
                 | TypeData::Fixed(_) => continue,
+                TypeData::Param(index)
+                    if self.parameter_bound(index, if ordered { 2 } else { 0 }) =>
+                {
+                    continue;
+                }
                 TypeData::Optional(inner) if !ordered => vec![(inner, None)],
                 TypeData::Array(inner) => vec![(inner, Some(Part::Array))],
                 TypeData::Tuple(parts) => parts
@@ -44,21 +60,36 @@ impl BodyCheck<'_, '_> {
                     .map(|(index, ty)| (*ty, Some(Part::Element(index))))
                     .collect(),
                 TypeData::Named(def, _)
+                    if ordered
+                        && matches!(&self.sigs.defs[&def].kind, DefKind::Record { type_params, .. } | DefKind::Enum { type_params, .. } if !type_params.is_empty()) =>
+                {
+                    return Some(
+                        "ordering a generic record or enum is not supported in this version".into(),
+                    );
+                }
+                TypeData::Named(def, arguments)
                     if matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. }) =>
                 {
                     let DefKind::Enum { variants, .. } = self.sigs.defs[&def].kind.clone() else {
                         unreachable!()
                     };
+                    let unit_success = self.sigs.prelude_result == Some(def)
+                        && arguments
+                            .first()
+                            .is_some_and(|ty| matches!(self.table.values[*ty], TypeData::Void));
                     variants
                         .into_iter()
-                        .flat_map(|variant| {
+                        .enumerate()
+                        .filter(|(index, _)| !unit_success || *index != 0)
+                        .flat_map(|(_, variant)| {
                             variant
                                 .fields
                                 .into_iter()
                                 .map(move |field| (variant.name.clone(), field))
                         })
                         .map(|(variant, field)| {
-                            let ty = self.table.ty(&field.ty);
+                            let template = self.table.ty(&field.ty);
+                            let ty = self.substitute_type(template, &arguments);
                             (
                                 ty,
                                 Some(Part::Field(format!("{variant}.{}", field.name).into())),

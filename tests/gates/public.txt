@@ -1,0 +1,3 @@
+conformance/run/functions/public-functions
+check/types-public-functions.cn
+check/types-public-names.cn

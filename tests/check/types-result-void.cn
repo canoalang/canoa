@@ -1,0 +1,57 @@
+fn operation(): Result<void, string> {
+  return .Ok()
+}
+
+fn binding(): Result<void, string> {
+  const value = try operation() //~ void-value
+  _ = value
+  return .Ok()
+}
+
+fn take(value: int) { _ = value }
+
+fn argument(): Result<void, string> {
+  take(try operation()) //~ void-value
+  return .Ok()
+}
+
+fn discard(): Result<void, string> {
+  _ = try operation() //~ void-value
+  return .Ok()
+}
+
+fn returned(): Result<void, string> {
+  return try operation() //~ void-value
+}
+
+fn pattern(value: Result<void, string>) {
+  match (value) {
+    .Ok(payload) => {}, //~ void-value
+    .Err(_) => {},
+  }
+}
+
+fn member(value: Result<void, string>) {
+  if (value is .Ok) {
+    _ = value.value //~ void-value
+  }
+}
+
+fn errorType(value: Result<int, void>) { //~ void-value
+  _ = value
+}
+
+type Box<T> = { value: T }
+fn ordinaryGeneric(value: Box<void>) { //~ void-value
+  _ = value
+}
+
+fn array(value: void[]) { //~ void-value
+  _ = value
+}
+
+fn optional(value: void?) { //~ void-value
+  _ = value
+}
+
+type BadField = { value: void } //~ void-value

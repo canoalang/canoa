@@ -140,6 +140,15 @@ export function cn_isLimit(e: unknown): boolean {
   return e.name === "RangeError" && (e.message.startsWith("Maximum call stack size exceeded") || CN_LIMITS.includes(e.message));
 }
 
+/** Converts a foreign exception at a native entry, preserving traps and limits. */
+export function cn_entry<T>(run: () => T): T {
+  try { return run(); }
+  catch (error) {
+    if (cn_isTrap(error) || cn_isLimit(error)) throw error;
+    return cn_trap("foreign exception");
+  }
+}
+
 export function cn_overflowTrap(): never {
   return cn_trap("integer overflow");
 }
@@ -232,7 +241,7 @@ export function cn_start(_keepAlive: boolean): void {
 }
 
 export function cn_args(): string[] {
-  return cn_underMain && cn_process !== undefined ? cn_process.argv.slice(2).map((a) => a.toWellFormed()) : [];
+  return cn_underMain && !cn_testing && cn_process !== undefined ? cn_process.argv.slice(2).map((a) => a.toWellFormed()) : [];
 }
 
 export function cn_end(status: number): void {
@@ -241,6 +250,7 @@ export function cn_end(status: number): void {
 }
 
 export function cn_mainTrap(e: unknown): void {
+  if (cn_currentTest !== undefined) cn_testTrap(e);
   if (cn_process !== undefined) cn_fail(e);
   if (cn_isLimit(e)) throw e;
   console.error(cn_line(e));
@@ -339,3 +349,75 @@ export function cn_arrExtreme<T>(values: readonly T[], cmp: (a: T, b: T) => numb
   }
   return best;
 }
+
+export type CnTest = { readonly name: string; readonly file: string; readonly line: number; readonly run: () => void };
+let cn_currentTest: CnTest | undefined;
+let cn_testing = false;
+let cn_testFailure: string | undefined;
+export function cn_failTest(message: string, line: number): void {
+  if (cn_currentTest !== undefined && cn_testFailure === undefined) cn_testFailure = message.replaceAll("\n", "\\n") + " at " + cn_currentTest.file + ":" + line;
+}
+export function cn_failTestEqual(actual: string, expected: string, line: number): void {
+  cn_failTest("expected " + expected + ", got " + actual, line);
+}
+function cn_testTrap(error: unknown): never {
+  const test = cn_currentTest;
+  if (test !== undefined) cn_print("FAILED " + test.name + ": " + cn_line(error).replace(/^canoa: /, "").replaceAll("\n", "\\n") + " at " + test.file + ":" + test.line);
+  return cn_fail(error);
+}
+export function cn_runTests(tests: readonly CnTest[]): void {
+  cn_testing = true;
+  cn_start(false);
+  const selectors = cn_process?.argv.slice(2) ?? [];
+  let start = 0;
+  if (selectors.length !== 0) {
+    start = tests.findIndex(test => test.name === selectors[0]);
+    if (selectors.length !== 1 || start < 0) {
+      cn_write(2, cn_utf8Encode("canoa: unknown test " + selectors[0] + "\n"));
+      cn_end(2);
+      return;
+    }
+  }
+  for (let i = start; i < tests.length; i++) {
+    const test = tests[i]!;
+    cn_currentTest = test;
+    cn_testFailure = undefined;
+    try { test.run(); } catch (error) { cn_testTrap(error); }
+    cn_print(cn_testFailure === undefined ? "ok " + test.name : "FAILED " + test.name + ": " + cn_testFailure);
+    cn_currentTest = undefined;
+  }
+  cn_flush();
+  cn_end(0);
+}
+export function cn_testQuote(text: string): string {
+  let out = '"';
+  for (const c of text) {
+    switch (c) {
+      case '"': out += '\\"'; break;
+      case '\\': out += '\\\\'; break;
+      case '\n': out += '\\n'; break;
+      case '\r': out += '\\r'; break;
+      case '\t': out += '\\t'; break;
+      default: out += c.codePointAt(0)! < 32 ? "\\u{" + c.codePointAt(0)!.toString(16) + "}" : c;
+    }
+  }
+  return out + '"';
+}
+
+export function cn_testCheck(condition: boolean): boolean {
+  if (cn_currentTest === undefined) cn_trap("test assertion outside a test");
+  return condition;
+}
+
+export type CnResult<T, E> = { readonly kind: "Ok"; value: T } | { readonly kind: "Err"; error: E };
+
+/** The opaque immutable failure value (ERR5). */
+export class CnError {
+  declare private readonly cn_errorBrand: void;
+  readonly name: string;
+  readonly message: string;
+  constructor(name: string, message: string) { this.name = name; this.message = message; Object.freeze(this); }
+}
+export function cn_errorFrom(name: string, message: string): CnError { return new CnError(name, message); }
+export function cn_errorEq(left: CnError, right: CnError): boolean { return left.name === right.name && left.message === right.message; }
+export function cn_errorShow(value: CnError): string { return value.name.length === 0 ? value.message : value.message.length === 0 ? value.name : `${value.name}: ${value.message}`; }

@@ -1,0 +1,1 @@
+export fn main() { const key = "x"; const point = { [key]: 1 }; _ = key; print(point) } //~ computed-field

@@ -2702,8 +2702,9 @@ const o = function named(): int { return named() }
                   ArgList
                     `(`
                     LambdaExpr
-                      Param
-                        BindPattern x
+                      ParamList
+                        Param
+                          BindPattern x
                       `=>`
                       BinaryExpr
                         NameExpr x
@@ -3147,4 +3148,121 @@ fn for_assign_has_an_unsafe_insert_fix() {
     let mut fixed = text.to_string();
     fixed.insert_str(edit.span.start as usize, &edit.text);
     assert!(parse(&fixed).errors.is_empty());
+}
+
+#[test]
+fn test_names_preserve_recovery_without_reserving_the_ordinary_identifier() {
+    let parsed = parse(
+        "fn test() {}; test(); test `literal` {}; test `hole ${name}` {}; test named {}; test 42 {}",
+    );
+    assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+    assert_eq!(
+        parsed
+            .tree
+            .nodes
+            .iter()
+            .filter(|node| node.kind == K::TestDecl)
+            .count(),
+        4
+    );
+    assert_eq!(
+        parsed
+            .tree
+            .nodes
+            .iter()
+            .filter(|node| node.kind == K::CallExpr)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn regex_literals_are_opaque_and_only_the_lexer_reports_them() {
+    for source in [
+        "const pattern=/hello/",
+        "const pattern=/[a/b]+\\/c/gi;const next=1",
+        "fn f(){return /ab+c/g}",
+        "const value=/x/.test(\"text\")",
+        "const values=[/x/,/y/];const next=1",
+        "fn f(value:/type/){return 1}",
+    ] {
+        let parsed = parse(source);
+        let expected = if source.contains("[/x/,/y/]") { 2 } else { 1 };
+        assert_eq!(
+            parsed.errors.len(),
+            expected,
+            "{source}: {:?}",
+            parsed.errors
+        );
+        assert!(
+            parsed.errors.iter().all(|error| error.code.0 == 1546),
+            "{source}: {:?}",
+            parsed.errors
+        );
+        if !source.contains("value:/type/") {
+            assert_eq!(
+                parsed
+                    .tree
+                    .nodes
+                    .iter()
+                    .filter(|node| node.kind == K::TsForm)
+                    .count(),
+                expected,
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn mapped_typescript_lambdas_preserve_parameter_lists_and_their_canoa_bodies() {
+    for (source, code, body) in [
+        ("const value=function(){return 1}", 1503, K::Block),
+        ("const twice=value=>value*2", 1539, K::BinaryExpr),
+        ("const twice=async value=>value*2", 1539, K::BinaryExpr),
+        ("const make=(value)=>{result:value}", 1540, K::RecordExpr),
+    ] {
+        let parsed = parse(source);
+        assert_eq!(parsed.errors.len(), 1, "{source}: {:?}", parsed.errors);
+        assert_eq!(parsed.errors[0].code.0, code);
+        let (id, lambda) = parsed
+            .tree
+            .nodes
+            .iter()
+            .enumerate()
+            .find(|(_, node)| node.kind == K::LambdaExpr)
+            .unwrap();
+        let children: Vec<_> = parsed.tree.children_rev(NodeId(id as u32)).collect();
+        assert!(
+            children
+                .iter()
+                .any(|id| parsed.tree.node(*id).kind == K::ParamList),
+            "mapped parameters must have the same shape as Canoa"
+        );
+        assert_eq!(parsed.tree.node(children[0]).kind, body);
+        assert!(
+            !parsed.tree.nodes[(id + 1 - lambda.subtree_len as usize)..=id]
+                .iter()
+                .any(|node| matches!(node.kind, K::TsForm | K::ErrorNode)),
+            "mapped forms keep their body available for checking"
+        );
+        let mut corrected = source.to_string();
+        let fix = &parsed.errors[0].fixes[0];
+        let mut edits: Vec<_> = fix.edits.iter().collect();
+        edits.sort_by_key(|edit| std::cmp::Reverse(edit.span.start));
+        for edit in edits {
+            corrected.replace_range(edit.span.start as usize..edit.span.end as usize, &edit.text);
+        }
+        assert!(parse(&corrected).errors.is_empty(), "{corrected}");
+    }
+    let parsed = parse("const value=function(){return +1}");
+    assert_eq!(
+        parsed
+            .errors
+            .iter()
+            .map(|error| error.code.0)
+            .collect::<Vec<_>>(),
+        [1503, 1538],
+        "mapped bodies retain independent syntax errors"
+    );
 }

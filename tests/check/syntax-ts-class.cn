@@ -1,0 +1,2 @@
+class User { name: string } //~ ts-class
+export fn main() {}

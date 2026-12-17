@@ -1,0 +1,13 @@
+{
+  "name": "<name>",
+  "private": true,
+  "scripts": {
+    "dev": "cargo run",
+    "build": "cargo build --release",
+    "test": "canoa test && cargo test",
+    "check": "canoa check --compile"
+  },
+  "devDependencies": {
+    "canoa": "0.1.0"
+  }
+}

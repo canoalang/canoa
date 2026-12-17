@@ -1,0 +1,2 @@
+conformance/run/functions/generic-functions
+check/types-generic-functions.cn

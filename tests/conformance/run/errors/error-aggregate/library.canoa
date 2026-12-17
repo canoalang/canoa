@@ -1,0 +1,14 @@
+export type Box<T> = { value: T }
+export enum Choice<T> { Empty, Value(value: T) }
+export enum State: string { Ready = "ready" }
+
+let count = 0
+
+export fn failure(): Result<int, Box<string>> {
+  count++
+  return .Err({ value: "failed" })
+}
+
+export fn calls(): int {
+  return count
+}

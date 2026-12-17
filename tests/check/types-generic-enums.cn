@@ -1,0 +1,42 @@
+export enum Choice<T, E> { Left(value: T), Right(value: E), Empty }
+export enum Maybe<T> { Value(value: T?), Empty }
+export enum Bounded<T extends Equatable> { Value(value: T) }
+
+export fn missingArguments(value: Choice) { //~ missing-type-arguments
+  _ = value
+}
+
+export fn extraArguments(value: Choice<int, string, bool>) { //~ type-argument-count
+  _ = value
+}
+
+export fn wrongPayload() {
+  const value = Choice.Left<int, string>("wrong") //~ type-mismatch
+  _ = value
+}
+
+export fn constructorArity() {
+  const value = Choice.Left<int>(1) //~ type-argument-count
+  _ = value
+}
+
+export fn missingInference() {
+  const value = Choice.Left(1) //~ cannot-infer
+  _ = value
+}
+
+export fn missingBound<T>(value: Bounded<T>) { //~ constraint-not-met
+  _ = value
+}
+
+export fn nestedOptional(value: Maybe<int?>) { //~ optional-type-argument
+  _ = value
+}
+
+export fn missingEquality<T>(left: Choice<T, string>, right: Choice<T, string>): bool {
+  return left == right //~ not-equatable
+}
+
+export fn voidArgument(value: Choice<void, int>) { //~ void-value
+  _ = value
+}

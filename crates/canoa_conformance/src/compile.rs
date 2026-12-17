@@ -169,6 +169,7 @@ pub fn check_case(case: &CheckCase, options: BuildOptions) -> Result<Option<Vec<
                 CheckText::NotUtf8 { prefix, .. } => workspace.set_not_utf8(path, prefix.clone()),
             };
         }
+        workspace.set_missing_folders(case.missing_folders.clone());
         let snapshot = workspace.snapshot();
         let built = snapshot.build(&Request {
             files: Files::All,

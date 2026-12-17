@@ -131,6 +131,7 @@ names! {
     TS_TERNARY_DOT = "ts-ternary-dot",
     TS_ARM_COMMA = "ts-arm-comma",
     TS_SINGLE_QUOTE = "ts-single-quote",
+    TS_REGEX = "ts-regex",
     RAW_TEXT_SHAPE = "raw-text-shape",
 }
 

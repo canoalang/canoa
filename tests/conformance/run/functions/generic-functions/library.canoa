@@ -1,0 +1,65 @@
+export type User = { name: string, age: int }
+
+export fn first<T>(values: T[]): T {
+  return values[0]
+}
+
+export fn identity<T>(value: T): T {
+  return value
+}
+
+export fn forward<U>(value: U): U {
+  return identity(value)
+}
+
+export fn same<T extends Equatable>(left: T, right: T): bool {
+  return left == right
+}
+
+export fn copyList<T>(values: T[]): T[] {
+  return values
+}
+
+export fn box<T>(value: T): { item: T } {
+  return { item: value }
+}
+
+export fn pair<T>(value: T): [T, T] {
+  return [value, value]
+}
+
+export fn nested<T>(values: T[]): T[] {
+  return identity(values)
+}
+
+export fn listSame<T extends Equatable>(left: T[], right: T[]): bool {
+  return same(left, right)
+}
+
+export fn directListSame<T extends Equatable>(left: T[], right: T[]): bool {
+  return left == right
+}
+
+export fn optionalIdentity<T>(value: T?): T? {
+  return value
+}
+
+export fn secondListSame<U, T extends Equatable>(unused: U, left: T[], right: T[]): bool {
+  return left == right
+}
+
+export fn contains<T extends Equatable>(values: T[], item: T): bool {
+  return values.includes(item)
+}
+
+export fn repeat<T>(value: T): T[] {
+  return Array.filled(2, value)
+}
+
+export fn repeatNested<T>(value: T): (T[])[] {
+  return Array.filled(2, [value])
+}
+
+export fn repeatSecond<U, T>(unused: U, value: T): (T[])[] {
+  return Array.filled(2, [value])
+}

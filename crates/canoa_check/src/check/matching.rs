@@ -134,6 +134,9 @@ impl BodyCheck<'_, '_> {
         if !seen.insert(ty) {
             return true;
         }
+        if self.is_core_error(ty) {
+            return true;
+        }
         match self.table.values[ty].clone() {
             TypeData::Optional(inner) | TypeData::Array(inner) => {
                 self.executable_match_type(inner, seen)
@@ -144,26 +147,39 @@ impl BodyCheck<'_, '_> {
             TypeData::Shape(fields) => fields
                 .iter()
                 .all(|(_, ty)| self.executable_match_type(*ty, seen)),
-            TypeData::Named(def, _) => match self.sigs.defs[&def].kind.clone() {
-                DefKind::Enum { variants, .. } => variants.iter().all(|variant| {
-                    variant.fields.iter().all(|field| {
-                        let ty = self.table.ty(&field.ty);
-                        self.executable_match_type(ty, seen)
-                    })
-                }),
-                DefKind::Record { fields, .. } => fields.iter().all(|field| {
-                    let ty = self.table.ty(&field.ty);
-                    self.executable_match_type(ty, seen)
-                }),
-                _ => false,
-            },
+            TypeData::Named(def, _)
+                if matches!(&self.sigs.defs[&def].kind, DefKind::Record { type_params, .. } | DefKind::Enum { type_params, .. } if !type_params.is_empty())
+                    && crate::resolve::recursive_record(def, self.sigs) =>
+            {
+                false
+            }
+            TypeData::Named(def, arguments) => {
+                arguments
+                    .iter()
+                    .all(|ty| self.executable_match_type(*ty, seen))
+                    && match self.sigs.defs[&def].kind.clone() {
+                        DefKind::Enum { variants, .. } => variants.iter().all(|variant| {
+                            variant.fields.iter().all(|field| {
+                                let ty = self.table.ty(&field.ty);
+                                self.executable_match_type(ty, seen)
+                            })
+                        }),
+                        DefKind::Record { fields, .. } => fields.iter().all(|field| {
+                            let ty = self.table.ty(&field.ty);
+                            self.executable_match_type(ty, seen)
+                        }),
+                        _ => false,
+                    }
+            }
             TypeData::Void
             | TypeData::String
+            | TypeData::Char
             | TypeData::Bool
             | TypeData::Int
             | TypeData::Float
             | TypeData::Never
-            | TypeData::Error => true,
+            | TypeData::Error
+            | TypeData::Param(_) => true,
             _ => false,
         }
     }
@@ -183,10 +199,40 @@ impl BodyCheck<'_, '_> {
                 DefKind::Const(Some(ty)) | DefKind::Let(Some(ty)) => self.table.ty(ty),
                 _ => self.globals.get(&def).copied().unwrap_or(read),
             },
-            Some(Res::Field(def, index)) => match &self.sigs.defs[&def].kind {
-                DefKind::Record { fields, .. } => self.table.ty(&fields[index as usize].ty),
-                _ => read,
-            },
+            Some(Res::Field(_, index)) => {
+                let Expr::Member { receiver, .. } = self.body.exprs[subject] else {
+                    return read;
+                };
+                let ty = self.declared_match_type(receiver);
+                let base = match self.table.values[ty] {
+                    TypeData::Optional(inner) => inner,
+                    _ => ty,
+                };
+                self.record_fields(base)
+                    .and_then(|fields| fields.get(index as usize).map(|field| field.1))
+                    .unwrap_or(read)
+            }
+            Some(Res::Payload(def, variant, field)) => {
+                let Expr::Member { receiver, .. } = self.body.exprs[subject] else {
+                    return read;
+                };
+                let ty = self.declared_match_type(receiver);
+                let base = match self.table.values[ty] {
+                    TypeData::Optional(inner) => inner,
+                    _ => ty,
+                };
+                if let TypeData::Named(_, arguments) = self.table.values[base].clone()
+                    && let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind
+                    && let Some(field) = variants
+                        .get(variant as usize)
+                        .and_then(|variant| variant.fields.get(field as usize))
+                {
+                    let template = self.table.ty(&field.ty);
+                    self.substitute_type(template, &arguments)
+                } else {
+                    read
+                }
+            }
             Some(Res::ShapeField(index)) => {
                 let Expr::Member { receiver, .. } = self.body.exprs[subject] else {
                     return read;
@@ -512,7 +558,7 @@ impl BodyCheck<'_, '_> {
                 name,
                 fields,
             } => {
-                if let TypeData::Named(def, _) = self.table.values[base].clone()
+                if let TypeData::Named(def, arguments) = self.table.values[base].clone()
                     && let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind
                 {
                     let variants = variants.clone();
@@ -546,7 +592,8 @@ impl BodyCheck<'_, '_> {
                             } else {
                                 let mut parts = Vec::new();
                                 for (field, declaration) in fields.iter().zip(&variant.fields) {
-                                    let ty = self.table.ty(&declaration.ty);
+                                    let template = self.table.ty(&declaration.ty);
+                                    let ty = self.substitute_type(template, &arguments);
                                     parts.push(self.pattern_part(*field, ty, &mut bindings));
                                 }
                                 Pattern::Constructor(Key::Variant(index as u32), parts)
@@ -818,7 +865,8 @@ impl BodyCheck<'_, '_> {
             TypeData::Optional(inner) => (inner, true),
             _ => (column.ty, false),
         };
-        let mut constructors = if let TypeData::Named(def, _) = self.table.values[ty]
+        let mut constructors = if let TypeData::Named(def, arguments) =
+            self.table.values[ty].clone()
             && let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind
         {
             let variants = variants.clone();
@@ -834,7 +882,10 @@ impl BodyCheck<'_, '_> {
                         parts: variant
                             .fields
                             .iter()
-                            .map(|field| self.table.ty(&field.ty))
+                            .map(|field| {
+                                let template = self.table.ty(&field.ty);
+                                self.substitute_type(template, &arguments)
+                            })
                             .collect(),
                         display: Display::Variant(variant.name.to_string()),
                     });
@@ -886,6 +937,8 @@ impl BodyCheck<'_, '_> {
                 }
             }
         };
+        constructors
+            .retain(|constructor| constructor.parts.iter().all(|part| self.inhabited(*part)));
         if nullable
             && column
                 .cases
@@ -1400,9 +1453,9 @@ mod tests {
     #[test]
     fn payload_subjects_are_executable_through_containers() {
         for source in [
-            "enum E { A, B(n: int) }; export fn f(n: E): int { return match (n) { .A => 1, _ => 2 } }",
-            "enum E { A, B(n: int) }; type R = { inner: E }; export fn f(n: R): int { return match (n) { {inner: .A} => 1, _ => 2 } }",
-            "enum E { A, B(n: int) }; export fn f(n: E[]): int { return match (n) { _ => 1 } }",
+            "export enum E { A, B(n: int) }; export fn f(n: E): int { return match (n) { .A => 1, _ => 2 } }",
+            "export enum E { A, B(n: int) }; export type R = { inner: E }; export fn f(n: R): int { return match (n) { {inner: .A} => 1, _ => 2 } }",
+            "export enum E { A, B(n: int) }; export fn f(n: E[]): int { return match (n) { _ => 1 } }",
         ] {
             expect_codes(source, &[]);
         }
@@ -1623,7 +1676,7 @@ mod tests {
     fn context_form_trials_use_the_join_of_all_standalone_arms() {
         for arms in ["true => .A, false => other,", "false => other, true => .A,"] {
             let source = format!(
-                "enum E {{ A, B }}; export fn f(flag: bool, other: E) {{ const result = match (flag) {{ {arms} }}; _ = result }}"
+                "export enum E {{ A, B }}; export fn f(flag: bool, other: E) {{ const result = match (flag) {{ {arms} }}; _ = result }}"
             );
             expect_codes(&source, &[]);
         }
@@ -1658,7 +1711,7 @@ mod tests {
     }
     #[test]
     fn inferred_multi_arm_numeric_results_apply_float_context_before_range_checks() {
-        let source = "enum E { A, B, C }; export fn f(v: E, n: int) { const result = match (v) { .A => n, .B => 9007199254740992, .C => 1.5, }; _ = result }";
+        let source = "export enum E { A, B, C }; export fn f(v: E, n: int) { const result = match (v) { .A => n, .B => 9007199254740992, .C => 1.5, }; _ = result }";
         expect_codes(source, &[]);
         let (hir, _, typed) = checked(source);
         let (body_id, body) = hir.bodies.iter().next().unwrap();

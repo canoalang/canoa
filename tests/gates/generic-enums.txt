@@ -1,0 +1,2 @@
+conformance/run/types/generic-enums
+check/types-generic-enums.cn

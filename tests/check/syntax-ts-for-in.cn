@@ -1,0 +1,1 @@
+export fn main() { for (const value in [1, 2]) { print(value) } } //~ ts-for-in

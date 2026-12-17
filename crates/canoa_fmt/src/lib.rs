@@ -599,7 +599,9 @@ impl Formatter<'_> {
                 Vec::new()
             };
         }
-        if matches!(right, K::Dot | K::QuestionDot) && (parent == K::MemberExpr || !keyword(left)) {
+        if matches!(right, K::Dot | K::QuestionDot)
+            && (parent == K::MemberExpr || (!keyword(left) && !operator(left)))
+        {
             return Vec::new();
         }
         if matches!(right, K::Bang | K::Plus2 | K::Minus2)
@@ -916,6 +918,14 @@ fn weekly(user: User, project: Project, day: int, includeDone: bool): string {
         ] {
             assert_eq!(formatted(input), expected);
         }
+    }
+
+    #[test]
+    fn leading_variants_keep_operator_spacing() {
+        let input = "fn f(){let state=.Ready(1);state=.Empty;assert(state==.Empty);const next=missing??.Empty;print(next.member)}";
+        let expected = "fn f() {\n  let state = .Ready(1)\n  state = .Empty\n  assert(state == .Empty)\n  const next = missing ?? .Empty\n  print(next.member)\n}\n";
+        assert_eq!(formatted(input), expected);
+        assert_eq!(formatted(expected), expected);
     }
 
     #[test]

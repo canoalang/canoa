@@ -41,6 +41,7 @@ fn operation(ir: &i::FileIr, kind: i::DerivedKind, ty: i::TypeId, args: Vec<i::E
             i::DerivedKind::Eq => BOOL,
             i::DerivedKind::Cmp => INT,
             i::DerivedKind::Copy => ty,
+            i::DerivedKind::Show | i::DerivedKind::Inner => STR,
         },
     )
 }
@@ -157,6 +158,7 @@ export fn main() {}
     *how = i::Use::Store(i::StoreMark::Copy(i::CopyReason::Unproved));
     ir.items.push(i::Item {
         kind: i::ItemKind::Fn(i::Func {
+            type_params: Vec::new(),
             name: i::Name::User("copy_value".into()),
             vis: i::Vis::Export,
             params: vec![i::Param {
@@ -179,6 +181,7 @@ export fn main() {}
     let value = is(read(input, vec![], impossible), 0);
     ir.items.push(i::Item {
         kind: i::ItemKind::Fn(i::Func {
+            type_params: Vec::new(),
             name: i::Name::User("impossible_test".into()),
             vis: i::Vis::Export,
             params: vec![i::Param {

@@ -7,8 +7,9 @@ use std::collections::BTreeMap;
 use canoa_base::{
     Code, Diagnostic, Encoding, FileId, FxHashMap, LineCol, LineIndex, Severity, Span,
 };
-use canoa_ir::{MapKind, SpanMap};
+use canoa_ir::{MapKind, OutputFile, SpanMap, header_line};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::{Manifest, Snapshot};
 
@@ -363,6 +364,37 @@ pub fn diagnostics_json(
     diagnostics: &[(FileId, Diagnostic)],
     render: impl Fn(FileId, &Diagnostic) -> String,
 ) -> String {
+    diagnostic_records(
+        snapshot,
+        diagnostics.iter().map(|(file, d)| {
+            (
+                snapshot.path(*file),
+                snapshot.text(*file),
+                d,
+                render(*file, d),
+            )
+        }),
+    )
+}
+
+/// Serializes a native tool diagnostic without adding its file to the Canoa workspace.
+pub fn native_diagnostic_json(
+    snapshot: &Snapshot,
+    path: &str,
+    text: std::sync::Arc<str>,
+    diagnostic: &Diagnostic,
+    rendered: String,
+) -> String {
+    diagnostic_records(
+        snapshot,
+        std::iter::once((path, text, diagnostic, rendered)),
+    )
+}
+
+fn diagnostic_records<'a>(
+    snapshot: &Snapshot,
+    records: impl Iterator<Item = (&'a str, std::sync::Arc<str>, &'a Diagnostic, String)>,
+) -> String {
     #[derive(Serialize)]
     struct Position {
         line: u32,
@@ -420,6 +452,7 @@ pub fn diagnostics_json(
         source: &'a str,
         rendered: String,
     }
+    let mut primary_lines = FxHashMap::default();
     let mut texts = FxHashMap::default();
     let mut position = |file: FileId, offset: u32| {
         let (text, lines) = &*texts.entry(file).or_insert_with(|| {
@@ -434,7 +467,17 @@ pub fn diagnostics_json(
         }
     };
     let mut out = String::new();
-    for (file, d) in diagnostics {
+    for (path, text, d, mut rendered) in records {
+        let lines = primary_lines
+            .entry(path)
+            .or_insert_with(|| LineIndex::new(&text));
+        let primary_position = |offset| {
+            let at = lines.line_col(&text, offset, Encoding::Utf16);
+            Position {
+                line: at.line + 1,
+                column: at.col + 1,
+            }
+        };
         let labels = d
             .labels
             .iter()
@@ -463,7 +506,6 @@ pub fn diagnostics_json(
                     .collect(),
             })
             .collect();
-        let mut rendered = render(*file, d);
         if !rendered.ends_with('\n') {
             rendered.push('\n');
         }
@@ -487,10 +529,10 @@ pub fn diagnostics_json(
                     |row| row.name,
                 ),
             message: &d.message,
-            file: snapshot.path(*file),
+            file: path,
             span: d.span.into(),
-            start: position(*file, d.span.start),
-            end: position(*file, d.span.end),
+            start: primary_position(d.span.start),
+            end: primary_position(d.span.end),
             labels,
             notes: &d.notes,
             fixes,
@@ -507,6 +549,19 @@ pub fn diagnostics_json(
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum CliMessage<'a> {
+    Test {
+        name: &'a str,
+        module: &'a str,
+        result: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
+        targets: &'a [CliTestTarget<'a>],
+        rendered: &'a str,
+    },
     Note {
         #[serde(skip_serializing_if = "Option::is_none")]
         target: Option<&'a str>,
@@ -536,6 +591,17 @@ pub enum CliMessage<'a> {
     },
 }
 
+/// One target entry of the test message, in canonical target order.
+#[derive(Serialize)]
+pub struct CliTestTarget<'a> {
+    pub target: &'a str,
+    pub result: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<&'a str>,
+}
+
 impl CliMessage<'_> {
     pub fn to_json(&self) -> String {
         json_line(self)
@@ -547,8 +613,8 @@ impl CliMessage<'_> {
 pub struct InitTsConfig {
     pub references: Option<Vec<String>>,
     files: Option<Vec<String>>,
-    include: Option<Vec<String>>,
-    exclude: Vec<String>,
+    pub include: Option<Vec<String>>,
+    pub exclude: Option<Vec<String>>,
     out_dir: Option<String>,
 }
 
@@ -573,6 +639,12 @@ impl InitTsConfig {
             include.iter().any(|pattern| config_pattern(pattern, &path))
                 && !self
                     .exclude
+                    .as_deref()
+                    .unwrap_or(&[
+                        "node_modules".into(),
+                        "bower_components".into(),
+                        "jspm_packages".into(),
+                    ])
                     .iter()
                     .any(|pattern| config_pattern(pattern, &path))
                 && !self
@@ -629,13 +701,7 @@ pub fn init_tsconfig(text: &str) -> Result<InitTsConfig, String> {
         references,
         files,
         include: strings("include")?,
-        exclude: strings("exclude")?.unwrap_or_else(|| {
-            vec![
-                "node_modules".into(),
-                "bower_components".into(),
-                "jspm_packages".into(),
-            ]
-        }),
+        exclude: strings("exclude")?,
         out_dir: value
             .get("compilerOptions")
             .and_then(|options| options.get("outDir"))
@@ -799,6 +865,34 @@ mod tests {
 
     use super::*;
     use crate::Workspace;
+
+    #[test]
+    fn native_diagnostic_positions_use_its_text_without_a_workspace_file() {
+        let mut workspace = Workspace::new(1);
+        let file = workspace.set_text("src/api.cn", Arc::from("export fn api() {}"));
+        let snapshot = workspace.snapshot();
+        let text: Arc<str> = Arc::from("😀 missing");
+        let mut diagnostic = Diagnostic::new(Code(4601), Span::new(5, 12), "TS2304: Missing name.");
+        diagnostic.labels.push(Label {
+            file,
+            span: Span::new(10, 13),
+            message: "Canoa declaration".into(),
+        });
+        let line = native_diagnostic_json(
+            &snapshot,
+            "src/native.ts",
+            text,
+            &diagnostic,
+            "native rendered".into(),
+        );
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(value["file"], "src/native.ts");
+        assert_eq!(value["start"]["column"], 4);
+        assert_eq!(value["end"]["column"], 11);
+        assert_eq!(value["labels"][0]["file"], "src/api.cn");
+        assert_eq!(value["rendered"], "native rendered\n");
+        assert!(snapshot.file("src/native.ts").is_none());
+    }
 
     #[test]
     fn setup_json_and_typescript_globs_follow_host_rules() {
@@ -1048,5 +1142,192 @@ mod tests {
         let span = target_key_span(text, canoa_base::Target::Rust);
         assert_eq!(&text[span.start as usize..span.end as usize], "\"rust\"");
         assert!(span.start > 20);
+    }
+}
+
+/// Version metadata of the native npm package selected by the host.
+pub fn npm_package_version(text: &str) -> Result<String, String> {
+    let value = host_json(text, false)?;
+    value
+        .get("version")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| "The npm package has no string version.".into())
+}
+
+fn typescript_output(path: &str, value: serde_json::Value) -> OutputFile {
+    OutputFile {
+        path: path.into(),
+        text: format!(
+            "{}\n{}\n",
+            header_line("canoa.json"),
+            serde_json::to_string_pretty(&value).expect("JSON value")
+        ),
+        map: SpanMap::default(),
+        type_text: Vec::new(),
+    }
+}
+
+/// Generated files are explicit inputs; copied native files follow include/exclude.
+pub fn typescript_check_config(
+    source: &str,
+    generated: &[String],
+    extends: Option<&str>,
+    host: &InitTsConfig,
+) -> OutputFile {
+    let mut files = generated.to_vec();
+    files.sort();
+    files.dedup();
+    let mut options = json!({"noEmit":true,"allowImportingTsExtensions":true,"rootDirs":[".","../../.."],"rootDir":"../../..","tsBuildInfoFile":"./tsconfig.tsbuildinfo"});
+    if extends.is_none() {
+        for flag in [
+            "strict",
+            "noUncheckedIndexedAccess",
+            "exactOptionalPropertyTypes",
+            "erasableSyntaxOnly",
+            "verbatimModuleSyntax",
+            "isolatedDeclarations",
+            "noImplicitOverride",
+            "noPropertyAccessFromIndexSignature",
+            "noImplicitReturns",
+            "noFallthroughCasesInSwitch",
+            "noUnusedLocals",
+            "noUnusedParameters",
+            "declaration",
+        ] {
+            options[flag] = json!(true);
+        }
+        options["target"] = json!("es2025");
+        options["lib"] = json!(["es2025"]);
+        options["module"] = json!("nodenext");
+        options["moduleResolution"] = json!("nodenext");
+        options["types"] = json!([]);
+        options["paths"] = json!({"virtual:canoa/runtime":["./cn_rt.ts"]});
+    }
+    let mut config = json!({"compilerOptions":options,"files":files,"include":host.include.clone().unwrap_or_else(||vec![if source.is_empty(){".".to_string()}else{source.to_string()}]),"exclude":host.exclude.clone().unwrap_or_default()});
+    if let Some(extends) = extends {
+        config["extends"] = json!(extends);
+    }
+    typescript_output("tsconfig.json", config)
+}
+
+#[cfg(test)]
+mod typescript_stage_tests {
+    use super::*;
+    fn data(file: OutputFile) -> serde_json::Value {
+        serde_json::from_str(file.text.split_once('\n').unwrap().1).unwrap()
+    }
+    #[test]
+    fn check_config_keeps_generated_files_and_native_filters_separate() {
+        let host =
+            crate::init_tsconfig(r#"{"include":["src"],"exclude":["src/**/*.test.ts"]}"#).unwrap();
+        let config = data(typescript_check_config(
+            "src",
+            &["z.cn.ts".into(), "cn_rt.ts".into()],
+            Some("../../../tsconfig.app.json"),
+            &host,
+        ));
+        assert_eq!(config["files"], json!(["cn_rt.ts", "z.cn.ts"]));
+        assert_eq!(config["exclude"], json!(["src/**/*.test.ts"]));
+        assert_eq!(config["extends"], "../../../tsconfig.app.json");
+        assert!(config["compilerOptions"].get("paths").is_none());
+        assert_eq!(
+            config["compilerOptions"]["rootDirs"],
+            json!([".", "../../.."])
+        );
+    }
+    #[test]
+    fn standalone_config_has_strict_flags_and_no_implicit_native_excludes() {
+        let config = data(typescript_check_config(
+            "src",
+            &[],
+            None,
+            &InitTsConfig::default(),
+        ));
+        assert_eq!(config["include"], json!(["src"]));
+        assert_eq!(config["exclude"], json!([]));
+        assert_eq!(config["compilerOptions"]["isolatedDeclarations"], true);
+        assert_eq!(config["compilerOptions"]["declaration"], true);
+    }
+}
+
+pub(crate) fn rustc_message(line: &str) -> Option<crate::tool::parse::Message> {
+    use crate::tool::parse::{Message, Position, severity};
+    let json: serde_json::Value = serde_json::from_str(line).ok()?;
+    let diagnostic = if json["reason"] == "compiler-message" {
+        &json["message"]
+    } else {
+        &json
+    };
+    let severity = severity(diagnostic["level"].as_str()?)?;
+    let spans = diagnostic["spans"].as_array()?;
+    let span = spans.iter().find(|span| span["is_primary"] == true)?;
+    let start = span["byte_start"].as_u64()?.min(u64::from(u32::MAX)) as u32;
+    let end = span["byte_end"].as_u64()?.min(u64::from(u32::MAX)) as u32;
+    let notes = diagnostic["children"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|child| matches!(child["level"].as_str(), Some("note" | "help")))
+        .filter_map(|child| child["message"].as_str().map(str::to_string))
+        .collect();
+    Some(Message {
+        file: span["file_name"].as_str()?.into(),
+        position: Position::Bytes { start, end },
+        severity,
+        text: diagnostic["message"].as_str()?.into(),
+        code: diagnostic["code"]["code"].as_str().map(str::to_string),
+        notes,
+    })
+}
+
+/// The opaque Cargo package identifier of the native package containing canoa.json.
+pub fn cargo_package_id(metadata: &str, manifest_path: &str) -> Option<String> {
+    let data: serde_json::Value = serde_json::from_str(metadata).ok()?;
+    let expected = crate::normalize_path(std::path::Path::new(manifest_path));
+    data["packages"].as_array()?.iter().find_map(|package| {
+        let manifest = package["manifest_path"].as_str()?;
+        (crate::normalize_path(std::path::Path::new(manifest)) == expected)
+            .then(|| package["id"].as_str().map(str::to_string))
+            .flatten()
+    })
+}
+
+/// Dependencies' diagnostics are not errors in Canoa's native host crate (FFI11).
+pub fn cargo_diagnostics(output: &str, package_id: &str) -> String {
+    output
+        .lines()
+        .filter(|line| {
+            serde_json::from_str::<serde_json::Value>(line).is_ok_and(|message| {
+                message["reason"] == "compiler-message"
+                    && message["package_id"].as_str() == Some(package_id)
+            })
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod cargo_check_tests {
+    use super::*;
+    #[test]
+    fn cargo_identity_is_opaque_and_messages_belong_to_the_selected_package() {
+        let metadata = r#"{"packages":[{"id":"opaque dependency","manifest_path":"/app/dependency/Cargo.toml"},{"id":"opaque host","manifest_path":"/app/Cargo.toml"}]}"#;
+        assert_eq!(
+            cargo_package_id(metadata, "/app/./Cargo.toml").as_deref(),
+            Some("opaque host")
+        );
+        assert_eq!(cargo_package_id(metadata, "/missing/Cargo.toml"), None);
+        let own = r#"{"reason":"compiler-message","package_id":"opaque host","message":{}}"#;
+        let other =
+            r#"{"reason":"compiler-message","package_id":"opaque dependency","message":{}}"#;
+        let artifact = r#"{"reason":"compiler-artifact","package_id":"opaque host"}"#;
+        assert_eq!(
+            cargo_diagnostics(
+                &format!("{other}\nnot JSON\n{own}\n{artifact}\n"),
+                "opaque host"
+            ),
+            own
+        );
     }
 }

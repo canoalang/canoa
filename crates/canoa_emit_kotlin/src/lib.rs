@@ -10,7 +10,7 @@ mod printer;
 #[cfg(test)]
 mod tests;
 
-use canoa_base::Target;
+use canoa_base::{Idx, Target};
 use canoa_ir::{
     CodeWriter, EmitOptions, FileIr, ItemKind, ModuleMeta, Output, OutputFile, RuntimeNeeds, Vis,
     header_line,
@@ -54,7 +54,24 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             .items
             .iter()
             .any(|item| matches!(item.kind, ItemKind::Main(_))),
-        tests: Vec::new(),
+        tests: ir
+            .tests
+            .iter()
+            .map(|test| {
+                let ItemKind::Fn(func) = &ir.items[test.item.index()].kind else {
+                    unreachable!("test function")
+                };
+                let canoa_ir::Name::Made(canoa_ir::MadeName::Test(index)) = func.name else {
+                    unreachable!("test name")
+                };
+                canoa_ir::TestMeta {
+                    index,
+                    name: test.name.clone(),
+                    line: test.line,
+                    is_async: func.is_async,
+                }
+            })
+            .collect(),
         native_if: false,
         mirror: Box::default(),
     };
@@ -129,6 +146,9 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
             });
         files.push(records.finish(path.into()));
     }
+    if options.tests {
+        files.push(test_entry(modules, options));
+    }
     files
 }
 
@@ -167,9 +187,18 @@ pub fn print_api(api: &FileIr) -> String {
         .items
         .iter()
         .filter_map(|item| match &item.kind {
-            ItemKind::Fn(func) if func.vis == Vis::Public => {
-                Some((names::raw(&func.name), printer::entry_head(api, func)))
-            }
+            ItemKind::Fn(func) if func.vis == Vis::Public => Some((
+                names::raw(&func.name),
+                format!(
+                    "{}{}",
+                    printer::entry_head(api, func),
+                    if func.isolation == canoa_ir::Isolation::Nonisolated {
+                        " [free]"
+                    } else {
+                        ""
+                    }
+                ),
+            )),
             ItemKind::Fn(_)
             | ItemKind::State(_)
             | ItemKind::Main(_)
@@ -186,4 +215,56 @@ pub fn print_api(api: &FileIr) -> String {
         out.push_str(&format!("fn {name}: {head}\n"));
     }
     out
+}
+
+/// Native package of MOD5, shared with scratch-host entry files.
+pub fn module_package(module: &str, native: Option<&str>) -> String {
+    names::package(
+        module,
+        &EmitOptions {
+            native: native.map(Into::into),
+            ..Default::default()
+        },
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn scratch_module_packages_share_reserved_name_escaping() {
+    assert_eq!(
+        module_package("when/my-file", Some("example")),
+        "example.`when`.my_file"
+    );
+    assert_eq!(module_package("main", None), "canoa.main");
+}
+
+fn test_entry(modules: &[ModuleMeta], options: &EmitOptions) -> OutputFile {
+    let mut modules: Vec<_> = modules.iter().collect();
+    modules.sort_by(|a, b| a.module.cmp(&b.module));
+    let mut w = CodeWriter::new(printer::INDENT);
+    w.text(&header_line("canoa.json"));
+    w.newline();
+    w.text(&format!(
+        "package {}\nfun cnTestMain(args: Array<String>): Int = cnTestRun(args, arrayOf(\n",
+        names::base(options)
+    ));
+    for module in modules {
+        for test in &module.tests {
+            let extension = if module.source.ends_with(".canoa") {
+                "canoa"
+            } else {
+                "cn"
+            };
+            w.text(&format!(
+                "CnTest({}, {}, {}, {{ {}.cn_test_{}() }}),\n",
+                names::string_literal(&test.name),
+                names::string_literal(&format!("{}.{}", module.module, extension)),
+                test.line,
+                names::package(&module.module, options),
+                test.index
+            ));
+        }
+    }
+    w.text("))\n");
+    w.finish("cn_test.kt".into())
 }

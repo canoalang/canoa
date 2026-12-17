@@ -26,6 +26,12 @@ use crate::text::{
     argument_label, float_literal, plain_name, public_name, string_literal, swift_name,
 };
 
+/// `Self` in a protocol conformance always names the conforming type.
+fn parameter_name(parameter: &canoa_ir::TypeParam) -> String {
+    let name = plain_name(&parameter.name);
+    swift_name(if name == "Self" { "cn_Self" } else { &name })
+}
+
 /// The runtime of TGT6, which `project_files` writes (architecture, section 18.3, rule 3).
 const RUNTIME: &str = include_str!("../runtime/cn_rt.swift");
 const RUNTIME_FILE: &str = "cn_rt.swift";
@@ -50,6 +56,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         .filter_map(|(ty, kind)| match kind {
             Type::Named { decl, .. }
                 if !finite[ty.index()]
+                    && ir.decls[*decl].type_params.is_empty()
                     && matches!(ir.decls[*decl].kind, canoa_ir::DeclKind::Enum { .. }) =>
             {
                 Some(*decl)
@@ -59,6 +66,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         .collect();
     let file = File {
         ir,
+        type_params: &[],
         prefix: &prefix,
         empty_enums: &empty_enums,
         finite: &finite,
@@ -98,7 +106,24 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
                 .items
                 .iter()
                 .any(|item| matches!(item.kind, ItemKind::Main(_))),
-            tests: Vec::new(),
+            tests: ir
+                .tests
+                .iter()
+                .map(|test| {
+                    let ItemKind::Fn(func) = &ir.items[test.item.index()].kind else {
+                        unreachable!("test function")
+                    };
+                    let canoa_ir::Name::Made(canoa_ir::MadeName::Test(index)) = func.name else {
+                        unreachable!("test name")
+                    };
+                    canoa_ir::TestMeta {
+                        index,
+                        name: test.name.clone(),
+                        line: test.line,
+                        is_async: func.is_async,
+                    }
+                })
+                .collect(),
             native_if: false,
             mirror: Box::default(),
         },
@@ -122,16 +147,14 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
         .map_or(String::new(), |namespace| format!("{namespace}_"));
     for (name, fields) in canoa_ir::project_shapes(modules) {
         let params = (0..fields.len())
-            .map(|index| format!("F{index}: Sendable"))
+            .map(|index| format!("F{index}"))
             .collect::<Vec<_>>();
         let generic = if params.is_empty() {
             String::new()
         } else {
             format!("<{}>", params.join(", "))
         };
-        records.text(&format!(
-            "nonisolated struct {prefix}{name}{generic}: Sendable {{"
-        ));
+        records.text(&format!("nonisolated struct {prefix}{name}{generic} {{"));
         records.indented(|w| {
             for (index, field) in fields.iter().enumerate() {
                 w.newline();
@@ -141,11 +164,94 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
         records.newline();
         records.text("}");
         records.newline();
+        let sendable = (0..fields.len())
+            .map(|index| format!("F{index}: Sendable"))
+            .collect::<Vec<_>>();
+        records.text(&format!(
+            "extension {prefix}{name}: Sendable{} {{}}",
+            if sendable.is_empty() {
+                String::new()
+            } else {
+                format!(" where {}", sendable.join(", "))
+            }
+        ));
+        records.newline();
+        let equal = (0..fields.len())
+            .map(|index| format!("F{index}: CnEq"))
+            .collect::<Vec<_>>();
+        records.text(&format!(
+            "extension {prefix}{name}: CnEq{} {{",
+            if equal.is_empty() {
+                String::new()
+            } else {
+                format!(" where {}", equal.join(", "))
+            }
+        ));
+        records.indented(|w| {
+            w.newline();
+            w.text("nonisolated func cnEq(_ other: Self) -> Bool { ");
+            w.text(&if fields.is_empty() {
+                "true".into()
+            } else {
+                fields
+                    .iter()
+                    .map(|field| {
+                        let field = swift_name(field);
+                        format!("self.{field}.cnEq(other.{field})")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" && ")
+            });
+            w.text(" }");
+        });
+        records.newline();
+        records.text("}");
+        records.newline();
+        let show = (0..fields.len())
+            .map(|index| format!("F{index}: CnShow"))
+            .collect::<Vec<_>>();
+        let bounds = if show.is_empty() {
+            String::new()
+        } else {
+            format!(" where {}", show.join(", "))
+        };
+        records.text(&format!("extension {prefix}{name}: CnShow{bounds} {{"));
+        records.indented(|w| {
+            w.newline();
+            w.text("nonisolated func cnShow(_ cn_out: inout CnWriter) {");
+            w.indented(|w| {
+                if fields.is_empty() {
+                    w.newline();
+                    w.text("cn_out.write(\"{}\")");
+                } else {
+                    w.newline();
+                    w.text("cn_out.write(\"{ \")");
+                    for (index, field) in fields.iter().enumerate() {
+                        let label = format!("{}{field}: ", if index == 0 { "" } else { ", " });
+                        w.newline();
+                        w.text(&format!("cn_out.write({})", string_literal(&label)));
+                        w.newline();
+                        w.text(&format!("self.{}.cnShowInner(&cn_out)", swift_name(field)));
+                    }
+                    w.newline();
+                    w.text("cn_out.write(\" }\")");
+                }
+            });
+            w.newline();
+            w.text("}");
+        });
+        records.newline();
+        records.text("}");
+        records.newline();
     }
-    vec![
+    let mut files = vec![
         w.finish(RUNTIME_FILE.into()),
         records.finish(format!("{prefix}cn_rec.swift").into()),
-    ]
+    ];
+    if options.tests {
+        files.push(test_entry(modules));
+    }
+    files
 }
 
 /// The lines of the recorded API (MOD2) for the declarations of `lower_api`, after `legalize` (section 11.5):
@@ -154,6 +260,7 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
 pub fn print_api(api: &FileIr) -> String {
     let file = File {
         ir: api,
+        type_params: &[],
         prefix: "",
         empty_enums: &FxHashSet::default(),
         finite: &api.finite_values(),
@@ -203,6 +310,7 @@ struct File<'a> {
     empty_enums: &'a FxHashSet<canoa_ir::DeclId>,
     ir: &'a FileIr,
     prefix: &'a str,
+    type_params: &'a [canoa_ir::TypeParam],
 }
 
 impl<'a> File<'a> {
@@ -212,14 +320,26 @@ impl<'a> File<'a> {
 
     fn type_name(&self, ty: TypeId) -> String {
         match self.ty(ty) {
-            Type::Void => "Void",
+            Type::Param(index) => {
+                return parameter_name(&self.type_params[*index as usize]);
+            }
+            Type::Void => "CnVoid",
             Type::Never => "Never",
             Type::Bool => "Bool",
             Type::Int => "Int",
             Type::Float => "Double",
             Type::String => "String",
+            Type::Char => "Unicode.Scalar",
             Type::Optional(inner) => return format!("{}?", self.type_name(*inner)),
-            Type::Array(element) => return format!("[{}]", self.type_name(*element)),
+            Type::Array(element) => {
+                let inner = self.type_name(*element);
+                // Swift resolves deeply nested bracket type sugar exponentially.
+                return if matches!(self.ty(*element), Type::Array(_)) {
+                    format!("Array<{inner}>")
+                } else {
+                    format!("[{inner}]")
+                };
+            }
             Type::Tuple(parts) => {
                 return format!(
                     "CnTuple{}<{}>",
@@ -231,7 +351,26 @@ impl<'a> File<'a> {
                         .join(", ")
                 );
             }
-            Type::Named { decl, .. } => return self.top(&plain_name(&self.ir.decls[*decl].name)),
+            Type::Named { decl, args } => {
+                let name = if self.ir.is_error(ty) {
+                    "CnError".to_string()
+                } else if is_result(self.ir, ty) {
+                    "CnResult".to_string()
+                } else {
+                    self.top(&plain_name(&self.ir.decls[*decl].name))
+                };
+                return if args.is_empty() {
+                    name
+                } else {
+                    format!(
+                        "{name}<{}>",
+                        args.iter()
+                            .map(|ty| self.type_name(*ty))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
+            }
             Type::Shape { shape, args } => {
                 let name = self.top(&self.ir.shapes[*shape].native_name());
                 return if args.is_empty() {
@@ -251,11 +390,110 @@ impl<'a> File<'a> {
     }
 
     fn type_declaration(&self, w: &mut CodeWriter, id: canoa_ir::DeclId, origin: Origin) {
+        let scope = File {
+            type_params: &self.ir.decls[id].type_params,
+            ..*self
+        };
+        scope.type_declaration_and_conformances(w, id, origin);
+    }
+    fn type_declaration_and_conformances(
+        &self,
+        w: &mut CodeWriter,
+        id: canoa_ir::DeclId,
+        origin: Origin,
+    ) {
+        if matches!(
+            self.ir.decls[id].name,
+            Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
+        ) {
+            return;
+        }
+        self.type_declaration_scoped(w, id, origin);
+        let declaration = &self.ir.decls[id];
+        let name = self.top(&plain_name(&declaration.name));
+        if !declaration.type_params.is_empty() {
+            let bounds = declaration
+                .type_params
+                .iter()
+                .map(|p| format!("{}: Sendable", parameter_name(p)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            w.newline();
+            w.text(&format!("extension {name}: Sendable where {bounds} {{}}"));
+        }
+        self.display_conformance(w, id);
+        let Some(derived) = self.ir.items.iter().find_map(|item| match &item.kind {
+            ItemKind::Derived(derived)
+                if derived.kind == canoa_ir::DerivedKind::Eq
+                    && matches!(self.ir.types[derived.of],Type::Named{decl,..} if decl==id) =>
+            {
+                Some(derived)
+            }
+            _ => None,
+        }) else {
+            return;
+        };
+        let name = self.top(&plain_name(&declaration.name));
+        let access = if declaration.vis == Vis::Public {
+            "public "
+        } else {
+            ""
+        };
+        w.newline();
+        let bounds = derived
+            .func
+            .type_params
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.constraints.equatable
+                    || p.constraints.hashable
+                    || p.needs.iter().any(|need| {
+                        need.kind == canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Eq)
+                    })
+            })
+            .map(|(index, p)| {
+                let parameter = declaration.type_params.get(index).unwrap_or(p);
+                format!("{}: CnEq", parameter_name(parameter))
+            })
+            .collect::<Vec<_>>();
+        let bounds = if bounds.is_empty() {
+            String::new()
+        } else {
+            format!(" where {}", bounds.join(", "))
+        };
+        w.text(&format!("extension {name}: CnEq{bounds} {{"));
+        w.indented(|w| {
+            w.newline();
+            let other = if declaration.type_params.is_empty() {
+                name.as_str()
+            } else {
+                "Self"
+            };
+            w.text(&format!(
+                "nonisolated {access}func cnEq(_ other: {other}) -> Bool {{"
+            ));
+            // Swift accepts an empty body for an uninhabited parameter. Even an
+            // empty switch triggers its unreachable-code warning during SIL generation.
+            if !self.empty_enums.contains(&id) {
+                w.text(" ");
+                if derived.native {
+                    w.text("self == other");
+                } else {
+                    w.text(&format!("{}(self, other)", self.fn_name(&derived.func)));
+                }
+            }
+            w.text(" }");
+        });
+        w.newline();
+        w.text("}");
+    }
+    fn type_declaration_scoped(&self, w: &mut CodeWriter, id: canoa_ir::DeclId, origin: Origin) {
         let declaration = &self.ir.decls[id];
         if let canoa_ir::DeclKind::Enum {
             variants,
+            raw,
             swift_moved_case,
-            ..
         } = &declaration.kind
         {
             self.position(w, origin);
@@ -273,16 +511,45 @@ impl<'a> File<'a> {
                 ));
                 return;
             }
-            let conformance = if declaration.native.swift_hashable {
+            let parameters = declaration
+                .type_params
+                .iter()
+                .map(parameter_name)
+                .collect::<Vec<_>>();
+            let parameters = if parameters.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", parameters.join(", "))
+            };
+            let conformance = if !declaration.type_params.is_empty() {
+                ""
+            } else if declaration.native.swift_hashable {
                 "Hashable, Sendable"
             } else if declaration.native.swift_equatable {
                 "Equatable, Sendable"
             } else {
                 "Sendable"
             };
+            let conformance = if let Some(raw) = raw {
+                format!(
+                    "{}, CaseIterable, {conformance}",
+                    if *raw == canoa_ir::RawKind::String {
+                        "String"
+                    } else {
+                        "Int"
+                    }
+                )
+            } else {
+                conformance.into()
+            };
             w.text(&format!(
-                "nonisolated {access}enum {}: {conformance} {{",
-                self.top(&plain_name(&declaration.name))
+                "nonisolated {access}enum {}{parameters}{} {{",
+                self.top(&plain_name(&declaration.name)),
+                if conformance.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {conformance}")
+                }
             ));
             w.indented(|w| {
                 for variant in variants {
@@ -308,6 +575,46 @@ impl<'a> File<'a> {
                         }
                         w.text(")");
                     }
+                    if let Some(value) = &variant.raw {
+                        w.text(&format!(" = {}", literal(value)));
+                    }
+                }
+                if *raw == Some(canoa_ir::RawKind::String) {
+                    w.newline();
+                    w.text(&format!(
+                        "nonisolated {}init?(rawValue: String) {{",
+                        if declaration.vis == Vis::Public {
+                            "public "
+                        } else {
+                            ""
+                        }
+                    ));
+                    w.indented(|w| {
+                        for variant in variants {
+                            w.newline();
+                            w.text(&format!(
+                                "if cnStrEq(rawValue, {}) {{",
+                                literal(variant.raw.as_ref().unwrap())
+                            ));
+                            w.indented(|w| {
+                                w.newline();
+                                w.text(&format!(
+                                    "self = .{}",
+                                    swift_name(&canoa_base::swift_variant_name(&plain_name(
+                                        &variant.name
+                                    )))
+                                ));
+                                w.newline();
+                                w.text("return");
+                            });
+                            w.newline();
+                            w.text("}");
+                        }
+                        w.newline();
+                        w.text("return nil");
+                    });
+                    w.newline();
+                    w.text("}");
                 }
                 if *swift_moved_case {
                     w.newline();
@@ -425,8 +732,18 @@ impl<'a> File<'a> {
         } else {
             ""
         };
+        let parameters = declaration
+            .type_params
+            .iter()
+            .map(parameter_name)
+            .collect::<Vec<_>>();
+        let (parameters, conformance) = if parameters.is_empty() {
+            (String::new(), ": Sendable")
+        } else {
+            (format!("<{}>", parameters.join(", ")), "")
+        };
         w.text(&format!(
-            "nonisolated {access}struct {}: Sendable {{",
+            "nonisolated {access}struct {}{parameters}{conformance} {{",
             self.top(&plain_name(&declaration.name))
         ));
         w.indented(|w| {
@@ -499,6 +816,9 @@ impl<'a> File<'a> {
 
     /// The name that Canoa code calls: the body `cn_b_<name>` of a `public` function (section 12.3).
     fn fn_name(&self, f: &Func) -> String {
+        if let Name::Made(canoa_ir::MadeName::Test(index)) = f.name {
+            return test_function(&self.ir.module, index);
+        }
         match f.vis {
             Vis::Public => self.top(&format!("cn_b_{}", public_name(&f.name))),
             Vis::Private => self.top(&plain_name(&f.name)),
@@ -553,7 +873,87 @@ impl<'a> File<'a> {
     }
 
     /// The head of a function up to its body: `<isolation> <access>func <name>(<params>) [async] [-> <result>]`.
-    fn head(&self, f: &Func, name: &str, access: &str) -> String {
+    fn display_conformance(&self, w: &mut CodeWriter, id: canoa_ir::DeclId) {
+        let declaration = &self.ir.decls[id];
+        let formatter = |kind| {
+            self.ir.items.iter().find_map(|item| match &item.kind {
+            ItemKind::Derived(derived) if derived.kind == kind && matches!(self.ir.types[derived.of], Type::Named { decl, .. } if decl == id) => Some(derived), _ => None,
+        })
+        };
+        let Some(show) = formatter(canoa_ir::DerivedKind::Show) else {
+            return;
+        };
+        let inner = formatter(canoa_ir::DerivedKind::Inner);
+        let mut bounds = Vec::new();
+        for (index, parameter) in declaration.type_params.iter().enumerate() {
+            for formatter in std::iter::once(show).chain(inner) {
+                if let Some(param) = formatter.func.type_params.get(index) {
+                    let name = parameter_name(parameter);
+                    if param.constraints.comparable {
+                        bounds.push(format!("{name}: CnCompare"));
+                    } else if param.constraints.equatable || param.constraints.hashable {
+                        bounds.push(format!("{name}: CnEq"));
+                    }
+                    if param.constraints.display
+                        || param.needs.iter().any(|need| {
+                            !need.unused
+                                && matches!(
+                                    need.kind,
+                                    canoa_ir::HiddenKind::Derived(
+                                        canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
+                                    )
+                                )
+                        })
+                    {
+                        bounds.push(format!("{name}: CnShow"));
+                    }
+                }
+            }
+        }
+        bounds.sort();
+        bounds.dedup();
+        let bounds = if bounds.is_empty() {
+            String::new()
+        } else {
+            format!(" where {}", bounds.join(", "))
+        };
+        let name = self.top(&plain_name(&declaration.name));
+        let access = if declaration.vis == Vis::Public {
+            "public "
+        } else {
+            ""
+        };
+        w.newline();
+        w.text(&format!("extension {name}: CnShow{bounds} {{"));
+        w.indented(|w| {
+            for (method, derived) in
+                std::iter::once(("cnShow", show)).chain(inner.map(|inner| ("cnShowInner", inner)))
+            {
+                w.newline();
+                w.text(&format!(
+                    "nonisolated {access}func {method}(_ cn_out: inout CnWriter) {{"
+                ));
+                if !self.empty_enums.contains(&id) {
+                    w.text(&format!(
+                        " cn_out.write({}(self))",
+                        self.fn_name(&derived.func)
+                    ));
+                }
+                w.text(" }");
+            }
+        });
+        w.newline();
+        w.text("}");
+    }
+
+    fn head(&self, f: &'a Func, name: &str, access: &str) -> String {
+        let scope = File {
+            type_params: &f.type_params,
+            ..*self
+        };
+        scope.head_scoped(f, name, access)
+    }
+    fn head_scoped(&self, f: &Func, name: &str, access: &str) -> String {
         let isolation = match (f.isolation, f.is_async) {
             (Isolation::MainActor, _) => "@MainActor",
             (Isolation::Nonisolated, false) => "nonisolated",
@@ -582,13 +982,84 @@ impl<'a> File<'a> {
             Type::Void => String::new(),
             _ => format!(" -> {}", self.type_name(f.result)),
         };
+        let binders: Vec<_> = f
+            .type_params
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| {
+                f.params
+                    .iter()
+                    .any(|p| self.contains_parameter(f.locals[p.local].ty, *index as u32))
+                    || self.contains_parameter(f.result, *index as u32)
+            })
+            .map(|(_, p)| p)
+            .collect();
         format!(
-            "{isolation} {access}func {name}({}){is_async}{result}",
+            "{isolation} {access}func {name}{}({}){is_async}{result}",
+            if binders.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "<{}>",
+                    binders
+                        .iter()
+                        .map(|p| {
+                            let name = parameter_name(p);
+                            let mut bounds = Vec::new();
+                            if p.constraints.comparable {
+                                bounds.push("CnCompare");
+                            } else if p.constraints.equatable || p.constraints.hashable {
+                                bounds.push("CnEq");
+                            }
+                            if p.constraints.display
+                                || p.needs.iter().any(|need| {
+                                    !need.unused
+                                        && matches!(
+                                            need.kind,
+                                            canoa_ir::HiddenKind::Derived(
+                                                canoa_ir::DerivedKind::Show
+                                                    | canoa_ir::DerivedKind::Inner
+                                            )
+                                        )
+                                })
+                            {
+                                bounds.push("CnShow");
+                            }
+                            if bounds.is_empty() {
+                                name
+                            } else {
+                                format!("{name}: {}", bounds.join(" & "))
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            },
             params.join(", ")
         )
     }
 
+    fn contains_parameter(&self, ty: TypeId, index: u32) -> bool {
+        match self.ty(ty) {
+            Type::Param(found) => *found == index,
+            Type::Optional(inner) | Type::Array(inner) => self.contains_parameter(*inner, index),
+            Type::Tuple(parts)
+            | Type::Named { args: parts, .. }
+            | Type::Shape { args: parts, .. } => parts
+                .iter()
+                .any(|part| self.contains_parameter(*part, index)),
+            _ => false,
+        }
+    }
+
     fn func(&self, w: &mut CodeWriter, f: &'a Func, origin: Origin) {
+        let scope = File {
+            type_params: &f.type_params,
+            ..*self
+        };
+        scope.func_scoped(w, f, origin);
+    }
+    fn func_scoped(&self, w: &mut CodeWriter, f: &'a Func, origin: Origin) {
         if f.vis == Vis::Public {
             self.position(w, origin);
             w.mapped(origin, |w| self.entry(w, f));
@@ -691,6 +1162,47 @@ impl<'a> File<'a> {
     }
 
     fn state(&self, w: &mut CodeWriter, cell: &StateCell, origin: Origin) {
+        if let StateInit::Lazy(block) = &cell.init {
+            self.position(w, origin);
+            w.mapped(origin, |w| {
+                let name = plain_name(&cell.name);
+                let storage = self.top(&format!("cn_cell_{name}"));
+                let ty = self.type_name(cell.ty);
+                w.text(&format!(
+                    "@MainActor private let {storage}: CnCell<{ty}> = CnCell({}, ",
+                    string_literal(&name)
+                ));
+                let body = Body {
+                    file: *self,
+                    locals: &cell.locals,
+                    labels: None,
+                    element_places: &[],
+                };
+                body.block(w, block);
+                w.text(")");
+                w.newline();
+                let access = match cell.vis {
+                    Vis::Private => "private ",
+                    Vis::Export => "",
+                    Vis::Public => "public ",
+                };
+                w.text(&format!(
+                    "@MainActor {access}var {}: {ty} {{",
+                    self.state_name(&cell.name, cell.vis)
+                ));
+                w.indented(|w| {
+                    w.newline();
+                    w.text(&format!("get {{ {storage}.use().value }}"));
+                    if cell.is_let {
+                        w.newline();
+                        w.text(&format!("set {{ {storage}.use().value = newValue }}"));
+                    }
+                });
+                w.newline();
+                w.text("}");
+            });
+            return;
+        }
         self.position(w, origin);
         w.mapped(origin, |w| {
             w.text(&self.state_head(cell));
@@ -864,6 +1376,7 @@ impl<'a> Body<'a> {
                     ty = field.ty;
                 }
                 canoa_ir::Step::Payload { variant, field } => {
+                    let applied = self.file.ir.projected_type(ty, std::slice::from_ref(step));
                     let variant =
                         &self.file.ir.enum_variants(ty).expect("enum payload")[*variant as usize];
                     let field = &variant.fields[*field as usize];
@@ -872,7 +1385,7 @@ impl<'a> Body<'a> {
                         plain_name(&variant.name),
                         plain_name(&field.name)
                     ));
-                    ty = field.ty;
+                    ty = applied;
                 }
                 canoa_ir::Step::Elem(index) => {
                     text.push_str(&format!(".p{index}"));
@@ -1249,6 +1762,7 @@ impl<'a> Body<'a> {
                     ));
                 }
             }
+            ExprKind::Try(_) => unreachable!("try must be legalized for Swift"),
             ExprKind::Variant {
                 ty,
                 variant,
@@ -1261,7 +1775,9 @@ impl<'a> Body<'a> {
                     self.file.type_name(*ty),
                     swift_name(&canoa_base::swift_variant_name(&plain_name(name)))
                 ));
-                if !payload.is_empty() {
+                if self.file.ir.is_void_result_ok(*ty, *variant) {
+                    w.text("(CnVoid())");
+                } else if !payload.is_empty() {
                     let fields = &self.file.ir.enum_variants(*ty).expect("enum variant")
                         [*variant as usize]
                         .fields;
@@ -1270,7 +1786,9 @@ impl<'a> Body<'a> {
                         if index > 0 {
                             w.text(", ");
                         }
-                        w.text(&format!("{}: ", argument_label(&plain_name(&field.name))));
+                        if !is_result(self.file.ir, *ty) {
+                            w.text(&format!("{}: ", argument_label(&plain_name(&field.name))));
+                        }
                         self.expr(w, value);
                     }
                     w.text(")");
@@ -1599,9 +2117,10 @@ impl<'a> Body<'a> {
             (Type::String, BinOp::Add) => self.infix(w, a, "+", b, true),
             (_, BinOp::Eq) => self.infix(w, a, "==", b, true),
             (_, BinOp::Ne) => self.infix(w, a, "!=", b, true),
-            (Type::Int | Type::Float, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge) => {
-                self.infix(w, a, comparison(op), b, false)
-            }
+            (
+                Type::Int | Type::Float | Type::Char,
+                BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge,
+            ) => self.infix(w, a, comparison(op), b, false),
             _ => panic!("the checker gives `{op:?}` no operands of the type `{ty:?}`"),
         }
     }
@@ -1614,7 +2133,42 @@ impl<'a> Body<'a> {
             .map(Operand::Expr)
             .collect();
         match call.callee {
+            Callee::Hidden { kind, .. } => match kind {
+                canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner => self.call_form(
+                    w,
+                    if kind == canoa_ir::DerivedKind::Show {
+                        "cnShowText"
+                    } else {
+                        "cnInnerText"
+                    },
+                    &args,
+                ),
+                canoa_ir::DerivedKind::Copy => self.expr(w, arg(call, 0)),
+                canoa_ir::DerivedKind::Eq => {
+                    self.operand(w, Operand::Expr(arg(call, 0)), Class::Atom);
+                    w.text(".cnEq(");
+                    self.expr(w, arg(call, 1));
+                    w.text(")");
+                }
+                canoa_ir::DerivedKind::Cmp => {
+                    self.operand(w, Operand::Expr(arg(call, 0)), Class::Atom);
+                    w.text(".cnCmp(");
+                    self.expr(w, arg(call, 1));
+                    w.text(")");
+                }
+            },
             Callee::Fn(item) => {
+                let native_copy = match item {
+                    ItemRef::Own(id) => {
+                        matches!(&self.file.ir.items[id.index()].kind,ItemKind::Derived(derived) if derived.native && derived.kind==canoa_ir::DerivedKind::Copy)
+                    }
+                    ItemRef::Other(id) => {
+                        matches!(&self.file.ir.others[id].kind,OtherKind::Derived(derived) if derived.native && derived.kind==canoa_ir::DerivedKind::Copy)
+                    }
+                };
+                if native_copy {
+                    return self.expr(w, arg(call, 0));
+                }
                 let f = self.file.func_of(item);
                 if f.is_async {
                     w.text("await ");
@@ -1691,13 +2245,16 @@ impl<'a> Body<'a> {
                     .or_else(|| {
                         (self.ty(call.type_args[0]) == &Type::String).then(|| "cnStrEq".to_string())
                     });
+                let parameter = matches!(self.ty(call.type_args[0]), Type::Param(_));
                 if let Some(function) = &function {
                     w.text(&format!("{function}(cn_e, "));
+                } else if parameter {
+                    w.text("cn_e.cnEq(");
                 } else {
                     w.text("cn_e == ");
                 }
                 self.expr(w, arg(call, 1));
-                if function.is_some() {
+                if function.is_some() || parameter {
                     w.text(")");
                 }
                 w.text(" })");
@@ -1838,6 +2395,35 @@ impl<'a> Body<'a> {
                 }
                 w.text(")");
             }
+            Intrinsic::ErrorFrom => {
+                w.text("CnError(name: ");
+                self.expr(w, arg(call, 0));
+                w.text(", message: ");
+                self.expr(w, arg(call, 1));
+                w.text(")");
+            }
+            Intrinsic::ErrorName | Intrinsic::ErrorMessage => {
+                self.operand(w, Operand::Expr(arg(call, 0)), Class::Atom);
+                w.text(if key == Intrinsic::ErrorName {
+                    ".name"
+                } else {
+                    ".message"
+                });
+            }
+            Intrinsic::ErrorEq => {
+                self.operand(w, Operand::Expr(arg(call, 0)), Class::Atom);
+                w.text(".cnEq(");
+                self.expr(w, arg(call, 1));
+                w.text(")");
+            }
+            Intrinsic::ErrorShow => {
+                self.operand(w, Operand::Expr(arg(call, 0)), Class::Atom);
+                w.text(".cnShow()");
+            }
+            Intrinsic::CoreTestCheck => self.call_form(w, "cnTestCheck", args),
+            Intrinsic::CoreTestFail => self.call_form(w, "cnFailTest", args),
+            Intrinsic::CoreTestFailEqual => self.call_form(w, "cnFailTestEqual", args),
+            Intrinsic::CoreTestQuote => self.call_form(w, "cnTestQuote", args),
             Intrinsic::CorePrint => self.print(w, arg(call, 0)),
             Intrinsic::CoreAssert => self.call_form(w, "cnAssert", args),
             Intrinsic::CoreTrap => self.call_form(w, "cnTrap", args),
@@ -1869,10 +2455,11 @@ impl<'a> Body<'a> {
             // spec gap: lowering makes `string(x)` the template `${x}` (section 11.1); these forms give its text.
             Intrinsic::StringConstruct => match self.ty(arg(call, 0).ty) {
                 Type::String => self.expr(w, arg(call, 0)),
-                Type::Int => self.call_form(w, "String", args),
+                Type::Int | Type::Char => self.call_form(w, "String", args),
                 Type::Float => self.call_form(w, "cnFloatText", args),
                 Type::Bool => self.call_form(w, "String", args),
-                Type::Void
+                Type::Param(_)
+                | Type::Void
                 | Type::Never
                 | Type::Array(_)
                 | Type::Tuple(_)
@@ -1926,7 +2513,7 @@ impl<'a> Body<'a> {
         match part {
             Part::Text(text) => w.text(&format!("{out}.write({})", string_literal(text))),
             Part::Hole(e) => match self.ty(e.ty) {
-                Type::String | Type::Int => {
+                Type::String | Type::Int | Type::Char => {
                     w.text(&format!("{out}.write("));
                     self.expr(w, e);
                     w.text(")");
@@ -1948,14 +2535,17 @@ impl<'a> Body<'a> {
                     self.expr(w, e);
                     w.text(" { ");
                     match self.ty(*inner) {
-                        Type::String | Type::Int => w.text(&format!("{out}.write(cn_v)")),
+                        Type::String | Type::Int | Type::Char => {
+                            w.text(&format!("{out}.write(cn_v)"))
+                        }
                         Type::Float => w.text(&format!("cnWriteFloat(&{out}, cn_v)")),
                         Type::Bool => w.text(&format!("{out}.write(String(cn_v))")),
                         other => panic!("an optional template hole of type {other:?}"),
                     }
                     w.text(&format!(" }} else {{ {out}.write(\"null\") }}"));
                 }
-                Type::Void
+                Type::Param(_)
+                | Type::Void
                 | Type::Never
                 | Type::Named { .. }
                 | Type::Shape { .. }
@@ -1982,6 +2572,7 @@ fn literal(lit: &Lit) -> String {
         Lit::Int(n) => n.to_string(),
         Lit::Float(x) => float_literal(*x),
         Lit::Str(text) => string_literal(text),
+        Lit::Char(value) => format!("Unicode.Scalar({})!", u32::from(*value)),
     }
 }
 
@@ -2003,4 +2594,44 @@ fn binary_class(op: BinOp, ty: &Type) -> Class {
         (Type::String, BinOp::Ne) => Class::Prefix,
         _ => Class::Atom,
     }
+}
+
+fn test_function(module: &str, index: u32) -> String {
+    format!(
+        "cn_test_{}_{index}",
+        module
+            .replace('_', "_0")
+            .replace('-', "_1")
+            .replace('/', "_")
+    )
+}
+fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
+    let mut modules: Vec<_> = modules.iter().collect();
+    modules.sort_by(|a, b| a.module.cmp(&b.module));
+    let mut w = CodeWriter::new(INDENT);
+    w.text(&header_line("canoa.json"));
+    w.newline();
+    w.text("@MainActor public func cnTestMain(_ args: [String]) async -> Int32 { await cnTestRun(args, [\n");
+    for module in modules {
+        for test in &module.tests {
+            let extension = if module.source.ends_with(".canoa") {
+                "canoa"
+            } else {
+                "cn"
+            };
+            w.text(&format!(
+                "CnTestCase(file: {:?}, name: {:?}, line: {}, run: {{ {}() }}),\n",
+                format!("{}.{}", module.module, extension),
+                test.name,
+                test.line,
+                test_function(&module.module, test.index)
+            ));
+        }
+    }
+    w.text("]) }\n");
+    w.finish("cn_test.swift".into())
+}
+
+fn is_result(ir: &FileIr, ty: TypeId) -> bool {
+    matches!(&ir.types[ty], Type::Named { decl, .. } if matches!(ir.decls[*decl].name, Name::Made(canoa_ir::MadeName::Result)))
 }

@@ -1,6 +1,7 @@
 //! Step 5 (lowering) and the first part of step 6 (`legalize`) of TOOL2 (architecture, section 11;
 //! `toolchain/ir.md`, sections 10 and 11).
 
+mod api;
 mod caps;
 mod cleanup;
 mod legalize;
@@ -68,32 +69,7 @@ pub fn lower_api(
     facts: &Facts,
     decls: ApiDecls,
 ) -> FileIr {
-    let _ = (file, facts, decls);
-    // M1 exports Canoa declarations, but has no public native API (ROAD M1).
-    FileIr {
-        module: module.into(),
-        source: canoa_ir::SourceInfo {
-            file: signatures
-                .modules
-                .get(&file)
-                .map(|p| p.1.clone())
-                .unwrap_or_else(|| format!("{module}.cn").into()),
-            line_starts: vec![0],
-        },
-        options: plain_options(),
-        types: canoa_base::IdVec::new(),
-        classes: canoa_base::IdVec::new(),
-        decls: Default::default(),
-        shapes: Default::default(),
-        others: canoa_base::IdVec::new(),
-        imports: Vec::new(),
-        spawns: false,
-        items: Vec::new(),
-        copies: Vec::new(),
-        copy_fns: Vec::new(),
-        warnings: Vec::new(),
-        legal_for: None,
-    }
+    api::lower(file, module, signatures, facts, decls)
 }
 
 /// Step 6, the first part: rewrites exactly the forms that the row cannot print (`toolchain/ir.md`,
@@ -289,6 +265,12 @@ mod source_tests {
         from_source_with_public(source, &[])
     }
     fn from_source_with_public(source: &str, public: &[&str]) -> FileIr {
+        from_source_options(source, public, false)
+    }
+    pub(super) fn from_source_tests(source: &str) -> FileIr {
+        from_source_options(source, &[], true)
+    }
+    fn from_source_options(source: &str, public: &[&str], tests: bool) -> FileIr {
         let mut hirs: Vec<_> = declaration_files()
             .iter()
             .enumerate()
@@ -343,7 +325,10 @@ mod source_tests {
             &signatures,
             &view,
             &[],
-            &plain_options(),
+            &LowerOptions {
+                tests,
+                ..plain_options()
+            },
         )
     }
     #[test]
@@ -759,6 +744,26 @@ mod source_tests {
     fn mutable_loop_indices_are_target_specific_and_checked() {
         use canoa_ir::{ItemKind, StmtKind};
         for (source, writes, object) in [
+            (
+                "export fn main() { let values:Result<void,string>[]=[.Ok()]; for (&value of values) { value = .Err(`stop`) } }",
+                true,
+                false,
+            ),
+            (
+                "enum Wrapped<T> { Empty, Value(value:T) }; export fn main() { let values:Wrapped<string>[]=[.Value(`a`)]; for (&value of values) { value = .Empty } }",
+                true,
+                false,
+            ),
+            (
+                "type Item={value:string}; export fn main() { let values:Item[]=[{value:`a`}]; for (&value of values) { value={value:`b`} } }",
+                true,
+                true,
+            ),
+            (
+                "export fn main() { let values:[string,int][]=[[`a`,1]]; for (&value of values) { value=[`b`,2] } }",
+                true,
+                false,
+            ),
             (
                 "export fn main() { let values = [true]; for (&value of values) { value = false } }",
                 true,
@@ -1449,7 +1454,7 @@ mod source_tests {
     fn scalar_source_ir_snapshot() {
         let ir = from_source("export fn main() { print(1 + 2) }");
         expect_test::expect![[r#"
-            export fn main(): void #MainActor {
+            export fn main(): void {
               const cn_t1: int = 1 + 2
               @core.print(cn_t1)
             }
@@ -1570,7 +1575,7 @@ mod source_tests {
     #[test]
     fn nested_optional_read_and_store_checks_map_to_the_complete_place() {
         use canoa_ir as i;
-        let source = "type Leaf = { value: int }; type Root = { child?: Leaf }; export fn read_nested(input: Root?): int { return input!.child!.value }; export fn store_nested(input: Root?) { let target = input; target!.child!.value = 3; print(target != null) }; export fn main() {}";
+        let source = "export type Leaf = { value: int }; export type Root = { child?: Leaf }; export fn read_nested(input: Root?): int { return input!.child!.value }; export fn store_nested(input: Root?) { let target = input; target!.child!.value = 3; print(target != null) }; export fn main() {}";
         let ir = from_source(source);
         let read = "input!.child!.value";
         let store = "target!.child!.value";

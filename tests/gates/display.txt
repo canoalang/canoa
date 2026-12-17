@@ -1,0 +1,6 @@
+conformance/run/types/generic-display
+conformance/run/errors/error-aggregate
+check/types-display.cn
+conformance/run/text/characters
+check/types-char.cn
+conformance/run/types/generic-display-depth

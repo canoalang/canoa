@@ -1,0 +1,14 @@
+import { Error as UserError } from "./own"
+
+fn failure(): Result<int, int> {
+  return .Err(1)
+}
+
+fn wrongTarget(): Result<int, UserError> {
+  return .Ok(try failure()) //~ try-error-type
+}
+
+export fn ordinaryRecord() {
+  let value: UserError = { message: "before" }
+  value.message = "after"
+}

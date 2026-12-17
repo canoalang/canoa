@@ -1,0 +1,4 @@
+conformance/run/types/generic-records
+conformance/run/types/generic-import-names
+check/types-generic-records.cn
+check/types-swift-export-collision

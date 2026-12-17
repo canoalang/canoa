@@ -1,0 +1,13 @@
+{
+  "name": "<name>",
+  "private": true,
+  "scripts": {
+    "dev": "canoa build && swift run",
+    "build": "canoa build --release && swift build -c release",
+    "test": "canoa test && canoa build && swift test",
+    "check": "canoa check --compile"
+  },
+  "devDependencies": {
+    "canoa": "0.1.0"
+  }
+}

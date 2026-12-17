@@ -1,0 +1,7 @@
+// android/canoa.json
+{
+  "dependencies": { "hello": ".." },
+  "targets": {
+    "kotlin": { "package": "dev.example.hello.android", "platform": "android" }
+  }
+}

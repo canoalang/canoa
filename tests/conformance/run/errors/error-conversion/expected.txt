@@ -1,0 +1,28 @@
+Error
+failed
+wrapped Error: failed
+int
+7
+int: 7
+bool
+false
+bool: false
+float
+NaN
+float: NaN
+string
+raw
+string: raw
+string
+
+string
+int
+8
+int: 8
+Error
+kept
+Error: kept
+9
+string
+void
+string: void

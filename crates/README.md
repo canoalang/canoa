@@ -18,7 +18,10 @@ manifest takes everything from the workspace and lists only the crates that sect
 | `canoa_cli` | the binary `canoa`: arguments (`lexopt`), commands, the human form of diagnostics (`annotate-snippets`) | base, project, host, fmt, `lexopt`, `annotate-snippets` |
 | `canoa_conformance` | the runner of `tests/conformance/` (TEST1) and `tests/check/` (TEST2); not shipped | base, project, host, `serde_json` |
 
-`canoa_ide` and `canoa_lsp` (M4) remain pending. The formatter is available ahead of the M3 gate.
+`canoa_ide` provides pure semantic completion, hover and definition queries from
+compiler results. `canoa_lsp` owns document versions and the protocol session,
+using `canoa_host` for stdio and disk access. Their remaining M4 acceptance items
+are tracked in the production audit. The formatter is available ahead of the M3 gate.
 
 ## Embedded files
 

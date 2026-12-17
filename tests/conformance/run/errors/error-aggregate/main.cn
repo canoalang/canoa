@@ -1,0 +1,58 @@
+import { Box, Choice, State, failure, calls } from "./library"
+
+fn recordError(): Result<int, Error> {
+  return .Ok(try failure())
+}
+
+fn arrayError(value: Result<int, Box<int>[]>): Result<int, Error> {
+  return .Ok(try value)
+}
+
+fn tupleError(value: Result<int, [Box<int>, string?]>): Result<int, Error> {
+  return .Ok(try value)
+}
+
+fn optionalError(value: Result<int, int?>): Result<int, Error> {
+  return .Ok(try value)
+}
+
+fn rawError(value: Result<int, State>): Result<int, Error> {
+  return .Ok(try value)
+}
+
+fn charError(value: Result<int, char>): Result<int, Error> {
+  return .Ok(try value)
+}
+
+fn enumError(value: Result<int, Choice<string>>): Result<int, Error> {
+  return .Ok(try value)
+}
+
+fn voidError(value: Result<void, Box<int>>): Result<int, Error> {
+  try value
+  return .Ok(4)
+}
+
+fn show(value: Result<int, Error>) {
+  match (value) {
+    .Ok(number) => print(number),
+    .Err(error) => {
+      print(error.name)
+      print(error.message)
+    }
+  }
+}
+
+export fn main() {
+  show(recordError())
+  assert(calls() == 1)
+  show(arrayError(.Err([{ value: 3 }])))
+  show(tupleError(.Err([{ value: 5 }, null])))
+  show(optionalError(.Err(7)))
+  show(optionalError(.Err(null)))
+  show(rawError(.Err(.Ready)))
+  show(charError(.Err('é')))
+  show(enumError(.Err(.Value("detail"))))
+  show(voidError(.Err({ value: 9 })))
+  show(voidError(.Ok()))
+}

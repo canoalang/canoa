@@ -1,0 +1,17 @@
+import { Flag } from "./model"
+
+fn show(value: Flag, maybe: Flag?) {
+  print(value)
+  print(maybe)
+  print(`${value}: ${maybe}`)
+}
+
+export fn main() {
+  show(.On, null)
+  show(.Off, .Default)
+  const choices: Flag[] = [.On, .Off, .Default]
+  for (const choice of choices) {
+    print(choice)
+  }
+  print("ok enum text")
+}

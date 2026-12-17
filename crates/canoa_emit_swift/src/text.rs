@@ -105,24 +105,9 @@ pub(crate) fn plain_name(name: &Name) -> String {
     }
 }
 
-// spec gap: MOD5 says that a `public` function or variable is `camelCase` in Swift, and gives no rule for the
-// conversion; here each `_` after the first character goes, and the character after it becomes upper case.
 /// The name of a `public` declaration by the fixed rule of MOD5: `area_of` is `areaOf`.
 pub(crate) fn public_name(name: &Name) -> String {
-    let name = plain_name(name);
-    let mut out = String::with_capacity(name.len());
-    let mut upper = false;
-    for c in name.chars() {
-        if c == '_' && !out.is_empty() {
-            upper = true;
-        } else if upper {
-            out.extend(c.to_uppercase());
-            upper = false;
-        } else {
-            out.push(c);
-        }
-    }
-    out
+    canoa_base::native_camel_name(&plain_name(name))
 }
 
 /// A string literal from its scalars (section 8.3).
@@ -180,43 +165,7 @@ pub(crate) use canoa_ir::float_text;
 
 /// Swift standard names used by generated declarations (target section 3.4, L1).
 pub(crate) fn standard_name(name: &str) -> String {
-    const L1: &[&str] = &[
-        "Any",
-        "AnyObject",
-        "Array",
-        "Bool",
-        "CaseIterable",
-        "Character",
-        "CommandLine",
-        "Double",
-        "Equatable",
-        "Error",
-        "Float",
-        "Hashable",
-        "Hasher",
-        "Int",
-        "Int8",
-        "Int16",
-        "Int32",
-        "Int64",
-        "MainActor",
-        "Never",
-        "Optional",
-        "Result",
-        "Sendable",
-        "String",
-        "Substring",
-        "Swift",
-        "Task",
-        "UInt",
-        "UInt8",
-        "UInt16",
-        "UInt32",
-        "UInt64",
-        "Unicode",
-        "Void",
-        "exit",
-    ];
+    const L1: &[&str] = canoa_base::SWIFT_STANDARD_NAMES;
     if L1.contains(&name) {
         format!("cn_{name}")
     } else {
@@ -226,27 +175,7 @@ pub(crate) fn standard_name(name: &str) -> String {
 
 /// L2 affects exported top-level names; members and private names retain their spelling.
 pub(crate) fn export_name(name: &str) -> String {
-    const L2: &[&str] = &[
-        "Android",
-        "ArraySlice",
-        "Darwin",
-        "Glibc",
-        "IteratorProtocol",
-        "Musl",
-        "ObjectIdentifier",
-        "Sequence",
-        "UTF8",
-        "UnsafeBufferPointer",
-        "UnsafeMutableBufferPointer",
-        "UnsafeMutablePointer",
-        "UnsafeMutableRawBufferPointer",
-        "UnsafeRawBufferPointer",
-        "UnsafeRawPointer",
-        "_Concurrency",
-        "fatalError",
-        "isKnownUniquelyReferenced",
-        "withUnsafeMutableBytes",
-    ];
+    const L2: &[&str] = canoa_base::SWIFT_RUNTIME_NAMES;
     if L2.contains(&name) {
         format!("cn_{name}")
     } else {
@@ -297,7 +226,7 @@ mod tests {
         assert_eq!(name("area_of"), "areaOf");
         assert_eq!(name("areaOf"), "areaOf");
         assert_eq!(name("_hidden_name"), "_hiddenName");
-        assert_eq!(name("x_1"), "x1");
+        assert_eq!(name("x_1"), "x_1");
     }
 
     #[test]

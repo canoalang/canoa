@@ -10,9 +10,15 @@ pub(crate) const USAGE: &str = "\
 Usage: canoa <command> [options]
 
 Commands:
+  lsp      Run the Canoa language server over stdio
+  service  Run the build service over stdio (--stdio required)
+  new      Create a project from an embedded template
   init     Add Canoa files and print host-project integration steps
   check    Check the project: syntax, names and types
   build    Build the project into the code of its targets
+  test     Build and compare tests across configured scratch hosts
+  run      Build and run the entry module in a scratch host
+  sync     Update recorded APIs and editor declarations without source output
   watch    Build now and rebuild changed sources until Ctrl-C
   fmt      Format source files; --check reports changes without writing
   fix      Apply safe fixes to source files (default: the root package)
@@ -22,19 +28,63 @@ Options:
   --timings                     Print the time of each phase
   --help                        Print this text
 
+Options of check:
+  --compile         Also invoke native target compilers (missing tools are errors)
+
 Options of build:
   --target <t>       Build one target of canoa.json: ts, rust, swift or kotlin
   --out-dir <dir>    Write the files of that target into this folder
   --debug            Build in debug mode (the default)
   --release          Build in release mode
 
+Options of run:
+  --target <t>       Run one target (default: first configured target)
+  --debug | --release  Build in debug mode (the default) or release mode
+  --ownership on|off  Enable ownership optimizations (default: on)
+  --facts normal|conservative  Select inferred or conservative facts
+  -- <args>...       Pass the remaining arguments to the program
+
+Options of test:
+  --target <t>       Test one target (default: configured ts, rust, swift, kotlin)
+  --debug | --release  Build in debug mode (the default) or release mode
+  --ownership on|off  Enable ownership optimizations (default: on)
+  --facts normal|conservative  Select inferred or conservative facts
+
+Options of new:
+  <dir>             Create a new or empty folder
+  --template <name>  Required: web, api, swift, kotlin, library or workspace
+  --ext cn|canoa     Source extension (default: cn)
+  --ios             Add the SwiftUI app (swift or workspace)
+  --android         Add the Android app (kotlin or workspace)
+
 Options of init:
   --ext cn|canoa     Extension of starter source files (default: cn)
 ";
 
+pub(crate) const NEW_USAGE: &str = "Usage: canoa new <dir> --template web|api|swift|kotlin|library|workspace [options]\n\n  --template <name>             Required project template\n  --ext cn|canoa                Source extension (default: cn)\n  --ios                        Add a SwiftUI app (swift or workspace)\n  --android                    Add an Android app (kotlin or workspace)\n  --message-format human|json   Output format (default: human)\n  --timings                    Print write timing\n  --help                       Print this text\n";
+
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Command {
     Check,
+    New {
+        directory: Option<PathBuf>,
+        template: Option<String>,
+        extension: String,
+        ios: bool,
+        android: bool,
+    },
+    Test {
+        target: Option<Target>,
+        debug: bool,
+    },
+    Run {
+        target: Option<Target>,
+        debug: bool,
+        arguments: Vec<OsString>,
+    },
+    Sync {
+        debug: bool,
+    },
     Init {
         extension: String,
     },
@@ -64,6 +114,7 @@ pub(crate) struct Args {
     pub timings: bool,
     pub ownership: bool,
     pub facts: FactsMode,
+    pub compile: bool,
 }
 
 /// `None` for `--help`.
@@ -82,6 +133,23 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
     }
     let mut command = match first.to_str() {
         Some("check") => Command::Check,
+        Some("new") => Command::New {
+            directory: None,
+            template: None,
+            extension: "cn".into(),
+            ios: false,
+            android: false,
+        },
+        Some("test") => Command::Test {
+            target: None,
+            debug: true,
+        },
+        Some("run") => Command::Run {
+            target: None,
+            debug: true,
+            arguments: Vec::new(),
+        },
+        Some("sync") => Command::Sync { debug: true },
         Some("init") => Command::Init {
             extension: "cn".into(),
         },
@@ -105,12 +173,24 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
     let mut parser = lexopt::Parser::from_args(args);
     let mut json = false;
     let mut timings = false;
+    let mut compile = false;
     let mut ownership = true;
     let mut facts = FactsMode::Inferred;
     let mut seen = std::collections::HashSet::new();
     let mut mode = None;
     let mut operand = None;
-    while let Some(arg) = parser.next()? {
+    loop {
+        if let Command::Run { arguments, .. } = &mut command
+            && let Some(mut raw) = parser.try_raw_args()
+            && raw.peek().is_some_and(|argument| argument == "--")
+        {
+            raw.next();
+            arguments.extend(raw);
+            break;
+        }
+        let Some(arg) = parser.next()? else {
+            break;
+        };
         match arg {
             Long("help") => {
                 if parser.optional_value().is_some() {
@@ -137,7 +217,20 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                         };
                     }
                     ("timings", _) => timings = true,
-                    ("ext", Command::Init { extension }) => {
+                    ("compile", Command::Check) => compile = true,
+                    ("template", Command::New { template, .. }) => {
+                        let value = parser.value()?.string()?;
+                        if !matches!(
+                            value.as_str(),
+                            "web" | "api" | "swift" | "kotlin" | "library" | "workspace"
+                        ) {
+                            return Err(format!("unknown template `{value}`: use `web`, `api`, `swift`, `kotlin`, `library` or `workspace`").into());
+                        }
+                        *template = Some(value);
+                    }
+                    ("ios", Command::New { ios, .. }) => *ios = true,
+                    ("android", Command::New { android, .. }) => *android = true,
+                    ("ext", Command::Init { extension } | Command::New { extension, .. }) => {
                         let value = parser.value()?.string()?;
                         if !matches!(value.as_str(), "cn" | "canoa") {
                             return Err(format!(
@@ -148,7 +241,13 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                         *extension = value;
                     }
                     ("check", Command::Format { check, .. }) => *check = true,
-                    ("ownership", Command::Build { .. } | Command::Watch { .. }) => {
+                    (
+                        "ownership",
+                        Command::Build { .. }
+                        | Command::Watch { .. }
+                        | Command::Run { .. }
+                        | Command::Test { .. },
+                    ) => {
                         ownership = match parser.value()?.string()?.as_str() {
                             "on" => true,
                             "off" => false,
@@ -160,7 +259,13 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                             }
                         };
                     }
-                    ("facts", Command::Build { .. } | Command::Watch { .. }) => {
+                    (
+                        "facts",
+                        Command::Build { .. }
+                        | Command::Watch { .. }
+                        | Command::Run { .. }
+                        | Command::Test { .. },
+                    ) => {
                         facts =
                             match parser.value()?.string()?.as_str() {
                                 "normal" => FactsMode::Inferred,
@@ -171,7 +276,13 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                                 .into()),
                             };
                     }
-                    ("target", Command::Build { target, .. } | Command::Watch { target, .. }) => {
+                    (
+                        "target",
+                        Command::Build { target, .. }
+                        | Command::Watch { target, .. }
+                        | Command::Run { target, .. }
+                        | Command::Test { target, .. },
+                    ) => {
                         let value = parser.value()?.string()?;
                         *target = Some(target_by_name(&value).ok_or_else(|| {
                             format!(
@@ -187,7 +298,11 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                     }
                     (
                         "debug" | "release",
-                        Command::Build { debug, .. } | Command::Watch { debug, .. },
+                        Command::Build { debug, .. }
+                        | Command::Watch { debug, .. }
+                        | Command::Sync { debug }
+                        | Command::Run { debug, .. }
+                        | Command::Test { debug, .. },
                     ) => {
                         if let Some(previous) = mode {
                             return Err(format!("`--{name}` excludes `--{previous}`").into());
@@ -201,6 +316,12 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
             Value(value) => {
                 if let Command::Fix { files } | Command::Format { files, .. } = &mut command {
                     files.push(value.into());
+                } else if let Command::New { directory, .. } = &mut command {
+                    if directory.is_some() {
+                        operand.get_or_insert(value);
+                    } else {
+                        *directory = Some(value.into());
+                    }
                 } else {
                     operand.get_or_insert(value);
                 }
@@ -210,6 +331,33 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
     }
     if let Some(value) = operand {
         return Err(Value(value).unexpected());
+    }
+    if let Command::New {
+        directory,
+        template,
+        ios,
+        android,
+        ..
+    } = &command
+    {
+        if directory.is_none() {
+            return Err("`canoa new` needs one folder".into());
+        }
+        if directory
+            .as_ref()
+            .is_some_and(|directory| directory.as_os_str().is_empty())
+        {
+            return Err("the project folder cannot be empty".into());
+        }
+        let template = template
+            .as_deref()
+            .ok_or("`canoa new` needs `--template`")?;
+        if *ios && !matches!(template, "swift" | "workspace") {
+            return Err("`--ios` needs `--template swift` or `--template workspace`".into());
+        }
+        if *android && !matches!(template, "kotlin" | "workspace") {
+            return Err("`--android` needs `--template kotlin` or `--template workspace`".into());
+        }
     }
     if let Command::Build {
         target: None,
@@ -230,6 +378,7 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
         timings,
         ownership,
         facts,
+        compile,
     }))
 }
 
@@ -246,6 +395,86 @@ mod tests {
             Ok(None) => "help".into(),
             Err(error) => format!("error: {error}"),
         }
+    }
+
+    #[test]
+    fn run_preserves_arguments_after_the_separator_and_accepts_build_modes() {
+        let parsed = parse(
+            [
+                "run",
+                "--target=rust",
+                "--release",
+                "--ownership",
+                "off",
+                "--facts=conservative",
+                "--",
+                "--help",
+                "two words",
+                "--target",
+                "ts",
+                "",
+            ]
+            .map(OsString::from)
+            .to_vec(),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            parsed.command,
+            Command::Run {
+                target: Some(Target::Rust),
+                debug: false,
+                arguments: ["--help", "two words", "--target", "ts", ""]
+                    .map(OsString::from)
+                    .to_vec()
+            }
+        );
+        assert!(!parsed.ownership);
+        assert_eq!(parsed.facts, FactsMode::Conservative);
+        for command in [
+            "run extra",
+            "run --out-dir out",
+            "run --compile",
+            "run --target bad",
+            "run --target rust --target ts",
+            "run --debug --release",
+            "run --unknown --help",
+        ] {
+            assert!(args(command).starts_with("error:"), "{command}");
+        }
+        assert_eq!(args("run --help --unknown"), "help");
+        assert!(USAGE.contains("run"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_keeps_non_utf8_program_arguments() {
+        use std::os::unix::ffi::OsStringExt;
+        let argument = OsString::from_vec(vec![0xff, b'x']);
+        let parsed = parse(vec!["run".into(), "--".into(), argument.clone()])
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(parsed.command, Command::Run { arguments, .. } if arguments == vec![argument])
+        );
+    }
+
+    #[test]
+    fn compile_is_a_check_only_boolean_flag() {
+        let parsed = parse(["check", "--compile"].map(OsString::from).to_vec())
+            .unwrap()
+            .unwrap();
+        assert!(parsed.compile);
+        for command in [
+            "check --compile --compile",
+            "check --compile=true",
+            "build --compile",
+            "watch --compile",
+            "fmt --compile",
+        ] {
+            assert!(args(command).starts_with("error:"), "{command}");
+        }
+        assert!(USAGE.contains("--compile"));
     }
 
     #[test]
@@ -299,10 +528,10 @@ mod tests {
             args("check --help"),
         ];
         expect![[r#"
-            Args { command: Check, json: false, timings: false, ownership: true, facts: Inferred }
-            Args { command: Check, json: true, timings: true, ownership: true, facts: Inferred }
-            Args { command: Build { target: Some(Rust), out_dir: Some("gen"), debug: false }, json: false, timings: false, ownership: true, facts: Inferred }
-            Args { command: Build { target: Some(Kotlin), out_dir: None, debug: true }, json: false, timings: false, ownership: true, facts: Inferred }
+            Args { command: Check, json: false, timings: false, ownership: true, facts: Inferred, compile: false }
+            Args { command: Check, json: true, timings: true, ownership: true, facts: Inferred, compile: false }
+            Args { command: Build { target: Some(Rust), out_dir: Some("gen"), debug: false }, json: false, timings: false, ownership: true, facts: Inferred, compile: false }
+            Args { command: Build { target: Some(Kotlin), out_dir: None, debug: true }, json: false, timings: false, ownership: true, facts: Inferred, compile: false }
             help"#]]
         .assert_eq(&out.join("\n"));
     }
@@ -311,7 +540,7 @@ mod tests {
     fn wrong_arguments_are_errors() {
         let out = [
             args(""),
-            args("run"),
+            args("unknown"),
             args("check --target ts"),
             args("build --target go"),
             args("check --message-format xml"),
@@ -321,7 +550,7 @@ mod tests {
         ];
         expect![[r#"
             error: no command: use `canoa check` or `canoa build`
-            error: unknown command `run`
+            error: unknown command `unknown`
             error: unknown flag `--target`
             error: unknown target `go`: use `ts`, `rust`, `swift` or `kotlin`
             error: unknown message format `xml`: use `human` or `json`
@@ -401,5 +630,161 @@ mod tests {
         ] {
             assert!(args(line).starts_with("error:"), "{line}");
         }
+    }
+}
+
+#[cfg(test)]
+mod sync_arguments_tests {
+    use super::*;
+    fn parsed(flags: &[&str]) -> Result<Option<Args>, lexopt::Error> {
+        parse(flags.iter().map(OsString::from).collect())
+    }
+    #[test]
+    fn sync_accepts_modes_and_common_options_without_source_output_flags() {
+        let args = parsed(&["sync", "--release", "--timings", "--message-format=json"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(args.command, Command::Sync { debug: false });
+        assert!(args.json && args.timings);
+        assert_eq!(
+            parsed(&["sync"]).unwrap().unwrap().command,
+            Command::Sync { debug: true }
+        );
+        for flags in [
+            vec!["sync", "--target", "ts"],
+            vec!["sync", "--out-dir", "out"],
+            vec!["sync", "--compile"],
+            vec!["sync", "--ownership", "off"],
+            vec!["sync", "extra"],
+            vec!["sync", "--debug", "--release"],
+        ] {
+            assert!(parsed(&flags).is_err(), "{flags:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod test_command_tests {
+    use super::*;
+    fn arguments(words: &[&str]) -> Vec<OsString> {
+        words.iter().map(OsString::from).collect()
+    }
+    #[test]
+    fn test_flags_select_one_target_and_preserve_modes() {
+        let args = parse(arguments(&[
+            "test",
+            "--target",
+            "swift",
+            "--release",
+            "--ownership",
+            "off",
+            "--facts",
+            "conservative",
+            "--message-format",
+            "json",
+            "--timings",
+        ]))
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            args.command,
+            Command::Test {
+                target: Some(Target::Swift),
+                debug: false
+            }
+        );
+        assert!(!args.ownership);
+        assert_eq!(args.facts, FactsMode::Conservative);
+        assert!(args.json && args.timings);
+        assert_eq!(
+            parse(arguments(&["test"])).unwrap().unwrap().command,
+            Command::Test {
+                target: None,
+                debug: true
+            }
+        );
+    }
+    #[test]
+    fn tests_reject_program_arguments_and_unrelated_flags() {
+        for words in [
+            vec!["test", "argument"],
+            vec!["test", "--", "argument"],
+            vec!["test", "--out-dir", "out"],
+            vec!["test", "--compile"],
+            vec!["test", "--debug", "--release"],
+            vec!["test", "--target", "other"],
+        ] {
+            assert!(parse(arguments(&words)).is_err(), "{words:?}");
+        }
+        assert!(parse(arguments(&["test", "--help"])).unwrap().is_none());
+    }
+}
+
+#[cfg(test)]
+mod new_command_tests {
+    use super::*;
+    fn parse_words(words: &[&str]) -> Result<Option<Args>, lexopt::Error> {
+        parse(words.iter().map(OsString::from).collect())
+    }
+    #[test]
+    fn new_requires_a_folder_and_template_but_accepts_either_operand_order() {
+        for words in [
+            vec![
+                "new",
+                "hello",
+                "--template",
+                "swift",
+                "--ios",
+                "--ext",
+                "canoa",
+            ],
+            vec![
+                "new",
+                "--template",
+                "swift",
+                "--ext",
+                "canoa",
+                "--ios",
+                "hello",
+            ],
+        ] {
+            let args = parse_words(&words).unwrap().unwrap();
+            assert_eq!(
+                args.command,
+                Command::New {
+                    directory: Some("hello".into()),
+                    template: Some("swift".into()),
+                    extension: "canoa".into(),
+                    ios: true,
+                    android: false
+                }
+            );
+        }
+        for words in [
+            vec!["new"],
+            vec!["new", "hello"],
+            vec!["new", "--template", "library"],
+            vec!["new", "a", "b", "--template", "library"],
+            vec!["new", "", "--template", "library"],
+            vec!["new", "a", "--template", "library", "--ios"],
+            vec!["new", "a", "--template", "swift", "--android"],
+            vec!["new", "a", "--template", "kotlin", "--ios"],
+            vec!["new", "a", "--template", "other"],
+            vec!["new", "a", "--template", "swift", "--template", "swift"],
+        ] {
+            assert!(parse_words(&words).is_err(), "{words:?}");
+        }
+    }
+    #[test]
+    fn new_help_preserves_left_to_right_error_priority_and_raw_operands() {
+        assert!(parse_words(&["new", "--help", "--bad"]).unwrap().is_none());
+        assert!(parse_words(&["new", "--bad", "--help"]).is_err());
+        assert!(parse_words(&["new", "--ios", "--help"]).unwrap().is_none());
+        assert!(parse_words(&["new", "a", "b", "--help"]).unwrap().is_none());
+        assert!(parse_words(&["new", "", "--help"]).unwrap().is_none());
+        assert!(
+            matches!(parse_words(&["new", "--template", "workspace", "--ios", "--android", "--", "-app"]).unwrap().unwrap().command, Command::New { directory: Some(path), ios: true, android: true, .. } if path == std::path::Path::new("-app"))
+        );
+        assert!(parse_words(&["new", "x", "--template", "library", "--release"]).is_err());
     }
 }

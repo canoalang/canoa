@@ -40,6 +40,8 @@ pub struct EmitOptions {
     /// With a name space, `project_files` writes no native entry: the conformance build writes one
     /// entry for all its cases.
     pub namespace: Option<Box<str>>,
+    /// Workspace directories and names of dependency packages, for disk TypeScript paths.
+    pub dependencies: Vec<(Box<str>, Box<str>)>,
     pub tests: bool,
     /// TypeScript in Vite: imports keep the id `./util.cn`; else they name the file `./util.cn.ts` (TGT2).
     pub vite: bool,
@@ -58,6 +60,7 @@ pub struct EmitOptions {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TestMeta {
+    pub index: u32,
     pub name: Box<str>,
     pub line: u32,
     pub is_async: bool,

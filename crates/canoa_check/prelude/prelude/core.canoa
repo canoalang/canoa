@@ -10,3 +10,28 @@ fn assert(condition: bool, message?: string)
 
 @intrinsic("core.trap")
 fn trap(message: string): never
+
+@intrinsic("core.assertEqual")
+fn assertEqual<T extends Equatable & Display>(actual: T, expected: T)
+
+@intrinsic("type.Result")
+enum Result<T, E> {
+  Ok(value: T),
+  Err(error: E),
+}
+
+@intrinsic("type.Error")
+type Error
+
+impl Error {
+  @intrinsic("error.construct")
+  fn construct(message: string): Error
+
+  @property
+  @intrinsic("error.name")
+  fn name(self): string
+
+  @property
+  @intrinsic("error.message")
+  fn message(self): string
+}

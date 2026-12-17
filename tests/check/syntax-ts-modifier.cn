@@ -1,0 +1,2 @@
+type Values = readonly int[] //~ ts-modifier
+export fn main() {}

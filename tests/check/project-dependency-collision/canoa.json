@@ -1,0 +1,1 @@
+{"name":"app","src":".","dependencies":{"some-name":"one","some_name":"two"},"targets":{"rust":{}}} //~ package-name-collision

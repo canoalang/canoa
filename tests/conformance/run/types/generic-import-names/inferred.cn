@@ -1,0 +1,12 @@
+import { box as makeFirst } from "./first"
+import { box as makeSecond } from "./second"
+
+export fn inferredLength(): int {
+  const first = makeFirst([1])
+  const second = makeSecond([2])
+  let copiedFirst = first
+  let copiedSecond = second
+  copiedFirst.value.push(3)
+  copiedSecond.other.push(4)
+  return first.value.length + second.other.length
+}

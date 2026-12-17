@@ -26,7 +26,7 @@ const val RATIO: Double = 0.5
 private const val FLAG: Boolean = true
 
 // src/main.cn:27
-private val cn_cell_table = CnCell<Long>("table") {
+private val cn_cell_table = CnCell<Long>("table", false) {
     val base: Long = LIMIT
     cnPrint { cn_o -> cn_o.append("init table") }
     return@CnCell cnIntMul(base, 3L)
@@ -34,7 +34,7 @@ private val cn_cell_table = CnCell<Long>("table") {
 private fun cn_get_table(): CnCell<Long> = cn_cell_table.use()
 
 // src/main.cn:31
-private val cn_cell_lazyText = CnCell<String>("lazyText") {
+private val cn_cell_lazyText = CnCell<String>("lazyText", false) {
     return@CnCell StringBuilder(17).append("t").append(LIMIT).toString()
 }
 fun cn_get_lazyText(): CnCell<String> = cn_cell_lazyText.use()

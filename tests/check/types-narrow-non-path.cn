@@ -1,5 +1,5 @@
-type User = { name: string }
-type Root = { child?: User }
+export type User = { name: string }
+export type Root = { child?: User }
 
 fn get(value: User?): User? {
   return value

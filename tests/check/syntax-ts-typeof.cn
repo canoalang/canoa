@@ -1,0 +1,1 @@
+export fn main() { print(typeof 1) } //~ ts-typeof

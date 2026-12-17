@@ -1,0 +1,29 @@
+export type User = { name: string }
+export type Box<T> = { value: T }
+export enum Only<T> { Value(value: T) }
+export enum Choice<T> { Empty, Value(value: T) }
+export enum State: string { Ready = "ready" }
+
+export fn text<T extends Display>(value: T): string {
+  return string(value)
+}
+
+export fn template<T extends Display>(value: T): string {
+  return `value: ${value}`
+}
+
+export fn write<T extends Display>(value: T) {
+  print(value)
+}
+
+export fn boxed<T extends Display>(value: Box<T>): string {
+  return text(value)
+}
+
+export fn arrayText<T extends Display>(value: T[]): string {
+  return text(value)
+}
+
+export fn choiceText<T extends Display>(value: Choice<T>): string {
+  return text(value)
+}

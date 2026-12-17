@@ -1,0 +1,7 @@
+{
+  "name": "<name>",
+  "src": "src/main/canoa",
+  "targets": {
+    "kotlin": { "package": "dev.example.<n>", "platform": "jvm" }
+  }
+}

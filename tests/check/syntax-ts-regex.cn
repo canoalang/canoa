@@ -1,0 +1,9 @@
+export fn expressions(value: string) {
+  const pattern = /a+/g //~ ts-regex
+  _ = pattern
+  _ = value.match(/a+/) //~ ts-regex
+  _ = value.search(/a/) //~ ts-regex
+  _ = value.replace(/a/g, "b") //~ ts-regex
+  _ = value.split(/,\s*/) //~ ts-regex
+  _ = `${/x/}` //~ ts-regex
+}

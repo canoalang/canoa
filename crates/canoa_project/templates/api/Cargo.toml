@@ -1,0 +1,20 @@
+# Cargo.toml
+[package]
+name = "api"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+
+[dependencies]
+# Native dependencies of the runtime parts that the program uses (TGT6). `canoa check` names a missing line.
+tokio = { version = "1.54", features = ["rt", "sync", "time", "net"] }
+hyper = { version = "1.13", features = ["server", "http1"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
+http-body-util = "0.1.5"
+
+# The release flags of the benchmarks (TGT6).
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1

@@ -1,0 +1,50 @@
+export type Box<T> = { value: T }
+export type EqBox<T extends Equatable> = { value: T }
+export type Maybe<T> = { value: T? }
+
+export fn missingArguments(value: Box) { //~ missing-type-arguments
+  _ = value
+}
+
+export fn extraArguments(value: Box<int, string>) { //~ type-argument-count
+  _ = value
+}
+
+export fn wrongField() {
+  const value: Box<int> = { value: "wrong" } //~ type-mismatch
+  _ = value
+}
+
+export fn missingBound<U>(value: EqBox<U>) { //~ constraint-not-met
+  _ = value
+}
+
+export fn nestedOptional(value: Maybe<int?>) { //~ optional-type-argument
+  _ = value
+}
+
+export fn missingEquality<T>(left: Box<T>, right: Box<T>): bool {
+  return left == right //~ not-equatable
+}
+
+type Hidden<T> = { value: T }
+export type Exposed<T> = { inner: Hidden<T> } //~ private-type-in-export
+
+export fn privateParameter(value: Hidden<int>) { //~ private-type-in-export
+  _ = value
+}
+
+export type Other<T> = { value: T }
+
+export fn differentNominal(other: Other<int>) {
+  const value: Box<int> = other //~ type-mismatch
+  _ = value
+}
+
+export fn voidArgument(value: Box<void>) { //~ void-value
+  _ = value
+}
+
+export fn nestedVoidArgument(value: Box<Box<void>>) { //~ void-value
+  _ = value
+}

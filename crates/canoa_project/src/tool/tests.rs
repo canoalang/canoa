@@ -1,0 +1,182 @@
+use super::*;
+use crate::{BuildOptions, FactsMode, Files, Goal, Request, Workspace};
+use canoa_ir::{CodeWriter, Origin};
+
+fn fixture(text: &str) -> (Arc<Snapshot>, Built, FileId) {
+    let mut workspace = Workspace::new(1);
+    workspace.set_text(
+        "canoa.json",
+        Arc::from(r#"{"targets":{"ts":{"platform":"node"}}}"#),
+    );
+    let file = workspace.set_text("src/main.cn", Arc::from(text));
+    let snapshot = workspace.snapshot();
+    let built = snapshot.build(&Request {
+        files: Files::All,
+        goal: Goal::Check,
+        options: BuildOptions {
+            debug: true,
+            ownership: true,
+            facts: FactsMode::Inferred,
+            probe: false,
+        },
+    });
+    (snapshot, built, file)
+}
+fn generated(built: &mut Built, file: FileId, source: &str, span: Span, kind: MapKind) {
+    let mut writer = CodeWriter::new("");
+    writer.text("// generated\n");
+    let origin = match kind {
+        MapKind::Raw => Origin::Raw(span),
+        MapKind::Source => Origin::Source(span),
+        MapKind::Made => Origin::Made(span),
+        MapKind::Host => Origin::Host(span),
+    };
+    writer.mapped(origin, |w| {
+        w.text(&source[span.start as usize..span.end as usize])
+    });
+    let output = writer.finish("main.cn.ts".into());
+    built.output_sources.insert(output.path.clone(), file);
+    built.outputs.push(output);
+}
+
+#[test]
+fn source_raw_made_and_unmapped_output_follow_distinct_contracts() {
+    let source = "ts`é😀missing`\nexport fn main() {}\n";
+    let (snapshot, _, file) = fixture(source);
+    for kind in [MapKind::Source, MapKind::Raw, MapKind::Made] {
+        let (_, mut built, _) = fixture(source);
+        generated(&mut built, file, source, Span::new(3, 16), kind);
+        let output = "main.cn.ts(2,4): error TS2304: Cannot find name 'missing'.";
+        let result = map_tool_errors(Tool::Tsc, output, &snapshot, &built, |_| {
+            ToolFile::Generated("main.cn.ts".into())
+        });
+        let (place, diagnostic) = &result[0];
+        assert_eq!(*place, ToolPlace::File(file));
+        assert_eq!(diagnostic.source(), "tsc");
+        match kind {
+            MapKind::Source => assert_eq!(diagnostic.span, Span::new(3, 16)),
+            MapKind::Raw => {
+                assert_eq!(diagnostic.span, Span::new(9, 9));
+                assert_eq!(diagnostic.labels.len(), 1);
+            }
+            MapKind::Made => {
+                assert_eq!(diagnostic.code, Code(2));
+                assert!(diagnostic.notes.last().unwrap().contains("bug of Canoa"));
+            }
+            MapKind::Host => unreachable!(),
+        }
+        let result = map_tool_errors(
+            Tool::Tsc,
+            "main.cn.ts(1,1): error TS1234: helper rejected",
+            &snapshot,
+            &built,
+            |_| ToolFile::Generated("main.cn.ts".into()),
+        );
+        assert_eq!(result[0].1.code, Code(2));
+        assert_eq!(result[0].1.span, Span::default());
+    }
+}
+
+#[test]
+fn host_references_keep_user_errors_and_native_details() {
+    let source = "extern fn share(): int\nexport fn main() {}\n";
+    let (snapshot, mut built, file) = fixture(source);
+    generated(&mut built, file, source, Span::new(10, 15), MapKind::Host);
+    let result = map_tool_errors(
+        Tool::Tsc,
+        "main.cn.ts(2,1): error TS2322: Type mismatch",
+        &snapshot,
+        &built,
+        |_| ToolFile::Generated("main.cn.ts".into()),
+    );
+    assert_eq!(result[0].1.code, Code(4601));
+    assert_eq!(result[0].1.span, Span::new(10, 15));
+    assert_eq!(
+        result[0].1.message,
+        "The host function `share` in `src/host.ts` does not match `extern fn share`."
+    );
+    assert_eq!(result[0].1.notes[1], "TS2322: Type mismatch");
+}
+
+#[test]
+fn native_positions_use_tool_encodings_and_preserve_notes() {
+    let (snapshot, built, _) = fixture("export fn main() {}");
+    let text: Arc<str> = Arc::from("a\r\né😀x\n");
+    let output = "C:/work tree/file.swift:2:4: warning: native warning\n  source context\nC:/work tree/file.swift:2:4: note: related detail\nerror: Build failed\n";
+    let result = map_tool_errors(Tool::Swift, output, &snapshot, &built, |path| {
+        ToolFile::Native(path.into(), text.clone())
+    });
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].1.span, Span::new(9, 9));
+    assert_eq!(result[0].1.code, Code(4602));
+    assert_eq!(
+        result[0].1.notes,
+        ["Reported by `swiftc`.", "related detail"]
+    );
+    let output = "e: file:///C:/work%20tree/file.kt:2:3 native error\nw: file:///C:/work%20tree/file.kt:999:999 far away\nBUILD FAILED\n";
+    let result = map_tool_errors(Tool::Gradle, output, &snapshot, &built, |path| {
+        assert_eq!(path, "C:/work tree/file.kt");
+        ToolFile::Native(path.into(), text.clone())
+    });
+    assert_eq!(result[0].1.span, Span::new(9, 9));
+    assert_eq!(
+        result[1].1.span,
+        Span::new(text.len() as u32, text.len() as u32)
+    );
+    let output =
+        "a(weird).ts(2,3): error TS2345: callback(): error text\nerror TS9999: no position\n";
+    let result = map_tool_errors(Tool::Tsc, output, &snapshot, &built, |path| {
+        assert_eq!(path, "a(weird).ts");
+        ToolFile::Native(path.into(), text.clone())
+    });
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].1.span, Span::new(9, 9));
+    assert_eq!(result[0].1.message, "TS2345: callback(): error text");
+}
+
+#[test]
+fn rust_primary_byte_ranges_and_children_use_machine_json() {
+    let (snapshot, built, _) = fixture("export fn main() {}");
+    let output = r#"{"reason":"compiler-message","message":{"level":"error","message":"wrong type","code":{"code":"E0308"},"spans":[{"file_name":"host.rs","byte_start":1,"byte_end":4,"is_primary":true}],"children":[{"level":"note","message":"required here"},{"level":"help","message":"convert it"}]}}"#;
+    let text: Arc<str> = Arc::from("é😀x");
+    let result = map_tool_errors(Tool::Cargo, output, &snapshot, &built, |path| {
+        ToolFile::Native(path.into(), text.clone())
+    });
+    assert_eq!(result[0].1.span, Span::new(2, 6));
+    assert_eq!(result[0].1.message, "E0308: wrong type");
+    assert_eq!(
+        result[0].1.notes,
+        ["Reported by `rustc`.", "required here", "convert it"]
+    );
+    let summary =
+        r#"{"level":"error","message":"aborting due to 1 error","spans":[],"children":[]}"#;
+    assert!(
+        map_tool_errors(Tool::Cargo, summary, &snapshot, &built, |_| panic!(
+            "unpositioned messages must be ignored"
+        ))
+        .is_empty()
+    );
+}
+
+#[test]
+fn warnings_in_made_code_remain_warnings_with_a_bug_note() {
+    let source = "export fn main() {}";
+    let (snapshot, mut built, file) = fixture(source);
+    generated(
+        &mut built,
+        file,
+        source,
+        Span::new(0, source.len() as u32),
+        MapKind::Made,
+    );
+    let result = map_tool_errors(
+        Tool::Tsc,
+        "main.cn.ts(2,1): warning TS9999: warning",
+        &snapshot,
+        &built,
+        |_| ToolFile::Generated("main.cn.ts".into()),
+    );
+    assert_eq!(result[0].1.code, Code(4602));
+    assert_eq!(result[0].1.severity, Severity::Warning);
+    assert!(result[0].1.notes.last().unwrap().contains("bug of Canoa"));
+}

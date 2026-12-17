@@ -1,0 +1,2 @@
+fn value<T>(item: T): T where T: Equatable { return item } //~ where-clause
+export fn main() {}

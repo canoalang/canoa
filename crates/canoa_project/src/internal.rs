@@ -89,6 +89,7 @@ fn empty_hir(file: FileId, text: &str, panic: Diagnostic) -> FileHir {
         },
         lines: LineIndex::new(text),
         syntax_errors: Vec::new(),
+        syntax_diagnostics: Vec::new(),
         diagnostics: vec![panic],
     }
 }
@@ -114,8 +115,10 @@ pub(crate) fn error_types(hir: &FileHir, panic: Diagnostic) -> FileTypes {
             match_subjects: Default::default(),
             pattern_variants: Default::default(),
             variant_tests: Default::default(),
+            narrowed_variants: Default::default(),
             pattern_fields: Default::default(),
             locals: filled(body.locals.len(), error),
+            type_args: Default::default(),
             res: filled(body.exprs.len(), None),
             cfg: Cfg { blocks, entry },
         }

@@ -1,5 +1,5 @@
-type Leaf = { text: string }
-type Root = { leaf?: Leaf }
+export type Leaf = { text: string }
+export type Root = { leaf?: Leaf }
 
 export fn bad(value: Root?) {
   print(value?.leaf.text) //~ optional-member

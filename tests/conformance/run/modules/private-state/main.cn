@@ -1,0 +1,8 @@
+import { reset, advance, verify } from "./counter"
+
+export fn main() {
+  reset()
+  assert(advance() == 4)
+  verify()
+  print("ok private state")
+}

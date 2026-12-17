@@ -103,6 +103,7 @@ impl Module<'_> {
                 let mut func = self.comparison_head(ty);
                 func.vis = i::Vis::Export;
                 i::ItemRef::Other(self.out.others.push(i::OtherItem {
+                    local_name: None,
                     module,
                     source,
                     kind: i::OtherKind::Derived(i::Derived {
@@ -163,6 +164,7 @@ impl Module<'_> {
             })
             .collect();
         i::Func {
+            type_params: Vec::new(),
             name: i::Name::Made(i::MadeName::Derived {
                 kind: i::DerivedKind::Cmp,
                 of,
@@ -354,7 +356,7 @@ impl Module<'_> {
                         origin,
                     ));
                 }
-                i::Type::Int | i::Type::Float | i::Type::String => {
+                i::Type::Int | i::Type::Float | i::Type::String | i::Type::Char => {
                     if self.out.types[ty] == i::Type::Float {
                         let both_nan = expr(
                             i::ExprKind::Cond {
@@ -487,7 +489,9 @@ impl Module<'_> {
                         func.body.stmts.extend(stmts);
                     }
                 }
-                i::Type::Optional(_) => unreachable!("optionals have no order"),
+                i::Type::Param(_) | i::Type::Optional(_) => unreachable!(
+                    "type parameters use hidden comparison and optionals have no order"
+                ),
             }
             if !matches!(
                 func.body.stmts.last().map(|stmt| &stmt.kind),

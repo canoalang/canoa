@@ -22,7 +22,7 @@ fun cn_b_add_twice(a: Long, b: Double): Double {
 }
 
 // src/main.cn:11
-fun greet(name: String) = cnEntry { cn_b_greet(name) }
+fun greet(name: String) = cnEntry { cn_b_greet(cnStringIn(name)) }
 fun cn_b_greet(name: String) {
     cnPrint { cn_o -> cn_o.append("hello ").append(name) }
 }
@@ -33,7 +33,7 @@ fun twice(x: Double): Double {
 }
 
 // src/main.cn:19
-fun fail(message: String): Nothing = cnEntry { cn_b_fail(message) }
+fun fail(message: String): Nothing = cnEntry { cn_b_fail(cnStringIn(message)) }
 fun cn_b_fail(message: String): Nothing {
     cnTrap(message)
 }

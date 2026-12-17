@@ -1,0 +1,23 @@
+1
+2
+later
+value 12
+1
+2
+error stop
+1
+2
+error stop
+4
+value 4
+value 5
+value 2
+6
+7
+error stop
+value 7
+error inline
+original
+copied
+8
+5

@@ -9,9 +9,15 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
     let copy_targets: FxHashMap<_, _> = ir
         .copy_fns
         .iter()
-        .filter_map(|copy| match copy.callee {
-            Callee::Fn(reference) => Some((copy.of, reference)),
-            _ => None,
+        .map(|copy| {
+            let mut references = Vec::new();
+            if let Callee::Fn(reference) = copy.callee {
+                references.push(reference);
+            }
+            for argument in &copy.hidden {
+                dictionary_items(argument, &mut |reference| references.push(reference));
+            }
+            (copy.of, references)
         })
         .collect();
     let mut copy_uses = vec![Vec::new(); ir.items.len()];
@@ -26,8 +32,11 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
             &mut |ty| copy_uses[index].push(ty),
         );
         for ty in &copy_uses[index] {
-            if let Some(ItemRef::Own(id)) = copy_targets.get(ty) {
-                edges[index].push(*id);
+            if let Some(references) = copy_targets.get(ty) {
+                edges[index].extend(references.iter().filter_map(|reference| match reference {
+                    ItemRef::Own(id) => Some(*id),
+                    _ => None,
+                }));
             }
         }
         let root = match &item.kind {
@@ -38,7 +47,7 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
             ItemKind::Main(_) => true,
             ItemKind::Type(id) => ir.decls[*id].vis != Vis::Private,
         };
-        if root {
+        if root || ir.tests.iter().any(|test| test.item.0 as usize == index) {
             kept[index] = true;
             work.push(ItemId(index as u32));
         }
@@ -107,23 +116,37 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
             *id = mapped;
         }
     };
+    for test in &mut ir.tests {
+        test.item = own[test.item.0 as usize].expect("test root retained");
+    }
     remap_references(ir, &mut remap);
     ir.others = others;
     let mut printed_others = FxHashSet::default();
+    let native_copies: FxHashSet<_> = ir.others.iter().filter_map(|(id, item)| matches!(&item.kind, OtherKind::Derived(derived) if derived.native && derived.kind == DerivedKind::Copy).then_some(id)).collect();
     for item in &mut ir.items {
-        refs(
+        refs_for(
             item,
             &mut |reference| {
-                if let ItemRef::Other(id) = reference {
+                if let ItemRef::Other(id) = reference
+                    && (target != Target::Rust || !native_copies.contains(id))
+                {
                     printed_others.insert(*id);
                 }
             },
             &mut |_| {},
+            Some(target),
         );
     }
-    for copy in &ir.copy_fns {
+    for copy in ir.copy_fns.iter().filter(|_| target != Target::Rust) {
         if let Callee::Fn(ItemRef::Other(id)) = copy.callee {
             printed_others.insert(id);
+        }
+        for argument in &copy.hidden {
+            dictionary_items(argument, &mut |reference| {
+                if let ItemRef::Other(id) = reference {
+                    printed_others.insert(id);
+                }
+            });
         }
     }
     ir.imports.clear();
@@ -152,7 +175,12 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
         FxHashSet::default()
     };
     for (id, declaration) in ir.decls.iter() {
-        if declaration.module == ir.module {
+        if declaration.module == ir.module
+            || matches!(
+                declaration.name,
+                Name::Made(MadeName::Result | MadeName::Error)
+            )
+        {
             continue;
         }
         if matches!(target, Target::Rust | Target::Ts) && !printed_types.contains(&id) {
@@ -197,13 +225,16 @@ pub(crate) fn order_others(ir: &mut FileIr) {
     ir.others = others;
 }
 
-fn remap_references(ir: &mut FileIr, visit: &mut impl FnMut(&mut ItemRef)) {
+pub(crate) fn remap_references(ir: &mut FileIr, visit: &mut impl FnMut(&mut ItemRef)) {
     for item in &mut ir.items {
         refs(item, visit, &mut |_| {});
     }
     for copy in &mut ir.copy_fns {
         if let Callee::Fn(reference) = &mut copy.callee {
             visit(reference);
+        }
+        for argument in &mut copy.hidden {
+            dictionary_references(argument, visit);
         }
     }
     for index in 0..ir.decls.len() {
@@ -258,18 +289,23 @@ fn printed_type_uses<'a>(
                 }
             }
             ExprKind::Call(call) => {
-                let mut pending: Vec<_> = call.hidden.iter().collect();
-                while let Some(argument) = pending.pop() {
-                    need(argument.of, true);
-                    pending.extend(&argument.hidden);
+                for argument in &call.type_args {
+                    need(*argument, true);
+                }
+                if target != Target::Rust {
+                    let mut pending: Vec<_> = call.hidden.iter().collect();
+                    while let Some(argument) = pending.pop() {
+                        need(argument.of, true);
+                        pending.extend(&argument.hidden);
+                    }
                 }
                 for arg in call.args.iter().flat_map(Arg::children) {
                     value(ir, arg, locals, need, target);
                 }
             }
-            ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => {
-                value(ir, operand, locals, need, target)
-            }
+            ExprKind::Try(operand)
+            | ExprKind::Unary { operand, .. }
+            | ExprKind::Unwrap { operand, .. } => value(ir, operand, locals, need, target),
             ExprKind::Is { operand, .. } => {
                 need(operand.ty, false);
                 value(ir, operand, locals, need, target);
@@ -447,20 +483,28 @@ fn printed_type_uses<'a>(
     used
 }
 fn refs(item: &mut Item, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl FnMut(TypeId)) {
+    refs_for(item, visit, copy, None);
+}
+fn refs_for(
+    item: &mut Item,
+    visit: &mut impl FnMut(&mut ItemRef),
+    copy: &mut impl FnMut(TypeId),
+    printing: Option<Target>,
+) {
     match &mut item.kind {
         ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
             pattern_block_copies(&func.body, &func.locals, copy);
-            block(&mut func.body, visit, copy)
+            block(&mut func.body, visit, copy, printing)
         }
         ItemKind::Type(_) => {}
         ItemKind::State(state) => match &mut state.init {
             StateInit::Constant(value) => {
                 pattern_expr_copies(value, &state.locals, copy);
-                expr(value, visit, copy);
+                expr(value, visit, copy, printing);
             }
             StateInit::Lazy(body) => {
                 pattern_block_copies(body, &state.locals, copy);
-                block(body, visit, copy);
+                block(body, visit, copy, printing);
             }
         },
         ItemKind::Main(main) => {
@@ -478,45 +522,56 @@ fn decl_refs(
     visit: &mut impl FnMut(&mut ItemRef),
     copy: &mut impl FnMut(TypeId),
 ) {
+    let printing = None;
     let fields = declaration.kind.fields_mut();
     for field in fields {
         match &mut field.default {
             Some(FieldDefault::Hidden(reference)) => visit(reference),
-            Some(FieldDefault::Constant(value)) => expr(value, visit, copy),
+            Some(FieldDefault::Constant(value)) => expr(value, visit, copy, printing),
             None => {}
         }
     }
 }
-fn place(place: &mut Place, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl FnMut(TypeId)) {
+fn place(
+    place: &mut Place,
+    visit: &mut impl FnMut(&mut ItemRef),
+    copy: &mut impl FnMut(TypeId),
+    printing: Option<Target>,
+) {
     for index in place.indices_mut() {
-        expr(index, visit, copy);
+        expr(index, visit, copy, printing);
     }
     if let Root::State(reference) = &mut place.root {
         visit(reference);
     }
 }
-fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl FnMut(TypeId)) {
+fn expr(
+    value: &mut Expr,
+    visit: &mut impl FnMut(&mut ItemRef),
+    copy: &mut impl FnMut(TypeId),
+    printing: Option<Target>,
+) {
     match &mut value.kind {
-        ExprKind::Exit(Exit::Return(Some(value))) => expr(value, visit, copy),
+        ExprKind::Exit(Exit::Return(Some(value))) => expr(value, visit, copy, printing),
         ExprKind::Exit(_) => {}
         ExprKind::Array(parts) => {
             for part in parts {
-                expr(part.value_mut(), visit, copy);
+                expr(part.value_mut(), visit, copy, printing);
             }
         }
         ExprKind::Tuple(parts) | ExprKind::Variant { payload: parts, .. } => {
             for part in parts {
-                expr(part, visit, copy);
+                expr(part, visit, copy, printing);
             }
         }
         ExprKind::Record { fields, .. } => {
             for field in fields {
-                expr(&mut field.value, visit, copy);
+                expr(&mut field.value, visit, copy, printing);
             }
         }
         ExprKind::Use { place: target, how } => {
-            place(target, visit, copy);
-            if matches!(how, Use::Store(StoreMark::Copy(_))) {
+            place(target, visit, copy, printing);
+            if matches!(how, Use::Store(StoreMark::Plain | StoreMark::Copy(_))) {
                 copy(value.ty);
             }
         }
@@ -550,54 +605,81 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
                     hidden(nested, visit);
                 }
             }
-            for argument in &mut call.hidden {
-                hidden(argument, visit);
+            if printing == Some(Target::Rust) {
+                if matches!(
+                    call.callee,
+                    Callee::Intrinsic(
+                        Intrinsic::ArrayIncludes
+                            | Intrinsic::ArrayIndexOf
+                            | Intrinsic::ArrayLastIndexOf
+                            | Intrinsic::ArraySort
+                            | Intrinsic::ArrayToSorted
+                            | Intrinsic::ArrayMin
+                            | Intrinsic::ArrayMax
+                    )
+                ) && let Some(reference) = call
+                    .hidden
+                    .first_mut()
+                    .and_then(|argument| argument.item.as_mut())
+                {
+                    visit(reference);
+                }
+            } else {
+                for argument in &mut call.hidden {
+                    hidden(argument, visit);
+                }
             }
             for arg in &mut call.args {
                 match arg {
-                    Arg::Value(value) => expr(value, visit, copy),
-                    Arg::Mut(target, _) => place(target, visit, copy),
+                    Arg::Value(value) => expr(value, visit, copy, printing),
+                    Arg::Mut(target, _) => place(target, visit, copy, printing),
                 }
             }
         }
-        ExprKind::Unary { operand, .. }
+        ExprKind::Try(operand)
+        | ExprKind::Unary { operand, .. }
         | ExprKind::Unwrap { operand, .. }
-        | ExprKind::Is { operand, .. } => expr(operand, visit, copy),
+        | ExprKind::Is { operand, .. } => expr(operand, visit, copy, printing),
         ExprKind::Binary { lhs, rhs, .. }
         | ExprKind::And(lhs, rhs)
         | ExprKind::Or(lhs, rhs)
         | ExprKind::Coalesce(lhs, rhs) => {
-            expr(lhs, visit, copy);
-            expr(rhs, visit, copy);
+            expr(lhs, visit, copy, printing);
+            expr(rhs, visit, copy, printing);
         }
         ExprKind::Match { subject, arms, .. } => {
-            expr(subject, visit, copy);
+            expr(subject, visit, copy, printing);
             for arm in arms {
                 if let Some(guard) = &mut arm.guard {
-                    expr(guard, visit, copy);
+                    expr(guard, visit, copy, printing);
                 }
                 match &mut arm.value {
-                    ArmValue::Expr(value) => expr(value, visit, copy),
-                    ArmValue::Leave(body) => block(body, visit, copy),
+                    ArmValue::Expr(value) => expr(value, visit, copy, printing),
+                    ArmValue::Leave(body) => block(body, visit, copy, printing),
                 }
             }
         }
         ExprKind::Cond { cond, then, els } => {
-            expr(cond, visit, copy);
-            expr(then, visit, copy);
-            expr(els, visit, copy);
+            expr(cond, visit, copy, printing);
+            expr(then, visit, copy, printing);
+            expr(els, visit, copy, printing);
         }
         ExprKind::Template(template) => {
             for part in &mut template.parts {
                 if let TemplatePart::Hole(value) = part {
-                    expr(value, visit, copy);
+                    expr(value, visit, copy, printing);
                 }
             }
         }
         ExprKind::Lit(_) => {}
     }
 }
-fn block(body: &mut Block, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl FnMut(TypeId)) {
+fn block(
+    body: &mut Block,
+    visit: &mut impl FnMut(&mut ItemRef),
+    copy: &mut impl FnMut(TypeId),
+    printing: Option<Target>,
+) {
     for statement in &mut body.stmts {
         match &mut statement.kind {
             StmtKind::Let {
@@ -605,43 +687,45 @@ fn block(body: &mut Block, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl
             }
             | StmtKind::Return(Some(value))
             | StmtKind::Expr(value)
-            | StmtKind::Drop(value) => expr(value, visit, copy),
+            | StmtKind::Drop(value) => expr(value, visit, copy, printing),
             StmtKind::Assign {
                 place: target,
                 value,
                 ..
             } => {
-                place(target, visit, copy);
-                expr(value, visit, copy);
+                place(target, visit, copy, printing);
+                expr(value, visit, copy, printing);
             }
             StmtKind::Match { subject, arms, .. } => {
-                expr(subject, visit, copy);
+                expr(subject, visit, copy, printing);
                 for arm in arms {
                     if let Some(guard) = &mut arm.guard {
-                        expr(guard, visit, copy);
+                        expr(guard, visit, copy, printing);
                     }
-                    block(&mut arm.body, visit, copy);
+                    block(&mut arm.body, visit, copy, printing);
                 }
             }
             StmtKind::If { cond, then, els } => {
-                expr(cond, visit, copy);
-                block(then, visit, copy);
-                block(els, visit, copy);
+                expr(cond, visit, copy, printing);
+                block(then, visit, copy, printing);
+                block(els, visit, copy, printing);
             }
             StmtKind::While { cond, body, .. } => {
-                expr(cond, visit, copy);
-                block(body, visit, copy);
+                expr(cond, visit, copy, printing);
+                block(body, visit, copy, printing);
             }
             StmtKind::ForRange { range, body, .. } => {
-                expr(&mut range.from, visit, copy);
-                expr(&mut range.to, visit, copy);
-                block(body, visit, copy);
+                expr(&mut range.from, visit, copy, printing);
+                expr(&mut range.to, visit, copy, printing);
+                block(body, visit, copy, printing);
             }
             StmtKind::ForEach { over, body, .. } => {
-                expr(over, visit, copy);
-                block(body, visit, copy);
+                expr(over, visit, copy, printing);
+                block(body, visit, copy, printing);
             }
-            StmtKind::Scope(body) | StmtKind::Labeled { body, .. } => block(body, visit, copy),
+            StmtKind::Scope(body) | StmtKind::Labeled { body, .. } => {
+                block(body, visit, copy, printing)
+            }
             _ => {}
         }
     }
@@ -718,5 +802,22 @@ fn pattern_block_copies(
             | StmtKind::ForEach { body, .. } => pattern_block_copies(body, locals, copy),
             _ => {}
         }
+    }
+}
+
+fn dictionary_items(argument: &HiddenArg, visit: &mut impl FnMut(ItemRef)) {
+    if let Some(reference) = argument.item {
+        visit(reference);
+    }
+    for nested in &argument.hidden {
+        dictionary_items(nested, visit);
+    }
+}
+fn dictionary_references(argument: &mut HiddenArg, visit: &mut impl FnMut(&mut ItemRef)) {
+    if let Some(reference) = &mut argument.item {
+        visit(reference);
+    }
+    for nested in &mut argument.hidden {
+        dictionary_references(nested, visit);
     }
 }

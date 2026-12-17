@@ -1,0 +1,420 @@
+// The TypeScript runtime of Canoa (TGT6), the part that M1 needs. `canoa_emit_ts::project_files` embeds this
+// file with `include_str!` and writes it after the header line of PRJ6 as `cn_rt.ts`, the one runtime module of
+// the build unit. Erasable syntax only; it compiles under the settings of TEST3 and needs no `@types/node`: it
+// reaches Node 24 and Bun 1.4 through the small types below. In a browser, where `process` does not exist,
+// `print` and the trap line use the console (`language/execution.md`, section 3.7).
+const cn_process = globalThis.process;
+let cn_fsModule;
+/** The server retry buffer; a non-isolated browser does not expose `SharedArrayBuffer`. */
+let cn_sleep;
+/** Writes every byte to the file descriptor; waits 1 ms after `EAGAIN`; ignores any other error (STR7). */
+function cn_write(fd, bytes) {
+    const fs = (cn_fsModule ??= cn_process.getBuiltinModule("node:fs"));
+    for (let at = 0; at < bytes.length;) {
+        try {
+            at += fs.writeSync(fd, bytes, at);
+        }
+        catch (e) {
+            if (e?.code !== "EAGAIN")
+                return;
+            Atomics.wait((cn_sleep ??= new Int32Array(new SharedArrayBuffer(4))), 0, 0, 1);
+        }
+    }
+}
+// ----- Text (`language/numbers-and-text.md`, sections 8.5, 11.6 and 13.2) -----
+const cn_encoder = new TextEncoder();
+let cn_flat = 0;
+/** UTF-8 bytes of `s`. The read of one character flattens a string built with `+=` (STR4); `cn_flat` keeps it. */
+export function cn_utf8Encode(s) {
+    cn_flat ^= s.charCodeAt(0);
+    return cn_encoder.encode(s);
+}
+/** The order of strings by scalars (STR5): -1, 0 or 1. */
+export function cn_strCompare(a, b) {
+    if (a === b)
+        return 0;
+    const n = Math.min(a.length, b.length);
+    let i = 0;
+    while (i < n && a.charCodeAt(i) === b.charCodeAt(i))
+        i++;
+    if (i === n)
+        return a.length < b.length ? -1 : a.length > b.length ? 1 : 0;
+    let x = a.charCodeAt(i);
+    let y = b.charCodeAt(i);
+    if (x >= 0xd800 && y >= 0xd800) {
+        x = x < 0xe000 ? x + 0x2000 : x - 0x800;
+        y = y < 0xe000 ? y + 0x2000 : y - 0x800;
+    }
+    return x < y ? -1 : 1;
+}
+// ----- `print` and the flush (`language/execution.md`, section 3.7) -----
+const CN_BUFFER = 65536;
+const cn_buffer = new Uint8Array(CN_BUFFER);
+let cn_used = 0;
+/** Set by the start function (section 3.6, step 1): only then does `print` keep bytes in the buffer. */
+let cn_underMain = false;
+/** Standard output is a terminal: each `print` is written at once (flush point 5). */
+let cn_tty = false;
+/** `print(x)` with the text of `x`: the text and one line feed, as UTF-8. */
+export function cn_print(text) {
+    if (cn_process === undefined) {
+        console.log(text);
+        return;
+    }
+    const bytes = cn_utf8Encode(text + "\n");
+    if (!cn_underMain || cn_tty) {
+        cn_write(1, bytes);
+        return;
+    }
+    if (cn_used + bytes.length > CN_BUFFER)
+        cn_flush();
+    if (bytes.length > CN_BUFFER) {
+        cn_write(1, bytes);
+        return;
+    }
+    if (cn_used === 0)
+        queueMicrotask(cn_flush);
+    cn_buffer.set(bytes, cn_used);
+    cn_used += bytes.length;
+}
+/** Writes the bytes that `print` holds. */
+export function cn_flush() {
+    if (cn_used === 0)
+        return;
+    const n = cn_used;
+    cn_used = 0;
+    cn_write(1, cn_buffer.subarray(0, n));
+}
+// ----- Traps (ERR2, ERR3; `language/execution.md`, section 5) -----
+const CN_MARK = Symbol.for("canoa.trap");
+/** Checked unwrap of an optional (ERR2). */
+export function cn_unwrap(value) {
+    if (value == null)
+        cn_trap("null value");
+    return value;
+}
+/** Raises the trap with the line `canoa: trap: <text>`: an `Error` marked with `Symbol.for("canoa.trap")`. */
+export function cn_trap(text) {
+    throw Object.assign(new Error("canoa: trap: " + text), { [CN_MARK]: true });
+}
+/** Whether `e` is a trap (section 5.8). */
+export function cn_isTrap(e) {
+    return typeof e === "object" && e !== null && e[CN_MARK] === true;
+}
+const CN_LIMITS = [
+    "Invalid string length",
+    "Invalid array length",
+    "Map maximum size exceeded",
+    "Set maximum size exceeded",
+    "Array buffer allocation failed",
+    "Out of memory",
+];
+/** Whether `e` is a limit of the engine (G10, point 8): never a trap (section 5.6). */
+export function cn_isLimit(e) {
+    if (!(e instanceof Error))
+        return false;
+    if (e.name === "InternalError")
+        return e.message === "too much recursion";
+    return e.name === "RangeError" && (e.message.startsWith("Maximum call stack size exceeded") || CN_LIMITS.includes(e.message));
+}
+/** Converts a foreign exception at a native entry, preserving traps and limits. */
+export function cn_entry(run) {
+    try {
+        return run();
+    }
+    catch (error) {
+        if (cn_isTrap(error) || cn_isLimit(error))
+            throw error;
+        return cn_trap("foreign exception");
+    }
+}
+export function cn_overflowTrap() {
+    return cn_trap("integer overflow");
+}
+export function cn_divTrap() {
+    return cn_trap("division by zero");
+}
+export function cn_convTrap() {
+    return cn_trap("conversion out of range");
+}
+export function cn_charTrap() {
+    return cn_trap("invalid char");
+}
+export function cn_argTrap() {
+    return cn_trap("invalid argument");
+}
+export function cn_indexTrap() {
+    return cn_trap("index out of range");
+}
+// spec gap: no chapter spells `assert` in TypeScript; the runtime function keeps the order of evaluation of a call.
+/** `assert(condition, message)` outside a `test` block: the trap `assertion failed`; the message is not written (MOD4). */
+export function cn_assert(condition, _message) {
+    if (!condition)
+        cn_trap("assertion failed");
+}
+// ----- Numbers (`language/numbers-and-text.md`, section 6.1) -----
+const CN_MAX = 9007199254740991;
+/** The `Checked` product of section 6.1. */
+function cn_mul(a, b) {
+    const t = Math.imul(a, b);
+    const p = a * b;
+    if (t === p)
+        return t;
+    if (p > CN_MAX || p < -CN_MAX)
+        cn_overflowTrap();
+    return p;
+}
+/** NUM5 requires the entire decimal text. Normalize negative zero to the one integer zero. */
+export function cn_parseInt(text) {
+    const start = text.charCodeAt(0) === 45 ? 1 : 0;
+    if (start === text.length)
+        return undefined;
+    for (let i = start; i < text.length; i++) {
+        const digit = text.charCodeAt(i);
+        if (digit < 48 || digit > 57)
+            return undefined;
+    }
+    const n = Number(text);
+    return Number.isSafeInteger(n) ? n + 0 : undefined;
+}
+/** `a ** b` on two `int`: exact; traps for a negative exponent and when the result leaves the range. */
+export function cn_intPow(a, b) {
+    if (b < 0)
+        cn_trap("negative exponent");
+    let r = 1;
+    let base = a;
+    let e = b;
+    while (e > 0) {
+        if (e % 2 === 1)
+            r = cn_mul(r, base);
+        e = Math.trunc(e / 2);
+        if (e > 0)
+            base = cn_mul(base, base);
+    }
+    return r;
+}
+// ----- The start function (MOD3; `language/execution.md`, section 3.6) -----
+/** The line for an error that reaches the start function: the trap line, or the native text of a limit (section 5.6). */
+function cn_line(e) {
+    if (cn_isLimit(e))
+        return String(e);
+    return cn_isTrap(e) ? e.message : "canoa: trap: foreign exception";
+}
+/** Step 7 of section 3.6 on a server platform: flush, the line to standard error, status 70. */
+function cn_fail(e) {
+    cn_flush();
+    cn_write(2, cn_utf8Encode(cn_line(e) + "\n"));
+    return cn_process.exit(70);
+}
+/** MOD3 startup for the synchronous M1 language. */
+export function cn_start(_keepAlive) {
+    cn_underMain = true;
+    const p = cn_process;
+    if (p !== undefined) {
+        cn_tty = p.getBuiltinModule("node:tty").isatty(1);
+        p.on("exit", cn_flush);
+        p.on("uncaughtException", cn_mainTrap);
+        p.on("unhandledRejection", cn_mainTrap);
+    }
+}
+export function cn_args() {
+    return cn_underMain && !cn_testing && cn_process !== undefined ? cn_process.argv.slice(2).map((a) => a.toWellFormed()) : [];
+}
+export function cn_end(status) {
+    if (status < 0 || status > 255)
+        cn_convTrap();
+    if (cn_process !== undefined)
+        cn_process.exitCode = status;
+}
+export function cn_mainTrap(e) {
+    if (cn_currentTest !== undefined)
+        cn_testTrap(e);
+    if (cn_process !== undefined)
+        cn_fail(e);
+    if (cn_isLimit(e))
+        throw e;
+    console.error(cn_line(e));
+}
+export function cn_unreachable() {
+    throw new Error("canoa: unreachable");
+}
+export function cn_strCount(s) {
+    let n = 0;
+    for (const _scalar of s)
+        n++;
+    return n;
+}
+// Array growth (TYP5; targets/typescript.md, section 7.12).
+export function cn_sizeLimit() {
+    const error = new RangeError("Invalid array length");
+    if (cn_underMain && cn_process !== undefined)
+        cn_fail(error);
+    throw error;
+}
+export function cn_sized(xs) {
+    if (xs.length > 2147483647)
+        cn_sizeLimit();
+    return xs;
+}
+/** A spread argument must not use the host's argument stack or mutate before the size test. */
+export function cn_pushAll(xs, items) {
+    const count = items.length;
+    if (xs.length + count > 2147483647)
+        cn_sizeLimit();
+    for (let index = 0; index < count; index++)
+        xs.push(items[index]);
+}
+export function cn_swap(xs, i, j) {
+    if (i < 0 || j < 0 || i >= xs.length || j >= xs.length)
+        cn_indexTrap();
+    const old = xs[i];
+    xs[i] = xs[j];
+    xs[j] = old;
+}
+export function cn_spliceAll(xs, start, deleteCount, items) {
+    const length = xs.length;
+    const position = start < 0 ? Math.max(0, length + start) : Math.min(start, length);
+    const removedCount = Math.min(Math.max(deleteCount, 0), length - position);
+    const count = items.length;
+    const size = length - removedCount + count;
+    if (size > 2147483647)
+        cn_sizeLimit();
+    if (count === 0 && removedCount === 0)
+        return [];
+    const part = items === xs ? items.slice() : items;
+    const removed = xs.slice(position, position + removedCount);
+    if (count > removedCount) {
+        xs.length = size;
+        for (let i = length - 1; i >= position + removedCount; --i) {
+            xs[i + count - removedCount] = xs[i];
+        }
+    }
+    else {
+        for (let i = position + removedCount; i < length; ++i) {
+            xs[i + count - removedCount] = xs[i];
+        }
+        xs.length = size;
+    }
+    for (let i = 0; i < count; ++i)
+        xs[position + i] = part[i];
+    return removed;
+}
+export function cn_concatAll(xs, others) {
+    let count = xs.length;
+    for (const part of others) {
+        count += part.length;
+        if (count > 2147483647)
+            cn_sizeLimit();
+    }
+    const result = xs.slice();
+    for (const part of others)
+        cn_pushAll(result, part);
+    return result;
+}
+export function cn_filled(count, value, copy) {
+    if (count < 0)
+        cn_trap("invalid argument");
+    if (count > 2147483647)
+        cn_sizeLimit();
+    const result = [];
+    for (let index = 0; index < count; ++index)
+        result.push(copy(value));
+    return result;
+}
+/** A native search sentinel is an absent Canoa index. */
+export function cn_index(n) { return n < 0 ? undefined : n; }
+export function cn_arrExtreme(values, cmp, maximum) {
+    if (values.length === 0)
+        return undefined;
+    let best = values[0];
+    for (let i = 1; i < values.length; i++) {
+        const value = values[i];
+        const order = cmp(value, best);
+        if (maximum ? order > 0 : order < 0)
+            best = value;
+    }
+    return best;
+}
+let cn_currentTest;
+let cn_testing = false;
+let cn_testFailure;
+export function cn_failTest(message, line) {
+    if (cn_currentTest !== undefined && cn_testFailure === undefined)
+        cn_testFailure = message.replaceAll("\n", "\\n") + " at " + cn_currentTest.file + ":" + line;
+}
+export function cn_failTestEqual(actual, expected, line) {
+    cn_failTest("expected " + expected + ", got " + actual, line);
+}
+function cn_testTrap(error) {
+    const test = cn_currentTest;
+    if (test !== undefined)
+        cn_print("FAILED " + test.name + ": " + cn_line(error).replace(/^canoa: /, "").replaceAll("\n", "\\n") + " at " + test.file + ":" + test.line);
+    return cn_fail(error);
+}
+export function cn_runTests(tests) {
+    cn_testing = true;
+    cn_start(false);
+    const selectors = cn_process?.argv.slice(2) ?? [];
+    let start = 0;
+    if (selectors.length !== 0) {
+        start = tests.findIndex(test => test.name === selectors[0]);
+        if (selectors.length !== 1 || start < 0) {
+            cn_write(2, cn_utf8Encode("canoa: unknown test " + selectors[0] + "\n"));
+            cn_end(2);
+            return;
+        }
+    }
+    for (let i = start; i < tests.length; i++) {
+        const test = tests[i];
+        cn_currentTest = test;
+        cn_testFailure = undefined;
+        try {
+            test.run();
+        }
+        catch (error) {
+            cn_testTrap(error);
+        }
+        cn_print(cn_testFailure === undefined ? "ok " + test.name : "FAILED " + test.name + ": " + cn_testFailure);
+        cn_currentTest = undefined;
+    }
+    cn_flush();
+    cn_end(0);
+}
+export function cn_testQuote(text) {
+    let out = '"';
+    for (const c of text) {
+        switch (c) {
+            case '"':
+                out += '\\"';
+                break;
+            case '\\':
+                out += '\\\\';
+                break;
+            case '\n':
+                out += '\\n';
+                break;
+            case '\r':
+                out += '\\r';
+                break;
+            case '\t':
+                out += '\\t';
+                break;
+            default: out += c.codePointAt(0) < 32 ? "\\u{" + c.codePointAt(0).toString(16) + "}" : c;
+        }
+    }
+    return out + '"';
+}
+export function cn_testCheck(condition) {
+    if (cn_currentTest === undefined)
+        cn_trap("test assertion outside a test");
+    return condition;
+}
+/** The opaque immutable failure value (ERR5). */
+export class CnError {
+    name;
+    message;
+    constructor(name, message) { this.name = name; this.message = message; Object.freeze(this); }
+}
+export function cn_errorFrom(name, message) { return new CnError(name, message); }
+export function cn_errorEq(left, right) { return left.name === right.name && left.message === right.message; }
+export function cn_errorShow(value) { return value.name.length === 0 ? value.message : value.message.length === 0 ? value.name : `${value.name}: ${value.message}`; }

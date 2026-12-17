@@ -1,0 +1,13 @@
+{
+  "name": "<name>",
+  "private": true,
+  "scripts": {
+    "dev": "./gradlew run",
+    "build": "./gradlew build -PcanoaRelease=true",
+    "test": "canoa test && ./gradlew test",
+    "check": "canoa check --compile"
+  },
+  "devDependencies": {
+    "canoa": "0.1.0"
+  }
+}

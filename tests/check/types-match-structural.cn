@@ -1,4 +1,4 @@
-type Value = { count: int }
+export type Value = { count: int }
 export fn missing(value: [bool, int]): int {
   return match (value) { [true, _] => 1 } //~ non-exhaustive
 }

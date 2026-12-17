@@ -1,0 +1,28 @@
+import { make31, second } from "./library"
+let calls = 0
+fn seed(): string {
+  calls++
+  return "deep"
+}
+export fn main() {
+  const original = make31(seed())
+  let changed = original
+  changed.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value[
+    0
+  ][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][
+    0
+  ][0][0] = "changed"
+  assert(
+    string(original) ==
+      "{ value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\"deep\"]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }",
+  )
+  assert(
+    changed.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value[
+      0
+    ][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0] ==
+      "changed",
+  )
+  assert(calls == 1)
+  print(string(original))
+  print(second(0, { value: "caller B" }))
+}

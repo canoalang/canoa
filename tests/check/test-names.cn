@@ -1,0 +1,6 @@
+test "" {} //~ test-name
+test "line\nfeed" {} //~ test-name
+test "\u{7f}" {} //~ test-name
+test "duplicate" {}
+test "duplicate" {} //~ test-name
+test "Unicode 😀 and spaces" {}

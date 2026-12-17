@@ -4,7 +4,7 @@
 // Recorded public APIs and foreign declaration mirrors come after M1.
 #![allow(clippy::todo)]
 
-use canoa_base::Target;
+use canoa_base::{Idx, Target};
 use canoa_ir::{
     EmitOptions, FileIr, ItemKind, ModuleMeta, Output, OutputFile, RuntimeNeeds, SpanMap,
     header_line,
@@ -12,9 +12,15 @@ use canoa_ir::{
 
 mod float_text;
 mod printer;
+mod source_map;
+
+pub use source_map::source_map;
 
 /// The runtime of TGT6, which `project_files` writes (architecture, section 18.3, rule 3).
 const RUNTIME: &str = include_str!("../runtime/cn_rt.ts");
+/// Generated from the same source by ci/runtime_ts.py for in-memory JavaScript consumers.
+const RUNTIME_JS: &str = include_str!("../runtime/cn_rt.js");
+const RUNTIME_DECLARATIONS: &str = include_str!("../runtime/cn_rt.d.ts");
 
 /// Step 6, the second part: prints one legalized module. Cannot fail.
 pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
@@ -32,15 +38,32 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         source: ir.source.file.clone(),
         // spec gap: TGT6 does not number the parts of the runtime; bit `n` is the `n`-th runtime function in the
         // order of the import, and the one runtime file holds them all.
-        needs: RuntimeNeeds(u64::from(used)),
+        needs: RuntimeNeeds(used),
         shapes: ir.shape_names(),
         has_main: ir
             .items
             .iter()
             .any(|item| matches!(item.kind, ItemKind::Main(_))),
-        tests: Vec::new(),
+        tests: ir
+            .tests
+            .iter()
+            .map(|test| {
+                let ItemKind::Fn(func) = &ir.items[test.item.index()].kind else {
+                    unreachable!("test function")
+                };
+                let canoa_ir::Name::Made(canoa_ir::MadeName::Test(index)) = func.name else {
+                    unreachable!("test name")
+                };
+                canoa_ir::TestMeta {
+                    index,
+                    name: test.name.clone(),
+                    line: test.line,
+                    is_async: func.is_async,
+                }
+            })
+            .collect(),
         native_if: false,
-        mirror: "".into(),
+        mirror: printer::print_mirror(ir, options).into(),
     };
     Output {
         files: vec![file],
@@ -50,32 +73,80 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
 
 /// Step 7: the project files of PRJ7 from the records of all modules. The runtime text is embedded with `include_str!`.
 pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<OutputFile> {
-    let _ = (modules, options);
-    vec![OutputFile {
+    let runtime = if options.vite { RUNTIME_JS } else { RUNTIME };
+    let mut files = vec![OutputFile {
         path: "cn_rt.ts".into(),
-        text: format!("{}\n{RUNTIME}", header_line("canoa.json")),
+        text: format!("{}\n{runtime}", header_line("canoa.json")),
         map: SpanMap::default(),
         type_text: Vec::new(),
-    }]
+    }];
+    if options.tests {
+        files.push(test_entry(modules));
+    }
+    files
 }
 
 /// The lines of the recorded API (MOD2) for the declarations of `lower_api`, after `legalize` (section 11.5).
 pub fn print_api(api: &FileIr) -> String {
-    if !api.items.iter().any(|item| match &item.kind {
-        ItemKind::Fn(func) => func.vis == canoa_ir::Vis::Public,
-        ItemKind::State(cell) => cell.vis == canoa_ir::Vis::Public,
-        ItemKind::Main(_) | ItemKind::Type(_) | ItemKind::Derived(_) => false,
-    }) {
+    let mut entries: Vec<_> = api
+        .items
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ItemKind::Fn(func) if func.vis == canoa_ir::Vis::Public => Some((
+                match &func.name {
+                    canoa_ir::Name::User(name) => name.to_string(),
+                    _ => return None,
+                },
+                format!(
+                    "{}{}",
+                    printer::entry_head(api, func),
+                    if func.isolation == canoa_ir::Isolation::Nonisolated {
+                        " [free]"
+                    } else {
+                        ""
+                    }
+                ),
+            )),
+            _ => None,
+        })
+        .collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    if entries.is_empty() {
         return String::new();
     }
-    todo!("recorded public API after M1")
+    let mut text = format!("\nmodule {}\n", api.module);
+    for (name, head) in entries {
+        text.push_str(&format!("fn {name}: {head}\n"));
+    }
+    text
 }
 
 /// The mirror of the given modules, with paths relative to the tool folder `.canoa/`:
 /// `types/src/todos.d.cn.ts` for the module `src/todos.cn`, one file for each module, then `tsconfig.json`.
-pub fn mirror(modules: &[&ModuleMeta]) -> Vec<OutputFile> {
-    let _ = modules;
-    todo!("M1 canoa_emit_ts: the declaration mirror")
+pub fn mirror(modules: &[&ModuleMeta], options: &EmitOptions) -> Vec<OutputFile> {
+    let mut files: Vec<_> = modules
+        .iter()
+        .map(|module| OutputFile {
+            path: printer::mirror_path(&module.source, options).into(),
+            text: format!("{}\n{}", header_line(&module.source), module.mirror),
+            map: SpanMap::default(),
+            type_text: Vec::new(),
+        })
+        .collect();
+    files.push(OutputFile {
+        path: "types/cn_rt.d.ts".into(),
+        text: RUNTIME_DECLARATIONS.into(),
+        map: SpanMap::default(),
+        type_text: Vec::new(),
+    });
+    files.push(mirror_config());
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files
+}
+
+/// The one canonical reserved TypeScript root configuration.
+pub fn mirror_config() -> OutputFile {
+    OutputFile{path:"tsconfig.json".into(),text:concat!("// Generated by canoa from canoa.json. Do not edit.\n", "{ \"compilerOptions\": { \"allowArbitraryExtensions\": true, \"rootDirs\": [\"..\", \"./types\"], \"paths\": { \"virtual:canoa/runtime\": [\"./types/cn_rt.d.ts\", \"./check/ts/cn_rt.ts\"] } } }\n").into(),map:SpanMap::default(),type_text:Vec::new()}
 }
 
 /// The JavaScript flavour (TGT2): the TypeScript text with each byte of type-only text replaced by a space.
@@ -90,6 +161,49 @@ pub fn javascript(ts: &OutputFile) -> String {
         }
     }
     String::from_utf8(bytes).expect("a type range holds whole characters")
+}
+
+fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
+    let mut modules: Vec<_> = modules.iter().collect();
+    modules.sort_by(|a, b| a.module.cmp(&b.module));
+    let mut text = format!(
+        "{}\nimport {{ cn_runTests }} from './cn_rt.ts';\n",
+        header_line("canoa.json")
+    );
+    for (index, module) in modules
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| !m.tests.is_empty())
+    {
+        text.push_str(&format!(
+            "import * as cn_m{index} from {:?};\n",
+            format!("./{}.ts", module.source)
+        ));
+    }
+    text.push_str("export function cn_test_main(): void { cn_runTests([\n");
+    for (index, module) in modules.iter().enumerate() {
+        for test in &module.tests {
+            let extension = if module.source.ends_with(".canoa") {
+                "canoa"
+            } else {
+                "cn"
+            };
+            text.push_str(&format!(
+                "{{ name: {:?}, file: {:?}, line: {}, run: cn_m{index}.cn_test_{} }},\n",
+                test.name,
+                format!("{}.{}", module.module, extension),
+                test.line,
+                test.index
+            ));
+        }
+    }
+    text.push_str("]); }\n");
+    OutputFile {
+        path: "cn_test.ts".into(),
+        text,
+        map: SpanMap::default(),
+        type_text: Vec::new(),
+    }
 }
 
 #[cfg(test)]

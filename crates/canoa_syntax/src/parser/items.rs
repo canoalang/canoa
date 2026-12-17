@@ -442,7 +442,10 @@ impl Parser<'_> {
             }
             K::Ident
                 if self.at_word("test")
-                    && self.nth(1) == K::StringLit
+                    && (matches!(self.nth(1), K::StringLit | K::Backtick)
+                        || self.nth(2) == K::LBrace
+                            && EXPR_START.contains(self.nth(1))
+                            && !matches!(self.nth(1), K::LParen | K::LBrace))
                     && !self.nl_at(self.pos + 1) =>
             {
                 self.test_decl();
@@ -932,7 +935,11 @@ impl Parser<'_> {
     fn test_decl(&mut self) {
         self.remap(K::TestKw);
         self.bump();
-        self.bump();
+        if self.at(K::StringLit) {
+            self.bump();
+        } else {
+            self.expr(); // Preserve an invalid name for the semantic test-name diagnostic.
+        }
         if self.at(K::LBrace) {
             self.block();
         } else {

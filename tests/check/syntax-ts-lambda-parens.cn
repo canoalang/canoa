@@ -1,0 +1,1 @@
+export fn main() { const identity = value => value; print(identity(1)) } //~ ts-lambda-parens cannot-infer-lambda-parameter

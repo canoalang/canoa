@@ -140,7 +140,18 @@ private fun cells(): Int {
     val failing = CnCell<Long>("failing") { cnIntAdd(CN_MAX_INT, 1L) }
     expectEq("trap in the initializer", result { failing.use().value.toString() }, "trap: integer overflow")
     expectEq("after the trap", result { failing.use().value.toString() }, "trap: initializer of failing failed")
-    return 6
+    var otherThread = ""
+    val thread = Thread { otherThread = result { plain.use().value.toString() } }
+    thread.start()
+    thread.join()
+    expectEq("initialized read on another thread", otherThread, "trap: wrong thread")
+    val unchecked = CnCell("unchecked", false) { 9L }
+    expectEq("unchecked initialization", unchecked.use().value, 9L)
+    val uncheckedThread = Thread { otherThread = result { unchecked.use().value.toString() } }
+    uncheckedThread.start()
+    uncheckedThread.join()
+    expectEq("release has no debug thread guard", otherThread, "9")
+    return 9
 }
 
 /** `print` without the start function writes through, and `cnAssert` traps only on false. */
@@ -317,6 +328,13 @@ private fun arguments(): Int {
 }
 
 private fun check(floatPath: String, edgePath: String) {
+    for ((name, message, text) in listOf(Triple("", "", ""), Triple("Name", "", "Name"), Triple("", "message", "message"), Triple("Name", "message", "Name: message"))) {
+        val value = CnError(name, message)
+        expectEq("error display", cnShowError(value), text)
+        expectEq("error equality", cnErrorEq(value, CnError(name, message)), true)
+    }
+    expectEq("error name scalars", cnErrorEq(CnError("é", "same"), CnError("e\u0301", "same")), false)
+    expectEq("error message scalars", cnErrorEq(CnError("same", "é"), CnError("same", "e\u0301")), false)
     println("ok float text ${floatText(floatPath)}")
     val old = cnOldDoubleText
     cnOldDoubleText = true

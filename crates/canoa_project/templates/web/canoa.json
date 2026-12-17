@@ -1,0 +1,5 @@
+{
+  "name": "my-app",
+  "main": "main.cn",
+  "targets": { "ts": { "platform": "browser" } }
+}

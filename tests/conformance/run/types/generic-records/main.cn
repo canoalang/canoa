@@ -1,0 +1,81 @@
+import { User, Box, Batch, Maybe, Pair, Container, box, batch, forward, same, sameBatch, sameSecond, copySlice, filledNumbers } from "./library"
+
+fn divide(left: float, right: float): float {
+  return left / right
+}
+
+export fn main() {
+  const initial: User = { name: "Ada", age: 20 }
+  const wrapped: Box<User> = box(initial)
+  let copied = forward("unused", wrapped)
+  copied.value.name = "Changed"
+  assert(initial.name == "Ada" && wrapped.value.name == "Ada")
+  assert(sameSecond(1, wrapped, box(initial)))
+  const { value } = wrapped
+  let unpacked = value
+  unpacked.age = 88
+  assert(wrapped.value.age == 20)
+  const spread: Box<User> = { ...wrapped }
+  assert(same(spread, wrapped))
+  const boxList: Box<User>[] = [wrapped]
+  let copiedList = boxList
+  copiedList[0].value.age += 1
+  assert(boxList[0].value.age == 20)
+  let sliced = copySlice(boxList)
+  sliced[0].value.age = 55
+  assert(boxList[0].value.age == 20)
+  copiedList[0] = wrapped
+  copiedList[0].value.name = "Array store"
+  assert(wrapped.value.name == "Ada")
+  let filled = filledNumbers()
+  filled[0].value[0] = 9
+  assert(filled[1].value[0] == 1)
+
+  const source: User[] = [initial]
+  const grouped: Batch<User> = batch(source)
+  let repeated = grouped
+  repeated.values[0].age += 1
+  assert(grouped.values[0].age == 20 && source[0].age == 20)
+  assert(sameBatch(grouped, batch(source)))
+  assert(!sameBatch(grouped, repeated))
+
+  const other: Box<User> = box(initial)
+  let target: Box<User> = box(initial)
+  target = other
+  target.value.name = "Stored"
+  assert(other.value.name == "Ada")
+  let outer: Container<User> = { boxed: wrapped }
+  outer.boxed = other
+  outer.boxed.value.age = 99
+  assert(other.value.age == 20)
+
+  const replacement: User[] = [initial]
+  let listBox: Box<User[]> = { value: replacement }
+  listBox.value = replacement
+  listBox.value[0].age = 77
+  assert(replacement[0].age == 20)
+  const secondListBox: Box<User[]> = { value: replacement }
+  assert(sameSecond("unused", secondListBox, box(replacement)))
+  assert(sameSecond<string, int>("unused", { value: 1 }, { value: 1 }))
+
+  let tupleBox: Box<[int, string]> = { value: [7, "a"] }
+  const tupleOriginal = tupleBox
+  tupleBox.value = [8, "a"]
+  assert(tupleOriginal.value[0] == 7 && tupleBox.value[1] == "a")
+  assert(tupleBox != tupleOriginal)
+
+  const pair: Pair<string, User> = { first: "user", second: initial }
+  assert(pair.first == "user" && pair.second.name == "Ada")
+  const none: Box<int?> = { value: null }
+  const some: Box<int?> = { value: 1 }
+  assert(!same(none, some))
+  const empty: Maybe<int> = { value: null }
+  const present: Maybe<int> = { value: 3 }
+  assert(empty.value == null && present.value == 3)
+  assert(empty != present)
+  assert(!same(box("é"), box("e\u{301}")))
+  const nan = divide(0.0, 0.0)
+  const nanBox: Box<float> = box(nan)
+  assert(!same(nanBox, nanBox))
+  print("ok generic records")
+}

@@ -1,0 +1,10 @@
+import { User, makeUser } from "shared/api"
+
+export fn main() {
+  const original: User = makeUser("Ada")
+  let copied = original
+  copied.score = 7
+  print(original.name)
+  print(original.score)
+  print(copied.score)
+}

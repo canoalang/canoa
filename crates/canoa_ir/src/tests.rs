@@ -23,7 +23,7 @@ fn stmt(kind: StmtKind) -> Stmt {
         origin: ORIGIN,
     }
 }
-fn sample() -> FileIr {
+pub(crate) fn sample() -> FileIr {
     let mut types = IdVec::new();
     types.push(Type::Int);
     types.push(Type::Bool);
@@ -78,10 +78,12 @@ fn sample() -> FileIr {
         others: IdVec::new(),
         imports: Vec::new(),
         spawns: false,
+        tests: Vec::new(),
         items: vec![
             Item {
                 origin: ORIGIN,
                 kind: ItemKind::Fn(Func {
+                    type_params: Vec::new(),
                     name: Name::User("main".into()),
                     vis: Vis::Export,
                     params: Vec::new(),
@@ -1185,6 +1187,8 @@ mod patterns {
     }
     fn named(ir: &mut FileIr, name: &str, kind: DeclKind) -> TypeId {
         let decl = ir.decls.push(TypeDecl {
+            local_name: None,
+            type_params: Vec::new(),
             name: Name::User(name.into()),
             module: "main".into(),
             source: "src/main.cn".into(),
@@ -1849,6 +1853,8 @@ mod matches {
         let optional_int = ir.types.push(Type::Optional(INT));
         ir.classes.push(TypeClass::Plain);
         let decl = ir.decls.push(TypeDecl {
+            local_name: None,
+            type_params: Vec::new(),
             name: Name::User("R".into()),
             module: "main".into(),
             source: "src/main.cn".into(),
@@ -2203,4 +2209,121 @@ fn scalar_match_native_contexts_follow_target_capabilities() {
             validate(&ir);
         }
     }
+}
+
+#[test]
+fn canonical_error_is_opaque_shared_and_intrinsics_keep_exact_types() {
+    let mut ir = sample();
+    ir.items.truncate(1);
+    let string = ir.types.push(Type::String);
+    let decl = ir.decls.push(TypeDecl {
+        local_name: None,
+        type_params: vec![],
+        name: Name::Made(MadeName::Error),
+        module: "main".into(),
+        source: "main.cn".into(),
+        vis: Vis::Private,
+        native: Default::default(),
+        kind: DeclKind::Opaque,
+    });
+    let error = ir.types.push(Type::Named { decl, args: vec![] });
+    ir.classes = ir.type_classes();
+    let text = |value: &str| expr(ExprKind::Lit(Lit::Str(value.into())), string);
+    let made = || {
+        expr(
+            ExprKind::Call(Call {
+                callee: Callee::Intrinsic(Intrinsic::ErrorFrom),
+                type_args: vec![],
+                hidden: vec![],
+                args: vec![Arg::Value(text("Error")), Arg::Value(text("message"))],
+                mark: OpMark {
+                    proof: Proof::NoCheck,
+                    zero_test: false,
+                    non_negative: false,
+                    in_index: false,
+                },
+                fit_test: false,
+                scratch: Scratch::default(),
+            }),
+            error,
+        )
+    };
+    let ItemKind::Fn(func) = &mut ir.items[0].kind else {
+        unreachable!()
+    };
+    func.locals = IdVec::new();
+    func.result = error;
+    func.body.stmts = vec![stmt(StmtKind::Return(Some(made())))];
+    validate(&ir);
+    assert!(ir.is_error(error));
+    assert!(!ir.needs_value_copy(error));
+    assert!(ir.record_fields(error).is_none());
+    assert!(ir.enum_variants(error).is_none());
+    assert_eq!(ir.classes[error], TypeClass::SharedHeap);
+    assert!(ir.finite_values()[error.0 as usize]);
+    assert!(!ir.comparable_types()[error.0 as usize]);
+    for (key, result) in [
+        (Intrinsic::ErrorName, string),
+        (Intrinsic::ErrorMessage, string),
+        (Intrinsic::ErrorShow, string),
+        (Intrinsic::ErrorEq, BOOL),
+    ] {
+        let mut args = vec![Arg::Value(made())];
+        if key == Intrinsic::ErrorEq {
+            args.push(Arg::Value(made()));
+        }
+        let value = expr(
+            ExprKind::Call(Call {
+                callee: Callee::Intrinsic(key),
+                type_args: vec![],
+                hidden: vec![],
+                args,
+                mark: OpMark {
+                    proof: Proof::NoCheck,
+                    zero_test: false,
+                    non_negative: false,
+                    in_index: false,
+                },
+                fit_test: false,
+                scratch: Scratch::default(),
+            }),
+            result,
+        );
+        let ItemKind::Fn(func) = &mut ir.items[0].kind else {
+            unreachable!()
+        };
+        func.result = result;
+        func.body.stmts = vec![stmt(StmtKind::Return(Some(value)))];
+        validate(&ir);
+    }
+    ir.decls[decl].name = Name::User("Error".into());
+    assert!(std::panic::catch_unwind(|| validate(&ir)).is_err());
+}
+
+#[test]
+fn character_literals_keep_a_distinct_plain_scalar_type() {
+    let mut ir = sample();
+    let character = ir.types.push(Type::Char);
+    ir.classes.push(TypeClass::Plain);
+    ir.items.truncate(1);
+    let f = function(&mut ir);
+    f.result = character;
+    f.locals = IdVec::new();
+    f.body = Block {
+        stmts: vec![stmt(StmtKind::Return(Some(expr(
+            ExprKind::Lit(Lit::Char('😀')),
+            character,
+        ))))],
+    };
+    validate(&ir);
+    assert!(ir.finite_values()[character.0 as usize]);
+    assert!(dump(&ir).contains("char"));
+    assert!(dump(&ir).contains("'😀'"));
+    let f = function(&mut ir);
+    f.body.stmts[0].kind =
+        StmtKind::Return(Some(expr(ExprKind::Lit(Lit::Int(0x1f600)), character)));
+    assert!(
+        std::panic::catch_unwind(|| validate(&ir)).is_err(),
+        "a code point integer cannot stand in for a character literal"
+    );
 }

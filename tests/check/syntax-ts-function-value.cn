@@ -1,0 +1,1 @@
+export fn main() { const identity = function(value: int) { return value }; print(identity(1)) } //~ ts-function-value

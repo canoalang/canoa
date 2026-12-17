@@ -1,0 +1,17 @@
+conformance/run/modules/shared-package
+check/project-json-syntax
+check/project-comment-unterminated
+check/project-unknown-key
+check/project-value
+check/project-missing-key
+check/project-path
+check/project-main-outside
+check/project-main-missing
+check/project-source-missing
+check/project-entry-without-main
+check/project-dependency-missing
+check/project-dependency-name
+check/project-dependency-unnamed
+check/project-dependency-target
+check/project-dependency-cycle
+check/project-dependency-collision

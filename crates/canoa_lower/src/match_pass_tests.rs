@@ -243,7 +243,9 @@ fn match_breaks_keep_loop_continuations_and_arm_returns_trim_theirs() {
 
 #[test]
 fn copied_pattern_bindings_retain_private_copy_helpers() {
-    let mut ir = from_source("type Box = { n: int }; export fn inspect(b: Box) {}");
+    let mut ir = from_source(
+        "type Box = { n: int }; fn inspect(b: Box) {}; export fn main() { inspect({ n: 1 }) }",
+    );
     let f = func(&mut ir);
     let parameter = f.params[0].local;
     let ty = f.locals[parameter].ty;
@@ -476,7 +478,7 @@ fn alternative_binding_copies_keep_each_reported_site() {
         }
     }
     let mut ir = from_source(
-        "type Data = { values: int[] }; type R = { left: Data?, right: Data? }; export fn f(value: R, flag: bool): int { return match (value) { { left: { values: x } } | { right: { values: x } } if (flag) => x.length, _ => 0 } }",
+        "export type Data = { values: int[] }; export type R = { left: Data?, right: Data? }; export fn f(value: R, flag: bool): int { return match (value) { { left: { values: x } } | { right: { values: x } } if (flag) => x.length, _ => 0 } }",
     );
     let f = func(&mut ir);
     let arms = f

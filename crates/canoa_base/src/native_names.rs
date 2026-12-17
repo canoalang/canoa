@@ -1,0 +1,179 @@
+//! Fixed native names shared by checking and printing (MOD5).
+
+/// Swift names used by printed declarations and native entry files (target 3.4 L1).
+pub const SWIFT_STANDARD_NAMES: &[&str] = &[
+    "Any",
+    "AnyObject",
+    "Array",
+    "Bool",
+    "CaseIterable",
+    "Character",
+    "CommandLine",
+    "Double",
+    "Equatable",
+    "Error",
+    "Float",
+    "Hashable",
+    "Hasher",
+    "Int",
+    "Int8",
+    "Int16",
+    "Int32",
+    "Int64",
+    "MainActor",
+    "Never",
+    "Optional",
+    "Result",
+    "Sendable",
+    "String",
+    "Substring",
+    "Swift",
+    "Task",
+    "UInt",
+    "UInt8",
+    "UInt16",
+    "UInt32",
+    "UInt64",
+    "Unicode",
+    "Void",
+    "exit",
+];
+
+/// Swift names used by the shared runtime (target 3.4 L2).
+pub const SWIFT_RUNTIME_NAMES: &[&str] = &[
+    "Android",
+    "ArraySlice",
+    "CnResult",
+    "CnVoid",
+    "Darwin",
+    "Glibc",
+    "IteratorProtocol",
+    "Musl",
+    "ObjectIdentifier",
+    "Sequence",
+    "UTF8",
+    "UnsafeBufferPointer",
+    "UnsafeMutableBufferPointer",
+    "UnsafeMutablePointer",
+    "UnsafeMutableRawBufferPointer",
+    "UnsafeRawBufferPointer",
+    "UnsafeRawPointer",
+    "_Concurrency",
+    "fatalError",
+    "isKnownUniquelyReferenced",
+    "withUnsafeMutableBytes",
+];
+
+/// Kotlin names used by printed code and runtime (target 3.5).
+pub const KOTLIN_STANDARD_NAMES: &[&str] = &[
+    "Any",
+    "Array",
+    "ArrayList",
+    "Boolean",
+    "Byte",
+    "ByteArray",
+    "Character",
+    "Double",
+    "Exception",
+    "Float",
+    "Int",
+    "Integer",
+    "JvmField",
+    "JvmName",
+    "LinkedHashMap",
+    "LinkedHashSet",
+    "List",
+    "Long",
+    "LongProgression",
+    "Map",
+    "Math",
+    "MutableList",
+    "MutableMap",
+    "MutableSet",
+    "Nothing",
+    "Result",
+    "Set",
+    "Short",
+    "String",
+    "StringBuilder",
+    "Suppress",
+    "UByte",
+    "UInt",
+    "ULong",
+    "Unit",
+    "UShort",
+    "java",
+    "kotlin",
+    "maxOf",
+    "minOf",
+    "mutableListOf",
+    "run",
+];
+
+/// MOD5 public function spelling shared by native printers and collision checking.
+/// Underscores before ASCII letters become camel case; leading and numeric underscores stay.
+pub fn native_camel_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut chars = name.chars().peekable();
+    let mut word = false;
+    while let Some(character) = chars.next() {
+        if character == '_'
+            && word
+            && let Some(next) = chars.peek().copied().filter(char::is_ascii_alphabetic)
+        {
+            out.push(next.to_ascii_uppercase());
+            chars.next();
+        } else {
+            out.push(character);
+            word |= character != '_';
+        }
+    }
+    out
+}
+
+/// MOD5 Rust public function spelling; an acronym stays one word (`isOK` is `is_ok`).
+pub fn native_snake_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut chars = name.chars().peekable();
+    let mut previous: Option<char> = None;
+    while let Some(character) = chars.next() {
+        if character.is_uppercase() {
+            if previous.is_some_and(|prior| {
+                prior != '_'
+                    && (prior.is_lowercase()
+                        || prior.is_numeric()
+                        || (prior.is_uppercase()
+                            && chars.peek().is_some_and(|next| next.is_lowercase())))
+            }) {
+                out.push('_');
+            }
+            out.extend(character.to_lowercase());
+        } else {
+            out.push(character);
+        }
+        previous = Some(character);
+    }
+    out
+}
+
+#[cfg(test)]
+mod native_names_tests {
+    use super::*;
+
+    #[test]
+    fn public_names_keep_acronyms_and_underscore_boundaries_consistent() {
+        for (source, camel, snake) in [
+            ("add_todo", "addTodo", "add_todo"),
+            ("_x", "_x", "_x"),
+            ("v_2", "v_2", "v_2"),
+            ("x_", "x_", "x_"),
+            ("a__b", "a_B", "a__b"),
+            ("isOK", "isOK", "is_ok"),
+            ("isOk", "isOk", "is_ok"),
+            ("URLPath", "URLPath", "url_path"),
+        ] {
+            assert_eq!(native_camel_name(source), camel);
+            assert_eq!(native_snake_name(source), snake);
+        }
+    }
+}

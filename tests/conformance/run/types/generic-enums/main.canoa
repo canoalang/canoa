@@ -1,0 +1,102 @@
+import {
+  User,
+  Envelope as Wrapped,
+  Duo,
+  OptionalPayload,
+  Only,
+  envelope,
+  empty,
+  second,
+  same,
+  unwrap,
+  label,
+  readSecond,
+} from "./library"
+
+export fn main() {
+  const value = envelope(7)
+  print(unwrap(value, 0))
+  const explicit = Wrapped.Value<int>(11)
+  assert(unwrap(explicit, 0) == 11)
+  const absent = empty<int>()
+  print(label(absent))
+  print(label(envelope(9)))
+  print(readSecond(second<string, int>(12), 0))
+  const noChoice: Duo<string, int> = .None
+  assert(readSecond(noChoice, 5) == 5)
+
+  const number: Wrapped<int> = .Value(1)
+  let numberCopy = number
+  if (numberCopy is .Value) {
+    numberCopy.value = 2
+  }
+  assert(unwrap(number, 0) == 1)
+  assert(unwrap(numberCopy, 0) == 2)
+
+  const original: Wrapped<User[]> = .Value([{ name: "Ada" }])
+  let copied = original
+  if (copied is .Value) {
+    copied.value[0].name = "Lin"
+  }
+  if (original is .Value) {
+    print(original.value[0].name)
+  }
+  if (copied is .Value) {
+    print(copied.value[0].name)
+  }
+  assert(!same(original, copied))
+
+  const optional: OptionalPayload<User> = .Present({ name: "Ada" })
+  if (optional is .Present) {
+    const user = optional.value
+    if (user != null) {
+      print(user.name)
+    }
+  }
+  const wrappedNull: Wrapped<User?> = .Value(null)
+  if (wrappedNull is .Value) {
+    assert(wrappedNull.value == null)
+  }
+
+  const uninhabitedPayload: Wrapped<never> = .Empty
+  assert(same(uninhabitedPayload, uninhabitedPayload))
+  print(label(uninhabitedPayload))
+  const onlyInt: Only<int> = .Value(3)
+  const onlyNever: Only<never>? = null
+  assert(onlyNever == null)
+  if (onlyInt is .Value) {
+    print(onlyInt.value)
+  }
+
+  const nan: Wrapped<float> = .Value(0.0 / 0.0)
+  assert(!same(nan, nan))
+  const composed: Wrapped<string> = .Value("é")
+  const decomposed: Wrapped<string> = .Value("e\u{301}")
+  assert(!same(composed, decomposed))
+
+  const values: Wrapped<int>[] = [.Empty, .Value(8)]
+  let copy = values.slice()
+  copy[1] = .Value(10)
+  print(unwrap(values[1], 0))
+  print(unwrap(copy[1], 0))
+  for (&entry of copy) {
+    entry = .Value(unwrap(entry, 0) + 1)
+  }
+  assert(unwrap(copy[1], 0) == 11)
+  let sliced = values.slice()
+  for (&entry of sliced) {
+    if (entry is .Value) {
+      entry.value += 2
+    }
+  }
+  assert(unwrap(values[1], 0) == 8)
+  assert(unwrap(sliced[1], 0) == 10)
+
+  const texts: Wrapped<string>[] = [.Value("old")]
+  let replaced = texts.slice()
+  for (&entry of replaced) {
+    entry = .Empty
+  }
+  assert(unwrap(texts[0], "missing") == "old")
+  assert(label(replaced[0]) == "empty")
+}

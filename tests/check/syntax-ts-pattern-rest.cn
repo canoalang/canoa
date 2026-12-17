@@ -1,0 +1,1 @@
+export fn main() { const values: [int, int] = [1, 2]; const [value, _, ...rest] = values; print(value) } //~ ts-pattern-rest

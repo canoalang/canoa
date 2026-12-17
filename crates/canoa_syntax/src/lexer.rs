@@ -34,10 +34,14 @@ pub(crate) fn lex(text: &str) -> Lexed {
         errors: Vec::new(),
         error_tokens: Vec::new(),
         modes: vec![Mode::Normal],
+        ends_operand: false,
+        significant: None,
+        regex_after: 0,
     };
     while lexer.pos < text.len() {
         let start = lexer.pos;
         let errors = lexer.errors.len();
+        let closing_template = matches!(lexer.modes.last(), Some(Mode::Template(_)));
         let kind = match lexer.modes.last() {
             Some(Mode::Template(_)) => lexer.template_part(),
             _ => lexer.token(),
@@ -49,6 +53,7 @@ pub(crate) fn lex(text: &str) -> Lexed {
         if lexer.errors.len() > errors {
             lexer.error_tokens.push(lexer.kinds.len() as u32);
         }
+        lexer.note_token(kind, closing_template);
         lexer.kinds.push(kind);
         lexer.starts.push(start as u32);
     }
@@ -79,9 +84,87 @@ struct Lexer<'a> {
     errors: Vec<Diagnostic>,
     error_tokens: Vec<u32>,
     modes: Vec<Mode>,
+    ends_operand: bool,
+    significant: Option<K>,
+    /// A failed regex lookahead disables retries through that line (grammar 3.10.3).
+    regex_after: usize,
 }
 
 impl Lexer<'_> {
+    fn note_token(&mut self, kind: K, closing_template: bool) {
+        if matches!(
+            kind,
+            K::Whitespace | K::Newline | K::LineComment | K::BlockComment | K::DocComment
+        ) {
+            return;
+        }
+        let keyword = (K::AsKw..=K::YieldKw).contains(&kind) || kind == K::Underscore;
+        self.ends_operand = matches!(
+            kind,
+            K::Ident
+                | K::IntLit
+                | K::FloatLit
+                | K::StringLit
+                | K::CharLit
+                | K::SelfKw
+                | K::ThisKw
+                | K::TrueKw
+                | K::FalseKw
+                | K::NullKw
+                | K::RParen
+                | K::RBrack
+                | K::RBrace
+        ) || kind == K::Backtick && closing_template
+            || matches!(kind, K::Bang | K::Plus2 | K::Minus2) && self.ends_operand
+            || (K::ClassKw..=K::WorkerKw).contains(&kind)
+            || keyword && matches!(self.significant, Some(K::Dot | K::QuestionDot));
+        self.significant = Some(kind);
+    }
+    fn regex(&mut self) -> Option<K> {
+        let start = self.pos;
+        let mut at = start + 1;
+        let mut class = false;
+        while let Some(c) = self.text[at..].chars().next() {
+            if matches!(c, '\n' | '\r') {
+                self.regex_after = at;
+                return None;
+            }
+            at += c.len_utf8();
+            match c {
+                '\\' => {
+                    let Some(escaped) = self.text[at..].chars().next() else {
+                        break;
+                    };
+                    if matches!(escaped, '\n' | '\r') {
+                        self.regex_after = at;
+                        return None;
+                    }
+                    at += escaped.len_utf8();
+                }
+                '[' => class = true,
+                ']' => class = false,
+                '/' if !class => {
+                    while self
+                        .byte(at)
+                        .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$'))
+                    {
+                        at += 1;
+                    }
+                    self.pos = at;
+                    self.error(TS_REGEX,start,at,"Canoa 0.1 has no regular expressions: search with the methods of `string`, such as `includes`, `split` and `replaceAll`.",None);
+                    self.errors
+                        .last_mut()
+                        .unwrap()
+                        .notes
+                        .push("`std:regex` comes in a later release.".into());
+                    return Some(K::TsRegex);
+                }
+                _ => {}
+            }
+        }
+        self.regex_after = self.text.len();
+        None
+    }
     fn rest(&self) -> &str {
         &self.text[self.pos..]
     }
@@ -133,6 +216,9 @@ impl Lexer<'_> {
             }
             '/' if self.byte(start + 1) == Some(b'/') => self.line_comment(),
             '/' if self.byte(start + 1) == Some(b'*') => self.block_comment(),
+            '/' if !self.ends_operand && start >= self.regex_after => self
+                .regex()
+                .unwrap_or_else(|| self.operator().expect("slash operator")),
             '"' | '\'' => self.quoted(start, None),
             '`' => {
                 self.pos += 1;
@@ -1338,6 +1424,143 @@ r"\d" b"x" r"open"#,
                   fix (safe) Write the escape `\u{7}`: 17..18 "\\u{7}"
                 CN1006 22..24 This comment has no `*/`.
             "#]],
+        );
+    }
+}
+
+#[cfg(test)]
+mod regex_tests {
+    use super::*;
+    fn significant(text: &str) -> (Vec<(K, String)>, Vec<Diagnostic>) {
+        let result = lex(text);
+        let tokens = (0..result.tokens.len())
+            .filter_map(|index| {
+                let kind = result.tokens.kind(index);
+                if matches!(
+                    kind,
+                    K::Whitespace | K::Newline | K::LineComment | K::BlockComment | K::DocComment
+                ) {
+                    None
+                } else {
+                    let span = result.tokens.span(index);
+                    Some((
+                        kind,
+                        text[span.start as usize..span.end as usize].to_string(),
+                    ))
+                }
+            })
+            .collect();
+        (tokens, result.errors)
+    }
+    #[test]
+    fn regex_literals_cover_escapes_classes_flags_and_exact_utf8_spans() {
+        for literal in [r"/ab+c/g", r"/[a/b\]]+\/c/gi1_$", r"/=hello/", r"/é中/u"] {
+            let source = format!("const pattern = {literal}");
+            let (tokens, errors) = significant(&source);
+            assert_eq!(tokens.last(), Some(&(K::TsRegex, literal.to_string())));
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code.0, 1546);
+            assert_eq!(errors[0].span, span(16, source.len()));
+            assert!(errors[0].fixes.is_empty());
+            assert_eq!(errors[0].notes, ["`std:regex` comes in a later release."]);
+        }
+    }
+    #[test]
+    fn operand_ending_tokens_preserve_division_and_compound_assignment() {
+        for operand in [
+            "name",
+            "class",
+            "self",
+            "this",
+            "true",
+            "false",
+            "null",
+            "123",
+            "1.5",
+            r#""text""#,
+            "'é'",
+            "(value)",
+            "values[0]",
+            "{value:1}",
+            "value!",
+            "value++",
+            "value--",
+            "options.default",
+            "options?.class",
+            "`template`",
+        ] {
+            let (tokens, errors) = significant(&format!("{operand} / 2; {operand} /= 3"));
+            assert!(errors.is_empty(), "{operand}: {errors:?}");
+            assert_eq!(
+                tokens.iter().filter(|(kind, _)| *kind == K::Slash).count(),
+                1,
+                "{operand}"
+            );
+            assert_eq!(
+                tokens
+                    .iter()
+                    .filter(|(kind, _)| *kind == K::SlashEq)
+                    .count(),
+                1,
+                "{operand}"
+            );
+            assert!(tokens.iter().all(|(kind, _)| *kind != K::TsRegex));
+        }
+    }
+    #[test]
+    fn regex_operand_state_preserves_comments_lines_and_template_holes() {
+        let source = "a /* /ignored/ */\n / 2; const x = /*comment*/ /a/g; const y = `text ${ /[a/b]/u } ${ `nested` / 2 }` / 4; return !/no/";
+        let (tokens, errors) = significant(source);
+        assert_eq!(
+            tokens
+                .iter()
+                .filter(|(kind, _)| *kind == K::TsRegex)
+                .map(|(_, text)| text.as_str())
+                .collect::<Vec<_>>(),
+            ["/a/g", "/[a/b]/u", "/no/"]
+        );
+        assert_eq!(
+            tokens.iter().filter(|(kind, _)| *kind == K::Slash).count(),
+            3
+        );
+        assert_eq!(
+            errors.iter().map(|error| error.code.0).collect::<Vec<_>>(),
+            [1546, 1546, 1546]
+        );
+    }
+    #[test]
+    fn failed_regex_scans_fall_back_once_per_line_and_keep_slash_equals() {
+        let source = format!("const bad = /[{}\nconst good = /ok/g", " /".repeat(2000));
+        let (tokens, errors) = significant(&source);
+        assert_eq!(
+            tokens.iter().filter(|(kind, _)| *kind == K::Slash).count(),
+            2001
+        );
+        assert_eq!(
+            tokens
+                .iter()
+                .filter(|(kind, _)| *kind == K::TsRegex)
+                .count(),
+            1
+        );
+        assert_eq!(
+            errors.iter().filter(|error| error.code.0 == 1546).count(),
+            1
+        );
+        let (tokens, errors) = significant("= /=unterminated");
+        assert!(errors.is_empty());
+        assert_eq!(tokens[1].0, K::SlashEq);
+        let (tokens, errors) = significant("= /unterminated\\\nconst next=/ok/");
+        assert_eq!(
+            tokens
+                .iter()
+                .filter(|(kind, _)| *kind == K::TsRegex)
+                .count(),
+            1
+        );
+        assert_eq!(
+            errors.iter().filter(|error| error.code.0 == 1546).count(),
+            1
         );
     }
 }

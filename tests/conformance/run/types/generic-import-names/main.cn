@@ -1,0 +1,19 @@
+import { Box as First, box as makeFirst } from "./first"
+import { Box as Second, box as makeSecond } from "./second"
+import { inferredLength } from "./inferred"
+
+export fn main() {
+  const first: First<int[]> = makeFirst([1])
+  const second: Second<int[]> = makeSecond([2])
+  let copiedFirst = first
+  let copiedSecond = second
+  copiedFirst.value[0] = 3
+  copiedSecond.other[0] = 4
+  assert(first.value[0] == 1 && second.other[0] == 2)
+  assert(first != copiedFirst && second != copiedSecond)
+  copiedFirst = first
+  copiedSecond = second
+  assert(first == copiedFirst && second == copiedSecond)
+  assert(inferredLength() == 2)
+  print("ok generic import names")
+}

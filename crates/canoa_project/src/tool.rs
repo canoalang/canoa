@@ -1,7 +1,9 @@
 //! Target-tool diagnostics (architecture, section 12.7).
 
 use crate::{Built, Snapshot};
-use canoa_base::{Diagnostic, FileId};
+use canoa_base::{Code, Diagnostic, Encoding, FileId, Label, LineCol, LineIndex, Severity, Span};
+use canoa_ir::MapKind;
+pub(crate) mod parse;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -18,13 +20,14 @@ pub enum ToolFile {
     Native(Box<str>, Arc<str>),
 }
 
+#[derive(Debug, PartialEq)]
 pub enum ToolPlace {
     File(FileId),
     Native(Box<str>, Arc<str>),
 }
 
 /// Maps positioned machine diagnostics from a native target tool.
-#[allow(clippy::todo)]
+/// Cargo callers supply compiler messages filtered to the host crate package_id.
 pub fn map_tool_errors(
     tool: Tool,
     output: &str,
@@ -32,6 +35,224 @@ pub fn map_tool_errors(
     built: &Built,
     file_of: impl Fn(&str) -> ToolFile,
 ) -> Vec<(ToolPlace, Diagnostic)> {
-    let _ = (tool, output, snapshot, built, file_of);
-    todo!("target-tool error mapping")
+    let mut result = Vec::new();
+    for message in parse::messages(tool, output) {
+        let native = message.code.as_ref().map_or_else(
+            || message.text.clone(),
+            |code| format!("{code}: {}", message.text),
+        );
+        let mut diagnostic = Diagnostic::new(
+            if message.severity == Severity::Error {
+                Code(4601)
+            } else {
+                Code(4602)
+            },
+            Span::default(),
+            native.clone(),
+        );
+        let name = match tool {
+            Tool::Tsc => "tsc",
+            Tool::Cargo => "rustc",
+            Tool::Swift => "swiftc",
+            Tool::Kotlinc | Tool::Gradle => "kotlinc",
+        };
+        diagnostic.notes.push(format!("Reported by `{name}`."));
+        let mut made = false;
+        let place = match file_of(&message.file) {
+            ToolFile::Native(path, text) => {
+                diagnostic.span = position(&text, &message.position, tool);
+                ToolPlace::Native(path, text)
+            }
+            ToolFile::Generated(path) => {
+                let root = snapshot.file("canoa.json").expect("reserved root manifest");
+                let source = built.output_sources.get(&path).copied().unwrap_or(root);
+                let text = snapshot.text(source);
+                let generated = built.outputs.iter().find(|file| file.path == path);
+                let entry = generated.and_then(|file| {
+                    file.map
+                        .find(position(&file.text, &message.position, tool).start)
+                });
+                if let Some(entry) = entry {
+                    diagnostic.span = clamp_span(&text, entry.source);
+                    match entry.kind {
+                        MapKind::Source => {}
+                        MapKind::Raw => {
+                            let generated = generated.unwrap();
+                            let offset = position(&generated.text, &message.position, tool);
+                            let at = entry.source.start + offset.start - entry.out.start;
+                            diagnostic.span = clamp_span(&text, Span::new(at, at));
+                            if let Some((span, name)) = raw_owner(snapshot, source, entry.source) {
+                                diagnostic.labels.push(Label {
+                                    file: source,
+                                    span,
+                                    message: name,
+                                });
+                            }
+                        }
+                        MapKind::Host => {
+                            let name = text
+                                .get(entry.source.start as usize..entry.source.end as usize)
+                                .unwrap_or("<unknown>");
+                            let missing = matches!(
+                                message.code.as_deref(),
+                                Some("TS2304" | "TS2305" | "TS2307" | "E0425" | "E0432" | "E0433")
+                            ) || ["cannot find", "unresolved reference", "not found"]
+                                .iter()
+                                .any(|s| message.text.to_lowercase().contains(s));
+                            let host = host_name(snapshot, tool);
+                            diagnostic.message = format!(
+                                "The host function `{name}` in `{host}` {} `extern fn {name}`.",
+                                if missing {
+                                    "does not exist for"
+                                } else {
+                                    "does not match"
+                                }
+                            );
+                            diagnostic.notes.push(native.clone());
+                        }
+                        MapKind::Made => made = true,
+                    }
+                } else {
+                    made = true;
+                }
+                if made && message.severity == Severity::Error {
+                    diagnostic.code = Code(2);
+                    diagnostic.message =
+                        format!("The target compiler rejected code that Canoa made: {native}");
+                }
+                ToolPlace::File(source)
+            }
+        };
+        diagnostic.notes.extend(message.notes);
+        if made {
+            diagnostic.notes.push(format!(
+                "This is a bug of Canoa. Report it with the version `{}` of `canoa`.",
+                crate::internal::VERSION
+            ));
+        }
+        result.push((place, diagnostic));
+    }
+    result.sort_by(|(ap, a), (bp, b)| {
+        let path = |p: &ToolPlace| match p {
+            ToolPlace::File(file) => snapshot.path(*file).to_string(),
+            ToolPlace::Native(path, _) => path.to_string(),
+        };
+        (path(ap), a.span.start, a.span.end, a.code).cmp(&(
+            path(bp),
+            b.span.start,
+            b.span.end,
+            b.code,
+        ))
+    });
+    result.dedup_by(|a, b| a == b);
+    result
 }
+
+fn clamp(text: &str, byte: u32) -> u32 {
+    let mut at = (byte as usize).min(text.len());
+    while !text.is_char_boundary(at) {
+        at += 1;
+    }
+    at as u32
+}
+fn clamp_span(text: &str, span: Span) -> Span {
+    let start = clamp(text, span.start);
+    Span::new(start, clamp(text, span.end).max(start))
+}
+fn position(text: &str, position: &parse::Position, tool: Tool) -> Span {
+    match *position {
+        parse::Position::Bytes { start, end } => clamp_span(text, Span::new(start, end.max(start))),
+        parse::Position::Line { line, column } => {
+            let encoding = if tool == Tool::Swift {
+                Encoding::Utf8
+            } else {
+                Encoding::Utf16
+            };
+            let at = LineIndex::new(text).offset(
+                text,
+                LineCol {
+                    line: line.saturating_sub(1),
+                    col: column.saturating_sub(1),
+                },
+                encoding,
+            );
+            Span::new(at, at)
+        }
+    }
+}
+fn raw_owner(snapshot: &Snapshot, file: FileId, source: Span) -> Option<(Span, String)> {
+    use canoa_syntax::SyntaxKind as K;
+    let parse = snapshot.parse(file)?;
+    let text = snapshot.text(file);
+    parse
+        .tree
+        .nodes
+        .iter()
+        .filter_map(|node| {
+            let tokens = node.token_start as usize..node.token_end as usize;
+            let raw = node.kind == K::RawBlock;
+            let external = node.kind == K::ExternTypeDecl
+                || node.kind == K::FnDecl
+                    && parse.tokens.kinds[tokens.clone()].contains(&K::ExternKw);
+            if !raw && !external {
+                return None;
+            }
+            let span = Span::new(
+                parse.tokens.starts[tokens.start],
+                parse.tokens.starts[tokens.end],
+            );
+            if !span.contains(source.start) {
+                return None;
+            }
+            let name = tokens
+                .clone()
+                .find(|&index| parse.tokens.kinds[index] == K::Ident)
+                .and_then(|index| {
+                    text.get(
+                        parse.tokens.starts[index] as usize
+                            ..parse.tokens.starts[index + 1] as usize,
+                    )
+                });
+            Some((
+                span,
+                if raw {
+                    "This target text block is declared here.".into()
+                } else {
+                    format!(
+                        "Target text for `{}` is declared here.",
+                        name.unwrap_or("extern")
+                    )
+                },
+            ))
+        })
+        .min_by_key(|(span, _)| span.end - span.start)
+}
+fn host_name(snapshot: &Snapshot, tool: Tool) -> String {
+    let project = snapshot.project();
+    match tool {
+        Tool::Tsc => {
+            let source = project.packages.first().map_or("", |p| p.source.as_ref());
+            if source.is_empty() {
+                "host.ts".into()
+            } else {
+                format!("{source}/host.ts")
+            }
+        }
+        Tool::Cargo => "crate::host".into(),
+        Tool::Swift => project
+            .targets
+            .iter()
+            .find(|t| t.target == canoa_base::Target::Swift)
+            .and_then(|t| t.native.clone())
+            .map_or_else(|| "the Swift module".into(), |n| n.to_string()),
+        Tool::Kotlinc | Tool::Gradle => project
+            .targets
+            .iter()
+            .find(|t| t.target == canoa_base::Target::Kotlin)
+            .and_then(|t| t.native.clone())
+            .map_or_else(|| "the Kotlin package".into(), |n| n.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests;

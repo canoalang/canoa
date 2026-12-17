@@ -1,0 +1,134 @@
+import { Failure, forward, renamedSuccess, describe, same, readError } from "./operations"
+import { Result as LocalResult, local } from "./local"
+
+let effects = 0
+
+fn number(value: int, fails: bool): Result<int, string> {
+  effects++
+  print(value)
+  if (fails) {
+    return .Err("stop")
+  }
+  return .Ok(value)
+}
+
+fn later(): int {
+  effects += 100
+  print("later")
+  return 9
+}
+
+fn sequence(fails: bool): Result<int, string> {
+  const values = [try number(1, false), try number(2, fails), later()]
+  return .Ok(values[0] + values[1] + values[2])
+}
+
+fn loop(): Result<int, string> {
+  let total = 0
+  for (const value of [1, 2, 3]) {
+    total += try number(value, value == 2)
+  }
+  return .Ok(total)
+}
+
+fn condition(first: bool): Result<int, string> {
+  const value = first ? try number(99, true) : try number(4, false)
+  return .Ok(value)
+}
+
+fn truth(): Result<bool, string> {
+  effects++
+  return .Err("lazy branch ran")
+}
+
+fn logic(leftFlag: bool, rightFlag: bool): Result<int, string> {
+  const left = leftFlag && (try truth())
+  const right = rightFlag || (try truth())
+  assert(!left && right)
+  return .Ok(5)
+}
+
+fn belowTwo(value: int): Result<bool, string> {
+  effects++
+  return .Ok(value < 2)
+}
+
+fn whileLoop(): Result<int, string> {
+  let count = 0
+  while (try belowTwo(count)) {
+    count++
+  }
+  return .Ok(count)
+}
+
+fn sum(first: int, second: int, third: int): int {
+  return first + second + third
+}
+
+fn argumentOrder(): Result<int, string> {
+  return .Ok(sum(try number(6, false), try number(7, true), later()))
+}
+
+fn inlineOk(): Result<int, string> {
+  return .Ok(try .Ok(7))
+}
+
+fn inlineErr(): Result<int, string> {
+  return .Ok(try .Err("inline"))
+}
+
+export fn main() {
+  print(describe(renamedSuccess(sequence(false))))
+  assert(effects == 102)
+  effects = 0
+  print(describe(renamedSuccess(sequence(true))))
+  assert(effects == 2)
+  effects = 0
+  print(describe(renamedSuccess(loop())))
+  assert(effects == 2)
+  effects = 0
+  print(describe(renamedSuccess(condition(false))))
+  assert(effects == 1)
+  effects = 0
+  print(describe(renamedSuccess(logic(false, true))))
+  assert(effects == 0)
+  print(describe(renamedSuccess(whileLoop())))
+  assert(effects == 3)
+  effects = 0
+  print(describe(renamedSuccess(argumentOrder())))
+  assert(effects == 2)
+  print(describe(renamedSuccess(inlineOk())))
+  print(describe(renamedSuccess(inlineErr())))
+  const left: Result<int, string> = .Ok(7)
+  const right: Result<int, string> = .Err("seven")
+  assert(same(left, left))
+  assert(same(right, right))
+  assert(!same(left, right))
+  const composed: Result<string, string> = .Ok("é")
+  const decomposed: Result<string, string> = .Ok("e\u{301}")
+  assert(!same(composed, decomposed))
+  const nan: Result<float, string> = .Ok(0.0 / 0.0)
+  assert(!same(nan, nan))
+  const impossibleSuccess: Result<never, string> = .Err("never ok")
+  assert(readError(impossibleSuccess) == "never ok")
+
+  const original: Result<int, Failure> = .Err({ message: "original" })
+  let copied = forward(original)
+  if (copied is .Err) {
+    copied.error.message = "copied"
+  }
+  if (original is .Err) {
+    print(original.error.message)
+  }
+  if (copied is .Err) {
+    print(copied.error.message)
+  }
+  assert(!same(original, copied))
+
+  const other: LocalResult<int, string> = local(8)
+  print(match (other) {
+    .Ok(value) => value,
+    .Err(_) => 0,
+  })
+  _ = number(5, true)
+}

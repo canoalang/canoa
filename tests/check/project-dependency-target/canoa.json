@@ -1,0 +1,1 @@
+{"src":".","dependencies":{"shared":"library"},"targets":{"rust":{},"ts":{"platform":"node"}}} //~ dependency-target-missing

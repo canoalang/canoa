@@ -1,0 +1,1 @@
+export fn main() { const value: "ready" = "ready"; print(value) } //~ literal-type

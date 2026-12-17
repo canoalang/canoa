@@ -1,0 +1,3 @@
+export enum State: string { Draft = "draft", Done = "done", Unicode = "é" }
+export enum Code: int { Ready = 0x2a, Missing = -1, Zero = -0 }
+export enum Single: string { Only = `only` }

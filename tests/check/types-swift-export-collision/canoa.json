@@ -1,0 +1,8 @@
+{
+  "src": ".",
+  "targets": {
+    "swift": {
+      "module": "CheckCase"
+    }
+  }
+}

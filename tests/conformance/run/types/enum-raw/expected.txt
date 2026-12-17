@@ -1,0 +1,21 @@
+draft
+state once
+draft
+raw once
+done
+done
+absent
+done
+draft
+done
+é
+42
+-1
+0
+only
+draft
+42
+null
+done
+done -1 null
+ok raw enums

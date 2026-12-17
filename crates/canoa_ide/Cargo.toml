@@ -1,0 +1,16 @@
+[package]
+name = "canoa_ide"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+canoa_base.workspace = true
+canoa_check.workspace = true
+canoa_syntax.workspace = true
+canoa_fmt.workspace = true
+canoa_project.workspace = true
+
+[lints]
+workspace = true

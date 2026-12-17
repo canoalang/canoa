@@ -1,11 +1,23 @@
 //! Step 3: the check of one file (architecture, section 9).
 
+mod chars;
 mod collections;
+mod display;
+mod enums;
 mod equality;
+mod error;
+mod generics;
+mod inhabited;
+mod lambdas;
 mod loops;
 mod matching;
 mod names;
 mod narrow;
+mod records;
+mod regex;
+mod result;
+mod state;
+mod tests_blocks;
 
 use std::sync::Arc;
 
@@ -70,11 +82,15 @@ pub struct BodyTypes {
     pub pattern_variants: FxHashMap<PatId, u32>,
     /// Enum tests resolved to declaration variant indices.
     pub variant_tests: FxHashMap<ExprId, u32>,
+    /// The single enum variant proven for this read by the settled flow solution.
+    pub narrowed_variants: FxHashMap<ExprId, u32>,
     /// Record pattern fields in written order, resolved to declaration indices.
     pub pattern_fields: FxHashMap<PatId, Vec<u32>>,
     /// The declared match subject type, before flow narrowing of its read.
     pub match_subjects: FxHashMap<ExprId, TypeId>,
     pub locals: IdVec<LocalId, TypeId>,
+    /// Resolved explicit or inferred type arguments of a generic function or variant call.
+    pub type_args: FxHashMap<ExprId, Vec<TypeId>>,
     /// What each name, member, variant and call resolves to.
     pub res: IdVec<ExprId, Option<Res>>,
     pub cfg: Cfg,
@@ -94,6 +110,9 @@ pub enum Res {
     Payload(DefId, u32, u32),
     ShapeField(u32),
     Variant(DefId, u32),
+    EnumRaw(DefId),
+    EnumFrom(DefId),
+    EnumAll(DefId),
     Module(FileId),
     Foreign,
 }
@@ -157,6 +176,9 @@ pub fn check(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Con
                 .unwrap_or(crate::Ty::Void);
             let result = checker.table.ty(&expected);
             checker.body(*body, Some(id), result, sig.result.is_some());
+        } else if let ItemKind::Test { body, .. } = &item.kind {
+            let result = checker.table.put(TypeData::Void);
+            checker.body(*body, Some(id), result, false);
         } else if let ItemKind::Record { fields, .. } = &item.kind {
             let def = DefId {
                 file,
@@ -197,6 +219,43 @@ impl Table {
         let id = self.values.push(ty.clone());
         self.ids.insert(ty, id);
         id
+    }
+    fn signature(&self, id: TypeId) -> Ty {
+        let rec = |id: TypeId| self.signature(id);
+        match &self.values[id] {
+            TypeData::Error => Ty::Error,
+            TypeData::Never => Ty::Never,
+            TypeData::Void => Ty::Void,
+            TypeData::Bool => Ty::Bool,
+            TypeData::Int => Ty::Int,
+            TypeData::Float => Ty::Float,
+            TypeData::Char => Ty::Char,
+            TypeData::String => Ty::String,
+            TypeData::Fixed(fixed) => Ty::Fixed(*fixed),
+            TypeData::Optional(inner) => Ty::Optional(Box::new(rec(*inner))),
+            TypeData::Array(inner) => Ty::Array(Box::new(rec(*inner))),
+            TypeData::Set(inner) => Ty::Set(Box::new(rec(*inner))),
+            TypeData::Map(key, value) => Ty::Map(Box::new(rec(*key)), Box::new(rec(*value))),
+            TypeData::Tuple(parts) => Ty::Tuple(parts.iter().map(|id| rec(*id)).collect()),
+            TypeData::Shape(fields) => Ty::Shape(
+                fields
+                    .iter()
+                    .map(|(name, id)| (name.clone(), rec(*id)))
+                    .collect(),
+            ),
+            TypeData::Named(def, args) => Ty::Named(*def, args.iter().map(|id| rec(*id)).collect()),
+            TypeData::Fn {
+                params,
+                result,
+                is_async,
+            } => Ty::Fn {
+                params: params.iter().map(|id| rec(*id)).collect(),
+                result: Box::new(rec(*result)),
+                is_async: *is_async,
+            },
+            TypeData::Param(i) => Ty::Param(*i),
+            TypeData::Foreign => Ty::Foreign,
+        }
     }
     fn ty(&mut self, ty: &Ty) -> TypeId {
         let value = match ty {
@@ -246,6 +305,9 @@ impl Table {
         })
     }
     fn text(&self, id: TypeId, sigs: &Signatures) -> String {
+        self.text_in(id, sigs, &[])
+    }
+    fn text_in(&self, id: TypeId, sigs: &Signatures, parameters: &[crate::TypeParamTy]) -> String {
         match &self.values[id] {
             TypeData::Error => "{error}".into(),
             TypeData::Never => "never".into(),
@@ -254,13 +316,18 @@ impl Table {
             TypeData::Int => "int".into(),
             TypeData::Float => "float".into(),
             TypeData::String => "string".into(),
-            TypeData::Optional(t) => format!("{}?", self.text(*t, sigs)),
-            TypeData::Array(t) => format!("{}[]", self.text(*t, sigs)),
+            TypeData::Char => "char".into(),
+            TypeData::Param(index) => parameters.get(*index as usize).map_or_else(
+                || format!("T{index}"),
+                |parameter| parameter.name.to_string(),
+            ),
+            TypeData::Optional(t) => format!("{}?", self.text_in(*t, sigs, parameters)),
+            TypeData::Array(t) => format!("{}[]", self.text_in(*t, sigs, parameters)),
             TypeData::Tuple(parts) => format!(
                 "[{}]",
                 parts
                     .iter()
-                    .map(|part| self.text(*part, sigs))
+                    .map(|part| self.text_in(*part, sigs, parameters))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
@@ -272,7 +339,7 @@ impl Table {
                     format!(
                         "{name}<{}>",
                         args.iter()
-                            .map(|ty| self.text(*ty, sigs))
+                            .map(|ty| self.text_in(*ty, sigs, parameters))
                             .collect::<Vec<_>>()
                             .join(", ")
                     )
@@ -282,7 +349,7 @@ impl Table {
                 "{{ {} }}",
                 fields
                     .iter()
-                    .map(|(name, ty)| format!("{name}: {}", self.text(*ty, sigs)))
+                    .map(|(name, ty)| format!("{name}: {}", self.text_in(*ty, sigs, parameters)))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
@@ -435,9 +502,22 @@ impl<'a> Checker<'a> {
         let enum_constant = self.bodies[body.index()]
             .as_ref()
             .is_some_and(|typed| matches!(typed.res[root], Some(Res::Variant(..))));
+        let is_state = matches!(item.kind, ItemKind::Let { .. });
+        let scalar_state = is_state
+            && item.vis == crate::Vis::Private
+            && state::scalar_literal_initializer(&self.hir.bodies[body], root)
+            && matches!(
+                self.table.values[result],
+                TypeData::Error
+                    | TypeData::Bool
+                    | TypeData::Int
+                    | TypeData::Float
+                    | TypeData::String
+            );
         if !self.file.is_declaration()
-            && (matches!(item.kind, ItemKind::Let { .. })
-                || constant_value(self.hir, &self.hir.bodies[body], root).is_none()
+            && (is_state && !scalar_state
+                || !is_state
+                    && constant_value(self.hir, &self.hir.bodies[body], root).is_none()
                     && !enum_constant)
         {
             self.diagnostics
@@ -488,8 +568,24 @@ impl<'a> Checker<'a> {
         if let Some(item) = item
             && let ItemKind::Fn { sig, .. } = &self.hir.items[item].kind
         {
-            for (pat, param) in body.params.iter().zip(&sig.params) {
-                let ty = written_type(self.hir, param.ty, check.table, self.sigs);
+            let parameters = self.hir.items[item]
+                .decl
+                .and_then(|decl| {
+                    self.sigs.defs.get(&DefId {
+                        file: self.file,
+                        decl,
+                    })
+                })
+                .and_then(|definition| match &definition.kind {
+                    DefKind::Fn { params, .. } => Some(params.as_slice()),
+                    _ => None,
+                });
+            for (index, (pat, param)) in body.params.iter().zip(&sig.params).enumerate() {
+                let ty = if let Some(parameter) = parameters.and_then(|params| params.get(index)) {
+                    check.table.ty(&parameter.ty)
+                } else {
+                    check.local_type(param.ty)
+                };
                 check.bind(*pat, ty, None);
             }
         }
@@ -548,14 +644,40 @@ impl<'a> Checker<'a> {
             check.error(key, self.hir.index.bodies[id].exprs[body.root], message);
         }
         check.finish_warnings();
-        let fact = item
-            .and_then(|item| self.hir.items[item].decl)
-            .map(|decl| DefId {
-                file: self.file,
-                decl,
-            });
-        if let Some(def) = fact {
+        let fact = item.and_then(|item| {
+            if matches!(self.hir.items[item].kind, ItemKind::Test { .. }) {
+                let index = self
+                    .hir
+                    .items
+                    .iter()
+                    .take_while(|(id, _)| *id != item)
+                    .filter(|(_, item)| matches!(item.kind, ItemKind::Test { .. }))
+                    .count();
+                Some(FnKey::Test(self.file, index as u32))
+            } else {
+                self.hir.items[item].decl.map(|decl| {
+                    let def = DefId {
+                        file: self.file,
+                        decl,
+                    };
+                    match &self.hir.items[item].kind {
+                        ItemKind::Record { fields, .. } => FnKey::Default(
+                            def,
+                            fields
+                                .iter()
+                                .position(|field| field.default == Some(id))
+                                .expect("field default body") as u32,
+                        ),
+                        _ => FnKey::Def(def),
+                    }
+                })
+            }
+        });
+        if let Some(key) = fact {
             let constant = initializer
+                && item.is_some_and(|item| {
+                    matches!(self.hir.items[item].kind, ItemKind::Const { .. })
+                })
                 && (constant_value(self.hir, body, body.root).is_some()
                     || matches!(check.out.res[body.root], Some(Res::Variant(..))));
             let mut gates = IdVec::new();
@@ -581,16 +703,7 @@ impl<'a> Checker<'a> {
                             && span.start < self.hir.index.items[item.expect("a declaration")].end
                     });
             self.facts.push(FnLocalFacts {
-                key: match &self.hir.items[item.expect("a declaration")].kind {
-                    ItemKind::Record { fields, .. } => FnKey::Default(
-                        def,
-                        fields
-                            .iter()
-                            .position(|field| field.default == Some(id))
-                            .expect("field default body") as u32,
-                    ),
-                    _ => FnKey::Def(def),
-                },
+                key,
                 gates,
                 params: body
                     .params
@@ -695,8 +808,10 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         match_subjects: FxHashMap::default(),
         pattern_variants: FxHashMap::default(),
         variant_tests: FxHashMap::default(),
+        narrowed_variants: FxHashMap::default(),
         pattern_fields: FxHashMap::default(),
         locals,
+        type_args: FxHashMap::default(),
         res,
         cfg: Cfg { blocks, entry },
     }
@@ -707,38 +822,66 @@ fn written_type(
     table: &mut Table,
     sigs: &Signatures,
 ) -> TypeId {
+    written_type_in(hir, id, table, sigs, &[])
+}
+fn written_type_in(
+    hir: &FileHir,
+    id: crate::TypeExprId,
+    table: &mut Table,
+    sigs: &Signatures,
+    params: &[crate::TypeParamTy],
+) -> TypeId {
+    if let crate::TypeExpr::Named { path, .. } = &hir.types[id]
+        && path.len() == 1
+        && let Some(index) = params
+            .iter()
+            .position(|param| param.name.as_ref() == hir.names.name(path[0]))
+    {
+        return table.put(TypeData::Param(index as u32));
+    }
     let ty = match &hir.types[id] {
-        crate::TypeExpr::Named { path, args } if args.is_empty() => match hir.names.name(path[0]) {
-            "int" => TypeData::Int,
-            "float" => TypeData::Float,
-            "bool" => TypeData::Bool,
-            "string" => TypeData::String,
-            "void" => TypeData::Void,
-            "never" => TypeData::Never,
-            name => sigs
-                .scopes
-                .get(&hir.file)
-                .and_then(|scope| scope.get(name))
-                .and_then(|bindings| {
-                    bindings.iter().find_map(|binding| match binding {
-                        Binding::Def(def)
-                            if matches!(
-                                sigs.defs.get(def).map(|sig| &sig.kind),
-                                Some(DefKind::Record { .. } | DefKind::Enum { .. })
-                            ) =>
-                        {
-                            Some(TypeData::Named(*def, Box::new([])))
-                        }
-                        _ => None,
+        crate::TypeExpr::Named { path, args } => {
+            let arguments: Box<[_]> = args
+                .iter()
+                .map(|arg| written_type_in(hir, *arg, table, sigs, params))
+                .collect();
+            match hir.names.name(path[0]) {
+                "int" => TypeData::Int,
+                "float" => TypeData::Float,
+                "bool" => TypeData::Bool,
+                "string" => TypeData::String,
+                "char" => TypeData::Char,
+                "void" => TypeData::Void,
+                "never" => TypeData::Never,
+                name => sigs
+                    .scopes
+                    .get(&hir.file)
+                    .and_then(|scope| scope.get(name))
+                    .and_then(|bindings| {
+                        bindings.iter().find_map(|binding| match binding {
+                            Binding::Def(def)
+                                if matches!(
+                                    sigs.defs.get(def).map(|sig| &sig.kind),
+                                    Some(
+                                        DefKind::Opaque { .. }
+                                            | DefKind::Record { .. }
+                                            | DefKind::Enum { .. }
+                                    )
+                                ) =>
+                            {
+                                Some(TypeData::Named(*def, arguments.clone()))
+                            }
+                            _ => None,
+                        })
                     })
-                })
-                .unwrap_or(TypeData::Error),
-        },
+                    .unwrap_or(TypeData::Error),
+            }
+        }
         crate::TypeExpr::Shape(fields) => TypeData::Shape(
             fields
                 .iter()
                 .map(|field| {
-                    let ty = written_type(hir, field.ty, table, sigs);
+                    let ty = written_type_in(hir, field.ty, table, sigs, params);
                     (
                         hir.names.name(field.name).into(),
                         if field.optional {
@@ -750,12 +893,14 @@ fn written_type(
                 })
                 .collect(),
         ),
-        crate::TypeExpr::Optional(t) => TypeData::Optional(written_type(hir, *t, table, sigs)),
-        crate::TypeExpr::Array(t) => TypeData::Array(written_type(hir, *t, table, sigs)),
+        crate::TypeExpr::Optional(t) => {
+            TypeData::Optional(written_type_in(hir, *t, table, sigs, params))
+        }
+        crate::TypeExpr::Array(t) => TypeData::Array(written_type_in(hir, *t, table, sigs, params)),
         crate::TypeExpr::Tuple(parts) => TypeData::Tuple(
             parts
                 .iter()
-                .map(|part| written_type(hir, *part, table, sigs))
+                .map(|part| written_type_in(hir, *part, table, sigs, params))
                 .collect(),
         ),
         _ => TypeData::Error,
@@ -785,9 +930,15 @@ impl TypingNode {
         }
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PartialResult {
+    error: TypeId,
+    group: ExprId,
+}
 #[derive(Clone, Default)]
 struct TypingContext {
     expected: Option<TypeId>,
+    partial_result: Option<PartialResult>,
     value: bool,
     callee: Option<ExprId>,
     assignment: Option<(ExprId, LocalId)>,
@@ -840,6 +991,7 @@ struct Typing {
     parents: Vec<Vec<usize>>,
     local_reads: Vec<Vec<ExprId>>,
     local_of_expr: Vec<Option<LocalId>>,
+    record_arguments: Vec<bool>,
     pending: std::collections::VecDeque<usize>,
     queued: Vec<bool>,
     leaves: Vec<bool>,
@@ -848,15 +1000,25 @@ struct Typing {
     seen: Vec<bool>,
     #[cfg(test)]
     visits: Vec<usize>,
+    #[cfg(test)]
+    evaluations: usize,
 }
 impl Typing {
     fn new(body: &Body) -> Self {
         let nodes = body.exprs.len() + body.stmts.len();
+        let mut record_arguments = vec![false; body.exprs.len()];
+        for (id, expression) in body.exprs.iter() {
+            record_arguments[id.index()] = matches!(expression, Expr::Record(_))
+                || narrow::expression_children(expression)
+                    .iter()
+                    .any(|child| record_arguments[child.index()]);
+        }
         Self {
             contexts: vec![TypingContext::default(); nodes],
             parents: vec![Vec::new(); nodes],
             local_reads: vec![Vec::new(); body.locals.len()],
             local_of_expr: vec![None; body.exprs.len()],
+            record_arguments,
             pending: std::collections::VecDeque::new(),
             queued: vec![false; nodes],
             leaves: vec![false; body.stmts.len()],
@@ -865,6 +1027,8 @@ impl Typing {
             seen: vec![false; nodes],
             #[cfg(test)]
             visits: vec![0; nodes],
+            #[cfg(test)]
+            evaluations: 0,
         }
     }
     fn finish(&mut self, slot: usize) {
@@ -961,6 +1125,8 @@ struct BodyCheck<'a, 'b> {
     out: BodyTypes,
     diagnostics: BodyDiagnostics,
     typing: Typing,
+    partial_success: FxHashMap<ExprId, TypeId>,
+    partial_error: FxHashMap<ExprId, TypeId>,
     flow: Option<narrow::Flow>,
     control: Option<narrow::Control>,
     unreachable: Vec<Span>,
@@ -969,6 +1135,10 @@ struct BodyCheck<'a, 'b> {
     used: Vec<bool>,
     changed: Vec<bool>,
     inferred_initializers: Vec<Option<ExprId>>,
+    local_lambdas: FxHashMap<LocalId, ExprId>,
+    regex_callees: canoa_base::FxHashSet<ExprId>,
+    plain_stores: canoa_base::FxHashSet<ExprId>,
+    discarded: canoa_base::FxHashSet<ExprId>,
     result: TypeId,
     written_result: bool,
     item: Option<ItemId>,
@@ -1017,7 +1187,23 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let error = table.put(TypeData::Error);
         let n = body.locals.len();
         let mut inferred_initializers = vec![None; n];
+        let mut discarded = canoa_base::FxHashSet::default();
+        let mut local_lambdas = FxHashMap::default();
         for (_, statement) in body.stmts.iter() {
+            if let Stmt::Bind {
+                pat,
+                mutable: false,
+                ty: None,
+                init,
+            } = statement
+                && let Pat::Bind(local) = body.pats[*pat]
+                && matches!(body.exprs[*init], Expr::Lambda { .. })
+            {
+                local_lambdas.insert(local, *init);
+            }
+            if let Stmt::Drop(expression) = statement {
+                discarded.insert(*expression);
+            }
             if let Stmt::Bind {
                 pat,
                 ty: None,
@@ -1042,6 +1228,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             out: empty_body(body, error),
             diagnostics: BodyDiagnostics::new(body),
             typing: Typing::new(body),
+            partial_success: FxHashMap::default(),
+            partial_error: FxHashMap::default(),
             flow: None,
             control: None,
             unreachable: Vec::new(),
@@ -1050,6 +1238,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             used: vec![false; n],
             changed: vec![false; n],
             inferred_initializers,
+            local_lambdas,
+            regex_callees: regex::call_callees(hir, body, spans),
+            plain_stores: body
+                .stmts
+                .iter()
+                .filter_map(|(_, statement)| match statement {
+                    Stmt::Assign {
+                        place, op: None, ..
+                    } if matches!(body.exprs[*place], Expr::Name(_)) => Some(*place),
+                    _ => None,
+                })
+                .collect(),
+            discarded,
             result,
             written_result,
             item,
@@ -1257,16 +1458,48 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         ty
     }
     fn expr_inner(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
+        #[cfg(test)]
+        {
+            self.typing.evaluations += 1;
+        }
         let span = self.spans.exprs[id];
         self.out.chains[id] = None;
         let expr = self.body.exprs[id].clone();
+        if let Some(partial) = self.typing.contexts[id.index()].partial_result {
+            match &expr {
+                Expr::Cond {
+                    then, otherwise, ..
+                } => {
+                    self.expect_partial_result(*then, partial);
+                    self.expect_partial_result(*otherwise, partial);
+                }
+                Expr::Match { arms, .. } => {
+                    for arm in arms {
+                        self.expect_partial_result(arm.body, partial);
+                    }
+                }
+                Expr::Binary(BinOp::Coalesce, left, right) => {
+                    self.expect_partial_result(*left, partial);
+                    self.expect_partial_result(*right, partial);
+                }
+                _ => {}
+            }
+        }
         let ty = match expr {
             Expr::Missing => self.table.put(TypeData::Error),
+            Expr::Try(value) => self.try_result(id, value),
             Expr::Lit(lit) => self.literal(lit, id, expected),
             Expr::Name(name) => self.lookup(name, id, expected),
             Expr::Variant(name) => self.contextual_variant(name, id, expected),
             Expr::Record(parts) => self.record(parts, id, expected),
             Expr::Array(parts) => self.collection_literal(parts, id, expected),
+            Expr::Lambda {
+                params,
+                param_types,
+                result,
+                body,
+                is_async,
+            } => self.lambda_type(id, &params, &param_types, result, body, is_async),
             Expr::Index {
                 receiver,
                 index,
@@ -1335,16 +1568,21 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Expr::Force(value) => {
                 let ty = self.value(value, None);
                 let ty = self.chain_input(id, value, ty, false);
-                match self.table.values[ty] {
-                    TypeData::Optional(inner) => inner,
-                    TypeData::Error | TypeData::Never | TypeData::Foreign => ty,
-                    _ => {
-                        self.error(
-                            "redundant-null-check",
-                            span,
-                            "This value is never `null`; remove `!`.",
-                        );
-                        ty
+                if self.optional_parameter(ty) {
+                    self.error("optional-of-type-parameter", span, "This type parameter may be optional; write its optional form in the function signature before using `!`.");
+                    self.table.put(TypeData::Error)
+                } else {
+                    match self.table.values[ty] {
+                        TypeData::Optional(inner) => inner,
+                        TypeData::Error | TypeData::Never | TypeData::Foreign => ty,
+                        _ => {
+                            self.error(
+                                "redundant-null-check",
+                                span,
+                                "This value is never `null`; remove `!`.",
+                            );
+                            ty
+                        }
                     }
                 }
             }
@@ -1361,7 +1599,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 receiver,
                 name,
                 optional,
-            } => self.member(receiver, name, id, optional),
+            } => self.member(receiver, name, id, optional, expected),
             Expr::Call {
                 callee,
                 args,
@@ -1513,9 +1751,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.table.put(TypeData::Error)
             }
         };
-        let ty = if matches!(self.table.values[ty], TypeData::Fn { .. }) && self.callee != Some(id)
+        let ty = if matches!(self.table.values[ty], TypeData::Fn { .. })
+            && self.callee != Some(id)
+            && !matches!(self.body.exprs[id], Expr::Lambda { .. })
         {
-            if matches!(self.body.exprs[id], Expr::Member { .. }) {
+            if self.out.res[id].is_some_and(|res| matches!(res, Res::Def(def) if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { type_params, intrinsic: None, .. } if !type_params.is_empty()))) && expected.is_none() {
+                self.error("generic-value-no-type", span, "A generic function value needs an expected function type. Call the function with arguments instead.");
+            } else if matches!(self.body.exprs[id], Expr::Member { .. }) {
                 self.error(
                     "method-without-call",
                     span,
@@ -1538,44 +1780,62 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             ty
         };
+        let ty = if self.typing.contexts[id.index()].value
+            && !self.discarded.contains(&id)
+            && let TypeData::Optional(inner) = self.table.values[ty]
+            && self.optional_parameter(inner)
+        {
+            self.error("optional-of-type-parameter", span, "This result is optional while its type parameter may already be optional. Discard the result, or write its optional form in the function signature.");
+            self.table.put(TypeData::Error)
+        } else {
+            ty
+        };
         let ty = self.narrowed_type(id, ty);
+        self.observe_partial_result(id, ty);
         self.out.uncoerced[id] = ty;
         let result = if matches!(self.table.values[ty], TypeData::Void) {
             ty
         } else if let Some(want) = expected {
-            if !self.table.fits(ty, want) {
-                if matches!(self.table.values[want], TypeData::Int)
-                    && matches!(self.table.values[ty], TypeData::Float)
-                    && matches!(self.body.exprs[id], Expr::Binary(BinOp::Div, _, _))
-                {
-                    self.error("division-gives-float",span,"`/` gives a `float`. Write `n.div(2)` (toward zero) or `Math.floor(n / 2)` (down).");
-                } else if matches!(self.table.values[want], TypeData::Int)
-                    && matches!(self.table.values[ty], TypeData::Float)
-                    && self.assignment.is_some_and(|(value, _)| value == id)
-                {
-                    self.error("start-as-float", span, "Start it as `0.0`.");
-                } else if !self.record_mismatch(id, ty, want) {
-                    self.error(
-                        "type-mismatch",
-                        span,
-                        format!(
-                            "Expected `{}`, found `{}`.",
-                            self.table.text(want, self.sigs),
-                            self.table.text(ty, self.sigs)
-                        ),
-                    );
-                }
-                self.table.put(TypeData::Error)
-            } else if matches!(self.table.values[ty], TypeData::Never | TypeData::Error) {
-                ty
-            } else {
-                want
-            }
+            self.coerce(id, ty, want)
         } else {
             ty
         };
         self.out.exprs[id] = result;
         result
+    }
+    fn coerce(&mut self, id: ExprId, ty: TypeId, want: TypeId) -> TypeId {
+        let span = self.spans.exprs[id];
+        if !self.table.fits(ty, want) {
+            if self.char_string_mismatch(id, ty, want) {
+                return self.table.put(TypeData::Error);
+            }
+            if matches!(self.table.values[want], TypeData::Int)
+                && matches!(self.table.values[ty], TypeData::Float)
+                && matches!(self.body.exprs[id], Expr::Binary(BinOp::Div, _, _))
+            {
+                self.error("division-gives-float",span,"`/` gives a `float`. Write `n.div(2)` (toward zero) or `Math.floor(n / 2)` (down).");
+            } else if matches!(self.table.values[want], TypeData::Int)
+                && matches!(self.table.values[ty], TypeData::Float)
+                && self.assignment.is_some_and(|(value, _)| value == id)
+            {
+                self.error("start-as-float", span, "Start it as `0.0`.");
+            } else if !self.raw_enum_mismatch(id, ty, want) && !self.record_mismatch(id, ty, want) {
+                self.error(
+                    "type-mismatch",
+                    span,
+                    format!(
+                        "Expected `{}`, found `{}`.",
+                        self.table.text(want, self.sigs),
+                        self.table.text(ty, self.sigs)
+                    ),
+                );
+            }
+            self.table.put(TypeData::Error)
+        } else if matches!(self.table.values[ty], TypeData::Never | TypeData::Error) {
+            ty
+        } else {
+            want
+        }
     }
     fn literal(&mut self, lit: Lit, id: ExprId, expected: Option<TypeId>) -> TypeId {
         let span = self.spans.exprs[id];
@@ -1611,6 +1871,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     self.table.put(TypeData::Error)
                 }
             },
+            Lit::Char(_) => self.table.put(TypeData::Char),
             Lit::Bool(_) => self.table.put(TypeData::Bool),
             Lit::Str(_) => self.table.put(TypeData::String),
             Lit::Int(text) => {
@@ -1654,10 +1915,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     self.table.put(TypeData::Float)
                 }
             }
-            _ => {
-                self.diagnostics.push(unsupported(span, "This literal"));
-                self.table.put(TypeData::Error)
-            }
         }
     }
     fn lookup(&mut self, name: Symbol, id: ExprId, expected: Option<TypeId>) -> TypeId {
@@ -1684,12 +1941,27 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             .and_then(|s| s.get(spelling.as_str()))
             .and_then(|v| v.first())
             .cloned();
+        if spelling == "string" && self.callee == Some(id) && binding.as_ref().is_none_or(|binding| matches!(binding,Binding::Def(def) if def.file.is_declaration() && matches!(self.sigs.defs[def].kind,DefKind::Impl {..}))) {
+            let def=self.prelude_member("string","construct").expect("string constructor");
+            self.out.res[id]=Some(Res::Def(def));
+            let DefKind::Fn {params,result,is_async,..}=&self.sigs.defs[&def].kind else {unreachable!()};
+            return self.table.function(params,result,*is_async);
+        }
         match binding {
             Some(Binding::Def(def)) => {
                 self.out.res[id] = Some(Res::Def(def));
+                if self.sigs.prelude_error == Some(def) && self.callee == Some(id) {
+                    return self.core_error_constructor(id);
+                }
                 let sig = &self.sigs.defs[&def];
                 match &sig.kind {
                     DefKind::Fn {
+                        params,
+                        result,
+                        is_async,
+                        ..
+                    }
+                    | DefKind::ExternFn {
                         params,
                         result,
                         is_async,
@@ -1698,7 +1970,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     DefKind::Const(ty) | DefKind::Let(ty) => {
                         self.call_fact((FnKey::Def(def), self.spans.exprs[id]));
                         if matches!(sig.kind, DefKind::Let(_)) {
-                            self.read_fact((def, self.spans.exprs[id]));
+                            if !self.plain_stores.contains(&id) {
+                                self.read_fact((def, self.spans.exprs[id]));
+                            }
                         } else {
                             self.const_read_fact(def);
                         }
@@ -1782,13 +2056,66 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         None
     }
 
+    fn raw_enum_def(&self, mut ty: TypeId) -> Option<DefId> {
+        if let TypeData::Optional(inner) = self.table.values[ty] {
+            ty = inner;
+        }
+        let TypeData::Named(def, _) = self.table.values[ty] else {
+            return None;
+        };
+        matches!(
+            &self.sigs.defs[&def].kind,
+            DefKind::Enum { raw: Some(_), .. }
+        )
+        .then_some(def)
+    }
+
+    fn raw_enum_mismatch(&mut self, id: ExprId, got: TypeId, want: TypeId) -> bool {
+        let Some(def) = self.raw_enum_def(want) else {
+            return false;
+        };
+        let Expr::Lit(literal @ (Lit::Int(_) | Lit::Str(_))) = &self.body.exprs[id] else {
+            return false;
+        };
+        let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind else {
+            unreachable!()
+        };
+        let matched = variants
+            .iter()
+            .find(|variant| match (&variant.raw, literal) {
+                (Some(Lit::Int(a)), Lit::Int(b)) => integer(a) == integer(b),
+                (Some(Lit::Str(a)), Lit::Str(b)) => a == b,
+                _ => false,
+            });
+        let mut diagnostic = diag(
+            "type-mismatch",
+            self.spans.exprs[id],
+            format!(
+                "Expected `{}`, found `{}`. Write a variant or use `{}.from(...)`.",
+                self.table.text(want, self.sigs),
+                self.table.text(got, self.sigs),
+                self.sigs.defs[&def].name
+            ),
+        );
+        if let Some(variant) = matched {
+            diagnostic.fixes.push(fix(
+                self.file,
+                "Write the variant",
+                true,
+                vec![(self.spans.exprs[id], format!(".{}", variant.name))],
+            ));
+        }
+        self.diagnostics.push(diagnostic);
+        true
+    }
+
     fn record_mismatch(&mut self, id: ExprId, got: TypeId, want: TypeId) -> bool {
         let TypeData::Shape(actual) = &self.table.values[got] else {
             return false;
         };
         let origin = self.record_origin(id);
         match &self.table.values[want] {
-            TypeData::Named(def, _)
+            TypeData::Named(def, arguments)
                 if matches!(self.sigs.defs[def].kind, DefKind::Record { .. }) =>
             {
                 let name = self.sigs.scopes[&self.file]
@@ -1800,7 +2127,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             .then_some(name.as_ref())
                     })
                     .min();
-                let target = name.unwrap_or(&self.sigs.defs[def].name);
+                let base = name.unwrap_or(&self.sigs.defs[def].name);
+                let target = if arguments.is_empty() {
+                    base.to_string()
+                } else {
+                    format!(
+                        "{base}<{}>",
+                        arguments
+                            .iter()
+                            .map(|ty| self.table.text_in(*ty, self.sigs, self.type_parameters()))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
                 let binding = origin.map_or("value", |(local, _)| {
                     self.name(self.body.locals[local].name)
                 });
@@ -1908,14 +2247,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
 
     fn record_fields(&mut self, ty: TypeId) -> Option<Vec<(Box<str>, TypeId, bool)>> {
         match self.table.values[ty].clone() {
-            TypeData::Named(def, _) => match &self.sigs.defs[&def].kind {
+            TypeData::Named(def, arguments) => match &self.sigs.defs[&def].kind {
                 DefKind::Record { fields, .. } => Some(
                     fields
                         .iter()
                         .map(|field| {
                             (
                                 field.name.clone(),
-                                self.table.ty(&field.ty),
+                                {
+                                    let template = self.table.ty(&field.ty);
+                                    self.substitute_type(template, &arguments)
+                                },
                                 field.has_default || matches!(field.ty, Ty::Optional(_)),
                             )
                         })
@@ -2134,48 +2476,44 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         chain.inner
     }
     fn require_display(&mut self, value: ExprId, ty: TypeId) {
-        let display = match self.table.values[ty] {
-            TypeData::Optional(inner) => inner,
-            _ => ty,
-        };
-        if let TypeData::Named(def, _) = self.table.values[display]
-            && matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. })
-        {
-            self.diagnostics
-                .push(unsupported(self.spans.exprs[value], "Enum text formatting"));
-            return;
-        }
-        if !matches!(
-            self.table.values[display],
-            TypeData::Int
-                | TypeData::Float
-                | TypeData::Bool
-                | TypeData::String
-                | TypeData::Error
-                | TypeData::Never
-        ) {
-            self.error(
+        if self.display_argument_problem(ty).is_some() {
+            let mut diagnostic = diag(
                 "not-display",
                 self.spans.exprs[value],
-                format!("`{}` has no text.", self.table.text(ty, self.sigs)),
+                "This value has no text; its type needs `Display`.",
             );
+            if let Some(fix) = self.constraint_fix(ty, 3, "Display") {
+                diagnostic.fixes.push(fix);
+            }
+            self.diagnostics.push(diagnostic);
         }
     }
 
     fn enum_values_supported(&self, def: DefId) -> bool {
-        !def.file.is_declaration()
+        (!def.file.is_declaration() || self.sigs.prelude_result == Some(def))
             && matches!(&self.sigs.defs[&def].kind,
-            DefKind::Enum { type_params, raw, variants } if type_params.is_empty()
-                && raw.is_none() && variants.iter().all(|variant| variant.raw.is_none()))
+            DefKind::Enum { raw, variants, .. } if raw.is_some() || variants.iter().all(|variant| variant.raw.is_none()))
     }
 
-    fn enum_variant(&mut self, def: DefId, name: Symbol, id: ExprId, qualified: bool) -> TypeId {
+    fn enum_variant(
+        &mut self,
+        def: DefId,
+        name: Symbol,
+        id: ExprId,
+        qualified: bool,
+        expected: Option<TypeId>,
+    ) -> TypeId {
         if !self.enum_values_supported(def) {
             self.diagnostics
                 .push(unsupported(self.spans.exprs[id], "Values of this enum"));
             return self.table.put(TypeData::Error);
         }
-        let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind else {
+        let DefKind::Enum {
+            variants,
+            type_params,
+            ..
+        } = &self.sigs.defs[&def].kind
+        else {
             unreachable!()
         };
         let spelling = self.name(name);
@@ -2192,6 +2530,23 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 return self.table.put(TypeData::Error);
             }
             self.out.res[id] = Some(Res::Variant(def, index as u32));
+            let expected = expected.map(|ty| match self.table.values[ty] {
+                TypeData::Optional(inner) => inner,
+                _ => ty,
+            });
+            if let Some(expected) = expected
+                && matches!(&self.table.values[expected], TypeData::Named(owner, _) if *owner == def)
+            {
+                return expected;
+            }
+            if !type_params.is_empty() && self.callee != Some(id) {
+                self.error(
+                    "cannot-infer",
+                    self.spans.exprs[id],
+                    "Cannot infer this variant's type arguments. Write the binding's enum type.",
+                );
+                return self.table.put(TypeData::Error);
+            }
             return self.table.ty(&Ty::Named(def, Box::new([])));
         }
         let (code, kind) = if qualified {
@@ -2252,6 +2607,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
 
     fn contextual_variant(&mut self, name: Symbol, id: ExprId, expected: Option<TypeId>) -> TypeId {
+        let expected = expected.or_else(|| self.partial_result_type(id));
         let expected = expected.map(|ty| match self.table.values[ty] {
             TypeData::Optional(inner) => inner,
             _ => ty,
@@ -2260,7 +2616,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             && let TypeData::Named(def, _) = self.table.values[ty]
             && matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. })
         {
-            return self.enum_variant(def, name, id, false);
+            return self.enum_variant(def, name, id, false, Some(ty));
         }
         if expected.is_some_and(|ty| matches!(self.table.values[ty], TypeData::Error)) {
             return self.table.put(TypeData::Error);
@@ -2295,7 +2651,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.table.put(TypeData::Error)
     }
 
-    fn member(&mut self, receiver: ExprId, name: Symbol, id: ExprId, optional: bool) -> TypeId {
+    fn member(
+        &mut self,
+        receiver: ExprId,
+        name: Symbol,
+        id: ExprId,
+        optional: bool,
+        expected: Option<TypeId>,
+    ) -> TypeId {
         let word = self.name(name).to_owned();
         if let Expr::Name(owner) = self.body.exprs[receiver]
             && !self.scopes.iter().any(|scope| scope.contains_key(&owner))
@@ -2319,7 +2682,23 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     "An enum type is never `null`; remove `?.`.",
                 );
             }
-            return self.enum_variant(def, name, id, true);
+            if let DefKind::Enum { raw: Some(raw), .. } = &self.sigs.defs[&def].kind {
+                if word == "all" {
+                    self.out.res[id] = Some(Res::EnumAll(def));
+                    return self.table.put(TypeData::Array(ty));
+                }
+                if word == "from" {
+                    self.out.res[id] = Some(Res::EnumFrom(def));
+                    let raw = self.table.ty(raw);
+                    let result = self.table.optional(ty);
+                    return self.table.put(TypeData::Fn {
+                        params: vec![raw].into_boxed_slice(),
+                        result,
+                        is_async: false,
+                    });
+                }
+            }
+            return self.enum_variant(def, name, id, true, expected);
         }
         if let Expr::Name(owner) = self.body.exprs[receiver]
             && self.name(owner) == "Math"
@@ -2393,6 +2772,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             );
             return self.table.put(TypeData::Error);
         }
+        if self.is_core_error(ty)
+            && let Some(property) = self.core_error_property(id, &word)
+        {
+            return property;
+        }
         match self.table.values[ty].clone() {
             TypeData::Array(element)
                 if matches!(
@@ -2460,8 +2844,27 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     is_async: false,
                 });
             }
-            TypeData::Named(def, _) => {
+            TypeData::Named(def, arguments) => {
+                if let DefKind::Enum { raw: Some(raw), .. } = &self.sigs.defs[&def].kind
+                    && word == "raw"
+                {
+                    self.out.res[id] = Some(Res::EnumRaw(def));
+                    return self.table.ty(raw);
+                }
                 if let DefKind::Enum { variants, .. } = self.sigs.defs[&def].kind.clone() {
+                    if self.sigs.prelude_result == Some(def)
+                        && word == "value"
+                        && arguments
+                            .first()
+                            .is_some_and(|ty| matches!(self.table.values[*ty], TypeData::Void))
+                    {
+                        self.error(
+                            "void-value",
+                            self.spans.exprs[id],
+                            "An `Ok` with void success has no value field.",
+                        );
+                        return self.table.put(TypeData::Error);
+                    }
                     let possible = self
                         .flow
                         .as_ref()
@@ -2482,7 +2885,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         {
                             self.out.res[id] =
                                 Some(Res::Payload(def, variant as u32, field as u32));
-                            return self.table.ty(&declaration.ty);
+                            let template = self.table.ty(&declaration.ty);
+                            return self.substitute_type(template, &arguments);
                         }
                         self.error(
                             "unknown-member",
@@ -2513,7 +2917,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         .find(|(_, field)| field.name.as_ref() == word)
                     {
                         self.out.res[id] = Some(Res::Field(def, index as u32));
-                        return self.table.ty(&field.ty);
+                        let template = self.table.ty(&field.ty);
+                        return self.substitute_type(template, &arguments);
                     }
                     let span = self.spans.exprs[id];
                     self.error(
@@ -2558,11 +2963,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 is_async: false,
             });
         }
-        self.error(
-            "unknown-member",
-            self.spans.exprs[id],
-            format!("`{owner}` has no member `{word}`."),
-        );
+        // SYN14 suppresses the called member's diagnostic for a regex operand.
+        // The receiver and every argument are still checked, including on replay.
+        if !self.regex_callees.contains(&id) {
+            self.error(
+                "unknown-member",
+                self.spans.exprs[id],
+                format!("`{owner}` has no member `{word}`."),
+            );
+        }
         self.table.put(TypeData::Error)
     }
     fn prelude_member(&self, owner: &str, name: &str) -> Option<DefId> {
@@ -2722,22 +3131,26 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     ) -> TypeId {
         let span = self.spans.exprs[id];
         if let Expr::Name(name) = self.body.exprs[callee]
-            && matches!(self.name(name), "int" | "float" | "string")
+            && matches!(self.name(name), "int" | "float")
+            && !self.scopes.iter().any(|scope| scope.contains_key(&name))
+            && !matches!(self.out.res[callee],Some(Res::Def(def)) if !def.file.is_declaration())
         {
             self.diagnostics.push(unsupported(span, "A conversion"));
             return self.table.put(TypeData::Error);
         }
         let outer_callee = self.callee.replace(callee);
+        let expected = expected.or_else(|| self.partial_result_type(id));
         let context = matches!(self.body.exprs[callee], Expr::Variant(_))
             .then_some(expected)
             .flatten();
         let ty = self.value(callee, context);
         let ty = self.chain_input(id, callee, ty, optional);
         self.callee = outer_callee;
-        if !type_args.is_empty() {
-            self.diagnostics
-                .push(unsupported(span, "Explicit type arguments"));
-        }
+        let (ty, checked_arguments) = if matches!(self.table.values[ty], TypeData::Error) {
+            (ty, FxHashMap::default())
+        } else {
+            self.instantiate_call(callee, &args, type_args, id, expected, ty)
+        };
         if matches!(self.table.values[ty], TypeData::Error) {
             for a in args {
                 self.value(arg_expr(&a), Some(ty));
@@ -2749,7 +3162,25 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 unreachable!()
             };
             let fields = variants[variant as usize].fields.clone();
-            if !fields.is_empty() {
+            let result = match self.table.values[ty] {
+                TypeData::Fn { result, .. } => result,
+                _ => ty,
+            };
+            let arguments = match &self.table.values[result] {
+                TypeData::Named(_, arguments) => arguments.clone(),
+                _ => Box::new([]),
+            };
+            let unit_success = self.sigs.prelude_result == Some(def)
+                && variant == 0
+                && arguments
+                    .first()
+                    .is_some_and(|ty| matches!(self.table.values[*ty], TypeData::Void));
+            let fields = if unit_success { Vec::new() } else { fields };
+            let generic = matches!(&self.sigs.defs[&def].kind, DefKind::Enum { type_params, .. } if !type_params.is_empty());
+            if unit_success
+                || !fields.is_empty()
+                || generic && !type_args.is_empty() && args.is_empty()
+            {
                 if args.len() != fields.len() {
                     self.error(
                         "variant-args",
@@ -2776,11 +3207,20 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         self.value(value, None);
                         continue;
                     }
-                    let expected = fields.get(index).map(|field| self.table.ty(&field.ty));
-                    self.value(value, expected);
+                    let expected = fields.get(index).map(|field| {
+                        let template = self.table.ty(&field.ty);
+                        self.substitute_type(template, &arguments)
+                    });
+                    if let Some(&found) = checked_arguments.get(&value) {
+                        let converted =
+                            expected.map_or(found, |want| self.coerce(value, found, want));
+                        self.out.exprs[value] = converted;
+                    } else {
+                        self.value(value, expected);
+                    }
                 }
                 self.out.res[id] = Some(Res::Variant(def, variant));
-                return self.table.ty(&Ty::Named(def, Box::new([])));
+                return result;
             }
             let mut diagnostic = diag(
                 "variant-args",
@@ -2818,21 +3258,30 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             } else {
                 false
             };
-            if array_length {
+            let property = array_length
+                || matches!(self.out.res[callee],Some(Res::Def(def)) if matches!(&self.sigs.defs[&def].kind,DefKind::Fn {marks,..} if marks.0 & (1<<4) != 0));
+            if property {
+                let suffix = Span::new(self.spans.exprs[callee].end, self.spans.exprs[id].end);
+                let property_name = match self.body.exprs[callee] {
+                    Expr::Member { name, .. } => self.name(name).to_owned(),
+                    _ => self.text(callee),
+                };
                 let mut diagnostic = diag(
                     "property-call",
-                    self.spans.exprs[callee],
-                    "`length` is a property. Read it without `()`.",
+                    suffix,
+                    format!(
+                        "`{property_name}` is a property. Write `{}` without `()`.",
+                        self.text(callee)
+                    ),
                 );
-                let suffix = Span::new(self.spans.exprs[callee].end, self.spans.exprs[id].end);
-                if args.is_empty()
-                    && type_args.is_empty()
-                    && self.hir.text[suffix.start as usize..suffix.end as usize].trim() == "()"
+                let empty = args.is_empty() && type_args.is_empty();
+                if !empty
+                    || self.hir.text[suffix.start as usize..suffix.end as usize].trim() == "()"
                 {
                     diagnostic.fixes.push(fix(
                         self.file,
                         "Read the property",
-                        true,
+                        empty,
                         vec![(suffix, String::new())],
                     ));
                 }
@@ -3042,21 +3491,28 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 .copied()
                 .filter(|t| !matches!(self.table.values[*t], TypeData::Param(_)));
             let expected = if intrinsic == Some("core.assert") && n == 1 {
-                Some(self.table.put(TypeData::String))
+                let string = self.table.put(TypeData::String);
+                Some(self.table.optional(string))
             } else {
                 expected
             };
-            let ty = self.value(value, expected);
-            if intrinsic == Some("core.print") {
-                let display = match self.table.values[ty] {
-                    TypeData::Optional(inner) => inner,
-                    _ => ty,
-                };
-                if let TypeData::Named(def, _) = self.table.values[display]
-                    && matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. })
-                {
-                    self.require_display(value, ty);
+            let ty = if let Some(&found) = checked_arguments.get(&value) {
+                let converted = expected.map_or(found, |want| self.coerce(value, found, want));
+                self.out.exprs[value] = converted;
+                converted
+            } else {
+                self.value(value, expected)
+            };
+            if intrinsic == Some("core.print") && self.display_argument_problem(ty).is_some() {
+                let mut diagnostic = diag(
+                    "constraint-not-met",
+                    self.spans.exprs[value],
+                    "Printing this value needs `Display`.",
+                );
+                if let Some(fix) = self.constraint_fix(ty, 3, "Display") {
+                    diagnostic.fixes.push(fix);
                 }
+                self.diagnostics.push(diagnostic);
             }
         }
         if let Some(def) = def
@@ -3232,6 +3688,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             .map(|ty| self.table.optional(ty));
         let left_ty = self.value(left, left_expected);
         let original = self.out.uncoerced[left];
+        if self.optional_parameter(original) {
+            self.error("optional-of-type-parameter", self.spans.exprs[id], "This type parameter may be optional; write its optional form in the function signature before using `??`.");
+            let error = self.table.put(TypeData::Error);
+            self.value(right, Some(error));
+            return error;
+        }
         if !matches!(
             self.table.values[original],
             TypeData::Optional(_) | TypeData::Error | TypeData::Never | TypeData::Foreign
@@ -3339,7 +3801,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let ty = self.value(value, None);
             self.out.exprs[null] = ty;
             self.out.uncoerced[null] = ty;
-            if !matches!(
+            if self.optional_parameter(ty) {
+                self.error("optional-of-type-parameter", self.spans.exprs[id], "This type parameter may be optional; write its optional form in the function signature before testing for null.");
+            } else if !matches!(
                 self.table.values[ty],
                 TypeData::Optional(_) | TypeData::Foreign | TypeData::Error
             ) {
@@ -3358,22 +3822,35 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         // A context operand gets its type from the standalone operand (TYP8).
         let left_number = collections::numeric_literal(self.body, left).is_some();
         let right_number = collections::numeric_literal(self.body, right).is_some();
-        let left_context =
-            left_number || self.empty_array(left) || self.needs_variant_context(left);
-        let right_context =
-            right_number || self.empty_array(right) || self.needs_variant_context(right);
+        let equality = matches!(op, BinOp::Eq | BinOp::Ne);
+        let left_context = left_number
+            || self.empty_array(left)
+            || self.needs_variant_context(left)
+            || equality && matches!(self.body.exprs[left], Expr::Lit(Lit::Str(_)));
+        let right_context = right_number
+            || self.empty_array(right)
+            || self.needs_variant_context(right)
+            || equality && matches!(self.body.exprs[right], Expr::Lit(Lit::Str(_)));
         let (left_ty, right_ty) = if left_context && !right_context {
             let right_ty = self.value(right, None);
-            let expected = if left_number {
+            let expected = if equality && self.raw_enum_def(right_ty).is_some() {
+                Some(right_ty)
+            } else if left_number {
                 self.number_context(right_ty, left)
+            } else if matches!(self.body.exprs[left], Expr::Lit(Lit::Str(_))) {
+                None
             } else {
                 Some(right_ty)
             };
             (self.value(left, expected), right_ty)
         } else if right_context && !left_context {
             let left_ty = self.value(left, None);
-            let expected = if right_number {
+            let expected = if equality && self.raw_enum_def(left_ty).is_some() {
+                Some(left_ty)
+            } else if right_number {
                 self.number_context(left_ty, right)
+            } else if matches!(self.body.exprs[right], Expr::Lit(Lit::Str(_))) {
+                None
             } else {
                 Some(left_ty)
             };
@@ -3384,6 +3861,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if matches!(self.table.values[left_ty], TypeData::Error)
             || matches!(self.table.values[right_ty], TypeData::Error)
         {
+            return self.table.put(TypeData::Error);
+        }
+        if matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
+            && matches!(&self.table.values[left_ty], TypeData::Named(def,_) if matches!(&self.sigs.defs[def].kind, DefKind::Record { type_params, .. } | DefKind::Enum { type_params, .. } if !type_params.is_empty()))
+        {
+            self.diagnostics.push(unsupported(
+                self.spans.exprs[id],
+                "Ordering a generic record or enum",
+            ));
             return self.table.put(TypeData::Error);
         }
         if matches!(op, BinOp::And | BinOp::Or) {
@@ -3414,6 +3900,21 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 ),
             );
             return self.table.put(TypeData::Error);
+        }
+        if matches!(
+            op,
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+        ) {
+            let (value, got, want) = if matches!(self.body.exprs[left], Expr::Lit(_))
+                && !matches!(self.body.exprs[right], Expr::Lit(_))
+            {
+                (left, left_ty, right_ty)
+            } else {
+                (right, right_ty, left_ty)
+            };
+            if self.char_string_mismatch(value, got, want) {
+                return self.table.put(TypeData::Bool);
+            }
         }
         if matches!(self.table.values[left_ty], TypeData::Int) {
             let trap = if op == BinOp::Rem && self.literal_int(right) == Some(0) {
@@ -3463,7 +3964,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             );
         }
         if left_ty == right_ty
-            && matches!(a, TypeData::Bool | TypeData::String)
+            && matches!(a, TypeData::Bool | TypeData::String | TypeData::Char)
             && matches!(
                 op,
                 BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
@@ -3473,6 +3974,23 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         if left_ty == right_ty && matches!(a, TypeData::String) && op == BinOp::Add {
             return left_ty;
+        }
+        if left_ty == right_ty
+            && matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
+            && matches!(a, TypeData::Param(_))
+        {
+            if let Some(reason) = self.ordering_problem(left_ty) {
+                let mut diagnostic = diag(
+                    "not-comparable",
+                    self.spans.exprs[id],
+                    format!("This type parameter has no order: {reason}."),
+                );
+                if let Some(fix) = self.constraint_fix(left_ty, 2, "Comparable") {
+                    diagnostic.fixes.push(fix);
+                }
+                self.diagnostics.push(diagnostic);
+            }
+            return self.table.put(TypeData::Bool);
         }
         if left_ty == right_ty
             && matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
@@ -3493,7 +4011,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             && let Some(common) = equality_type
         {
             if let Some(reason) = self.equality_problem(common) {
-                self.error(
+                let mut diagnostic = diag(
                     "not-equatable",
                     self.spans.exprs[id],
                     format!(
@@ -3501,6 +4019,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         self.table.text(common, self.sigs)
                     ),
                 );
+                if let Some(fix) = self.constraint_fix(common, 0, "Equatable") {
+                    diagnostic.fixes.push(fix);
+                }
+                self.diagnostics.push(diagnostic);
             }
             self.out.exprs[left] = common;
             self.out.exprs[right] = common;
@@ -3524,6 +4046,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.table.text(left_ty, self.sigs),
                 self.table.text(right_ty, self.sigs)
             )
+        };
+        let message = if self.raw_enum_def(left_ty).is_some() {
+            format!(
+                "{message} Read `{}.raw` to use its raw value.",
+                self.text(left)
+            )
+        } else if self.raw_enum_def(right_ty).is_some() {
+            format!(
+                "{message} Read `{}.raw` to use its raw value.",
+                self.text(right)
+            )
+        } else {
+            message
         };
         self.error(key, self.spans.exprs[id], message);
         self.table.put(TypeData::Error)
@@ -3593,6 +4128,54 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let ty = elements.as_ref().map_or(error, |elements| elements[index]);
                 self.bind(part, ty, mutable);
             }
+            return;
+        }
+        if let Pat::Record(patterns) = self.body.pats[pat].clone() {
+            let fields = self.record_fields(ty);
+            let error = self.table.put(TypeData::Error);
+            if fields.is_none() && !matches!(self.table.values[ty], TypeData::Error) {
+                self.error(
+                    if matches!(self.table.values[ty], TypeData::Optional(_)) {
+                        "refutable-pattern"
+                    } else {
+                        "pattern-type"
+                    },
+                    self.spans.pats[pat],
+                    "This binding pattern needs a nonoptional record.",
+                );
+            }
+            let mut indices = Vec::new();
+            let mut seen = canoa_base::FxHashSet::default();
+            for (name, pattern) in patterns {
+                if !seen.insert(name) {
+                    self.error(
+                        "duplicate-member",
+                        self.spans.pats[pattern],
+                        "This field occurs twice in the binding pattern.",
+                    );
+                }
+                let field = fields.as_ref().and_then(|fields| {
+                    fields
+                        .iter()
+                        .enumerate()
+                        .find(|(_, field)| field.0.as_ref() == self.name(name))
+                });
+                let found = if let Some((index, field)) = field {
+                    indices.push(index as u32);
+                    field.1
+                } else {
+                    if fields.is_some() {
+                        self.error(
+                            "unknown-member",
+                            self.spans.pats[pattern],
+                            format!("This record has no field `{}`.", self.name(name)),
+                        );
+                    }
+                    error
+                };
+                self.bind(pattern, found, mutable);
+            }
+            self.out.pattern_fields.insert(pat, indices);
             return;
         }
         if let Pat::Bind(local) = self.body.pats[pat] {
@@ -3676,12 +4259,49 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         })
     }
     fn local_type(&mut self, id: crate::TypeExprId) -> TypeId {
-        let ty = written_type(self.hir, id, self.table, self.sigs);
+        self.local_type_with_void(id, false)
+    }
+    fn local_type_with_void(&mut self, id: crate::TypeExprId, allow_void: bool) -> TypeId {
+        let parameters = self.type_parameters().to_vec();
+        let ty = written_type_in(self.hir, id, self.table, self.sigs, &parameters);
+        for (key, message) in
+            crate::resolve::argument_errors(&self.table.signature(ty), &parameters, self.sigs)
+        {
+            self.error(key, self.hir.index.types[id], message);
+        }
+        let invalid_void =
+            crate::resolve::invalid_void_type(&self.table.signature(ty), allow_void, self.sigs);
+        if invalid_void {
+            self.error(
+                "void-value",
+                self.hir.index.types[id],
+                "`void` cannot be a binding type or a type argument here.",
+            );
+        }
+        let mut invalid_optional = false;
         let mut pending = vec![id];
         while let Some(id) = pending.pop() {
             match &self.hir.types[id] {
-                crate::TypeExpr::Named { path, args } if args.is_empty() => {
-                    let resolved = written_type(self.hir, id, self.table, self.sigs);
+                crate::TypeExpr::Named { path, args } => {
+                    pending.extend(args.iter().copied());
+                    if !args.is_empty() && path.len() == 1 {
+                        let name = self.hir.names.name(path[0]);
+                        if matches!(
+                            name,
+                            "int" | "float" | "bool" | "string" | "char" | "void" | "never"
+                        ) || parameters
+                            .iter()
+                            .any(|parameter| parameter.name.as_ref() == name)
+                        {
+                            self.error(
+                                "type-argument-count",
+                                self.hir.index.types[id],
+                                format!("`{name}` takes no type arguments."),
+                            );
+                        }
+                    }
+                    let resolved =
+                        written_type_in(self.hir, id, self.table, self.sigs, &parameters);
                     if matches!(self.table.values[resolved], TypeData::Error) {
                         let name = path
                             .iter()
@@ -3698,14 +4318,30 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 crate::TypeExpr::Shape(fields) => {
                     pending.extend(fields.iter().map(|field| field.ty));
                 }
-                crate::TypeExpr::Optional(inner) | crate::TypeExpr::Array(inner) => {
+                crate::TypeExpr::Optional(inner) => {
+                    let resolved =
+                        written_type_in(self.hir, *inner, self.table, self.sigs, &parameters);
+                    if let TypeData::Param(index) = self.table.values[resolved]
+                        && parameters.get(index as usize).is_some_and(|parameter| {
+                            !parameter.no_optional
+                                && parameter.bounds.0 & ((1 << 1) | (1 << 2)) == 0
+                        })
+                    {
+                        self.error("optional-of-type-parameter", self.hir.index.types[id], "This type parameter may already be optional. Write its optional form in the function signature first.");
+                        invalid_optional = true;
+                    }
                     pending.push(*inner);
                 }
+                crate::TypeExpr::Array(inner) => pending.push(*inner),
                 crate::TypeExpr::Tuple(parts) => pending.extend(parts.iter().copied()),
                 _ => {}
             }
         }
-        ty
+        if invalid_optional || invalid_void {
+            self.table.put(TypeData::Error)
+        } else {
+            ty
+        }
     }
     fn stmt(&mut self, id: StmtId) -> bool {
         let slot = TypingNode::Stmt(id).slot(self.body.exprs.len());
@@ -3733,6 +4369,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let ty = self.value(place, None);
                 self.write(place);
                 if op == Some(BinOp::Coalesce) {
+                    if self.optional_parameter(ty) {
+                        self.error("optional-of-type-parameter", self.spans.exprs[place], "This type parameter may be optional; write its optional form in the function signature before using `??=`.");
+                        let error = self.table.put(TypeData::Error);
+                        self.value(value, Some(error));
+                        return false;
+                    }
                     if !matches!(
                         self.table.values[ty],
                         TypeData::Optional(_) | TypeData::Error
@@ -3805,10 +4447,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             Stmt::Expr(expr) => {
                 let ty = self.expr(expr, None);
+                if matches!(self.body.exprs[expr], Expr::Call { .. } | Expr::Try(_))
+                    && self.result_arguments(ty).is_some()
+                {
+                    self.dropped_result(expr);
+                }
                 if !matches!(
                     self.body.exprs[expr],
                     Expr::Call { .. }
                         | Expr::Return(_)
+                        | Expr::Try(_)
                         | Expr::Break(_)
                         | Expr::Continue(_)
                         | Expr::Block(_)
@@ -4328,7 +4976,7 @@ pub fn whole_literal_float(text: &str) -> Option<f64> {
     (exact == digits.trim_start_matches('0')).then_some(value)
 }
 
-fn integer(text: &str) -> Option<i128> {
+pub(crate) fn integer(text: &str) -> Option<i128> {
     let text = text.replace('_', "");
     let negative = text.starts_with('-');
     let digits = text.strip_prefix('-').unwrap_or(&text);
@@ -4391,7 +5039,7 @@ mod tests {
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
     }
-    fn with_body_checker(source: &str, run: impl FnOnce(&mut BodyCheck<'_, '_>)) {
+    pub(super) fn with_body_checker(source: &str, run: impl FnOnce(&mut BodyCheck<'_, '_>)) {
         let (hir, sigs, _) = checked(source);
         let (item_id, item) = hir.items.iter().last().unwrap();
         let ItemKind::Fn { sig, body } = &item.kind else {
@@ -4427,6 +5075,20 @@ mod tests {
         checker.expr(body.root, None);
         checker.settle_types();
         run(&mut checker);
+    }
+
+    #[test]
+    fn equality_string_literals_only_take_raw_enum_context() {
+        let (_, _, typed) = checked(
+            r#"export fn invalid(value: int?) { print(value == "wrong"); print("wrong" == value) }"#,
+        );
+        let errors: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == canoa_base::Severity::Error)
+            .map(|d| d.code)
+            .collect();
+        assert_eq!(errors, [canoa_base::Code(2317), canoa_base::Code(2317)]);
     }
 
     #[test]
@@ -5491,7 +6153,7 @@ export fn main() {}
     #[test]
     fn optional_record_context_reaches_the_record_literal() {
         let (hir, sigs, typed) = checked(
-            "type User = { name: string }; export fn user(): User? { return { name: \"Ada\" } }; export fn main() {}",
+            "export type User = { name: string }; export fn user(): User? { return { name: \"Ada\" } }; export fn main() {}",
         );
         assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
         assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
@@ -5779,46 +6441,96 @@ export fn main() {
     }
 
     #[test]
-    fn unsupported_enum_values_stay_gated() {
-        for (declaration, unsupported_declaration) in [
-            ("enum Pending<T> { Empty }", true),
-            ("enum Pending: string { Empty = \"empty\" }", true),
+    fn raw_enum_literal_fixes_use_the_matching_variant_only_in_expected_positions() {
+        for expression in [
+            "const value: E = 42",
+            "const value = input == 42",
+            "const value = 0x2a != input",
         ] {
             let source = format!(
-                "{declaration}; export fn invalid() {{ const value = Pending.Empty; print(value) }}"
+                "enum E: int {{ Ready = 42 }}; export fn invalid(input: E) {{ {expression} }}"
             );
-            let (hir, sigs, typed) = checked(&source);
-            assert_eq!(
-                hir.diagnostics.len(),
-                usize::from(unsupported_declaration),
-                "{:?}",
-                hir.diagnostics
-            );
-            assert!(
-                hir.diagnostics
-                    .iter()
-                    .all(|diagnostic| diagnostic.code == canoa_base::Code(2699))
-            );
-            assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
-            assert_eq!(typed.diagnostics.len(), 1, "{:?}", typed.diagnostics);
-            assert_eq!(typed.diagnostics[0].code, canoa_base::Code(2699));
+            let (_, _, typed) = checked(&source);
+            let diagnostic = typed
+                .diagnostics
+                .iter()
+                .find(|diagnostic| diagnostic.code == crate::diag::row("type-mismatch").0)
+                .expect("literal mismatch");
+            assert_eq!(diagnostic.fixes.len(), 1);
+            assert_eq!(diagnostic.fixes[0].edits[0].text, ".Ready");
         }
+        let (_, _, typed) = checked(
+            "enum E: int { Ready = 42 }; export fn invalid(input: E) { const value = input + 42 }",
+        );
+        let diagnostic = typed
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.code == crate::diag::row("operator-types").0)
+            .unwrap();
+        assert!(diagnostic.fixes.is_empty());
+        assert!(diagnostic.message.contains("input.raw"));
     }
 
     #[test]
-    fn enum_text_stays_gated_until_display_lowering() {
+    fn raw_enum_members_have_precise_types() {
+        let source = r#"export enum Status: string { Draft = "draft", Done = "done" }
+            enum Code: int { Missing = -1, Ready = 0x2a }
+            export fn test(status: Status) {
+                const raw: string = status.raw
+                const parsed: Status? = Status.from(raw)
+                const values: Status[] = Status.all
+                const number: int = Code.Ready.raw
+                const code: Code? = Code.from(number)
+                assert(parsed == status)
+                assert(code == Code.Ready)
+                assert(values.length == 2)
+            }"#;
+        let (hir, sigs, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+    }
+
+    #[test]
+    fn unused_enum_type_parameters_stay_gated() {
+        let (_, sigs, typed) = checked(
+            "enum Pending<T> { Empty }; export fn invalid() { const value = Pending.Empty; print(value) }",
+        );
+        assert!(
+            sigs.errors
+                .iter()
+                .any(|error| error.diagnostic.code.0 == 2699
+                    && error.diagnostic.message.contains("unused type parameter")),
+            "{:?}",
+            sigs.errors
+        );
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code.0 == 2308),
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn unit_enum_display_accepts_values_and_optionals() {
+        let source = "export enum E { A, B }; export fn run(value: E, maybe: E?) { print(value); print(maybe); print(`${value} ${maybe}`) }";
+        let (hir, sigs, typed) = checked(source);
+        assert!(hir.diagnostics.is_empty() && sigs.errors.is_empty());
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+    }
+
+    #[test]
+    fn payload_enum_text_uses_the_derived_display_capability() {
         for expression in ["print(stage)", "print(`${stage}`)"] {
-            let source =
-                format!("enum Stage {{ New }}; export fn invalid(stage: Stage) {{ {expression} }}");
+            let source = format!(
+                "export enum Stage {{ New(value: int) }}; export fn invalid(stage: Stage) {{ {expression} }}"
+            );
             let (hir, sigs, typed) = checked(&source);
             assert!(hir.diagnostics.is_empty() && sigs.errors.is_empty());
-            assert_eq!(typed.diagnostics.len(), 1, "{:?}", typed.diagnostics);
-            assert_eq!(typed.diagnostics[0].code, canoa_base::Code(2699));
-            assert!(
-                typed.diagnostics[0]
-                    .message
-                    .contains("Enum text formatting")
-            );
+            assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
         }
     }
 

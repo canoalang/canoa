@@ -1,5 +1,13 @@
 //! Step 2: the signatures of the build unit (architecture, section 8).
 
+mod display;
+mod generic_records;
+pub use display::closed_error_type_name;
+pub(crate) use display::displayable;
+mod visibility;
+pub use generic_records::substitute_ty;
+pub(crate) use generic_records::{argument_errors, invalid_void_type, recursive_record};
+
 use canoa_base::{CfgSet, Configs, Diagnostic, FileId, FxHashMap, Span, Target};
 
 use crate::diag::{diag, fix};
@@ -77,6 +85,10 @@ pub struct Capabilities(pub u8);
 
 #[derive(Debug, Default)]
 pub struct Signatures {
+    /// Trusted core declaration carrying `@intrinsic("type.Result")`.
+    pub prelude_result: Option<DefId>,
+    /// Trusted opaque core declaration carrying `@intrinsic("type.Error")`.
+    pub prelude_error: Option<DefId>,
     /// Syntax-only initializer classification from exported/public summaries (TYP9).
     pub initializers_run_no_code: canoa_base::FxHashSet<DefId>,
     pub defs: FxHashMap<DefId, DefSig>,
@@ -119,9 +131,11 @@ pub enum DeclPart {
     Name,
     TypeParam(u32),
     Param(u32),
+    ParamName(u32),
     ParamType(u32),
     Result,
     Field(u32),
+    FieldType(u32),
     Variant(u32),
     VariantField(u32, u32),
     VariantFieldType(u32, u32),
@@ -222,18 +236,42 @@ pub(crate) fn decl_span(hir: &FileHir, decl: DeclIndex, part: DeclPart) -> Span 
     };
     let whole = hir.index.items[id];
     let name = || name_span(hir, whole);
-    if let ItemKind::Record { .. } = &item.kind
-        && let DeclPart::Field(index) = part
+    if let ItemKind::Record {
+        type_params,
+        fields,
+    } = &item.kind
     {
-        return hir
-            .index
-            .occurrences
-            .iter()
-            .filter(|occ| {
-                occ.role == Role::Decl && whole.start <= occ.span.start && occ.span.end <= whole.end
-            })
-            .nth(index as usize + 1)
-            .map_or(whole, |occ| occ.span);
+        if let DeclPart::FieldType(index) = part {
+            return fields
+                .get(index as usize)
+                .map_or(whole, |field| hir.index.types[field.ty]);
+        }
+        if let DeclPart::TypeParam(index) = part {
+            return hir
+                .index
+                .occurrences
+                .iter()
+                .filter(|occ| {
+                    occ.role == Role::Decl
+                        && whole.start <= occ.span.start
+                        && occ.span.end <= whole.end
+                })
+                .nth(index as usize + 1)
+                .map_or(whole, |occ| occ.span);
+        }
+        if let DeclPart::Field(index) = part {
+            return hir
+                .index
+                .occurrences
+                .iter()
+                .filter(|occ| {
+                    occ.role == Role::Decl
+                        && whole.start <= occ.span.start
+                        && occ.span.end <= whole.end
+                })
+                .nth(index as usize + 1 + type_params.len())
+                .map_or(whole, |occ| occ.span);
+        }
     }
     if let ItemKind::Enum {
         type_params,
@@ -289,7 +327,7 @@ pub(crate) fn decl_span(hir: &FileHir, decl: DeclIndex, part: DeclPart) -> Span 
                 .map_or(whole, |occ| occ.span);
         }
     }
-    let ItemKind::Fn { sig, .. } = &item.kind else {
+    let ItemKind::Fn { sig, body } = &item.kind else {
         return match part {
             DeclPart::Name => name(),
             _ => whole,
@@ -299,6 +337,10 @@ pub(crate) fn decl_span(hir: &FileHir, decl: DeclIndex, part: DeclPart) -> Span 
     match part {
         DeclPart::Whole => whole,
         DeclPart::Name => name(),
+        DeclPart::ParamName(i) => hir.bodies[*body]
+            .params
+            .get(i as usize)
+            .map_or_else(name, |pat| hir.index.bodies[*body].pats[*pat]),
         DeclPart::Param(i) | DeclPart::ParamType(i) => sig
             .params
             .get(i as usize)
@@ -344,6 +386,9 @@ pub struct DefSig {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum DefKind {
+    Opaque {
+        intrinsic: Box<str>,
+    },
     /// The type parameters of a member of an `impl` are those of the `impl`, then its own: `Ty::Param` counts them in that order.
     Fn {
         type_params: Vec<TypeParamTy>,
@@ -440,6 +485,41 @@ const CAPABILITIES: [&str; 8] = [
 /// The prelude files whose top-level names every file sees (`language/prelude-and-std.md`, section 2.1).
 const PRELUDE_FILES: u32 = 4;
 
+/// Validate names together for exactly one package, including modules not emitted on a target.
+pub fn check_test_names(files: &[(FileId, &Summary)]) -> Vec<SigError> {
+    let mut seen = FxHashMap::default();
+    let mut errors = Vec::new();
+    for &(file, summary) in files {
+        for (index, name) in summary.tests.iter().enumerate() {
+            if name.is_empty() || name.chars().any(|ch| ch <= '\u{1f}' || ch == '\u{7f}') {
+                continue;
+            }
+            let at = SigPlace::Test(file, index as u32);
+            if let Some(first) = seen.get(name) {
+                let mut diagnostic = diag(
+                    "test-name",
+                    Span::default(),
+                    "A test name is a plain, unique string literal.",
+                );
+                diagnostic.labels.push(crate::diag::label(
+                    file,
+                    Span::default(),
+                    "First test with this name.",
+                ));
+                errors.push(SigError {
+                    diagnostic,
+                    at,
+                    label_at: vec![*first],
+                    edit_at: vec![],
+                });
+            } else {
+                seen.insert(name.clone(), at);
+            }
+        }
+    }
+    errors
+}
+
 /// Step 2. Small and sequential: it sees all summaries at one time, so import cycles are legal (MOD8).
 pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
     let by_file: FxHashMap<FileId, &ResolveInput<'_>> =
@@ -460,6 +540,23 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
     };
     for input in files {
         for (index, declaration) in input.summary.decls.iter().enumerate() {
+            if input.file == FileId(0) && declaration.intrinsic.as_deref() == Some("type.Result") {
+                sigs.prelude_result = Some(DefId {
+                    file: input.file,
+                    decl: DeclIndex(index as u32),
+                });
+            }
+
+            if input.file == FileId(0)
+                && matches!(declaration.kind, DeclKind::Opaque)
+                && declaration.intrinsic.as_deref() == Some("type.Error")
+            {
+                sigs.prelude_error = Some(DefId {
+                    file: input.file,
+                    decl: DeclIndex(index as u32),
+                });
+            }
+
             if matches!(&declaration.kind, DeclKind::Const(binding) | DeclKind::Let(binding) if binding.literal)
             {
                 sigs.initializers_run_no_code.insert(DefId {
@@ -622,7 +719,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 }
             }
             if !input.file.is_declaration()
-                && let DefKind::Enum { variants, .. } = &sig.kind
+                && let DefKind::Enum { raw, variants, .. } = &sig.kind
             {
                 let swift = configs
                     .list
@@ -640,6 +737,12 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                         });
                     }
                     let converted = canoa_base::swift_variant_name(&variant.name);
+                    if swift && raw.is_some() && converted == "allCases" {
+                        sigs.errors.push(SigError {
+                            diagnostic: diag(if sig.vis == Vis::Public { "public-name-collision" } else { "swift-variant-collision" }, Span::default(), "A raw-value enum reserves `AllCases` for its Swift `CaseIterable` API."),
+                            at, label_at: Vec::new(), edit_at: Vec::new(),
+                        });
+                    }
                     let first = *names.entry(converted.clone()).or_insert(index);
                     if swift && first != index && variants[first].name != variant.name {
                         let mut diagnostic = diag(
@@ -691,8 +794,206 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 })
         })
         .collect();
+    generic_records::validate(&mut sigs);
+    public_signatures(files, &mut sigs);
+    public_names(files, configs, &mut sigs);
+    visibility::exports(files, configs, &mut sigs);
+    visibility::swift_names(files, configs, &mut sigs);
     mark_indirect(&mut sigs, &order);
     sigs
+}
+
+/// Native entries are determined by declarations, including types nested in containers.
+fn public_signatures(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
+    for input in files.iter().filter(|input| !input.file.is_declaration()) {
+        for (index, declaration) in input.summary.decls.iter().enumerate() {
+            if declaration.vis != Vis::Public || declaration.owner.is_some() {
+                continue;
+            }
+            let def = DefId {
+                file: input.file,
+                decl: DeclIndex(index as u32),
+            };
+            let DefKind::Fn { params, result, .. } = &sigs.defs[&def].kind else {
+                continue;
+            };
+            for (part, ty) in params
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (DeclPart::ParamType(i as u32), &p.ty))
+                .chain(std::iter::once((DeclPart::Result, result)))
+            {
+                let Some((code, message)) = public_type_error(ty, sigs) else {
+                    continue;
+                };
+                sigs.errors.push(SigError {
+                    diagnostic: diag(code, Span::default(), message),
+                    at: SigPlace::Decl(def, part),
+                    label_at: Vec::new(),
+                    edit_at: Vec::new(),
+                });
+            }
+        }
+    }
+}
+
+fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signatures) {
+    let mut targets = Vec::new();
+    for config in &configs.list {
+        if !targets.contains(&config.target) {
+            targets.push(config.target);
+        }
+    }
+    let mut names: FxHashMap<(Target, Option<FileId>, String), Vec<DefId>> = FxHashMap::default();
+    let mut reported = canoa_base::FxHashSet::default();
+    let mut reserved_declarations = canoa_base::FxHashSet::default();
+    let mut reserved_parameters = canoa_base::FxHashSet::default();
+    for input in files.iter().filter(|input| !input.file.is_declaration()) {
+        for (index, declaration) in input.summary.decls.iter().enumerate() {
+            if declaration.vis != Vis::Public
+                || declaration.owner.is_some()
+                || !matches!(declaration.kind, DeclKind::Fn(_))
+            {
+                continue;
+            }
+            let def = DefId {
+                file: input.file,
+                decl: DeclIndex(index as u32),
+            };
+            for &target in &targets {
+                let native = if target == Target::Rust {
+                    canoa_base::native_snake_name(&declaration.name)
+                } else {
+                    canoa_base::native_camel_name(&declaration.name)
+                };
+                let active = configs
+                    .list
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, config)| config.target == target)
+                    .fold(0, |bits, (index, _)| bits | (1u64 << index));
+                if sigs.defs[&def].cfg.0 & active == 0 {
+                    continue;
+                }
+                if target == Target::Rust
+                    && matches!(native.as_str(), "self" | "super" | "crate")
+                    && reserved_declarations.insert(def)
+                {
+                    sigs.errors.push(SigError {
+                        diagnostic: diag(
+                            "rust-reserved-public",
+                            Span::default(),
+                            format!(
+                                "`{}` has the Rust name `{native}`, which cannot be public.",
+                                declaration.name
+                            ),
+                        ),
+                        at: SigPlace::Decl(def, DeclPart::Name),
+                        label_at: Vec::new(),
+                        edit_at: Vec::new(),
+                    });
+                }
+                let reserved = match target {
+                    Target::Swift => {
+                        canoa_base::SWIFT_STANDARD_NAMES.contains(&native.as_str())
+                            || canoa_base::SWIFT_RUNTIME_NAMES.contains(&native.as_str())
+                    }
+                    Target::Kotlin => canoa_base::KOTLIN_STANDARD_NAMES.contains(&native.as_str()),
+                    _ => false,
+                };
+                let reserved_code = if target == Target::Swift {
+                    "swift-reserved-name"
+                } else {
+                    "kotlin-reserved-name"
+                };
+                if reserved && reserved_declarations.insert(def) {
+                    sigs.errors.push(SigError { diagnostic: diag(reserved_code, Span::default(), format!("The public native name `{native}` is reserved by the {target:?} runtime.")), at: SigPlace::Decl(def, DeclPart::Name), label_at: Vec::new(), edit_at: Vec::new() });
+                }
+                if let DefKind::Fn { params, .. } = &sigs.defs[&def].kind {
+                    for (index, param) in params.iter().enumerate() {
+                        let reserved = match target {
+                            Target::Swift => {
+                                canoa_base::SWIFT_STANDARD_NAMES.contains(&param.name.as_ref())
+                            }
+                            Target::Kotlin => {
+                                canoa_base::KOTLIN_STANDARD_NAMES.contains(&param.name.as_ref())
+                            }
+                            _ => false,
+                        };
+                        if reserved && reserved_parameters.insert((def, index)) {
+                            sigs.errors.push(SigError { diagnostic: diag(reserved_code, Span::default(), format!("The public parameter name `{}` is reserved by {target:?}. Choose another name.", param.name)), at: SigPlace::Decl(def, DeclPart::ParamName(index as u32)), label_at: Vec::new(), edit_at: Vec::new() });
+                        }
+                    }
+                }
+                let scope = (target != Target::Swift).then_some(input.file);
+                let prior = names.entry((target, scope, native.clone())).or_default();
+                if let Some(&first) = prior
+                    .iter()
+                    .find(|first| sigs.defs[first].cfg.0 & sigs.defs[&def].cfg.0 & active != 0)
+                    && reported.insert((first, def))
+                {
+                    let mut diagnostic = diag(
+                        "public-name-collision",
+                        Span::default(),
+                        format!(
+                            "`{}` and `{}` have the same {target:?} native name `{native}`.",
+                            sigs.defs[&first].name, declaration.name
+                        ),
+                    );
+                    diagnostic.labels.push(crate::diag::label(
+                        first.file,
+                        Span::default(),
+                        "First public declaration with this native name.",
+                    ));
+                    sigs.errors.push(SigError {
+                        diagnostic,
+                        at: SigPlace::Decl(def, DeclPart::Name),
+                        label_at: vec![SigPlace::Decl(first, DeclPart::Name)],
+                        edit_at: Vec::new(),
+                    });
+                }
+                prior.push(def);
+            }
+        }
+    }
+}
+
+fn public_type_error(ty: &Ty, sigs: &Signatures) -> Option<(&'static str, String)> {
+    let mut pending = vec![ty];
+    let mut visited = canoa_base::FxHashSet::default();
+    while let Some(current) = pending.pop() {
+        match current {
+            Ty::Error => return None,
+            Ty::Shape(_) => return Some(("inline-record-in-public", "An inline record cannot stand in a public signature. Declare a public named type instead.".into())),
+            Ty::Never => return Some(("boundary-type", "`never` has no native boundary form.".into())),
+            Ty::Named(def, args) => {
+                let target = &sigs.defs[def];
+                if def.file.is_declaration() && (def.file.0 >= PRELUDE_FILES || matches!(target.name.as_ref(), "Task" | "TextWriter" | "Range")) {
+                    return Some(("boundary-type", format!("`{}` has no native boundary form.", target.name)));
+                }
+                if target.vis != Vis::Public && !def.file.is_declaration() && !matches!(target.kind, DefKind::ExternType { .. }) {
+                    return Some(("non-public-type-in-public", format!("`{}` is not public and cannot stand in a public signature.", target.name)));
+                }
+                pending.extend(args.iter().rev());
+                if visited.insert(*def) && let DefKind::Alias { ty, .. } = &target.kind { pending.push(ty); }
+            }
+            Ty::Optional(inner) | Ty::Array(inner) | Ty::Set(inner) => pending.push(inner),
+            Ty::Map(key, value) => pending.extend([value.as_ref(), key.as_ref()]),
+            Ty::Tuple(parts) => pending.extend(parts.iter().rev()),
+            Ty::Fn { params, result, .. } => { pending.push(result); pending.extend(params.iter().rev()); }
+            _ => {}
+        }
+    }
+    if !matches!(
+        ty,
+        Ty::Error | Ty::Bool | Ty::Int | Ty::Float | Ty::String | Ty::Void | Ty::Param(_)
+    ) {
+        return Some((
+            "not-supported-yet",
+            "This native public boundary type is not supported yet.".into(),
+        ));
+    }
+    None
 }
 
 fn fields(kind: &DefKind) -> impl Iterator<Item = &FieldTy> {
@@ -1000,7 +1301,10 @@ impl Types<'_> {
             })
             .unwrap_or_default();
         match &decl.kind {
-            DeclKind::Fn(sig) => {
+            DeclKind::Opaque => DefKind::Opaque {
+                intrinsic: decl.intrinsic.clone().expect("opaque intrinsic"),
+            },
+            DeclKind::Fn(sig) | DeclKind::ExternFn { sig, .. } => {
                 let names: Vec<&TypeParamText> =
                     owner_params.iter().chain(&sig.type_params).collect();
                 let params = sig.params.iter().enumerate().map(|(i, param)| ParamTy {
@@ -1016,13 +1320,50 @@ impl Types<'_> {
                     rest: param.rest,
                     marks: param.marks,
                 });
-                let params = params.collect();
+                let params: Vec<ParamTy> = params.collect();
                 let result = match &sig.result {
                     Some(result) => self.ty(result, &names, (def, DeclPart::Result), errors),
                     None => Ty::Void,
                 };
+                let mut type_params: Vec<_> = names.iter().map(|p| type_param(p)).collect();
+                if !def.file.is_declaration() {
+                    let mut pending: Vec<_> = params
+                        .iter()
+                        .map(|param| &param.ty)
+                        .chain(std::iter::once(&result))
+                        .collect();
+                    while let Some(ty) = pending.pop() {
+                        match ty {
+                            Ty::Optional(inner) => {
+                                if let Ty::Param(index) = inner.as_ref()
+                                    && let Some(parameter) = type_params.get_mut(*index as usize)
+                                {
+                                    parameter.no_optional = true;
+                                }
+                                pending.push(inner);
+                            }
+                            Ty::Array(inner) | Ty::Set(inner) => pending.push(inner),
+                            Ty::Map(key, value) => pending.extend([key.as_ref(), value.as_ref()]),
+                            Ty::Tuple(parts) | Ty::Named(_, parts) => pending.extend(parts.iter()),
+                            Ty::Shape(fields) => pending.extend(fields.iter().map(|(_, ty)| ty)),
+                            Ty::Fn { params, result, .. } => {
+                                pending.extend(params.iter());
+                                pending.push(result);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                if let DeclKind::ExternFn { inline, .. } = &decl.kind {
+                    return DefKind::ExternFn {
+                        params,
+                        result,
+                        is_async: sig.is_async,
+                        inline: inline.clone(),
+                    };
+                }
                 DefKind::Fn {
-                    type_params: names.iter().map(|p| type_param(p)).collect(),
+                    type_params,
                     receiver: sig.receiver,
                     params,
                     result,
@@ -1032,7 +1373,10 @@ impl Types<'_> {
                 }
             }
             DeclKind::Impl { type_params } => DefKind::Impl {
-                target: builtin(&decl.name, &[]),
+                target: builtin(&decl.name, &[]).or_else(|| {
+                    self.type_decl(&decl.name)
+                        .map(|def| Ty::Named(def, Box::new([])))
+                }),
                 type_params: type_params.iter().map(type_param).collect(),
             },
             DeclKind::Const(binding) | DeclKind::Let(binding) => {
@@ -1056,7 +1400,7 @@ impl Types<'_> {
                     def,
                     fields,
                     &params,
-                    |index| (DeclPart::Field(index), DeclPart::Field(index)),
+                    |index| (DeclPart::Field(index), DeclPart::FieldType(index)),
                     errors,
                 );
                 DefKind::Record {
@@ -1127,12 +1471,6 @@ impl Types<'_> {
             DeclKind::Alias { .. } => DefKind::Alias {
                 type_params: Vec::new(),
                 ty: Ty::Error,
-            },
-            DeclKind::ExternFn { inline, .. } => DefKind::ExternFn {
-                params: Vec::new(),
-                result: Ty::Void,
-                is_async: false,
-                inline: inline.clone(),
             },
             DeclKind::ExternType { entries } => DefKind::ExternType {
                 entries: entries.clone(),
@@ -1245,9 +1583,45 @@ impl Types<'_> {
                     return Ty::Error;
                 };
                 if let Some(i) = params.iter().position(|p| p.name == *name) {
+                    if !args.is_empty() {
+                        errors.push(SigError {
+                            diagnostic: diag(
+                                "type-argument-count",
+                                Span::default(),
+                                format!("Type parameter `{name}` takes no type arguments."),
+                            ),
+                            at: SigPlace::Decl(at.0, at.1),
+                            label_at: Vec::new(),
+                            edit_at: Vec::new(),
+                        });
+                    }
                     return Ty::Param(i as u32);
                 }
                 if let Some(ty) = builtin(name, &args) {
+                    let count = match name.as_ref() {
+                        "Map" => 2,
+                        "Set" => 1,
+                        _ => 0,
+                    };
+                    if args.len() != count {
+                        errors.push(SigError {
+                            diagnostic: diag(
+                                if args.is_empty() {
+                                    "missing-type-arguments"
+                                } else {
+                                    "type-argument-count"
+                                },
+                                Span::default(),
+                                format!(
+                                    "`{name}` takes {count} type arguments; {} are given.",
+                                    args.len()
+                                ),
+                            ),
+                            at: SigPlace::Decl(at.0, at.1),
+                            label_at: Vec::new(),
+                            edit_at: Vec::new(),
+                        });
+                    }
                     return ty;
                 }
                 match self.type_decl(name) {
@@ -1274,7 +1648,8 @@ impl Types<'_> {
                     let decl = summary.decls.get(def.decl.0 as usize)?;
                     matches!(
                         decl.kind,
-                        DeclKind::Record { .. }
+                        DeclKind::Opaque
+                            | DeclKind::Record { .. }
                             | DeclKind::Enum { .. }
                             | DeclKind::Alias { .. }
                             | DeclKind::ExternType { .. }
@@ -1387,6 +1762,397 @@ mod tests {
                 lower_hir(FileId(n as u32), text, &parsed)
             })
             .collect()
+    }
+
+    #[test]
+    fn export_signatures_name_only_types_an_importer_can_name() {
+        for source in [
+            "type Hidden<T> = { value: T }; export type Box<T> = { inner: Hidden<T> }",
+            "type Hidden = { value: int }; export fn f(value: Hidden[]) { _ = value }",
+            "type Hidden = { value: int }; export fn f(): Hidden? { return null }",
+            "type Hidden = { value: int }; export enum Event { Data(value: Hidden) }",
+            "type Hidden = { value: int }; export const value: Hidden = { value: 1 }",
+        ] {
+            let hirs = sources(&[source]);
+            let inputs: Vec<_> = hirs
+                .iter()
+                .map(|hir| ResolveInput {
+                    file: hir.file,
+                    path: "api.cn",
+                    summary: &hir.summary,
+                    imports: &[],
+                    entry: false,
+                    twin: None,
+                })
+                .collect();
+            let sigs = resolve(&inputs, &Configs::default());
+            let errors: Vec<_> = sigs
+                .errors
+                .iter()
+                .filter(|error| error.diagnostic.code.0 == 2207)
+                .collect();
+            assert_eq!(errors.len(), 1, "{source}: {:?}", sigs.errors);
+            let diagnostic = sig_diagnostic(errors[0], |file| &hirs[file.0 as usize]);
+            let marked = &source[diagnostic.span.start as usize..diagnostic.span.end as usize];
+            assert!(marked.contains("Hidden"), "{diagnostic:?}");
+            assert_eq!(diagnostic.fixes[0].edits[0].span, Span::new(0, 0));
+            assert_eq!(diagnostic.fixes[0].edits[0].text, "export ");
+        }
+        let hirs = sources(&["type Hidden = { value: int }; public fn f(value: Hidden) {}"]);
+        let inputs: Vec<_> = hirs
+            .iter()
+            .map(|hir| ResolveInput {
+                file: hir.file,
+                path: "api.cn",
+                summary: &hir.summary,
+                imports: &[],
+                entry: false,
+                twin: None,
+            })
+            .collect();
+        let sigs = resolve(&inputs, &Configs::default());
+        assert!(
+            !sigs
+                .errors
+                .iter()
+                .any(|error| error.diagnostic.code.0 == 2207),
+            "{:?}",
+            sigs.errors
+        );
+        assert!(
+            sigs.errors
+                .iter()
+                .any(|error| error.diagnostic.code
+                    == crate::diag::row("non-public-type-in-public").0),
+            "{:?}",
+            sigs.errors
+        );
+    }
+
+    #[test]
+    fn swift_source_names_are_unique_only_when_the_configurations_overlap() {
+        let swift = Configs {
+            list: vec![
+                canoa_base::Configuration {
+                    target: Target::Swift,
+                    platform: canoa_base::Platform::Linux,
+                    debug: true,
+                },
+                canoa_base::Configuration {
+                    target: Target::Swift,
+                    platform: canoa_base::Platform::Linux,
+                    debug: false,
+                },
+            ],
+        };
+        for (left, right, collision) in [
+            (
+                "export type Box<T> = { value: T }",
+                "export type Box<T> = { value: T }",
+                true,
+            ),
+            (
+                "type Box<T> = { value: T }",
+                "export type Box<T> = { value: T }",
+                true,
+            ),
+            (
+                "type Box<T> = { value: T }",
+                "type Box<T> = { value: T }",
+                false,
+            ),
+        ] {
+            let mut hirs = sources(&[left, right]);
+            let resolved = |hirs: &[FileHir], configs: &Configs| {
+                let inputs: Vec<_> = hirs
+                    .iter()
+                    .map(|hir| ResolveInput {
+                        file: hir.file,
+                        path: "api.cn",
+                        summary: &hir.summary,
+                        imports: &[],
+                        entry: false,
+                        twin: None,
+                    })
+                    .collect();
+                resolve(&inputs, configs)
+            };
+            let sigs = resolved(&hirs, &swift);
+            assert_eq!(
+                sigs.errors
+                    .iter()
+                    .any(|error| error.diagnostic.code.0 == 4705),
+                collision,
+                "{:?}",
+                sigs.errors
+            );
+            assert!(
+                !resolved(&hirs, &Configs::default())
+                    .errors
+                    .iter()
+                    .any(|error| error.diagnostic.code.0 == 4705)
+            );
+            hirs[10].summary.decls[0].cfg = canoa_base::CfgExpr::Name(canoa_base::CfgName::Debug);
+            hirs[11].summary.decls[0].cfg = canoa_base::CfgExpr::Not(Box::new(
+                canoa_base::CfgExpr::Name(canoa_base::CfgName::Debug),
+            ));
+            assert!(
+                !resolved(&hirs, &swift)
+                    .errors
+                    .iter()
+                    .any(|error| error.diagnostic.code.0 == 4705)
+            );
+        }
+    }
+
+    #[test]
+    fn generic_binders_check_reserved_prefixes_and_duplicate_names() {
+        for name in ["cn_Value", "CnType", "cnType"] {
+            let source = format!("type Box<{name}> = {{ value: {name} }}");
+            let hirs = sources(&[&source]);
+            let errors = &hirs[10].diagnostics;
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert_eq!(errors[0].code, crate::diag::row("reserved-prefix").0);
+            assert_eq!(
+                &source[errors[0].span.start as usize..errors[0].span.end as usize],
+                name
+            );
+        }
+        for source in [
+            "type Box<T,T> = { value: T }",
+            "fn identity<T,T>(value:T):T { return value }",
+        ] {
+            let hirs = sources(&[source]);
+            assert_eq!(hirs[10].diagnostics.len(), 1, "{:?}", hirs[10].diagnostics);
+            assert_eq!(hirs[10].diagnostics[0].code.0, 2001);
+            let inputs: Vec<_> = hirs
+                .iter()
+                .map(|hir| ResolveInput {
+                    file: hir.file,
+                    path: "api.cn",
+                    summary: &hir.summary,
+                    imports: &[],
+                    entry: false,
+                    twin: None,
+                })
+                .collect();
+            assert!(
+                !resolve(&inputs, &Configs::default())
+                    .errors
+                    .iter()
+                    .any(|error| error.diagnostic.code.0 == 2699)
+            );
+        }
+    }
+
+    #[test]
+    fn public_native_names_reject_collisions_with_current_source_locations() {
+        for (target, source, code, marked) in [
+            (
+                Target::Rust,
+                "public fn isOK() {}; public fn isOk() {}",
+                4008,
+                "isOk",
+            ),
+            (
+                Target::Ts,
+                "public fn add_todo() {}; public fn addTodo() {}",
+                4008,
+                "addTodo",
+            ),
+            (
+                Target::Swift,
+                "public fn add_todo() {}; public fn addTodo() {}",
+                4008,
+                "addTodo",
+            ),
+            (
+                Target::Kotlin,
+                "public fn add_todo() {}; public fn addTodo() {}",
+                4008,
+                "addTodo",
+            ),
+            (Target::Rust, "public fn crate() {}", 4009, "crate"),
+            (
+                Target::Swift,
+                "public fn fatal_error() {}",
+                4706,
+                "fatal_error",
+            ),
+            (
+                Target::Swift,
+                "public fn reserved(Array: int) {}",
+                4706,
+                "Array",
+            ),
+            (Target::Kotlin, "public fn run() {}", 4707, "run"),
+            (
+                Target::Kotlin,
+                "public fn reserved(String: string) {}",
+                4707,
+                "String",
+            ),
+        ] {
+            let hirs = sources(&[source]);
+            let inputs: Vec<_> = hirs
+                .iter()
+                .map(|hir| ResolveInput {
+                    file: hir.file,
+                    path: "api.cn",
+                    summary: &hir.summary,
+                    imports: &[],
+                    entry: false,
+                    twin: None,
+                })
+                .collect();
+            let configs = Configs {
+                list: vec![canoa_base::Configuration {
+                    target,
+                    platform: canoa_base::Platform::Linux,
+                    debug: false,
+                }],
+            };
+            let sigs = resolve(&inputs, &configs);
+            assert_eq!(
+                sigs.errors
+                    .iter()
+                    .map(|e| e.diagnostic.code.0)
+                    .collect::<Vec<_>>(),
+                [code],
+                "{source}"
+            );
+            let diagnostic = sig_diagnostic(&sigs.errors[0], |file| &hirs[file.0 as usize]);
+            assert_eq!(
+                &source[diagnostic.span.start as usize..diagnostic.span.end as usize],
+                marked
+            );
+            if code == 4008 {
+                assert_eq!(diagnostic.labels.len(), 1);
+            }
+        }
+        let hirs = sources(&["public fn shared() {}", "public fn shared() {}"]);
+        let inputs: Vec<_> = hirs
+            .iter()
+            .map(|hir| ResolveInput {
+                file: hir.file,
+                path: "api.cn",
+                summary: &hir.summary,
+                imports: &[],
+                entry: false,
+                twin: None,
+            })
+            .collect();
+        for target in Target::ALL {
+            let configs = Configs {
+                list: vec![canoa_base::Configuration {
+                    target,
+                    platform: canoa_base::Platform::Linux,
+                    debug: false,
+                }],
+            };
+            let sigs = resolve(&inputs, &configs);
+            assert_eq!(
+                sigs.errors.len(),
+                usize::from(target == Target::Swift),
+                "{target:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn public_function_signatures_validate_nested_native_boundaries() {
+        for (source, expected, marked) in [
+            (
+                "public fn greet(name: string): string { return name }",
+                None,
+                "",
+            ),
+            (
+                "public fn choose(value: int, enabled: bool): float { return 1.0 }",
+                None,
+                "",
+            ),
+            (
+                "type Hidden = { name: string }; public fn leak(value: Hidden[]) {}",
+                Some(4007),
+                "Hidden[]",
+            ),
+            (
+                "export type Hidden = { name: string }; public fn leak(value: Hidden?) {}",
+                Some(4007),
+                "Hidden?",
+            ),
+            (
+                "public fn inline(value: { name: string }[]) {}",
+                Some(4006),
+                "{ name: string }[]",
+            ),
+            ("public fn impossible(value: never) {}", Some(4005), "never"),
+            ("public fn pending(value: int[]) {}", Some(2699), "int[]"),
+        ] {
+            let hirs = sources(&[source]);
+            let inputs: Vec<_> = hirs
+                .iter()
+                .map(|hir| ResolveInput {
+                    file: hir.file,
+                    path: "api.cn",
+                    summary: &hir.summary,
+                    imports: &[],
+                    entry: false,
+                    twin: None,
+                })
+                .collect();
+            let sigs = resolve(&inputs, &Configs::default());
+            assert_eq!(
+                sigs.errors
+                    .iter()
+                    .map(|e| e.diagnostic.code.0)
+                    .collect::<Vec<_>>(),
+                expected.into_iter().collect::<Vec<_>>(),
+                "{source}"
+            );
+            if let Some(error) = sigs.errors.first() {
+                let diagnostic = sig_diagnostic(error, |file| &hirs[file.0 as usize]);
+                assert_eq!(
+                    &source[diagnostic.span.start as usize..diagnostic.span.end as usize],
+                    marked
+                );
+            } else {
+                assert!(
+                    hirs.last().unwrap().diagnostics.is_empty(),
+                    "{:?}",
+                    hirs.last().unwrap().diagnostics
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn public_generic_entries_remain_gated_and_impl_visibility_is_rejected() {
+        for (source, code) in [
+            ("public fn identity<T>(value: T): T { return value }", 2699),
+            (
+                "type User = { name: string }; impl User { public fn label(self): string { return self.name } }",
+                2208,
+            ),
+            (
+                "type User = { name: string }; impl User { export fn label(self): string { return self.name } }",
+                2208,
+            ),
+            (
+                "public fn first({name}: {name: string}): string { return name }",
+                4011,
+            ),
+            ("public fn ignored(_: int) {}", 4011),
+        ] {
+            let hirs = sources(&[source]);
+            let hir = hirs.last().unwrap();
+            assert!(
+                hir.diagnostics.iter().any(|d| d.code.0 == code),
+                "{source}: {:?}",
+                hir.diagnostics
+            );
+        }
     }
 
     #[test]

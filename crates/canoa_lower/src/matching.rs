@@ -20,17 +20,23 @@ impl PatternTypes<'_> {
         value.ty = match (&self.types[value.ty], &step) {
             (Type::Tuple(parts), Step::Elem(index)) => parts[*index as usize],
             (Type::Shape { args, .. }, Step::Field(index)) => args[*index as usize],
-            (Type::Named { decl, .. }, Step::Field(index)) => {
+            (Type::Named { decl, args }, Step::Field(index)) => {
                 let DeclKind::Record { fields } = &self.decls[*decl].kind else {
                     unreachable!("record pattern")
                 };
-                fields[*index as usize].ty
+                canoa_ir::substitute_type(self.types, fields[*index as usize].ty, args)
+                    .expect("applied record field")
             }
-            (Type::Named { decl, .. }, Step::Payload { variant, field }) => {
+            (Type::Named { decl, args }, Step::Payload { variant, field }) => {
                 let DeclKind::Enum { variants, .. } = &self.decls[*decl].kind else {
                     unreachable!("enum pattern")
                 };
-                variants[*variant as usize].fields[*field as usize].ty
+                canoa_ir::substitute_type(
+                    self.types,
+                    variants[*variant as usize].fields[*field as usize].ty,
+                    args,
+                )
+                .expect("applied enum payload")
             }
             _ => unreachable!("checked structural pattern projection"),
         };

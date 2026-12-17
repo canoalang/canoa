@@ -49,6 +49,7 @@ pub struct CheckCase {
     pub name: String,
     /// The root `canoa.json` (from the folder, or made) and the source files, by workspace path.
     pub files: Vec<(String, CheckText)>,
+    pub missing_folders: Vec<Box<str>>,
 }
 
 pub enum CheckText {
@@ -142,10 +143,14 @@ pub fn load(tests: &Path) -> Result<Suite, String> {
         } else {
             None
         };
-        let mut files = vec![(
-            "canoa.json".to_string(),
-            CheckText::Utf8(own.unwrap_or_else(|| Arc::from(CHECK_PROJECT))),
-        )];
+        let CaseConfiguration {
+            files: configs,
+            missing_folders,
+        } = configuration_files(own.unwrap_or_else(|| Arc::from(CHECK_PROJECT)), &base)?;
+        let mut files: Vec<_> = configs
+            .into_iter()
+            .map(|(path, text)| (path, CheckText::Utf8(text)))
+            .collect();
         for source in sources {
             let bytes = canoa_host::read_bytes(&source)
                 .map_err(|error| error.to_string())?
@@ -163,7 +168,11 @@ pub fn load(tests: &Path) -> Result<Suite, String> {
             };
             files.push((relative(&source, &base)?, text));
         }
-        check.push(CheckCase { name, files });
+        check.push(CheckCase {
+            name,
+            files,
+            missing_folders,
+        });
     }
     let skips = match read(&conformance.join("skip.json"))? {
         Some(text) => parse_skips(&text)?,
@@ -182,13 +191,71 @@ fn read(path: &Path) -> Result<Option<Arc<str>>, String> {
     canoa_host::read_text(path).map_err(|error| error.to_string())
 }
 
+struct CaseConfiguration {
+    files: Vec<(String, Arc<str>)>,
+    missing_folders: Vec<Box<str>>,
+}
+
+/// Load referenced manifests through the same pure graph used by the CLI.
+fn configuration_files(project: Arc<str>, base: &Path) -> Result<CaseConfiguration, String> {
+    if project.as_ref() == RUN_PROJECT || project.as_ref() == CHECK_PROJECT {
+        return Ok(CaseConfiguration {
+            files: vec![("canoa.json".into(), project)],
+            missing_folders: Vec::new(),
+        });
+    }
+    let mut workspace = canoa_project::Workspace::new(1);
+    workspace.set_text("canoa.json", project.clone());
+    let mut files = vec![("canoa.json".to_string(), project)];
+    let mut visited = std::collections::BTreeSet::from(["canoa.json".to_string()]);
+    loop {
+        let snapshot = workspace.snapshot();
+        let pending: Vec<_> = snapshot
+            .project()
+            .pending_manifests
+            .iter()
+            .filter(|p| !visited.contains(p.as_ref()))
+            .map(|p| p.to_string())
+            .collect();
+        if pending.is_empty() {
+            break;
+        }
+        for path in pending {
+            visited.insert(path.clone());
+            if let Some(text) = read(&base.join(&path))? {
+                workspace.set_text(&path, text.clone());
+                files.push((path, text));
+            }
+        }
+    }
+    let snapshot = workspace.snapshot();
+    let mut missing = Vec::new();
+    if !snapshot
+        .project_diagnostics()
+        .iter()
+        .any(|(_, d)| (5000..5100).contains(&d.code.0))
+    {
+        for package in &snapshot.project().packages {
+            if !canoa_host::is_directory(&base.join(package.source.as_ref()))
+                .map_err(|e| e.to_string())?
+            {
+                missing.push(package.source.clone());
+            }
+        }
+    }
+    Ok(CaseConfiguration {
+        files,
+        missing_folders: missing,
+    })
+}
+
 /// The root `canoa.json` of a case, first, then its sources, by workspace path.
 fn workspace_files(
     project: Arc<str>,
     base: &Path,
     sources: &[PathBuf],
 ) -> Result<Vec<(String, Arc<str>)>, String> {
-    let mut files = vec![("canoa.json".to_string(), project)];
+    let mut files = configuration_files(project, base)?.files;
     for source in sources {
         let text =
             read(source)?.ok_or_else(|| format!("{}: the file is gone", source.display()))?;

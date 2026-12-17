@@ -157,12 +157,14 @@ fn name(n: &Name) -> String {
 }
 fn ty(ir: &FileIr, id: TypeId) -> String {
     match ir.types[id] {
+        Type::Param(index) => return format!("param{index}"),
         Type::Void => "void",
         Type::Never => "never",
         Type::Bool => "bool",
         Type::Int => "int",
         Type::Float => "float",
         Type::String => "string",
+        Type::Char => "char",
         Type::Optional(inner) => return format!("{}?", ty(ir, inner)),
         Type::Array(element) => return format!("{}[]", ty(ir, element)),
         Type::Tuple(ref parts) => {
@@ -443,6 +445,7 @@ impl Dump<'_> {
     }
     fn expr(&self, e: &Expr, parent: u8) -> String {
         let (text, prec) = match &e.kind {
+            ExprKind::Try(operand) => (format!("try {}", self.expr(operand, 13)), 13),
             ExprKind::Match {
                 subject,
                 arms,
@@ -488,6 +491,7 @@ impl Dump<'_> {
                         t
                     }
                     Lit::Str(s) => format!("{s:?}"),
+                    Lit::Char(value) => format!("{value:?}"),
                 },
                 12,
             ),
@@ -536,6 +540,7 @@ impl Dump<'_> {
             ),
             ExprKind::Call(c) => {
                 let callee = match c.callee {
+                    Callee::Hidden { kind, param } => format!("hidden{param}.{kind:?}"),
                     Callee::Fn(i) => item_name(self.ir, i),
                     Callee::Intrinsic(i) => format!("@{}", info(i).key),
                 };
@@ -570,6 +575,8 @@ impl Dump<'_> {
                         DerivedKind::Copy => "copy",
                         DerivedKind::Eq => "eq",
                         DerivedKind::Cmp => "cmp",
+                        DerivedKind::Show => "show",
+                        DerivedKind::Inner => "inner",
                     };
                     let item = argument
                         .item

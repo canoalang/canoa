@@ -1,0 +1,4 @@
+export fn main() { match (true) {
+  true => print(1) //~ ts-arm-comma
+  false => print(0)
+} }

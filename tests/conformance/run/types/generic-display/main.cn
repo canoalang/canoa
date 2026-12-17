@@ -1,0 +1,63 @@
+import {
+  User,
+  Box,
+  Choice,
+  Only,
+  State,
+  text,
+  template,
+  write,
+  boxed,
+  arrayText,
+  choiceText,
+} from "./library"
+
+let evaluations = 0
+
+fn once(): Box<string> {
+  evaluations++
+  return { value: "once" }
+}
+
+export fn main() {
+  write("raw")
+  print(template("raw"))
+  write(true)
+  write(7)
+  write(0.0 / 0.0)
+  write('é')
+  const state: State = .Ready
+  write(state)
+  print(arrayText([state]))
+  const user: User = { name: "Ada" }
+  write(user)
+  print(boxed({ value: user }))
+  print(boxed({ value: "a\n\"\\" }))
+  print(arrayText(["one", "two"]))
+  const tuple: [string, int] = ["three", 3]
+  write(tuple)
+  const choice: Choice<string> = .Value("yes")
+  print(choiceText(choice))
+  const absentChoice: Choice<string> = .Empty
+  print(choiceText(absentChoice))
+  write(Error("failed"))
+  print(arrayText([Error("failed")]))
+  const present: string? = "held"
+  const absent: string? = null
+  write(present)
+  write(absent)
+  print(arrayText([present, absent]))
+  const rawPresent: State? = .Ready
+  const rawAbsent: State? = null
+  write(rawPresent)
+  print(arrayText([rawPresent, rawAbsent]))
+  const missing: Only<never>? = null
+  write(missing)
+  const impossible: Only<never>[] = []
+  write(impossible)
+  const empty: never[] = []
+  print(text(empty))
+  print(text(once()))
+  assert(evaluations == 1)
+  assert(text("é") != text("e\u{301}"))
+}

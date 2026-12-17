@@ -1,0 +1,2 @@
+extern fn value(): int { return 1 } //~ extern-body
+export fn main() {}

@@ -40,6 +40,21 @@ pub fn trap(kind: &str) -> ! {
     })
 }
 
+/// The native entry preserves Canoa traps and converts foreign panics.
+pub fn cn_entry<T>(run: impl FnOnce() -> T) -> T {
+    match panic::catch_unwind(AssertUnwindSafe(run)) {
+        Ok(value) => value,
+        Err(payload) if payload.is::<CnTrap>() => panic::resume_unwind(payload),
+        Err(payload) => {
+            let line = trap_line(payload.as_ref());
+            trap(
+                line.strip_prefix("canoa: trap: ")
+                    .unwrap_or("foreign exception"),
+            )
+        }
+    }
+}
+
 /// `assert(condition, message)` outside a `test` block: the trap `assertion failed`. The message
 /// is never written (ERR2).
 pub fn assert(condition: bool, _message: &str) {
@@ -342,11 +357,14 @@ struct CnState {
     unobserved: Cell<bool>,
     out: RefCell<Vec<u8>>,
     args: RefCell<Vec<String>>,
+    test: RefCell<Option<CnTestContext>>,
+    test_failure: RefCell<Option<String>>,
 }
 thread_local! {
     static CN: CnState = const { CnState {
         under_main: Cell::new(false), terminal: Cell::new(false), isolate: Cell::new(false),
         unobserved: Cell::new(false), out: RefCell::new(Vec::new()), args: RefCell::new(Vec::new()),
+        test: RefCell::new(None), test_failure: RefCell::new(None),
     } };
 }
 static ISOLATE: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
@@ -430,7 +448,11 @@ fn hook(info: &PanicHookInfo<'_>, previous: &(dyn Fn(&PanicHookInfo<'_>) + Sync 
     if !CN.with(|s| s.isolate.get()) {
         previous(info);
     } else if cfg!(panic = "abort") {
-        cn_trap_exit(&trap_line(info.payload()));
+        let line = trap_line(info.payload());
+        if CN.with(|s| s.test.borrow().is_some()) {
+            cn_test_trap(&line);
+        }
+        cn_trap_exit(&line);
     }
 }
 
@@ -640,4 +662,412 @@ pub fn join<T: CnText>(values: &[T], separator: &str) -> String {
         value.write_text(&mut out);
     }
     out
+}
+
+/// Four-state module storage; no borrow crosses user code.
+pub struct CnCell<T> {
+    name: &'static str,
+    state: Cell<u8>,
+    value: RefCell<Option<T>>,
+    init: fn() -> T,
+}
+impl<T: Clone> CnCell<T> {
+    pub const fn new(name: &'static str, init: fn() -> T) -> Self {
+        Self {
+            name,
+            state: Cell::new(0),
+            value: RefCell::new(None),
+            init,
+        }
+    }
+    fn ensure(&self) {
+        check_thread();
+        match self.state.get() {
+            2 => return,
+            1 => trap(&format!(
+                "{} is used while it is being initialized",
+                self.name
+            )),
+            3 => trap(&format!("initializer of {} failed", self.name)),
+            _ => {}
+        }
+        self.state.set(1);
+        match panic::catch_unwind(AssertUnwindSafe(self.init)) {
+            Ok(value) => {
+                *self.value.borrow_mut() = Some(value);
+                self.state.set(2);
+            }
+            Err(error) => {
+                self.state.set(3);
+                panic::resume_unwind(error);
+            }
+        }
+    }
+    pub fn get(&self) -> T {
+        self.ensure();
+        self.value
+            .borrow()
+            .as_ref()
+            .expect("initialized module state")
+            .clone()
+    }
+    pub fn set(&self, value: T) {
+        self.ensure();
+        *self.value.borrow_mut() = Some(value);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CnTestContext {
+    name: &'static str,
+    file: &'static str,
+    line: u32,
+}
+pub struct CnTest {
+    pub name: &'static str,
+    pub file: &'static str,
+    pub line: u32,
+    pub run: fn(),
+}
+pub fn fail_test(message: &str, line: i64) {
+    CN.with(|s| {
+        let context = s.test.borrow().expect("active test");
+        let mut failure = s.test_failure.borrow_mut();
+        if failure.is_none() {
+            *failure = Some(format!(
+                "{} at {}:{line}",
+                message.replace('\n', "\\n"),
+                context.file
+            ));
+        }
+    });
+}
+pub fn fail_test_equal(actual: &str, expected: &str, line: i64) {
+    fail_test(&format!("expected {expected}, got {actual}"), line);
+}
+fn cn_test_trap(line: &str) -> ! {
+    if let Some(context) = CN.with(|s| *s.test.borrow()) {
+        print(|out| {
+            write!(
+                out,
+                "FAILED {}: {} at {}:{}",
+                context.name,
+                line.strip_prefix("canoa: ")
+                    .unwrap_or(line)
+                    .replace('\n', "\\n"),
+                context.file,
+                context.line
+            )
+            .expect("string write");
+        });
+    }
+    cn_trap_exit(line)
+}
+pub fn cn_test_run(args: impl IntoIterator<Item = std::ffi::OsString>, tests: &[CnTest]) -> i32 {
+    let selectors: Vec<_> = args
+        .into_iter()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let start = if let Some(name) = selectors.first() {
+        let found = tests.iter().position(|test| test.name == name);
+        if selectors.len() != 1 || found.is_none() {
+            let _ = std::io::stderr().write_all(format!("canoa: unknown test {name}\n").as_bytes());
+            return 2;
+        }
+        found.unwrap()
+    } else {
+        0
+    };
+    cn_start();
+    isolate();
+    CN.with(|s| s.args.borrow_mut().clear());
+    for test in &tests[start..] {
+        CN.with(|s| {
+            *s.test.borrow_mut() = Some(CnTestContext {
+                name: test.name,
+                file: test.file,
+                line: test.line,
+            });
+            *s.test_failure.borrow_mut() = None;
+        });
+        if let Err(error) = panic::catch_unwind(AssertUnwindSafe(test.run)) {
+            cn_test_trap(&trap_line(&*error));
+        }
+        let failure = CN.with(|s| s.test_failure.borrow_mut().take());
+        print(|out| {
+            match failure {
+                Some(message) => write!(out, "FAILED {}: {message}", test.name),
+                None => write!(out, "ok {}", test.name),
+            }
+            .expect("string write");
+        });
+        CN.with(|s| *s.test.borrow_mut() = None);
+    }
+    cn_end(0)
+}
+pub fn test_quote(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c < ' ' => {
+                write!(out, "\\u{{{:x}}}", c as u32).expect("string write");
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+pub fn test_check(condition: bool) -> bool {
+    if !CN.with(|state| state.test.borrow().is_some()) {
+        trap("test assertion outside a test");
+    }
+    condition
+}
+
+/// Native data layout of the opaque prelude failure (ERR5).
+#[derive(Clone, PartialEq)]
+pub struct CnError {
+    pub name: String,
+    pub message: String,
+}
+impl CnError {
+    pub fn new(message: &str) -> Self {
+        Self {
+            name: "Error".to_owned(),
+            message: message.to_owned(),
+        }
+    }
+}
+// Source values share immutable native data. An owned string getter still materializes a String.
+pub fn error_from(name: String, message: String) -> std::sync::Arc<CnError> {
+    std::sync::Arc::new(CnError { name, message })
+}
+pub fn error_name(value: &CnError) -> &str {
+    &value.name
+}
+pub fn error_message(value: &CnError) -> &str {
+    &value.message
+}
+pub fn error_eq(left: &CnError, right: &CnError) -> bool {
+    left == right
+}
+pub fn error_show(value: &CnError) -> String {
+    if value.name.is_empty() {
+        value.message.clone()
+    } else if value.message.is_empty() {
+        value.name.clone()
+    } else {
+        format!("{}: {}", value.name, value.message)
+    }
+}
+
+/// Append the outer and nested STR7 text of a value.
+pub trait CnShow {
+    fn cn_show(&self, out: &mut String);
+    fn cn_inner(&self, out: &mut String) {
+        self.cn_show(out);
+    }
+}
+pub fn show_text<T: CnShow + ?Sized>(value: &T) -> String {
+    let mut out = String::new();
+    value.cn_show(&mut out);
+    out
+}
+pub fn inner_text<T: CnShow + ?Sized>(value: &T) -> String {
+    let mut out = String::new();
+    value.cn_inner(&mut out);
+    out
+}
+impl CnShow for str {
+    fn cn_show(&self, out: &mut String) {
+        out.push_str(self);
+    }
+    fn cn_inner(&self, out: &mut String) {
+        out.push_str(&test_quote(self));
+    }
+}
+impl CnShow for String {
+    fn cn_show(&self, out: &mut String) {
+        self.as_str().cn_show(out);
+    }
+    fn cn_inner(&self, out: &mut String) {
+        self.as_str().cn_inner(out);
+    }
+}
+impl CnShow for bool {
+    fn cn_show(&self, out: &mut String) {
+        out.push_str(if *self { "true" } else { "false" });
+    }
+}
+impl CnShow for i64 {
+    fn cn_show(&self, out: &mut String) {
+        out.push_str(&self.to_string());
+    }
+}
+impl CnShow for f64 {
+    fn cn_show(&self, out: &mut String) {
+        write_float(out, *self);
+    }
+}
+impl CnShow for () {
+    fn cn_show(&self, _out: &mut String) {}
+}
+impl CnShow for std::convert::Infallible {
+    fn cn_show(&self, _out: &mut String) {
+        match *self {}
+    }
+}
+impl<T: CnShow + ?Sized> CnShow for std::sync::Arc<T> {
+    fn cn_show(&self, out: &mut String) {
+        (**self).cn_show(out);
+    }
+    fn cn_inner(&self, out: &mut String) {
+        (**self).cn_inner(out);
+    }
+}
+impl<T: CnShow + ?Sized> CnShow for Box<T> {
+    fn cn_show(&self, out: &mut String) {
+        (**self).cn_show(out);
+    }
+    fn cn_inner(&self, out: &mut String) {
+        (**self).cn_inner(out);
+    }
+}
+impl<T: CnShow> CnShow for Option<T> {
+    fn cn_show(&self, out: &mut String) {
+        match self {
+            Some(value) => value.cn_show(out),
+            None => out.push_str("null"),
+        }
+    }
+    fn cn_inner(&self, out: &mut String) {
+        match self {
+            Some(value) => value.cn_inner(out),
+            None => out.push_str("null"),
+        }
+    }
+}
+impl<T: CnShow> CnShow for Vec<T> {
+    fn cn_show(&self, out: &mut String) {
+        out.push('[');
+        for (index, value) in self.iter().enumerate() {
+            if index != 0 {
+                out.push_str(", ");
+            }
+            value.cn_inner(out);
+        }
+        out.push(']');
+    }
+}
+impl CnShow for CnError {
+    fn cn_show(&self, out: &mut String) {
+        if self.name.is_empty() {
+            out.push_str(&self.message);
+        } else if self.message.is_empty() {
+            out.push_str(&self.name);
+        } else {
+            out.push_str(&self.name);
+            out.push_str(": ");
+            out.push_str(&self.message);
+        }
+    }
+}
+impl<T: CnShow, E: CnShow> CnShow for Result<T, E> {
+    fn cn_show(&self, out: &mut String) {
+        match self {
+            Ok(value) => {
+                out.push_str("Ok(");
+                value.cn_inner(out);
+            }
+            Err(value) => {
+                out.push_str("Err(");
+                value.cn_inner(out);
+            }
+        }
+        out.push(')');
+    }
+}
+impl<A: CnShow, B: CnShow> CnShow for (A, B) {
+    fn cn_show(&self, out: &mut String) {
+        out.push('[');
+        self.0.cn_inner(out);
+        out.push_str(", ");
+        self.1.cn_inner(out);
+        out.push(']');
+    }
+}
+impl<A: CnShow, B: CnShow, C: CnShow> CnShow for (A, B, C) {
+    fn cn_show(&self, out: &mut String) {
+        out.push('[');
+        self.0.cn_inner(out);
+        out.push_str(", ");
+        self.1.cn_inner(out);
+        out.push_str(", ");
+        self.2.cn_inner(out);
+        out.push(']');
+    }
+}
+impl<A: CnShow, B: CnShow, C: CnShow, D: CnShow> CnShow for (A, B, C, D) {
+    fn cn_show(&self, out: &mut String) {
+        out.push('[');
+        self.0.cn_inner(out);
+        out.push_str(", ");
+        self.1.cn_inner(out);
+        out.push_str(", ");
+        self.2.cn_inner(out);
+        out.push_str(", ");
+        self.3.cn_inner(out);
+        out.push(']');
+    }
+}
+impl<A: CnShow, B: CnShow, C: CnShow, D: CnShow, E: CnShow> CnShow for (A, B, C, D, E) {
+    fn cn_show(&self, out: &mut String) {
+        out.push('[');
+        self.0.cn_inner(out);
+        out.push_str(", ");
+        self.1.cn_inner(out);
+        out.push_str(", ");
+        self.2.cn_inner(out);
+        out.push_str(", ");
+        self.3.cn_inner(out);
+        out.push_str(", ");
+        self.4.cn_inner(out);
+        out.push(']');
+    }
+}
+impl<A: CnShow, B: CnShow, C: CnShow, D: CnShow, E: CnShow, F: CnShow> CnShow
+    for (A, B, C, D, E, F)
+{
+    fn cn_show(&self, out: &mut String) {
+        out.push('[');
+        self.0.cn_inner(out);
+        out.push_str(", ");
+        self.1.cn_inner(out);
+        out.push_str(", ");
+        self.2.cn_inner(out);
+        out.push_str(", ");
+        self.3.cn_inner(out);
+        out.push_str(", ");
+        self.4.cn_inner(out);
+        out.push_str(", ");
+        self.5.cn_inner(out);
+        out.push(']');
+    }
+}
+
+impl CnShow for char {
+    fn cn_show(&self, out: &mut String) {
+        out.push(*self);
+    }
+    fn cn_inner(&self, out: &mut String) {
+        out.push_str(&test_quote(&self.to_string()));
+    }
 }

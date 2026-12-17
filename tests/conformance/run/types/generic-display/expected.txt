@@ -1,0 +1,26 @@
+raw
+value: raw
+true
+7
+NaN
+é
+ready
+["ready"]
+{ name: "Ada" }
+{ value: { name: "Ada" } }
+{ value: "a\n\"\\" }
+["one", "two"]
+["three", 3]
+Value("yes")
+Empty
+Error: failed
+[Error: failed]
+held
+null
+["held", null]
+ready
+["ready", null]
+null
+[]
+[]
+{ value: "once" }

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use canoa_base::{Diagnostic, FileId, FxHashSet, Platform, Severity, Target, par_map};
+use canoa_base::{Diagnostic, FileId, FxHashMap, FxHashSet, Platform, Severity, Target, par_map};
 use canoa_check::{
     Facts, FactsMode, FileHir, FileTypes, LocalFacts, SigError, SigPlace, Signatures, check,
     fact_warnings, sig_diagnostic, solve_facts,
@@ -60,6 +60,8 @@ pub struct BuildOptions {
 }
 
 pub struct Built {
+    /// Runtime parts named by the selected emitted modules.
+    pub runtime_needs: canoa_ir::RuntimeNeeds,
     /// Sorted by path, start, end, code and message (TOOL12).
     pub diagnostics: Vec<(FileId, Diagnostic)>,
     /// The requested files with the outputs of steps 1 and 3: what the editor features read.
@@ -70,6 +72,8 @@ pub struct Built {
     pub irs: Vec<(FileId, Vec<LowerConfig>, Arc<FileIr>)>,
     /// For `Emit`: the module files and the project files, sorted by path, relative to the output folder.
     pub outputs: Vec<OutputFile>,
+    /// Source identity for each generated output, including root-owned project files.
+    pub output_sources: FxHashMap<Box<str>, FileId>,
     /// For `Emit`: files of the tool folder `.canoa/`, relative to it (the recorded API, the span maps of Rust and Kotlin,
     /// the declaration mirror of TypeScript).
     pub tool_files: Vec<OutputFile>,
@@ -98,11 +102,13 @@ impl Snapshot {
         let all = !matches!(request.files, Files::One(_));
         let threads = self.project.threads;
         let mut built = Built {
+            runtime_needs: Default::default(),
             diagnostics: Vec::new(),
             files: Vec::new(),
             signatures: self.signatures.clone(),
             irs: Vec::new(),
             outputs: Vec::new(),
+            output_sources: FxHashMap::default(),
             tool_files: Vec::new(),
         };
         // Point 1: the files.
@@ -119,9 +125,23 @@ impl Snapshot {
                 self.unit
                     .diagnostics
                     .iter()
-                    .filter(|(file, _)| *file == ROOT)
+                    .filter(|(file, _)| {
+                        self.path(*file) == "canoa.json"
+                            || self.path(*file).ends_with("/canoa.json")
+                    })
                     .cloned(),
             );
+        }
+        if self
+            .unit
+            .diagnostics
+            .iter()
+            .any(|(_, d)| d.severity == Severity::Error && (5000..6000).contains(&d.code.0))
+        {
+            if all {
+                diagnostics.retain(|(_, d)| (5000..6000).contains(&d.code.0));
+            }
+            return self.finish(built);
         }
         if let Some(panic) = &self.unit.resolve_panic {
             for &(file, slot) in &list {
@@ -144,6 +164,26 @@ impl Snapshot {
             {
                 broken.insert(file);
             }
+        }
+        if let (
+            Goal::Emit {
+                target,
+                platform: Some(platform),
+                emit,
+            },
+            Files::Some(selected),
+        ) = (&request.goal, &request.files)
+            && emit.tests
+        {
+            let configuration = canoa_base::Configuration {
+                target: *target,
+                platform: *platform,
+                debug: request.options.debug,
+            };
+            diagnostics.retain(|(file, diagnostic)| {
+                selected.contains(file)
+                    || !self.excluded_test_host_gate(*file, diagnostic, configuration)
+            });
         }
         if all {
             self.declaration_diagnostics(diagnostics);
@@ -201,8 +241,47 @@ impl Snapshot {
         for (&(file, ..), warnings) in checked.iter().zip(warnings) {
             diagnostics.extend(warnings.into_iter().map(|warning| (file, warning)));
         }
-        // Points 7 and 8. M4: the API comparison of stage A (section 11.5) is not made in M1.
-        if let Goal::Facts { .. } = request.goal {
+        // Points 7 and 8: recorded native signatures share the step-4 facts,
+        // but never lower a function body or produce generated output.
+        if let Goal::Facts { recorded } = &request.goal {
+            let mut failed = diagnostics
+                .iter()
+                .any(|(_, diagnostic)| diagnostic.severity == Severity::Error);
+            if !all {
+                let mut unit_diagnostics = Vec::new();
+                for ((file, slot), types) in self.unit_slots().into_iter().zip(&unit_types) {
+                    self.file_diagnostics(file, slot, types, &mut unit_diagnostics);
+                }
+                self.declaration_diagnostics(&mut unit_diagnostics);
+                failed |= unit_diagnostics
+                    .iter()
+                    .any(|(_, diagnostic)| diagnostic.severity == Severity::Error);
+            }
+            if !failed {
+                let mut compared = FxHashSet::default();
+                for (target, previous) in recorded {
+                    if !self
+                        .project
+                        .targets
+                        .iter()
+                        .any(|configured| configured.target == *target)
+                        || !compared.insert(*target)
+                    {
+                        continue;
+                    }
+                    match self.api_text(*target, &solved.facts) {
+                        Ok(current) => diagnostics.extend(self.compare_api(
+                            *target,
+                            &current,
+                            previous.as_deref(),
+                        )),
+                        Err(panic) => {
+                            diagnostics.push((ROOT, panic));
+                            break;
+                        }
+                    }
+                }
+            }
             return self.finish(built);
         }
 
@@ -234,6 +313,10 @@ impl Snapshot {
             })
             .collect();
         let lowered = par_map(threads, &lowerable, |&(file, slot, types)| {
+            let options = LowerOptions {
+                tests: options.tests && self.package_index(file) == Some(0),
+                ..options
+            };
             self.lower_file(file, slot, types, &configs, &options, &solved.facts)
         });
         let mut irs = Vec::new();
@@ -254,6 +337,15 @@ impl Snapshot {
             return self.finish(built);
         };
 
+        // Dependency modules share the root output tree, never paths outside it.
+        let mut emit = emit;
+        emit.dependencies = self
+            .project
+            .packages
+            .iter()
+            .skip(1)
+            .map(|p| (p.dir.clone(), p.name.clone()))
+            .collect();
         // Point 12: step 6.
         let printed = par_map(threads, &irs, |lowered| {
             let key = OutKey {
@@ -269,7 +361,16 @@ impl Snapshot {
         let mut modules = Vec::new();
         for (lowered, output) in irs.iter().zip(&printed) {
             match &**output {
-                Ok(output) => modules.push(output),
+                Ok(output) => {
+                    built.output_sources.extend(
+                        output
+                            .files
+                            .iter()
+                            .map(|file| (file.path.clone(), lowered.file)),
+                    );
+                    built.runtime_needs.0 |= output.meta.needs.0;
+                    modules.push(output);
+                }
                 Err(panic) => built.diagnostics.push((lowered.file, panic.clone())),
             }
         }
@@ -310,8 +411,25 @@ impl Snapshot {
                     })
                     .collect();
             }
-            // M4: the recorded API of section 11.5 and the declaration mirror of FFI8 are made by
-            // `canoa sync`, `canoa watch` and the service, which come with step M4 and M5.
+            if target == Target::Ts && !project.is_empty() {
+                let records: Vec<_> = metas.iter().collect();
+                match catch("project_files", || canoa_emit_ts::mirror(&records, &emit)) {
+                    Ok(files) => built.tool_files.extend(files),
+                    Err(panic) => built.diagnostics.push((ROOT, panic)),
+                }
+            }
+            match self.api_text(target, &solved.facts) {
+                Ok(text) => built.tool_files.push(OutputFile {
+                    path: format!("api/{}.txt", target_name(target)).into(),
+                    text,
+                    map: SpanMap::default(),
+                    type_text: Vec::new(),
+                }),
+                Err(diagnostic) => built.diagnostics.push((ROOT, diagnostic)),
+            }
+            built
+                .output_sources
+                .extend(project.iter().map(|file| (file.path.clone(), ROOT)));
             built.outputs.extend(project);
         }
         self.finish(built)
@@ -370,7 +488,7 @@ impl Snapshot {
         built
     }
 
-    fn unit_slots(&self) -> Vec<(FileId, &Slot)> {
+    pub(crate) fn unit_slots(&self) -> Vec<(FileId, &Slot)> {
         self.unit
             .files
             .iter()
@@ -392,7 +510,7 @@ impl Snapshot {
     }
 
     /// Step 3 of one file through its cell.
-    fn types(&self, file: FileId, slot: &Slot) -> Arc<FileTypes> {
+    pub(crate) fn types(&self, file: FileId, slot: &Slot) -> Arc<FileTypes> {
         slot.types.get(&self.check_key(file), || {
             catch("check", || {
                 check(file, &slot.hir, &self.signatures, &self.project.configs)
@@ -466,7 +584,7 @@ impl Snapshot {
     }
 
     /// Step 4 through the facts cell of the workspace.
-    fn solve(&self, unit_types: &[Arc<FileTypes>], mode: FactsMode) -> Arc<Solved> {
+    pub(crate) fn solve(&self, unit_types: &[Arc<FileTypes>], mode: FactsMode) -> Arc<Solved> {
         let locals = self.unit.files.iter().zip(unit_types);
         let key = FactsKey {
             mode,
@@ -569,7 +687,7 @@ impl Snapshot {
         (irs, errors)
     }
 
-    fn module(&self, file: FileId, slot: &Slot) -> Box<str> {
+    pub(crate) fn module(&self, file: FileId, slot: &Slot) -> Box<str> {
         let source = self
             .project
             .packages

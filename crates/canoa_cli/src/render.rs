@@ -32,26 +32,75 @@ pub(crate) fn human_colored(
 }
 
 fn one(renderer: &Renderer, snapshot: &Snapshot, file: FileId, diagnostic: &Diagnostic) -> String {
-    let mut files = vec![file];
+    let text = snapshot.text(file);
+    render_one(
+        renderer,
+        snapshot,
+        Some(file),
+        snapshot.path(file),
+        &text,
+        diagnostic,
+    )
+}
+
+pub(crate) fn native(
+    snapshot: &Snapshot,
+    path: &str,
+    text: &str,
+    d: &Diagnostic,
+    colored: bool,
+) -> String {
+    let renderer = if colored {
+        Renderer::styled()
+    } else {
+        Renderer::plain()
+    };
+    render_one(&renderer, snapshot, None, path, text, d) + "\n"
+}
+
+fn render_one(
+    renderer: &Renderer,
+    snapshot: &Snapshot,
+    file: Option<FileId>,
+    path: &str,
+    text: &str,
+    diagnostic: &Diagnostic,
+) -> String {
+    let mut files = Vec::new();
     for label in &diagnostic.labels {
-        if !files.contains(&label.file) {
+        if Some(label.file) != file && !files.contains(&label.file) {
             files.push(label.file);
         }
     }
     let texts: Vec<Arc<str>> = files.iter().map(|&file| snapshot.text(file)).collect();
-    let snippets = files.iter().zip(&texts).map(|(&at, text)| {
-        let primary =
-            (at == file).then(|| AnnotationKind::Primary.span(range(text, diagnostic.span)));
-        let labels = diagnostic.labels.iter().filter(|label| label.file == at);
-        let labels = labels.map(|label| {
-            AnnotationKind::Context
-                .span(range(text, label.span))
-                .label(&*label.message)
-        });
+    let primary = Snippet::source(text)
+        .path(path)
+        .annotation(AnnotationKind::Primary.span(range(text, diagnostic.span)))
+        .annotations(
+            diagnostic
+                .labels
+                .iter()
+                .filter(|label| Some(label.file) == file)
+                .map(|label| {
+                    AnnotationKind::Context
+                        .span(range(text, label.span))
+                        .label(&*label.message)
+                }),
+        );
+    let snippets = std::iter::once(primary).chain(files.iter().zip(&texts).map(|(&at, text)| {
+        let labels = diagnostic
+            .labels
+            .iter()
+            .filter(|label| label.file == at)
+            .map(|label| {
+                AnnotationKind::Context
+                    .span(range(text, label.span))
+                    .label(&*label.message)
+            });
         Snippet::source(&**text)
             .path(snapshot.path(at))
-            .annotations(primary.into_iter().chain(labels))
-    });
+            .annotations(labels)
+    }));
     let level = match diagnostic.severity {
         Severity::Error => Level::ERROR,
         Severity::Warning => Level::WARNING,

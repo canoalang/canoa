@@ -1,0 +1,1 @@
+export fn main() { print(tag`hello`) } //~ ts-tagged-template

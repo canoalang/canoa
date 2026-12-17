@@ -1,0 +1,14 @@
+{
+  "name": "<name>",
+  "private": true,
+  "workspaces": ["shared", "web", "api", "swift", "kotlin"],
+  "scripts": {
+    "dev": "npm run dev --workspace web",
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces",
+    "check": "npm run check --workspaces"
+  },
+  "devDependencies": {
+    "canoa": "0.1.0"
+  }
+}

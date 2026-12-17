@@ -1,8 +1,10 @@
 //! Safe-fix rounds of CD-tsforms-8. All disk operations stay in the host layer.
 
 use super::*;
+#[cfg(test)]
 use canoa_base::TextEdit;
-use std::collections::{BTreeMap, HashSet};
+use canoa_ide::fix_plans as plan;
+use std::collections::HashSet;
 
 pub(super) fn execute(
     workspace: &mut Workspace,
@@ -30,16 +32,11 @@ pub(super) fn execute(
         report.snapshot = Some(snapshot.clone());
         report.diagnostics = built.diagnostics;
         if selected.is_none() {
-            let source = normalize(&root.join(&*snapshot.project().packages[0].source));
             let eligible: HashSet<_> = built
                 .files
                 .iter()
-                .filter_map(|result| {
-                    let path = snapshot.path(result.file);
-                    normalize(&root.join(path))
-                        .starts_with(&source)
-                        .then_some(result.file)
-                })
+                .filter(|result| snapshot.package_index(result.file) == Some(0))
+                .map(|result| result.file)
                 .collect();
             let mut files = HashSet::new();
             for operand in operands {
@@ -91,67 +88,6 @@ pub(super) fn execute(
         report.timings.push(("fix".into(), clock.elapsed()));
     }
     Ok(())
-}
-
-/// Diagnostics arrive in TOOL12 order; stable sorting preserves that order on ties.
-fn plan(
-    snapshot: &Snapshot,
-    diagnostics: &[(FileId, Diagnostic)],
-    selected: &HashSet<FileId>,
-) -> Result<Vec<(FileId, String, usize)>, String> {
-    let mut fixes: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    for (file, diagnostic) in diagnostics {
-        if selected.contains(file) {
-            for fix in diagnostic
-                .fixes
-                .iter()
-                .filter(|fix| fix.safe && !fix.edits.is_empty())
-            {
-                fixes.entry(*file).or_default().push(fix);
-            }
-        }
-    }
-    let mut plans = Vec::new();
-    for (file, mut fixes) in fixes {
-        let original = snapshot.text(file);
-        fixes.sort_by_key(|fix| fix.edits.iter().map(|edit| edit.span.start).min());
-        let mut edits: Vec<&TextEdit> = Vec::new();
-        let mut count = 0;
-        for fix in fixes {
-            for (index, edit) in fix.edits.iter().enumerate() {
-                let start = edit.span.start as usize;
-                let end = edit.span.end as usize;
-                if edit.file != file
-                    || start > end
-                    || end > original.len()
-                    || !original.is_char_boundary(start)
-                    || !original.is_char_boundary(end)
-                    || fix.edits[..index].iter().any(|other| edit.conflicts(other))
-                {
-                    return Err(format!("Invalid safe fix in `{}`.", snapshot.path(file)));
-                }
-            }
-            if fix
-                .edits
-                .iter()
-                .any(|edit| edits.iter().any(|taken| edit.conflicts(taken)))
-            {
-                continue;
-            }
-            edits.extend(&fix.edits);
-            count += 1;
-        }
-        edits.sort_by_key(|edit| std::cmp::Reverse(edit.span.start));
-        let mut text = original.to_string();
-        for edit in edits {
-            text.replace_range(edit.span.start as usize..edit.span.end as usize, &edit.text);
-        }
-        if text != *original {
-            plans.push((file, text, count));
-        }
-    }
-    plans.sort_by(|a, b| snapshot.path(a.0).cmp(snapshot.path(b.0)));
-    Ok(plans)
 }
 
 #[cfg(test)]

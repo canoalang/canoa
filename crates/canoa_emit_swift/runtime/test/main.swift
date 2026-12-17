@@ -88,6 +88,13 @@ case "arrays":
     cnArraySize(2_147_483_647)
     exit(cnEnd(0))
 case "array-ranges":
+    for (name, message, text) in [("", "", ""), ("Name", "", "Name"), ("", "message", "message"), ("Name", "message", "Name: message")] {
+        let value = CnError(name: name, message: message)
+        precondition(value.cnShow() == text)
+        precondition(value.cnEq(CnError(name: name, message: message)))
+    }
+    precondition(!CnError(name: "é", message: "same").cnEq(CnError(name: "e\u{301}", message: "same")))
+    precondition(!CnError(name: "same", message: "é").cnEq(CnError(name: "same", message: "e\u{301}")))
     let bounds = [-9_007_199_254_740_991, -5, -4, -1, 0, 2, 4, 9_007_199_254_740_991]
     let source = [1, 2, 3, 4]
     for start in bounds {

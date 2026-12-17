@@ -7,6 +7,8 @@ mod float_text;
 mod intrinsic;
 mod nodes;
 mod output;
+mod record_dependencies;
+mod substitution;
 mod validate;
 mod writer;
 
@@ -26,3 +28,5 @@ ids!(ItemId, DeclId, ShapeId, TypeId, OtherId, LocalId, LabelId);
 
 #[cfg(test)]
 mod tests;
+
+pub use substitution::substitute_type;

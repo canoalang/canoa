@@ -1,0 +1,1 @@
+{"name":"app","src":".","dependencies":{"shared":"library"},"targets":{"rust":{}}} //~ dependency-name-mismatch

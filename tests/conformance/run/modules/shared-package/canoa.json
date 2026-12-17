@@ -1,0 +1,20 @@
+{
+  "name": "consumer",
+  "src": ".",
+  "dependencies": {
+    "shared": "library"
+  },
+  "targets": {
+    "ts": {
+      "platform": "node"
+    },
+    "rust": {},
+    "swift": {
+      "module": "Conformance"
+    },
+    "kotlin": {
+      "platform": "jvm",
+      "package": "conformance"
+    }
+  }
+}

@@ -19,13 +19,13 @@ const val FACTOR: Long = 3L
 var hits: Long = 0L
 
 // src/lib/util.cn:15
-private val cn_cell_lazy_name = CnCell<String>("lazy_name") {
+private val cn_cell_lazy_name = CnCell<String>("lazy_name", false) {
     return@CnCell StringBuilder(17).append("u").append(FACTOR).toString()
 }
 fun cn_get_lazy_name(): CnCell<String> = cn_cell_lazy_name.use()
 
 // src/lib/util.cn:19
-fun shout(s: String): String = cnEntry { cn_b_shout(s) }
+fun shout(s: String): String = cnEntry { cn_b_shout(cnStringIn(s)) }
 fun cn_b_shout(s: String): String {
     return StringBuilder(17).append(s).append("!").toString()
 }

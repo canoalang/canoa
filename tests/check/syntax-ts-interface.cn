@@ -1,0 +1,2 @@
+interface User { name: string } //~ ts-interface
+export fn main() {}

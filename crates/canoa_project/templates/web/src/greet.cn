@@ -1,0 +1,11 @@
+export fn greeting(name: string, count: int): string {
+  if (count == 1) {
+    return `Hello, ${name}. You clicked 1 time.`
+  }
+  return `Hello, ${name}. You clicked ${count} times.`
+}
+
+test "greeting counts clicks" {
+  assertEqual(greeting("Ann", 1), "Hello, Ann. You clicked 1 time.")
+  assertEqual(greeting("Ann", 2), "Hello, Ann. You clicked 2 times.")
+}

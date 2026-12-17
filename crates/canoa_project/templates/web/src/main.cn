@@ -1,0 +1,13 @@
+import { document } from "ts:global"
+import { greeting } from "./greet"
+
+let clicks = 0
+
+export fn main() {
+  const button = document.querySelector("#greet")!
+  const output = document.querySelector("#output")!
+  button.addEventListener("click", () => {
+    clicks += 1
+    output.textContent = greeting("web", clicks)
+  })
+}

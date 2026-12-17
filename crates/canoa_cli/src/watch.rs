@@ -143,6 +143,16 @@ impl State {
                 .iter()
                 .map(|p| normalize(&self.root.join(&*p.dir))),
         );
+        for manifest in &snapshot.project().pending_manifests {
+            let path = normalize(&self.root.join(manifest.as_ref()));
+            let mut parent = path.parent().unwrap();
+            while !is_directory(parent)? {
+                parent = parent
+                    .parent()
+                    .ok_or_else(|| Failure::from("No existing dependency parent".to_string()))?;
+            }
+            flat.insert(parent.to_path_buf());
+        }
         let mut deep = BTreeSet::new();
         for source in self.source_dirs() {
             let mut parent = source.as_path();
@@ -180,11 +190,64 @@ impl State {
     }
     fn refresh(&mut self, paths: &[PathBuf]) -> Result<bool, Failure> {
         let sources = self.source_dirs();
+        let pending: Vec<_> = self
+            .workspace
+            .snapshot()
+            .project()
+            .pending_manifests
+            .iter()
+            .map(|p| normalize(&self.root.join(p.as_ref())))
+            .collect();
+        let mut native_changed = false;
+        let snapshot = self.workspace.snapshot();
+        let ts_source = snapshot
+            .project()
+            .targets
+            .iter()
+            .any(|target| target.target == Target::Ts)
+            .then(|| {
+                snapshot
+                    .project()
+                    .packages
+                    .first()
+                    .map(|p| normalize(&self.root.join(&*p.source)))
+            })
+            .flatten();
         let mut reload = false;
         let mut files = BTreeSet::new();
         for path in paths {
             let path = normalize(path);
+            if let Some(source) = &ts_source {
+                let native = path.starts_with(source)
+                    && !path.file_name().and_then(|s| s.to_str()).is_some_and(|s| {
+                        s == "cn_rt.ts" || s.ends_with(".cn.ts") || s.ends_with(".canoa.ts")
+                    })
+                    && path
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .is_some_and(|s| matches!(s, "ts" | "tsx" | "mts" | "cts"))
+                    && !path.components().any(|part| {
+                        matches!(part.as_os_str().to_str(), Some("node_modules" | ".canoa"))
+                    });
+                let config = path.parent() == Some(self.root.as_path())
+                    && path.file_name().and_then(|s| s.to_str()).is_some_and(|s| {
+                        s == "package.json" || (s.starts_with("tsconfig") && s.ends_with(".json"))
+                    });
+                if config
+                    || (native
+                        && !canoa_host::read_text(&path)
+                            .map_err(host)?
+                            .is_some_and(|text| {
+                                text.lines()
+                                    .next()
+                                    .is_some_and(canoa_project::is_header_line)
+                            }))
+                {
+                    native_changed = true;
+                }
+            }
             if path == self.root
+                || pending.iter().any(|manifest| manifest.starts_with(&path))
                 || path.file_name().is_some_and(|name| name == "canoa.json")
                 || sources.iter().any(|dir| dir.starts_with(&path))
             {
@@ -201,7 +264,10 @@ impl State {
                 }
             }
         }
-        let relevant = reload || !files.is_empty();
+        let relevant = reload || !files.is_empty() || native_changed;
+        // Native inputs are intentionally absent from Workspace; still schedule a check when
+        // only their disk contents changed and the Canoa snapshot is unchanged.
+        self.retry |= native_changed;
         if reload {
             self.refresh_all()?;
         } else {
@@ -221,6 +287,13 @@ impl State {
                 .packages
                 .iter()
                 .map(|p| workspace_path(Path::new(""), &Path::new(&*p.dir).join("canoa.json")))
+                .chain(
+                    snapshot
+                        .project()
+                        .pending_manifests
+                        .iter()
+                        .map(|p| p.to_string()),
+                )
                 .filter(|p| !visited.contains(p))
                 .collect();
             if paths.is_empty() {
@@ -323,17 +396,21 @@ mod tests {
             known: BTreeSet::from(["canoa.json".into(), "src/main.cn".into()]),
             retry: false,
         };
-        for path in [
-            "src/main.cn.ts",
-            "src/.main.cn.tmp",
-            "src/cn_rt.ts",
-            "src/foreign.ts",
-        ] {
+        for path in ["src/main.cn.ts", "src/.main.cn.tmp", "src/cn_rt.ts"] {
             assert!(
                 matches!(state.refresh(&[root.join(path)]), Ok(false)),
                 "{path}"
             );
         }
+        assert!(matches!(
+            state.refresh(&[root.join("src/foreign.ts")]),
+            Ok(true)
+        ));
+        assert!(state.retry);
+        assert!(matches!(
+            state.refresh(&[root.join("tsconfig.app.json")]),
+            Ok(true)
+        ));
         let after = state.workspace.snapshot();
         assert!(Arc::ptr_eq(&before, &after));
         assert_eq!(after.source_files(), [file]);

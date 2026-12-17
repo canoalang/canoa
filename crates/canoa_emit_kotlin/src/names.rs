@@ -68,50 +68,7 @@ pub(crate) fn raw(name: &Name) -> String {
 /// A name of the IR as Kotlin writes it.
 pub(crate) fn spell(name: &Name) -> String {
     let name = raw(name);
-    const FIXED: &[&str] = &[
-        "Any",
-        "Array",
-        "ArrayList",
-        "Boolean",
-        "Byte",
-        "ByteArray",
-        "Character",
-        "Double",
-        "Exception",
-        "Float",
-        "Int",
-        "Integer",
-        "JvmField",
-        "JvmName",
-        "LinkedHashMap",
-        "LinkedHashSet",
-        "List",
-        "Long",
-        "LongProgression",
-        "Map",
-        "Math",
-        "MutableList",
-        "MutableMap",
-        "MutableSet",
-        "Nothing",
-        "Result",
-        "Set",
-        "Short",
-        "String",
-        "StringBuilder",
-        "Suppress",
-        "UByte",
-        "UInt",
-        "ULong",
-        "Unit",
-        "UShort",
-        "java",
-        "kotlin",
-        "maxOf",
-        "minOf",
-        "mutableListOf",
-        "run",
-    ];
+    const FIXED: &[&str] = canoa_base::KOTLIN_STANDARD_NAMES;
     if FIXED.contains(&name.as_str()) {
         format!("cn_{name}")
     } else {
@@ -124,21 +81,7 @@ pub(crate) fn spell(name: &Name) -> String {
 // letter is written in upper case; every other character stays (`add_todo` is `addTodo`, `_x` and `v_2` stay).
 /// The native name of a `public` function (MOD5).
 pub(crate) fn camel(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
-    let mut chars = name.chars().peekable();
-    while let Some(c) = chars.next() {
-        let next = chars.peek().copied();
-        if c == '_'
-            && out.chars().any(|c| c != '_')
-            && let Some(letter) = next.filter(char::is_ascii_alphabetic)
-        {
-            out.push(letter.to_ascii_uppercase());
-            chars.next();
-        } else {
-            out.push(c);
-        }
-    }
-    ident(&out)
+    ident(&canoa_base::native_camel_name(name))
 }
 
 /// The base package of MOD5; `canoa` when the options name none.

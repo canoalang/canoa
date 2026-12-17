@@ -1,0 +1,5 @@
+export enum Result<T, E> { Ok(value: T), Err(error: E) }
+
+export fn local(value: int): Result<int, string> {
+  return .Ok(value)
+}

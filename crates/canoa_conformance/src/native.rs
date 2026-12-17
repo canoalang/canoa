@@ -493,10 +493,7 @@ pub fn prepare_all(
                         break Err(error);
                     };
                     for id in &ids {
-                        failed.insert(
-                            id.clone(),
-                            error.lines().take(5).collect::<Vec<_>>().join("\n"),
-                        );
+                        failed.insert(id.clone(), case_build_error(&error, id));
                     }
                     active.retain(|case| !ids.contains(&case.id));
                 }
@@ -516,6 +513,46 @@ pub fn prepare_all(
 }
 
 /// Only primary tool locations map an error: command lines can list every source file.
+/// Keep the command/status plus the compiler diagnostic, skipping build progress.
+fn case_build_error(error: &str, id: &str) -> String {
+    let lines: Vec<_> = error.lines().collect();
+    let first = lines.first().copied().unwrap_or("");
+    let located = lines
+        .iter()
+        .skip(1)
+        .position(|line| {
+            (line.contains(&format!("/{id}/")) || line.contains(&format!("/{id}_")))
+                && (line.contains(".ts(")
+                    || line.trim_start().starts_with("-->")
+                    || (line.contains(".swift:") && line.contains("error:"))
+                    || (line.contains(".kt:") && line.contains("error:")))
+        })
+        .map(|index| {
+            let index = index + 1;
+            if lines[index].trim_start().starts_with("-->") {
+                index.saturating_sub(1).max(1)
+            } else {
+                index
+            }
+        });
+    let start = located.unwrap_or_else(|| {
+        lines
+            .iter()
+            .skip(1)
+            .position(|line| {
+                line.contains("error:")
+                    || line.contains("error[")
+                    || line.contains(": error ")
+                    || line.starts_with("e: ")
+            })
+            .map_or_else(|| lines.len().saturating_sub(24).max(1), |index| index + 1)
+    });
+    std::iter::once(first)
+        .chain(lines.iter().skip(start).take(24).copied())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn error_cases(error: &str, cases: &[&Printed]) -> Option<Vec<String>> {
     let mut ids = Vec::new();
     for line in error.lines().filter(|s| {
@@ -1012,6 +1049,32 @@ mod tests {
             node: true,
         };
         crate::compile::print_benchmark(&case, target).unwrap()
+    }
+
+    #[test]
+    fn per_case_failures_keep_compiler_diagnostics_instead_of_build_progress() {
+        let output = format!(
+            "swift build failed (status 1):\n{}file.swift:28: error: actor-isolated call\n  28 | defaultValue()\n     | ^ invalid call\nrelated.swift:3: note: main actor function\n",
+            "Building progress...\n".repeat(50)
+        );
+        let summary = super::case_build_error(&output, "c0001");
+        assert!(
+            summary.starts_with("swift build failed (status 1):\nfile.swift:28: error:"),
+            "{summary}"
+        );
+        assert!(summary.contains("related.swift:3: note:"));
+        assert!(!summary.contains("Building progress"));
+        let multiple = "command failed\n/path/c0001_file.swift:1: error: first case\n/path/c0002_file.swift:2: error: second case\n  2 | invalid()";
+        let selected = super::case_build_error(multiple, "c0002");
+        assert!(
+            selected.contains("second case") && !selected.contains("first case"),
+            "{selected}"
+        );
+        let tail = super::case_build_error(
+            "tool failed\nstarting...\nloading...\nprocess aborted",
+            "c0001",
+        );
+        assert!(tail.contains("process aborted"));
     }
 
     #[test]

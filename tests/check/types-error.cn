@@ -1,0 +1,32 @@
+fn forged(): Error {
+  return { name: "Error", message: "forged" } //~ type-mismatch
+}
+
+fn mutateName() {
+  let value = Error("before")
+  value = Error("after")
+  value.name = "changed" //~ not-a-place
+}
+
+fn mutateMessage() {
+  let value = Error("before")
+  value = Error("after")
+  value.message = "changed" //~ not-a-place
+}
+
+fn missing(value: Error) {
+  _ = value.stack //~ unknown-member
+  _ = value.cause //~ unknown-member
+}
+
+fn noMessage() {
+  _ = Error() //~ argument-count
+}
+
+fn extraMessage() {
+  _ = Error("first", "second") //~ argument-count
+}
+
+fn wrongMessage() {
+  _ = Error(1) //~ type-mismatch
+}

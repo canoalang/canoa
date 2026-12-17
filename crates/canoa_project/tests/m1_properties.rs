@@ -364,6 +364,29 @@ fn every_run_case_is_deterministic_across_threads_and_installation_order() {
                 ));
             }
         }
+        // Package fixtures include manifests in addition to Canoa source slots.
+        let mut discovery = Workspace::new(1);
+        set_bytes(&mut discovery, "canoa.json", &inputs[0].1);
+        let mut visited = BTreeSet::from(["canoa.json".to_string()]);
+        loop {
+            let snapshot = discovery.snapshot();
+            let pending: Vec<_> = snapshot
+                .project()
+                .pending_manifests
+                .iter()
+                .filter(|path| !visited.contains(path.as_ref()))
+                .map(|path| path.to_string())
+                .collect();
+            if pending.is_empty() {
+                break;
+            }
+            for path in pending {
+                visited.insert(path.clone());
+                let bytes = std::fs::read(case.join(&path)).expect("read dependency manifest");
+                set_bytes(&mut discovery, &path, &bytes);
+                inputs.push((path, bytes));
+            }
+        }
         let case_name = relative(case, &root);
         let baseline = build(&inputs, 1, false, &case_name);
         assert!(

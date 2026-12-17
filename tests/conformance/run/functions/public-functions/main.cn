@@ -1,0 +1,10 @@
+import { greet_person, identity_string, sum, ratio, choose, ping } from "./api"
+
+export fn main() {
+  assert(identity_string("Ada") == "Ada")
+  ping()
+  print(greet_person("Ada"))
+  print(sum(20, 22))
+  print(ratio(3.0))
+  print(choose(false))
+}

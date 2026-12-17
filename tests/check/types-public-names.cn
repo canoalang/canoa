@@ -1,0 +1,11 @@
+public fn add_todo() {}
+public fn addTodo() {} //~ public-name-collision
+
+public fn isOK() {}
+public fn isOk() {} //~ public-name-collision
+
+public fn crate() {} //~ rust-reserved-public
+
+public fn fatal_error() {} //~ swift-reserved-name
+public fn run() {} //~ kotlin-reserved-name
+public fn reservedParameter(Array: int) {} //~ swift-reserved-name

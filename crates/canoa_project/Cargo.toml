@@ -23,3 +23,7 @@ expect-test.workspace = true
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "compiler"
+harness = false

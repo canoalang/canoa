@@ -64,6 +64,7 @@ impl Module {
         Module {
             ir: FileIr {
                 spawns: false,
+                tests: Vec::new(),
                 module: module.into(),
                 source: SourceInfo {
                     file: format!("src/{module}.cn").into(),
@@ -235,6 +236,7 @@ impl FnB {
         body: Vec<Stmt>,
     ) -> Func {
         Func {
+            type_params: Vec::new(),
             name: user(name),
             vis,
             params: self.params,
@@ -2075,6 +2077,33 @@ fn print_api_records_the_public_heads() {
     assert_eq!(print_api(&hello()), "");
 }
 
+pub(crate) fn deep_array_signature() -> FileIr {
+    let mut module = Module::new("deep_array_signature");
+    let mut ty = STRING;
+    for _ in 0..31 {
+        ty = module.ir.types.push(Type::Array(ty));
+        module.ir.classes.push(TypeClass::Owned);
+    }
+    let mut function = FnB::new();
+    function.param("value", ty);
+    module.func(function.build(
+        "deepSignature",
+        Vis::Public,
+        Isolation::Nonisolated,
+        BOOL,
+        vec![ret(boolean(false))],
+    ));
+    module.ir
+}
+
+#[test]
+fn nested_array_types_avoid_recursive_bracket_sugar() {
+    let output = emit(&deep_array_signature(), &EmitOptions::default());
+    let expected = format!("{}[String]{}", "Array<".repeat(30), ">".repeat(30));
+    assert!(output.files[0].text.contains(&expected));
+    assert!(!output.files[0].text.contains("[["));
+}
+
 fn aligned_forms() -> FileIr {
     let mut m = Module::new("aligned_forms");
     let answer = m.state("alignedAnswer", Vis::Private, INT, false, int(42));
@@ -2139,4 +2168,263 @@ fn aligned_forms_use_scalar_count_and_scope() {
     assert!(text.contains("do {"));
     assert!(text.contains("(true ? 7 : 9)"));
     assert!(text.contains("nonisolated private let alignedAnswer: Int = 42"));
+}
+
+#[test]
+fn uninhabited_enum_equality_has_no_unreachable_statements() {
+    use canoa_ir::{DeclKind, Derived, DerivedKind, NativeDerives, TypeDecl};
+
+    for native in [false, true] {
+        let mut module = Module::new("empty");
+        let decl = module.ir.decls.push(TypeDecl {
+            local_name: None,
+            type_params: Vec::new(),
+            name: user("Empty"),
+            module: "empty".into(),
+            source: "src/empty.cn".into(),
+            vis: Vis::Public,
+            kind: DeclKind::Enum {
+                variants: Vec::new(),
+                raw: None,
+                swift_moved_case: false,
+            },
+            native: NativeDerives::default(),
+        });
+        let ty = module.ir.types.push(Type::Named { decl, args: vec![] });
+        module.ir.classes.push(TypeClass::Plain);
+        module.item(ItemKind::Type(decl));
+        let mut equality = FnB::new();
+        equality.param("left", ty);
+        equality.param("right", ty);
+        module.item(ItemKind::Derived(Derived {
+            kind: DerivedKind::Eq,
+            of: ty,
+            func: equality.build("eq", Vis::Private, Isolation::Nonisolated, BOOL, vec![]),
+            native,
+        }));
+        let output = emit(&module.ir, &EmitOptions::default());
+        assert!(
+            output.files[0]
+                .text
+                .contains("nonisolated public func cnEq(_ other: Empty) -> Bool { }")
+        );
+    }
+}
+
+#[test]
+fn generic_record_declarations_scope_their_own_binders() {
+    let mut ir = Module::new("generic").ir;
+    let parameter = ir.types.push(canoa_ir::Type::Param(0));
+    ir.classes.push(canoa_ir::TypeClass::Owned);
+    let declaration = ir.decls.push(canoa_ir::TypeDecl {
+        local_name: None,
+        type_params: vec![canoa_ir::TypeParam {
+            name: canoa_ir::Name::User("T".into()),
+            constraints: Default::default(),
+            needs: Vec::new(),
+        }],
+        name: canoa_ir::Name::User("Box".into()),
+        module: "generic".into(),
+        source: "src/generic.cn".into(),
+        vis: canoa_ir::Vis::Export,
+        kind: canoa_ir::DeclKind::Record {
+            fields: vec![canoa_ir::FieldDecl {
+                name: canoa_ir::Name::User("value".into()),
+                ty: parameter,
+                optional: false,
+                default: None,
+                indirect: false,
+            }],
+        },
+        native: Default::default(),
+    });
+    ir.items.push(canoa_ir::Item {
+        origin: canoa_ir::Origin::Made(canoa_base::Span::default()),
+        kind: canoa_ir::ItemKind::Type(declaration),
+    });
+    let text = emit(&ir, &EmitOptions::default()).files.remove(0).text;
+    assert!(text.contains("struct Box<T> {"));
+    assert!(text.contains("var value: T"));
+    assert!(text.contains("extension Box: Sendable where T: Sendable {}"));
+    ir.decls[declaration].type_params[0].name = Name::User("Self".into());
+    let text = emit(&ir, &EmitOptions::default()).files.remove(0).text;
+    assert!(text.contains("struct Box<cn_Self> {"));
+    assert!(text.contains("var value: cn_Self"));
+    assert!(text.contains("extension Box: Sendable where cn_Self: Sendable {}"));
+}
+
+#[test]
+fn generic_enum_declarations_keep_all_binders_on_partial_and_empty_variants() {
+    let mut ir = Module::new("generic_enum").ir;
+    let first = ir.types.push(canoa_ir::Type::Param(0));
+    ir.classes.push(canoa_ir::TypeClass::Owned);
+    let second = ir.types.push(canoa_ir::Type::Param(1));
+    ir.classes.push(canoa_ir::TypeClass::Owned);
+    let binder = |name: &str| canoa_ir::TypeParam {
+        name: canoa_ir::Name::User(name.into()),
+        constraints: Default::default(),
+        needs: Vec::new(),
+    };
+    let field = |name: &str, ty| canoa_ir::FieldDecl {
+        name: canoa_ir::Name::User(name.into()),
+        ty,
+        optional: false,
+        default: None,
+        indirect: false,
+    };
+    let variant = |name: &str, fields| canoa_ir::VariantDecl {
+        name: canoa_ir::Name::User(name.into()),
+        fields,
+        raw: None,
+    };
+    let declaration = ir.decls.push(canoa_ir::TypeDecl {
+        local_name: None,
+        type_params: vec![binder("T"), binder("Other")],
+        name: canoa_ir::Name::User("Choice".into()),
+        module: "generic_enum".into(),
+        source: "src/generic_enum.cn".into(),
+        vis: canoa_ir::Vis::Export,
+        kind: canoa_ir::DeclKind::Enum {
+            variants: vec![
+                variant("Empty", vec![]),
+                variant("First", vec![field("value", first)]),
+                variant("Second", vec![field("other", second)]),
+            ],
+            raw: None,
+            swift_moved_case: false,
+        },
+        native: Default::default(),
+    });
+    ir.items.push(canoa_ir::Item {
+        origin: canoa_ir::Origin::Made(canoa_base::Span::default()),
+        kind: canoa_ir::ItemKind::Type(declaration),
+    });
+    let output = crate::emit(&ir, &EmitOptions::default());
+    let text = &output.files[0].text;
+    assert!(text.contains("enum Choice<T, Other> {"));
+    assert!(text.contains("case first(value: T)"));
+    assert!(text.contains("case second(other: Other)"));
+    assert!(text.contains("extension Choice: Sendable where T: Sendable, Other: Sendable {}"));
+}
+
+#[test]
+fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
+    let mut ir = Module::new("canonical").ir;
+    let first = ir.types.push(canoa_ir::Type::Param(0));
+    ir.classes.push(canoa_ir::TypeClass::Owned);
+    let second = ir.types.push(canoa_ir::Type::Param(1));
+    ir.classes.push(canoa_ir::TypeClass::Owned);
+    let binder = |name: &str| canoa_ir::TypeParam {
+        name: canoa_ir::Name::User(name.into()),
+        constraints: Default::default(),
+        needs: vec![],
+    };
+    let variant = |name: &str, field: &str, ty| canoa_ir::VariantDecl {
+        name: canoa_ir::Name::User(name.into()),
+        raw: None,
+        fields: vec![canoa_ir::FieldDecl {
+            name: canoa_ir::Name::User(field.into()),
+            ty,
+            optional: false,
+            default: None,
+            indirect: false,
+        }],
+    };
+    let decl = ir.decls.push(canoa_ir::TypeDecl {
+        local_name: None,
+        type_params: vec![binder("T"), binder("E")],
+        name: canoa_ir::Name::Made(canoa_ir::MadeName::Result),
+        module: "canonical".into(),
+        source: "src/canonical.cn".into(),
+        vis: canoa_ir::Vis::Export,
+        kind: canoa_ir::DeclKind::Enum {
+            variants: vec![
+                variant("Ok", "value", first),
+                variant("Err", "error", second),
+            ],
+            raw: None,
+            swift_moved_case: false,
+        },
+        native: Default::default(),
+    });
+    let result = ir.types.push(canoa_ir::Type::Named {
+        decl,
+        args: vec![canoa_ir::TypeId(3), canoa_ir::TypeId(5)],
+    });
+    ir.classes.push(canoa_ir::TypeClass::SharedHeap);
+    let origin = canoa_ir::Origin::Made(canoa_base::Span::default());
+    ir.items.push(canoa_ir::Item {
+        kind: canoa_ir::ItemKind::Type(decl),
+        origin,
+    });
+    ir.items.push(canoa_ir::Item {
+        origin,
+        kind: canoa_ir::ItemKind::Fn(canoa_ir::Func {
+            type_params: vec![],
+            name: canoa_ir::Name::User("make".into()),
+            vis: canoa_ir::Vis::Export,
+            params: vec![],
+            result,
+            is_async: false,
+            isolation: canoa_ir::Isolation::Nonisolated,
+            kotlin_inline: false,
+            locals: Default::default(),
+            labels: Default::default(),
+            body: canoa_ir::Block {
+                stmts: vec![canoa_ir::Stmt {
+                    origin,
+                    split: false,
+                    kind: canoa_ir::StmtKind::Return(Some(canoa_ir::Expr {
+                        origin,
+                        ty: result,
+                        kind: canoa_ir::ExprKind::Variant {
+                            ty: result,
+                            variant: 0,
+                            payload: vec![canoa_ir::Expr {
+                                origin,
+                                ty: canoa_ir::TypeId(3),
+                                kind: canoa_ir::ExprKind::Lit(canoa_ir::Lit::Int(7)),
+                            }],
+                        },
+                    })),
+                }],
+            },
+        }),
+    });
+    let output = crate::emit(&ir, &EmitOptions::default());
+    let text = &output.files[0].text;
+    assert!(text.contains("CnResult<Int, String>"));
+    assert!(text.contains(".ok(7)"));
+    assert!(!text.contains("enum CnResult"));
+    let make = ir.items.len() - 1;
+    let original = ir.items[make].clone();
+    let old_type = ir.types[result].clone();
+    ir.types[result] = canoa_ir::Type::Named {
+        decl,
+        args: vec![canoa_ir::TypeId(0), canoa_ir::TypeId(5)],
+    };
+    let canoa_ir::ItemKind::Fn(function) = &mut ir.items[make].kind else {
+        unreachable!()
+    };
+    let canoa_ir::StmtKind::Return(Some(value)) = &mut function.body.stmts[0].kind else {
+        unreachable!()
+    };
+    let canoa_ir::ExprKind::Variant { payload, .. } = &mut value.kind else {
+        unreachable!()
+    };
+    payload.clear();
+    let unit = crate::emit(&ir, &EmitOptions::default())
+        .files
+        .remove(0)
+        .text;
+    assert!(unit.contains("CnResult<CnVoid, String>.ok(CnVoid())"));
+    ir.items[make] = original;
+    ir.types[result] = old_type;
+    ir.decls[decl].name = canoa_ir::Name::User("Result".into());
+    let ordinary = crate::emit(&ir, &EmitOptions::default())
+        .files
+        .remove(0)
+        .text;
+    assert!(ordinary.contains("enum cn_Result<T, E>"));
+    assert!(ordinary.contains(".ok(value: 7)"));
 }

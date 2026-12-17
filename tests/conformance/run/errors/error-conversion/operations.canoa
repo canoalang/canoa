@@ -1,0 +1,18 @@
+let count = 0
+
+export fn failure(): Result<int, int> {
+  count++
+  return .Err(7)
+}
+
+export fn calls(): int {
+  return count
+}
+
+export fn noFailure(): Result<int, never> {
+  return .Ok(9)
+}
+
+export fn voidFailure(): Result<void, string> {
+  return .Err("void")
+}

@@ -1,0 +1,1 @@
+{"name":"app","src":".","dependencies":{"a":"library"},"targets":{"rust":{}}} //~ dependency-cycle

@@ -52,9 +52,20 @@ enum Rt {
     Filled,
     Index,
     ArrayExtreme,
+    Entry,
+    TestFail,
+    TestFailEqual,
+    TestQuote,
+    TestCheck,
+    ErrorFrom,
+    ErrorEq,
+    ErrorShow,
 }
 
-const RT_NAMES: [&str; 26] = [
+const RESULT_TYPE: u64 = 1 << 62;
+const ERROR_TYPE: u64 = 1 << 63;
+
+const RT_NAMES: [&str; 34] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -81,6 +92,14 @@ const RT_NAMES: [&str; 26] = [
     "cn_filled",
     "cn_index",
     "cn_arrExtreme",
+    "cn_entry",
+    "cn_failTest",
+    "cn_failTestEqual",
+    "cn_testQuote",
+    "cn_testCheck",
+    "cn_errorFrom",
+    "cn_errorEq",
+    "cn_errorShow",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -172,27 +191,99 @@ fn canonical(name: &Name) -> String {
     }
 }
 
+fn public_name(name: &Name) -> String {
+    spell(&Name::User(
+        canoa_base::native_camel_name(&canonical(name)).into(),
+    ))
+}
+fn write_entry_head(writer: &mut CodeWriter, ir: &FileIr, func: &Func) {
+    writer.text(&format!("export function {}(", public_name(&func.name)));
+    for (index, parameter) in func.params.iter().enumerate() {
+        if index > 0 {
+            writer.text(", ");
+        }
+        let local = &func.locals[parameter.local];
+        writer.text(&spell(&local.name));
+        writer.type_text(|writer| {
+            writer.text(&format!(
+                ": {}",
+                ts_type_in(ir, &ir.types[local.ty], &func.type_params)
+            ))
+        });
+    }
+    writer.text(")");
+    writer.type_text(|writer| {
+        writer.text(&format!(
+            ": {}",
+            ts_type_in(ir, &ir.types[func.result], &func.type_params)
+        ))
+    });
+}
+pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
+    let mut writer = CodeWriter::new(INDENT);
+    write_entry_head(&mut writer, ir, func);
+    writer.finish("head".into()).text
+}
 /// The TypeScript type of an IR type (TGT2).
-fn ts_type(ir: &FileIr, ty: &Type) -> String {
+fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
     match ty {
+        Type::Param(index) => return spell(&parameters[*index as usize].name),
         Type::Void => "void",
         Type::Never => "never",
         Type::Bool => "boolean",
         Type::Int | Type::Float => "number",
-        Type::String => "string",
-        Type::Optional(inner) => return format!("{} | undefined", ts_type(ir, &ir.types[*inner])),
-        Type::Array(element) => return format!("({})[]", ts_type(ir, &ir.types[*element])),
+        Type::String | Type::Char => "string",
+        Type::Optional(inner) => {
+            return format!(
+                "{} | undefined",
+                ts_type_in(ir, &ir.types[*inner], parameters)
+            );
+        }
+        Type::Array(element) => {
+            return format!("({})[]", ts_type_in(ir, &ir.types[*element], parameters));
+        }
         Type::Tuple(parts) => {
             return format!(
                 "readonly [{}]",
                 parts
                     .iter()
-                    .map(|part| ts_type(ir, &ir.types[*part]))
+                    .map(|part| ts_type_in(ir, &ir.types[*part], parameters))
                     .collect::<Vec<_>>()
                     .join(", ")
             );
         }
-        Type::Named { decl, .. } => return spell(&ir.decls[*decl].name),
+        Type::Named { decl, args } => {
+            let declaration = &ir.decls[*decl];
+            let name = match declaration.name {
+                Name::Made(canoa_ir::MadeName::Result) => "CnResult".to_string(),
+                Name::Made(canoa_ir::MadeName::Error) => "CnError".to_string(),
+                _ => spell(declaration.local_name.as_ref().unwrap_or(&declaration.name)),
+            };
+            return if args.is_empty() {
+                name
+            } else {
+                format!(
+                    "{name}<{}>",
+                    args.iter()
+                        .enumerate()
+                        .map(|(index, arg)| {
+                            if index == 0
+                                && matches!(
+                                    declaration.name,
+                                    Name::Made(canoa_ir::MadeName::Result)
+                                )
+                                && ir.types[*arg] == Type::Void
+                            {
+                                "undefined".into()
+                            } else {
+                                ts_type_in(ir, &ir.types[*arg], parameters)
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+        }
         Type::Shape { shape, args } => {
             return format!(
                 "{{ {} }}",
@@ -203,7 +294,7 @@ fn ts_type(ir: &FileIr, ty: &Type) -> String {
                     .map(|(name, ty)| format!(
                         "{}: {}",
                         canonical(name),
-                        ts_type(ir, &ir.types[*ty])
+                        ts_type_in(ir, &ir.types[*ty], parameters)
                     ))
                     .collect::<Vec<_>>()
                     .join("; ")
@@ -213,8 +304,26 @@ fn ts_type(ir: &FileIr, ty: &Type) -> String {
     .into()
 }
 
+fn output_source(source: &str, options: &EmitOptions) -> String {
+    if !options.vite
+        && let Some((dir, name)) = options
+            .dependencies
+            .iter()
+            .filter(|(dir, _)| {
+                source
+                    .strip_prefix(dir.as_ref())
+                    .is_some_and(|rest| rest.starts_with('/'))
+            })
+            .max_by_key(|(dir, _)| dir.len())
+    {
+        return format!("cn_deps/{name}{}", &source[dir.len()..]);
+    }
+    source.to_string()
+}
+
 /// Workspace source path plus `.ts`; conformance cases live in `cases/<id>/` (TGT2, TEST1).
 fn module_file(source: &str, options: &EmitOptions) -> String {
+    let source = output_source(source, options);
     match &options.namespace {
         Some(space) => format!("cases/{space}/{source}.ts"),
         None => format!("{source}.ts"),
@@ -223,6 +332,8 @@ fn module_file(source: &str, options: &EmitOptions) -> String {
 
 /// A relative import of a source path, keeping `.cn` or `.canoa` in every layout.
 fn module_specifier(from: &str, to: &str, options: &EmitOptions) -> String {
+    let from = output_source(from, options);
+    let to = output_source(to, options);
     let from: Vec<&str> = from.split('/').collect();
     let to: Vec<&str> = to.split('/').collect();
     let common = from[..from.len() - 1]
@@ -242,17 +353,21 @@ fn module_specifier(from: &str, to: &str, options: &EmitOptions) -> String {
 
 /// Prints one module; also gives the bits of the functions of the runtime that it names. Two passes: the first finds
 /// those functions, so the import of the runtime holds exactly them (`noUnusedLocals` of TEST3).
-pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u32) {
+pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u64) {
+    let first_used = Cell::new(0);
     let first = Printer {
         ir,
         options,
-        used: Cell::new(0),
+        used: &first_used,
+        type_params: &[],
     };
     first.items(&mut CodeWriter::new(INDENT));
+    let used = Cell::new(0);
     let printer = Printer {
         ir,
         options,
-        used: Cell::new(0),
+        used: &used,
+        type_params: &[],
     };
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
@@ -265,12 +380,257 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
     )
 }
 
+/// Declaration forms reuse the legalized IR's type and native-name printers.
+pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
+    let used = Cell::new(0);
+    let printer = Printer {
+        ir,
+        options,
+        used: &used,
+        type_params: &[],
+    };
+    let mut body = CodeWriter::new(INDENT);
+    let mut needed = std::collections::BTreeSet::new();
+    let mut types = Vec::new();
+    for item in &ir.items {
+        match &item.kind {
+            ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. })
+                if func.vis != Vis::Private
+                    && !matches!(func.name, Name::Made(canoa_ir::MadeName::Test(_))) =>
+            {
+                if func.vis == Vis::Public {
+                    body.newline();
+                    body.text(&entry_head(ir, func).replacen(
+                        "export function",
+                        "export declare function",
+                        1,
+                    ));
+                    body.text(";");
+                    continue;
+                }
+                let scope = Printer {
+                    type_params: &func.type_params,
+                    ..printer
+                };
+                body.newline();
+                Printer::export_keyword(&mut body, func.vis, &func.name);
+                body.text("declare function ");
+                body.text(&spell(&func.name));
+                if !func.type_params.is_empty() {
+                    body.text(&format!(
+                        "<{}>",
+                        func.type_params
+                            .iter()
+                            .map(|p| spell(&p.name))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                }
+                let mut params = Vec::new();
+                for param in &func.params {
+                    let local = &func.locals[param.local];
+                    types.push(local.ty);
+                    params.push(format!(
+                        "{}: {}",
+                        spell(&local.name),
+                        scope.type_name(scope.ty(local.ty))
+                    ));
+                }
+                for (index, param) in func.type_params.iter().enumerate() {
+                    for need in &param.needs {
+                        let canoa_ir::HiddenKind::Derived(kind) = need.kind;
+                        let name = spell(&param.name);
+                        let (suffix, signature) = match kind {
+                            canoa_ir::DerivedKind::Show => {
+                                ("show", format!("(cn_v: {name}) => string"))
+                            }
+                            canoa_ir::DerivedKind::Inner => {
+                                ("inner", format!("(cn_v: {name}) => string"))
+                            }
+                            canoa_ir::DerivedKind::Copy => {
+                                ("copy", format!("(cn_v: {name}) => {name}"))
+                            }
+                            canoa_ir::DerivedKind::Eq => {
+                                ("eq", format!("(cn_a0: {name}, cn_a1: {name}) => boolean"))
+                            }
+                            canoa_ir::DerivedKind::Cmp => {
+                                ("cmp", format!("(cn_a0: {name}, cn_a1: {name}) => number"))
+                            }
+                        };
+                        params.push(format!(
+                            "{}cn_p{index}_{suffix}: {signature}",
+                            if need.unused { "_" } else { "" }
+                        ));
+                    }
+                }
+                types.push(func.result);
+                let result = scope.type_name(scope.ty(func.result));
+                body.text(&format!(
+                    "({}): {};",
+                    params.join(", "),
+                    if func.is_async {
+                        format!("Promise<{result}>")
+                    } else {
+                        result
+                    }
+                ));
+                Printer::export_mangled(&mut body, func.vis, &func.name);
+            }
+            ItemKind::Type(id)
+                if ir.decls[*id].vis != Vis::Private
+                    && !matches!(
+                        ir.decls[*id].name,
+                        Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
+                    ) =>
+            {
+                let declaration = &ir.decls[*id];
+                body.newline();
+                printer.type_declaration(&mut body, declaration);
+                match &declaration.kind {
+                    canoa_ir::DeclKind::Opaque => {}
+                    canoa_ir::DeclKind::Record { fields } => {
+                        types.extend(fields.iter().map(|field| field.ty))
+                    }
+                    canoa_ir::DeclKind::Enum { variants, .. } => types.extend(
+                        variants
+                            .iter()
+                            .flat_map(|variant| variant.fields.iter().map(|field| field.ty)),
+                    ),
+                }
+            }
+            ItemKind::State(cell) if cell.vis != Vis::Private => {
+                types.push(cell.ty);
+                body.newline();
+                if matches!(cell.init, StateInit::Lazy(_)) {
+                    body.text(&format!(
+                        "export declare function cn_get_{}(): {};",
+                        canonical(&cell.name),
+                        printer.type_name(printer.ty(cell.ty))
+                    ));
+                } else {
+                    Printer::export_keyword(&mut body, cell.vis, &cell.name);
+                    body.text(&format!(
+                        "declare {} {}: {};",
+                        if cell.is_let { "let" } else { "const" },
+                        spell(&cell.name),
+                        printer.type_name(printer.ty(cell.ty))
+                    ));
+                    Printer::export_mangled(&mut body, cell.vis, &cell.name);
+                }
+            }
+            ItemKind::Main(main) => {
+                body.newline();
+                body.text(if main.is_async {
+                    "export declare function cn_main(): Promise<void>;"
+                } else {
+                    "export declare function cn_main(): void;"
+                });
+            }
+            _ => {}
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(ty) = types.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        match &ir.types[ty] {
+            Type::Optional(inner) | Type::Array(inner) => types.push(*inner),
+            Type::Tuple(parts) => types.extend(parts),
+            Type::Shape { args, .. } => types.extend(args),
+            Type::Named { decl, args } => {
+                needed.insert(*decl);
+                types.extend(args);
+            }
+            _ => {}
+        }
+    }
+    let mut imports = String::new();
+    for import in &ir.imports {
+        let names: Vec<_> = import
+            .names
+            .iter()
+            .filter_map(|name| match name {
+                ImportName::Type(id)
+                    if needed.contains(id)
+                        && !matches!(
+                            ir.decls[*id].name,
+                            Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
+                        ) =>
+                {
+                    let name = &ir.decls[*id].name;
+                    let (exported, local) = (
+                        canonical(name),
+                        spell(ir.decls[*id].local_name.as_ref().unwrap_or(name)),
+                    );
+                    Some(if exported == local {
+                        local
+                    } else {
+                        format!("{exported} as {local}")
+                    })
+                }
+                _ => None,
+            })
+            .collect();
+        if !names.is_empty() {
+            let mut layout = options.clone();
+            layout.vite = false;
+            let spec = module_specifier(&ir.source.file, &import.source, &layout);
+            let spec = spec.strip_suffix(".ts").unwrap_or(&spec);
+            imports.push_str(&format!(
+                "import type {{ {} }} from \"{spec}\";\n",
+                names.join(", ")
+            ));
+        }
+    }
+    for (name, kind, flag) in [
+        (
+            "CnResult",
+            Name::Made(canoa_ir::MadeName::Result),
+            RESULT_TYPE,
+        ),
+        ("CnError", Name::Made(canoa_ir::MadeName::Error), ERROR_TYPE),
+    ] {
+        if used.get() & flag == 0 && !needed.iter().any(|id| ir.decls[*id].name == kind) {
+            continue;
+        }
+        let path = mirror_path(&ir.source.file, options);
+        let depth = path
+            .strip_prefix("types/")
+            .unwrap_or(&path)
+            .matches('/')
+            .count();
+        let prefix = if depth == 0 {
+            "./".to_string()
+        } else {
+            "../".repeat(depth)
+        };
+        imports.push_str(&format!(
+            "import type {{ {name} }} from \"{prefix}cn_rt.js\";\n"
+        ));
+    }
+    let text = body.finish("mirror".into()).text;
+    format!("{imports}{}\n", text.trim_start_matches('\n'))
+}
+pub(crate) fn mirror_path(source: &str, options: &EmitOptions) -> String {
+    let mut layout = options.clone();
+    layout.vite = false;
+    let source = output_source(source, &layout);
+    if let Some(base) = source.strip_suffix(".canoa") {
+        format!("types/{base}.d.canoa.ts")
+    } else if let Some(base) = source.strip_suffix(".cn") {
+        format!("types/{base}.d.cn.ts")
+    } else {
+        format!("types/{source}.d.ts")
+    }
+}
+
 /// The tables of the function being printed.
 #[derive(Clone, Copy)]
 struct Fx<'a> {
     locals: &'a IdVec<LocalId, Local>,
     labels: Option<&'a IdVec<LabelId, Name>>,
-    element_places: &'a [(LocalId, String)],
+    element_places: &'a [(LocalId, OutputFile)],
     native_mut: &'a [LocalId],
 }
 
@@ -323,10 +683,30 @@ struct Printer<'a> {
     ir: &'a FileIr,
     options: &'a EmitOptions,
     /// One bit for each entry of `RT_NAMES` that the text names.
-    used: Cell<u32>,
+    used: &'a Cell<u64>,
+    type_params: &'a [canoa_ir::TypeParam],
 }
 
 impl<'a> Printer<'a> {
+    fn type_name(&self, ty: &Type) -> String {
+        for (name, flag) in [
+            (canoa_ir::MadeName::Result, RESULT_TYPE),
+            (canoa_ir::MadeName::Error, ERROR_TYPE),
+        ] {
+            if contains_builtin(self.ir, ty, &Name::Made(name)) {
+                self.used.set(self.used.get() | flag);
+            }
+        }
+        ts_type_in(self.ir, ty, self.type_params)
+    }
+
+    fn type_argument(&self, ty: TypeId) -> String {
+        match self.ty(ty) {
+            Type::Void => "undefined".into(),
+            ty => self.type_name(ty),
+        }
+    }
+
     fn rt(&self, w: &mut CodeWriter, rt: Rt) {
         self.used.set(self.used.get() | 1 << rt as u32);
         w.text(RT_NAMES[rt as usize]);
@@ -342,7 +722,7 @@ impl<'a> Printer<'a> {
 
     // ----- The module -----
 
-    fn imports(&self, w: &mut CodeWriter, used: u32) {
+    fn imports(&self, w: &mut CodeWriter, used: u64) {
         if used != 0 {
             let names: Vec<&str> = (0..RT_NAMES.len())
                 .filter(|bit| used & 1 << bit != 0)
@@ -361,11 +741,19 @@ impl<'a> Printer<'a> {
                 };
                 format!("{root}cn_rt.ts")
             };
-            w.newline();
-            w.text(&format!(
-                "import {{ {} }} from \"{from}\";",
-                names.join(", ")
-            ));
+            if !names.is_empty() {
+                w.newline();
+                w.text(&format!(
+                    "import {{ {} }} from \"{from}\";",
+                    names.join(", ")
+                ));
+            }
+            for (name, flag) in [("CnResult", RESULT_TYPE), ("CnError", ERROR_TYPE)] {
+                if used & flag != 0 {
+                    w.newline();
+                    w.type_text(|w| w.text(&format!(r#"import type {{ {name} }} from "{from}";"#)));
+                }
+            }
         }
         for import in &self.ir.imports {
             for type_only in [false, true] {
@@ -375,11 +763,22 @@ impl<'a> Printer<'a> {
                     .filter_map(|name| {
                         let (exported, local) = match name {
                             ImportName::Item(id) if !type_only => {
-                                self.other_names(&self.ir.others[*id].kind)
+                                self.other_names(&self.ir.others[*id])
                             }
-                            ImportName::Type(id) if type_only => {
+                            ImportName::Type(id)
+                                if type_only
+                                    && !matches!(
+                                        self.ir.decls[*id].name,
+                                        Name::Made(
+                                            canoa_ir::MadeName::Result | canoa_ir::MadeName::Error
+                                        )
+                                    ) =>
+                            {
                                 let name = &self.ir.decls[*id].name;
-                                (canonical(name), spell(name))
+                                (
+                                    canonical(name),
+                                    spell(self.ir.decls[*id].local_name.as_ref().unwrap_or(name)),
+                                )
                             }
                             _ => return None,
                         };
@@ -396,18 +795,23 @@ impl<'a> Printer<'a> {
                 let specifier =
                     module_specifier(&self.ir.source.file, &import.source, self.options);
                 w.newline();
-                w.text(&format!(
+                let text = format!(
                     "import {}{{ {} }} from \"{specifier}\";",
                     if type_only { "type " } else { "" },
                     names.join(", ")
-                ));
+                );
+                if type_only {
+                    w.type_text(|w| w.text(&text));
+                } else {
+                    w.text(&text);
+                }
             }
         }
     }
 
     /// The name that another module exports for one of its items, and the name of its binding here.
-    fn other_names(&self, kind: &OtherKind) -> (String, String) {
-        let (exported, local) = match kind {
+    fn other_names(&self, other: &canoa_ir::OtherItem) -> (String, String) {
+        let (exported, local) = match &other.kind {
             OtherKind::Fn(func) if func.vis == Vis::Public => {
                 (format!("cn_b_{}", canonical(&func.name)), None)
             }
@@ -423,7 +827,12 @@ impl<'a> Printer<'a> {
             } => (canonical(name).to_string(), Some(spell(name))),
             OtherKind::State { name, .. } => (format!("cn_get_{}", canonical(name)), None),
         };
-        let local = local.unwrap_or_else(|| exported.clone());
+        let local = other
+            .local_name
+            .as_ref()
+            .map(spell)
+            .or(local)
+            .unwrap_or_else(|| exported.clone());
         (exported, local)
     }
 
@@ -431,8 +840,10 @@ impl<'a> Printer<'a> {
         for item in &self.ir.items {
             w.newline();
             w.newline();
-            self.position(w, item.origin);
-            w.newline();
+            if !self.options.vite {
+                self.position(w, item.origin);
+                w.newline();
+            }
             w.mapped(item.origin, |w| match &item.kind {
                 ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                     self.func(w, func)
@@ -471,10 +882,50 @@ impl<'a> Printer<'a> {
     }
 
     fn func(&self, w: &mut CodeWriter, func: &Func) {
-        assert!(
-            func.vis != Vis::Public,
-            "the TypeScript printer of M1 has no native entry of a `public` function (CD-interop-37)"
-        );
+        let scope = Printer {
+            ir: self.ir,
+            options: self.options,
+            used: self.used,
+            type_params: &func.type_params,
+        };
+        scope.func_scoped(w, func);
+    }
+    fn func_scoped(&self, w: &mut CodeWriter, func: &Func) {
+        if func.vis == Vis::Public {
+            write_entry_head(w, self.ir, func);
+            w.text(" { return ");
+            self.rt(w, Rt::Entry);
+            w.text("(() => { ");
+            for parameter in &func.params {
+                let local = &func.locals[parameter.local];
+                if matches!(self.ty(local.ty), Type::Int) {
+                    w.text(&format!(
+                        "if (!Number.isSafeInteger({})) ",
+                        spell(&local.name)
+                    ));
+                    self.rt(w, Rt::ConvTrap);
+                    w.text("(); ");
+                }
+            }
+            w.text(&format!("return cn_b_{}(", canonical(&func.name)));
+            for (index, parameter) in func.params.iter().enumerate() {
+                if index > 0 {
+                    w.text(", ");
+                }
+                let local = &func.locals[parameter.local];
+                w.text(&spell(&local.name));
+                if matches!(self.ty(local.ty), Type::String) {
+                    w.text(".toWellFormed()");
+                }
+            }
+            w.text("); }); }");
+            w.newline();
+            let mut body = func.clone();
+            body.vis = Vis::Export;
+            body.name = Name::User(format!("cn_b_{}", canonical(&func.name)).into());
+            self.func_scoped(w, &body);
+            return;
+        }
         assert!(
             !func.is_async,
             "the TypeScript printer of M1 prints no `async` function"
@@ -488,6 +939,18 @@ impl<'a> Printer<'a> {
         Self::export_keyword(w, func.vis, &func.name);
         w.text("function ");
         w.text(&spell(&func.name));
+        if !func.type_params.is_empty() {
+            w.type_text(|w| {
+                w.text(&format!(
+                    "<{}>",
+                    func.type_params
+                        .iter()
+                        .map(|param| spell(&param.name))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            });
+        }
         w.text("(");
         for (index, param) in func.params.iter().enumerate() {
             if index > 0 {
@@ -499,6 +962,33 @@ impl<'a> Printer<'a> {
                 self.annotation(w, local.ty);
             });
         }
+        let mut hidden_separator = !func.params.is_empty();
+        for (index, param) in func.type_params.iter().enumerate() {
+            for need in &param.needs {
+                if hidden_separator {
+                    w.text(", ");
+                }
+                hidden_separator = true;
+                let canoa_ir::HiddenKind::Derived(kind) = need.kind;
+                let name = spell(&param.name);
+                let (suffix, signature) = match kind {
+                    canoa_ir::DerivedKind::Show => ("show", format!("(cn_v: {name}) => string")),
+                    canoa_ir::DerivedKind::Inner => ("inner", format!("(cn_v: {name}) => string")),
+                    canoa_ir::DerivedKind::Copy => ("copy", format!("(cn_v: {name}) => {name}")),
+                    canoa_ir::DerivedKind::Eq => {
+                        ("eq", format!("(cn_a0: {name}, cn_a1: {name}) => boolean"))
+                    }
+                    canoa_ir::DerivedKind::Cmp => {
+                        ("cmp", format!("(cn_a0: {name}, cn_a1: {name}) => number"))
+                    }
+                };
+                w.text(&format!(
+                    "{}cn_p{index}_{suffix}",
+                    if need.unused { "_" } else { "" }
+                ));
+                w.type_text(|w| w.text(&format!(": {signature}")));
+            }
+        }
         w.text(")");
         self.annotation(w, func.result);
         w.text(" ");
@@ -507,7 +997,31 @@ impl<'a> Printer<'a> {
     }
 
     fn type_declaration(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
+        let scope = Printer {
+            ir: self.ir,
+            options: self.options,
+            used: self.used,
+            type_params: &declaration.type_params,
+        };
+        scope.type_declaration_scoped(w, declaration);
+    }
+    fn type_declaration_scoped(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
+        if matches!(declaration.kind, canoa_ir::DeclKind::Opaque)
+            || matches!(declaration.name, Name::Made(canoa_ir::MadeName::Result))
+        {
+            return;
+        }
         if let canoa_ir::DeclKind::Enum { variants, .. } = &declaration.kind {
+            let parameters = declaration
+                .type_params
+                .iter()
+                .map(|p| spell(&p.name))
+                .collect::<Vec<_>>();
+            let parameters = if parameters.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", parameters.join(", "))
+            };
             w.type_text(|w| {
                 let vis = if declaration.vis == Vis::Private {
                     ""
@@ -515,27 +1029,24 @@ impl<'a> Printer<'a> {
                     "export "
                 };
                 if variants.iter().any(|variant| !variant.fields.is_empty()) {
-                    w.text(&format!("{vis}type {} =", spell(&declaration.name)));
+                    w.text(&format!(
+                        "{vis}type {}{parameters} =",
+                        spell(&declaration.name)
+                    ));
                     for variant in variants {
                         w.newline();
-                        w.text(&format!(
-                            "  | {{ readonly kind: {}",
-                            literal(&Lit::Str(canonical(&variant.name).into()))
-                        ));
+                        w.text(&format!("  | {{ readonly kind: {}", enum_tag(variant)));
                         for field in &variant.fields {
                             w.text(&format!("; {}: ", canonical(&field.name)));
-                            w.text(&ts_type(self.ir, self.ty(field.ty)));
+                            w.text(&self.type_name(self.ty(field.ty)));
                         }
                         w.text(" }");
                     }
                     w.text(";");
                 } else {
-                    let values = variants
-                        .iter()
-                        .map(|variant| literal(&Lit::Str(canonical(&variant.name).into())))
-                        .collect::<Vec<_>>();
+                    let values = variants.iter().map(enum_tag).collect::<Vec<_>>();
                     w.text(&format!(
-                        "{vis}type {} = {};",
+                        "{vis}type {}{parameters} = {};",
                         spell(&declaration.name),
                         if values.is_empty() {
                             "never".into()
@@ -562,14 +1073,27 @@ impl<'a> Printer<'a> {
             if declaration.vis != Vis::Private {
                 w.text("export ");
             }
-            w.text(&format!("type {} = {{", spell(&declaration.name)));
+            let parameters = declaration
+                .type_params
+                .iter()
+                .map(|p| spell(&p.name))
+                .collect::<Vec<_>>();
+            let parameters = if parameters.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", parameters.join(", "))
+            };
+            w.text(&format!(
+                "type {}{parameters} = {{",
+                spell(&declaration.name)
+            ));
             w.indented(|w| {
                 for field in fields {
                     w.newline();
                     w.text(&format!(
                         "{}: {};",
                         canonical(&field.name),
-                        ts_type(self.ir, self.ty(field.ty))
+                        self.type_name(self.ty(field.ty))
                     ));
                 }
             });
@@ -588,7 +1112,7 @@ impl<'a> Printer<'a> {
 
     /// `: <type>`, as type-only text (TGT2).
     fn annotation(&self, w: &mut CodeWriter, ty: TypeId) {
-        w.type_text(|w| w.text(&format!(": {}", ts_type(self.ir, self.ty(ty)))));
+        w.type_text(|w| w.text(&format!(": {}", self.type_name(self.ty(ty)))));
     }
 
     /// A top-level `const` or `let` (`language/execution.md`, section 4.7).
@@ -618,7 +1142,7 @@ impl<'a> Printer<'a> {
     /// 1 running, 2 done, 3 failed), the value, and the access function `cn_get_<x>` that runs the table.
     fn lazy(&self, w: &mut CodeWriter, fx: Fx, cell: &StateCell, block: &Block) {
         let x = canonical(&cell.name);
-        let (state, value) = (format!("cn_cell_{x}"), spell(&cell.name));
+        let (state, value) = (format!("cn_cell_{x}"), format!("cn_value_{x}"));
         w.text(&format!("let {state} = 0;"));
         w.newline();
         w.text(&format!("let {value}"));
@@ -920,11 +1444,12 @@ impl<'a> Printer<'a> {
                     };
                     let receiver = self.read_place(fx, place);
                     let index = fx.local(index);
-                    w.text(&format!(
-                        "for (let {index}: number = 0; {index} < {receiver}.length; {index}++) "
-                    ));
+                    w.text(&format!("for (let {index}"));w.type_text(|w|w.text(": number"));
+                    w.text(&format!(" = 0; {index} < "));w.append(&receiver);
+                    w.text(&format!(".length; {index}++) "));
                     let mut aliases = fx.element_places.to_vec();
-                    aliases.push((*local, format!("{receiver}[{index}]")));
+                    let mut alias=CodeWriter::new(INDENT);alias.append(&receiver);alias.text(&format!("[{index}]"));
+                    aliases.push((*local,alias.finish("".into())));
                     self.block(
                         w,
                         Fx {
@@ -1048,16 +1573,22 @@ impl<'a> Printer<'a> {
                 self.annotation(w, value.ty);
                 w.text(" = ");
                 self.expr(w, fx, value);
-                w.text(&format!("; {receiver}.length = 0; "));
+                w.text("; ");
+                w.append(&receiver);
+                w.text(".length = 0; ");
                 self.rt(w, Rt::PushAll);
-                w.text(&format!("({receiver}, cn_v); }}"));
+                w.text("(");
+                w.append(&receiver);
+                w.text(", cn_v); }");
             } else {
                 let fields = self
                     .ir
                     .record_fields(value.ty)
                     .expect("native mutable record");
                 if fields.is_empty() {
-                    w.text(&format!("void {receiver}; void ("));
+                    w.text("void ");
+                    w.append(&receiver);
+                    w.text("; void (");
                     self.expr(w, fx, value);
                     w.text(");");
                 } else {
@@ -1068,7 +1599,9 @@ impl<'a> Printer<'a> {
                     w.text(";");
                     for field in fields {
                         let field = canonical(field.name);
-                        w.text(&format!(" {receiver}.{field} = cn_v.{field};"));
+                        w.text(" ");
+                        w.append(&receiver);
+                        w.text(&format!(".{field} = cn_v.{field};"));
                     }
                     w.text(" }");
                 }
@@ -1086,7 +1619,7 @@ impl<'a> Printer<'a> {
             w.text(&format!("cn_get_{x}();"));
             w.newline();
         }
-        w.text(&self.store_place(fx, place));
+        w.append(&self.store_place(fx, place));
         match (op, native) {
             (_, Some(native)) => {
                 w.text(native);
@@ -1141,66 +1674,71 @@ impl<'a> Printer<'a> {
     }
 
     /// A read of a place: a name, or the access function of a lazy cell.
-    fn read_place(&self, fx: Fx, place: &Place) -> String {
-        let text = match place.root {
-            Root::Local(id) => fx
-                .element_places
-                .iter()
-                .find(|(local, _)| *local == id)
-                .map_or_else(
-                    || fx.local(id),
-                    |(_, text)| {
-                        format!(
-                            "({text} as {})",
-                            ts_type(self.ir, self.ty(fx.locals[id].ty))
-                        )
-                    },
-                ),
+    fn read_place(&self, fx: Fx, place: &Place) -> OutputFile {
+        let mut w = CodeWriter::new(INDENT);
+        match place.root {
+            Root::Local(id) => {
+                if let Some((_, fragment)) =
+                    fx.element_places.iter().find(|(local, _)| *local == id)
+                {
+                    w.text("(");
+                    w.append(fragment);
+                    w.type_text(|w| {
+                        w.text(&format!(
+                            " as {}",
+                            self.type_name(self.ty(fx.locals[id].ty))
+                        ))
+                    });
+                    w.text(")");
+                } else {
+                    w.text(&fx.local(id));
+                }
+            }
             Root::State(ItemRef::Own(id)) => match self.item(id) {
-                ItemKind::State(cell) => match cell.init {
+                ItemKind::State(cell) => w.text(&match cell.init {
                     StateInit::Constant(_) => spell(&cell.name),
                     StateInit::Lazy(_) => format!("cn_get_{}()", canonical(&cell.name)),
-                },
-                ItemKind::Fn(_) | ItemKind::Main(_) | ItemKind::Type(_) | ItemKind::Derived(_) => {
-                    panic!("a state place names a `State` item")
-                }
+                }),
+                _ => panic!("a state place names a `State` item"),
             },
             Root::State(ItemRef::Other(id)) => {
                 let kind = &self.ir.others[id].kind;
-                let (_, local) = self.other_names(kind);
+                let (_, local) = self.other_names(&self.ir.others[id]);
                 match kind {
-                    OtherKind::State { constant: true, .. } => local,
-                    OtherKind::State { .. } => format!("{local}()"),
-                    OtherKind::Fn(_) | OtherKind::Derived(_) => {
-                        panic!("a state place names a `State` item")
-                    }
+                    OtherKind::State { constant: true, .. } => w.text(&local),
+                    OtherKind::State { .. } => w.text(&format!("{local}()")),
+                    _ => panic!("a state place names a `State` item"),
                 }
             }
-        };
-        self.project(fx, place, text, false)
+        }
+        self.project(fx, place, w.finish("".into()), false)
     }
 
     /// The target of a store: the variable itself.
-    fn store_place(&self, fx: Fx, place: &Place) -> String {
-        let text = match place.root {
-            Root::Local(id) => fx
-                .element_places
-                .iter()
-                .find(|(local, _)| *local == id)
-                .map_or_else(|| fx.local(id), |(_, text)| text.clone()),
-            Root::State(ItemRef::Own(id)) => match self.item(id) {
-                ItemKind::State(cell) => spell(&cell.name),
-                ItemKind::Fn(_) | ItemKind::Main(_) | ItemKind::Type(_) | ItemKind::Derived(_) => {
-                    panic!("a state place names a `State` item")
+    fn store_place(&self, fx: Fx, place: &Place) -> OutputFile {
+        let mut w = CodeWriter::new(INDENT);
+        match place.root {
+            Root::Local(id) => {
+                if let Some((_, fragment)) =
+                    fx.element_places.iter().find(|(local, _)| *local == id)
+                {
+                    w.append(fragment);
+                } else {
+                    w.text(&fx.local(id));
                 }
-            },
-            Root::State(ItemRef::Other(_)) => {
-                panic!(
-                    "the TypeScript printer of M1 writes no top-level `let` of another module (`cn_set_<x>`)"
-                )
             }
-        };
-        self.project(fx, place, text, true)
+            Root::State(ItemRef::Own(id)) => match self.item(id) {
+                ItemKind::State(cell) => w.text(&match cell.init {
+                    StateInit::Constant(_) => spell(&cell.name),
+                    StateInit::Lazy(_) => format!("cn_value_{}", canonical(&cell.name)),
+                }),
+                _ => panic!("a state place names a `State` item"),
+            },
+            Root::State(ItemRef::Other(_)) => panic!(
+                "the TypeScript printer of M1 writes no top-level `let` of another module (`cn_set_<x>`)"
+            ),
+        }
+        self.project(fx, place, w.finish("".into()), true)
     }
 
     fn root_type(&self, fx: Fx, root: Root) -> TypeId {
@@ -1221,7 +1759,9 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn project(&self, fx: Fx, place: &Place, mut text: String, store: bool) -> String {
+    fn project(&self, fx: Fx, place: &Place, text: OutputFile, store: bool) -> OutputFile {
+        let mut w = CodeWriter::new(INDENT);
+        w.append(&text);
         let mut ty = self.root_type(fx, place.root);
         for (position, step) in place.steps.iter().enumerate() {
             match step {
@@ -1230,50 +1770,83 @@ impl<'a> Printer<'a> {
                         .ir
                         .record_field(ty, *index as usize)
                         .expect("record field");
-                    text.push('.');
-                    text.push_str(&canonical(field.name));
+                    w.text(&format!(".{}", canonical(field.name)));
                     ty = field.ty;
                 }
                 canoa_ir::Step::Payload { variant, field } => {
+                    let applied = self.ir.projected_type(ty, std::slice::from_ref(step));
                     let variant =
                         &self.ir.enum_variants(ty).expect("enum payload")[*variant as usize];
                     let field = &variant.fields[*field as usize];
-                    let tag = literal(&Lit::Str(canonical(&variant.name).into()));
-                    text = format!(
-                        "({text} as Extract<{}, {{ readonly kind: {tag} }}>).{}",
-                        ts_type(self.ir, self.ty(ty)),
-                        canonical(&field.name)
-                    );
-                    ty = field.ty;
+                    let tag = enum_tag(variant);
+                    let text = w.finish("".into());
+                    w = CodeWriter::new(INDENT);
+                    w.text("(");
+                    w.append(&text);
+                    w.type_text(|w| {
+                        w.text(&format!(
+                            " as unknown as Extract<{}, {{ readonly kind: {tag} }}>",
+                            self.type_name(self.ty(ty))
+                        ))
+                    });
+                    w.text(&format!(").{}", canonical(&field.name)));
+                    ty = applied;
                 }
                 canoa_ir::Step::Elem(index) => {
-                    text.push_str(&format!("[{index}]"));
+                    w.text(&format!("[{index}]"));
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
                 canoa_ir::Step::Index { index, check } => {
-                    let mut w = CodeWriter::new(INDENT);
-                    self.expr(&mut w, fx, index);
-                    let index = w.finish("".into()).text;
+                    let text = w.finish("".into());
+                    let mut index_writer = CodeWriter::new(INDENT);
+                    self.expr(&mut index_writer, fx, index);
+                    let index = index_writer.finish("".into());
+                    w = CodeWriter::new(INDENT);
                     self.used.set(self.used.get() | 1 << Rt::IndexTrap as u32);
-                    text = if store && position + 1 == place.steps.len() {
-                        format!(
-                            "{text}[(({index}) >= 0 && ({index}) < {text}.length ? ({index}) : cn_indexTrap())]"
-                        )
+                    if store && position + 1 == place.steps.len() {
+                        w.append(&text);
+                        w.text("[((");
+                        w.append(&index);
+                        w.text(") >= 0 && (");
+                        w.append(&index);
+                        w.text(") < ");
+                        w.append(&text);
+                        w.text(".length ? (");
+                        w.append(&index);
+                        w.text(") : cn_indexTrap())]");
                     } else if check.elem_may_be_null {
-                        format!(
-                            "(({index}) >= 0 && ({index}) < {text}.length ? {text}[{index}]! : cn_indexTrap())"
-                        )
+                        w.text("((");
+                        w.append(&index);
+                        w.text(") >= 0 && (");
+                        w.append(&index);
+                        w.text(") < ");
+                        w.append(&text);
+                        w.text(".length ? ");
+                        w.append(&text);
+                        w.text("[");
+                        w.append(&index);
+                        w.text("]");
+                        w.type_text(|w| w.text("!"));
+                        w.text(" : cn_indexTrap())");
                     } else {
-                        format!("({text}[{index}] ?? cn_indexTrap())")
-                    };
+                        w.text("(");
+                        w.append(&text);
+                        w.text("[");
+                        w.append(&index);
+                        w.text("] ?? cn_indexTrap())");
+                    }
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
                 canoa_ir::Step::Unwrap { proved } => {
                     if *proved {
-                        text.push('!');
+                        w.type_text(|w| w.text("!"));
                     } else {
-                        self.used.set(self.used.get() | 1 << Rt::Unwrap as u32);
-                        text = format!("{}({text})", RT_NAMES[Rt::Unwrap as usize]);
+                        let text = w.finish("".into());
+                        w = CodeWriter::new(INDENT);
+                        self.rt(&mut w, Rt::Unwrap);
+                        w.text("(");
+                        w.append(&text);
+                        w.text(")");
                     }
                     let Type::Optional(inner) = self.ir.types[ty] else {
                         unreachable!()
@@ -1282,7 +1855,7 @@ impl<'a> Printer<'a> {
                 }
             }
         }
-        text
+        w.finish("".into())
     }
 
     fn place_type(&self, fx: Fx, place: &Place) -> &'a Type {
@@ -1312,7 +1885,8 @@ impl<'a> Printer<'a> {
                 if *proved {
                     w.text("(");
                     self.expr(w, fx, operand);
-                    w.text(")!");
+                    w.text(")");
+                    w.type_text(|w| w.text("!"));
                 } else {
                     self.rt(w, Rt::Unwrap);
                     w.text("(");
@@ -1342,7 +1916,8 @@ impl<'a> Printer<'a> {
                     }
                     self.expr(w, fx, value);
                 }
-                w.text("] as const");
+                w.text("]");
+                w.type_text(|w| w.text(" as const"));
             }
             ExprKind::Is { operand, variant } => {
                 let variants = self.ir.enum_variants(operand.ty).expect("enum test");
@@ -1350,28 +1925,31 @@ impl<'a> Printer<'a> {
                 self.expr(w, fx, operand);
                 // Canonical flow owns the proof. Avoid TypeScript narrowing
                 // the captured variable across repeated alternative tests.
-                w.type_text(|w| w.text(&format!(" as {}", ts_type(self.ir, self.ty(operand.ty)))));
+                w.type_text(|w| w.text(&format!(" as {}", self.type_name(self.ty(operand.ty)))));
                 if variants.iter().any(|variant| !variant.fields.is_empty()) {
                     w.text(").kind === ");
                 } else {
                     w.text(") === ");
                 }
-                w.text(&literal(&Lit::Str(
-                    canonical(&variants[*variant as usize].name).into(),
-                )));
+                w.text(&enum_tag(&variants[*variant as usize]));
             }
+            ExprKind::Try(_) => unreachable!("try must be legalized for TypeScript"),
             ExprKind::Variant {
                 ty,
                 variant,
                 payload,
             } => {
+                let void_success = self.ir.is_void_result_ok(*ty, *variant);
                 let variants = self.ir.enum_variants(*ty).expect("enum variant");
                 let variant = &variants[*variant as usize];
-                let tag = literal(&Lit::Str(canonical(&variant.name).into()));
+                let tag = enum_tag(variant);
                 if variants.iter().all(|variant| variant.fields.is_empty()) {
                     w.text(&tag);
                 } else {
                     w.text(&format!("{{ kind: {tag}"));
+                    if void_success {
+                        w.text(", value: undefined");
+                    }
                     for (value, field) in payload.iter().zip(&variant.fields) {
                         let key = canonical(&field.name);
                         if key == "__proto__" {
@@ -1402,23 +1980,13 @@ impl<'a> Printer<'a> {
                 w.text(" }");
             }
             ExprKind::Use { place, how } => {
-                let copy = matches!(how, canoa_ir::Use::Store(canoa_ir::StoreMark::Copy(_)))
-                    && self.ir.classes[expr.ty] == canoa_ir::TypeClass::Owned;
+                let copy = self.copy_store(*how, expr.ty);
                 if copy {
-                    let index = self
-                        .ir
-                        .copy_fns
-                        .binary_search_by_key(&expr.ty, |copy| copy.of)
-                        .expect("owned copy function");
-                    let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
-                        unreachable!()
-                    };
-                    w.text(&self.callee_name(reference));
-                    w.text("(");
+                    self.copy_start(w, expr.ty);
                 }
-                w.text(&self.read_place(fx, place));
+                w.append(&self.read_place(fx, place));
                 if copy {
-                    w.text(")");
+                    self.copy_end(w, expr.ty);
                 }
             }
             ExprKind::Call(call) => self.call(w, fx, call, expr.ty),
@@ -1479,12 +2047,13 @@ impl<'a> Printer<'a> {
             ExprKind::Exit(_) => unreachable!("legalize splits expression exits for TypeScript"),
             ExprKind::Lit(Lit::Int(value)) => *value >= 0,
             ExprKind::Lit(Lit::Float(value)) => !value.is_sign_negative() || value.is_nan(),
-            ExprKind::Lit(Lit::Null | Lit::Bool(_) | Lit::Str(_))
+            ExprKind::Lit(Lit::Null | Lit::Bool(_) | Lit::Str(_) | Lit::Char(_))
             | ExprKind::Coalesce(..)
             | ExprKind::Unwrap { .. }
             | ExprKind::Use { .. }
             | ExprKind::Template(_)
             | ExprKind::Record { .. }
+            | ExprKind::Try(_)
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Tuple(_) => true,
@@ -1502,7 +2071,9 @@ impl<'a> Printer<'a> {
                             matches!(op, BinOp::Rem | BinOp::Pow | BinOp::Eq | BinOp::Ne)
                         }
                         Type::String => *op != BinOp::Add,
-                        Type::Bool
+                        Type::Char => true,
+                        Type::Param(_)
+                        | Type::Bool
                         | Type::Optional(_)
                         | Type::Void
                         | Type::Never
@@ -1513,7 +2084,7 @@ impl<'a> Printer<'a> {
                     }
             }
             ExprKind::Call(call) => match call.callee {
-                Callee::Fn(_) => true,
+                Callee::Fn(_) | Callee::Hidden { .. } => true,
                 Callee::Intrinsic(key) => match key {
                     Intrinsic::IntConstruct | Intrinsic::FloatConstruct => {
                         self.atomic(arg(call, 0))
@@ -1524,6 +2095,15 @@ impl<'a> Printer<'a> {
                     }
                     Intrinsic::IntMIN => false,
                     Intrinsic::CorePrint
+                    | Intrinsic::ErrorFrom
+                    | Intrinsic::ErrorName
+                    | Intrinsic::ErrorMessage
+                    | Intrinsic::ErrorEq
+                    | Intrinsic::ErrorShow
+                    | Intrinsic::CoreTestCheck
+                    | Intrinsic::CoreTestFail
+                    | Intrinsic::CoreTestFailEqual
+                    | Intrinsic::CoreTestQuote
                     | Intrinsic::CoreAssert
                     | Intrinsic::CoreTrap
                     | Intrinsic::IntParse
@@ -1589,7 +2169,7 @@ impl<'a> Printer<'a> {
                 w.text(")");
             }
             Opd::Expr(expr) => self.expr(w, fx, expr),
-            Opd::Place(place) => w.text(&self.read_place(fx, place)),
+            Opd::Place(place) => w.append(&self.read_place(fx, place)),
             Opd::Scratch(id) => w.text(&fx.local(id)),
         }
     }
@@ -1750,7 +2330,7 @@ impl<'a> Printer<'a> {
                         ],
                     );
                 }
-                (Type::String, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, _) => {
+                (Type::String | Type::Char, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, _) => {
                     let end = format!("){}0)", operator(op));
                     seq(
                         w,
@@ -1771,7 +2351,7 @@ impl<'a> Printer<'a> {
                     // Widen only the type, leaving the equality and its evaluation unchanged.
                     w.text("((");
                     self.operand(w, fx, a, false);
-                    w.type_text(|w| w.text(&format!(" as {}", ts_type(self.ir, ty))));
+                    w.type_text(|w| w.text(&format!(" as {}", self.type_name(ty))));
                     w.text(")");
                     w.text(operator(op));
                     self.operand(w, fx, b, true);
@@ -1787,8 +2367,31 @@ impl<'a> Printer<'a> {
 
     fn call(&self, w: &mut CodeWriter, fx: Fx, call: &Call, result: TypeId) {
         let key = match call.callee {
+            Callee::Hidden { kind, param } => {
+                let suffix = match kind {
+                    canoa_ir::DerivedKind::Copy => "copy",
+                    canoa_ir::DerivedKind::Eq => "eq",
+                    canoa_ir::DerivedKind::Cmp => "cmp",
+                    canoa_ir::DerivedKind::Show => "show",
+                    canoa_ir::DerivedKind::Inner => "inner",
+                };
+                w.text(&format!("cn_p{param}_{suffix}"));
+                return self.args(w, fx, call);
+            }
             Callee::Fn(item) => {
                 w.text(&self.callee_name(item));
+                if !call.type_args.is_empty() {
+                    w.type_text(|w| {
+                        w.text(&format!(
+                            "<{}>",
+                            call.type_args
+                                .iter()
+                                .map(|ty| self.type_argument(*ty))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ))
+                    });
+                }
                 return self.args(w, fx, call);
             }
             Callee::Intrinsic(key) => key,
@@ -1805,25 +2408,15 @@ impl<'a> Printer<'a> {
                     unreachable!()
                 };
                 w.text("(");
-                w.text(&self.store_place(fx, place));
+                w.append(&self.store_place(fx, place));
                 w.text(".sort(");
                 w.text(&self.callee_name(call.hidden[0].item.expect("comparison helper")));
                 w.text("), undefined)");
             }
             Intrinsic::ArrayToSorted | Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
-                let copied = key == Intrinsic::ArrayToSorted
-                    || self.ir.classes[result] == canoa_ir::TypeClass::Owned;
+                let copied = key == Intrinsic::ArrayToSorted || self.ir.needs_value_copy(result);
                 if copied {
-                    let index = self
-                        .ir
-                        .copy_fns
-                        .binary_search_by_key(&result, |copy| copy.of)
-                        .expect("ordering result copy");
-                    let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
-                        unreachable!()
-                    };
-                    w.text(&self.callee_name(reference));
-                    w.text("(");
+                    self.copy_start(w, result);
                 }
                 if key == Intrinsic::ArrayToSorted {
                     self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
@@ -1844,14 +2437,14 @@ impl<'a> Printer<'a> {
                 }
                 w.text(")");
                 if copied {
-                    w.text(")");
+                    self.copy_end(w, result);
                 }
             }
             Intrinsic::ArrayIncludes | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
                 let element = call.type_args[0];
                 let scalar = matches!(
                     self.ty(element),
-                    Type::Bool | Type::Int | Type::Float | Type::String
+                    Type::Bool | Type::Int | Type::Float | Type::String | Type::Char
                 );
                 if key != Intrinsic::ArrayIncludes {
                     self.rt(w, Rt::Index);
@@ -1870,12 +2463,13 @@ impl<'a> Printer<'a> {
                 };
                 w.text(&format!(".{member}("));
                 if !scalar {
-                    let reference = call.hidden[0].item.expect("structural search equality");
-                    w.text(&format!(
-                        "(cn_e: {}): boolean => {}(cn_e, ",
-                        ts_type(self.ir, self.ty(element)),
-                        self.callee_name(reference)
-                    ));
+                    w.text("(cn_e");
+                    self.annotation(w, element);
+                    w.text(")");
+                    w.type_text(|w| w.text(": boolean"));
+                    w.text(" => (");
+                    self.hidden_argument(w, &call.hidden[0]);
+                    w.text(")(cn_e, ");
                 }
                 self.expr(w, fx, arg(call, 1));
                 if !scalar {
@@ -1890,21 +2484,16 @@ impl<'a> Printer<'a> {
             Intrinsic::ArrayFilled => {
                 let element = call.type_args[0];
                 self.rt(w, Rt::Filled);
-                w.text(&format!("<{}>(", ts_type(self.ir, self.ty(element))));
+                w.type_text(|w| w.text(&format!("<{}>", self.type_name(self.ty(element)))));
+                w.text("(");
                 self.expr(w, fx, arg(call, 0));
                 w.text(", ");
                 self.expr(w, fx, arg(call, 1));
                 w.text(", ");
-                if self.ir.classes[element] == canoa_ir::TypeClass::Owned {
-                    let index = self
-                        .ir
-                        .copy_fns
-                        .binary_search_by_key(&element, |copy| copy.of)
-                        .expect("filled element copy function");
-                    let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
-                        unreachable!()
-                    };
-                    w.text(&self.callee_name(reference));
+                if let Some(dictionary) = call.hidden.first() {
+                    self.hidden_argument(w, dictionary);
+                } else if self.ir.needs_value_copy(element) {
+                    self.copy_dictionary(w, element);
                 } else {
                     w.text("(cn_v) => cn_v");
                 }
@@ -1934,7 +2523,7 @@ impl<'a> Printer<'a> {
                     Intrinsic::ArraySplice => {
                         self.rt(w, Rt::SpliceAll);
                         w.text("(");
-                        w.text(&name);
+                        w.append(&name);
                         for argument in &call.args[1..] {
                             w.text(", ");
                             self.expr(w, fx, argument.as_value().expect("value"));
@@ -1944,7 +2533,7 @@ impl<'a> Printer<'a> {
                     Intrinsic::ArrayUnshift => {
                         self.rt(w, Rt::SpliceAll);
                         w.text("(");
-                        w.text(&name);
+                        w.append(&name);
                         w.text(", 0, 0, ");
                         self.expr(w, fx, arg(call, 1));
                         w.text(")");
@@ -1952,7 +2541,7 @@ impl<'a> Printer<'a> {
                     Intrinsic::ArraySwap => {
                         self.rt(w, Rt::Swap);
                         w.text("(");
-                        w.text(&name);
+                        w.append(&name);
                         w.text(", ");
                         self.expr(w, fx, arg(call, 1));
                         w.text(", ");
@@ -1961,7 +2550,7 @@ impl<'a> Printer<'a> {
                     }
                     _ => {
                         w.text("(");
-                        w.text(&name);
+                        w.append(&name);
                         w.text(match key {
                             Intrinsic::ArrayPop => ".pop() ?? undefined)",
                             Intrinsic::ArrayShift => ".shift() ?? undefined)",
@@ -1977,16 +2566,7 @@ impl<'a> Printer<'a> {
             | Intrinsic::ArrayToReversed
             | Intrinsic::ArrayEntries => {
                 let array = result;
-                let index = self
-                    .ir
-                    .copy_fns
-                    .binary_search_by_key(&array, |copy| copy.of)
-                    .expect("array result copy function");
-                let Callee::Fn(reference) = self.ir.copy_fns[index].callee else {
-                    unreachable!()
-                };
-                w.text(&self.callee_name(reference));
-                w.text("(");
+                self.copy_start(w, array);
                 if key == Intrinsic::ArrayEntries {
                     w.text("Array.from(");
                     self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
@@ -2011,7 +2591,8 @@ impl<'a> Printer<'a> {
                         w.text(" ?? undefined");
                     }
                 }
-                w.text("))");
+                w.text(")");
+                self.copy_end(w, array);
             }
             Intrinsic::ArrayAt => {
                 w.text("(");
@@ -2035,7 +2616,7 @@ impl<'a> Printer<'a> {
                         .all(|part| matches!(part, canoa_ir::ArrayPart::Elem(_)))
                 {
                     w.text("(");
-                    w.text(&self.read_place(fx, place));
+                    w.append(&self.read_place(fx, place));
                     w.text(".push(");
                     for (index, part) in parts.iter().enumerate() {
                         if index > 0 {
@@ -2049,11 +2630,45 @@ impl<'a> Printer<'a> {
                 } else {
                     self.rt(w, Rt::PushAll);
                     w.text("(");
-                    w.text(&self.read_place(fx, place));
+                    w.append(&self.read_place(fx, place));
                     w.text(", ");
                     self.expr(w, fx, values);
                     w.text(")");
                 }
+            }
+            Intrinsic::ErrorFrom | Intrinsic::ErrorEq | Intrinsic::ErrorShow => {
+                self.rt(
+                    w,
+                    match key {
+                        Intrinsic::ErrorFrom => Rt::ErrorFrom,
+                        Intrinsic::ErrorEq => Rt::ErrorEq,
+                        _ => Rt::ErrorShow,
+                    },
+                );
+                self.args(w, fx, call);
+            }
+            Intrinsic::ErrorName | Intrinsic::ErrorMessage => {
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                w.text(if key == Intrinsic::ErrorName {
+                    ".name"
+                } else {
+                    ".message"
+                });
+            }
+            Intrinsic::CoreTestCheck => {
+                self.rt(w, Rt::TestCheck);
+                self.args(w, fx, call);
+            }
+            Intrinsic::CoreTestFail | Intrinsic::CoreTestFailEqual | Intrinsic::CoreTestQuote => {
+                self.rt(
+                    w,
+                    match key {
+                        Intrinsic::CoreTestFail => Rt::TestFail,
+                        Intrinsic::CoreTestFailEqual => Rt::TestFailEqual,
+                        _ => Rt::TestQuote,
+                    },
+                );
+                self.args(w, fx, call);
             }
             Intrinsic::CorePrint => {
                 self.rt(w, Rt::Print);
@@ -2146,7 +2761,184 @@ impl<'a> Printer<'a> {
             }
             self.expr(w, fx, value);
         }
+        for (index, argument) in call.hidden.iter().enumerate() {
+            if !call.args.is_empty() || index != 0 {
+                w.text(", ");
+            }
+            self.hidden_argument(w, argument);
+        }
         w.text(")");
+    }
+
+    fn copy_store(&self, how: canoa_ir::Use, ty: TypeId) -> bool {
+        self.ir.needs_value_copy(ty)
+            && match how {
+                canoa_ir::Use::Store(canoa_ir::StoreMark::Copy(_)) => true,
+                canoa_ir::Use::Store(canoa_ir::StoreMark::Plain) => {
+                    !matches!(self.ty(ty), Type::Param(_))
+                }
+                _ => false,
+            }
+    }
+    fn copy_function(&self, ty: TypeId) -> &canoa_ir::CopyFn {
+        let index = self
+            .ir
+            .copy_fns
+            .binary_search_by_key(&ty, |copy| copy.of)
+            .unwrap_or_else(|_| panic!("copy function missing for {:?}", self.ty(ty)));
+        &self.ir.copy_fns[index]
+    }
+    fn helper_type_args(&self, w: &mut CodeWriter, types: &[TypeId]) {
+        if !types.is_empty() {
+            let text = format!(
+                "<{}>",
+                types
+                    .iter()
+                    .map(|ty| self.type_argument(*ty))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            w.type_text(|w| w.text(&text));
+        }
+    }
+    fn copy_start(&self, w: &mut CodeWriter, ty: TypeId) {
+        let copy = self.copy_function(ty);
+        let Callee::Fn(reference) = copy.callee else {
+            unreachable!()
+        };
+        w.text(&self.callee_name(reference));
+        self.helper_type_args(w, &copy.type_args);
+        w.text("(");
+    }
+    fn copy_end(&self, w: &mut CodeWriter, ty: TypeId) {
+        for hidden in &self.copy_function(ty).hidden {
+            w.text(", ");
+            self.hidden_argument(w, hidden);
+        }
+        w.text(")");
+    }
+    fn copy_dictionary(&self, w: &mut CodeWriter, ty: TypeId) {
+        let copy = self.copy_function(ty);
+        let Callee::Fn(reference) = copy.callee else {
+            unreachable!()
+        };
+        self.hidden_argument(
+            w,
+            &canoa_ir::HiddenArg {
+                kind: canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Copy),
+                of: ty,
+                item: Some(reference),
+                type_args: copy.type_args.clone(),
+                hidden: copy.hidden.clone(),
+            },
+        );
+    }
+    fn hidden_argument(&self, w: &mut CodeWriter, argument: &canoa_ir::HiddenArg) {
+        let canoa_ir::HiddenKind::Derived(kind) = argument.kind;
+        if let Some(reference) = argument.item {
+            if argument.hidden.is_empty() {
+                w.text(&self.callee_name(reference));
+                self.helper_type_args(w, &argument.type_args);
+            } else {
+                let ty = self.type_name(self.ty(argument.of));
+                Self::hidden_closure(w, &ty, kind);
+                let names = if matches!(
+                    kind,
+                    canoa_ir::DerivedKind::Copy
+                        | canoa_ir::DerivedKind::Show
+                        | canoa_ir::DerivedKind::Inner
+                ) {
+                    "cn_v"
+                } else {
+                    "cn_a0, cn_a1"
+                };
+                w.text(&self.callee_name(reference));
+                self.helper_type_args(w, &argument.type_args);
+                w.text(&format!("({names}"));
+                for hidden in &argument.hidden {
+                    w.text(", ");
+                    self.hidden_argument(w, hidden);
+                }
+                w.text(")");
+            }
+        } else if let Type::Param(index) = self.ty(argument.of) {
+            let suffix = match kind {
+                canoa_ir::DerivedKind::Copy => "copy",
+                canoa_ir::DerivedKind::Eq => "eq",
+                canoa_ir::DerivedKind::Cmp => "cmp",
+                canoa_ir::DerivedKind::Show => "show",
+                canoa_ir::DerivedKind::Inner => "inner",
+            };
+            w.text(&format!("cn_p{index}_{suffix}"));
+        } else if self.ir.is_error(argument.of) && kind == canoa_ir::DerivedKind::Eq {
+            self.rt(w, Rt::ErrorEq);
+        } else if matches!(
+            kind,
+            canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
+        ) && matches!(self.ty(argument.of), Type::Void | Type::Never)
+        {
+            w.text("() => ");
+            if self.ty(argument.of) == &Type::Void {
+                w.text("\"\"");
+            } else {
+                self.rt(w, Rt::Unreachable);
+                w.text("()");
+            }
+        } else if self.ty(argument.of) == &Type::Void {
+            match kind {
+                canoa_ir::DerivedKind::Copy => w.text("() => undefined"),
+                canoa_ir::DerivedKind::Eq => w.text("() => true"),
+                canoa_ir::DerivedKind::Cmp => unreachable!("unit has no ordering dictionary"),
+                canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner => {
+                    unreachable!("handled unit format")
+                }
+            }
+        } else {
+            let ty = self.type_name(self.ty(argument.of));
+            Self::hidden_closure(w, &ty, kind);
+            match kind {
+                canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner => {
+                    match self.ty(argument.of) {
+                        Type::String | Type::Char if kind == canoa_ir::DerivedKind::Inner => {
+                            self.rt(w, Rt::TestQuote);
+                            w.text("(cn_v)");
+                        }
+                        Type::String | Type::Char => w.text("cn_v"),
+                        Type::Bool | Type::Int | Type::Float => w.text("String(cn_v)"),
+                        _ if self.ir.is_error(argument.of) => {
+                            self.rt(w, Rt::ErrorShow);
+                            w.text("(cn_v)");
+                        }
+                        _ => panic!("structural formatting dictionary requires its helper"),
+                    }
+                }
+                canoa_ir::DerivedKind::Copy => w.text("cn_v"),
+                canoa_ir::DerivedKind::Eq => w.text("cn_a0 === cn_a1"),
+                canoa_ir::DerivedKind::Cmp => {
+                    panic!("primitive generic comparison needs its runtime operation")
+                }
+            }
+        }
+    }
+
+    fn hidden_closure(w: &mut CodeWriter, ty: &str, kind: canoa_ir::DerivedKind) {
+        let (names, result): (&[&str], &str) = match kind {
+            canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner => (&["cn_v"], "string"),
+            canoa_ir::DerivedKind::Copy => (&["cn_v"], ty),
+            canoa_ir::DerivedKind::Eq => (&["cn_a0", "cn_a1"], "boolean"),
+            canoa_ir::DerivedKind::Cmp => (&["cn_a0", "cn_a1"], "number"),
+        };
+        w.text("(");
+        for (index, name) in names.iter().enumerate() {
+            if index > 0 {
+                w.text(", ");
+            }
+            w.text(name);
+            w.type_text(|w| w.text(&format!(": {ty}")));
+        }
+        w.text(")");
+        w.type_text(|w| w.text(&format!(": {result}")));
+        w.text(" => ");
     }
 
     /// The text of a value at the top level (section 13.1): a string is itself; a number and a `bool` use the
@@ -2156,7 +2948,7 @@ impl<'a> Printer<'a> {
             return w.text("\"null\"");
         }
         match self.ty(value.ty) {
-            Type::String => self.expr(w, fx, value),
+            Type::String | Type::Char => self.expr(w, fx, value),
             Type::Optional(_) => {
                 w.text("String((");
                 self.expr(w, fx, value);
@@ -2167,7 +2959,8 @@ impl<'a> Printer<'a> {
                 self.expr(w, fx, value);
                 w.text(")");
             }
-            ty @ (Type::Void
+            ty @ (Type::Param(_)
+            | Type::Void
             | Type::Never
             | Type::Named { .. }
             | Type::Shape { .. }
@@ -2191,7 +2984,7 @@ impl<'a> Printer<'a> {
                     panic!("a callee names a function")
                 }
             },
-            ItemRef::Other(id) => self.other_names(&self.ir.others[id].kind).1,
+            ItemRef::Other(id) => self.other_names(&self.ir.others[id]).1,
         }
     }
 
@@ -2285,6 +3078,7 @@ fn literal(lit: &Lit) -> String {
         Lit::Int(value) => value.to_string(),
         Lit::Float(value) => float_literal(*value),
         Lit::Str(text) => string_literal(text),
+        Lit::Char(value) => string_literal(&value.to_string()),
     }
 }
 
@@ -2320,4 +3114,28 @@ fn span_of(origin: Origin) -> Span {
     let (Origin::Source(span) | Origin::Made(span) | Origin::Raw(span) | Origin::Host(span)) =
         origin;
     span
+}
+
+fn enum_tag(variant: &canoa_ir::VariantDecl) -> String {
+    variant
+        .raw
+        .as_ref()
+        .map(literal)
+        .unwrap_or_else(|| literal(&Lit::Str(canonical(&variant.name).into())))
+}
+
+fn contains_builtin(ir: &FileIr, ty: &Type, name: &Name) -> bool {
+    match ty {
+        Type::Named { decl, args } => {
+            &ir.decls[*decl].name == name
+                || args
+                    .iter()
+                    .any(|ty| contains_builtin(ir, &ir.types[*ty], name))
+        }
+        Type::Optional(inner) | Type::Array(inner) => contains_builtin(ir, &ir.types[*inner], name),
+        Type::Tuple(parts) | Type::Shape { args: parts, .. } => parts
+            .iter()
+            .any(|ty| contains_builtin(ir, &ir.types[*ty], name)),
+        _ => false,
+    }
 }

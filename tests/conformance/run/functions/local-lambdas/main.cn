@@ -1,0 +1,23 @@
+export fn main() {
+  const step = (value: int) => value + 1
+  const choose = (flag: bool, left: int, right: int) => flag ? left : right
+  const scale = (value: float) => value * 2.0
+  const greet = (name: string) => "Hello, " + name
+  const same = (left: string, right: string) => left == right
+  assert(step(41) == 42)
+  assert(choose(true, 7, 9) == 7)
+  assert(choose(false, 7, 9) == 9)
+  assert(scale(1.5) == 3.0)
+  const name = "Ada"
+  assert(greet(name) == "Hello, Ada")
+  assert(name == "Ada")
+  assert(greet(name) == "Hello, Ada")
+  assert(same("é", "é"))
+  assert(!same("é", "e\u{301}"))
+  if (true) {
+    const step = (value: int) => value - 1
+    assert(step(42) == 41)
+  }
+  assert(step(41) == 42)
+  print("ok local lambdas")
+}

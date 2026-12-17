@@ -1,5 +1,5 @@
-type Detail = { score: int }
-enum Payload { Data(count: int, detail: Detail, values: int[]), Empty }
+export type Detail = { score: int }
+export enum Payload { Data(count: int, detail: Detail, values: int[]), Empty }
 
 export fn unproven(input: Payload) {
   let payload = input

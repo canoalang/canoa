@@ -47,7 +47,14 @@ pub enum Name {
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum MadeName {
+    Result,
+    Error,
     DerivedValue,
+    EnumFrom(u32),
+    Lambda { body: u32, expr: u32 },
+    Import(u32),
+    Test(u32),
+    Inner(u32),
     DerivedArg(u8),
     PatternParam { index: u32 },
     DefaultField { ty: Box<str>, field: Box<str> },
@@ -58,7 +65,14 @@ impl MadeName {
     /// The canonical spelling of section 12.5; target name tables spell user names separately.
     pub fn canonical(&self) -> String {
         match self {
+            MadeName::Result => "CnResult".into(),
+            MadeName::Error => "CnError".into(),
+            MadeName::Inner(index) => format!("cn_inner_{index}"),
+            MadeName::Test(index) => format!("cn_test_{index}"),
+            MadeName::Import(index) => format!("cn_import_{index}"),
             MadeName::DerivedValue => "cn_v".into(),
+            MadeName::EnumFrom(index) => format!("cn_enum_from_{index}"),
+            MadeName::Lambda { body, expr } => format!("cn_lambda_{body}_{expr}"),
             MadeName::DerivedArg(index) => format!("cn_a{index}"),
             MadeName::PatternParam { index } => format!("cn_arg{index}"),
             MadeName::DefaultField { ty, field } => format!("cn_default_{ty}_{field}"),
@@ -68,6 +82,8 @@ impl MadeName {
                     DerivedKind::Copy => "copy",
                     DerivedKind::Eq => "eq",
                     DerivedKind::Cmp => "cmp",
+                    DerivedKind::Show => "show",
+                    DerivedKind::Inner => "inner",
                 },
                 match of {
                     DerivedOf::Named(name) => name.to_string(),
@@ -116,6 +132,7 @@ pub struct FileIr {
     pub spawns: bool,
     /// Items in source order; a made item follows the item that caused it.
     pub items: Vec<Item>,
+    pub tests: Vec<Test>,
     /// Every copy that step 5 left, with its reason (VAL9).
     pub copies: Vec<CopySite>,
     pub copy_fns: Vec<CopyFn>,
@@ -123,6 +140,13 @@ pub struct FileIr {
     pub warnings: Vec<Diagnostic>,
     /// The target that `legalize` prepared this IR for; `None` after step 5.
     pub legal_for: Option<Target>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Test {
+    pub item: ItemId,
+    pub name: Box<str>,
+    pub line: u32,
 }
 
 impl FileIr {
@@ -133,11 +157,20 @@ impl FileIr {
         let mut bad = Vec::new();
         for (ty, kind) in self.types.iter() {
             let parts = match kind {
-                Type::Void | Type::Never | Type::Bool | Type::Int | Type::Float | Type::String => {
-                    Vec::new()
-                }
+                Type::Void
+                | Type::Never
+                | Type::Bool
+                | Type::Int
+                | Type::Float
+                | Type::String
+                | Type::Char => Vec::new(),
                 Type::Array(element) => vec![*element],
                 Type::Tuple(parts) => parts.clone(),
+                Type::Named { decl, .. } if matches!(self.decls[*decl].kind, DeclKind::Opaque) => {
+                    capable[ty.0 as usize] = false;
+                    bad.push(ty);
+                    Vec::new()
+                }
                 Type::Named { decl, .. }
                     if matches!(self.decls[*decl].kind, DeclKind::Enum { .. }) =>
                 {
@@ -147,13 +180,18 @@ impl FileIr {
                         .map(|field| field.ty)
                         .collect()
                 }
+                Type::Named { decl, .. } if !self.decls[*decl].type_params.is_empty() => {
+                    capable[ty.0 as usize] = false;
+                    bad.push(ty);
+                    Vec::new()
+                }
                 Type::Named { .. } | Type::Shape { .. } => self
                     .record_fields(ty)
                     .unwrap_or_default()
                     .iter()
                     .map(|field| field.ty)
                     .collect(),
-                Type::Optional(_) => {
+                Type::Param(_) | Type::Optional(_) => {
                     capable[ty.0 as usize] = false;
                     bad.push(ty);
                     Vec::new()
@@ -203,6 +241,76 @@ impl FileIr {
         Some(variants)
     }
 
+    /// The payload type of one applied nominal enum, preserving caller binder ordinals.
+    pub fn enum_variant_field(&self, ty: TypeId, variant: usize, field: usize) -> Option<TypeId> {
+        let Type::Named { args, .. } = &self.types[ty] else {
+            return None;
+        };
+        let field = self.enum_variants(ty)?.get(variant)?.fields.get(field)?;
+        self.substitute_type(field.ty, args)
+    }
+    /// A target representation needs a structural copy even when the source value is Plain.
+    pub fn needs_value_copy(&self, ty: TypeId) -> bool {
+        match &self.types[ty] {
+            Type::Optional(inner) => self.needs_value_copy(*inner),
+            Type::Tuple(_) | Type::Array(_) | Type::Shape { .. } | Type::Param(_) => true,
+            Type::Named { decl, .. } => match &self.decls[*decl].kind {
+                DeclKind::Opaque => false,
+                DeclKind::Record { .. } => true,
+                DeclKind::Enum { variants, .. } => {
+                    variants.iter().any(|variant| !variant.fields.is_empty())
+                }
+            },
+            _ => false,
+        }
+    }
+    /// Whether deriving native Rust Copy is legal, conditionally on generic binders being Copy.
+    pub fn rust_enum_copyable(&self, decl: DeclId) -> bool {
+        fn value(
+            ir: &FileIr,
+            ty: TypeId,
+            env: &[bool],
+            active: &mut canoa_base::FxHashSet<(DeclId, Vec<bool>)>,
+        ) -> bool {
+            match &ir.types[ty] {
+                Type::Param(index) => env.get(*index as usize).copied().unwrap_or(true),
+                Type::String | Type::Array(_) | Type::Shape { .. } => false,
+                Type::Optional(inner) => value(ir, *inner, env, active),
+                Type::Tuple(parts) => parts.iter().all(|ty| value(ir, *ty, env, active)),
+                Type::Named { decl, args } => {
+                    let args = args.iter().map(|ty| value(ir, *ty, env, active)).collect();
+                    declaration(ir, *decl, args, active)
+                }
+                _ => true,
+            }
+        }
+        fn declaration(
+            ir: &FileIr,
+            decl: DeclId,
+            args: Vec<bool>,
+            active: &mut canoa_base::FxHashSet<(DeclId, Vec<bool>)>,
+        ) -> bool {
+            let DeclKind::Enum { variants, .. } = &ir.decls[decl].kind else {
+                return false;
+            };
+            let key = (decl, args);
+            if !active.insert(key.clone()) {
+                return false;
+            }
+            let result = variants
+                .iter()
+                .flat_map(|v| &v.fields)
+                .all(|f| !f.indirect && value(ir, f.ty, &key.1, active));
+            active.remove(&key);
+            result
+        }
+        declaration(
+            self,
+            decl,
+            vec![true; self.decls[decl].type_params.len()],
+            &mut Default::default(),
+        )
+    }
     pub fn is_plain_enum(&self, ty: TypeId) -> bool {
         self.enum_variants(ty)
             .is_some_and(|variants| variants.iter().all(|variant| variant.fields.is_empty()))
@@ -226,16 +334,30 @@ impl FileIr {
         )
     }
 
+    pub fn is_error(&self, ty: TypeId) -> bool {
+        matches!(&self.types[ty], Type::Named { decl, args } if args.is_empty()
+            && self.decls[*decl].name == Name::Made(MadeName::Error)
+            && matches!(self.decls[*decl].kind, DeclKind::Opaque))
+    }
+
+    /// The sole source constructor whose native generic payload is an implicit unit.
+    pub fn is_void_result_ok(&self, ty: TypeId, variant: u32) -> bool {
+        variant == 0
+            && matches!(&self.types[ty], Type::Named { decl, args }
+            if self.decls[*decl].name == Name::Made(MadeName::Result)
+                && args.len() == 2 && self.types[args[0]] == Type::Void)
+    }
+
     pub fn record_field(&self, ty: TypeId, index: usize) -> Option<RecordField<'_>> {
         match &self.types[ty] {
-            Type::Named { decl, .. } => {
+            Type::Named { decl, args } => {
                 let DeclKind::Record { fields } = &self.decls[*decl].kind else {
                     return None;
                 };
                 let field = fields.get(index)?;
                 Some(RecordField {
                     name: &field.name,
-                    ty: field.ty,
+                    ty: self.substitute_type(field.ty, args)?,
                     optional: field.optional,
                     default: field.default.as_ref(),
                     indirect: field.indirect,
@@ -260,11 +382,9 @@ impl FileIr {
                         .expect("record field")
                         .ty
                 }
-                Step::Payload { variant, field } => {
-                    self.enum_variants(ty).expect("payload enum")[*variant as usize].fields
-                        [*field as usize]
-                        .ty
-                }
+                Step::Payload { variant, field } => self
+                    .enum_variant_field(ty, *variant as usize, *field as usize)
+                    .expect("applied enum payload"),
                 Step::Elem(index) => match &self.types[ty] {
                     Type::Tuple(parts) => parts[*index as usize],
                     _ => panic!("tuple element needs a tuple"),
@@ -344,6 +464,8 @@ pub enum ImportName {
 /// An item of another module that a node of this file names (rule 6).
 #[derive(Clone, Debug)]
 pub struct OtherItem {
+    /// Consumer binding; None uses the canonical native export name.
+    pub local_name: Option<Name>,
     /// The module that declares the item (MOD5).
     pub module: Box<str>,
     /// Source path of the declaring module, including its source extension.
@@ -420,6 +542,9 @@ pub fn shape_name<'a>(fields: impl IntoIterator<Item = &'a str>) -> String {
 
 #[derive(Clone, Debug)]
 pub struct TypeDecl {
+    /// Consumer binding of an imported type; its producer name stays unchanged.
+    pub local_name: Option<Name>,
+    pub type_params: Vec<TypeParam>,
     pub name: Name,
     pub module: Box<str>,
     /// The source extension is needed by generated imports, as for `OtherItem`.
@@ -431,6 +556,8 @@ pub struct TypeDecl {
 
 #[derive(Clone, Debug)]
 pub enum DeclKind {
+    /// Canonical immutable runtime Error, with properties rather than fields.
+    Opaque,
     Record {
         fields: Vec<FieldDecl>,
     },
@@ -460,6 +587,7 @@ impl DeclKind {
         let (record, variants) = match self {
             Self::Record { fields } => (Some(fields.as_mut_slice()), &mut [][..]),
             Self::Enum { variants, .. } => (None, variants.as_mut_slice()),
+            Self::Opaque => (None, &mut [][..]),
         };
         record
             .into_iter()
@@ -521,6 +649,8 @@ pub enum DerivedKind {
     Copy,
     Eq,
     Cmp,
+    Show,
+    Inner,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -539,6 +669,8 @@ pub struct Derived {
 
 #[derive(Clone, Debug)]
 pub struct CopyFn {
+    pub type_args: Vec<TypeId>,
+    pub hidden: Vec<HiddenArg>,
     pub of: TypeId,
     pub callee: Callee,
 }
@@ -575,6 +707,7 @@ pub enum StateInit {
 
 #[derive(Clone, Debug)]
 pub struct Func {
+    pub type_params: Vec<TypeParam>,
     pub name: Name,
     pub vis: Vis,
     pub params: Vec<Param>,
@@ -587,6 +720,28 @@ pub struct Func {
     pub locals: IdVec<LocalId, Local>,
     pub labels: IdVec<LabelId, Name>,
     pub body: Block,
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeParam {
+    pub name: Name,
+    pub constraints: CapSet,
+    pub needs: Vec<HiddenParam>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct HiddenParam {
+    pub kind: HiddenKind,
+    pub unused: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CapSet {
+    pub equatable: bool,
+    pub hashable: bool,
+    pub comparable: bool,
+    pub display: bool,
+    pub json: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -846,6 +1001,8 @@ pub struct Expr {
 
 #[derive(Clone, Debug)]
 pub enum ExprKind {
+    /// Unwrap canonical Result, returning Err from the enclosing function.
+    Try(Box<Expr>),
     Lit(Lit),
     /// The only read of a place. `how` is the context and the store decision.
     Use {
@@ -932,6 +1089,7 @@ pub enum Lit {
     Int(i64),
     Float(f64),
     Str(Box<str>),
+    Char(char),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1014,6 +1172,8 @@ pub enum HiddenKind {
 /// A concrete derived item, or a primitive runtime operation when `item` is absent.
 #[derive(Clone, Debug)]
 pub struct HiddenArg {
+    /// Instantiation of the referenced helper, in its declaration binder order.
+    pub type_args: Vec<TypeId>,
     pub kind: HiddenKind,
     pub of: TypeId,
     pub item: Option<ItemRef>,
@@ -1022,6 +1182,7 @@ pub struct HiddenArg {
 
 #[derive(Clone, Debug)]
 pub enum Callee {
+    Hidden { kind: DerivedKind, param: u32 },
     Fn(ItemRef),
     Intrinsic(Intrinsic),
 }
@@ -1201,12 +1362,14 @@ pub struct CopySite {
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Type {
+    Param(u32),
     Void,
     Never,
     Bool,
     Int,
     Float,
     String,
+    Char,
     Optional(TypeId),
     Array(TypeId),
     Tuple(Vec<TypeId>),

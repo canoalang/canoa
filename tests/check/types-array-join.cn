@@ -1,4 +1,4 @@
-type Row = { value: int }
+export type Row = { value: int }
 export fn invalid(text: string[], nullable: (int?)[], nested: int[][], rows: Row[], pairs: [int, int][], maybe: string?) {
   text.join(1) //~ type-mismatch
   text.join(null) //~ type-mismatch

@@ -1,0 +1,25 @@
+enum Only<T> { Value(value: T) }
+
+fn primitive(values: never[]): int {
+  const copied = values.slice()
+  assert(values == copied)
+  return copied.length
+}
+
+fn nominal(values: Only<never>[]): int {
+  const copied = values.slice()
+  assert(values == copied)
+  return copied.length
+}
+
+fn tuple(values: [never, int][]): int {
+  const copied = values.slice()
+  assert(values == copied)
+  return copied.length
+}
+
+export fn main() {
+  print(primitive([]))
+  print(nominal([]))
+  print(tuple([]))
+}

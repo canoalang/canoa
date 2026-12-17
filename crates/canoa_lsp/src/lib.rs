@@ -1,0 +1,1178 @@
+//! Protocol conversion and the language-server lifecycle.
+mod actions;
+mod jobs;
+mod service;
+mod session;
+pub use service::run as run_service;
+mod transport;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use canoa_base::{Encoding, LineCol, LineIndex, Severity, Span};
+use serde_json::{Value, json};
+
+use canoa_project::{BuildOptions, Built, FactsMode, Files, Goal, Request, Snapshot, Workspace};
+
+type TierDiagnostics = (
+    Arc<Snapshot>,
+    Vec<(canoa_base::FileId, canoa_base::Diagnostic)>,
+);
+
+pub struct Server {
+    pub workspace: Workspace,
+    root: String,
+    open: BTreeMap<String, i64>,
+    disk: BTreeMap<String, Arc<str>>,
+    invalid_disk: BTreeSet<String>,
+    loose: bool,
+    encoding: Encoding,
+    initialized: bool,
+    shutdown: bool,
+    pull_diagnostics: bool,
+    refresh_support: bool,
+    refresh_id: u64,
+    tier2: Option<TierDiagnostics>,
+    stage_b: Option<TierDiagnostics>,
+    diagnostic_results: BTreeMap<String, (u64, Value)>,
+    project_message: Option<String>,
+    pub exit: Option<u8>,
+}
+impl Default for Server {
+    fn default() -> Self {
+        Self {
+            workspace: Workspace::new(1),
+            root: String::new(),
+            open: BTreeMap::new(),
+            disk: BTreeMap::new(),
+            invalid_disk: BTreeSet::new(),
+            loose: false,
+            encoding: Encoding::Utf16,
+            initialized: false,
+            shutdown: false,
+            pull_diagnostics: false,
+            refresh_support: false,
+            refresh_id: 0,
+            tier2: None,
+            stage_b: None,
+            diagnostic_results: BTreeMap::new(),
+            project_message: None,
+            exit: None,
+        }
+    }
+}
+impl Server {
+    pub fn root_uri(&self) -> &str {
+        &self.root
+    }
+    pub fn is_open(&self, path: &str) -> bool {
+        self.open.contains_key(path)
+    }
+    /// Synchronizes saved files without replacing editor-owned buffers.
+    pub fn sync_disk(&mut self, files: BTreeMap<String, Arc<str>>) {
+        for path in self.disk.keys() {
+            if !files.contains_key(path) && !self.is_open(path) {
+                self.workspace.remove(path);
+            }
+        }
+        for (path, text) in &files {
+            if !self.is_open(path) {
+                self.workspace.set_text(path, text.clone());
+            }
+        }
+        self.disk = files;
+        self.invalid_disk.clear();
+    }
+    fn mark_invalid_disk(&mut self, paths: BTreeSet<String>) {
+        for path in &paths {
+            if !self.is_open(path)
+                && let Some(text) = self.disk.get(path)
+            {
+                self.workspace.set_not_utf8(path, text.clone());
+            }
+        }
+        self.invalid_disk = paths;
+    }
+    pub fn path(&self, uri: &str) -> Option<String> {
+        if self.loose && uri == self.root {
+            return Some("loose.cn".into());
+        }
+        if let Some(tail) = uri
+            .strip_prefix(&self.root)
+            .and_then(|tail| tail.strip_prefix('/'))
+        {
+            let path = decode_uri(tail);
+            if !path.split('/').any(|part| matches!(part, "." | ".."))
+                && !path.contains(['\\', '\0'])
+            {
+                return Some(path);
+            }
+        }
+        let root = session::file_path(&self.root)?;
+        let target = session::file_path(uri)?;
+        let relative = session::relative(&root, &target);
+        self.disk.contains_key(&relative).then_some(relative)
+    }
+    fn uri(&self, path: &str) -> String {
+        if self.loose && path == "loose.cn" {
+            return self.root.clone();
+        }
+        if let Some(root) = session::file_path(&self.root) {
+            session::file_uri(&session::normalize(&root.join(path)))
+        } else {
+            format!("{}/{}", self.root, encode_path(path))
+        }
+    }
+    pub fn handle_json(&mut self, input: &str) -> Vec<String> {
+        match serde_json::from_str::<Value>(input) {
+            Ok(message) if message["jsonrpc"] == "2.0" && message["method"].is_string() && (message.get("id").is_none_or(|id| id.is_string() || id.is_number() || id.is_null())) && message.get("params").is_none_or(|p| p.is_object() || p.is_array()) => self.handle(message).into_iter().map(|v| v.to_string()).collect(),
+            Ok(_) => vec![json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}).to_string()],
+            Err(_) => vec![json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}).to_string()],
+        }
+    }
+    fn handle(&mut self, message: Value) -> Vec<Value> {
+        let id = message.get("id").cloned();
+        let Some(method) = message["method"].as_str() else {
+            return vec![];
+        };
+        let p = &message["params"];
+        let response = |result| json!({"jsonrpc":"2.0","id":id,"result":result});
+        let error =
+            |code, text| json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":text}});
+        if method == "exit" {
+            self.exit = Some(if self.shutdown { 0 } else { 1 });
+            return vec![];
+        }
+        if method == "initialize" && !self.initialized {
+            self.root = p["rootUri"]
+                .as_str()
+                .or_else(|| p["workspaceFolders"][0]["uri"].as_str())
+                .unwrap_or("")
+                .trim_end_matches('/')
+                .to_string();
+            self.encoding = if p["capabilities"]["general"]["positionEncodings"]
+                .as_array()
+                .is_some_and(|encodings| encodings.iter().any(|e| e == "utf-8"))
+            {
+                Encoding::Utf8
+            } else {
+                Encoding::Utf16
+            };
+            self.pull_diagnostics = p["capabilities"]["textDocument"]
+                .get("diagnostic")
+                .is_some();
+            self.refresh_support = p["capabilities"]["workspace"]["diagnostics"]["refreshSupport"]
+                .as_bool()
+                .unwrap_or(false);
+            self.initialized = true;
+            return vec![response(
+                json!({"capabilities":{"positionEncoding":if self.encoding==Encoding::Utf8 {"utf-8"} else {"utf-16"},"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"completionProvider":{"triggerCharacters":[".","\""],"resolveProvider":true},"diagnosticProvider":{"identifier":"canoa","interFileDependencies":true,"workspaceDiagnostics":false},"signatureHelpProvider":{"triggerCharacters":["(",","],"retriggerCharacters":[")"]},"documentSymbolProvider":true,"codeActionProvider":{"codeActionKinds":["quickfix","source.fixAll.canoa"]},"hoverProvider":true,"definitionProvider":true,"documentFormattingProvider":true},"serverInfo":{"name":"canoa","version":env!("CARGO_PKG_VERSION")}}),
+            )];
+        }
+        if method == "initialize" {
+            return vec![error(-32600, "Already initialized")];
+        }
+        if !self.initialized {
+            return if id.is_some() {
+                vec![error(-32002, "Server not initialized")]
+            } else {
+                vec![]
+            };
+        }
+        if self.shutdown {
+            return if id.is_some() {
+                vec![error(-32600, "Server has shut down")]
+            } else {
+                vec![]
+            };
+        }
+        if method == "shutdown" {
+            self.shutdown = true;
+            return vec![response(Value::Null)];
+        }
+        if matches!(method, "initialized" | "$/cancelRequest" | "$/setTrace") {
+            return vec![];
+        }
+        if self.root.is_empty()
+            && method == "textDocument/didOpen"
+            && let Some(uri) = p["textDocument"]["uri"].as_str()
+            && let Some((root, _)) = uri.rsplit_once('/')
+        {
+            self.root = root.to_string();
+            self.workspace
+                .set_text("canoa.json", Arc::from(r#"{"src":""}"#));
+        }
+        let path = p["textDocument"]["uri"]
+            .as_str()
+            .and_then(|uri| self.path(uri));
+        if matches!(
+            method,
+            "textDocument/didOpen"
+                | "textDocument/didChange"
+                | "textDocument/didSave"
+                | "textDocument/didClose"
+        ) {
+            let Some(path) = path else {
+                return vec![];
+            };
+            if !path.ends_with(".cn") && !path.ends_with(".canoa") && !path.ends_with("canoa.json")
+            {
+                return vec![];
+            }
+            if method == "textDocument/didClose" {
+                self.open.remove(&path);
+                if let Some(text) = self.disk.get(&path) {
+                    if self.invalid_disk.contains(&path) {
+                        self.workspace.set_not_utf8(&path, text.clone());
+                    } else {
+                        self.workspace.set_text(&path, text.clone());
+                    }
+                } else {
+                    self.workspace.remove(&path);
+                }
+                return if self.pull_diagnostics {
+                    vec![]
+                } else {
+                    vec![
+                        json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":self.uri(&path),"diagnostics":[]}}),
+                    ]
+                };
+            }
+            let version = p["textDocument"]["version"].as_i64();
+            if method == "textDocument/didChange"
+                && version
+                    .zip(self.open.get(&path))
+                    .is_some_and(|(new, old)| new <= *old)
+            {
+                return vec![];
+            }
+            let changed;
+            let text = if method == "textDocument/didChange" {
+                if !self.is_open(&path) {
+                    return vec![];
+                }
+                let snapshot = self.workspace.snapshot();
+                let Some(file) = snapshot.file(&path) else {
+                    return vec![];
+                };
+                let Some(source) =
+                    apply_changes(&snapshot.text(file), &p["contentChanges"], self.encoding)
+                else {
+                    return vec![];
+                };
+                changed = source;
+                Some(changed.as_str())
+            } else {
+                p["textDocument"]["text"]
+                    .as_str()
+                    .or_else(|| p["text"].as_str())
+            };
+            if let Some(text) = text {
+                if text.len() > u32::MAX as usize {
+                    canoa_host::lsp_log(
+                        &canoa_host::HostError::TooLarge {
+                            path: std::path::PathBuf::from(&path),
+                        }
+                        .to_string(),
+                    );
+                    return Vec::new();
+                }
+                self.workspace.set_text(&path, Arc::from(text));
+            }
+            if let Some(version) = version {
+                self.open.insert(path, version);
+            }
+            return self.diagnostic_refresh();
+        }
+        if method == "completionItem/resolve" {
+            if id.is_none() {
+                return Vec::new();
+            }
+            let mut item = p.clone();
+            if let Some(uri) = p["data"]["uri"].as_str()
+                && let Some(path) = self.path(uri)
+            {
+                let snapshot = self.workspace.snapshot();
+                if let Some(file) = snapshot.file(&path)
+                    && p["data"]["version"].as_i64() == self.open.get(&path).copied()
+                    && let Some(name) = p["label"].as_str()
+                    && let Some(documentation) = canoa_ide::documentation(&snapshot, file, name)
+                {
+                    item["documentation"] = json!({"kind":"markdown","value":documentation});
+                }
+            }
+            return vec![response(item)];
+        }
+        if !matches!(
+            method,
+            "textDocument/diagnostic"
+                | "textDocument/completion"
+                | "textDocument/hover"
+                | "textDocument/definition"
+                | "textDocument/signatureHelp"
+                | "textDocument/documentSymbol"
+                | "textDocument/formatting"
+                | "textDocument/codeAction"
+        ) {
+            return if id.is_some() {
+                vec![error(-32601, "Method not found")]
+            } else {
+                Vec::new()
+            };
+        }
+        if id.is_none() {
+            return Vec::new();
+        }
+        let Some(path) = path else {
+            return vec![error(-32602, "Document is outside the workspace")];
+        };
+        let snapshot = self.workspace.snapshot();
+        let Some(file) = snapshot.file(&path) else {
+            return vec![response(empty_result(method))];
+        };
+        let text = snapshot.text(file);
+        if method == "textDocument/diagnostic" {
+            let built = build(&snapshot);
+            let items = self.file_diagnostics(&snapshot, &built, file);
+            let state = self
+                .diagnostic_results
+                .entry(path.clone())
+                .or_insert((0, Value::Null));
+            if state.1 != items {
+                state.0 += 1;
+                state.1 = items.clone();
+            }
+            let result_id = state.0.to_string();
+            return vec![response(if p["previousResultId"] == result_id {
+                json!({"kind":"unchanged","resultId":result_id})
+            } else {
+                json!({"kind":"full","resultId":result_id,"items":items})
+            })];
+        }
+        if method == "textDocument/codeAction" {
+            return vec![response(self.code_actions(&path, file, p))];
+        }
+        if method == "textDocument/formatting" {
+            let result = snapshot.parse(file).filter(|parse| !parse.has_errors()).map(|parse| {
+                let formatted = canoa_ide::format(&text, &parse).unwrap_or_else(|| text.to_string());
+                canoa_ide::minimal_edit(&text,&formatted).map(|(span,new_text)|json!([{"range":range(&text,span,self.encoding),"newText":new_text}])).unwrap_or_else(||json!([]))
+            }).unwrap_or(Value::Null);
+            return vec![response(result)];
+        }
+        if method == "textDocument/documentSymbol" {
+            let built = build(&snapshot);
+            return vec![response(
+                built
+                    .files
+                    .iter()
+                    .find(|result| result.file == file)
+                    .map(|result| {
+                        json!(
+                            canoa_ide::symbols(result)
+                                .into_iter()
+                                .map(|symbol| document_symbol(symbol, &text, self.encoding))
+                                .collect::<Vec<_>>()
+                        )
+                    })
+                    .unwrap_or_else(|| json!([])),
+            )];
+        }
+        let Some(offset) = offset(&text, &p["position"], self.encoding) else {
+            return vec![error(-32602, "Invalid document position")];
+        };
+        if self.loose || !snapshot.source_files().contains(&file) {
+            return vec![response(if method == "textDocument/completion" {
+                json!({"isIncomplete":false,"items":[]})
+            } else {
+                Value::Null
+            })];
+        }
+        // A trailing dot is a normal editing state. Complete a temporary identifier so
+        // parser recovery retains the receiver; the document itself stays untouched.
+        let repaired = if method == "textDocument/completion"
+            && text[..offset as usize].trim_end().ends_with('.')
+        {
+            let mut source = text.to_string();
+            source.insert_str(offset as usize, "__completion");
+            let mut fork = self.workspace.fork();
+            fork.set_text(&path, Arc::from(source));
+            Some(fork.snapshot())
+        } else {
+            None
+        };
+        let built = build(repaired.as_deref().unwrap_or(&snapshot));
+        let Some(result) = built.files.iter().find(|result| result.file == file) else {
+            return vec![response(Value::Null)];
+        };
+        let result = match method {
+            "textDocument/completion" => json!({"isIncomplete":false,"items":canoa_ide::completion(&snapshot,result, &built.signatures, offset).into_iter().map(|item|json!({"label":item.name,"kind":item.kind,"detail":item.detail,"data":{"uri":self.uri(&path),"version":self.open.get(&path)},"textEdit":{"range":range(&text,item.replace,self.encoding),"newText":item.name}})).collect::<Vec<_>>()}),
+            "textDocument/signatureHelp"=>canoa_ide::signature_help(result,&built.signatures,offset).map(|help|json!({"signatures":[{"label":help.label,"parameters":help.parameters.iter().map(|span|json!({"label":[position(&help.label,span.start,self.encoding)["character"],position(&help.label,span.end,self.encoding)["character"]]})).collect::<Vec<_>>()}],"activeSignature":0,"activeParameter":help.active_parameter})).unwrap_or(Value::Null),
+            "textDocument/hover" => canoa_ide::hover_markdown(&snapshot, result, &built, offset).map(|(markdown,span)|json!({"contents":{"kind":"markdown","value":markdown},"range":range(&text,span,self.encoding)})).unwrap_or(Value::Null),
+            "textDocument/definition" => canoa_ide::definition(result, &built, &snapshot, offset).map(|(file, span)| json!({"uri":self.uri(snapshot.path(file)),"range":range(&snapshot.text(file),span,self.encoding)})).unwrap_or(Value::Null),
+            _ => return vec![error(-32601,"Method not found")],
+        };
+        vec![response(result)]
+    }
+    fn file_diagnostics(
+        &self,
+        snapshot: &Snapshot,
+        built: &Built,
+        file: canoa_base::FileId,
+    ) -> Value {
+        let text = snapshot.text(file);
+        let mut diagnostics = if self.loose
+            || (!snapshot.source_files().contains(&file) && snapshot.path(file) != "canoa.json")
+        {
+            snapshot
+                .syntax_diagnostics(file)
+                .into_iter()
+                .map(|d| (file, d))
+                .collect::<Vec<_>>()
+        } else {
+            built.diagnostics.clone()
+        };
+        for (tier_snapshot, tier_diagnostics) in self.tier2.iter().chain(self.stage_b.iter()) {
+            if std::ptr::eq(tier_snapshot.as_ref(), snapshot) {
+                for diagnostic in tier_diagnostics {
+                    if !diagnostics.contains(diagnostic) {
+                        diagnostics.push(diagnostic.clone());
+                    }
+                }
+            }
+        }
+        snapshot.sort_diagnostics(&mut diagnostics);
+        json!(diagnostics.iter().filter(|(f,_)|*f==file).map(|(_,d)| {
+            let mut value=json!({"range":range(&text,d.span,self.encoding),"severity":match d.severity {Severity::Error=>1,Severity::Warning=>2,Severity::Hint=>4},"code":d.code.to_string(),"source":d.source(),"message":if d.notes.is_empty(){d.message.clone()}else{format!("{}\n\n{}",d.message,d.notes.join("\n"))}});
+            if d.code.0>=1000 {value["codeDescription"]=json!({"href":format!("https://canoalang.org/errors/{}",d.code)});}
+            if d.unnecessary {value["tags"]=json!([1]);}
+            let labels:Vec<_>=d.labels.iter().filter(|label|!label.file.is_declaration()).map(|label|json!({"location":{"uri":self.uri(snapshot.path(label.file)),"range":range(&snapshot.text(label.file),label.span,self.encoding)},"message":label.message})).collect();
+            if !labels.is_empty(){value["relatedInformation"]=json!(labels);}
+            value
+        }).collect::<Vec<_>>())
+    }
+
+    fn diagnostic_refresh(&mut self) -> Vec<Value> {
+        let mut messages = if self.pull_diagnostics {
+            if self.refresh_support {
+                self.refresh_id += 1;
+                vec![
+                    json!({"jsonrpc":"2.0","id":format!("canoa/refresh/{}/{:016x}",self.refresh_id,canoa_project::fnv1a64(self.root.as_bytes())),"method":"workspace/diagnostic/refresh"}),
+                ]
+            } else {
+                Vec::new()
+            }
+        } else {
+            self.diagnostics()
+        };
+        if !self.loose {
+            let snapshot = self.workspace.snapshot();
+            let mut diagnostics = snapshot.project_diagnostics();
+            snapshot.sort_diagnostics(&mut diagnostics);
+            let message = diagnostics
+                .iter()
+                .find(|(_, d)| d.severity == Severity::Error)
+                .map(|(file, d)| format!("`{}`: {}", snapshot.path(*file), d.message));
+            if message.is_none() {
+                self.project_message = None;
+            }
+            if !self.open.keys().any(|path| path.ends_with("canoa.json"))
+                && message != self.project_message
+            {
+                if let Some(message) = &message {
+                    messages.push(json!({"jsonrpc":"2.0","method":"window/showMessage","params":{"type":1,"message":message}}));
+                }
+                self.project_message = message;
+            }
+        }
+        messages
+    }
+    pub fn diagnostics(&mut self) -> Vec<Value> {
+        let snapshot = self.workspace.snapshot();
+        let built = build(&snapshot);
+        self.open.iter().filter_map(|(path, version)| {
+            let file = snapshot.file(path)?;
+            let diagnostics=self.file_diagnostics(&snapshot,&built,file);
+            Some(json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":self.uri(path),"version":version,"diagnostics":diagnostics}}))
+        }).collect()
+    }
+}
+fn empty_result(method: &str) -> Value {
+    match method {
+        "textDocument/completion"
+        | "textDocument/documentSymbol"
+        | "textDocument/formatting"
+        | "textDocument/codeAction" => json!([]),
+        "textDocument/diagnostic" => json!({"kind":"full","items":[]}),
+        _ => Value::Null,
+    }
+}
+fn document_symbol(symbol: canoa_ide::DocumentSymbol, text: &str, encoding: Encoding) -> Value {
+    json!({"name":symbol.name,"kind":symbol.kind,"range":range(text,symbol.span,encoding),"selectionRange":range(text,symbol.selection,encoding),"children":symbol.children.into_iter().map(|symbol|document_symbol(symbol,text,encoding)).collect::<Vec<_>>()})
+}
+fn build(snapshot: &Snapshot) -> Built {
+    snapshot.build(&Request {
+        files: Files::All,
+        goal: Goal::Check,
+        options: BuildOptions {
+            debug: true,
+            ownership: true,
+            facts: FactsMode::Inferred,
+            probe: false,
+        },
+    })
+}
+pub fn decode_uri(value: &str) -> String {
+    let mut out = Vec::new();
+    let bytes = value.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(v) = std::str::from_utf8(&bytes[i + 1..i + 3])
+                .ok()
+                .and_then(|s| u8::from_str_radix(s, 16).ok())
+                .ok_or(())
+        {
+            out.push(v);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+fn encode_path(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"/-_.~:".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+fn offset(text: &str, position: &Value, encoding: Encoding) -> Option<u32> {
+    let position: gen_lsp_types::Position = serde_json::from_value(position.clone()).ok()?;
+    let at = LineCol {
+        line: position.line,
+        col: position.character,
+    };
+    Some(LineIndex::new(text).offset(text, at, encoding))
+}
+fn apply_changes(text: &str, changes: &Value, encoding: Encoding) -> Option<String> {
+    let mut result = text.to_string();
+    for change in changes.as_array()? {
+        let replacement = change["text"].as_str()?;
+        if let Some(range) = change.get("range") {
+            let start = offset(&result, &range["start"], encoding)? as usize;
+            let end = offset(&result, &range["end"], encoding)? as usize;
+            if start > end {
+                return None;
+            }
+            result.replace_range(start..end, replacement);
+        } else {
+            result = replacement.to_string();
+        }
+    }
+    Some(result)
+}
+fn position(text: &str, byte: u32, encoding: Encoding) -> Value {
+    let at = LineIndex::new(text).line_col(text, byte, encoding);
+    json!({"line":at.line,"character":at.col})
+}
+fn range(text: &str, span: Span, encoding: Encoding) -> Value {
+    json!({"start":position(text,span.start,encoding),"end":position(text,span.end,encoding)})
+}
+
+/// Start the native stdio server. Filesystem events invalidate saved inputs; open
+/// buffers remain authoritative until the client closes them.
+pub fn run() -> u8 {
+    std::panic::catch_unwind(transport::stdio).unwrap_or_else(|panic| {
+        canoa_host::lsp_log(&panic_message(panic.as_ref()));
+        3
+    })
+}
+pub fn run_lsp() -> i32 {
+    i32::from(run())
+}
+pub struct ServeOptions {
+    pub idle: Idle,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Idle {
+    Timer,
+    Manual,
+}
+/// The same native loop can be driven by in-memory protocol scenes.
+pub fn serve(connection: lsp_server::Connection, options: ServeOptions) -> i32 {
+    let mut session = session::Session::default();
+    session.manual_idle = options.idle == Idle::Manual;
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        transport::serve(
+            &connection,
+            &mut |input| session.handle(input),
+            options.idle,
+        )
+    })) {
+        Ok(Ok(code)) => i32::from(code),
+        Ok(Err(error)) => {
+            canoa_host::lsp_log(&error);
+            1
+        }
+        Err(panic) => {
+            canoa_host::lsp_log(&panic_message(panic.as_ref()));
+            3
+        }
+    }
+}
+fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
+    let text = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or("a non-string panic");
+    format!(
+        "The compiler failed outside the steps: {text}. This is a bug of Canoa. Report it with the version `{}` of `canoa`.",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+use std::path::{Path, PathBuf};
+fn load_workspace(server: &mut Server) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
+    let Some(encoded) = server.root_uri().strip_prefix("file://") else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let mut path = decode_uri(encoded);
+    if cfg!(windows) && path.starts_with('/') && path.as_bytes().get(2) == Some(&b':') {
+        path.remove(0);
+    }
+    let root = PathBuf::from(path);
+    server
+        .workspace
+        .set_root_folder(&root.to_string_lossy().replace('\\', "/"));
+    let mut files = std::collections::BTreeMap::new();
+    let mut invalid = BTreeSet::new();
+    read_file(&mut files, &mut invalid, &root, Path::new("canoa.json"))?;
+    if !server.is_open("canoa.json")
+        && let Some(text) = files.get("canoa.json")
+    {
+        server.workspace.set_text("canoa.json", text.clone());
+    }
+    let mut loaded = BTreeSet::from(["canoa.json".to_string()]);
+    loop {
+        let snapshot = server.workspace.snapshot();
+        let mut manifests: Vec<String> = snapshot
+            .project()
+            .packages
+            .iter()
+            .filter(|package| !package.dir.is_empty())
+            .map(|package| format!("{}/canoa.json", package.dir))
+            .collect();
+        manifests.extend(
+            snapshot
+                .project()
+                .pending_manifests
+                .iter()
+                .map(ToString::to_string),
+        );
+        let mut added = false;
+        for manifest in manifests {
+            if !loaded.insert(manifest.clone()) {
+                continue;
+            }
+            read_file(&mut files, &mut invalid, &root, Path::new(&manifest))?;
+            if !server.is_open(&manifest)
+                && let Some(text) = files.get(&manifest)
+            {
+                server.workspace.set_text(&manifest, text.clone());
+            }
+            added = true;
+        }
+        if !added {
+            break;
+        }
+    }
+    let snapshot = server.workspace.snapshot();
+    let source_dirs: Vec<_> = snapshot
+        .project()
+        .packages
+        .iter()
+        .map(|p| root.join(p.source.as_ref()))
+        .collect();
+    let sources = match canoa_host::find_sources(&source_dirs) {
+        Ok(sources) => sources,
+        Err(e) => {
+            canoa_host::lsp_log(&e.to_string());
+            return Ok((source_dirs, vec![root]));
+        }
+    };
+    server.workspace.set_missing_folders(
+        sources
+            .missing
+            .iter()
+            .map(|path| session::relative(&root, path).into_boxed_str())
+            .collect(),
+    );
+    for path in sources.files {
+        let relative = session::relative(&root, &path);
+        read_file(&mut files, &mut invalid, &root, Path::new(&relative))?;
+    }
+    server.sync_disk(files);
+    server.mark_invalid_disk(invalid);
+    let flat = snapshot
+        .project()
+        .packages
+        .iter()
+        .map(|package| root.join(package.dir.as_ref()))
+        .collect();
+    Ok((source_dirs, flat))
+}
+fn read_file(
+    files: &mut std::collections::BTreeMap<String, Arc<str>>,
+    invalid: &mut BTreeSet<String>,
+    root: &Path,
+    path: &Path,
+) -> Result<(), String> {
+    match canoa_host::read_text(&root.join(path)) {
+        Ok(Some(text)) => {
+            files.insert(path.to_string_lossy().replace('\\', "/"), text);
+            Ok(())
+        }
+        Ok(None) => Ok(()),
+        Err(canoa_host::HostError::NotUtf8 { prefix, .. }) => {
+            invalid.insert(path.to_string_lossy().replace('\\', "/"));
+            files.insert(path.to_string_lossy().replace('\\', "/"), prefix);
+            Ok(())
+        }
+        Err(error) => {
+            canoa_host::lsp_log(&format!("Cannot read {}: {error}", path.display()));
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn initialized() -> Server {
+        let mut server = Server::default();
+        server.handle_json(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file:///project"}}).to_string());
+        server.workspace.set_text(
+            "canoa.json",
+            Arc::from(r#"{"name":"test","src":"src","targets":{"ts":{"platform":"node"}}}"#),
+        );
+        server
+    }
+    fn open(server: &mut Server, text: &str) -> Vec<Value> {
+        server.handle(json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///project/src/main.cn","version":1,"text":text}}}))
+    }
+    fn request(server: &mut Server, method: &str, text: &str, needle: &str) -> Value {
+        let at = text.find(needle).unwrap() + needle.len();
+        server.handle(json!({"id":2,"method":method,"params":{"textDocument":{"uri":"file:///project/src/main.cn"},"position":position(text,at as u32,Encoding::Utf16)}}))[0]["result"].clone()
+    }
+    #[test]
+    fn typed_completion_members_locals_hover_and_definition() {
+        let mut server = initialized();
+        let text = "type User = { name: string, age: int }; fn greet(user: User): string { const answer = 42; return user.name }; export fn main() {}";
+        open(&mut server, text);
+        let completion = request(&mut server, "textDocument/completion", text, "return ");
+        let items = completion["items"].as_array().unwrap();
+        assert!(
+            items
+                .iter()
+                .any(|i| i["label"] == "answer" && i["detail"] == "answer: int"),
+            "{completion}"
+        );
+        assert!(
+            items
+                .iter()
+                .any(|i| i["label"] == "user" && i["detail"] == "user: User"),
+            "{completion}"
+        );
+        let fields = request(&mut server, "textDocument/completion", text, "user.");
+        assert!(
+            fields["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|i| i["label"] == "name" && i["detail"] == "name: string"),
+            "{fields}"
+        );
+        let hover = request(&mut server, "textDocument/hover", text, "user.nam");
+        assert!(hover.to_string().contains("string"), "{hover}");
+        let definition = request(&mut server, "textDocument/definition", text, "return us");
+        assert_eq!(definition["uri"], "file:///project/src/main.cn");
+    }
+    #[test]
+    fn incomplete_member_and_cross_file_function_completion() {
+        let mut server = initialized();
+        server.workspace.set_text(
+            "src/api.cn",
+            Arc::from("export fn greet(name: string): string { return name }"),
+        );
+        let text = "import { greet } from \"./api\"; type User = { name: string }; export fn main() { const user: User = { name: \"A\" }; user. }";
+        open(&mut server, text);
+        let fields = request(&mut server, "textDocument/completion", text, "user.");
+        assert!(fields.to_string().contains("name: string"), "{fields}");
+        let names = request(&mut server, "textDocument/completion", text, "; user");
+        assert!(names.to_string().contains("user: User"), "{names}");
+    }
+    #[test]
+    fn builtin_methods_substitute_collection_types() {
+        let mut server = initialized();
+        let text = "export fn main() { const names: string[] = [\"A\"]; const text = \"Hi\"; names.first(); text.count() }";
+        open(&mut server, text);
+        for (needle, detail) in [
+            ("names.", "fn first(): string?"),
+            ("text.", "fn count(): int"),
+        ] {
+            let value = request(&mut server, "textDocument/completion", text, needle);
+            assert!(value.to_string().contains(detail), "{needle}: {value}");
+        }
+    }
+    #[test]
+    fn signatures_symbols_and_safe_code_actions() {
+        let mut server = initialized();
+        let text = "type User = { name: string }; fn greet(name: string, age: int): string { return name }; export fn main() { print(greet(\"A\", 12)) }";
+        open(&mut server, text);
+        let help = request(
+            &mut server,
+            "textDocument/signatureHelp",
+            text,
+            "greet(\"A\", ",
+        );
+        assert_eq!(help["activeParameter"], 1);
+        assert_eq!(
+            help["signatures"][0]["label"],
+            "fn greet(name: string, age: int): string"
+        );
+        let symbols=server.handle(json!({"id":3,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file:///project/src/main.cn"}}}));
+        let items = symbols[0]["result"].as_array().unwrap();
+        assert!(items.iter().any(|i| i["name"] == "greet"));
+        assert!(
+            items
+                .iter()
+                .any(|i| i["name"] == "User" && i["children"][0]["name"] == "name")
+        );
+        open(
+            &mut server,
+            "export fn main() { var value = 1; print(value) }",
+        );
+        let actions=server.handle(json!({"id":4,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///project/src/main.cn"},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":99}},"context":{}}}));
+        let items = actions[0]["result"].as_array().unwrap();
+        assert!(items.iter().any(|i| i["kind"] == "quickfix"), "{actions:?}");
+        assert!(
+            items.iter().any(|i| i["kind"] == "source.fixAll.canoa"),
+            "{actions:?}"
+        );
+        let snapshot = server.workspace.snapshot();
+        assert!(
+            snapshot
+                .text(snapshot.file("src/main.cn").unwrap())
+                .contains("var value")
+        );
+        assert_eq!(
+            canoa_ide::minimal_edit("a😀b", "a😀cb"),
+            Some((Span::new(5, 5), "c".into()))
+        );
+    }
+    #[test]
+    fn enum_variants_raw_members_and_expected_type() {
+        let mut server = initialized();
+        let text = "enum Color: string { Red = \"red\", Blue = \"blue\" }; fn color(): Color { return .Red }; export fn main() { const value: Color = .Red; print(value.raw); Color.from(\"red\") }";
+        open(&mut server, text);
+        for (needle, expected) in [("return .", "Red"), ("Color.", "from"), ("value.", "raw")] {
+            let response = request(&mut server, "textDocument/completion", text, needle);
+            assert!(
+                response["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|item| item["label"] == expected),
+                "{needle}: {response}"
+            );
+        }
+    }
+    #[test]
+    fn documentation_and_identifier_replacement_use_source_tokens() {
+        let mut server = initialized();
+        let text = "/** Greets a person. */\nfn greet(name: string): string { return name }; export fn main() { const value = 3; print(value) }";
+        open(&mut server, text);
+        let completion = request(&mut server, "textDocument/completion", text, "print(val");
+        let item = completion["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["label"] == "value")
+            .unwrap();
+        let end = (text.find("print(value)").unwrap() + "print(value".len()) as u32;
+        assert_eq!(
+            item["textEdit"]["range"]["end"],
+            position(text, end, Encoding::Utf16)
+        );
+        let completion = request(&mut server, "textDocument/completion", text, "; print(");
+        let item = completion["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["label"] == "greet")
+            .unwrap();
+        let resolved =
+            server.handle(json!({"id":9,"method":"completionItem/resolve","params":item}));
+        assert_eq!(
+            resolved[0]["result"]["documentation"]["value"],
+            "Greets a person."
+        );
+        open(&mut server, "export fn main() { 😀 }");
+        let value = request(
+            &mut server,
+            "textDocument/completion",
+            "export fn main() { 😀 }",
+            "😀",
+        );
+        assert!(value["items"].is_array());
+    }
+    #[test]
+    fn import_paths_and_exported_names_use_compiler_module_targets() {
+        let mut server = initialized();
+        server.workspace.set_text("src/api.canoa",Arc::from("export type User = { name: string }; export fn greet(): string { return \"Hi\" }; fn hidden() {}"));
+        let text = "import { Us } from \"./api.canoa\"; export fn main() {}";
+        open(&mut server, text);
+        let names = request(&mut server, "textDocument/completion", text, "import { Us");
+        assert!(
+            names["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["label"] == "User"),
+            "{names}"
+        );
+        let paths = request(&mut server, "textDocument/completion", text, "from \"./a");
+        assert!(
+            paths["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["label"] == "./api.canoa"),
+            "{paths}"
+        );
+        assert!(!names.to_string().contains("hidden"));
+    }
+    #[test]
+    fn generic_editor_types_keep_source_parameter_names() {
+        let mut server = initialized();
+        let text = "fn identity<T>(value: T): T { const copy = value; return copy }; export fn main() { print(identity<int>(1)) }";
+        open(&mut server, text);
+        let completion = request(&mut server, "textDocument/completion", text, "return ");
+        assert!(
+            completion["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["label"] == "copy" && item["detail"] == "copy: T"),
+            "{completion}"
+        );
+        assert!(
+            completion["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["label"] == "identity"
+                    && item["detail"] == "fn identity<T>(value: T): T"),
+            "{completion}"
+        );
+        let hover = request(&mut server, "textDocument/hover", text, "return cop");
+        assert!(hover.to_string().contains("const copy: T"), "{hover}");
+        let help = request(
+            &mut server,
+            "textDocument/signatureHelp",
+            text,
+            "identity<int>(",
+        );
+        assert!(help.to_string().contains("identity<T>"), "{help}");
+        assert!(!help.to_string().contains("T0"), "{help}");
+    }
+    #[test]
+    fn annotation_completion_limits_values_and_includes_generic_parameters() {
+        let mut server = initialized();
+        let text = "type Person = { name: string }; fn identity<T>(value: T): T { return value }; export fn main() {}";
+        open(&mut server, text);
+        let result = request(&mut server, "textDocument/completion", text, "value: T");
+        let items = result["items"].as_array().unwrap();
+        assert!(items.iter().any(|item| item["label"] == "T"), "{result}");
+        let result = request(&mut server, "textDocument/completion", text, "name: ");
+        let items = result["items"].as_array().unwrap();
+        assert!(
+            items.iter().any(|item| item["label"] == "Person"),
+            "{result}"
+        );
+        assert!(
+            !items
+                .iter()
+                .any(|item| item["label"] == "identity" || item["label"] == "return"),
+            "{result}"
+        );
+    }
+    #[test]
+    fn completion_keywords_follow_statement_and_expression_positions() {
+        let mut server = initialized();
+        let text = "fn value(): int { return 1 }; export fn main() { print(1) }";
+        open(&mut server, text);
+        let result = request(&mut server, "textDocument/completion", text, "return ");
+        let items = result["items"].as_array().unwrap();
+        assert!(items.iter().any(|item| item["label"] == "match"));
+        assert!(
+            !items
+                .iter()
+                .any(|item| item["label"] == "if" || item["label"] == "const")
+        );
+        let result = request(&mut server, "textDocument/completion", text, "main() { ");
+        assert!(
+            result["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["label"] == "if"),
+            "{result}"
+        );
+    }
+    #[test]
+    fn public_hover_uses_native_printers_and_resolved_documentation() {
+        let mut server = initialized();
+        server.workspace.set_text("canoa.json", Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"PublicApi"},"kotlin":{"platform":"jvm","package":"example"}}}"#));
+        let text =
+            "/** Greets the caller. */ public fn greet(name: string): string { return name }";
+        open(&mut server, text);
+        let result = request(&mut server, "textDocument/hover", text, "fn gree");
+        let markdown = result["contents"]["value"].as_str().unwrap();
+        assert!(markdown.contains("Greets the caller."), "{markdown}");
+        for target in ["ts", "rust", "swift", "kotlin"] {
+            assert!(markdown.contains(&format!("**{target}**")), "{markdown}");
+        }
+        assert!(
+            markdown.contains("pub fn greet(name: &str) -> String"),
+            "{markdown}"
+        );
+    }
+    #[test]
+    fn lexical_shadowing() {
+        let mut server = initialized();
+        let text = "export fn main() { const outer = 1; if true { const outer = \"shadow\"; print(outer) }; print(outer) }";
+        open(&mut server, text);
+        let at = text.rfind("print(ou").unwrap() + 8;
+        let value=server.handle(json!({"id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///project/src/main.cn"},"position":position(text,at as u32,Encoding::Utf16)}}));
+        assert!(
+            value[0]["result"].to_string().contains("outer: int"),
+            "{:?}",
+            value
+        );
+    }
+    #[test]
+    fn utf16_edits_diagnostics_and_versions() {
+        let mut server = initialized();
+        let text = "// 😀\nexport fn main() { const value: int = \"bad\" }";
+        let diagnostics = open(&mut server, text);
+        assert!(
+            !diagnostics[0]["params"]["diagnostics"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        server.handle(json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///project/src/main.cn","version":2},"contentChanges":[{"text":"export fn main() {}"}]}}));
+        assert!(
+            server.diagnostics()[0]["params"]["diagnostics"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        server.handle(json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///project/src/main.cn","version":1},"contentChanges":[{"text":text}]}}));
+        assert!(
+            server.diagnostics()[0]["params"]["diagnostics"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            offset("a😀b", &json!({"line":0,"character":3}), Encoding::Utf16),
+            Some(5)
+        );
+        assert_eq!(
+            offset("a😀b", &json!({"line":0,"character":2}), Encoding::Utf16),
+            Some(5)
+        );
+        assert_eq!(
+            position("a😀b", 5, Encoding::Utf16),
+            json!({"line":0,"character":3})
+        );
+    }
+    #[test]
+    fn pull_diagnostics_utf8_and_disk_ownership() {
+        let mut server = Server::default();
+        let initialized=server.handle(json!({"id":1,"method":"initialize","params":{"rootUri":"file:///project","capabilities":{"general":{"positionEncodings":["utf-16","utf-8"]},"textDocument":{"diagnostic":{}}}}}));
+        assert_eq!(
+            initialized[0]["result"]["capabilities"]["positionEncoding"],
+            "utf-8"
+        );
+        server.workspace.set_text(
+            "canoa.json",
+            Arc::from(r#"{"name":"test","src":"src","targets":{"ts":{"platform":"node"}}}"#),
+        );
+        let saved = "export fn main() {}";
+        server.sync_disk(BTreeMap::from([("src/main.cn".into(), Arc::from(saved))]));
+        assert!(open(&mut server, "export fn main() { const x: int = \"bad\" }").is_empty());
+        let request = json!({"id":2,"method":"textDocument/diagnostic","params":{"textDocument":{"uri":"file:///project/src/main.cn"}}});
+        let result = server.handle(request.clone())[0]["result"].clone();
+        assert_eq!(result["kind"], "full");
+        assert!(!result["items"].as_array().unwrap().is_empty());
+        let mut unchanged = request.clone();
+        unchanged["params"]["previousResultId"] = result["resultId"].clone();
+        assert_eq!(server.handle(unchanged)[0]["result"]["kind"], "unchanged");
+        server.sync_disk(BTreeMap::from([("src/main.cn".into(), Arc::from(saved))]));
+        assert!(
+            !server.handle(request.clone())[0]["result"]["items"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        server.handle(json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":"file:///project/src/main.cn"}}}));
+        assert!(
+            server.handle(request)[0]["result"]["items"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            offset("a😀b", &json!({"line":0,"character":2}), Encoding::Utf8),
+            Some(5)
+        );
+        assert_eq!(
+            apply_changes(
+                "😀x",
+                &json!([{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":5}},"text":"done"}]),
+                Encoding::Utf8
+            ),
+            Some("😀done".into())
+        );
+        assert_eq!(decode_uri("%é"), "%é");
+        assert!(server.path("file:///project/../secret.cn").is_none());
+        assert!(server.path("file:///project/%2E%2E/secret.cn").is_none());
+    }
+    #[test]
+    fn protocol_lifecycle_and_unknown_methods() {
+        let mut server = Server::default();
+        assert!(server.handle_json("{")[0].contains("-32700"));
+        assert_eq!(
+            server.handle(json!({"id":1,"method":"textDocument/hover"}))[0]["error"]["code"],
+            -32002
+        );
+        server = initialized();
+        assert_eq!(
+            server.handle(json!({"id":2,"method":"unknown"}))[0]["error"]["code"],
+            -32601
+        );
+        server.handle(json!({"id":3,"method":"shutdown"}));
+        server.handle(json!({"method":"exit"}));
+        assert_eq!(server.exit, Some(0));
+    }
+}

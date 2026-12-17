@@ -1,4 +1,4 @@
-type Box = { name: string }
+export type Box = { name: string }
 export fn array([a, b]: int[]) { //~ array-pattern
   print(a); print(b)
 }

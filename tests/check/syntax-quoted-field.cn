@@ -1,0 +1,1 @@
+export fn main() { const point = { "x": 1 }; print(point) } //~ quoted-field

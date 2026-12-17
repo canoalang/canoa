@@ -284,9 +284,20 @@ fn json_success_and_usage_keep_the_protocol_on_stdout() {
             &format!("export fn main() {{ print(\"{marker}\") }}\n"),
         )],
     );
+    let synced = canoa(&dir, &["sync"]);
+    assert_eq!(synced.status, Some(0), "{}", synced.stderr);
     let checked = canoa(&dir, &["check"]);
     assert_eq!(checked.status, Some(0), "{}", checked.stderr);
-    assert_eq!(checked.stderr, "no errors\n");
+    assert!(
+        checked.stderr.contains("warning[CN5202]"),
+        "{}",
+        checked.stderr
+    );
+    assert!(
+        checked.stderr.ends_with("0 errors, 1 warning\n"),
+        "{}",
+        checked.stderr
+    );
     let built = canoa(
         &dir,
         &[
@@ -896,4 +907,207 @@ fn init_node_reports_missing_source_configs_and_rejects_bad_inputs_without_write
     assert_eq!(canoa(&invalid, &["init"]).status, Some(2));
     assert!(!canoa_host::path_exists(&invalid.join("canoa.json")).unwrap());
     assert!(!canoa_host::path_exists(&invalid.join("src/greet.cn")).unwrap());
+}
+
+#[test]
+fn run_usage_and_project_failures_use_stderr_in_json_mode() {
+    let directory = project(
+        "run-no-project",
+        &[("src/library.cn", "export fn value(): int { return 1 }")],
+    );
+    for arguments in [
+        vec!["run", "--message-format=json", "--target=invalid"],
+        vec!["run", "--message-format=json"],
+    ] {
+        let out = canoa(&directory, &arguments);
+        assert_eq!(out.status, Some(2), "{}", out.stderr);
+        assert!(out.stdout.is_empty(), "{}", out.stdout);
+        assert!(
+            out.stderr.contains("\"type\":\"failure\""),
+            "{}",
+            out.stderr
+        );
+        assert!(out.stderr.contains("\"command\":\"run\""), "{}", out.stderr);
+    }
+    let help = canoa(&directory, &["run", "--help"]);
+    assert_eq!(help.status, Some(0));
+    assert!(help.stdout.contains("-- <args>..."));
+}
+
+#[test]
+fn run_checks_source_errors_before_reporting_a_missing_entry() {
+    let directory = project(
+        "run-invalid-library",
+        &[
+            (
+                "canoa.json",
+                r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#,
+            ),
+            (
+                "src/library.cn",
+                "export fn value(): int { return missing }",
+            ),
+        ],
+    );
+    let out = canoa(&directory, &["run", "--message-format=json"]);
+    assert_eq!(out.status, Some(1), "{}", out.stderr);
+    assert!(out.stdout.is_empty());
+    assert!(out.stderr.contains("CN2003"), "{}", out.stderr);
+    assert!(!out.stderr.contains("no-entry"), "{}", out.stderr);
+    let directory = project(
+        "run-valid-library",
+        &[
+            (
+                "canoa.json",
+                r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#,
+            ),
+            ("src/library.cn", "export fn value(): int { return 1 }"),
+        ],
+    );
+    let out = canoa(&directory, &["run", "--message-format=json"]);
+    assert_eq!(out.status, Some(2), "{}", out.stderr);
+    assert!(out.stdout.is_empty());
+    assert!(out.stderr.contains("no-entry"), "{}", out.stderr);
+}
+
+#[test]
+fn init_writes_exact_canonical_sources_for_both_extensions() {
+    for extension in ["cn", "canoa"] {
+        let dir = init_project(
+            &format!("canonical-init-{extension}"),
+            &[("package.json", "{\"private\":true,\"type\":\"module\"}\n")],
+        );
+        let initialized = canoa(&dir, &["init", "--ext", extension]);
+        assert_eq!(initialized.status, Some(0), "{}", initialized.stderr);
+        assert_eq!(
+            text(&dir.join(format!("src/main.{extension}"))),
+            include_str!("../src/templates/main.cn.txt")
+        );
+        assert_eq!(
+            text(&dir.join(format!("src/greet.{extension}"))),
+            include_str!("../src/templates/greet.cn.txt")
+        );
+        assert!(!initialized.stderr.contains("M1 scalar"));
+        let checked = canoa(&dir, &["check", "--message-format", "json"]);
+        assert_eq!(
+            checked.status,
+            Some(0),
+            "{}{}",
+            checked.stdout,
+            checked.stderr
+        );
+        let built = canoa(
+            &dir,
+            &[
+                "build",
+                "--target",
+                "ts",
+                "--out-dir",
+                "generated",
+                "--message-format",
+                "json",
+            ],
+        );
+        assert_eq!(built.status, Some(0), "{}{}", built.stdout, built.stderr);
+    }
+}
+
+#[test]
+fn new_library_uses_canonical_source_without_reading_a_project() {
+    let parent = project(&format!("new-library-{}", std::process::id()), &[]);
+    let destination = parent.join(format!("9 Café {}", std::process::id()));
+    let requested = destination.to_str().unwrap();
+    let out = canoa(
+        &parent,
+        &[
+            "new",
+            requested,
+            "--template",
+            "library",
+            "--ext",
+            "canoa",
+            "--message-format",
+            "json",
+        ],
+    );
+    assert_eq!(out.status, Some(0), "{}{}", out.stdout, out.stderr);
+    assert!(out.stderr.is_empty(), "{}", out.stderr);
+    assert!(
+        out.stdout
+            .lines()
+            .last()
+            .unwrap()
+            .contains("\"command\":\"new\",\"exit\":0")
+    );
+    assert!(out.stdout.lines().last().unwrap().contains("\"written\":4"));
+    assert_eq!(
+        text(&destination.join("src/greet.canoa")),
+        include_str!("../src/templates/greet.cn.txt")
+    );
+    assert!(!canoa_host::path_exists(&destination.join("src/main.canoa")).unwrap());
+    assert!(!canoa_host::path_exists(&destination.join(".canoa-manifest.json")).unwrap());
+    let package = text(&destination.join("package.json"));
+    assert!(package.contains("app-9-Caf-"), "{package}");
+    assert!(
+        package.contains(concat!("\"canoa\": \"", env!("CARGO_PKG_VERSION"), "\"")),
+        "{package}"
+    );
+    let before: Vec<_> = [
+        "canoa.json",
+        "package.json",
+        ".gitignore",
+        "src/greet.canoa",
+    ]
+    .into_iter()
+    .map(|file| (file, text(&destination.join(file))))
+    .collect();
+    let repeat = canoa(&parent, &["new", requested, "--template", "library"]);
+    assert_eq!(repeat.status, Some(2));
+    assert!(
+        repeat.stderr.contains("is not empty. Choose a new folder."),
+        "{}",
+        repeat.stderr
+    );
+    for (file, expected) in before {
+        assert_eq!(text(&destination.join(file)), expected);
+    }
+}
+
+#[test]
+fn new_usage_errors_do_not_create_the_destination() {
+    let parent = project(&format!("new-usage-{}", std::process::id()), &[]);
+    let destination = parent.join("must-not-exist");
+    for arguments in [
+        vec!["new", destination.to_str().unwrap()],
+        vec![
+            "new",
+            destination.to_str().unwrap(),
+            "--template",
+            "library",
+            "--ios",
+        ],
+        vec![
+            "new",
+            destination.to_str().unwrap(),
+            "--template",
+            "swift",
+            "--android",
+        ],
+        vec![
+            "new",
+            destination.to_str().unwrap(),
+            "--template",
+            "unknown",
+        ],
+    ] {
+        let out = canoa(&parent, &arguments);
+        assert_eq!(
+            out.status,
+            Some(2),
+            "{arguments:?}: {}{}",
+            out.stdout,
+            out.stderr
+        );
+        assert!(!canoa_host::path_exists(&destination).unwrap());
+    }
 }

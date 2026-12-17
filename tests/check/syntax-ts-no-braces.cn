@@ -1,0 +1,1 @@
+export fn main() { if (true) print(1) } //~ ts-no-braces

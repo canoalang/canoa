@@ -19,6 +19,7 @@ pub enum SyntaxKind {
     FloatLit,
     StringLit,
     CharLit,
+    TsRegex,
     // Templates.
     Backtick,
     TemplateText,

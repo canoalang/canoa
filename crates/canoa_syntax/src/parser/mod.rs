@@ -869,7 +869,7 @@ impl<'t> Parser<'t> {
         span: Span,
         message: impl Into<String>,
     ) -> Option<usize> {
-        if self.last_error == Some(span.start) {
+        if self.current() == K::TsRegex || self.last_error == Some(span.start) {
             return None;
         }
         self.last_error = Some(span.start);

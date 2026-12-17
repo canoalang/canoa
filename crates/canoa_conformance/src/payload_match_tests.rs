@@ -94,6 +94,7 @@ fn function(
 ) {
     ir.items.push(i::Item {
         kind: i::ItemKind::Fn(i::Func {
+            type_params: Vec::new(),
             name: i::Name::User(name.into()),
             vis: i::Vis::Export,
             params,
@@ -522,15 +523,16 @@ fn variant_operations_retain_types_needed_only_by_the_native_body() {
     };
     ir.decls[decl].module = "models".into();
     ir.decls[decl].source = "models.cn".into();
-    ir.items.retain(|item| match &item.kind {
-        i::ItemKind::Type(id) => *id != decl,
-        i::ItemKind::Fn(f) => !matches!(&f.name, i::Name::User(name) if matches!(name.as_ref(), "scalar" | "read_scalar")),
-        _ => true,
-    });
+    // Isolate the variant-only use; retained derivation metadata belongs to the full layout fixture.
+    ir.items.clear();
+    ir.copy_fns.clear();
+    ir.copies.clear();
     let get = ir.others.push(i::OtherItem {
+        local_name: None,
         module: "models".into(),
         source: "models.cn".into(),
         kind: i::OtherKind::Fn(i::Func {
+            type_params: Vec::new(),
             name: i::Name::User("get_scalar".into()),
             vis: i::Vis::Export,
             params: vec![],

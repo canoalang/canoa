@@ -1,0 +1,66 @@
+type Letter = { value: char }
+
+fn echo(value: char): char {
+  return value
+}
+
+fn text<T extends Display>(value: T): string {
+  return string(value)
+}
+
+fn equal<T extends Equatable>(left: T, right: T): bool {
+  return left == right
+}
+
+fn before(left: char, right: char): bool {
+  return left < right
+}
+
+fn after(left: char, right: char): bool {
+  return left > right
+}
+
+fn atMost(left: char, right: char): bool {
+  return left <= right
+}
+
+fn atLeast(left: char, right: char): bool {
+  return left >= right
+}
+
+export fn main() {
+  const ascii: char = 'A'
+  print(echo(ascii))
+  print(text('😀'))
+  print(['é', '\n', '\u{1b}', '\u{0}'])
+  const optional: char? = '𝄞'
+  print(optional)
+  print([optional, null])
+  assert(equal('é', '\u{e9}'))
+  assert(!equal('A', 'a'))
+  assert(!equal('Å', 'Å'))
+  assert(before('\u{e000}', '😀'))
+  assert(after('😀', '\u{e000}'))
+  assert(atMost('A', 'A'))
+  assert(atLeast('é', 'é'))
+  const original: Letter = { value: 'x' }
+  let copy = original
+  copy.value = 'y'
+  print(original)
+  print(copy)
+  const values: char[] = ['x', '😀']
+  let changed = values.slice()
+  changed[0] = 'z'
+  print(values)
+  print(changed)
+  assertEqual(values, ['x', '😀'])
+  let looped = values.slice()
+  for (&value of looped) {
+    value = 'q'
+  }
+  assertEqual(looped, ['q', 'q'])
+  assertEqual(values, ['x', '😀'])
+  const pair: [char, char] = ['x', '😀']
+  assertEqual(pair, pair)
+  assert(text(pair) == "[\"x\", \"😀\"]")
+}

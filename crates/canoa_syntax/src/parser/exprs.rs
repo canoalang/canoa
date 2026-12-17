@@ -9,6 +9,7 @@ pub(super) const EXPR_START: TokenSet = TokenSet::new(&[
     K::FloatLit,
     K::StringLit,
     K::CharLit,
+    K::TsRegex,
     K::TrueKw,
     K::FalseKw,
     K::NullKw,
@@ -604,6 +605,12 @@ impl Parser<'_> {
                 self.lambda(min);
                 return None;
             }
+            K::TsRegex => {
+                let m = self.open()?;
+                self.bump_plain();
+                self.close(m, K::TsForm);
+                return Some(Callee::None);
+            }
             K::Ident => K::NameExpr,
             _ if is_later(kind) => {
                 self.note_use();
@@ -1129,12 +1136,15 @@ impl Parser<'_> {
             let fixes = vec![fix(format!("Write `({x})`"), true, edits)];
             let message = format!("The parameters of a lambda take parentheses: `({x}) => ...`.");
             self.error_fix(TS_LAMBDA_PARENS, span, message, fixes);
-            if let Some(param) = self.open() {
-                if let Some(name) = self.open() {
-                    self.decl_name(TokenSet::new(&[]));
-                    self.close(name, K::BindPattern);
+            if let Some(list) = self.open() {
+                if let Some(param) = self.open() {
+                    if let Some(name) = self.open() {
+                        self.decl_name(TokenSet::new(&[]));
+                        self.close(name, K::BindPattern);
+                    }
+                    self.close(param, K::Param);
                 }
-                self.close(param, K::Param);
+                self.close(list, K::ParamList);
             }
         } else {
             self.missing(EXPECTED_TOKEN, "`(`", TokenSet::new(&[K::Arrow]));

@@ -28,6 +28,24 @@ impl CodeWriter {
     pub fn text(&mut self, s: &str) {
         self.text.push_str(s);
     }
+    /// Appends a previously printed fragment, preserving its maps and type-only ranges.
+    pub fn append(&mut self, fragment: &OutputFile) {
+        let offset = self.len();
+        self.text.push_str(&fragment.text);
+        self.len();
+        self.entries
+            .extend(fragment.map.entries.iter().map(|entry| MapEntry {
+                out: Span::new(offset + entry.out.start, offset + entry.out.end),
+                ..*entry
+            }));
+        self.type_text.extend(
+            fragment
+                .type_text
+                .iter()
+                .map(|span| Span::new(offset + span.start, offset + span.end)),
+        );
+    }
+
     /// A line end, then the indentation of the current level.
     pub fn newline(&mut self) {
         self.text.push('\n');
@@ -214,6 +232,27 @@ mod tests {
             ]
         "#]]
         .assert_debug_eq(&file.map.entries);
+    }
+
+    #[test]
+    fn appended_fragments_rebase_nested_maps_and_type_only_ranges() {
+        let fragment = sample();
+        let mut writer = CodeWriter::new("  ");
+        writer.text("prefix ");
+        writer.mapped(Origin::Host(Span::new(30, 40)), |writer| {
+            writer.append(&fragment)
+        });
+        writer.text(" + ");
+        writer.append(&fragment);
+        let output = writer.finish("joined.ts".into());
+        assert_eq!(
+            output.text,
+            format!("prefix {} + {}", fragment.text, fragment.text)
+        );
+        assert_eq!(output.type_text, [Span::new(20, 21), Span::new(40, 41)]);
+        assert_eq!(output.map.find(19).unwrap().source, Span::new(9, 13));
+        assert_eq!(output.map.find(39).unwrap().kind, MapKind::Made);
+        assert_eq!(output.map.entries[0].out, Span::new(7, 24));
     }
 
     #[test]

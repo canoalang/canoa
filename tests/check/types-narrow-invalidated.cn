@@ -1,4 +1,4 @@
-type Note = { value: int }
+export type Note = { value: int }
 
 export fn run(input: Note?) {
   let current = input

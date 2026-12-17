@@ -67,7 +67,9 @@ fn check(
         Pattern::Null => require(base != ty, "V3", origin),
         Pattern::Lit(literal) => {
             let valid = match (literal, &ir.types[base]) {
-                (Lit::Bool(_), Type::Bool) | (Lit::Str(_), Type::String) => true,
+                (Lit::Bool(_), Type::Bool)
+                | (Lit::Str(_), Type::String)
+                | (Lit::Char(_), Type::Char) => true,
                 (Lit::Int(value), Type::Int) => {
                     (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(value)
                 }
@@ -90,8 +92,12 @@ fn check(
                     "V3",
                     origin,
                 );
-                for (part, field) in parts.iter().zip(fields) {
-                    add(part, field.ty);
+                for (index, part) in parts.iter().enumerate() {
+                    add(
+                        part,
+                        ir.enum_variant_field(base, *variant as usize, index)
+                            .expect("applied enum payload"),
+                    );
                 }
             }
         }

@@ -1,0 +1,2 @@
+fn identity<T = int>(value: T): T { return value } //~ ts-type-param-default
+export fn main() { print(identity(1)) }

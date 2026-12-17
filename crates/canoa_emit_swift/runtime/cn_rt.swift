@@ -194,6 +194,7 @@ nonisolated public func cnPrint(_ body: (inout CnWriter) -> Void) {
 nonisolated public func cnTrap(_ text: String) -> Never {
     let line: String = "canoa: trap: " + text
     if cnUnderMain {
+        cnTestTrapLine(line)
         if cnOnMainThread() {
             cnFlush()
         }
@@ -221,10 +222,13 @@ nonisolated public func cnUnreachable() -> Never {
 }
 
 nonisolated public func cnLimit(_ text: String) -> Never {
+    cnTestTrapLine("canoa: limit: " + text)
+    cnCurrentTest = nil
     fatalError("canoa: limit: " + text)
 }
 
 nonisolated private func cnOnSignal(_ signal: Int32) {
+    cnTestTrapLine("canoa: trap: foreign exception")
     cnWriteFd(1, cnOut)
     cnCExitNow(70)
 }
@@ -794,4 +798,244 @@ nonisolated public func cnJoin(_ values: [Double], _ separator: String) -> Strin
         cnWriteFloat(&out, value)
     }
     return out.finish()
+}
+
+// Generic equality preserves Canoa's scalar string and IEEE float semantics.
+nonisolated public protocol CnEq {
+    func cnEq(_ other: Self) -> Bool
+}
+extension Int: CnEq {
+    nonisolated public func cnEq(_ other: Int) -> Bool { self == other }
+}
+extension Bool: CnEq {
+    nonisolated public func cnEq(_ other: Bool) -> Bool { self == other }
+}
+extension Double: CnEq {
+    nonisolated public func cnEq(_ other: Double) -> Bool { self == other }
+}
+extension String: CnEq {
+    nonisolated public func cnEq(_ other: String) -> Bool { cnStrEq(self, other) }
+}
+extension Optional: CnEq where Wrapped: CnEq {
+    nonisolated public func cnEq(_ other: Self) -> Bool {
+        switch (self, other) {
+        case (nil, nil): return true
+        case (.some(let a), .some(let b)): return a.cnEq(b)
+        default: return false
+        }
+    }
+}
+extension Array: CnEq where Element: CnEq {
+    nonisolated public func cnEq(_ other: Self) -> Bool {
+        if count != other.count { return false }
+        for index in indices { if !self[index].cnEq(other[index]) { return false } }
+        return true
+    }
+}
+extension CnTuple2: CnEq where A: CnEq, B: CnEq {
+    nonisolated public func cnEq(_ other: Self) -> Bool { p0.cnEq(other.p0) && p1.cnEq(other.p1) }
+}
+extension CnTuple3: CnEq where A: CnEq, B: CnEq, C: CnEq {
+    nonisolated public func cnEq(_ other: Self) -> Bool { p0.cnEq(other.p0) && p1.cnEq(other.p1) && p2.cnEq(other.p2) }
+}
+extension CnTuple4: CnEq where A: CnEq, B: CnEq, C: CnEq, D: CnEq {
+    nonisolated public func cnEq(_ other: Self) -> Bool { p0.cnEq(other.p0) && p1.cnEq(other.p1) && p2.cnEq(other.p2) && p3.cnEq(other.p3) }
+}
+extension CnTuple5: CnEq where A: CnEq, B: CnEq, C: CnEq, D: CnEq, E: CnEq {
+    nonisolated public func cnEq(_ other: Self) -> Bool { p0.cnEq(other.p0) && p1.cnEq(other.p1) && p2.cnEq(other.p2) && p3.cnEq(other.p3) && p4.cnEq(other.p4) }
+}
+extension CnTuple6: CnEq where A: CnEq, B: CnEq, C: CnEq, D: CnEq, E: CnEq, F: CnEq {
+    nonisolated public func cnEq(_ other: Self) -> Bool { p0.cnEq(other.p0) && p1.cnEq(other.p1) && p2.cnEq(other.p2) && p3.cnEq(other.p3) && p4.cnEq(other.p4) && p5.cnEq(other.p5) }
+}
+
+// Four-state module storage, confined to the isolate's main actor (VAL8).
+@MainActor public final class CnCell<T> {
+    private let name: String
+    private let initialize: @MainActor () -> T
+    private var state: Int = 0
+    private var stored: T?
+    public init(_ name: String, _ initialize: @escaping @MainActor () -> T) {
+        self.name = name
+        self.initialize = initialize
+    }
+    public func use() -> CnCell<T> {
+        if state == 2 { return self }
+        if state == 1 { cnTrap("\(name) is used while it is being initialized") }
+        if state == 3 { cnTrap("initializer of \(name) failed") }
+        state = 1
+        defer { if state == 1 { state = 3 } }
+        stored = initialize()
+        state = 2
+        return self
+    }
+    public var value: T {
+        get { _ = use(); return stored! }
+        set { _ = use(); stored = newValue }
+    }
+}
+
+nonisolated public struct CnTestCase {
+    public let file: String
+    public let name: String
+    public let line: Int
+    public let run: @MainActor () async -> Void
+    public init(file: String, name: String, line: Int, run: @escaping @MainActor () async -> Void) {
+        self.file = file; self.name = name; self.line = line; self.run = run
+    }
+}
+nonisolated(unsafe) private var cnCurrentTest: CnTestCase? = nil
+nonisolated(unsafe) private var cnTestFailure: String? = nil
+nonisolated public func cnFailTest(_ message: String, _ line: Int) {
+    guard let test = cnCurrentTest, cnTestFailure == nil else { return }
+    var w = CnWriter()
+    cnWriteProtocolText(&w, message)
+    w.write(" at "); w.write(test.file); w.write(":"); w.write(line)
+    cnTestFailure = w.finish()
+}
+nonisolated public func cnFailTestEqual(_ actual: String, _ expected: String, _ line: Int) {
+    cnFailTest("expected " + expected + ", got " + actual, line)
+}
+nonisolated private func cnTestTrapLine(_ line: String) {
+    guard let test = cnCurrentTest else { return }
+    var w = CnWriter()
+    w.write("FAILED "); w.write(test.name); w.write(": ")
+    cnWriteProtocolText(&w, line.hasPrefix("canoa: ") ? String(line.dropFirst(7)) : line)
+    w.write(" at "); w.write(test.file); w.write(":"); w.write(test.line); w.write("\n")
+    cnFlush()
+    cnWriteFd(1, w)
+}
+@MainActor public func cnTestRun(_ args: [String], _ tests: [CnTestCase]) async -> Int32 {
+    let selectors = Array(args.dropFirst())
+    var start = 0
+    if let name = selectors.first {
+        guard selectors.count == 1, let found = tests.firstIndex(where: { cnStrEq($0.name, name) }) else {
+            var w = CnWriter(); w.write("canoa: unknown test "); w.write(name); w.write("\n"); cnWriteFd(2, w)
+            return 2
+        }
+        start = found
+    }
+    cnStart([])
+    for test in tests.dropFirst(start) {
+        cnCurrentTest = test
+        cnTestFailure = nil
+        await test.run()
+        let result = cnTestFailure.map { "FAILED " + test.name + ": " + $0 } ?? ("ok " + test.name)
+        cnPrint { $0.write(result) }
+        cnCurrentTest = nil
+    }
+    return cnEnd(0)
+}
+nonisolated public func cnTestQuote(_ text: String) -> String {
+    var w = CnWriter(); w.write("\"")
+    for c in text.unicodeScalars {
+        switch c {
+        case "\"": w.write("\\\"")
+        case "\\": w.write("\\\\")
+        case "\n": w.write("\\n")
+        case "\r": w.write("\\r")
+        case "\t": w.write("\\t")
+        default:
+            if c.value < 32 { w.write("\\u{"); w.write(String(c.value, radix: 16)); w.write("}") }
+            else { w.write(c) }
+        }
+    }
+    w.write("\""); return w.finish()
+}
+
+nonisolated public func cnTestCheck(_ condition: Bool) -> Bool {
+    guard cnCurrentTest != nil else { cnTrap("test assertion outside a test") }
+    return condition
+}
+
+extension Never: CnEq {
+    nonisolated public func cnEq(_ other: Never) -> Bool { }
+}
+
+nonisolated public enum CnResult<T, E> {
+    case ok(T)
+    case err(E)
+    public var cnIs_Ok: Bool { if case .ok = self { return true }; return false }
+    public var cnIs_Err: Bool { if case .err = self { return true }; return false }
+    public var cnGet_Ok_value: T {
+        get { if case .ok(let value) = self { return value }; cnUnreachable() }
+        _modify {
+            guard case .ok(var value) = self else { cnUnreachable() }
+            defer { self = .ok(value) }
+            yield &value
+        }
+    }
+    public var cnGet_Err_error: E {
+        get { if case .err(let error) = self { return error }; cnUnreachable() }
+        _modify {
+            guard case .err(var error) = self else { cnUnreachable() }
+            defer { self = .err(error) }
+            yield &error
+        }
+    }
+}
+extension CnResult: Sendable where T: Sendable, E: Sendable {}
+extension CnResult: CnEq where T: CnEq, E: CnEq {
+    nonisolated public func cnEq(_ other: Self) -> Bool {
+        switch (self, other) {
+        case (.ok(let a), .ok(let b)): return a.cnEq(b)
+        case (.err(let a), .err(let b)): return a.cnEq(b)
+        default: return false
+        }
+    }
+}
+
+// A physical success value for canonical Result<void, E>.
+nonisolated public struct CnVoid: Sendable, CnEq {
+    nonisolated public init() {}
+    nonisolated public func cnEq(_ other: CnVoid) -> Bool { true }
+}
+
+// Opaque immutable failure values (ERR5).
+nonisolated public struct CnError: Sendable, CnEq {
+    public let name: String
+    public let message: String
+    nonisolated public init(_ message: String) { self.name = "Error"; self.message = message }
+    nonisolated public init(name: String, message: String) { self.name = name; self.message = message }
+    nonisolated public func cnEq(_ other: CnError) -> Bool { cnStrEq(name, other.name) && cnStrEq(message, other.message) }
+    nonisolated public func cnShow() -> String { name.isEmpty ? message : message.isEmpty ? name : name + ": " + message }
+}
+
+// The outer and nested text operations of STR7.
+nonisolated public protocol CnShow {
+    func cnShow(_ out: inout CnWriter)
+    func cnShowInner(_ out: inout CnWriter)
+}
+extension CnShow { nonisolated public func cnShowInner(_ out: inout CnWriter) { cnShow(&out) } }
+nonisolated public func cnShowText<T: CnShow>(_ value: T) -> String { var out = CnWriter(); value.cnShow(&out); return out.finish() }
+nonisolated public func cnInnerText<T: CnShow>(_ value: T) -> String { var out = CnWriter(); value.cnShowInner(&out); return out.finish() }
+extension String: CnShow {
+    nonisolated public func cnShow(_ out: inout CnWriter) { out.write(self) }
+    nonisolated public func cnShowInner(_ out: inout CnWriter) { out.write(cnTestQuote(self)) }
+}
+extension Bool: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { out.write(self ? "true" : "false") } }
+extension Int: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { out.write(self) } }
+extension Double: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { cnWriteFloat(&out, self) } }
+extension Never: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) {} }
+extension CnVoid: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) {} }
+extension Optional: CnShow where Wrapped: CnShow {
+    nonisolated public func cnShow(_ out: inout CnWriter) { if let value = self { value.cnShow(&out) } else { out.write("null") } }
+    nonisolated public func cnShowInner(_ out: inout CnWriter) { if let value = self { value.cnShowInner(&out) } else { out.write("null") } }
+}
+extension Array: CnShow where Element: CnShow {
+    nonisolated public func cnShow(_ out: inout CnWriter) { out.write("["); for (index, value) in enumerated() { if index != 0 { out.write(", ") }; value.cnShowInner(&out) }; out.write("]") }
+}
+extension CnError: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { out.write(cnShow()) } }
+extension CnResult: CnShow where T: CnShow, E: CnShow {
+    nonisolated public func cnShow(_ out: inout CnWriter) { switch self { case .ok(let value): out.write("Ok("); value.cnShowInner(&out); case .err(let value): out.write("Err("); value.cnShowInner(&out) }; out.write(")") }
+}
+extension CnTuple2: CnShow where A: CnShow, B: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { out.write("["); p0.cnShowInner(&out); out.write(", "); p1.cnShowInner(&out); out.write("]") } }
+extension CnTuple3: CnShow where A: CnShow, B: CnShow, C: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { out.write("["); p0.cnShowInner(&out); out.write(", "); p1.cnShowInner(&out); out.write(", "); p2.cnShowInner(&out); out.write("]") } }
+extension CnTuple4: CnShow where A: CnShow, B: CnShow, C: CnShow, D: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { out.write("["); p0.cnShowInner(&out); out.write(", "); p1.cnShowInner(&out); out.write(", "); p2.cnShowInner(&out); out.write(", "); p3.cnShowInner(&out); out.write("]") } }
+extension CnTuple5: CnShow where A: CnShow, B: CnShow, C: CnShow, D: CnShow, E: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { out.write("["); p0.cnShowInner(&out); out.write(", "); p1.cnShowInner(&out); out.write(", "); p2.cnShowInner(&out); out.write(", "); p3.cnShowInner(&out); out.write(", "); p4.cnShowInner(&out); out.write("]") } }
+extension CnTuple6: CnShow where A: CnShow, B: CnShow, C: CnShow, D: CnShow, E: CnShow, F: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { out.write("["); p0.cnShowInner(&out); out.write(", "); p1.cnShowInner(&out); out.write(", "); p2.cnShowInner(&out); out.write(", "); p3.cnShowInner(&out); out.write(", "); p4.cnShowInner(&out); out.write(", "); p5.cnShowInner(&out); out.write("]") } }
+
+extension Unicode.Scalar: CnEq { nonisolated public func cnEq(_ other: Unicode.Scalar) -> Bool { value == other.value } }
+extension Unicode.Scalar: CnShow {
+    nonisolated public func cnShow(_ out: inout CnWriter) { out.write(self) }
+    nonisolated public func cnShowInner(_ out: inout CnWriter) { out.write(cnTestQuote(String(self))) }
 }

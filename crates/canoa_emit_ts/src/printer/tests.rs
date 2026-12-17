@@ -51,6 +51,7 @@ fn file(module: &str, others: Vec<OtherItem>, imports: Vec<Import>, items: Vec<I
     }
     FileIr {
         spawns: false,
+        tests: Vec::new(),
         module: module.into(),
         source: SourceInfo {
             file: format!("src/{module}.cn").into(),
@@ -388,6 +389,7 @@ impl Body {
     ) -> Func {
         let body = self.body(stmts);
         Func {
+            type_params: Vec::new(),
             name: user(name),
             vis,
             params: params
@@ -1228,6 +1230,7 @@ fn modules() -> Case {
         }
     };
     let other = |kind| OtherItem {
+        local_name: None,
         source: "src/lib/util.canoa".into(),
         module: "lib/util".into(),
         kind,
@@ -1825,14 +1828,14 @@ fn module_state_prints_plain_bindings_and_lazy_cells() {
 
             // src/main.cn:3
             let cn_cell_a = 0;
-            let a: string;
+            let cn_value_a: string;
             function cn_get_a(): string {
               if (cn_cell_a !== 2) {
                 if (cn_cell_a === 1) cn_trap("a is used while it is being initialized");
                 if (cn_cell_a === 3) cn_trap("initializer of a failed");
                 cn_cell_a = 1;
                 try {
-                  a = ((): string => {
+                  cn_value_a = ((): string => {
                     return note("a");
                   })();
                   cn_cell_a = 2;
@@ -1840,19 +1843,19 @@ fn module_state_prints_plain_bindings_and_lazy_cells() {
                   if (cn_cell_a === 1) cn_cell_a = 3;
                 }
               }
-              return a;
+              return cn_value_a;
             }
 
             // src/main.cn:4
             let cn_cell_b = 0;
-            let b: string;
+            let cn_value_b: string;
             function cn_get_b(): string {
               if (cn_cell_b !== 2) {
                 if (cn_cell_b === 1) cn_trap("b is used while it is being initialized");
                 if (cn_cell_b === 3) cn_trap("initializer of b failed");
                 cn_cell_b = 1;
                 try {
-                  b = ((): string => {
+                  cn_value_b = ((): string => {
                     return note("b");
                   })();
                   cn_cell_b = 2;
@@ -1860,19 +1863,19 @@ fn module_state_prints_plain_bindings_and_lazy_cells() {
                   if (cn_cell_b === 1) cn_cell_b = 3;
                 }
               }
-              return b;
+              return cn_value_b;
             }
 
             // src/main.cn:5
             let cn_cell_total = 0;
-            let total: number;
+            let cn_value_total: number;
             function cn_get_total(): number {
               if (cn_cell_total !== 2) {
                 if (cn_cell_total === 1) cn_trap("total is used while it is being initialized");
                 if (cn_cell_total === 3) cn_trap("initializer of total failed");
                 cn_cell_total = 1;
                 try {
-                  total = ((): number => {
+                  cn_value_total = ((): number => {
                     return twice(4);
                   })();
                   cn_cell_total = 2;
@@ -1880,7 +1883,7 @@ fn module_state_prints_plain_bindings_and_lazy_cells() {
                   if (cn_cell_total === 1) cn_cell_total = 3;
                 }
               }
-              return total;
+              return cn_value_total;
             }
 
             // src/main.cn:7
@@ -1890,7 +1893,7 @@ fn module_state_prints_plain_bindings_and_lazy_cells() {
               count += 1;
               cn_print(String(count));
               cn_get_total();
-              total = 10;
+              cn_value_total = 10;
               cn_print(String(cn_get_total()));
               cn_print(greeting);
             }
@@ -1933,14 +1936,14 @@ fn a_lazy_cell_has_its_own_scratch_locals() {
 
             // src/main.cn:1
             let cn_cell_first = 0;
-            let first: number;
+            let cn_value_first: number;
             function cn_get_first(): number {
               if (cn_cell_first !== 2) {
                 if (cn_cell_first === 1) cn_trap("first is used while it is being initialized");
                 if (cn_cell_first === 3) cn_trap("initializer of first failed");
                 cn_cell_first = 1;
                 try {
-                  first = ((): number => {
+                  cn_value_first = ((): number => {
                     let cn_t1 = 0;
                     return (cn_t1 = cn_get_second() + 1, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_overflowTrap(), cn_t1);
                   })();
@@ -1949,19 +1952,19 @@ fn a_lazy_cell_has_its_own_scratch_locals() {
                   if (cn_cell_first === 1) cn_cell_first = 3;
                 }
               }
-              return first;
+              return cn_value_first;
             }
 
             // src/main.cn:2
             let cn_cell_second = 0;
-            let second: number;
+            let cn_value_second: number;
             function cn_get_second(): number {
               if (cn_cell_second !== 2) {
                 if (cn_cell_second === 1) cn_trap("second is used while it is being initialized");
                 if (cn_cell_second === 3) cn_trap("initializer of second failed");
                 cn_cell_second = 1;
                 try {
-                  second = ((): number => {
+                  cn_value_second = ((): number => {
                     let cn_t1 = 0;
                     return (cn_t1 = cn_get_first() + 2, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_overflowTrap(), cn_t1);
                   })();
@@ -1970,7 +1973,7 @@ fn a_lazy_cell_has_its_own_scratch_locals() {
                   if (cn_cell_second === 1) cn_cell_second = 3;
                 }
               }
-              return second;
+              return cn_value_second;
             }
 
             // src/main.cn:4
@@ -2032,14 +2035,14 @@ fn modules_import_each_other_inside_a_name_space() {
 
         // src/lib/util.canoa:2
         let cn_cell_banner = 0;
-        let banner: string;
+        let cn_value_banner: string;
         export function cn_get_banner(): string {
           if (cn_cell_banner !== 2) {
             if (cn_cell_banner === 1) cn_trap("banner is used while it is being initialized");
             if (cn_cell_banner === 3) cn_trap("initializer of banner failed");
             cn_cell_banner = 1;
             try {
-              banner = ((): string => {
+              cn_value_banner = ((): string => {
                 return shout("util");
               })();
               cn_cell_banner = 2;
@@ -2047,7 +2050,7 @@ fn modules_import_each_other_inside_a_name_space() {
               if (cn_cell_banner === 1) cn_cell_banner = 3;
             }
           }
-          return banner;
+          return cn_value_banner;
         }
 
         // src/lib/util.canoa:4
@@ -2193,6 +2196,123 @@ fn a_literal_escapes_the_scalars_of_section_8_3() {
         "\"\\u{0}\\u{1f}\\u{7f}\\u{202a}\\u{2069}\u{e9}\u{1f600}$`${\""
     );
     assert_eq!(escape("`${x}$", true), "\\`\\${x}$");
+}
+
+#[test]
+fn projection_fragments_preserve_casts_assertions_and_index_maps_when_reused() {
+    let mut ir = file("fragments", Vec::new(), Vec::new(), Vec::new());
+    let optional = ir.types.push(Type::Optional(INT));
+    ir.classes.push(TypeClass::Plain);
+    let array = ir.types.push(Type::Array(optional));
+    ir.classes.push(TypeClass::Owned);
+    let decl = ir.decls.push(canoa_ir::TypeDecl {
+        local_name: None,
+        type_params: Vec::new(),
+        name: user("Message"),
+        module: "fragments".into(),
+        source: "src/fragments.cn".into(),
+        vis: Vis::Private,
+        kind: canoa_ir::DeclKind::Enum {
+            variants: vec![canoa_ir::VariantDecl {
+                name: user("Values"),
+                raw: None,
+                fields: vec![canoa_ir::FieldDecl {
+                    name: user("values"),
+                    ty: array,
+                    optional: false,
+                    default: None,
+                    indirect: false,
+                }],
+            }],
+            raw: None,
+            swift_moved_case: false,
+        },
+        native: canoa_ir::NativeDerives::default(),
+    });
+    let message = ir.types.push(Type::Named {
+        decl,
+        args: Vec::new(),
+    });
+    ir.classes.push(TypeClass::Owned);
+    let mut body = Body::default();
+    let value = body.constant("value", message);
+    let index = body.constant("index", optional);
+    let alias = body.constant("alias", INT);
+    let index = expr(
+        ExprKind::Unwrap {
+            operand: Box::new(read(Root::Local(index), optional)),
+            proved: true,
+        },
+        INT,
+    );
+    let mut place = Place {
+        root: Root::Local(value),
+        steps: vec![
+            canoa_ir::Step::Payload {
+                variant: 0,
+                field: 0,
+            },
+            canoa_ir::Step::Index {
+                index: Box::new(index),
+                check: canoa_ir::IndexCheck {
+                    elem_may_be_null: true,
+                },
+            },
+            canoa_ir::Step::Unwrap { proved: true },
+        ],
+    };
+    let options = EmitOptions::default();
+    let used = std::cell::Cell::new(0);
+    let printer = super::Printer {
+        ir: &ir,
+        options: &options,
+        used: &used,
+        type_params: &[],
+    };
+    let fx = super::Fx {
+        locals: &body.locals,
+        labels: None,
+        element_places: &[],
+        native_mut: &[],
+    };
+    let fragment = printer.read_place(fx, &place);
+    assert!(fragment.text.contains(" as unknown as Extract<"));
+    assert!(fragment.text.contains("!"));
+    assert!(
+        fragment.map.entries.len() >= 3,
+        "index source maps were lost"
+    );
+    let aliases = [(alias, fragment)];
+    let aliased = printer.read_place(
+        super::Fx {
+            element_places: &aliases,
+            ..fx
+        },
+        &Place {
+            root: Root::Local(alias),
+            steps: Vec::new(),
+        },
+    );
+    let mut writer = canoa_ir::CodeWriter::new("  ");
+    writer.text("!");
+    writer.append(&aliased);
+    let output = writer.finish("fragment.ts".into());
+    let js = crate::javascript(&output);
+    assert!(!js.contains(" as "));
+    assert!(!js.contains("Extract<"));
+    assert_eq!(
+        js.matches('!').count(),
+        1,
+        "the JavaScript logical not must survive"
+    );
+    assert_eq!(output.map.entries.len(), aliases[0].1.map.entries.len());
+    place.steps.pop();
+    let stored = printer.store_place(fx, &place);
+    let js = crate::javascript(&stored);
+    assert!(!js.contains(" as "));
+    assert!(!js.contains('!'));
+    assert!(js.contains("cn_indexTrap()"));
+    assert!(!stored.map.entries.is_empty());
 }
 
 #[test]
@@ -2394,4 +2514,337 @@ fn every_case_compiles_under_test3_and_runs_on_node_and_bun() {
 #[test]
 fn a_module_without_public_declarations_has_no_recorded_api() {
     assert_eq!(crate::print_api(&hello().files[0]), "");
+}
+
+#[test]
+fn in_memory_code_omits_position_comments_but_disk_code_keeps_them() {
+    let mut ir = hello().files.remove(0);
+    let disk = EmitOptions::default();
+    let memory = EmitOptions {
+        vite: true,
+        ..EmitOptions::default()
+    };
+    let before_disk = print_module(&ir, &disk).0;
+    let before_memory = print_module(&ir, &memory).0;
+    assert!(
+        before_disk.text.contains("// src/main.cn:1"),
+        "{}",
+        before_disk.text
+    );
+    assert!(!before_memory.text.contains("// src/main.cn:"));
+    ir.items[0].origin = at(2);
+    let after_disk = print_module(&ir, &disk).0;
+    let after_memory = print_module(&ir, &memory).0;
+    assert!(
+        after_disk.text.contains("// src/main.cn:2"),
+        "{}",
+        after_disk.text
+    );
+    assert_ne!(before_disk.text, after_disk.text);
+    assert_eq!(before_memory.text, after_memory.text);
+    assert!(
+        after_memory
+            .map
+            .entries
+            .iter()
+            .any(|entry| entry.source.start == 100)
+    );
+}
+
+#[test]
+fn generic_record_declarations_scope_their_own_binders() {
+    let mut ir = file("generic", Vec::new(), Vec::new(), Vec::new());
+    let parameter = ir.types.push(canoa_ir::Type::Param(0));
+    ir.classes.push(canoa_ir::TypeClass::Owned);
+    let declaration = ir.decls.push(canoa_ir::TypeDecl {
+        local_name: None,
+        type_params: vec![canoa_ir::TypeParam {
+            name: canoa_ir::Name::User("T".into()),
+            constraints: Default::default(),
+            needs: Vec::new(),
+        }],
+        name: canoa_ir::Name::User("Box".into()),
+        module: "generic".into(),
+        source: "src/generic.cn".into(),
+        vis: canoa_ir::Vis::Export,
+        kind: canoa_ir::DeclKind::Record {
+            fields: vec![canoa_ir::FieldDecl {
+                name: canoa_ir::Name::User("value".into()),
+                ty: parameter,
+                optional: false,
+                default: None,
+                indirect: false,
+            }],
+        },
+        native: Default::default(),
+    });
+    ir.items.push(canoa_ir::Item {
+        origin: canoa_ir::Origin::Made(canoa_base::Span::default()),
+        kind: canoa_ir::ItemKind::Type(declaration),
+    });
+    let output = print_module(&ir, &EmitOptions::default()).0;
+    let text = &output.text;
+    assert!(text.contains("type Box<T> = {"));
+    assert!(text.contains("value: T"));
+    assert!(!crate::javascript(&output).contains("type Box"));
+    let mirror = crate::emit(&ir, &EmitOptions::default()).meta.mirror;
+    assert!(mirror.contains("type Box<T> = {"));
+    assert!(mirror.contains("value: T"));
+}
+
+#[test]
+fn nested_helper_applications_keep_the_callers_second_type_parameter() {
+    let binder = |name: &str| canoa_ir::TypeParam {
+        name: user(name),
+        constraints: Default::default(),
+        needs: vec![canoa_ir::HiddenParam {
+            kind: canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Copy),
+            unused: false,
+        }],
+    };
+    let mut ir = file("generic", Vec::new(), Vec::new(), Vec::new());
+    let first = ir.types.push(Type::Param(0));
+    let second = ir.types.push(Type::Param(1));
+    ir.classes.push(TypeClass::Owned);
+    ir.classes.push(TypeClass::Owned);
+    let mut body = Body::default();
+    let value = body.param("value", first);
+    let mut helper = body.func("helper", Vis::Export, &[value], first, Vec::new());
+    helper.type_params = vec![binder("Element")];
+    let reference = ir.others.push(OtherItem {
+        local_name: Some(user("copier")),
+        source: "src/helper.cn".into(),
+        module: "helper".into(),
+        kind: OtherKind::Fn(helper),
+    });
+    ir.imports.push(Import {
+        module: "helper".into(),
+        source: "src/helper.cn".into(),
+        names: vec![ImportName::Item(reference)],
+    });
+    let parameters = [binder("A"), binder("B")];
+    let options = EmitOptions::default();
+    let used = std::cell::Cell::new(0);
+    let printer = super::Printer {
+        ir: &ir,
+        options: &options,
+        used: &used,
+        type_params: &parameters,
+    };
+    let kind = canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Copy);
+    let nested = canoa_ir::HiddenArg {
+        kind,
+        of: second,
+        type_args: Vec::new(),
+        item: None,
+        hidden: Vec::new(),
+    };
+    let argument = canoa_ir::HiddenArg {
+        kind,
+        of: second,
+        type_args: vec![second],
+        item: Some(ItemRef::Other(reference)),
+        hidden: vec![nested],
+    };
+    let mut writer = canoa_ir::CodeWriter::new("  ");
+    printer.imports(&mut writer, 0);
+    printer.hidden_argument(&mut writer, &argument);
+    let output = writer.finish("callback.ts".into());
+    assert!(
+        output.text.contains("copier<B>(cn_v, cn_p1_copy)"),
+        "{}",
+        output.text
+    );
+    assert!(output.text.contains("helper as copier"));
+    let javascript = crate::javascript(&output);
+    assert!(
+        javascript.contains("copier   (cn_v, cn_p1_copy)"),
+        "{javascript}"
+    );
+    assert!(!javascript.contains(": B"));
+}
+
+#[test]
+fn generic_enum_declarations_keep_all_binders_on_partial_and_empty_variants() {
+    let mut ir = file("generic_enum", Vec::new(), Vec::new(), Vec::new());
+    let first = ir.types.push(canoa_ir::Type::Param(0));
+    ir.classes.push(canoa_ir::TypeClass::Owned);
+    let second = ir.types.push(canoa_ir::Type::Param(1));
+    ir.classes.push(canoa_ir::TypeClass::Owned);
+    let binder = |name: &str| canoa_ir::TypeParam {
+        name: canoa_ir::Name::User(name.into()),
+        constraints: Default::default(),
+        needs: Vec::new(),
+    };
+    let field = |name: &str, ty| canoa_ir::FieldDecl {
+        name: canoa_ir::Name::User(name.into()),
+        ty,
+        optional: false,
+        default: None,
+        indirect: false,
+    };
+    let variant = |name: &str, fields| canoa_ir::VariantDecl {
+        name: canoa_ir::Name::User(name.into()),
+        fields,
+        raw: None,
+    };
+    let declaration = ir.decls.push(canoa_ir::TypeDecl {
+        local_name: None,
+        type_params: vec![binder("T"), binder("Other")],
+        name: canoa_ir::Name::User("Choice".into()),
+        module: "generic_enum".into(),
+        source: "src/generic_enum.cn".into(),
+        vis: canoa_ir::Vis::Export,
+        kind: canoa_ir::DeclKind::Enum {
+            variants: vec![
+                variant("Empty", vec![]),
+                variant("First", vec![field("value", first)]),
+                variant("Second", vec![field("other", second)]),
+            ],
+            raw: None,
+            swift_moved_case: false,
+        },
+        native: Default::default(),
+    });
+    ir.items.push(canoa_ir::Item {
+        origin: canoa_ir::Origin::Made(canoa_base::Span::default()),
+        kind: canoa_ir::ItemKind::Type(declaration),
+    });
+    let output = crate::emit(&ir, &EmitOptions::default());
+    let text = &output.files[0].text;
+    assert!(text.contains("type Choice<T, Other> ="));
+    assert!(text.contains("value: T"));
+    assert!(text.contains("other: Other"));
+    assert!(output.meta.mirror.contains("type Choice<T, Other> ="));
+    assert!(!crate::javascript(&output.files[0]).contains("Choice"));
+}
+
+#[test]
+fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
+    let mut ir = file("canonical", Vec::new(), Vec::new(), Vec::new());
+    let first = ir.types.push(canoa_ir::Type::Param(0));
+    ir.classes.push(canoa_ir::TypeClass::Owned);
+    let second = ir.types.push(canoa_ir::Type::Param(1));
+    ir.classes.push(canoa_ir::TypeClass::Owned);
+    let binder = |name: &str| canoa_ir::TypeParam {
+        name: canoa_ir::Name::User(name.into()),
+        constraints: Default::default(),
+        needs: vec![],
+    };
+    let variant = |name: &str, field: &str, ty| canoa_ir::VariantDecl {
+        name: canoa_ir::Name::User(name.into()),
+        raw: None,
+        fields: vec![canoa_ir::FieldDecl {
+            name: canoa_ir::Name::User(field.into()),
+            ty,
+            optional: false,
+            default: None,
+            indirect: false,
+        }],
+    };
+    let decl = ir.decls.push(canoa_ir::TypeDecl {
+        local_name: None,
+        type_params: vec![binder("T"), binder("E")],
+        name: canoa_ir::Name::Made(canoa_ir::MadeName::Result),
+        module: "canonical".into(),
+        source: "src/canonical.cn".into(),
+        vis: canoa_ir::Vis::Export,
+        kind: canoa_ir::DeclKind::Enum {
+            variants: vec![
+                variant("Ok", "value", first),
+                variant("Err", "error", second),
+            ],
+            raw: None,
+            swift_moved_case: false,
+        },
+        native: Default::default(),
+    });
+    let result = ir.types.push(canoa_ir::Type::Named {
+        decl,
+        args: vec![canoa_ir::TypeId(3), canoa_ir::TypeId(5)],
+    });
+    ir.classes.push(canoa_ir::TypeClass::SharedHeap);
+    let origin = canoa_ir::Origin::Made(canoa_base::Span::default());
+    ir.items.push(canoa_ir::Item {
+        kind: canoa_ir::ItemKind::Type(decl),
+        origin,
+    });
+    ir.items.push(canoa_ir::Item {
+        origin,
+        kind: canoa_ir::ItemKind::Fn(canoa_ir::Func {
+            type_params: vec![],
+            name: canoa_ir::Name::User("make".into()),
+            vis: canoa_ir::Vis::Export,
+            params: vec![],
+            result,
+            is_async: false,
+            isolation: canoa_ir::Isolation::Nonisolated,
+            kotlin_inline: false,
+            locals: Default::default(),
+            labels: Default::default(),
+            body: canoa_ir::Block {
+                stmts: vec![canoa_ir::Stmt {
+                    origin,
+                    split: false,
+                    kind: canoa_ir::StmtKind::Return(Some(canoa_ir::Expr {
+                        origin,
+                        ty: result,
+                        kind: canoa_ir::ExprKind::Variant {
+                            ty: result,
+                            variant: 0,
+                            payload: vec![canoa_ir::Expr {
+                                origin,
+                                ty: canoa_ir::TypeId(3),
+                                kind: canoa_ir::ExprKind::Lit(canoa_ir::Lit::Int(7)),
+                            }],
+                        },
+                    })),
+                }],
+            },
+        }),
+    });
+    let output = crate::emit(&ir, &EmitOptions::default());
+    let text = &output.files[0].text;
+    assert!(text.contains("import type { CnResult }"));
+    assert!(!text.contains("type CnResult<"));
+    assert!(text.contains("CnResult<number, string>"));
+    assert!(!crate::javascript(&output.files[0]).contains("CnResult"));
+    assert!(output.meta.mirror.contains("cn_rt.js"));
+    let make = ir.items.len() - 1;
+    let original = ir.items[make].clone();
+    let old_type = ir.types[result].clone();
+    ir.types[result] = canoa_ir::Type::Named {
+        decl,
+        args: vec![canoa_ir::TypeId(0), canoa_ir::TypeId(5)],
+    };
+    let canoa_ir::ItemKind::Fn(function) = &mut ir.items[make].kind else {
+        unreachable!()
+    };
+    let canoa_ir::StmtKind::Return(Some(value)) = &mut function.body.stmts[0].kind else {
+        unreachable!()
+    };
+    let canoa_ir::ExprKind::Variant { payload, .. } = &mut value.kind else {
+        unreachable!()
+    };
+    payload.clear();
+    let unit_output = crate::emit(&ir, &EmitOptions::default());
+    let unit = &unit_output.files[0].text;
+    assert!(unit.contains(r#"{ kind: "Ok", value: undefined }"#));
+    assert!(unit.contains("CnResult<undefined, string>"));
+    assert!(
+        unit_output
+            .meta
+            .mirror
+            .contains("CnResult<undefined, string>")
+    );
+    assert_eq!(super::ts_type_in(&ir, &canoa_ir::Type::Void, &[]), "void");
+    ir.items[make] = original;
+    ir.types[result] = old_type;
+    ir.decls[decl].name = canoa_ir::Name::User("Result".into());
+    let ordinary = crate::emit(&ir, &EmitOptions::default())
+        .files
+        .remove(0)
+        .text;
+    assert!(ordinary.contains("type Result<T, E> ="));
+    assert!(!ordinary.contains("import type { CnResult }"));
 }

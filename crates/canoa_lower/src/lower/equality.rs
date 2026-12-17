@@ -76,7 +76,7 @@ impl Module<'_> {
         // Named helpers stand with their declaration, including types only used
         // by another field. Structural helpers follow all source items.
         for def in self.decl_order.clone() {
-            self.type_of(&h::Ty::Named(def, Box::new([])));
+            self.nominal_type(def);
         }
         self.out.classes = self.out.type_classes();
         self.eq_finite = self.out.finite_values();
@@ -90,24 +90,43 @@ impl Module<'_> {
             let reference = match kind {
                 i::Type::Named { decl, .. } => {
                     let def = self.decl_order[decl.index()];
-                    if def.file == self.file {
+                    if self.sigs.prelude_error == Some(def) {
+                        continue;
+                    }
+                    if self.sigs.prelude_result == Some(def) {
+                        let template = self.nominal_type(def);
+                        if let Some(reference) = self.eq_fns.get(&template) {
+                            *reference
+                        } else {
+                            let id = i::ItemId(source_items + self.eq_structural.len() as u32);
+                            self.eq_structural.push(template);
+                            let reference = i::ItemRef::Own(id);
+                            self.eq_fns.insert(template, reference);
+                            reference
+                        }
+                    } else if def.file == self.file {
                         i::ItemRef::Own(self.eq_own[&def])
+                    } else if let Some(other) = self.eq_other.get(&def) {
+                        i::ItemRef::Other(*other)
                     } else {
+                        let template = self.nominal_type(def);
                         let declaration = &self.out.decls[decl];
                         let module = declaration.module.clone();
                         let source = declaration.source.clone();
-                        let mut func = self.equality_head(ty);
+                        let mut func = self.equality_head(template);
                         func.vis = i::Vis::Export;
                         let id = self.out.others.push(i::OtherItem {
+                            local_name: None,
                             module: module.clone(),
                             source: source.clone(),
                             kind: i::OtherKind::Derived(i::Derived {
                                 kind: i::DerivedKind::Eq,
-                                of: ty,
+                                of: template,
                                 func,
                                 native: false,
                             }),
                         });
+                        self.eq_other.insert(def, id);
                         i::ItemRef::Other(id)
                     }
                 }
@@ -141,8 +160,10 @@ impl Module<'_> {
         let origin = i::Origin::Made(Span::default());
         let (of, vis) = if let i::Type::Named { decl, .. } = self.out.types[ty] {
             let declaration = &self.out.decls[decl];
-            let i::Name::User(ref name) = declaration.name else {
-                unreachable!()
+            let name = match &declaration.name {
+                i::Name::User(name) => name.clone(),
+                i::Name::Made(i::MadeName::Result) => "cn_Result".into(),
+                _ => unreachable!(),
             };
             (
                 i::DerivedOf::Named(name.clone()),
@@ -180,6 +201,7 @@ impl Module<'_> {
             })
             .collect();
         i::Func {
+            type_params: Vec::new(),
             name: i::Name::Made(i::MadeName::Derived {
                 kind: i::DerivedKind::Eq,
                 of,
@@ -205,17 +227,68 @@ impl Module<'_> {
         rhs: i::Expr,
         origin: i::Origin,
     ) -> i::Expr {
-        if let Some(reference) = self.eq_fns.get(&ty) {
-            expr(
+        if self.out.is_error(ty) {
+            return expr(
                 i::ExprKind::Call(call(
-                    i::Callee::Fn(*reference),
+                    i::Callee::Intrinsic(i::Intrinsic::ErrorEq),
                     vec![i::Arg::Value(lhs), i::Arg::Value(rhs)],
                     false,
                     false,
                 )),
                 BOOL,
                 origin,
-            )
+            );
+        }
+        if let i::Type::Param(param) = self.out.types[ty] {
+            return expr(
+                i::ExprKind::Call(call(
+                    i::Callee::Hidden {
+                        kind: i::DerivedKind::Eq,
+                        param,
+                    },
+                    vec![i::Arg::Value(lhs), i::Arg::Value(rhs)],
+                    false,
+                    false,
+                )),
+                BOOL,
+                origin,
+            );
+        }
+        if let Some(reference) = self.eq_fns.get(&ty) {
+            let mut invocation = call(
+                i::Callee::Fn(*reference),
+                vec![i::Arg::Value(lhs), i::Arg::Value(rhs)],
+                false,
+                false,
+            );
+            let mut indices = Vec::new();
+            generics::collect_parameters(&self.out.types, ty, &mut indices);
+            if let Some(max) = indices.iter().copied().max() {
+                invocation.type_args = (0..=max)
+                    .map(|index| {
+                        self.out
+                            .types
+                            .iter()
+                            .find_map(|(id, kind)| (*kind == i::Type::Param(index)).then_some(id))
+                            .expect("equality generic binder")
+                    })
+                    .collect();
+                invocation.hidden = invocation
+                    .type_args
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| indices.contains(&(*index as u32)))
+                    .map(|(_, of)| of)
+                    .map(|of| i::HiddenArg {
+                        type_args: Vec::new(),
+                        kind: i::HiddenKind::Derived(i::DerivedKind::Eq),
+                        of: *of,
+                        item: None,
+                        hidden: Vec::new(),
+                    })
+                    .collect();
+            }
+            expr(i::ExprKind::Call(invocation), BOOL, origin)
         } else if matches!(self.out.types[ty], i::Type::Void | i::Type::Never) {
             boolean(true, origin)
         } else {
@@ -227,6 +300,8 @@ impl Module<'_> {
         let mut func = self.equality_head(ty);
         if !self.eq_finite[ty.index()] {
             // This type remains Equatable, but no pair of its values exists.
+            func.locals[i::LocalId(0)].unused = true;
+            func.locals[i::LocalId(1)].unused = true;
             func.body.stmts.push(stmt(i::StmtKind::Unreachable, origin));
             return i::Derived {
                 kind: i::DerivedKind::Eq,
@@ -286,6 +361,14 @@ impl Module<'_> {
                     .stmts
                     .push(returned(self.equal(lhs, rhs, origin), origin));
             }
+            i::Type::Array(element) if !self.eq_finite[element.index()] => {
+                // A well-typed array cannot contain a value of an uninhabited type.
+                func.locals[i::LocalId(0)].unused = true;
+                func.locals[i::LocalId(1)].unused = true;
+                func.body
+                    .stmts
+                    .push(returned(boolean(true, origin), origin));
+            }
             i::Type::Array(element) => {
                 let length = |value| {
                     expr(
@@ -325,7 +408,10 @@ impl Module<'_> {
                 let step = i::Step::Index {
                     index: Box::new(read(counter, INT, origin)),
                     check: i::IndexCheck {
-                        elem_may_be_null: matches!(self.out.types[*element], i::Type::Optional(_)),
+                        elem_may_be_null: matches!(
+                            self.out.types[*element],
+                            i::Type::Optional(_) | i::Type::Param(_)
+                        ),
                     },
                 };
                 let equal = self.equal(

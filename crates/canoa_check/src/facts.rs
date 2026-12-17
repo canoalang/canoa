@@ -1,4 +1,6 @@
 //! Step 4: the facts of the build unit (architecture, section 10).
+mod isolation;
+pub use isolation::{FreeCause, FreeCauseKind, FreeWitness};
 
 use canoa_base::{Diagnostic, FileId, FxHashMap, FxHashSet, Span};
 
@@ -52,6 +54,9 @@ pub struct Facts {
     pub witnesses: FxHashMap<(FnKey, DefId), Witness>,
     pub constants: FxHashSet<DefId>,
     pub reach_error: FxHashSet<FnKey>,
+    pub free: FxHashSet<FnKey>,
+    free_causes: FxHashMap<FnKey, FreeCause>,
+    free_calls: FxHashMap<FnKey, Vec<(FnKey, Span)>>,
 }
 
 /// Why a top-level `let` is in the reads or writes of a body: the body names it at `span`, or the body calls
@@ -71,6 +76,7 @@ pub struct FactsView {
     pub chains: Vec<((FnKey, DefId), Vec<Witness>)>,
     pub constants: Vec<DefId>,
     pub reach_error: Vec<FnKey>,
+    pub free: Vec<FnKey>,
 }
 
 impl Facts {
@@ -104,8 +110,13 @@ impl Facts {
             .map(|f| f.key)
             .collect();
         reach_error.sort_unstable();
+        let free = keys
+            .into_iter()
+            .filter(|key| self.free.contains(key))
+            .collect();
         FactsView {
             fns,
+            free,
             chains: Vec::new(),
             constants,
             reach_error,
@@ -175,6 +186,7 @@ pub fn solve_facts(files: &[(FileId, &LocalFacts)], _mode: FactsMode) -> Facts {
             }
         }
     }
+    isolation::infer(files, &mut facts);
     facts
 }
 
