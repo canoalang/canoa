@@ -2416,7 +2416,7 @@ impl<'a> Printer<'a> {
                 w.text("(");
                 w.append(&self.store_place(fx, place));
                 w.text(".sort(");
-                w.text(&self.callee_name(call.hidden[0].item.expect("comparison helper")));
+                self.hidden_argument(w, &call.hidden[0]);
                 w.text("), undefined)");
             }
             Intrinsic::ArrayToSorted | Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
@@ -2433,7 +2433,7 @@ impl<'a> Printer<'a> {
                     self.expr(w, fx, arg(call, 0));
                     w.text(", ");
                 }
-                w.text(&self.callee_name(call.hidden[0].item.expect("comparison helper")));
+                self.hidden_argument(w, &call.hidden[0]);
                 if key != Intrinsic::ArrayToSorted {
                     w.text(if key == Intrinsic::ArrayMax {
                         ", true"

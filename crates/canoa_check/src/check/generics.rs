@@ -756,11 +756,15 @@ impl BodyCheck<'_, '_> {
             if parameter.bounds.0 & (1 << 2) != 0
                 && let Some(reason) = self.ordering_problem(argument)
             {
-                self.error(
+                let mut diagnostic = diag(
                     "constraint-not-met",
                     self.spans.exprs[call],
                     format!("`{}` needs `Comparable`: {reason}.", parameter.name),
                 );
+                if let Some(fix) = self.constraint_fix(argument, 2, "Comparable") {
+                    diagnostic.fixes.push(fix);
+                }
+                self.diagnostics.push(diagnostic);
             }
         }
         self.out.type_args.insert(call, arguments.clone());
@@ -983,14 +987,11 @@ mod tests {
                     .iter()
                     .any(|edit| edit.text == " extends Comparable")
         }));
-        let (hir, _, valid) = checked(
-            "fn less<T extends Comparable>(a: T, b: T): bool { return a < b }; export fn main() {}",
+        let (hir, sigs, valid) = checked(
+            "fn less<T extends Comparable>(a: T, b: T): bool { return a < b }; export fn main() { print(less(1, 2)) }",
         );
-        assert!(
-            hir.diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.code == canoa_base::Code(2699))
-        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
         assert!(
             valid
                 .diagnostics
@@ -999,6 +1000,16 @@ mod tests {
             "{:?}",
             valid.diagnostics
         );
+        let (hir, _, gated) =
+            checked("fn wire<T extends Json>(value: T): T { return value }; export fn main() {}");
+        assert!(
+            hir.diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == canoa_base::Code(2699)),
+            "{:?}",
+            hir.diagnostics
+        );
+        assert!(gated.diagnostics.is_empty(), "{:?}", gated.diagnostics);
         let (_, _, invalid) = checked(
             "fn identity<T extends Hashable>(value: T): T { return value }; export fn main() { print(identity(1.5)) }",
         );

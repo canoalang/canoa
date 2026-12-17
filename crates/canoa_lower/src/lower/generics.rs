@@ -35,6 +35,7 @@ struct Dictionaries<'a> {
     helpers: Vec<Helper>,
     copies: &'a [i::CopyFn],
     equalities: &'a FxHashMap<i::TypeId, i::ItemRef>,
+    comparisons: &'a FxHashMap<i::TypeId, i::ItemRef>,
     formats: &'a FxHashMap<(i::DerivedKind, i::TypeId), i::ItemRef>,
 }
 impl Dictionaries<'_> {
@@ -104,7 +105,7 @@ impl Dictionaries<'_> {
                 }
             }),
             i::DerivedKind::Eq => self.equalities.get(&of).copied(),
-            i::DerivedKind::Cmp => None,
+            i::DerivedKind::Cmp => self.comparisons.get(&of).copied(),
             i::DerivedKind::Show | i::DerivedKind::Inner => {
                 self.formats.get(&(operation, of)).copied()
             }
@@ -199,6 +200,7 @@ fn generic_head(ir: &i::FileIr, of: i::TypeId, kind: i::DerivedKind) -> Vec<i::T
             ),
             constraints: i::CapSet {
                 equatable: kind == i::DerivedKind::Eq && indices.contains(&index),
+                comparable: kind == i::DerivedKind::Cmp && indices.contains(&index),
                 display: matches!(kind, i::DerivedKind::Show | i::DerivedKind::Inner)
                     && indices.contains(&index),
                 ..i::CapSet::default()
@@ -292,6 +294,7 @@ impl Module<'_> {
             helpers,
             copies: &copies,
             equalities: &self.eq_fns,
+            comparisons: &self.cmp_fns,
             formats: &self.format_fns,
         };
         for copy in &mut self.out.copy_fns {

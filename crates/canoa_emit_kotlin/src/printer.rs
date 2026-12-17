@@ -2086,8 +2086,17 @@ impl Printer<'_> {
                 };
                 w.text(&self.access(fx, place, true));
                 w.text(".sortWith(Comparator { cn_a, cn_b -> ");
-                let name = self.callee_name(call.hidden[0].item.expect("comparison helper"));
-                w.text(&format!("{name}(cn_a, cn_b).toInt() }})"));
+                if let Some(item) = call.hidden[0].item
+                    && call.hidden[0].hidden.is_empty()
+                    && call.hidden[0].type_args.is_empty()
+                {
+                    let name = self.callee_name(item);
+                    w.text(&format!("{name}(cn_a, cn_b).toInt() }})"));
+                } else {
+                    w.text("(");
+                    self.hidden_argument(w, &call.hidden[0]);
+                    w.text(")(cn_a, cn_b).toInt() })");
+                }
             }
             Intrinsic::ArrayToSorted | Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
                 let copied = key == Intrinsic::ArrayToSorted || self.ir.needs_value_copy(result);
@@ -2100,8 +2109,8 @@ impl Printer<'_> {
                     "cnArrExtreme("
                 });
                 self.expr(w, fx, arg(call, 0));
-                w.text(", ::");
-                w.text(&self.callee_name(call.hidden[0].item.expect("comparison helper")));
+                w.text(", ");
+                self.hidden_argument(w, &call.hidden[0]);
                 if key != Intrinsic::ArrayToSorted {
                     w.text(if key == Intrinsic::ArrayMax {
                         ", true"

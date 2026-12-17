@@ -113,8 +113,8 @@ mod tests {
                 "public generic native enum",
             ),
             (
-                "enum Ordered<T extends Comparable> { Value(value: T) }",
-                "capability constraint",
+                "enum Ordered<T extends Json> { Value(value: T) }",
+                "constraint",
             ),
         ] {
             let (hir, sigs, _) = checked(source);
@@ -128,6 +128,12 @@ mod tests {
                 sigs.errors
             );
         }
+        let (hir, sigs, typed) = checked(
+            "enum Ordered<T extends Comparable> { Value(value: T) }; fn smaller<T extends Comparable>(a: Ordered<T>, b: Ordered<T>): bool { return a < b }; export fn main() { print(smaller(Ordered.Value(1), Ordered.Value(2))) }",
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
         let (hir, sigs, _) = checked("enum Raw<T>: int { Value = 1 }");
         assert!(
             hir.diagnostics

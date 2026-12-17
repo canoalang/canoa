@@ -1,0 +1,111 @@
+import {
+  Box,
+  ComparableBox,
+  HashableBox,
+  Stage,
+  Token,
+  Choice,
+  OrderedEnum,
+  Keyed,
+  less,
+  relations,
+  minPair,
+  sortedCopy,
+  sortMut,
+  minItem,
+  maxItem,
+  sameHash,
+  diffHash,
+  unwrapKeyed,
+} from "./library"
+
+export fn main() {
+  // Basic comparable primitives & ordering relations
+  assert(relations(1, 2) == [true, true, false, false, false, true])
+  assert(relations(2, 2) == [false, true, false, true, true, false])
+  assert(relations(3, 2) == [false, false, true, true, false, true])
+  assert(less(false, true))
+  assert(!less('z', 'a'))
+  assert(less("a", "b"))
+  assert(less(Stage.Init, Stage.Done))
+  assert(less(Token.Alpha, Token.Beta))
+  assert(Token.all.toSorted()[0] == Token.Alpha)
+
+  // Total ordering for floats including NaN and -0.0
+  assert(less(1.5, float.Infinity))
+  assert(less(float.Infinity, float.NaN))
+  assert(!less(float.NaN, float.NaN))
+  assert(relations(float.NaN, float.NaN) == [false, true, false, true, false, true])
+  assert(minPair(2.0, -1.0) == -1.0)
+  const floatSorted = sortedCopy([float.NaN, 1.0, -float.Infinity])
+  assert(floatSorted[0] == -float.Infinity)
+  assert(floatSorted[1] == 1.0)
+  assert(floatSorted[2] != floatSorted[2])
+
+  // Generic records and enums implementing Comparable
+  let boxes: ComparableBox<int>[] = [{ value: 3 }, { value: 1 }, { value: 2 }]
+  let boxedPlain: Box<string>[] = [{ value: "b" }, { value: "a" }]
+  boxes.sort()
+  assert(boxes[0].value == 1 && boxes[1].value == 2 && boxes[2].value == 3)
+  assert(boxes.min()!.value == 1)
+  assert(boxes.max()!.value == 3)
+
+  const sortedPlain = sortedCopy(boxedPlain)
+  assert(sortedPlain[0].value == "a" && sortedPlain[1].value == "b")
+  assert(boxedPlain[0].value == "b")
+
+  let mutStrings = sortMut(["c", "a", "b"])
+  assert(mutStrings == ["a", "b", "c"])
+  assert(minItem([3, 1, 2]) == "1")
+  assert(maxItem(["b", "c", "a"]) == "c")
+  let emptyInts: int[] = []
+  assert(minItem(emptyInts) == "none")
+
+  let enums: OrderedEnum<int>[] = [.High(1), .Low, .Peak(9), .Peak(2)]
+  const enumsSorted = sortedCopy(enums)
+  const ordLow: OrderedEnum<int> = .Low
+  const ordPeak2: OrderedEnum<int> = .Peak(2)
+  const ordPeak9: OrderedEnum<int> = .Peak(9)
+  const ordHigh1: OrderedEnum<int> = .High(1)
+  assert(enumsSorted[0] == ordLow)
+  assert(enumsSorted[1] == ordPeak2)
+  assert(enumsSorted[2] == ordPeak9)
+  assert(enumsSorted[3] == ordHigh1)
+  assert(enums.min()! == ordLow)
+  assert(enums.max()! == ordHigh1)
+
+  let nested: Choice<ComparableBox<[int, string]>>[] = [
+    .Pair({ value: [2, "a"] }, { value: [1, "z"] }),
+    .Empty,
+    .Pair({ value: [1, "b"] }, { value: [9, "x"] }),
+  ]
+  nested.sort()
+  const nestedEmpty: Choice<ComparableBox<[int, string]>> = .Empty
+  assert(nested[0] == nestedEmpty)
+  print(minItem(nested))
+  print(maxItem(nested))
+
+  // Generic Array<Box<T>>.toSorted/min/max and tuple ordering
+  let inlineRecords = [{ k: 2, s: "b" }, { k: 1, s: "z" }, { k: 2, s: "a" }]
+  assert(minPair(inlineRecords[0], inlineRecords[2]) == inlineRecords[2])
+  print(inlineRecords.min()!)
+  print(inlineRecords.max()!)
+
+  // Hashable implies Equatable across scalar/enum types and bounded wrappers
+  assert(sameHash(true, true))
+  assert(!sameHash(1, 2))
+  assert(diffHash('a', 'b'))
+  assert(sameHash("canoa", "canoa"))
+  assert(sameHash(Token.Alpha, Token.Alpha))
+  assert(diffHash(Token.Alpha, Token.Beta))
+  assert(sameHash(Stage.Ready, Stage.Ready))
+
+  const hb1: HashableBox<string> = { key: "k" }
+  const hb2: HashableBox<string> = { key: "k" }
+  assert(hb1 == hb2)
+  const keyAlpha: Keyed<Token> = .Tag(Token.Alpha)
+  const keyNone: Keyed<Token> = .None
+  assert(unwrapKeyed(keyAlpha, Keyed.Tag<Token>(Token.Alpha)))
+  assert(!unwrapKeyed(keyAlpha, keyNone))
+  print("ok generic comparable")
+}

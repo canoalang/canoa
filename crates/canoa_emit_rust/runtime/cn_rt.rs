@@ -1071,3 +1071,128 @@ impl CnShow for char {
         out.push_str(&test_quote(&self.to_string()));
     }
 }
+
+/// Total structural order shared by `Comparable` bounds (TYP7, VAL10).
+pub trait CnCompare: PartialEq {
+    fn cn_cmp(&self, other: &Self) -> i64;
+}
+impl CnCompare for bool {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        match (*self, *other) {
+            (false, true) => -1,
+            (true, false) => 1,
+            _ => 0,
+        }
+    }
+}
+impl CnCompare for i64 {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        if self < other {
+            -1
+        } else if self > other {
+            1
+        } else {
+            0
+        }
+    }
+}
+impl CnCompare for f64 {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        match (self.is_nan(), other.is_nan()) {
+            (true, true) => 0,
+            (true, false) => 1,
+            (false, true) => -1,
+            (false, false) => {
+                if self < other {
+                    -1
+                } else if self > other {
+                    1
+                } else {
+                    0
+                }
+            }
+        }
+    }
+}
+impl CnCompare for char {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        if self < other {
+            -1
+        } else if self > other {
+            1
+        } else {
+            0
+        }
+    }
+}
+impl CnCompare for str {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        str_compare(self, other)
+    }
+}
+impl CnCompare for String {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        str_compare(self.as_str(), other.as_str())
+    }
+}
+impl CnCompare for () {
+    fn cn_cmp(&self, _other: &Self) -> i64 {
+        0
+    }
+}
+impl CnCompare for std::convert::Infallible {
+    fn cn_cmp(&self, _other: &Self) -> i64 {
+        match *self {}
+    }
+}
+impl<T: CnCompare + ?Sized> CnCompare for &T {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        (**self).cn_cmp(*other)
+    }
+}
+impl<T: CnCompare + ?Sized> CnCompare for Box<T> {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        (**self).cn_cmp(&**other)
+    }
+}
+impl<T: CnCompare + ?Sized> CnCompare for std::sync::Arc<T> {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        (**self).cn_cmp(&**other)
+    }
+}
+impl<T: CnCompare> CnCompare for [T] {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        for (left, right) in self.iter().zip(other.iter()) {
+            let order = left.cn_cmp(right);
+            if order != 0 {
+                return order;
+            }
+        }
+        (self.len() as i64).cn_cmp(&(other.len() as i64))
+    }
+}
+impl<T: CnCompare> CnCompare for Vec<T> {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        self.as_slice().cn_cmp(other.as_slice())
+    }
+}
+macro_rules! tuple_compare {
+    ($($name:ident $idx:tt),+) => {
+        impl<$($name: CnCompare),+> CnCompare for ($($name,)+) {
+            fn cn_cmp(&self, other: &Self) -> i64 {
+                $(
+                    let order = self.$idx.cn_cmp(&other.$idx);
+                    if order != 0 {
+                        return order;
+                    }
+                )+
+                0
+            }
+        }
+    };
+}
+tuple_compare!(A 0, B 1);
+tuple_compare!(A 0, B 1, C 2);
+tuple_compare!(A 0, B 1, C 2, D 3);
+tuple_compare!(A 0, B 1, C 2, D 3, E 4);
+tuple_compare!(A 0, B 1, C 2, D 3, E 4, F 5);

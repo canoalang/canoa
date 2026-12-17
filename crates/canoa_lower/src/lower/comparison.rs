@@ -10,14 +10,39 @@ fn integer(value: i64, origin: i::Origin) -> i::Expr {
 
 impl Module<'_> {
     pub(super) fn prepare_comparison(&mut self, first: u32) {
-        let capable = self.out.comparable_types();
+        let param_count = self
+            .out
+            .types
+            .iter()
+            .filter_map(|(_, kind)| match kind {
+                i::Type::Param(index) => Some(*index as usize + 1),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        let generic_params: Vec<_> = (0..param_count)
+            .map(|index| i::TypeParam {
+                name: i::Name::User(format!("CnT{index}").into()),
+                constraints: i::CapSet {
+                    comparable: true,
+                    ..i::CapSet::default()
+                },
+                needs: Vec::new(),
+            })
+            .collect();
+        let capable = self.out.comparable_types_for(&generic_params);
+        let concrete_capable = self.out.comparable_types();
         let mut needed = canoa_base::FxHashSet::default();
         let mut pending = Vec::new();
         for (ty, kind) in self.out.types.iter() {
-            if let i::Type::Named { decl, .. } = kind
+            if let i::Type::Named { decl, args } = kind
                 && self.decl_order[decl.index()].file == self.file
                 && self.out.decls[*decl].vis != i::Vis::Private
                 && capable[ty.index()]
+                && args
+                    .iter()
+                    .enumerate()
+                    .all(|(index, arg)| self.out.types[*arg] == i::Type::Param(index as u32))
             {
                 pending.push(ty);
             }
@@ -32,8 +57,30 @@ impl Module<'_> {
                     )
                 {
                     let ty = self.type_ids[typed.exprs[*left].index()];
-                    if self.out.enum_variants(ty).is_some() {
-                        pending.push(ty);
+                    pending.push(ty);
+                }
+                if let h::Expr::Call { callee, .. } = expression
+                    && let Some(args) = typed.type_args.get(&id)
+                {
+                    let params = match typed.res[*callee] {
+                        Some(h::Res::Def(def)) => match &self.sigs.defs[&def].kind {
+                            h::DefKind::Fn { type_params, .. }
+                            | h::DefKind::Record { type_params, .. }
+                            | h::DefKind::Enum { type_params, .. } => Some(type_params),
+                            _ => None,
+                        },
+                        Some(h::Res::Variant(def, _)) => match &self.sigs.defs[&def].kind {
+                            h::DefKind::Enum { type_params, .. } => Some(type_params),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    if let Some(params) = params {
+                        for (param, arg) in params.iter().zip(args) {
+                            if param.bounds.0 & (1 << 2) != 0 {
+                                pending.push(self.type_ids[arg.index()]);
+                            }
+                        }
                     }
                 }
                 if let h::Expr::Member { receiver, .. } = expression
@@ -63,18 +110,35 @@ impl Module<'_> {
             if !needed.insert(ty) {
                 continue;
             }
-            match &self.out.types[ty] {
-                i::Type::Array(element) => pending.extend([*element, INT]),
+            match self.out.types[ty].clone() {
+                i::Type::Array(element) => pending.extend([element, INT]),
                 i::Type::Tuple(parts) => pending.extend(parts),
-                i::Type::Named { decl, .. } if self.decl_order[decl.index()].file != self.file => {}
-                i::Type::Named { .. } if self.out.enum_variants(ty).is_some() => pending.extend(
-                    self.out
-                        .enum_variants(ty)
-                        .unwrap()
-                        .iter()
-                        .flat_map(|variant| variant.fields.iter().map(|field| field.ty)),
-                ),
-                i::Type::Named { .. } | i::Type::Shape { .. } => pending.extend(
+                i::Type::Named { decl, args } => {
+                    pending.extend(args.iter().copied());
+                    let def = self.decl_order[decl.index()];
+                    if def.file == self.file {
+                        let template = self.nominal_type(def);
+                        if template != ty {
+                            pending.push(template);
+                        } else if let Some(variants) = self.out.enum_variants(ty) {
+                            let unit_success = self.sigs.prelude_result == Some(def)
+                                && args
+                                    .first()
+                                    .is_some_and(|t| self.out.types[*t] == i::Type::Void);
+                            for (v, variant) in variants.iter().enumerate() {
+                                if unit_success && v == 0 {
+                                    continue;
+                                }
+                                for field in &variant.fields {
+                                    pending.push(field.ty);
+                                }
+                            }
+                        } else if let i::DeclKind::Record { fields } = &self.out.decls[decl].kind {
+                            pending.extend(fields.iter().map(|field| field.ty));
+                        }
+                    }
+                }
+                i::Type::Shape { .. } => pending.extend(
                     self.out
                         .record_fields(ty)
                         .unwrap_or_default()
@@ -91,28 +155,58 @@ impl Module<'_> {
             .map(|(ty, kind)| (ty, kind.clone()))
             .collect();
         for (ty, kind) in types {
-            if !needed.contains(&ty) || !capable[ty.index()] {
+            if !needed.contains(&ty)
+                || !capable[ty.index()]
+                || matches!(kind, i::Type::Param(_) | i::Type::Void | i::Type::Never)
+            {
                 continue;
             }
-            let reference = if let i::Type::Named { decl, .. } = kind
-                && self.decl_order[decl.index()].file != self.file
-            {
-                let declaration = &self.out.decls[decl];
-                let module = declaration.module.clone();
-                let source = declaration.source.clone();
-                let mut func = self.comparison_head(ty);
-                func.vis = i::Vis::Export;
-                i::ItemRef::Other(self.out.others.push(i::OtherItem {
-                    local_name: None,
-                    module,
-                    source,
-                    kind: i::OtherKind::Derived(i::Derived {
-                        kind: i::DerivedKind::Cmp,
-                        of: ty,
-                        func,
-                        native: false,
-                    }),
-                }))
+            let reference = if let i::Type::Named { decl, .. } = kind {
+                let def = self.decl_order[decl.index()];
+                let template = self.nominal_type(def);
+                if self.sigs.prelude_error == Some(def) || !capable[template.index()] {
+                    continue;
+                }
+                if template == ty
+                    && !concrete_capable[ty.index()]
+                    && self.out.decls[decl].type_params.is_empty()
+                {
+                    continue;
+                }
+                if let Some(existing) = self.cmp_fns.get(&template) {
+                    *existing
+                } else if def.file != self.file {
+                    if let Some(other) = self.cmp_other.get(&def) {
+                        i::ItemRef::Other(*other)
+                    } else {
+                        let declaration = &self.out.decls[decl];
+                        let module = declaration.module.clone();
+                        let source = declaration.source.clone();
+                        let mut func = self.comparison_head(template);
+                        func.vis = i::Vis::Export;
+                        let id = self.out.others.push(i::OtherItem {
+                            local_name: None,
+                            module,
+                            source,
+                            kind: i::OtherKind::Derived(i::Derived {
+                                kind: i::DerivedKind::Cmp,
+                                of: template,
+                                func,
+                                native: false,
+                            }),
+                        });
+                        self.cmp_other.insert(def, id);
+                        let reference = i::ItemRef::Other(id);
+                        self.cmp_fns.insert(template, reference);
+                        reference
+                    }
+                } else {
+                    let id = i::ItemId(first + self.cmp_types.len() as u32);
+                    self.cmp_types.push(template);
+                    let reference = i::ItemRef::Own(id);
+                    self.cmp_fns.insert(template, reference);
+                    reference
+                }
             } else {
                 let id = i::ItemId(first + self.cmp_types.len() as u32);
                 self.cmp_types.push(ty);
@@ -181,16 +275,55 @@ impl Module<'_> {
         }
     }
     pub(super) fn compare(&self, lhs: i::Expr, rhs: i::Expr, origin: i::Origin) -> i::Expr {
-        expr(
-            i::ExprKind::Call(call(
-                i::Callee::Fn(self.cmp_fns[&lhs.ty]),
-                vec![i::Arg::Value(lhs), i::Arg::Value(rhs)],
-                false,
-                false,
-            )),
-            INT,
-            origin,
-        )
+        if let i::Type::Param(param) = self.out.types[lhs.ty] {
+            return expr(
+                i::ExprKind::Call(call(
+                    i::Callee::Hidden {
+                        kind: i::DerivedKind::Cmp,
+                        param,
+                    },
+                    vec![i::Arg::Value(lhs), i::Arg::Value(rhs)],
+                    false,
+                    false,
+                )),
+                INT,
+                origin,
+            );
+        }
+        let ty = lhs.ty;
+        let mut invocation = call(
+            i::Callee::Fn(self.cmp_fns[&ty]),
+            vec![i::Arg::Value(lhs), i::Arg::Value(rhs)],
+            false,
+            false,
+        );
+        let mut indices = Vec::new();
+        generics::collect_parameters(&self.out.types, ty, &mut indices);
+        if let Some(max) = indices.iter().copied().max() {
+            invocation.type_args = (0..=max)
+                .map(|index| {
+                    self.out
+                        .types
+                        .iter()
+                        .find_map(|(id, kind)| (*kind == i::Type::Param(index)).then_some(id))
+                        .expect("comparison generic binder")
+                })
+                .collect();
+            invocation.hidden = invocation
+                .type_args
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| indices.contains(&(*index as u32)))
+                .map(|(_, of)| i::HiddenArg {
+                    type_args: Vec::new(),
+                    kind: i::HiddenKind::Derived(i::DerivedKind::Cmp),
+                    of: *of,
+                    item: None,
+                    hidden: Vec::new(),
+                })
+                .collect();
+        }
+        expr(i::ExprKind::Call(invocation), INT, origin)
     }
     fn compare_part(
         &self,
@@ -281,19 +414,35 @@ impl Module<'_> {
                     }
                 }
                 i::Type::Named { .. } if self.out.enum_variants(ty).is_some() => {
-                    for (variant, declaration) in
-                        self.out.enum_variants(ty).unwrap().iter().enumerate()
-                    {
+                    let i::Type::Named { decl, args } = &self.out.types[ty] else {
+                        unreachable!()
+                    };
+                    let unit_success = self.sigs.prelude_result
+                        == Some(self.decl_order[decl.index()])
+                        && args
+                            .first()
+                            .is_some_and(|t| self.out.types[*t] == i::Type::Void);
+                    let variants = self.out.enum_variants(ty).unwrap();
+                    for (variant, declaration) in variants.iter().enumerate() {
                         let mut parts = Vec::new();
-                        for (field, declaration) in declaration.fields.iter().enumerate() {
+                        let field_count = if unit_success && variant == 0 {
+                            0
+                        } else {
+                            declaration.fields.len()
+                        };
+                        for field in 0..field_count {
                             let step = i::Step::Payload {
                                 variant: variant as u32,
                                 field: field as u32,
                             };
+                            let field_ty = self
+                                .out
+                                .enum_variant_field(ty, variant, field)
+                                .expect("enum variant field");
                             parts.extend(self.compare_part(
                                 &mut func,
-                                project(lhs.clone(), step.clone(), declaration.ty),
-                                project(rhs.clone(), step, declaration.ty),
+                                project(lhs.clone(), step.clone(), field_ty),
+                                project(rhs.clone(), step, field_ty),
                                 origin,
                             ));
                         }
@@ -436,7 +585,10 @@ impl Module<'_> {
                     let step = i::Step::Index {
                         index: Box::new(read(counter, INT, origin)),
                         check: i::IndexCheck {
-                            elem_may_be_null: false,
+                            elem_may_be_null: matches!(
+                                self.out.types[*element],
+                                i::Type::Optional(_) | i::Type::Param(_)
+                            ),
                         },
                     };
                     let stmts = self.compare_part(

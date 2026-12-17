@@ -132,10 +132,7 @@ mod tests {
                 "public type Box<T> = { value: T }",
                 "public generic native record",
             ),
-            (
-                "type Box<T extends Comparable> = { value: T }",
-                "capability constraint",
-            ),
+            ("type Box<T extends Json> = { value: T }", "constraint"),
         ] {
             let (hir, sigs, _) = checked(source);
             assert!(
@@ -148,17 +145,12 @@ mod tests {
                 sigs.errors
             );
         }
-        let (_, _, typed) = checked(
-            "type Box<T> = { value: T }; export fn ordered(left: Box<int>, right: Box<int>): bool { return left < right }",
+        let (hir, sigs, typed) = checked(
+            "export type Box<T extends Comparable> = { value: T }; export fn ordered(left: Box<int>, right: Box<int>): bool { return left < right }",
         );
-        assert!(
-            typed
-                .diagnostics
-                .iter()
-                .any(|d| d.message.contains("generic record") && d.code.0 == 2699),
-            "{:?}",
-            typed.diagnostics
-        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
     }
 
     #[test]

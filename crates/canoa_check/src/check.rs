@@ -3935,15 +3935,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         {
             return self.table.put(TypeData::Error);
         }
-        if matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
-            && matches!(&self.table.values[left_ty], TypeData::Named(def,_) if matches!(&self.sigs.defs[def].kind, DefKind::Record { type_params, .. } | DefKind::Enum { type_params, .. } if !type_params.is_empty()))
-        {
-            self.diagnostics.push(unsupported(
-                self.spans.exprs[id],
-                "Ordering a generic record or enum",
-            ));
-            return self.table.put(TypeData::Error);
-        }
         if matches!(op, BinOp::And | BinOp::Or) {
             self.bool(left, left_ty);
             self.bool(right, right_ty);
@@ -4066,10 +4057,25 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         if left_ty == right_ty
             && matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
-            && let TypeData::Named(def, _) = a
-            && matches!(self.sigs.defs[def].kind, DefKind::Enum { .. })
-            && self.ordering_problem(left_ty).is_none()
+            && matches!(
+                a,
+                TypeData::Tuple(_) | TypeData::Array(_) | TypeData::Named(..) | TypeData::Shape(_)
+            )
         {
+            if let Some(reason) = self.ordering_problem(left_ty) {
+                let mut diagnostic = diag(
+                    "not-comparable",
+                    self.spans.exprs[id],
+                    format!(
+                        "`{}` has no order: {reason}.",
+                        self.table.text(left_ty, self.sigs)
+                    ),
+                );
+                if let Some(fix) = self.constraint_fix(left_ty, 2, "Comparable") {
+                    diagnostic.fixes.push(fix);
+                }
+                self.diagnostics.push(diagnostic);
+            }
             return self.table.put(TypeData::Bool);
         }
         let equality_type = if self.table.fits(left_ty, right_ty) {

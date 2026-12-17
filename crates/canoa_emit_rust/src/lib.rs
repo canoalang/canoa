@@ -145,6 +145,25 @@ fn record_types(modules: &[ModuleMeta]) -> String {
             out.push_str("        cn_out.push_str(\" }\");\n");
         }
         out.push_str("    }\n}\n");
+        let cmp_trait = "crate::canoa::cn_rt::CnCompare";
+        let cmp_bounds = (0..fields.len())
+            .map(|index| format!("F{index}: {cmp_trait}"))
+            .collect::<Vec<_>>();
+        let cmp_head = if cmp_bounds.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", cmp_bounds.join(", "))
+        };
+        out.push_str(&format!(
+            "impl{cmp_head} {cmp_trait} for {name}{generic} {{\n    fn cn_cmp(&self, cn_other: &Self) -> i64 {{\n"
+        ));
+        for field in &fields {
+            let ident = printer::ident(field);
+            out.push_str(&format!(
+                "        let cn_c = {cmp_trait}::cn_cmp(&self.{ident}, &cn_other.{ident});\n        if cn_c != 0 {{ return cn_c; }}\n"
+            ));
+        }
+        out.push_str("        0\n    }\n}\n");
     }
     out
 }

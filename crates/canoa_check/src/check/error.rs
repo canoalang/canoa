@@ -86,7 +86,7 @@ mod tests {
             ),
             (
                 "export fn invalid() { _ = Error(\"x\") < Error(\"y\") }",
-                2317,
+                2321,
             ),
             ("export fn invalid() { _ = Error() }", 2303),
             ("export fn invalid() { _ = Error(1) }", 2121),

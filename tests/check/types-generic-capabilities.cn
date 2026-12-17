@@ -1,0 +1,82 @@
+export type Box<T> = { value: T }
+export type CompBox<T extends Comparable> = { value: T }
+export type HashBox<T extends Hashable> = { key: T }
+
+export enum Stage { Init, Done }
+export enum Token: string { Alpha = "alpha", Beta = "beta" }
+export enum Choice<T> { Empty, Value(value: T) }
+export enum OrderedEnum<T extends Comparable> { Low, High(value: T) }
+export enum Keyed<T extends Hashable> { None, Tag(key: T) }
+
+fn needComp<T extends Comparable>(value: T): bool {
+  return value == value
+}
+
+fn needHash<T extends Hashable>(value: T): bool {
+  return value == value
+}
+
+fn orderBoxes<T>(left: Box<T>, right: Box<T>): bool {
+  return left < right //~ not-comparable
+}
+
+fn orderEnums<T>(left: Choice<T>, right: Choice<T>): bool {
+  return left <= right //~ not-comparable
+}
+
+export fn checkComparableBounds<T>(unbounded: T, opt: int?, err: Error, boxOpt: Box<int?>, token: Token) {
+  _ = needComp(unbounded) //~ constraint-not-met
+  _ = needComp(opt) //~ constraint-not-met
+  _ = needComp(err) //~ constraint-not-met
+  _ = needComp(boxOpt) //~ constraint-not-met
+  _ = needComp(token)
+  _ = needComp(Stage.Init)
+  _ = needComp(1.5)
+}
+
+export fn checkHashableBounds<T>(
+  unbounded: T,
+  flt: float,
+  rec: Box<int>,
+  tup: [int, int],
+  arr: int[],
+  opt: int?,
+  err: Error,
+  choice: Choice<int>,
+) {
+  _ = needHash(unbounded) //~ constraint-not-met
+  _ = needHash(flt) //~ constraint-not-met
+  _ = needHash(rec) //~ constraint-not-met
+  _ = needHash(tup) //~ constraint-not-met
+  _ = needHash(arr) //~ constraint-not-met
+  _ = needHash(opt) //~ constraint-not-met
+  _ = needHash(err) //~ constraint-not-met
+  _ = needHash(choice) //~ constraint-not-met
+  _ = needHash(true)
+  _ = needHash(7)
+  _ = needHash("ok")
+  _ = needHash('a')
+  _ = needHash(Stage.Init)
+  _ = needHash(Token.Alpha)
+}
+
+export fn checkGenericContainerBounds<U>(
+  c1: CompBox<Error>, //~ constraint-not-met
+  c2: CompBox<U>, //~ constraint-not-met
+  h1: HashBox<float>, //~ constraint-not-met
+  h2: HashBox<Box<int>>, //~ constraint-not-met
+  o1: OrderedEnum<int?>, //~ constraint-not-met
+  k1: Keyed<int[]>, //~ constraint-not-met
+) {
+  _ = c1
+  _ = c2
+  _ = h1
+  _ = h2
+  _ = o1
+  _ = k1
+}
+
+export fn badRelations(a: Error, b: Error, x: CompBox<int>) {
+  _ = a < b //~ not-comparable
+  _ = x
+}

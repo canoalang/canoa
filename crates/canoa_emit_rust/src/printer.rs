@@ -615,6 +615,87 @@ impl Module<'_> {
         };
         scope.type_declaration_scoped(w, declaration);
         scope.display_conformance(w, id);
+        scope.comparison_conformance(w, id);
+    }
+    fn comparison_conformance(&self, w: &mut CodeWriter, id: canoa_ir::DeclId) {
+        let declaration = &self.ir.decls[id];
+        if matches!(
+            declaration.name,
+            Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
+        ) {
+            return;
+        }
+        let Some(cmp) = self.ir.items.iter().find_map(|item| match &item.kind {
+            ItemKind::Derived(derived)
+                if derived.kind == canoa_ir::DerivedKind::Cmp
+                    && matches!(self.ir.types[derived.of], Type::Named { decl, .. } if decl == id) =>
+            {
+                Some(derived)
+            }
+            _ => None,
+        }) else {
+            return;
+        };
+        let bindings: Vec<_> = declaration
+            .type_params
+            .iter()
+            .enumerate()
+            .map(|(index, parameter)| {
+                let mut bounds = Vec::new();
+                if cmp
+                    .func
+                    .type_params
+                    .get(index)
+                    .is_some_and(|p| p.constraints.comparable)
+                {
+                    bounds.push(self.rt("CnCompare"));
+                }
+                let name = spell(&parameter.name);
+                if bounds.is_empty() {
+                    name
+                } else {
+                    format!("{name}: {}", bounds.join(" + "))
+                }
+            })
+            .collect();
+        let generic = if bindings.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", bindings.join(", "))
+        };
+        let args: Vec<_> = declaration
+            .type_params
+            .iter()
+            .map(|p| spell(&p.name))
+            .collect();
+        let name = format!(
+            "{}{}",
+            spell(&declaration.name),
+            if args.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", args.join(", "))
+            }
+        );
+        w.newline();
+        w.text(&format!(
+            "impl{generic} {} for {name} {{",
+            self.rt("CnCompare")
+        ));
+        w.indented(|w| {
+            let (left, right) = if self.ir.classes[cmp.of] == canoa_ir::TypeClass::Plain {
+                ("self.clone()", "cn_other.clone()")
+            } else {
+                ("self", "cn_other")
+            };
+            w.newline();
+            w.text(&format!(
+                "fn cn_cmp(&self, cn_other: &Self) -> i64 {{ {}({left}, {right}) }}",
+                spell(&cmp.func.name)
+            ));
+        });
+        w.newline();
+        w.text("}");
     }
     fn display_conformance(&self, w: &mut CodeWriter, id: canoa_ir::DeclId) {
         let declaration = &self.ir.decls[id];
@@ -2668,8 +2749,8 @@ impl<'a> Body<'a> {
         }
     }
 
-    fn comparison_view(&self, element: TypeId, name: &str) -> String {
-        if self.m.ir.classes[element] == canoa_ir::TypeClass::Plain {
+    fn comparison_view(&self, param_ty: TypeId, element: TypeId, name: &str) -> String {
+        if self.m.ir.classes[param_ty] == canoa_ir::TypeClass::Plain {
             return format!("*{name}");
         }
         match self.ty(element) {
@@ -2680,13 +2761,22 @@ impl<'a> Body<'a> {
     }
     fn comparison_closure(&self, w: &mut CodeWriter, call: &Call, ordering: bool) {
         let element = call.type_args[0];
-        let name = self.callee_name(call.hidden[0].item.expect("comparison helper"));
-        w.text(&format!(
-            "|cn_a, cn_b| {name}({}, {}){}",
-            self.comparison_view(element, "cn_a"),
-            self.comparison_view(element, "cn_b"),
-            if ordering { ".cmp(&0)" } else { "" }
-        ));
+        let suffix = if ordering { ".cmp(&0)" } else { "" };
+        if let Some(item) = call.hidden[0].item {
+            let head = self.head(item);
+            let param_ty = head.locals[head.params[0].local].ty;
+            let name = self.callee_name(item);
+            w.text(&format!(
+                "|cn_a, cn_b| {name}({}, {}){suffix}",
+                self.comparison_view(param_ty, element, "cn_a"),
+                self.comparison_view(param_ty, element, "cn_b"),
+            ));
+        } else {
+            w.text(&format!(
+                "|cn_a, cn_b| {}cn_a, cn_b){suffix}",
+                self.rt("CnCompare::cn_cmp(")
+            ));
+        }
     }
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {

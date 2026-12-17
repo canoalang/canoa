@@ -1,0 +1,70 @@
+export type Box<T> = { value: T }
+export type ComparableBox<T extends Comparable> = { value: T }
+export type HashableBox<T extends Hashable> = { key: T }
+
+export enum Stage { Init, Ready, Done }
+export enum Token: string { Alpha = "alpha", Beta = "beta" }
+
+export enum Choice<T> { Empty, Pair(first: T, second: T) }
+export enum OrderedEnum<T extends Comparable> { Low, Peak(value: T), High(value: T) }
+export enum Keyed<T extends Hashable> { None, Tag(key: T) }
+
+export fn less<T extends Comparable>(left: T, right: T): bool {
+  return left < right
+}
+
+export fn relations<T extends Comparable>(left: T, right: T): bool[] {
+  return [
+    left < right,
+    left <= right,
+    left > right,
+    left >= right,
+    left == right,
+    left != right,
+  ]
+}
+
+export fn minPair<T extends Comparable>(left: T, right: T): T {
+  if (left <= right) {
+    return left
+  }
+  return right
+}
+
+export fn sortedCopy<T extends Comparable>(values: T[]): T[] {
+  return values.toSorted()
+}
+
+export fn sortMut<T extends Comparable>(values: T[]): T[] {
+  let copy = values
+  copy.sort()
+  return copy
+}
+
+export fn minItem<T extends Comparable & Display>(values: T[]): string {
+  const best = values.min()
+  if (best != null) {
+    return string(best)
+  }
+  return "none"
+}
+
+export fn maxItem<T extends Comparable & Display>(values: T[]): string {
+  const best = values.max()
+  if (best != null) {
+    return string(best)
+  }
+  return "none"
+}
+
+export fn sameHash<T extends Hashable>(left: T, right: T): bool {
+  return left == right
+}
+
+export fn diffHash<T extends Hashable>(left: T, right: T): bool {
+  return left != right
+}
+
+export fn unwrapKeyed<T extends Hashable>(left: Keyed<T>, right: Keyed<T>): bool {
+  return left == right
+}

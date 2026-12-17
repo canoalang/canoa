@@ -153,6 +153,7 @@ pub(crate) fn lower(
         eq_structural: Vec::new(),
         eq_finite: Vec::new(),
         cmp_fns: FxHashMap::default(),
+        cmp_other: FxHashMap::default(),
         cmp_types: Vec::new(),
         copy_other: FxHashMap::default(),
         default_other: FxHashMap::default(),
@@ -510,8 +511,10 @@ fn generic_parameters(parameters: &[h::TypeParamTy]) -> Vec<i::TypeParam> {
     parameters
         .iter()
         .map(|parameter| {
-            let equal = parameter.bounds.0 & 1 != 0;
-            let display = parameter.bounds.0 & 8 != 0;
+            let hashable = parameter.bounds.0 & (1 << 1) != 0;
+            let comparable = parameter.bounds.0 & (1 << 2) != 0;
+            let equal = parameter.bounds.0 & 1 != 0 || hashable || comparable;
+            let display = parameter.bounds.0 & (1 << 3) != 0;
             let mut needs = vec![i::HiddenParam {
                 kind: i::HiddenKind::Derived(i::DerivedKind::Copy),
                 unused: false,
@@ -519,6 +522,12 @@ fn generic_parameters(parameters: &[h::TypeParamTy]) -> Vec<i::TypeParam> {
             if equal {
                 needs.push(i::HiddenParam {
                     kind: i::HiddenKind::Derived(i::DerivedKind::Eq),
+                    unused: false,
+                });
+            }
+            if comparable {
+                needs.push(i::HiddenParam {
+                    kind: i::HiddenKind::Derived(i::DerivedKind::Cmp),
                     unused: false,
                 });
             }
@@ -534,6 +543,8 @@ fn generic_parameters(parameters: &[h::TypeParamTy]) -> Vec<i::TypeParam> {
                 name: i::Name::User(parameter.name.clone()),
                 constraints: i::CapSet {
                     equatable: equal,
+                    hashable,
+                    comparable,
                     display,
                     ..i::CapSet::default()
                 },
@@ -613,6 +624,7 @@ struct Module<'a> {
     eq_structural: Vec<i::TypeId>,
     eq_finite: Vec<bool>,
     cmp_fns: FxHashMap<i::TypeId, i::ItemRef>,
+    cmp_other: FxHashMap<h::DefId, i::OtherId>,
     cmp_types: Vec<i::TypeId>,
     copy_other: FxHashMap<h::DefId, i::OtherId>,
     default_other: FxHashMap<(h::DefId, u32), i::OtherId>,
@@ -2780,7 +2792,10 @@ impl<'a, 'b> Function<'a, 'b> {
             if matches!(
                 op,
                 h::BinOp::Lt | h::BinOp::Le | h::BinOp::Gt | h::BinOp::Ge
-            ) && self.ctx.out.enum_variants(lhs.ty).is_some()
+            ) && (matches!(
+                lhs_type,
+                i::Type::Param(_) | i::Type::Array(_) | i::Type::Tuple(_) | i::Type::Shape { .. }
+            ) || self.ctx.cmp_fns.contains_key(&lhs.ty))
             {
                 let comparison = self.ctx.compare(lhs, rhs, origin);
                 return i::Expr {
@@ -3223,7 +3238,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     type_args: Vec::new(),
                     kind: i::HiddenKind::Derived(i::DerivedKind::Cmp),
                     of: element,
-                    item: Some(self.ctx.cmp_fns[&element]),
+                    item: self.ctx.cmp_fns.get(&element).copied(),
                     hidden: Vec::new(),
                 });
             }
@@ -3386,7 +3401,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 type_args: Vec::new(),
                 kind: i::HiddenKind::Derived(i::DerivedKind::Cmp),
                 of: element,
-                item: Some(self.ctx.cmp_fns[&element]),
+                item: self.ctx.cmp_fns.get(&element).copied(),
                 hidden: Vec::new(),
             });
         }

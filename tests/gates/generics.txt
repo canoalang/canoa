@@ -1,2 +1,4 @@
 conformance/run/functions/generic-functions
+conformance/run/types/generic-comparable
 check/types-generic-functions.cn
+check/types-generic-capabilities.cn

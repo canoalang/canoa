@@ -59,14 +59,6 @@ impl BodyCheck<'_, '_> {
                     .enumerate()
                     .map(|(index, ty)| (*ty, Some(Part::Element(index))))
                     .collect(),
-                TypeData::Named(def, _)
-                    if ordered
-                        && matches!(&self.sigs.defs[&def].kind, DefKind::Record { type_params, .. } | DefKind::Enum { type_params, .. } if !type_params.is_empty()) =>
-                {
-                    return Some(
-                        "ordering a generic record or enum is not supported in this version".into(),
-                    );
-                }
                 TypeData::Named(def, arguments)
                     if matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. }) =>
                 {

@@ -1041,3 +1041,79 @@ extension Unicode.Scalar: CnShow {
     nonisolated public func cnShow(_ out: inout CnWriter) { out.write(self) }
     nonisolated public func cnShowInner(_ out: inout CnWriter) { out.write(cnTestQuote(String(self))) }
 }
+
+nonisolated public protocol CnCompare: CnEq {
+    func cnCmp(_ other: Self) -> Int
+}
+extension Bool: CnCompare {
+    nonisolated public func cnCmp(_ other: Bool) -> Int { self == other ? 0 : (other ? -1 : 1) }
+}
+extension Int: CnCompare {
+    nonisolated public func cnCmp(_ other: Int) -> Int { self < other ? -1 : (self > other ? 1 : 0) }
+}
+extension Double: CnCompare {
+    nonisolated public func cnCmp(_ other: Double) -> Int {
+        if self.isNaN { return other.isNaN ? 0 : 1 }
+        if other.isNaN { return -1 }
+        return self < other ? -1 : (self > other ? 1 : 0)
+    }
+}
+extension String: CnCompare {
+    nonisolated public func cnCmp(_ other: String) -> Int { cnStrCompare(self, other) }
+}
+extension Unicode.Scalar: CnCompare {
+    nonisolated public func cnCmp(_ other: Unicode.Scalar) -> Int { value < other.value ? -1 : (value > other.value ? 1 : 0) }
+}
+extension Never: CnCompare {
+    nonisolated public func cnCmp(_ other: Never) -> Int { cnUnreachable() }
+}
+extension Array: CnCompare where Element: CnCompare {
+    nonisolated public func cnCmp(_ other: Self) -> Int {
+        let limit = count < other.count ? count : other.count
+        for index in 0..<limit {
+            let order = self[index].cnCmp(other[index])
+            if order != 0 { return order }
+        }
+        return count < other.count ? -1 : (count > other.count ? 1 : 0)
+    }
+}
+extension CnTuple2: CnCompare where A: CnCompare, B: CnCompare {
+    nonisolated public func cnCmp(_ other: Self) -> Int {
+        let c0 = p0.cnCmp(other.p0); if c0 != 0 { return c0 }
+        return p1.cnCmp(other.p1)
+    }
+}
+extension CnTuple3: CnCompare where A: CnCompare, B: CnCompare, C: CnCompare {
+    nonisolated public func cnCmp(_ other: Self) -> Int {
+        let c0 = p0.cnCmp(other.p0); if c0 != 0 { return c0 }
+        let c1 = p1.cnCmp(other.p1); if c1 != 0 { return c1 }
+        return p2.cnCmp(other.p2)
+    }
+}
+extension CnTuple4: CnCompare where A: CnCompare, B: CnCompare, C: CnCompare, D: CnCompare {
+    nonisolated public func cnCmp(_ other: Self) -> Int {
+        let c0 = p0.cnCmp(other.p0); if c0 != 0 { return c0 }
+        let c1 = p1.cnCmp(other.p1); if c1 != 0 { return c1 }
+        let c2 = p2.cnCmp(other.p2); if c2 != 0 { return c2 }
+        return p3.cnCmp(other.p3)
+    }
+}
+extension CnTuple5: CnCompare where A: CnCompare, B: CnCompare, C: CnCompare, D: CnCompare, E: CnCompare {
+    nonisolated public func cnCmp(_ other: Self) -> Int {
+        let c0 = p0.cnCmp(other.p0); if c0 != 0 { return c0 }
+        let c1 = p1.cnCmp(other.p1); if c1 != 0 { return c1 }
+        let c2 = p2.cnCmp(other.p2); if c2 != 0 { return c2 }
+        let c3 = p3.cnCmp(other.p3); if c3 != 0 { return c3 }
+        return p4.cnCmp(other.p4)
+    }
+}
+extension CnTuple6: CnCompare where A: CnCompare, B: CnCompare, C: CnCompare, D: CnCompare, E: CnCompare, F: CnCompare {
+    nonisolated public func cnCmp(_ other: Self) -> Int {
+        let c0 = p0.cnCmp(other.p0); if c0 != 0 { return c0 }
+        let c1 = p1.cnCmp(other.p1); if c1 != 0 { return c1 }
+        let c2 = p2.cnCmp(other.p2); if c2 != 0 { return c2 }
+        let c3 = p3.cnCmp(other.p3); if c3 != 0 { return c3 }
+        let c4 = p4.cnCmp(other.p4); if c4 != 0 { return c4 }
+        return p5.cnCmp(other.p5)
+    }
+}

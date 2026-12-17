@@ -243,6 +243,37 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
         records.newline();
         records.text("}");
         records.newline();
+        let cmp = (0..fields.len())
+            .map(|index| format!("F{index}: CnCompare"))
+            .collect::<Vec<_>>();
+        let cmp_bounds = if cmp.is_empty() {
+            String::new()
+        } else {
+            format!(" where {}", cmp.join(", "))
+        };
+        records.text(&format!(
+            "extension {prefix}{name}: CnCompare{cmp_bounds} {{"
+        ));
+        records.indented(|w| {
+            w.newline();
+            w.text("nonisolated func cnCmp(_ other: Self) -> Int {");
+            w.indented(|w| {
+                for (index, field) in fields.iter().enumerate() {
+                    let field = swift_name(field);
+                    w.newline();
+                    w.text(&format!(
+                        "let cn_c{index} = self.{field}.cnCmp(other.{field}); if cn_c{index} != 0 {{ return cn_c{index} }}"
+                    ));
+                }
+                w.newline();
+                w.text("return 0");
+            });
+            w.newline();
+            w.text("}");
+        });
+        records.newline();
+        records.text("}");
+        records.newline();
     }
     let mut files = vec![
         w.finish(RUNTIME_FILE.into()),
@@ -422,6 +453,7 @@ impl<'a> File<'a> {
             w.text(&format!("extension {name}: Sendable where {bounds} {{}}"));
         }
         self.display_conformance(w, id);
+        self.comparison_conformance(w, id);
         let Some(derived) = self.ir.items.iter().find_map(|item| match &item.kind {
             ItemKind::Derived(derived)
                 if derived.kind == canoa_ir::DerivedKind::Eq
@@ -482,6 +514,67 @@ impl<'a> File<'a> {
                 } else {
                     w.text(&format!("{}(self, other)", self.fn_name(&derived.func)));
                 }
+            }
+            w.text(" }");
+        });
+        w.newline();
+        w.text("}");
+    }
+    fn comparison_conformance(&self, w: &mut CodeWriter, id: canoa_ir::DeclId) {
+        let declaration = &self.ir.decls[id];
+        let Some(derived) = self.ir.items.iter().find_map(|item| match &item.kind {
+            ItemKind::Derived(derived)
+                if derived.kind == canoa_ir::DerivedKind::Cmp
+                    && matches!(self.ir.types[derived.of], Type::Named { decl, .. } if decl == id) =>
+            {
+                Some(derived)
+            }
+            _ => None,
+        }) else {
+            return;
+        };
+        let name = self.top(&plain_name(&declaration.name));
+        let access = if declaration.vis == Vis::Public {
+            "public "
+        } else {
+            ""
+        };
+        w.newline();
+        let bounds = derived
+            .func
+            .type_params
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.constraints.comparable
+                    || p.needs.iter().any(|need| {
+                        need.kind == canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Cmp)
+                    })
+            })
+            .map(|(index, p)| {
+                let parameter = declaration.type_params.get(index).unwrap_or(p);
+                format!("{}: CnCompare", parameter_name(parameter))
+            })
+            .collect::<Vec<_>>();
+        let bounds = if bounds.is_empty() {
+            String::new()
+        } else {
+            format!(" where {}", bounds.join(", "))
+        };
+        w.text(&format!("extension {name}: CnCompare{bounds} {{"));
+        w.indented(|w| {
+            w.newline();
+            let other = if declaration.type_params.is_empty() {
+                name.as_str()
+            } else {
+                "Self"
+            };
+            w.text(&format!(
+                "nonisolated {access}func cnCmp(_ other: {other}) -> Int {{"
+            ));
+            if !self.empty_enums.contains(&id) {
+                w.text(" ");
+                w.text(&format!("{}(self, other)", self.fn_name(&derived.func)));
             }
             w.text(" }");
         });
@@ -2209,21 +2302,29 @@ impl<'a> Body<'a> {
                     self.expr(w, arg(call, 0));
                     w.text(").sorted(by: { ");
                 }
-                let name = self.file.fn_name(
-                    self.file
-                        .func_of(call.hidden[0].item.expect("comparison helper")),
-                );
-                w.text(&format!("{name}($0, $1) < 0 }})"));
+                if let Some(reference) = call.hidden[0].item
+                    && call.hidden[0].hidden.is_empty()
+                    && call.hidden[0].type_args.is_empty()
+                {
+                    let name = self.file.fn_name(self.file.func_of(reference));
+                    w.text(&format!("{name}($0, $1) < 0 }})"));
+                } else {
+                    w.text("$0.cnCmp($1) < 0 })");
+                }
             }
             Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
                 w.text("cnArrayExtreme(");
                 self.expr(w, arg(call, 0));
                 w.text(", ");
-                let name = self.file.fn_name(
-                    self.file
-                        .func_of(call.hidden[0].item.expect("comparison helper")),
-                );
-                w.text(&name);
+                if let Some(reference) = call.hidden[0].item
+                    && call.hidden[0].hidden.is_empty()
+                    && call.hidden[0].type_args.is_empty()
+                {
+                    let name = self.file.fn_name(self.file.func_of(reference));
+                    w.text(&name);
+                } else {
+                    w.text("{ $0.cnCmp($1) }");
+                }
                 w.text(if key == Intrinsic::ArrayMax {
                     ", true)"
                 } else {

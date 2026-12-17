@@ -24,7 +24,7 @@ export fn ambiguous() {
 }
 export enum Nullable { Value(n: int?), Empty }
 export fn unordered(a: Nullable, b: Nullable) {
-  print(a < b) //~ operator-types
+  print(a < b) //~ not-comparable
   let values: Nullable[] = [a, b]
   values.sort() //~ constraint-not-met
 }

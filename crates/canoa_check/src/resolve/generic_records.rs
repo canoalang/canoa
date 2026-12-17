@@ -166,6 +166,79 @@ fn equatable(ty: &Ty, owner: &[TypeParamTy], sigs: &Signatures, seen: &mut FxHas
     }
 }
 
+pub(crate) fn hashable(ty: &Ty, owner: &[TypeParamTy], sigs: &Signatures) -> bool {
+    match ty {
+        Ty::Error | Ty::Never | Ty::Bool | Ty::Int | Ty::Char | Ty::String => true,
+        Ty::Fixed(fixed) => !matches!(fixed, crate::Fixed::F32),
+        Ty::Param(i) => owner
+            .get(*i as usize)
+            .is_some_and(|p| p.bounds.0 & (1 << 1) != 0),
+        Ty::Named(def, _) => matches!(
+            sigs.defs.get(def).map(|d| &d.kind),
+            Some(DefKind::Enum { variants, .. }) if variants.iter().all(|v| v.fields.is_empty())
+        ),
+        _ => false,
+    }
+}
+
+pub(crate) fn comparable(
+    ty: &Ty,
+    owner: &[TypeParamTy],
+    sigs: &Signatures,
+    seen: &mut FxHashSet<Ty>,
+) -> bool {
+    if matches!(
+        ty,
+        Ty::Named(def, _)
+            if sigs.defs.get(def).is_some_and(|d| {
+                matches!(&d.kind, DefKind::Record { type_params, .. } if !type_params.is_empty())
+            }) && recursive_record(*def, sigs)
+    ) {
+        return false;
+    }
+    if !seen.insert(ty.clone()) {
+        return true;
+    }
+    if matches!(ty, Ty::Named(def, args) if sigs.prelude_error == Some(*def) && args.is_empty()) {
+        return false;
+    }
+    match ty {
+        Ty::Error
+        | Ty::Never
+        | Ty::Bool
+        | Ty::Int
+        | Ty::Float
+        | Ty::Fixed(_)
+        | Ty::Char
+        | Ty::String => true,
+        Ty::Param(i) => owner
+            .get(*i as usize)
+            .is_some_and(|p| p.bounds.0 & (1 << 2) != 0),
+        Ty::Array(inner) => comparable(inner, owner, sigs, seen),
+        Ty::Tuple(parts) => parts.iter().all(|ty| comparable(ty, owner, sigs, seen)),
+        Ty::Shape(fields) => fields
+            .iter()
+            .all(|(_, ty)| comparable(ty, owner, sigs, seen)),
+        Ty::Named(def, args) => match sigs.defs.get(def).map(|d| &d.kind) {
+            Some(DefKind::Record { fields, .. }) => fields
+                .iter()
+                .all(|f| comparable(&substitute_ty(&f.ty, args), owner, sigs, seen)),
+            Some(DefKind::Enum { variants, .. }) => variants
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| {
+                    sigs.prelude_result != Some(*def)
+                        || *index != 0
+                        || args.first() != Some(&Ty::Void)
+                })
+                .flat_map(|(_, v)| &v.fields)
+                .all(|f| comparable(&substitute_ty(&f.ty, args), owner, sigs, seen)),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// `void` is a return type or the success argument of the core Task/Result types.
 pub(crate) fn invalid_void_type(ty: &Ty, allow_void: bool, sigs: &Signatures) -> bool {
     let mut pending = vec![(ty, allow_void)];
@@ -247,6 +320,26 @@ pub(crate) fn argument_errors(
                             "constraint-not-met",
                             format!(
                                 "Type argument for `{}` of `{}` needs `Equatable`.",
+                                parameter.name, decl.name
+                            ),
+                        ));
+                    }
+                    if parameter.bounds.0 & (1 << 1) != 0 && !hashable(argument, owner, sigs) {
+                        errors.push((
+                            "constraint-not-met",
+                            format!(
+                                "Type argument for `{}` of `{}` needs `Hashable`.",
+                                parameter.name, decl.name
+                            ),
+                        ));
+                    }
+                    if parameter.bounds.0 & (1 << 2) != 0
+                        && !comparable(argument, owner, sigs, &mut FxHashSet::default())
+                    {
+                        errors.push((
+                            "constraint-not-met",
+                            format!(
+                                "Type argument for `{}` of `{}` needs `Comparable`.",
                                 parameter.name, decl.name
                             ),
                         ));

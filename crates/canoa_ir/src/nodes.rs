@@ -152,64 +152,91 @@ pub struct Test {
 impl FileIr {
     /// TYP7's greatest solution for Comparable on the implemented data types.
     pub fn comparable_types(&self) -> Vec<bool> {
-        let mut capable = vec![true; self.types.len()];
-        let mut parents = vec![Vec::new(); self.types.len()];
-        let mut bad = Vec::new();
-        for (ty, kind) in self.types.iter() {
-            let parts = match kind {
+        self.comparable_types_for(&[])
+    }
+
+    pub fn comparable_types_for(&self, type_params: &[TypeParam]) -> Vec<bool> {
+        fn eval_ty(
+            ir: &FileIr,
+            ty: TypeId,
+            env: &[bool],
+            active: &mut canoa_base::FxHashSet<(DeclId, Vec<bool>)>,
+            memo: &mut canoa_base::FxHashMap<(DeclId, Vec<bool>), bool>,
+            cycled: &mut bool,
+        ) -> bool {
+            match &ir.types[ty] {
                 Type::Void
                 | Type::Never
                 | Type::Bool
                 | Type::Int
                 | Type::Float
                 | Type::String
-                | Type::Char => Vec::new(),
-                Type::Array(element) => vec![*element],
-                Type::Tuple(parts) => parts.clone(),
-                Type::Named { decl, .. } if matches!(self.decls[*decl].kind, DeclKind::Opaque) => {
-                    capable[ty.0 as usize] = false;
-                    bad.push(ty);
-                    Vec::new()
-                }
-                Type::Named { decl, .. }
-                    if matches!(self.decls[*decl].kind, DeclKind::Enum { .. }) =>
-                {
-                    self.decls[*decl]
-                        .kind
-                        .fields()
-                        .map(|field| field.ty)
-                        .collect()
-                }
-                Type::Named { decl, .. } if !self.decls[*decl].type_params.is_empty() => {
-                    capable[ty.0 as usize] = false;
-                    bad.push(ty);
-                    Vec::new()
-                }
-                Type::Named { .. } | Type::Shape { .. } => self
-                    .record_fields(ty)
-                    .unwrap_or_default()
+                | Type::Char => true,
+                Type::Array(element) => eval_ty(ir, *element, env, active, memo, cycled),
+                Type::Tuple(parts) | Type::Shape { args: parts, .. } => parts
                     .iter()
-                    .map(|field| field.ty)
-                    .collect(),
-                Type::Param(_) | Type::Optional(_) => {
-                    capable[ty.0 as usize] = false;
-                    bad.push(ty);
-                    Vec::new()
+                    .all(|part| eval_ty(ir, *part, env, active, memo, cycled)),
+                Type::Param(index) => env.get(*index as usize).copied().unwrap_or(false),
+                Type::Optional(_) => false,
+                Type::Named { decl, args } => {
+                    let arg_caps: Vec<bool> = args
+                        .iter()
+                        .map(|arg| eval_ty(ir, *arg, env, active, memo, cycled))
+                        .collect();
+                    eval_decl(ir, *decl, arg_caps, active, memo, cycled)
                 }
+            }
+        }
+
+        fn eval_decl(
+            ir: &FileIr,
+            decl: DeclId,
+            arg_caps: Vec<bool>,
+            active: &mut canoa_base::FxHashSet<(DeclId, Vec<bool>)>,
+            memo: &mut canoa_base::FxHashMap<(DeclId, Vec<bool>), bool>,
+            parent_cycled: &mut bool,
+        ) -> bool {
+            let key = (decl, arg_caps);
+            if let Some(&cached) = memo.get(&key) {
+                return cached;
+            }
+            if !active.insert(key.clone()) {
+                *parent_cycled = true;
+                return true;
+            }
+            let mut sub_cycled = false;
+            let result = match &ir.decls[decl].kind {
+                DeclKind::Opaque => false,
+                DeclKind::Record { fields } => fields
+                    .iter()
+                    .all(|field| eval_ty(ir, field.ty, &key.1, active, memo, &mut sub_cycled)),
+                DeclKind::Enum { variants, .. } => variants
+                    .iter()
+                    .flat_map(|variant| &variant.fields)
+                    .all(|field| eval_ty(ir, field.ty, &key.1, active, memo, &mut sub_cycled)),
             };
-            for part in parts {
-                parents[part.0 as usize].push(ty);
+            active.remove(&key);
+            if !sub_cycled || !result {
+                memo.insert(key, result);
+            } else {
+                *parent_cycled = true;
             }
+            result
         }
-        while let Some(ty) = bad.pop() {
-            for parent in &parents[ty.0 as usize] {
-                if capable[parent.0 as usize] {
-                    capable[parent.0 as usize] = false;
-                    bad.push(*parent);
-                }
-            }
-        }
-        capable
+
+        let env: Vec<bool> = type_params
+            .iter()
+            .map(|p| p.constraints.comparable)
+            .collect();
+        let mut active = canoa_base::FxHashSet::default();
+        let mut memo = canoa_base::FxHashMap::default();
+        self.types
+            .iter()
+            .map(|(ty, _)| {
+                let mut cycled = false;
+                eval_ty(self, ty, &env, &mut active, &mut memo, &mut cycled)
+            })
+            .collect()
     }
 
     pub fn shape_names(&self) -> Vec<Box<[Box<str>]>> {

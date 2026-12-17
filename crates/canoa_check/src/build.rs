@@ -466,25 +466,7 @@ impl<'a> Builder<'a> {
             None => Vec::new(),
         };
         if user {
-            for parameter in &type_params {
-                for &bound in &parameter.bounds {
-                    let text = self.text(bound);
-                    if matches!(text, TypeText::Missing) {
-                        continue;
-                    }
-                    let name = match &text {
-                        TypeText::Named { path, args } if path.len() == 1 && args.is_empty() => {
-                            Some(path[0].as_ref())
-                        }
-                        _ => None,
-                    };
-                    match name {
-                        Some("Equatable" | "Display") => {},
-                        Some(name @ ("Hashable" | "Comparable" | "Json")) => self.diagnostics.push(unsupported(self.type_spans[bound], &format!("A generic `{name}` constraint"))),
-                        _ => self.diagnostics.push(diag("constraint-not-met", self.type_spans[bound], "A user type parameter is constrained by Equatable, Hashable, Comparable, Display or Json.")),
-                    }
-                }
-            }
+            self.check_generic_bounds(&type_params, "A generic");
         }
         if user && vis == Vis::Public && !type_params.is_empty() {
             self.diagnostics
@@ -685,6 +667,35 @@ impl<'a> Builder<'a> {
             out.push(TypeParam { name, bounds });
         }
         out
+    }
+
+    fn check_generic_bounds(&mut self, type_params: &[TypeParam], scope: &str) {
+        for parameter in type_params {
+            for &bound in &parameter.bounds {
+                let text = self.text(bound);
+                if matches!(text, TypeText::Missing) {
+                    continue;
+                }
+                let name = match &text {
+                    TypeText::Named { path, args } if path.len() == 1 && args.is_empty() => {
+                        Some(path[0].as_ref())
+                    }
+                    _ => None,
+                };
+                match name {
+                    Some("Equatable" | "Hashable" | "Comparable" | "Display") => {}
+                    Some("Json") => self.diagnostics.push(unsupported(
+                        self.type_spans[bound],
+                        &format!("{scope} `Json` constraint"),
+                    )),
+                    _ => self.diagnostics.push(diag(
+                        "constraint-not-met",
+                        self.type_spans[bound],
+                        "A user type parameter is constrained by Equatable, Hashable, Comparable, Display or Json.",
+                    )),
+                }
+            }
+        }
     }
 
     fn param_text(&self, param: &TypeParam) -> TypeParamText {
@@ -1168,21 +1179,7 @@ impl<'a> Builder<'a> {
             if vis == Vis::Public {
                 self.later(node, "A public generic native record");
             }
-            for parameter in &type_params {
-                for &bound in &parameter.bounds {
-                    match self.text(bound) {
-                        TypeText::Named { path, args }
-                            if path.len() == 1
-                                && args.is_empty()
-                                && matches!(path[0].as_ref(), "Equatable" | "Display") => {}
-                        TypeText::Missing => {}
-                        _ => self.diagnostics.push(unsupported(
-                            self.type_spans[bound],
-                            "This generic record capability constraint",
-                        )),
-                    }
-                }
-            }
+            self.check_generic_bounds(&type_params, "A generic record");
         }
         let texts = fields
             .iter()
@@ -1237,21 +1234,7 @@ impl<'a> Builder<'a> {
             if vis == Vis::Public {
                 self.later(node, "A public generic native enum");
             }
-            for parameter in &type_params {
-                for &bound in &parameter.bounds {
-                    match self.text(bound) {
-                        TypeText::Named { path, args }
-                            if path.len() == 1
-                                && args.is_empty()
-                                && matches!(path[0].as_ref(), "Equatable" | "Display") => {}
-                        TypeText::Missing => {}
-                        _ => self.diagnostics.push(unsupported(
-                            self.type_spans[bound],
-                            "This generic enum capability constraint",
-                        )),
-                    }
-                }
-            }
+            self.check_generic_bounds(&type_params, "A generic enum");
         }
         let raw = self.child(node, is_type_kind).map(|ty| self.ty(ty));
         let mut variants = Vec::new();

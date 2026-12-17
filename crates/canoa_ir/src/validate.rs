@@ -151,9 +151,10 @@ pub fn validate(ir: &FileIr) {
                 item.origin,
             ),
             ItemKind::Fn(f) | ItemKind::Derived(Derived { func: f, .. }) => {
+                let fn_comparable = ir.comparable_types_for(&f.type_params);
                 let mut v = Visitor::new(
                     ir,
-                    &comparable,
+                    &fn_comparable,
                     &f.locals,
                     &f.labels,
                     Some(f.result),
@@ -178,7 +179,7 @@ pub fn validate(ir: &FileIr) {
                 {
                     v.ty(derived.of, item.origin);
                     if derived.kind == DerivedKind::Cmp {
-                        require(comparable[derived.of.0 as usize], "V3", item.origin);
+                        require(v.comparable[derived.of.0 as usize], "V3", item.origin);
                     }
                     require(
                         f.params.len()
@@ -886,7 +887,11 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     "V3",
                     origin,
                 );
-                require(kind != DerivedKind::Cmp, "V3", origin);
+                require(
+                    kind != DerivedKind::Cmp || self.ir.types[argument.of] == Type::Never,
+                    "V3",
+                    origin,
+                );
             }
         }
     }
