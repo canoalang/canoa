@@ -41,6 +41,49 @@ impl Pass<'_> {
             decls: self.decls,
         };
         match pattern {
+            Pattern::Or(parts) => {
+                // Bind each name once, then initialize it from the first
+                // matching alternative. The arm guard runs after this choice.
+                let mut locals = Vec::new();
+                let mut choices = Vec::new();
+                for part in parts {
+                    let test = crate::matching::scalar_test(schema, part, subject, subject.origin);
+                    let mut bindings = self.pattern_bindings(part, subject);
+                    Self::binding_assignments(&mut bindings, &mut locals);
+                    choices.push((test, Block { stmts: bindings }));
+                }
+                let mut otherwise = Block {
+                    stmts: vec![statement(StmtKind::Unreachable, subject.origin)],
+                };
+                for (index, (cond, then)) in choices.into_iter().rev().enumerate() {
+                    if index == 0 && matches!(cond.kind, ExprKind::Lit(Lit::Bool(true))) {
+                        otherwise = then;
+                        continue;
+                    }
+                    otherwise = Block {
+                        stmts: vec![statement(
+                            StmtKind::If {
+                                cond,
+                                then,
+                                els: otherwise,
+                            },
+                            subject.origin,
+                        )],
+                    };
+                }
+                let mut declarations: Vec<_> = locals
+                    .into_iter()
+                    .map(|local| {
+                        self.locals[local].kind = LocalKind::Temp;
+                        statement(
+                            StmtKind::Let { local, init: None },
+                            self.locals[local].origin,
+                        )
+                    })
+                    .collect();
+                declarations.extend(otherwise.stmts);
+                declarations
+            }
             Pattern::Tuple(parts) => parts
                 .iter_mut()
                 .enumerate()
@@ -56,6 +99,37 @@ impl Pass<'_> {
                 .collect(),
             _ => self.scalar_binding(pattern, subject).into_iter().collect(),
         }
+    }
+
+    fn binding_assignments(stmts: &mut Vec<Stmt>, locals: &mut Vec<LocalId>) {
+        let mut kept = Vec::new();
+        for mut stmt in std::mem::take(stmts) {
+            match &mut stmt.kind {
+                StmtKind::Let { local, init } => {
+                    if !locals.contains(local) {
+                        locals.push(*local);
+                    }
+                    let Some(value) = init.take() else { continue };
+                    stmt.kind = StmtKind::Assign {
+                        place: Place {
+                            root: Root::Local(*local),
+                            steps: Vec::new(),
+                        },
+                        op: None,
+                        value,
+                        mark: plain(),
+                        scratch: Scratch::default(),
+                    };
+                }
+                StmtKind::If { then, els, .. } => {
+                    Self::binding_assignments(&mut then.stmts, locals);
+                    Self::binding_assignments(&mut els.stmts, locals);
+                }
+                _ => {}
+            }
+            kept.push(stmt);
+        }
+        *stmts = kept;
     }
 
     pub(super) fn guard_expr(&mut self, guard: &mut Expr, prefix: &mut Vec<Stmt>) {

@@ -1,0 +1,13 @@
+export fn names(value: [int, int]): int {
+  return match (value) { [0, a] | [b, 0] => a, _ => 0 } //~ alternative-bindings
+}
+export fn types(value: [int, string]): int {
+  return match (value) { [x, "yes"] | [0, x] => x, _ => 0 } //~ alternative-bindings
+}
+export fn readOnly(value: [int, int]) {
+  match (value) { [0, x] | [_, x] => { x = 1; print(x) } } //~ assign-to-read-only
+}
+export fn scoped(value: [int, int]) {
+  match (value) { [0, x] | [_, x] => print(x) }
+  print(x) //~ use-before-declaration
+}

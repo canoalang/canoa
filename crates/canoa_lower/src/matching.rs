@@ -157,7 +157,7 @@ pub(crate) fn guard_fallthrough(
     )
 }
 
-fn scalar_test(
+pub(crate) fn scalar_test(
     schema: PatternTypes<'_>,
     pattern: &Pattern,
     subject: &Expr,
@@ -273,10 +273,18 @@ fn scalar_test(
             }
             tests
                 .into_iter()
-                .reduce(|lhs, rhs| Expr {
-                    kind: ExprKind::And(Box::new(lhs), Box::new(rhs)),
-                    ty: boolean,
-                    origin,
+                .reduce(|lhs, rhs| {
+                    if matches!(lhs.kind, ExprKind::Lit(Lit::Bool(true))) {
+                        rhs
+                    } else if matches!(rhs.kind, ExprKind::Lit(Lit::Bool(true))) {
+                        lhs
+                    } else {
+                        Expr {
+                            kind: ExprKind::And(Box::new(lhs), Box::new(rhs)),
+                            ty: boolean,
+                            origin,
+                        }
+                    }
                 })
                 .unwrap_or(Expr {
                     kind: ExprKind::Lit(Lit::Bool(true)),
@@ -289,10 +297,18 @@ fn scalar_test(
                 .iter()
                 .map(|part| scalar_test(schema, part, subject, origin));
             let first = tests.next().expect("nonempty alternatives");
-            tests.fold(first, |lhs, rhs| Expr {
-                kind: ExprKind::Or(Box::new(lhs), Box::new(rhs)),
-                ty: boolean,
-                origin,
+            tests.fold(first, |lhs, rhs| {
+                if matches!(lhs.kind, ExprKind::Lit(Lit::Bool(true))) {
+                    lhs
+                } else if matches!(rhs.kind, ExprKind::Lit(Lit::Bool(true))) {
+                    rhs
+                } else {
+                    Expr {
+                        kind: ExprKind::Or(Box::new(lhs), Box::new(rhs)),
+                        ty: boolean,
+                        origin,
+                    }
+                }
             })
         }
         _ => unreachable!("V14: guard fallthrough pattern preparation is pending"),
@@ -350,7 +366,7 @@ pub(crate) fn value_test(pattern: &Pattern) -> bool {
         | Pattern::Lit(Lit::Str(_))
         | Pattern::Tuple(_)
         | Pattern::Record(_) => true,
-        Pattern::Or(parts) => parts.iter().any(value_test),
+        Pattern::Or(parts) => !pattern.is_scalar() || parts.iter().any(value_test),
         _ => false,
     }
 }
@@ -362,14 +378,7 @@ pub(crate) fn scalar_or_unit_pattern(pattern: &Pattern) -> bool {
         | Pattern::Lit(Lit::Str(_)) => true,
         Pattern::Tuple(parts) => parts.iter().all(scalar_or_unit_pattern),
         Pattern::Record(fields) => fields.iter().all(|(_, part)| scalar_or_unit_pattern(part)),
-        Pattern::Or(parts) => parts.iter().all(|part| {
-            matches!(
-                part,
-                Pattern::Null
-                    | Pattern::Lit(Lit::Bool(_) | Lit::Int(_) | Lit::Float(_) | Lit::Str(_))
-                    | Pattern::Variant { payload: None, .. }
-            )
-        }),
+        Pattern::Or(parts) => parts.iter().all(scalar_or_unit_pattern),
         _ => pattern.is_scalar(),
     }
 }

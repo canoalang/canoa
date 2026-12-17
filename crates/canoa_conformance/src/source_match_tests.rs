@@ -37,6 +37,12 @@ fn source_structural_matches_run_on_all_native_profiles() {
     run_source_profiles("types/match-structural", "CANOA_STRUCT_MATCH_OUT");
 }
 
+#[test]
+#[ignore = "requires all native toolchains; exercised explicitly for binding alternatives"]
+fn source_alternative_matches_run_on_all_native_profiles() {
+    run_source_profiles("types/match-alternatives", "CANOA_OR_MATCH_OUT");
+}
+
 fn run_source_profiles(name: &str, out_var: &str) {
     let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
     let mut case = crate::cases::load(&tests)

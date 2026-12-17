@@ -1,0 +1,41 @@
+type Data = { values: int[] }
+type Choice = { left: Data?, right: Data? }
+fn subject(value: [int, int, int]): [int, int, int] { print("subject"); return value }
+fn guard(flag: bool): bool { print("guard"); return flag }
+fn index(): int { print("index"); return 0 }
+fn choose(value: [int, int, int], flag: bool): int {
+  return match (subject(value)) { [0, x, _] | [_, _, x] if (guard(flag)) => x, _ => 99 }
+}
+fn unguarded(value: [int, int, int]): int {
+  return match (value) { [0, x, _] | [_, _, x] => x }
+}
+fn prefixed(value: [int, int, int], flags: bool[]): int {
+  return match (value) { [0, x, _] | [_, _, x] if (flags[index()]) => x, _ => 99 }
+}
+fn nested(value: [[int, int, int], [bool, string, string]]): string {
+  return match (value) { [[0, x, _] | [_, _, x], [true, y, _] | [_, _, y]] if (x > 0) => y, _ => "none" }
+}
+fn copied(value: Choice, flag: bool): int[] {
+  return match (value) { { left: { values: x } } | { right: { values: x } } if (guard(flag)) => x, _ => [] }
+}
+fn leaving(value: [int, int, int]): int {
+  return match (value) { [0, x, _] | [_, _, x] => { return x } }
+}
+fn nullable(value: [int?, int?]): int {
+  return match (value) { [null, x] | [x, null] if (x != null) => x, _ => -1 }
+}
+
+export fn main() {
+  print(choose([0, 7, 9], true)); print(choose([1, 7, 9], true)); print(choose([0, 7, 9], false))
+  print(unguarded([0, 7, 9])); print(unguarded([1, 7, 9]))
+  print(prefixed([0, 7, 9], [true])); print(prefixed([0, 7, 9], [false]))
+  print(nested([[0, 7, 9], [true, "left", "right"]])); print(nested([[1, 7, 9], [false, "left", "right"]]))
+  const both: Choice = { left: { values: [1] }, right: { values: [2, 3] } }
+  let a = copied(both, true); a.push(4)
+  print(a.length); print(both.left!.values.length)
+  const b = copied({ left: null, right: { values: [2, 3] } }, true); print(b.length)
+  const c = copied(both, false); print(c.length)
+  const d = copied({ left: null, right: null }, true); print(d.length)
+  print(leaving([0, 7, 9])); print(leaving([1, 7, 9]))
+  print(nullable([null, 7])); print(nullable([7, null])); print(nullable([null, null])); print(nullable([7, 8]))
+}

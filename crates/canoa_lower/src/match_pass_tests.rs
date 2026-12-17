@@ -443,3 +443,62 @@ fn copied_bindings_keep_their_reported_copy_site_after_native_preparation() {
         assert_eq!(prepared.copies[0].reason, CopyReason::UsedLater);
     }
 }
+
+#[test]
+fn alternative_binding_copies_keep_each_reported_site() {
+    fn copies(
+        pattern: &mut Pattern,
+        locals: &canoa_base::IdVec<LocalId, Local>,
+        sites: &mut Vec<CopySite>,
+    ) {
+        match pattern {
+            Pattern::Bind { local, mark } => {
+                *mark = BindMark::Copied(CopyReason::UsedLater);
+                sites.push(CopySite {
+                    origin: locals[*local].origin,
+                    ty: locals[*local].ty,
+                    reason: CopyReason::UsedLater,
+                    in_loop: false,
+                    targets: TargetSet::ALL,
+                });
+            }
+            Pattern::Or(parts) | Pattern::Tuple(parts) => {
+                for part in parts {
+                    copies(part, locals, sites);
+                }
+            }
+            Pattern::Record(fields) => {
+                for (_, part) in fields {
+                    copies(part, locals, sites);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut ir = from_source(
+        "type Data = { values: int[] }; type R = { left: Data?, right: Data? }; export fn f(value: R, flag: bool): int { return match (value) { { left: { values: x } } | { right: { values: x } } if (flag) => x.length, _ => 0 } }",
+    );
+    let f = func(&mut ir);
+    let arms = f
+        .body
+        .stmts
+        .iter_mut()
+        .find_map(|stmt| match &mut stmt.kind {
+            StmtKind::Return(Some(Expr {
+                kind: ExprKind::Match { arms, .. },
+                ..
+            })) => Some(arms),
+            _ => None,
+        })
+        .expect("canonical alternative match");
+    let mut sites = Vec::new();
+    copies(&mut arms[0].pattern, &f.locals, &mut sites);
+    assert_eq!(sites.len(), 2);
+    ir.copies.extend(sites);
+    validate(&ir);
+    for target in Target::ALL {
+        let prepared = crate::legalize(&ir, crate::caps(target));
+        validate(&prepared);
+        assert_eq!(prepared.copies.len(), 2);
+    }
+}

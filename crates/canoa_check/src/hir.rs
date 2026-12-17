@@ -464,7 +464,7 @@ pub(crate) fn scalar_match_pattern(pats: &IdVec<PatId, Pat>, pat: PatId) -> bool
         Pat::Record(fields) => fields
             .iter()
             .all(|(_, part)| scalar_match_pattern(pats, *part)),
-        Pat::Or(parts) => parts.iter().all(|part| literal(*part)),
+        Pat::Or(parts) => parts.iter().all(|part| scalar_match_pattern(pats, *part)),
         _ => literal(pat),
     }
 }

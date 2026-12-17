@@ -214,7 +214,9 @@ fn scalar_arms<'a>(
             if complete {
                 return false;
             }
-            if let Pattern::Or(parts) = pattern {
+            if let Pattern::Or(parts) = pattern
+                && !parts.iter().any(crate::matching::has_bindings)
+            {
                 let mut unique = Vec::new();
                 for part in std::mem::take(parts) {
                     if !covered.contains(&part) && !unique.contains(&part) {
