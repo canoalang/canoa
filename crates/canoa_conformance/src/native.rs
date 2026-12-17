@@ -782,10 +782,18 @@ pub fn build_benchmark(
             ])
         }
         Target::Rust => {
+            // Match the executable path below even when the caller sets CARGO_TARGET_DIR.
             run(
                 dir,
                 "cargo",
-                &["+stable", "build", "--release", "--offline"],
+                &[
+                    "+stable",
+                    "build",
+                    "--release",
+                    "--offline",
+                    "--target-dir",
+                    "target",
+                ],
             )?;
             let product = if reference {
                 "bench-reference"
@@ -1056,7 +1064,14 @@ mod tests {
                 Target::Rust => {
                     assert_eq!(
                         commands[0].1,
-                        ["+stable", "build", "--release", "--offline"]
+                        [
+                            "+stable",
+                            "build",
+                            "--release",
+                            "--offline",
+                            "--target-dir",
+                            "target"
+                        ]
                     );
                     assert!(
                         launches[0]
