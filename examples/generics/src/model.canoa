@@ -1,0 +1,6 @@
+export type User = { name: string }
+export type Box<T> = { value: T }
+
+export fn wrap<T>(value: T): Box<T> {
+  return { value: value }
+}

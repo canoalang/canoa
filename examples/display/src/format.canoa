@@ -1,0 +1,9 @@
+export type Box<T> = { value: T }
+
+export fn describe<T extends Display>(value: T): string {
+  return `Value: ${value}`
+}
+
+export fn describeBox<T extends Display>(value: Box<T>): string {
+  return describe(value)
+}

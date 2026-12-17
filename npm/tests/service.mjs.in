@@ -1,0 +1,57 @@
+import { Service } from SERVICE_MODULE;
+import assert from 'node:assert/strict';
+import { writeFile, chmod } from 'node:fs/promises';
+import path from 'node:path';
+const binary = path.join(process.cwd(), 'fake-service');
+await writeFile(binary, `#!/usr/bin/env node
+let buffer = Buffer.alloc(0), requests = [];
+const mode = process.env.FAKE_SERVICE_SCENARIO;
+function send(id, result) {
+  const body = Buffer.from(JSON.stringify({jsonrpc:'2.0',id,result}));
+  const frame = Buffer.concat([Buffer.from('Content-Length: '+body.length+'\\r\\n\\r\\n'),body]);
+  for (const byte of frame) process.stdout.write(Buffer.from([byte]));
+}
+process.stdin.on('data', chunk => {
+  buffer = Buffer.concat([buffer,chunk]);
+  while (true) {
+    const head = buffer.indexOf('\\r\\n\\r\\n');
+    if (head < 0) return;
+    const length = Number(/Content-Length: *(\\d+)/i.exec(buffer.subarray(0,head).toString())[1]);
+    if (buffer.length < head+4+length) return;
+    const message = JSON.parse(buffer.subarray(head+4,head+4+length));
+    buffer = buffer.subarray(head+4+length);
+    if (message.method === 'shutdown') { send(message.id,null); process.exit(0); }
+    requests.push(message);
+    if (requests.length < 2) continue;
+    if (mode === 'crash') process.exit(7);
+    if (mode === 'invalid-json') { process.stdout.write('Content-Length: 1\\r\\n\\r\\n{'); return; }
+    if (mode === 'missing-header') { process.stdout.write('Other: 1\\r\\n\\r\\nx'); return; }
+    if (mode === 'null-json') { process.stdout.write('Content-Length: 4\\r\\n\\r\\nnull'); return; }
+    for (const request of requests.reverse()) send(request.id, request.params.value);
+    requests = [];
+  }
+});
+`);
+await chmod(binary, 0o755);
+process.env.CANOA_BINARY = binary;
+const bounded = promise => Promise.race([promise, new Promise((_, reject) => {
+  const timeout = setTimeout(() => reject(new Error('service client left a request pending')), 3000);
+  timeout.unref();
+})]);
+for (const scenario of ['invalid-json', 'missing-header', 'null-json', 'crash', 'fragmented']) {
+  if (process.env.CANOA_PLUGIN_TRACE) console.error('scenario', scenario);
+  process.env.FAKE_SERVICE_SCENARIO = scenario;
+  const service = new Service(process.cwd());
+  const results = await bounded(Promise.allSettled([
+    service.request('first', { value: 'α' }), service.request('second', { value: 'β' }),
+  ]));
+  if (scenario === 'fragmented') {
+    assert.deepEqual(results, [{status:'fulfilled',value:'α'}, {status:'fulfilled',value:'β'}]);
+  } else {
+    assert(results.every(result => result.status === 'rejected'), JSON.stringify(results));
+    assert.equal(service.running, false);
+    await assert.rejects(service.request('after-failure'));
+  }
+  await bounded(service.close());
+}
+console.log('Service client fragmented/out-of-order frames, malformed responses and pending crash rejection passed');

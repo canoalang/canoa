@@ -27,6 +27,8 @@ class FetchVerifiedTests(unittest.TestCase):
                 status, data, size = self.responses.pop(0)
                 handler.send_response(status)
                 handler.send_header("Content-Length", str(size))
+                if status in (301, 302, 303, 307, 308):
+                    handler.send_header("Location", "/verified.jar")
                 if status == 429:
                     handler.send_header("Retry-After", self.retry_after)
                 handler.end_headers()
@@ -49,6 +51,19 @@ class FetchVerifiedTests(unittest.TestCase):
 
     def assert_no_file(self):
         self.assertEqual(list(self.dest.parent.iterdir()), [])
+
+    def test_redirects_preserve_the_digest_requirement(self):
+        for data, success in [(PAYLOAD, True), (b"wrong", False)]:
+            with self.subTest(success=success):
+                self.responses.extend([(307, b"", 0), (200, data, len(data))])
+                result = self.fetch()
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertEqual(self.requests[-2:], ["/pinned.jar", "/verified.jar"])
+                if success:
+                    self.assertEqual(self.dest.read_bytes(), PAYLOAD)
+                    self.dest.unlink()
+                else:
+                    self.assert_no_file()
 
     def test_throttled_cold_download_then_verified_warm_hit(self):
         self.responses.extend([(429, b"", 0), (200, PAYLOAD, len(PAYLOAD))])

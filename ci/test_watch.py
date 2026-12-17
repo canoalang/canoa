@@ -136,7 +136,10 @@ def changes(binary, root):
         for directory in ["node_modules", ".canoa"]:
             ignored = root / "src" / directory / "ignored.cn"
             source(ignored, 7)
-        (root / "src/foreign.ts").write_text("// ignored native source\n", encoding="utf-8")
+        watch.quiet()
+        # Native TypeScript inputs schedule Stage B even when Canoa is unchanged.
+        (root / "src/foreign.ts").write_text("// native source\n", encoding="utf-8")
+        assert watch.round()["exit"] == 0
         watch.quiet()
         # Changing the project switches roots, then a missing nested source folder recovers.
         manifest(root, "missing/deeper")

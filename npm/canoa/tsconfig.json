@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "es2025",
+    "lib": [
+      "es2025"
+    ],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedDeclarations": true,
+    "declaration": true,
+    "rewriteRelativeImportExtensions": true,
+    "skipLibCheck": true,
+    "outDir": "lib",
+    "rootDir": "src",
+    "noEmitOnError": true
+  },
+  "files": [
+    "src/service.ts",
+    "src/vite.ts",
+    "src/bun.ts"
+  ]
+}

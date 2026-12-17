@@ -1,0 +1,7 @@
+export type User = { name: string }
+
+export enum Load<T> { Waiting, Ready(value: T) }
+
+export fn ready<T>(value: T): Load<T> {
+  return .Ready(value)
+}

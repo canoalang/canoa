@@ -1,0 +1,6 @@
+export fn load(value: int): Result<int, string> {
+  if (value < 0) {
+    return .Err("negative value")
+  }
+  return .Ok(value)
+}

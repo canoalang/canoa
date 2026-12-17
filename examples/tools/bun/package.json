@@ -1,0 +1,15 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "canoa": "file:../../../npm/canoa"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  },
+  "scripts": {
+    "start": "bun src/entry.ts",
+    "test": "bun test",
+    "check": "canoa check --compile"
+  }
+}

@@ -1,0 +1,11 @@
+export fn validate(value: int): Result<void, string> {
+  if (value < 0) {
+    return .Err("negative value")
+  }
+  return .Ok()
+}
+
+export fn checked(value: int): Result<int, string> {
+  try validate(value)
+  return .Ok(value)
+}

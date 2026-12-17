@@ -1,0 +1,179 @@
+'use strict';
+
+// Run with VS Code's --extensionTestsPath and an isolated example workspace.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const vscode = require('vscode');
+
+exports.run = async () => {
+  const binary = process.env.CANOA_TEST_BINARY;
+  assert.ok(binary, 'Set CANOA_TEST_BINARY to the compiler executable');
+  await vscode.workspace.getConfiguration('canoa').update(
+    'server.path', binary, vscode.ConfigurationTarget.Global,
+  );
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  assert.ok(folder, 'Open an isolated Canoa workspace containing src/main.cn');
+  const uri = vscode.Uri.file(path.join(folder.uri.fsPath, 'src/main.cn'));
+  const document = await vscode.workspace.openTextDocument(uri);
+  await vscode.window.showTextDocument(document);
+  const extension = vscode.extensions.getExtension('canoalang.canoa');
+  assert.ok(extension);
+  await extension.activate();
+
+  async function complete(needle) {
+    const at = document.getText().indexOf(needle) + needle.length;
+    assert.ok(at >= needle.length);
+    const result = await vscode.commands.executeCommand(
+      'vscode.executeCompletionItemProvider', uri, document.positionAt(at),
+    );
+    return result.items;
+  }
+  let items = await complete('user.');
+  assert.ok(items.some(item => item.label === 'name' && item.detail === 'name: string'),
+    JSON.stringify(items));
+  assert.ok(items.some(item => item.label === 'age' && item.detail === 'age: int'),
+    JSON.stringify(items));
+
+  items = await complete('print(greet');
+  assert.ok(items.some(item => item.label === 'greet' && item.detail.includes('user: User') && item.detail.includes('suffix: string')),
+    JSON.stringify(items));
+  items = await complete('print(identity');
+  assert.ok(items.some(item => item.label === 'identity' && item.detail.includes('<T>') && item.detail.includes('value: T') && item.detail.includes(': T')),
+    JSON.stringify(items));
+  items = await complete('copied.');
+  assert.ok(items.some(item => item.label === 'name' && item.detail === 'name: string'),
+    JSON.stringify(items));
+  assert.ok(items.some(item => item.label === 'age' && item.detail === 'age: int'),
+    JSON.stringify(items));
+  items = await complete('boxed.');
+  assert.ok(items.some(item => item.label === 'value' && item.detail === 'value: User'),
+    JSON.stringify(items));
+  items = await complete('boxed.value.');
+  assert.ok(items.some(item => item.label === 'name' && item.detail === 'name: string'),
+    JSON.stringify(items));
+  assert.ok(items.some(item => item.label === 'age' && item.detail === 'age: int'),
+    JSON.stringify(items));
+  items = await complete('event.');
+  assert.ok(items.some(item => item.label === 'value' && item.detail === 'value: User'),
+    JSON.stringify(items));
+  items = await complete('event.value.');
+  assert.ok(items.some(item => item.label === 'name' && item.detail === 'name: string'),
+    JSON.stringify(items));
+  assert.ok(items.some(item => item.label === 'age' && item.detail === 'age: int'),
+    JSON.stringify(items));
+  items = await complete('result.');
+  assert.ok(items.some(item => item.label === 'value' && item.detail === 'value: User'),
+    JSON.stringify(items));
+  items = await complete('result.value.');
+  assert.ok(items.some(item => item.label === 'name' && item.detail === 'name: string'),
+    JSON.stringify(items));
+  assert.ok(items.some(item => item.label === 'age' && item.detail === 'age: int'),
+    JSON.stringify(items));
+  items = await complete('unwrapped.');
+  assert.ok(items.some(item => item.label === 'name' && item.detail === 'name: string'),
+    JSON.stringify(items));
+  assert.ok(items.some(item => item.label === 'age' && item.detail === 'age: int'),
+    JSON.stringify(items));
+  const call = document.getText().indexOf('greet(user,') + 'greet('.length;
+  const signature = await vscode.commands.executeCommand(
+    'vscode.executeSignatureHelpProvider', uri, document.positionAt(call),
+  );
+  assert.ok(signature?.signatures.some(item => item.label.includes('User') && item.label.includes('string')),
+    JSON.stringify(signature));
+
+  const hoverAt = document.getText().indexOf('greeting("Ada")') + 'greet'.length;
+  assert.ok(hoverAt >= 'greet'.length);
+  const hovers = await vscode.commands.executeCommand(
+    'vscode.executeHoverProvider', uri, document.positionAt(hoverAt),
+  );
+  const markdown = (hovers ?? []).flatMap(hover => hover.contents)
+    .map(content => typeof content === 'string' ? content : content.value).join('\n');
+  for (const target of ['ts', 'rust', 'swift', 'kotlin']) {
+    assert.ok(markdown.includes(`**${target}**`) && markdown.includes('```' + target), markdown);
+  }
+  for (const head of [
+    'export function greeting(name: string): string [free]',
+    'pub fn greeting(name: &str) -> String [free]',
+    'nonisolated public func greeting(_ name: String) -> String [free]',
+    'fun greeting(name: String): String [free]',
+  ]) assert.ok(markdown.includes(head), markdown);
+  assert.ok(markdown.includes('Greets native callers.'), markdown);
+
+  const displayEdit = new vscode.WorkspaceEdit();
+  const displaySource = "fn describe<T extends Display>(value: T): string { return string(value) } fn inspect(optional: string?) { const rendered = describe(optional); print(rendered.count()); const letter = '😀'; print(letter) }";
+  displayEdit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), displaySource);
+  assert.ok(await vscode.workspace.applyEdit(displayEdit));
+  items = await complete('rendered.');
+  assert.ok(items.some(item => item.label === 'count' && item.detail === 'fn count(): int'), JSON.stringify(items));
+  items = await complete('print(letter');
+  assert.ok(items.some(item => item.label === 'letter' && item.detail === 'letter: char'), JSON.stringify(items));
+  const displayCall = document.getText().indexOf('describe(optional)') + 'describe('.length;
+  const displaySignature = await vscode.commands.executeCommand(
+    'vscode.executeSignatureHelpProvider', uri, document.positionAt(displayCall),
+  );
+  assert.ok(displaySignature?.signatures.some(item => item.label.includes('value: string?') && item.label.endsWith(': string')),
+    JSON.stringify(displaySignature));
+
+  const errorEdit = new vscode.WorkspaceEdit();
+  const errorSource = 'fn inspect(failure: Error) { print(failure.message) } fn make(): Error { return Error("failed") }';
+  errorEdit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), errorSource);
+  assert.ok(await vscode.workspace.applyEdit(errorEdit));
+  items = await complete('failure.');
+  for (const name of ['name', 'message']) assert.ok(items.some(item => item.label === name && item.detail === name + ': string'), JSON.stringify(items));
+
+  const errorCall = document.getText().indexOf('Error("failed")') + 'Error('.length;
+  const errorSignature = await vscode.commands.executeCommand('vscode.executeSignatureHelpProvider', uri, document.positionAt(errorCall));
+  assert.ok(errorSignature?.signatures.length && errorSignature.signatures.every(item => item.parameters?.length === 1), JSON.stringify(errorSignature));
+
+  const voidEdit = new vscode.WorkspaceEdit();
+  const voidSource = 'fn inspect(done: Result<void, string>) { if (done is .Ok) { _ = done.value } else { print(done.error) } } fn make(): Result<void, string> { return .Ok() }';
+  voidEdit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), voidSource);
+  assert.ok(await vscode.workspace.applyEdit(voidEdit));
+  items = await complete('done.');
+  assert.ok(!items.some(item => item.label === 'value' && item.detail === 'value: void'),
+    JSON.stringify(items));
+  items = await complete('print(done.');
+  assert.ok(items.some(item => item.label === 'error' && item.detail === 'error: string'),
+    JSON.stringify(items));
+  const unitCall = document.getText().indexOf('.Ok()') + '.Ok('.length;
+  const unitSignature = await vscode.commands.executeCommand(
+    'vscode.executeSignatureHelpProvider', uri, document.positionAt(unitCall),
+  );
+  assert.ok(unitSignature?.signatures.length &&
+    unitSignature.signatures.every(item => !item.parameters?.length), JSON.stringify(unitSignature));
+
+  const edit = new vscode.WorkspaceEdit();
+  const text = 'export fn main() { const changed = 42; print(changed) }\n';
+  edit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), text);
+  assert.ok(await vscode.workspace.applyEdit(edit));
+  assert.ok(document.isDirty, 'The changed buffer must remain unsaved');
+  items = await complete('print(changed');
+  assert.ok(items.some(item => item.label === 'changed' && item.detail === 'changed: int'),
+    JSON.stringify(items));
+  await vscode.commands.executeCommand('canoa.restartServer');
+  items = await complete('print(changed');
+  assert.ok(items.some(item => item.label === 'changed' && item.detail === 'changed: int'),
+    'Restart must synchronize unsaved buffers');
+  const diagnostics = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      listener.dispose();
+      reject(new Error('Canoa diagnostics were not delivered to the editor'));
+    }, 10000);
+    const listener = vscode.languages.onDidChangeDiagnostics(event => {
+      if (event.uris.some(changed => changed.toString() === uri.toString()) &&
+          vscode.languages.getDiagnostics(uri).some(diagnostic => diagnostic.severity === vscode.DiagnosticSeverity.Error)) {
+        clearTimeout(timeout);
+        listener.dispose();
+        resolve();
+      }
+    });
+  });
+  const broken = new vscode.WorkspaceEdit();
+  broken.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
+    'export fn main() { const changed: int = "wrong"; print(changed) }\n');
+  assert.ok(await vscode.workspace.applyEdit(broken));
+  await diagnostics;
+  if (process.env.CANOA_TEST_RESULT) fs.writeFileSync(process.env.CANOA_TEST_RESULT, 'passed');
+  console.log('Canoa extension host: imported types, generic inference, native hover, unsaved completion and restart passed');
+};

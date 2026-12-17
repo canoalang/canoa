@@ -1,0 +1,19 @@
+enum Stage: string { Draft = "draft", Review = "review", Done = "done" }
+
+fn label(stage: Stage): string {
+  return match (stage) {
+    .Draft => "draft",
+    .Review => "review",
+    .Done => "done",
+  }
+}
+
+export fn main() {
+  assert(Stage.from("done") == .Done)
+  assert(Stage.from("unknown") == null)
+  assert(Stage.all.length == 3)
+  assert(Stage.Draft.raw == "draft")
+  print(label(.Draft))
+  print(label(.Review))
+  print(label(.Done))
+}

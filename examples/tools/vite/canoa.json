@@ -1,0 +1,11 @@
+{
+  "name": "vite_example",
+  "src": "src",
+  "targets": {
+    "ts": {
+      "platform": "browser",
+      "serverPlatform": "node",
+      "out": "."
+    }
+  }
+}

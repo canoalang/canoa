@@ -1,0 +1,5 @@
+export type User = { name: string }
+
+export fn greet(user: User): string {
+  return `Hello, ${user.name}!`
+}

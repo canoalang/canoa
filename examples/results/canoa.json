@@ -1,0 +1,11 @@
+{
+  "name": "example",
+  "src": "src",
+  "main": "main.cn",
+  "targets": {
+    "ts": { "platform": "node" },
+    "rust": {},
+    "swift": { "module": "Example" },
+    "kotlin": { "platform": "jvm", "package": "example" }
+  }
+}

@@ -1,0 +1,4 @@
+6
+string
+negative value
+Error: manual

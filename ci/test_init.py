@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check untouched M1 starters, preserved sources and native host entries offline."""
+"""Check untouched canonical starters, source tests and native host arguments offline."""
 import argparse
 import json
 import os
@@ -30,6 +30,9 @@ def check_starter(binary, cargo, node, ecosystem, extension):
         assert (root / marker).read_bytes() == marker_bytes
         sources = {path: path.read_bytes() for path in (root / "src").glob(f"*.{extension}")}
         assert len(sources) == 2, sources
+        templates = Path(__file__).resolve().parents[1] / "crates/canoa_cli/src/templates"
+        assert (root / f"src/main.{extension}").read_bytes() == (templates / "main.cn.txt").read_bytes()
+        assert (root / f"src/greet.{extension}").read_bytes() == (templates / "greet.cn.txt").read_bytes()
         target = "rust" if ecosystem == "cargo" else "ts"
         for arguments in (("check",), ("build", "--target", target, "--out-dir", "generated")):
             messages = [json.loads(line) for line in run(binary, *arguments, "--message-format", "json").splitlines()]
@@ -39,24 +42,37 @@ def check_starter(binary, cargo, node, ecosystem, extension):
                                   cwd=root, capture_output=True, text=True, timeout=30)
         assert repeated.returncode == 2, repeated.stdout + repeated.stderr
         assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
+        tested = [json.loads(line) for line in run(
+            binary, "test", "--target", target, "--message-format", "json").splitlines()]
+        tests = [message for message in tested if message["type"] == "test"]
+        assert [(test["name"], test["result"]) for test in tests] == [("greet says hello", "ok")], tested
+        assert tested[-1]["type"] == "summary" and tested[-1]["exit"] == 0
+        assert run(binary, "run", "--target", target, "--", "Scratch 😀") == "Hello, Scratch 😀!\n"
         if ecosystem == "node":
             assert f"main.{extension}.ts" in instructions and "cn_main" in instructions
-            output = run(node, "--input-type=module", "-e",
-                         f'import {{ cn_main }} from "./generated/src/main.{extension}.ts"; cn_main()')
+            entry = root / "entry.mjs"
+            entry.write_text(
+                f'import {{ cn_main }} from "./generated/src/main.{extension}.ts";\n'
+                f'import {{ greet }} from "./generated/src/greet.{extension}.ts";\n'
+                'if (greet("Ann") !== "Hello, Ann!") throw new Error("native greeting");\n'
+                'cn_main();\n', encoding="utf-8")
+            assert run(node, entry) == "Hello, world!\n"
+            assert run(node, entry, "Native 😀") == "Hello, Native 😀!\n"
         else:
-            assert "canoa::main::cn_main(std::env::args_os().skip(1))" in instructions
+            assert "canoa::main::cn_main(std::env::args_os())" in instructions
             # This is the host entry; the generated Canoa sources stay untouched.
             (root / "src/main.rs").write_text(
-                'fn main() { std::process::exit(starter_smoke::canoa::main::cn_main(std::env::args_os().skip(1))); }\n',
+                'fn main() { assert_eq!(starter_smoke::canoa::greet::greet("Ann"), "Hello, Ann!"); '
+                'std::process::exit(starter_smoke::canoa::main::cn_main(std::env::args_os())); }\n',
                 encoding="utf-8")
             environment = dict(os.environ, CANOA_BINARY=str(binary), CARGO_TARGET_DIR=str(root / "target"),
                                RUSTFLAGS="-D warnings")
             environment.pop("CARGO_ENCODED_RUSTFLAGS", None)
-            native = subprocess.run([cargo, "run", "--offline", "--quiet"], cwd=root, env=environment,
-                                    capture_output=True, text=True, timeout=60)
-            assert native.returncode == 0, native.stdout + native.stderr
-            output = native.stdout
-        assert output == "Hello, world!\n", repr(output)
+            for arguments, expected in [([], "Hello, world!\n"), (["--", "Native 😀"], "Hello, Native 😀!\n")]:
+                native = subprocess.run([cargo, "run", "--offline", "--quiet", *arguments], cwd=root, env=environment,
+                                        capture_output=True, text=True, timeout=60)
+                assert native.returncode == 0, native.stdout + native.stderr
+                assert native.stdout == expected, repr(native.stdout)
         assert {path: path.read_bytes() for path in sources} == sources
 
 
@@ -140,11 +156,11 @@ def main():
         for extension in ("cn", "canoa"):
             check_starter(options.binary.resolve(), options.cargo.absolute(), options.node.absolute(),
                           ecosystem, extension)
-            print(f"Untouched {ecosystem} starter ({extension}): check, build and native entry passed.")
+            print(f"Untouched {ecosystem} starter ({extension}): check, build, greet test and scratch/native arguments passed.")
     check_cargo(options.binary.resolve(), options.cargo.absolute())
     print("Cargo init hook: offline debug, repeated debug and release builds passed.")
     check_node(options.binary.resolve(), options.node.absolute())
-    print("Node.js M1 preview: init, check, build and generated TypeScript execution passed.")
+    print("Node.js host integration: init, check, build and generated TypeScript execution passed.")
 
 
 if __name__ == "__main__":

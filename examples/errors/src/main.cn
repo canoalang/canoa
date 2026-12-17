@@ -1,0 +1,19 @@
+import { load } from "./values"
+
+fn doubled(value: int): Result<int, Error> {
+  const number = try load(value)
+  return .Ok(number * 2)
+}
+
+export fn main() {
+  for (const value of [3, -1]) {
+    match (doubled(value)) {
+      .Ok(number) => print(number),
+      .Err(error) => {
+        print(error.name)
+        print(error.message)
+      }
+    }
+  }
+  print(Error("manual"))
+}

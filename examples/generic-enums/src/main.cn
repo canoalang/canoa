@@ -1,0 +1,26 @@
+import { User, Load, ready } from "./types"
+
+fn status(value: Load<User>): string {
+  return match (value) {
+    .Waiting => "waiting",
+    .Ready(_) => "ready",
+  }
+}
+
+export fn main() {
+  const user: User = { name: "Ada" }
+  const result = ready(user)
+  let copied = result
+  if (copied is .Ready) {
+    copied.value.name = "Lin"
+  }
+  if (result is .Ready) {
+    print(result.value.name)
+  }
+  if (copied is .Ready) {
+    print(copied.value.name)
+  }
+
+  const waiting: Load<User> = .Waiting
+  print(status(waiting))
+}

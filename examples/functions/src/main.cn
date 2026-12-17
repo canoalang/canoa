@@ -1,0 +1,8 @@
+import { next } from "./counter"
+
+export fn main() {
+  const greet = (name: string) => "Hello, " + name
+  print(greet("Ada"))
+  print(next())
+  print(next())
+}

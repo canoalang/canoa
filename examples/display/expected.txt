@@ -1,0 +1,6 @@
+Value: hello
+Value: 😀
+Value: [1, 2, 3]
+Value: { value: { name: "Ada" } }
+Value: null
+Value: Error: missing

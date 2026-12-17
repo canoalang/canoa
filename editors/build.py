@@ -40,13 +40,19 @@ def build(tree_sitter, vsce, wasi_sdk):
         raise SystemExit(staged.returncode)
     rev = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=snapshot, text=True).strip()
     zed = dist / 'zed'
-    shutil.copytree(ROOT / 'editors/zed', zed, dirs_exist_ok=True)
+    shutil.copytree(ROOT / 'editors/zed', zed, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns('target'))
     manifest = (zed / 'extension.toml').read_text()
     manifest += '\n[grammars.canoa]\nrepository = ' + json.dumps(snapshot.as_uri()) + '\nrev = ' + json.dumps(rev) + '\n'
     (zed / 'extension.toml').write_text(manifest)
     (zed / 'grammars').mkdir(exist_ok=True)
     shutil.copy2(wasm, zed / 'grammars/canoa.wasm')
-    run(vsce, 'package', '--no-dependencies', '--allow-missing-repository', '--out', dist / 'canoa-0.1.0.vsix', cwd=ROOT / 'editors/vscode')
+    run('cargo', 'build', '--locked', '--release', '--target', 'wasm32-wasip2',
+        cwd=ROOT / 'editors/zed')
+    shutil.copy2(ROOT / 'editors/zed/target/wasm32-wasip2/release/canoa_zed.wasm',
+                 zed / 'extension.wasm')
+    run('npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund', cwd=ROOT / 'editors/vscode')
+    run(vsce, 'package', '--allow-missing-repository', '--out', dist / 'canoa-0.1.0.vsix', cwd=ROOT / 'editors/vscode')
     print(f'Packages: {dist}')
 
 

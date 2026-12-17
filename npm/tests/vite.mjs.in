@@ -1,0 +1,46 @@
+import { build, createServer } from VITE_MODULE;
+import canoa from CANOA_PLUGIN;
+import { writeFile, readFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const config = { root: process.cwd(), configFile: false, plugins: [canoa()], logLevel: 'silent' };
+await build({ ...config, build: { ssr: 'src/entry.mjs', outDir: 'dist', minify: false } });
+const server = await createServer({ ...config, plugins: [canoa()], server: { port: 0, watch: { usePolling: true, interval: 20 } } });
+try {
+  await server.listen();
+  if (process.env.CANOA_PLUGIN_TRACE) {
+    server.watcher.on('change', file => console.error('watch', file));
+    for (const [name, environment] of Object.entries(server.environments)) {
+      const send = environment.hot.send.bind(environment.hot);
+      environment.hot.send = (...args) => { if (args[0]?.type !== 'custom') console.error('hot', name, JSON.stringify(args)); return send(...args); };
+    }
+  }
+  assert.deepEqual((await server.environments.ssr.runner.import('/src/export.mjs')).result, ['hello Ada', 42]);
+  const source = new URL('./src/greet.cn', import.meta.url);
+  const original = await readFile(source, 'utf8');
+  const waitFor = async (predicate) => {
+    const deadline = Date.now() + 10000;
+    let last;
+    while (Date.now() < deadline) {
+      try { if (await predicate()) return; } catch (error) { last = error; }
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    throw new Error('Vite watcher did not reach expected state', { cause: last });
+  };
+  await writeFile(source, original.replace('hello', 'hi'));
+  await waitFor(async () => (await server.environments.ssr.runner.import('/src/export.mjs')).result[0] === 'hi Ada');
+  await new Promise(resolve => setTimeout(resolve, 150));
+  const changed = await readFile(source, 'utf8');
+  const before = (await server.transformRequest('/src/greet.cn')).code;
+  await writeFile(source, changed + '// comment only\n');
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.equal((await server.transformRequest('/src/greet.cn')).code, before);
+  await writeFile(source, 'export fn greet(name: string): string { return 42 }\n');
+  await waitFor(async () => {
+    try { await server.environments.ssr.runner.import('/src/export.mjs'); return false; }
+    catch (error) { return /CN\d{4}/.test(String(error)); }
+  });
+  await new Promise(resolve => setTimeout(resolve, 150));
+  await writeFile(source, original);
+  await waitFor(async () => (await server.environments.ssr.runner.import('/src/export.mjs')).result[0] === 'hello Ada');
+} finally { await server.close(); }
+console.log('Vite production SSR, dev edits, comment-only update, error and recovery passed');

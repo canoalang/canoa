@@ -1,0 +1,12 @@
+import { Deal, create } from "./deal"
+
+export fn main() {
+  const original: Deal = create("Draft", 120)
+  let updated = original
+  updated.title = "Approved"
+  updated.amount += 30
+  assert(original.amount == 120)
+  print(original.title)
+  print(updated.title)
+  print(updated.amount)
+}

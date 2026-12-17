@@ -1,0 +1,11 @@
+{
+  "name": "bun_example",
+  "src": "src",
+  "targets": {
+    "ts": {
+      "platform": "bun",
+      "serverPlatform": "node",
+      "out": "."
+    }
+  }
+}

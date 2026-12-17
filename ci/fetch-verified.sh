@@ -19,8 +19,8 @@ tmp=$(mktemp "${dest}.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 # Each source has bounded retries; no source bypasses the pinned digest.
 for url in "$@"; do
-  if curl -q --fail --silent --show-error --retry 2 --retry-max-time 45 \
-    --connect-timeout 5 --max-time 15 --output "$tmp" "$url"; then
+  if curl -q --fail --location --silent --show-error --retry 2 --retry-max-time 45 \
+    --connect-timeout 5 --max-time "${CANOA_FETCH_TIMEOUT:-15}" --output "$tmp" "$url"; then
     if valid "$tmp"; then
       mv -f "$tmp" "$dest"
       exit 0

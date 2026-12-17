@@ -1,20 +1,25 @@
 # Canoa editor extensions
 
-Local syntax extensions for VS Code and Zed. Both recognize `.cn` and `.canoa`
+Local language extensions for VS Code and Zed. Both recognize `.cn` and `.canoa`
 and provide syntax colors, comments, bracket pairing, indentation and six snippets
 (`fn`, `main`, `type`, `for`, `if`, `test`). VS Code uses TextMate; Zed uses the
 structural token grammar in `../grammars/tree-sitter-canoa`.
 
-The language server is planned for M4 and is not implemented. These extensions
-provide no semantic completion, diagnostics, formatting or navigation. Raw target
-blocks are opaque strings; embedded target language highlighting is not included.
+Both clients launch the installed compiler with `canoa lsp` over standard input
+and output. Semantic capabilities come from that server, including completion
+items with Canoa type details. Install the compiler separately and keep its version
+aligned with the extensions. Raw target blocks are opaque strings; embedded target
+language highlighting is not included.
 The grammar groups brackets and tokens for editing, rather than validating the
 full Canoa syntax.
 
 ## Build and install
 
 Requirements: Python 3.11+, Node.js, Git, `tree-sitter-cli` 0.27.2, `@vscode/vsce`,
-and a WASI SDK (Zed's cached SDK can be reused). The Tree-sitter CLI downloads
+and a WASI SDK (Zed's cached SDK can be reused). Rust and Cargo must be on
+`PATH`, with the `wasm32-wasip2` target installed (`rustup target add wasm32-wasip2`).
+The build installs the locked VS Code client dependencies and compiles the Zed
+server adapter to `extension.wasm`. The Tree-sitter CLI downloads
 its WebAssembly optimizer on first build. Run from the Canoa repository:
 
 ```sh
@@ -35,11 +40,49 @@ folder available while using the Zed extension. Restart Zed after first install;
 reload the VS Code window if Canoa does not appear immediately. Neither package
 is published. The Git snapshot is only a build artifact, not a project commit.
 
+## Language server configuration
+
+Both editors find the compiler in this order: `CANOA_BINARY`, an explicit editor
+executable setting, the owning project's npm platform package, then `canoa` on
+`PATH` (resolved through `--exe-path` for launchers). A missing platform package
+stops discovery and asks for `npm install`. VS Code starts the server only in a
+trusted workspace; syntax support remains available in Restricted Mode.
+
+Set `canoa.server.path` in VS Code user settings to use an absolute executable
+path, then run **Canoa: Restart Language Server**. The executable path is passed directly, so paths containing
+spaces do not need shell quotes. Server errors appear in the Canoa output channel.
+
+Zed also resolves `canoa` from the project environment. To select a compiler, add
+this to user settings:
+
+```json
+{
+  "lsp": {
+    "canoa": {
+      "binary": { "path": "/absolute/path/to/canoa", "arguments": ["lsp"] }
+    }
+  }
+}
+```
+
+The extensions do not download a compiler. Use a trusted compiler installation.
+Both clients synchronize unsaved file contents to the server; suggestions use the compiler's implemented Canoa type system.
+Unimplemented language features remain compiler limitations.
+
 ## Verification
 
 ```sh
 # Requires vscode-textmate and vscode-oniguruma, resolved normally or via NODE_PATH.
+node editors/tests/client.cjs
+node editors/tests/binary.cjs
+python3 ci/test_lsp.py target/debug/canoa
+# Requires an installed VS Code; uses Xvfb when available.
+python3 editors/tests/extension_host.py target/debug/canoa --code /path/to/editor-executable
+# Requires a built adapter and the native Zed executable; uses an isolated profile.
+python3 editors/tests/zed_host.py target/debug/canoa --zed /path/to/zed-editor
 node editors/tests/textmate.cjs
+cargo check --locked --manifest-path editors/zed/Cargo.toml
+cargo build --locked --release --target wasm32-wasip2 --manifest-path editors/zed/Cargo.toml
 python3 editors/tests/tree_sitter.py /path/to/tree-sitter
 ```
 
@@ -48,3 +91,21 @@ blocks with exact fence lengths, recovery after raw blocks, all Zed queries and
 the existing conformance run sources. The Wasm parser can also be checked with
 `tree-sitter parse --wasm --quiet ../../editors/tests/highlighting.cn` from the
 grammar folder, using the same SDK and cache environment as `build.py`.
+
+The VS Code host check requests real completion items for an imported record and
+nested generic `Box<User>` fields, edits an unsaved buffer and restarts the server. The Zed host smoke loads the
+WASI component and starts the server through a configured compiler and a pnpm
+symlink layout. It does not automate Zed's completion popup; shared protocol
+tests verify the completion responses. Windows host execution remains separate.
+
+A supplemental latency probe creates 500 scalar modules totaling 100,000 lines,
+edits a body in the 2,000-line module and waits for published diagnostics:
+
+```sh
+cargo build --release -p canoa_cli
+python3 ci/bench_lsp.py target/release/canoa --output /tmp/lsp-latency.json
+```
+
+It exits with 1 when any measured edit exceeds 50 ms. This includes stdio and
+host overhead, but uses a scalar workload; it is separate from the rich generated
+fixture and fixed-machine in-memory benchmark required by testing section 12.6.

@@ -1,0 +1,14 @@
+let count: int = 0
+
+fn next(): int {
+  count++
+  return count
+}
+
+test "private state starts at zero" {
+  assertEqual(next(), 1)
+}
+
+test "state is retained between successful tests" {
+  assertEqual(next(), 2)
+}

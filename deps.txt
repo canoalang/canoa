@@ -10,6 +10,8 @@ cfg-if 1.0.5
 cfg_aliases 0.2.2
 chrono 0.4.46
 core-foundation-sys 0.8.7
+crossbeam-channel 0.5.17
+crossbeam-utils 0.8.23
 ctrlc 3.5.4
 dispatch2 0.3.1
 dissimilar 1.0.11
@@ -18,6 +20,7 @@ find-msvc-tools 0.1.18
 futures-core 0.3.34
 futures-task 0.3.34
 futures-util 0.3.34
+gen-lsp-types 0.11.0
 iana-time-zone 0.1.65
 iana-time-zone-haiku 0.1.2
 inotify 0.11.5
@@ -29,6 +32,7 @@ kqueue-sys 1.1.2
 lexopt 0.3.2
 libc 0.2.191
 log 0.4.35
+lsp-server 0.10.0
 memchr 2.8.4
 mio 1.2.6
 nix 0.32.0

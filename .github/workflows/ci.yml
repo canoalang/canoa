@@ -22,27 +22,85 @@ jobs:
           distribution: temurin
           java-version: '25'
       - run: python3 ci/test_swift.py
+      - run: python3 -B ci/test_install_gradle.py
+      - run: python3 -B ci/test_install_kotlin.py
       - run: python3 ci/test_fetch_verified.py
       - run: python3 -B -m unittest discover -s tests/diagnostics -p test_backlog.py
       - run: python3 -B -m unittest discover -s ci -p test_record.py
-      - name: Cache the pinned Kotlin coroutines jar
+      - name: Cache the verified Kotlin compiler and coroutines
         uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
-          path: target/ci/kotlin/kotlinc/lib/kotlinx-coroutines-core-jvm-1.10.2.jar
-          key: kotlin-coroutines-${{ runner.os }}-${{ hashFiles('ci/install.sh', 'ci/fetch-verified.sh') }}
+          path: |
+            target/ci/kotlin/compiler.zip
+            target/ci/kotlin/kotlinx-coroutines-core-jvm-1.10.2.jar
+          key: kotlin-2.4.10-${{ runner.os }}-${{ hashFiles('ci/install-kotlin.sh', 'ci/fetch-verified.sh') }}
+      - name: Cache the verified Gradle distribution archive
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: target/ci/gradle/gradle-9.8.1-bin.zip
+          key: gradle-9.8.1-${{ runner.os }}-${{ hashFiles('ci/install-gradle.sh', 'ci/fetch-verified.sh') }}
       - run: python3 ci/record.py install -- ./ci/install.sh linux
       - run: python3 ci/record.py format -- cargo fmt --check
       - run: python3 ci/record.py clippy -- cargo clippy --workspace --all-targets -- -D warnings
       - run: python3 ci/record.py workspace -- cargo test --workspace -- --test-threads=1
+      - name: Check both supported native TypeScript compilers
+        env:
+          CANOA_NATIVE_TS_TESTS: '1'
+        run: python3 ci/record.py native-typescript -- cargo test -p canoa_host typescript::tests -- --test-threads=1
+      - name: Check native compile coordination
+        env:
+          CANOA_NATIVE_CHECK_TESTS: '1'
+        run: python3 ci/record.py native-compile -- cargo test -p canoa_host native::tests -- --test-threads=1
       - run: python3 ci/record.py runtime -- node --test crates/canoa_emit_ts/runtime/tests/cn_host.test.mjs
+      - run: python3 ci/record.py runtime-assets -- python3 ci/runtime_ts.py
       - run: python3 ci/record.py cli-build -- cargo build -p canoa_cli
+      - name: Resolve pinned JVM build dependencies and verify the real Gradle hook
+        run: python3 ci/record.py gradle-host -- python3 ci/test_gradle_host.py target/debug/canoa --gradle "${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin/gradle"
+      - name: Verify the populated JVM dependency cache works offline
+        run: python3 ci/record.py gradle-host-offline -- python3 ci/test_gradle_host.py target/debug/canoa --gradle "${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin/gradle" --offline-only
+      - name: Exercise all four native scratch runners
+        run: PATH="${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin:$PATH" python3 ci/record.py scratch-run -- python3 ci/test_run.py target/debug/canoa
+      - name: Exercise native test failures, restarts and target comparison
+        run: PATH="${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin:$PATH" python3 ci/record.py scratch-test -- python3 -B ci/test_test.py target/debug/canoa
+      - name: Verify offline canonical projects and native starters
+        run: PATH="${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin:$PATH" python3 ci/record.py new-projects -- python3 -B ci/test_new.py target/debug/canoa --native swift --native kotlin --native library --host swift --host kotlin
+      - run: python3 ci/record.py api-sync -- python3 ci/test_sync.py target/debug/canoa
+      - name: Install pinned package development tools without scripts
+        working-directory: npm/canoa
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: python3 ci/record.py npm-assets-oldest -- python3 npm/build.py
+      - run: python3 ci/record.py npm-assets-newest -- python3 npm/build.py --compiler tests/conformance/node_modules/tsc-newest/bin/tsc
+      - run: python3 ci/record.py npm-plugins -- python3 npm/test_plugins.py target/debug/canoa
+      - run: python3 ci/record.py tooling-examples -- python3 npm/test_tool_examples.py target/debug/canoa
+      - run: python3 ci/record.py typescript-cli -- python3 ci/test_typescript_cli.py target/debug/canoa
+      - run: python3 ci/record.py compiler-service -- python3 ci/test_service.py target/debug/canoa
+      - run: python3 ci/record.py generic-service -- python3 ci/test_generic_service.py target/debug/canoa
+      - run: python3 ci/record.py declaration-mirror -- python3 ci/test_mirror.py target/debug/canoa
+      - run: python3 ci/record.py examples -- python3 ci/test_examples.py target/debug/canoa --native rust --native ts --native swift --native kotlin --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
+      - run: python3 ci/record.py raw-enum-native -- python3 ci/test_raw_enums.py target/debug/canoa --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
       - run: python3 ci/record.py watch -- python3 ci/test_watch.py target/debug/canoa
       - run: python3 ci/record.py init -- python3 ci/test_init.py target/debug/canoa
+      - name: Test offline npm packages
+        env:
+          CANOA_TEST_BINARY: target/debug/canoa
+        run: python3 ci/record.py npm-packages -- python3 -B npm/test_packages.py
+      - run: python3 ci/record.py error-examples -- python3 -B ci/test_error_examples.py target/debug/canoa
       - run: python3 ci/record.py gate --report target/ci-evidence/gate-result.json -- ./ci/gate.sh m1 --fail-on-test-error
       - run: python3 ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance --list tests/gates/records.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/records --json target/ci-evidence/records.report.json
       - run: python3 ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance --list tests/gates/optionals.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json
       - run: python3 ci/record.py collections --report target/ci-evidence/collections.report.json -- target/release/canoa_conformance --list tests/gates/collections.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/collections --json target/ci-evidence/collections.report.json
       - run: python3 ci/record.py enums --report target/ci-evidence/enums.report.json -- target/release/canoa_conformance --list tests/gates/enums.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/enums --json target/ci-evidence/enums.report.json
+      - run: python3 ci/record.py packages --report target/ci-evidence/packages.report.json -- target/release/canoa_conformance --list tests/gates/packages.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/packages --json target/ci-evidence/packages.report.json
+      - run: python3 ci/record.py generics --report target/ci-evidence/generics.report.json -- target/release/canoa_conformance --list tests/gates/generics.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/generics --json target/ci-evidence/generics.report.json
+      - run: python3 ci/record.py state-functions --report target/ci-evidence/state-functions.report.json -- target/release/canoa_conformance --list tests/gates/state-functions.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/state-functions --json target/ci-evidence/state-functions.report.json
+      - run: python3 ci/record.py generic-records --report target/ci-evidence/generic-records.report.json -- target/release/canoa_conformance --list tests/gates/generic-records.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/generic-records --json target/ci-evidence/generic-records.report.json
+      - run: python3 ci/record.py generic-enums --report target/ci-evidence/generic-enums.report.json -- target/release/canoa_conformance --list tests/gates/generic-enums.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/generic-enums --json target/ci-evidence/generic-enums.report.json
+      - run: python3 ci/record.py result --report target/ci-evidence/result.report.json -- target/release/canoa_conformance --list tests/gates/result.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/result --json target/ci-evidence/result.report.json
+      - run: python3 ci/record.py error-conversion --report target/ci-evidence/error-conversion.report.json -- target/release/canoa_conformance --list tests/gates/error-conversion.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/error-conversion --json target/ci-evidence/error-conversion.report.json
+      - run: python3 ci/record.py display --report target/ci-evidence/display.report.json -- target/release/canoa_conformance --list tests/gates/display.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/display --json target/ci-evidence/display.report.json
+      - run: python3 ci/record.py testing --report target/ci-evidence/testing.report.json -- target/release/canoa_conformance --list tests/gates/testing.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/testing --json target/ci-evidence/testing.report.json
+      - name: Run all opt-in native conformance tests (Linux GNU time)
+        run: python3 ci/record.py ignored-native -- python3 ci/test_ignored_native.py
       - name: Check array runtime boundaries on native targets
         env:
           CANOA_TARGET_TESTS: '1'
@@ -80,14 +138,55 @@ jobs:
           distribution: temurin
           java-version: '25'
       - run: python3 ci/test_swift.py
+      - run: python3 -B ci/test_install_gradle.py
+      - run: python3 -B ci/test_install_kotlin.py
       - run: python3 -B -m unittest discover -s ci -p test_record.py
+      - name: Cache the verified Gradle distribution archive
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: target/ci/gradle/gradle-9.8.1-bin.zip
+          key: gradle-9.8.1-${{ runner.os }}-${{ hashFiles('ci/install-gradle.sh', 'ci/fetch-verified.sh') }}
       - run: python3 ci/record.py install -- ./ci/install.sh macos
       - run: python3 ci/record.py workspace -- cargo test --workspace -- --test-threads=1
+      - name: Check both supported native TypeScript compilers
+        env:
+          CANOA_NATIVE_TS_TESTS: '1'
+        run: python3 ci/record.py native-typescript -- cargo test -p canoa_host typescript::tests -- --test-threads=1
+      - name: Check native compile coordination
+        env:
+          CANOA_NATIVE_CHECK_TESTS: '1'
+        run: python3 ci/record.py native-compile -- cargo test -p canoa_host native::tests -- --test-threads=1
+      - run: python3 ci/record.py cli-build -- cargo build -p canoa_cli
+      - name: Resolve pinned JVM build dependencies and verify the real Gradle hook
+        run: python3 ci/record.py gradle-host -- python3 ci/test_gradle_host.py target/debug/canoa --gradle "${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin/gradle"
+      - name: Verify the populated JVM dependency cache works offline
+        run: python3 ci/record.py gradle-host-offline -- python3 ci/test_gradle_host.py target/debug/canoa --gradle "${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin/gradle" --offline-only
+      - name: Exercise all four native scratch runners
+        run: PATH="${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin:$PATH" python3 ci/record.py scratch-run -- python3 ci/test_run.py target/debug/canoa
+      - name: Exercise native test failures, restarts and target comparison
+        run: PATH="${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin:$PATH" python3 ci/record.py scratch-test -- python3 -B ci/test_test.py target/debug/canoa
+      - name: Verify offline canonical projects and native starters
+        run: PATH="${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin:$PATH" python3 ci/record.py new-projects -- python3 -B ci/test_new.py target/debug/canoa --native swift --native kotlin --native library --host swift --host kotlin
+      - run: python3 ci/record.py api-sync -- python3 ci/test_sync.py target/debug/canoa
+      - run: python3 ci/record.py compiler-service -- python3 ci/test_service.py target/debug/canoa
+      - run: python3 ci/record.py generic-service -- python3 ci/test_generic_service.py target/debug/canoa
+      - run: python3 ci/record.py declaration-mirror -- python3 ci/test_mirror.py target/debug/canoa
+      - run: python3 ci/record.py examples -- python3 ci/test_examples.py target/debug/canoa --native rust --native ts --native swift --native kotlin --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
+      - run: python3 ci/record.py raw-enum-native -- python3 ci/test_raw_enums.py target/debug/canoa --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
       - run: python3 ci/record.py gate --report target/ci-evidence/gate-result.json -- ./ci/gate.sh m1 --fail-on-test-error
       - run: python3 ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance --list tests/gates/records.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/records --json target/ci-evidence/records.report.json
       - run: python3 ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance --list tests/gates/optionals.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json
       - run: python3 ci/record.py collections --report target/ci-evidence/collections.report.json -- target/release/canoa_conformance --list tests/gates/collections.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/collections --json target/ci-evidence/collections.report.json
       - run: python3 ci/record.py enums --report target/ci-evidence/enums.report.json -- target/release/canoa_conformance --list tests/gates/enums.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/enums --json target/ci-evidence/enums.report.json
+      - run: python3 ci/record.py packages --report target/ci-evidence/packages.report.json -- target/release/canoa_conformance --list tests/gates/packages.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/packages --json target/ci-evidence/packages.report.json
+      - run: python3 ci/record.py generics --report target/ci-evidence/generics.report.json -- target/release/canoa_conformance --list tests/gates/generics.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/generics --json target/ci-evidence/generics.report.json
+      - run: python3 ci/record.py state-functions --report target/ci-evidence/state-functions.report.json -- target/release/canoa_conformance --list tests/gates/state-functions.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/state-functions --json target/ci-evidence/state-functions.report.json
+      - run: python3 ci/record.py generic-records --report target/ci-evidence/generic-records.report.json -- target/release/canoa_conformance --list tests/gates/generic-records.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/generic-records --json target/ci-evidence/generic-records.report.json
+      - run: python3 ci/record.py generic-enums --report target/ci-evidence/generic-enums.report.json -- target/release/canoa_conformance --list tests/gates/generic-enums.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/generic-enums --json target/ci-evidence/generic-enums.report.json
+      - run: python3 ci/record.py result --report target/ci-evidence/result.report.json -- target/release/canoa_conformance --list tests/gates/result.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/result --json target/ci-evidence/result.report.json
+      - run: python3 ci/record.py error-conversion --report target/ci-evidence/error-conversion.report.json -- target/release/canoa_conformance --list tests/gates/error-conversion.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/error-conversion --json target/ci-evidence/error-conversion.report.json
+      - run: python3 ci/record.py display --report target/ci-evidence/display.report.json -- target/release/canoa_conformance --list tests/gates/display.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/display --json target/ci-evidence/display.report.json
+      - run: python3 ci/record.py testing --report target/ci-evidence/testing.report.json -- target/release/canoa_conformance --list tests/gates/testing.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/testing --json target/ci-evidence/testing.report.json
       - name: Check array runtime boundaries on native targets
         env:
           CANOA_TARGET_TESTS: '1'
@@ -123,12 +222,40 @@ jobs:
       - run: python -B -m unittest discover -s ci -p test_record.py
       - run: python ci/record.py install -- pwsh -NoProfile -File ci/install.ps1
       - run: python ci/record.py workspace -- cargo test --workspace -- --test-threads=1
+      - name: Check both supported native TypeScript compilers
+        env:
+          CANOA_NATIVE_TS_TESTS: '1'
+        run: python ci/record.py native-typescript -- cargo test -p canoa_host typescript::tests -- --test-threads=1
+      - name: Check native compile coordination
+        env:
+          CANOA_NATIVE_CHECK_TESTS: '1'
+        run: python ci/record.py native-compile -- cargo test -p canoa_host native::tests -- --test-threads=1
+      - run: python ci/record.py cli-build -- cargo build -p canoa_cli
+      - run: python ci/record.py scratch-run -- python ci/test_run.py target/debug/canoa.exe --target ts --target rust
+      - run: python ci/record.py scratch-test -- python -B ci/test_test.py target/debug/canoa.exe --target ts --target rust
+      - run: python ci/record.py new-projects -- python -B ci/test_new.py target/debug/canoa.exe
+      - run: python ci/record.py api-sync -- python ci/test_sync.py target/debug/canoa.exe
+      - run: python ci/record.py compiler-service -- python ci/test_service.py target/debug/canoa.exe
+      - run: python ci/record.py generic-service -- python ci/test_generic_service.py target/debug/canoa.exe
+      - run: python ci/record.py declaration-mirror -- python ci/test_mirror.py target/debug/canoa.exe
+      - run: python ci/record.py examples -- python ci/test_examples.py target/debug/canoa.exe --native rust --native ts
+      - run: python ci/record.py raw-enum-native -- python ci/test_raw_enums.py target/debug/canoa.exe --target rust --target ts
       - run: python ci/record.py conformance-build -- cargo build --release -p canoa_conformance
+      - run: python ci/record.py checks --report target/ci-evidence/checks.report.json -- target/release/canoa_conformance.exe --case check --mode normal --work-dir target/conformance/checks --json target/ci-evidence/checks.report.json
       - run: python ci/record.py m1 --report target/ci-evidence/m1.report.json -- target/release/canoa_conformance.exe --list tests/gates/m1.txt --mode normal --target ts --target rust --json target/ci-evidence/m1.report.json
       - run: python ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance.exe --list tests/gates/records.txt --target ts --target rust --work-dir target/conformance/records --json target/ci-evidence/records.report.json
       - run: python ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance.exe --list tests/gates/optionals.txt --target ts --target rust --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json
       - run: python ci/record.py collections --report target/ci-evidence/collections.report.json -- target/release/canoa_conformance.exe --list tests/gates/collections.txt --target ts --target rust --work-dir target/conformance/collections --json target/ci-evidence/collections.report.json
       - run: python ci/record.py enums --report target/ci-evidence/enums.report.json -- target/release/canoa_conformance.exe --list tests/gates/enums.txt --target ts --target rust --work-dir target/conformance/enums --json target/ci-evidence/enums.report.json
+      - run: python ci/record.py packages --report target/ci-evidence/packages.report.json -- target/release/canoa_conformance.exe --list tests/gates/packages.txt --target ts --target rust --work-dir target/conformance/packages --json target/ci-evidence/packages.report.json
+      - run: python ci/record.py generics --report target/ci-evidence/generics.report.json -- target/release/canoa_conformance.exe --list tests/gates/generics.txt --target ts --target rust --work-dir target/conformance/generics --json target/ci-evidence/generics.report.json
+      - run: python ci/record.py state-functions --report target/ci-evidence/state-functions.report.json -- target/release/canoa_conformance.exe --list tests/gates/state-functions.txt --target ts --target rust --work-dir target/conformance/state-functions --json target/ci-evidence/state-functions.report.json
+      - run: python ci/record.py generic-records --report target/ci-evidence/generic-records.report.json -- target/release/canoa_conformance.exe --list tests/gates/generic-records.txt --target ts --target rust --work-dir target/conformance/generic-records --json target/ci-evidence/generic-records.report.json
+      - run: python ci/record.py generic-enums --report target/ci-evidence/generic-enums.report.json -- target/release/canoa_conformance.exe --list tests/gates/generic-enums.txt --target ts --target rust --work-dir target/conformance/generic-enums --json target/ci-evidence/generic-enums.report.json
+      - run: python ci/record.py result --report target/ci-evidence/result.report.json -- target/release/canoa_conformance.exe --list tests/gates/result.txt --target ts --target rust --work-dir target/conformance/result --json target/ci-evidence/result.report.json
+      - run: python ci/record.py error-conversion --report target/ci-evidence/error-conversion.report.json -- target/release/canoa_conformance.exe --list tests/gates/error-conversion.txt --target ts --target rust --work-dir target/conformance/error-conversion --json target/ci-evidence/error-conversion.report.json
+      - run: python ci/record.py display --report target/ci-evidence/display.report.json -- target/release/canoa_conformance.exe --list tests/gates/display.txt --target ts --target rust --work-dir target/conformance/display --json target/ci-evidence/display.report.json
+      - run: python ci/record.py testing --report target/ci-evidence/testing.report.json -- target/release/canoa_conformance.exe --list tests/gates/testing.txt --target ts --target rust --work-dir target/conformance/testing --json target/ci-evidence/testing.report.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

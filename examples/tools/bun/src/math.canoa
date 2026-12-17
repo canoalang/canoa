@@ -1,0 +1,11 @@
+fn identity<T>(value: T): T {
+  return value
+}
+
+export fn label(value: string): string {
+  return identity<string>(value)
+}
+
+export fn double(value: int): int {
+  return value * 2
+}

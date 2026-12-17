@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / 'dist/editors'
 vsix = DIST / 'canoa-0.1.0.vsix'
 zed = DIST / 'zed'
-if not vsix.is_file() or not (zed / 'grammars/canoa.wasm').is_file():
+if not vsix.is_file() or not (zed / 'grammars/canoa.wasm').is_file() or not (zed / 'extension.wasm').is_file():
     raise SystemExit('Build the extensions first: python3 editors/build.py --help')
 code = shutil.which('code')
 if code is None:

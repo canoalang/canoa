@@ -1,0 +1,16 @@
+type User = { name: string, score?: int }
+
+fn label(user: User?): string {
+  if (user == null) {
+    return "Guest"
+  }
+  return user.name
+}
+
+export fn main() {
+  const user: User = { name: "Ada" }
+  print(label(null))
+  print(label(user))
+  print(user.score ?? 0)
+  print(user.name.count())
+}

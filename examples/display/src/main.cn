@@ -1,0 +1,14 @@
+import { describe, describeBox } from "./format"
+
+type User = { name: string }
+
+export fn main() {
+  print(describe("hello"))
+  print(describe('😀'))
+  print(describe([1, 2, 3]))
+  const user: User = { name: "Ada" }
+  print(describeBox({ value: user }))
+  const absent: string? = null
+  print(describe(absent))
+  print(describe(Error("missing")))
+}

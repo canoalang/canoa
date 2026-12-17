@@ -1,0 +1,17 @@
+{
+  "src": "src",
+  "main": "main.canoa",
+  "targets": {
+    "ts": {
+      "platform": "node"
+    },
+    "rust": {},
+    "swift": {
+      "module": "Example"
+    },
+    "kotlin": {
+      "package": "example",
+      "platform": "jvm"
+    }
+  }
+}

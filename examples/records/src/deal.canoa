@@ -1,0 +1,5 @@
+export type Deal = { title: string, amount: int }
+
+export fn create(title: string, amount: int): Deal {
+  return { title, amount }
+}

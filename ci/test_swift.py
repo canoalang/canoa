@@ -30,6 +30,8 @@ elif name == "bun":
     print("1.4.0")
 elif name == "java":
     print('java version "25"')
+elif name == "javac":
+    print("javac 25.0.5.1")
 elif name == "kotlinc":
     print("2.4.10")
 elif name in ("rustup", "npm"):
@@ -69,7 +71,7 @@ class SwiftInstallerTests(unittest.TestCase):
         stub.write_text(f"#!{sys.executable}\n" + STUB)
         stub.chmod(0o755)
         for name in ("swiftc", "swiftly", "curl", "tar", "sudo", "xcode-select", "xcrun",
-                     "node", "bun", "java", "rustup", "npm"):
+                     "node", "bun", "java", "javac", "rustup", "npm"):
             (self.bin / name).symlink_to(stub)
         home = self.root / "swiftly"
         (home / "bin").mkdir(parents=True)
@@ -135,8 +137,10 @@ class SwiftInstallerTests(unittest.TestCase):
         install = self.root / "ci/install.sh"
         install.write_bytes(Path(__file__).with_name("install.sh").read_bytes())
         install.chmod(0o755)
-        # Kotlin's downloader has its own tests. This fixture isolates Swift setup.
+        # Kotlin and Gradle provisioners have their own tests; isolate Swift setup.
         (self.root / "ci/fetch-verified.sh").write_text("exit 0\n")
+        (self.root / "ci/install-gradle.sh").write_text("exit 0\n")
+        (self.root / "ci/install-kotlin.sh").write_text("exit 0\n")
         kotlin = self.root / "target/ci/kotlin/kotlinc"
         (kotlin / "lib").mkdir(parents=True)
         (kotlin / "lib/kotlin-compiler.jar").touch()

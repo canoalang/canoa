@@ -1,0 +1,21 @@
+type User = { name: string }
+
+export fn main() {
+  print("Canoa tests")
+}
+
+test "record copies are independent" {
+  const original: User = { name: "Ada" }
+  let copy = original
+  copy.name = "Lin"
+  assertEqual(original.name, "Ada")
+  assertEqual(copy.name, "Lin")
+}
+
+test "array copies are independent" {
+  const original = [1, 2, 3]
+  let copy = original
+  copy[0] = 9
+  assertEqual(original[0], 1)
+  assertEqual(copy[0], 9)
+}

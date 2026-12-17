@@ -1,0 +1,6 @@
+let count: int = 0
+
+export fn next(): int {
+  count++
+  return count
+}

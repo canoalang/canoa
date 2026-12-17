@@ -1,7 +1,7 @@
 {
   "name": "canoa",
   "displayName": "Canoa",
-  "description": "Canoa language syntax highlighting, brackets, comments and snippets.",
+  "description": "Canoa language support with typed completion, diagnostics, formatting and navigation.",
   "version": "0.1.0",
   "publisher": "canoalang",
   "private": true,
@@ -46,6 +46,36 @@
         "editor.tabSize": 2,
         "editor.insertSpaces": true
       }
+    },
+    "configuration": {
+      "title": "Canoa",
+      "properties": {
+        "canoa.server.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Path to the Canoa compiler executable. Restart the language server after changing this setting."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "canoa.restartServer",
+        "title": "Canoa: Restart Language Server"
+      }
+    ]
+  },
+  "main": "./extension.cjs",
+  "activationEvents": [
+    "onLanguage:canoa"
+  ],
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Syntax features work in Restricted Mode; the language server runs only in trusted workspaces."
     }
   }
 }

@@ -1,0 +1,11 @@
+import { User, wrap } from "./model"
+
+export fn main() {
+  const user: User = { name: "Ada" }
+  const original = wrap(user)
+  let copied = original
+  copied.value.name = "Lin"
+  print(user.name)
+  print(original.value.name)
+  print(copied.value.name)
+}

@@ -4,8 +4,19 @@ version = "0.1.0"
 schema_version = 1
 languages = ["languages/canoa"]
 authors = ["Canoa contributors"]
-description = "Canoa syntax highlighting, comments, brackets and snippets."
+description = "Canoa typed completion, diagnostics, navigation, formatting and syntax highlighting."
 repository = "https://github.com/canoalang/canoa"
 snippets = ["./snippets/canoa.json"]
+capabilities = [
+  { kind = "process:exec", command = "test", args = ["-d", "*"] },
+  { kind = "process:exec", command = "cmd.exe", args = ["/d", "/s", "/c", "*"] },
+  { kind = "process:exec", command = "sh", args = ["-c", "cd \"$1\" && pwd -P", "sh", "*"] },
+  { kind = "process:exec", command = "powershell.exe", args = ["-NoProfile", "-NonInteractive", "-Command", "$item=Get-Item -LiteralPath $args[0]; if ($item.Target) {$item.Target} else {$item.FullName}", "*"] },
+  { kind = "process:exec", command = "*", args = ["--exe-path"] },
+]
+
+[language_servers.canoa]
+name = "Canoa Language Server"
+languages = ["Canoa"]
 
 # build.py adds the local grammar repository and revision to the built manifest.

@@ -1,0 +1,17 @@
+fn total(values: int[]): int {
+  let result = 0
+  for (const value of values) {
+    result += value
+  }
+  return result
+}
+
+export fn main() {
+  const prices = [10, 20, 30]
+  let adjusted = prices
+  adjusted[0] = 99
+  assert(prices[0] == 10)
+  print(total(prices))
+  print(total(adjusted))
+  print(prices.length)
+}
