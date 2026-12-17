@@ -1,0 +1,6 @@
+export fn classify(flag: bool): int {
+  return match (flag) {
+    true => { print(1) }, //~ arm-must-leave
+    false => 0,
+  }
+}

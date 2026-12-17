@@ -1,0 +1,7 @@
+fn less<T>(left: T, right: T): bool {
+  return left < right //~ not-comparable
+}
+
+export fn main() {
+  print(less(1, 2))
+}

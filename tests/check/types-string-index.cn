@@ -1,0 +1,4 @@
+export fn main() {
+  const text = "abc"
+  _ = text[0] //~ string-index
+}

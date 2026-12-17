@@ -1,0 +1,4 @@
+export fn main() {
+  const value = 1
+  _ = value[0] //~ not-indexable
+}

@@ -1,0 +1,5 @@
+impl string { //~ impl-foreign-type
+  export fn measure(self): int { //~ visibility-in-impl
+    return self.count()
+  }
+}

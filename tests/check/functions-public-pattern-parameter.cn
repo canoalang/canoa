@@ -1,0 +1,1 @@
+public fn consume(_: int) {} //~ public-pattern-parameter

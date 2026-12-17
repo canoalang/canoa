@@ -1,0 +1,8 @@
+export fn badTuple(value: [int, int, int, int, int, int, int]) { //~ tuple-size
+  _ = value
+}
+
+export fn main() {
+  const wide = [1, "a", true, 2, "b", false, 3] //~ tuple-size
+  _ = wide
+}

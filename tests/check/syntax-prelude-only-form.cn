@@ -1,0 +1,4 @@
+@property //~ prelude-only-form
+export fn size(): int {
+  return 1
+}
