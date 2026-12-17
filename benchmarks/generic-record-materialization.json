@@ -1,0 +1,124 @@
+{
+  "profile": "debug",
+  "command": [
+    "canoa",
+    "build",
+    "--target",
+    "ts",
+    "--out-dir",
+    "out"
+  ],
+  "before_seconds": {
+    "4": [
+      0.01191339899742161,
+      0.011047094001696678,
+      0.010979259997839108
+    ],
+    "8": [
+      0.33272153299913043,
+      0.330303784001444,
+      0.3287964599985571
+    ],
+    "10": [
+      4.3335053640003025,
+      4.316748371998983,
+      4.342738395000197
+    ]
+  },
+  "after_seconds": {
+    "4": [
+      0.006618563998927129,
+      0.005948381000052905,
+      0.0057840879999275785
+    ],
+    "8": [
+      0.0068565270012186375,
+      0.006641883999691345,
+      0.0064783989982970525
+    ],
+    "10": [
+      0.007296515999769326,
+      0.0071931910024432,
+      0.007162312002037652
+    ],
+    "20": [
+      0.009622026002034545,
+      0.009453020000364631,
+      0.009630388998630224
+    ],
+    "30": [
+      0.012508206000347855,
+      0.012590215999807697,
+      0.012895386000309372
+    ]
+  },
+  "before_medians": {
+    "4": 0.011047094001696678,
+    "8": 0.330303784001444,
+    "10": 4.3335053640003025
+  },
+  "after_medians": {
+    "4": 0.005948381000052905,
+    "8": 0.006641883999691345,
+    "10": 0.0071931910024432,
+    "20": 0.009622026002034545,
+    "30": 0.012590215999807697
+  },
+  "byte_identical_output_depths": [
+    4,
+    10
+  ],
+  "release_slo_measurement": false,
+  "source_generator": {
+    "language": "Python 3",
+    "depth_parameter": "n",
+    "source": "lines = [\"type Wrap<T>={value:T}\"]\nfor i in range(n):\n    lines.append(f\"type R{i}<T>={{a:R{i+1}<T[]>,b:R{i+1}<Wrap<T>>}}\")\nlines += [f\"type R{n}<T>={{value:T}}\", \"fn consume(value:R0<int>){}\", \"export fn main(){}\"]\nsource = \"\\n\".join(lines)",
+    "project": {
+      "src": "src",
+      "main": "main.cn",
+      "targets": {
+        "ts": {
+          "platform": "node"
+        }
+      }
+    },
+    "source_file": "src/main.cn",
+    "description": "The unused consume signature mentions a binary branching acyclic generic record family. No program execution/native compiler is timed."
+  },
+  "host": {
+    "os": "Ubuntu 26.10",
+    "kernel": "7.3.0-15-generic",
+    "architecture": "x86_64",
+    "cpu": "Intel Core i9-10850K CPU @ 3.60GHz",
+    "logical_cpus": 20,
+    "physical_cores": 10,
+    "capture_note": "Host inspected after timing on the same machine; governor, load and temperature were not captured during measurements."
+  },
+  "toolchain": {
+    "rustc_observed_after_measurement": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "python_observed_after_measurement": "3.14.8",
+    "build_profile_evidence": "/tmp/canoa-materialize-after-build.log: dev profile [unoptimized + debuginfo]",
+    "exact_build_compiler_version": "not captured at measurement time",
+    "native_runtime": "not invoked"
+  },
+  "binary_provenance": {
+    "before": {
+      "path": "/tmp/canoa-materialize-before",
+      "sha256": "8ab606d55574a2b92b20339802ca736bbafbb7e9b29a308730fb7a6d4f8228da",
+      "status": "Original measured binary preserved."
+    },
+    "after": {
+      "path": "target/debug/canoa",
+      "sha256": null,
+      "status": "Original measured after binary was not separately preserved; target/debug/canoa has since been rebuilt. No digest is attributed to the measured binary."
+    },
+    "source_revision": "Shared uncommitted working tree; exact measured source revision not captured."
+  },
+  "methodology": {
+    "samples_per_depth": 3,
+    "timing_scope": "wall-clock CLI subprocess build, fresh project/output folder per sample",
+    "binary_profile": "debug",
+    "cache_policy": "fresh project/output directory; OS page and compiler binary caches not flushed",
+    "limitations": "Ad hoc targeted work-growth regression; not a controlled release SLO benchmark."
+  }
+}

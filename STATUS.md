@@ -1,5 +1,46 @@
 # Implementation status
 
+## Current local tooling audit (2026-12-17)
+
+The sections below preserve historical milestone evidence. The current local
+[production audit](docs/implementation/production-audit.md) supersedes their
+old feature and test counts. The current compiler includes records, arrays, optionals, raw/payload enums,
+generic functions, records and enums, generic Display, distinct character values,
+typed pure local lambdas, private scalar module variables
+and scalar public native functions. Recorded APIs and `sync`
+share native signature generation with editor hovers. `canoa run` now builds and
+executes a native scratch host on each target, with program arguments and status.
+Synchronous `canoa test` runs private test blocks with assertion continuation,
+trap restarts, shared state within a process, exact cross-target comparisons and
+JSON results. `canoa new` generates all six canonical templates offline; Swift,
+Kotlin and library starters pass their native tests. Swift/Kotlin host build,
+test, release entries and Unicode arguments pass in both source extensions.
+Web/API template language gates, async tests and the wider release work remain.
+
+Canonical Result supports synchronous same-error propagation and void success.
+Opaque Error construction, read-only properties, equality/display, and closed
+primitive or aggregate error conversion pass strict native probes on all four
+targets. Generic error conversion and broader Result methods remain gated.
+Rust string materialization costs and full production qualification remain open
+in the audit.
+
+Semantic editor tooling is now implemented in `canoa_ide` and `canoa_lsp`, exposed
+through `canoa lsp` and `canoa lsp --stdio`. VS Code and Zed packages now launch
+the server; suggestions use compiler types and unsaved buffers. See
+[the editor guide](editors/README.md) for installation and verification details.
+Full LSP/editor milestone acceptance remains open.
+
+Twelve [runnable example projects](examples/README.md) cover the implemented
+language. The latest complete native example rerun is pending integration fixes. The [local npm launcher](npm/README.md) passes offline tarball
+installation and failure-path checks. It provides Vite/Bun clients for the build
+service and remains private; six-platform release distribution is outstanding.
+
+One hundred eight diagnostic pages include 216 executable bad/corrected examples,
+checked by `python3 -B ci/test_error_examples.py target/release/canoa`.
+Documented codes now total 233, and 230 codes have passing diagnostic cases;
+strict coverage remains incomplete at 346 required codes.
+No new milestone has been marked met.
+
 M1 baseline audited at revision `4c36a1d17007f0713644e14d495a44f356f9f057`.
 
 ## R5 specification
@@ -107,16 +148,14 @@ rules; JSONC and trailing commas in host TypeScript configs are accepted. The
 configuration is written after the source and hooks. JSON and timings work as
 for the other commands, and setup starts no build or package manager.
 
-The full canonical starter files are preserved for M4-03: their arrays, public
-native API and test blocks are not all implemented in M1. The temporary M1
-transition seeds an exported greet and a parameterless main in an empty source
-folder and identifies that starter in setup output. `ci/test_init.py` checks and
-builds the untouched Node/Cargo sources in both extensions, runs their native
-entries, and verifies byte preservation and repeated init. The Cargo hook also
-passes offline debug, unchanged debug and release builds with warnings as errors
-and separate output folders. Vite integration remains pending. SwiftPM and Gradle
-snippets are covered by setup tests; their real native integration is still part
-of the M4 gate. The transition requires the explicit approval recorded by M1-02.
+Init now creates the canonical starter modules, including command-line array
+arguments, a public native greeting and a test block. `ci/test_init.py` checks
+untouched Node/Cargo sources in both extensions, runs their generated greeting
+tests and native public functions, verifies default/Unicode arguments, and checks
+byte preservation and repeated init. The Cargo hook also passes offline debug,
+unchanged debug and release builds with warnings as errors and separate output
+folders. Vite integration and the full new-project/template matrix remain part
+of the M4 gate.
 
 `canoa watch` now shares the one-shot build path and retains a mutable workspace
 between rounds. The host registers nonrecursive watches on each selected folder,

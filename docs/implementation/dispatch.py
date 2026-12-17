@@ -67,8 +67,11 @@ def show_card(task, plan, standalone=False):
     for i, step in enumerate(task["steps"], 1):
         print(f"{i}. {step}")
     print("\n**Acceptance**\n")
+    mark = "x" if task.get("acceptance_met", False) else " "
     for item in task["accept"]:
-        print("- [ ] " + item)
+        print(f"- [{mark}] " + item)
+    if task.get("progress"):
+        print("\nProgress · " + task["progress"])
     if standalone:
         print("\n**Verification from the assigned repository**")
         for check in task["checks"]:

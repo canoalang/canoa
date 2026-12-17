@@ -1,0 +1,26 @@
+{
+  "fixture": "supplemental scalar stdio; not formal TEST4",
+  "binary_sha256": "a721d6bfa3a84448735a07e59ec7320f776037d5cb0073a8b4a0721ff9640306",
+  "host": "Linux-7.3.0-15-generic-x86_64-with-glibc2.44",
+  "logical_cpus": 20,
+  "modules": 500,
+  "lines": 100000,
+  "edited_module_lines": 2000,
+  "rounds": 10,
+  "budget_ms": 50,
+  "median_ms": 4.231,
+  "max_ms": 4.713,
+  "samples_ms": [
+    4.713,
+    4.226,
+    4.26,
+    4.236,
+    4.165,
+    4.143,
+    4.285,
+    4.522,
+    4.125,
+    4.156
+  ],
+  "within_budget": true
+}

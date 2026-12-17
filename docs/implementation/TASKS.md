@@ -400,7 +400,7 @@ Verification · rust, feature
 - [x] Use a sales-stage state machine with payloads. Compare branch values and evaluation counts on all targets.
 - [x] Missing cases get precise diagnostics, and payloads cannot escape their scope.
 
-Progress · Canonical IR supports variant tests and proof-checked payload reads, including branch exclusions, copies, joins and loop invalidation. Native emitters support read-only projections and Swift case accessors. Payload patterns now prepare as ordered variant tests, nested projections and scoped bindings before guards, including optional/recursive values and alternatives. Source payload declarations now preserve fields and type classes; derived copy/equality/order support payloads. Native checks include deep copy independence and recursive enums with and without finite values. Source constructors and nested payload matching now execute the sales-stage state machine and imported recursive enums across targets. Constructor/scope/exhaustiveness diagnostics and three-mode execution are covered. Source `is` tests and payload field reads now use stable-path variant facts, including optional chains, constructor tags, copied descendants, branch exclusions and invalidation. Canonical snapshot equivalence preserves original-subject proofs through matching until either value changes. Narrowed payload writes now preserve value independence through scalar, nested, indexed, optional and imported enum places. Rust uses mutable projections, TypeScript/Kotlin rebuild shared enums, and Swift accessors empty private enums and restore their case; canonical public enums retain the required Swift-only copy sites. Raw-value enums from SYN5 remain pending, including `.raw`, `from` and declaration-ordered `all`. Source `public` admission and user mutable calls remain assigned to their later task cards; optimized ownership remains with M2-14–M2-16.
+Progress · Canonical IR supports variant tests and proof-checked payload reads, including branch exclusions, copies, joins and loop invalidation. Native emitters support read-only projections and Swift case accessors. Payload patterns now prepare as ordered variant tests, nested projections and scoped bindings before guards, including optional/recursive values and alternatives. Source payload declarations now preserve fields and type classes; derived copy/equality/order support payloads. Native checks include deep copy independence and recursive enums with and without finite values. Source constructors and nested payload matching now execute the sales-stage state machine and imported recursive enums across targets. Constructor/scope/exhaustiveness diagnostics and three-mode execution are covered. Source `is` tests and payload field reads now use stable-path variant facts, including optional chains, constructor tags, copied descendants, branch exclusions and invalidation. Canonical snapshot equivalence preserves original-subject proofs through matching until either value changes. Narrowed payload writes now preserve value independence through scalar, nested, indexed, optional and imported enum places. Rust uses mutable projections, TypeScript/Kotlin rebuild shared enums, and Swift accessors empty private enums and restore their case; canonical public enums retain the required Swift-only copy sites. Raw-value enums from SYN5 now execute `.raw`, typed `from` and fresh declaration-ordered `all`, with declaration diagnostics, literal-to-variant fixes, raw text output and native Rust/Swift/Kotlin accessor APIs plus TypeScript raw unions. The enum gate covers all three modes on four targets; direct native consumer checks are in `ci/test_raw_enums.py`. Source `public` admission and user mutable calls remain assigned to their later task cards; optimized ownership remains with M2-14–M2-16.
 
 Verification · rust, feature
 
@@ -421,6 +421,8 @@ Verification · rust, feature
 - [ ] A generic collection helper with a record payload behaves identically on four targets. Bad calls fail in Canoa before native compilation.
 - [ ] A signature change invalidates importers. Capture emitted size for C-13.
 
+Progress · Partial local implementation: native generic functions and private/exported generic records and enums preserve applied payloads, copies, equality, Display bounds, optional rules and caller dictionary indices across all four targets. Generic Show/Inner templates are emitted per declaration without expanding applied type families. Contextual generic record literal inference, distinct char values and scalar ordering pass focused tests and strict native probes. LSP invalidation, declaration mirrors and real VS Code suggestions pass locally. Methods, other capabilities, defaults, phantom/recursive generic source declarations and native public generic types remain outstanding.
+
 Verification · rust, feature
 
 ### M2-11 · Implement Result and propagation
@@ -439,6 +441,8 @@ Verification · rust, feature
 
 - [ ] A failing expression skips later effects exactly once and returns the expected payload. An actual trap retains its specified exit.
 - [ ] Measure the ordinary enum representation for C-12.
+
+Progress · Partial local implementation: canonical Result constructors, copies, equality, matching and synchronous same-error try, including void success, pass on all four targets in three modes. Opaque Error construction, read-only properties and equality/display pass native, service, mirror and real editor checks. Closed primitive and aggregate error conversion, including char, pass strict native probes on all four targets. Generic error conversion, Result methods, callbacks and native/JSON boundaries remain gated. Rust borrowed-string argument and escaping getter materialization retain documented linear costs; full M2-11 and production acceptance remain open.
 
 Verification · rust, feature
 
@@ -477,6 +481,8 @@ Verification · rust, feature
 
 - [ ] Observe one initialization and the prescribed capture behavior on every target. Cycles produce the specified error or trap.
 - [ ] No Rust borrow panic or Swift exclusivity failure. Capture tests cover independent copies and shared variables.
+
+Progress · Partial local implementation: private scalar module variables with literal initializers and pure noncapturing typed local const lambdas execute across all four targets in all three modes. LSP lambda scope/types and public isolation witnesses pass. Full dynamic initializers, non-scalar/exported state, captures, function values and escape representation remain outstanding.
 
 Verification · rust, feature
 
@@ -534,6 +540,8 @@ Verification · rust, feature
 
 - [ ] Optimized and oracle runs agree on results, traps and probes. Measure solver time against 10 ms and run the four linear-time inputs.
 - [ ] Report copy improvements and any remaining slow paths without changing budgets.
+
+Progress · Partial local implementation: a separate call-graph isolation/free proof now drives Swift isolation and recorded [free] signatures, including generated defaults. Ownership/copy facts remain conservative. Full MOD7 optimization, probes and solver performance acceptance remain outstanding.
 
 Verification · rust, feature, differential
 
@@ -652,6 +660,8 @@ Verification · rust, feature, audit
 - [ ] One command yields one result list across four targets. A failed test exits as specified, diagnostics point to source and state does not leak.
 - [ ] Ordinary builds exclude tests. Defer await-in-test only to M5-04.
 
+Progress · Local synchronous test runner implemented: all four real scratch hosts pass debug/release, direct assertion continuation, helper traps/restart/state, copy isolation, exact aggregate/Unicode/NaN formatting, canonical target comparison and both alternate checking modes. Library/empty/dependency/host-required cases, real source-error preservation, JSON and normal-build omission pass. Strict Rust/Swift/Kotlin regressions pass; await-in-test remains with M5-04. Full milestone acceptance remains open.
+
 Verification · rust, feature
 
 ### M3-05 · Emit source maps for generated TypeScript
@@ -670,6 +680,8 @@ Verification · rust, feature
 
 - [ ] Map bytes are deterministic across directories as specified. Known locations round-trip correctly without mapping synthetic code to a misleading user token.
 - [ ] Supply reusable position fixtures for M5-06.
+
+Progress · Partial local implementation: deterministic Source Map v3 encoding handles Unicode, CRLF, synthetic unmapped ranges and type erasure. Real service and Vite/Bun regression tests verify source contents and trivia-only map updates. Full prescribed position and host matrix remains outstanding.
 
 Verification · rust, feature
 
@@ -711,6 +723,8 @@ Verification · rust, differential, audit
 - [ ] A root package imports a shared package, invalid graphs report the correct path and rebuilding unchanged input writes nothing.
 - [ ] No user file is overwritten or removed. Record invalidation counts and byte parity.
 
+Progress · Partial local implementation: dependency graph resolution, safe target layouts, root-only fmt/fix, native execution on four targets, editor dependency invalidation and watch recovery pass regression tests. Remaining package/incremental acceptance and prerequisite integration are not signed off.
+
 Verification · rust, init
 
 ### M4-02 · Expose public APIs and record signatures
@@ -729,6 +743,8 @@ Verification · rust, init
 
 - [ ] Native callers compile across all four targets. Pure body changes preserve signatures except specified effects.
 - [ ] check warns without writing records. build updates deterministically. sync verification continues in M5-07.
+
+Progress · Partial local implementation: scalar nongeneric public functions, native names, body-independent recorded signatures, sync and API-change diagnostics pass all four local native callers. Isolation-only body changes are tracked. Public nominal/generic boundaries and full milestone acceptance remain outstanding.
 
 Verification · rust, feature
 
@@ -749,6 +765,8 @@ Verification · rust, feature
 - [ ] Untouched supported starters pass check, build and test. Run prints the expected greeting with and without an argument.
 - [ ] A second init preserves existing projects. A missing tool has a useful remedy.
 
+Progress · Local run/new/init tooling implemented. Run passes all four native scratch hosts. Canonical init sources pass untouched Node/Cargo cn/canoa checks/builds/tests/public calls/default and Unicode arguments. New generates all six canonical templates offline, with mobile options, embedded verified Gradle wrapper/license, safe preservation, exact versions/names/extensions and JSON/human output. Swift/Kotlin/library greeting tests and real Swift/Kotlin host build/test/release/Unicode entries pass both extensions. Web/API/workspace language and full hosted-platform acceptance remain outstanding.
+
 Verification · rust, init, feature
 
 ### M4-04 · Build the semantic editor service
@@ -767,6 +785,8 @@ Verification · rust, init, feature
 
 - [ ] Query tests assert exact ranges and symbol identities in both extensions. No editor-only type checker or filesystem access.
 - [ ] Measure cache hits and invalidate after edits to a dependency.
+
+Progress · Partial local implementation: pure snapshot IDE queries provide typed completions, hover, definitions, formatting, signatures, symbols and safe fixes. Imported nominal and generic function types and all four native API hovers pass tests. Full prescribed query/cache acceptance remains outstanding.
 
 Verification · rust
 
@@ -787,6 +807,8 @@ Verification · rust
 - [ ] All prescribed scenes pass and stale diagnostics never replace newer edits. Measure edit-to-diagnostics against 50 ms under §12.6.
 - [ ] Report any host limitations and exclude foreign engine features until M7.
 
+Progress · Partial local implementation: stdio lifecycle, cancellation, unsaved multi-root snapshots, Unicode, safe fixes and save-only native TypeScript checks pass, with real VS Code and Zed host evidence. The full TEST4 rich fixture now checks/emits: in-memory edit max 12.63 ms, stdio max 13.32 ms on the local machine. Qualified hardware, same-CPU baseline and full prescribed scenes remain outstanding.
+
 Verification · rust
 
 ### M4-06 · Prepare two local npm binary packages
@@ -806,6 +828,8 @@ Verification · rust
 - [ ] Local package installs run check and preserve the underlying exit status on both hosts. Include packed-file listings and version evidence.
 - [ ] No registry publication, tag or unapproved license choice.
 
+Progress · Partial local implementation: private launcher/platform tarballs pass offline packing, fresh Linux consumer installation, exact pins, executable selection, argument/signal/exit forwarding and version checks. Actual darwin-arm64 consumer proof and release ownership decisions remain outstanding. No publication or license choice was made.
+
 Verification · package
 
 ### M4-07 · Exercise four clean host integrations
@@ -824,6 +848,8 @@ Verification · package
 
 - [ ] Every host consumes the same shared logic successfully. One canoa test invocation reports all four targets.
 - [ ] Archive commands and outputs per host and include a clean regeneration check.
+
+Progress · Partial local implementation: real local Cargo, SwiftPM, Gradle JVM and Vite/Bun integration checks pass. Gradle uses the exact printed hook and proves debug/repeat/release output plus native-error recovery. Android, required hosted platforms and unified language-test command remain outstanding.
 
 Verification · rust, init, hosts, audit
 
@@ -941,6 +967,8 @@ Verification · rust, feature
 - [ ] All four signature errors land on the correct extern line and column with stable human and JSON output.
 - [ ] Tool failures remain distinguishable from source errors. A valid sibling project still passes.
 
+Progress · Partial local implementation: pure mappings cover Cargo JSON and TypeScript/Swift/Kotlin positions, source versus native diagnostics and tool failures. Real Cargo, SwiftPM, Gradle JVM and TypeScript CLI checks pass locally. Extern-call-site acceptance and hosted matrix remain outstanding.
+
 Verification · rust, feature
 
 ### M5-07 · Support typed TS libraries and sync
@@ -1016,6 +1044,8 @@ Verification · rust, feature
 
 - [ ] A clean dev session and production build use the same semantics. Failed edits recover without a restart.
 - [ ] Type checking sees the current declarations and shutdown leaves no child service behind.
+
+Progress · Partial local implementation: real framed service tests execute JavaScript for all eight platform/mode pairs, declaration mirrors pass TypeScript consumers, Vite production/dev recovery and Bun preload/test pass. Client crash/framing tests reject pending requests correctly. Native interop prerequisite and full host/release acceptance remain outstanding.
 
 Verification · rust, package
 

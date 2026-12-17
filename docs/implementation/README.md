@@ -1,6 +1,6 @@
 # Canoa 0.1 implementation plan
 
-Start with [the 66 task cards](TASKS.md) or request one assignment with [dispatch.py](dispatch.py). The [JSON plan](tasks.json) contains the same tasks, their dependency graph, verification commands and shared instructions. The graph describes work to be done. It records no completed implementation.
+Start with [the 66 task cards](TASKS.md) or request one assignment with [dispatch.py](dispatch.py). The [JSON plan](tasks.json) contains the same tasks, their dependency graph, verification commands and shared instructions. The graph describes work to be done. Source-controlled acceptance markers and progress notes preserve local evidence; the coordinator state records integrated tasks separately, and milestone gates remain independent.
 
 **First useful result** — A new developer can initialize a project and build the generated source unchanged. The first language feature to deliver is a shared record that can be copied and updated safely on TypeScript, Rust, Swift and Kotlin. **Application proof** — Orla CRM builds from Canoa into a Nuclo frontend and Rust backend with no custom generation script.
 

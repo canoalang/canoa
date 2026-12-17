@@ -1072,6 +1072,7 @@ export class Service {
   constructor(dir: string) {
     this.child = spawn(binaryPath(), ["service", "--stdio"], { cwd: dir, stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
     this.child.stdout!.on("data", (chunk: Buffer) => this.read(chunk));
+    this.child.stdin!.on("error", (error) => this.end(error));
     this.child.on("error", (error) => this.end(error));
     this.child.on("close", (code, signal) => this.end(new Error(`canoa service ended (${signal ?? `status ${code}`})`)));
     this.child.unref();
@@ -1088,7 +1089,10 @@ export class Service {
     const id = this.nextId++;
     const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method, params }), "utf8");
     this.child.stdin!.write(Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, "ascii"), body]));
-    if (this.waiting.size === 0) hold(this.child.stdout, true);
+    if (this.waiting.size === 0) {
+      this.child.ref();
+      hold(this.child.stdout, true);
+    }
     return new Promise<T>((resolve, reject) => {
       this.waiting.set(id, { resolve: resolve as (value: unknown) => void, reject });
     });
@@ -1106,14 +1110,23 @@ export class Service {
       const head = this.buffer.indexOf("\r\n\r\n");
       if (head < 0) return;
       const length = Number(/^Content-Length: *(\d+)$/im.exec(this.buffer.subarray(0, head).toString("ascii"))?.[1]);
-      if (!Number.isInteger(length)) return this.end(new Error("canoa service: a frame without Content-Length"));
+      if (!Number.isSafeInteger(length)) return this.end(new Error("canoa service: a frame without Content-Length"));
       if (this.buffer.length < head + 4 + length) return;
-      const message = JSON.parse(this.buffer.subarray(head + 4, head + 4 + length).toString("utf8"));
+      let message;
+      try {
+        message = JSON.parse(this.buffer.subarray(head + 4, head + 4 + length).toString("utf8"));
+        if (message === null || typeof message !== "object") throw new Error("Invalid response");
+      } catch {
+        return this.end(new Error("canoa service: invalid JSON response"));
+      }
       this.buffer = this.buffer.subarray(head + 4 + length);
       const waiter = this.waiting.get(message.id);
       if (!waiter) continue;
       this.waiting.delete(message.id);
-      if (this.waiting.size === 0) hold(this.child.stdout, false);
+      if (this.waiting.size === 0) {
+        this.child.unref();
+        hold(this.child.stdout, false);
+      }
       if (message.error) waiter.reject(new ServiceError(message.error.code, message.error.message));
       else waiter.resolve(message.result);
     }
@@ -1123,6 +1136,11 @@ export class Service {
     this.ended ??= error;
     for (const waiter of this.waiting.values()) waiter.reject(this.ended);
     this.waiting.clear();
+    this.child.unref();
+    hold(this.child.stdout, false);
+    this.child.stdin?.destroy();
+    this.child.stdout?.destroy();
+    if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill();
     for (const [dir, entry] of shared) if (entry.service === this) shared.delete(dir);
   }
 }
@@ -1218,7 +1236,7 @@ export default function canoa(): Plugin {
       if (project.version !== VERSION && !process.env["CANOA_BINARY"]) {
         throw new Error(`canoa: the executable is version ${project.version} and the package canoa is ${VERSION}. Run the install again.`);
       }
-      const stops = project.diagnostics.filter((d) => env.command === "build" || d.code.startsWith("CN5"));
+      const stops = project.diagnostics.filter((d) => d.severity === "error" && (env.command === "build" || d.code.startsWith("CN5")));
       if (stops.length > 0) throw new Error(stops.map((d) => `${d.path}:${d.line}:${d.column + 1}: ${describe(d)}`).join("\n"));
       const sources = project.packages.slice(1).map((p) => p.src);
       return {
@@ -1293,7 +1311,9 @@ export default function canoa(): Plugin {
         const modules = p === RUNTIME ? [graph.getModuleById(RESOLVED_RUNTIME)] : [...(graph.getModulesByFile(p) ?? [])];
         for (const m of modules) if (m) graph.invalidateModule(m, seen, timestamp, true);
       }
-      if (changed.length > 0) this.environment.hot.send({ type: "full-reload" });
+      if (changed.length > 0) {
+        this.environment.hot.send({ type: "full-reload" });
+      }
       return [];
     },
 
@@ -1449,6 +1469,8 @@ export default async function canoa(): Promise<BunPlugin> {
   const service = acquire(findProject(process.cwd()));
   const mode: Mode = process.env["NODE_ENV"] === "production" ? "release" : "debug";
   const project = await service.request<Project>("project");
+  const errors = project.diagnostics.filter((d) => d.severity === "error");
+  if (errors.length > 0) throw new Error(errors.map(where).join("\n"));
   const runtime = await service.request<Runtime>("runtime", { platform: "bun", mode });
   return {
     name: "canoa",
@@ -1495,9 +1517,10 @@ Rules:
 
 1. **The platform** is always `bun`. The mode is `release` when `NODE_ENV` is `production`, else `debug`. (CD-npm-32)
 2. **The factory is async.** Bun does not wait for an async `setup`, and the runtime must be known before the first import. So `canoa()` starts the service, sends `project`, asks for the runtime, and returns the plugin; the preload file waits for it with `await`.
-3. **The virtual modules** are `virtual:canoa/runtime` and `virtual:canoa/host`, registered with `build.module`. The host module re-exports `<src>/host.ts` of the first package of `project`; with no package its callback throws the errors of `project`. A runtime plugin of Bun does not call `onResolve` for these ids; `build.module` serves them.
-4. **The source map** goes inline, as a `sourceMappingURL` comment with a `data:` URL, because `onLoad` has no field for a map.
-5. **Errors.** An error of a module throws an `Error` whose message lists each error as `path:line:column: CNxxxx: message`. Bun prints it and the import fails. Warnings go to `console.warn`.
+3. **Startup errors.** Before requesting the runtime, the loader reports each error of `project` using the same positioned diagnostic text as `onLoad`. This preserves the Canoa code and path when an invalid program prevents runtime generation.
+4. **The virtual modules** are `virtual:canoa/runtime` and `virtual:canoa/host`, registered with `build.module`. The host module re-exports `<src>/host.ts` of the first package of `project`; with no package its callback throws the errors of `project`. A runtime plugin of Bun does not call `onResolve` for these ids; `build.module` serves them.
+5. **The source map** goes inline, as a `sourceMappingURL` comment with a `data:` URL, because `onLoad` has no field for a map.
+6. **Errors.** An error of a module throws an `Error` whose message lists each error as `path:line:column: CNxxxx: message`. Bun prints it and the import fails. Warnings go to `console.warn`.
 6. **The end.** The service does not keep Bun alive (section 6.2, `hold`). When Bun exits, the service sees the end of its input and exits with 1 (section 5.7).
 7. **No updates.** The loader sends no `update`: a Bun process loads each module one time. `bun --watch` starts a new process for a change, and with it a new service.
 8. **The project folder** is found from the current folder of Bun (`findProject(process.cwd())`).

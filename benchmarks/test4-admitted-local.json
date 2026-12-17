@@ -1,0 +1,108 @@
+{
+  "cold_check_ms": 270.341139,
+  "cold_emit_ms": {
+    "kotlin": 365.900108,
+    "rust": 408.93890799999997,
+    "swift": 355.435659,
+    "ts": 388.01122399999997
+  },
+  "deviations": [
+    "top-level const replaces required let",
+    "scalar addition replaces required lambda"
+  ],
+  "edit_max_ms": 10.721402999999999,
+  "edit_median_ms": 10.291305,
+  "edit_rounds": 10,
+  "edit_samples_ms": [
+    10.721402999999999,
+    10.627447,
+    10.143680999999999,
+    10.043181,
+    10.023461,
+    10.28699,
+    10.355598,
+    10.285492999999999,
+    10.29562,
+    10.326607999999998
+  ],
+  "edited_module_lines": 2000,
+  "facts_ms": 4.1855340000000005,
+  "feature_counts": {
+    "array_loops": 5090,
+    "functions": 5090,
+    "lambdas": 0,
+    "matches": 5090,
+    "module_bindings": 509,
+    "payload_enums": 509,
+    "predecessor_calls": 4990,
+    "records": 1018,
+    "root_local_calls": 100,
+    "templates": 5090,
+    "unit_enums": 509
+  },
+  "fixture": "admitted rich subset; NOT formal TEST4",
+  "formal_pass": false,
+  "lines": 100000,
+  "measured_budget_values_pass": true,
+  "modules": 500,
+  "peak_memory_kib": 445984,
+  "root_module_call": "m000 has no lower-numbered module; its calls use its own first function",
+  "seed": 1,
+  "service_transform_ms": 16.750700000000002,
+  "status": "supplemental-measurement",
+  "threads": 8,
+  "machine": {
+    "platform": "Linux-7.3.0-15-generic-x86_64-with-glibc2.44",
+    "cpu_model": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+    "logical_cpus": 20,
+    "kernel": "7.3.0-15-generic",
+    "governors": [
+      "powersave"
+    ],
+    "load_average": [
+      1.0244140625,
+      1.31982421875,
+      1.8935546875
+    ],
+    "qualified_benchmark_machine": false,
+    "qualification_note": "Local measurement; fixed CI class, exclusive machine use and same-CPU main baseline are not established."
+  },
+  "fixture_sha256": "5b0edd6f36abd34df520a170c0ebfe814996cb9468af682980b3eb7644f740a0",
+  "compiler_sha256": "0c99511aefe44000afc594e07213dee1638a1b7c5deba2f8eaa198bd72470a33",
+  "harness_sha256": "71526758b85901f62179b8377d2dbb026a5b45c49b17a7d48e37799e239b8cc6",
+  "git_commit": "cb9791972a6ed9ee06048c5785d04d0b6f1ad8eb",
+  "git_worktree_dirty": true,
+  "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "release_profile": {
+    "opt-level": 3,
+    "lto": "fat",
+    "codegen-units": 1,
+    "strip": "symbols"
+  },
+  "rustflags": "",
+  "recorded_utc": "2026-12-17T07:47:10Z",
+  "stdio": {
+    "scope": "supplemental stdio transport; distinct from specified eight-thread in-memory API",
+    "server_info": {
+      "name": "canoa",
+      "version": "0.1.0"
+    },
+    "rounds": 10,
+    "samples_ms": [
+      11.694295999404858,
+      10.621694000292337,
+      11.047840998799074,
+      10.689640001146472,
+      10.370598000008613,
+      10.924107999016996,
+      10.602391999782412,
+      10.394285000074888,
+      10.654018000423093,
+      10.580626998489606
+    ],
+    "median_ms": 10.637856000357715,
+    "max_ms": 11.694295999404858,
+    "budget_ms": 50,
+    "within_budget": true
+  }
+}
