@@ -1,0 +1,10 @@
+export fn missing(n: int): int {
+  return match (n) { 0 => 1 } //~ non-exhaustive
+}
+export fn guardType(n: int): int {
+  return match (n) { 0 if (1) => 1, _ => 2 } //~ CN2325
+}
+export fn unreachable(n: int?): int {
+  if (n != null) { return match (n) { null => 0, _ => n } } //~ unreachable-arm
+  return -1
+}

@@ -1,4 +1,4 @@
-//! Match typing and the pattern-matrix check of TYP9. Execution remains an M2-09 gate.
+//! Match typing and the pattern-matrix check of TYP9. Additional pattern families remain gated.
 use super::*;
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -132,6 +132,9 @@ impl BodyCheck<'_, '_> {
     }
     fn declared_match_type(&mut self, subject: ExprId) -> TypeId {
         let read = self.out.uncoerced[subject];
+        if self.out.chains[subject].is_some_and(|chain| chain.nullable) {
+            return read;
+        }
         match self.out.res[subject] {
             Some(Res::Local(local)) => self.out.locals[local],
             Some(Res::Def(def)) => match &self.sigs.defs[&def].kind {
@@ -230,7 +233,29 @@ impl BodyCheck<'_, '_> {
         } else {
             ty
         };
-        self.match_subjects.insert(id, ty);
+        self.out.match_subjects.insert(id, ty);
+        let base = match self.table.values[ty] {
+            TypeData::Optional(inner) => inner,
+            _ => ty,
+        };
+        if arms
+            .iter()
+            .all(|arm| crate::hir::scalar_match_pattern(&self.body.pats, arm.pat))
+            && !matches!(
+                self.table.values[base],
+                TypeData::Bool
+                    | TypeData::Int
+                    | TypeData::Float
+                    | TypeData::Never
+                    | TypeData::Error
+            )
+        {
+            self.error(
+                "not-supported-yet",
+                self.spans.exprs[id],
+                "Matching this subject type is not supported yet in this version.",
+            );
+        }
         let infer = expected.is_none() && !statement;
         let mut order: Vec<_> = arms.iter().collect();
         if infer {
@@ -1042,7 +1067,7 @@ impl BodyCheck<'_, '_> {
             })
             .collect();
         for (id, on, arms) in matches {
-            let Some(&ty) = self.match_subjects.get(&id) else {
+            let Some(&ty) = self.out.match_subjects.get(&id) else {
                 continue;
             };
             if matches!(self.table.values[ty], TypeData::Error) {
@@ -1313,6 +1338,22 @@ mod tests {
             result.replace_range(edit.span.start as usize..edit.span.end as usize, &edit.text);
         }
         result
+    }
+
+    #[test]
+    fn scalar_execution_gate_rejects_wildcard_subjects_from_pending_families() {
+        for ty in ["string", "int[]", "[int, bool]"] {
+            expect_codes(
+                &format!("export fn f(n: {ty}): int {{ return match (n) {{ _ => 1 }} }}"),
+                &["not-supported-yet"],
+            );
+        }
+        for ty in ["bool", "int", "float", "int?", "bool?"] {
+            expect_codes(
+                &format!("export fn f(n: {ty}): int {{ return match (n) {{ _ => 1 }} }}"),
+                &[],
+            );
+        }
     }
 
     #[test]

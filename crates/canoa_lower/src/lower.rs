@@ -1,5 +1,6 @@
 mod comparison;
 mod equality;
+mod matching;
 
 use canoa_base::{FileId, FxHashMap, IdVec, Idx, Span, Symbol};
 use canoa_check as h;
@@ -363,7 +364,8 @@ pub(crate) fn lower(
     for item in &mut ctx.out.items {
         match &mut item.kind {
             i::ItemKind::Fn(func) | i::ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
-                crate::locals::renumber(&func.body, &mut func.locals)
+                crate::locals::renumber(&func.body, &mut func.locals);
+                crate::locals::renumber_labels(&func.body, &mut func.labels);
             }
             i::ItemKind::State(state) => {
                 if let i::StateInit::Lazy(body) = &state.init {
@@ -1229,7 +1231,9 @@ fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
         h::Lit::Null => i::Lit::Null,
         h::Lit::Bool(value) => i::Lit::Bool(value),
         h::Lit::Str(value) => i::Lit::Str(value),
-        h::Lit::Float(value) => i::Lit::Float(value.parse().expect("checked float")),
+        h::Lit::Float(value) => {
+            i::Lit::Float(value.replace('_', "").parse().expect("checked float"))
+        }
         h::Lit::Int(value) if *ty == i::Type::Float => {
             i::Lit::Float(h::whole_literal_float(&value).expect("exact floating literal"))
         }
@@ -2200,6 +2204,10 @@ impl<'a, 'b> Function<'a, 'b> {
                     parts,
                     scratch: i::Scratch::default(),
                 })
+            }
+            h::Expr::Match { on, arms } => {
+                let value = self.match_value(id, on, arms, out, original);
+                return self.convert_and_store(value, ty, store);
             }
             h::Expr::Cond {
                 cond,
@@ -3409,7 +3417,7 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         self.block(body, &mut stmts);
         self.in_loop = before;
-        self.loop_labels.pop();
+        let label_id = self.loop_labels.pop().expect("loop frame").1;
         out.push(stmt(
             i::StmtKind::ForEach {
                 label: label_id,
@@ -3444,7 +3452,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let mut stmts = Vec::new();
         self.block(body, &mut stmts);
         self.in_loop = before;
-        self.loop_labels.pop();
+        let label_id = self.loop_labels.pop().expect("loop frame").1;
         out.push(stmt(
             i::StmtKind::ForEach {
                 label: label_id,
@@ -3513,6 +3521,41 @@ impl<'a, 'b> Function<'a, 'b> {
         }
     }
 
+    fn expression_statement(&mut self, expr: h::ExprId, out: &mut Vec<i::Stmt>, origin: i::Origin) {
+        match self.body.exprs[expr].clone() {
+            h::Expr::Match { on, arms } => self.match_statement(expr, on, arms, out, origin),
+            h::Expr::Return(value) => {
+                let value = value.map(|id| self.expr(id, out, true));
+                out.push(stmt(i::StmtKind::Return(value), origin));
+            }
+            h::Expr::Break(name) | h::Expr::Continue(name) => {
+                let label = name.and_then(|name| {
+                    self.loop_labels
+                        .iter()
+                        .rev()
+                        .find(|(n, _)| *n == Some(name))
+                        .and_then(|(_, label)| *label)
+                });
+                out.push(stmt(
+                    if matches!(self.body.exprs[expr], h::Expr::Break(_)) {
+                        i::StmtKind::Break(label)
+                    } else {
+                        i::StmtKind::Continue(label)
+                    },
+                    origin,
+                ));
+            }
+            h::Expr::Block(stmts) => {
+                let mut block = Vec::new();
+                self.block(&stmts, &mut block);
+                out.push(stmt(i::StmtKind::Scope(i::Block { stmts: block }), origin));
+            }
+            _ => {
+                let value = self.expr(expr, out, false);
+                out.push(stmt(i::StmtKind::Expr(value), origin));
+            }
+        }
+    }
     fn statement(&mut self, id: h::StmtId, out: &mut Vec<i::Stmt>) {
         let origin = i::Origin::Source(self.spans.stmts[id]);
         match self.body.stmts[id].clone() {
@@ -3619,38 +3662,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     out.push(stmt(i::StmtKind::Expr(value), origin));
                 }
             }
-            h::Stmt::Expr(expr) => match self.body.exprs[expr].clone() {
-                h::Expr::Return(value) => {
-                    let value = value.map(|id| self.expr(id, out, true));
-                    out.push(stmt(i::StmtKind::Return(value), origin));
-                }
-                h::Expr::Break(name) | h::Expr::Continue(name) => {
-                    let label = name.and_then(|name| {
-                        self.loop_labels
-                            .iter()
-                            .rev()
-                            .find(|(n, _)| *n == Some(name))
-                            .and_then(|(_, label)| *label)
-                    });
-                    out.push(stmt(
-                        if matches!(self.body.exprs[expr], h::Expr::Break(_)) {
-                            i::StmtKind::Break(label)
-                        } else {
-                            i::StmtKind::Continue(label)
-                        },
-                        origin,
-                    ));
-                }
-                h::Expr::Block(stmts) => {
-                    let mut block = Vec::new();
-                    self.block(&stmts, &mut block);
-                    out.push(stmt(i::StmtKind::Scope(i::Block { stmts: block }), origin));
-                }
-                _ => {
-                    let value = self.expr(expr, out, false);
-                    out.push(stmt(i::StmtKind::Expr(value), origin));
-                }
-            },
+            h::Stmt::Expr(expr) => self.expression_statement(expr, out, origin),
             h::Stmt::If {
                 cond,
                 then,
@@ -3673,12 +3685,28 @@ impl<'a, 'b> Function<'a, 'b> {
                 ));
             }
             h::Stmt::While { label, cond, body } => {
+                let mut condition = Vec::new();
+                let mut cond = self.expr(cond, &mut condition, false);
+                condition.push(stmt(i::StmtKind::Drop(cond), origin));
+                let mut header = i::Block { stmts: condition };
+                crate::matching::header_jumps(&mut header, &mut |label| {
+                    if label.is_none() {
+                        let frame = self.loop_labels.last_mut().expect("checked enclosing loop");
+                        *label = Some(*frame.1.get_or_insert_with(|| {
+                            self.labels
+                                .push(i::Name::Label(self.labels.len() as u32 + 1))
+                        }));
+                    }
+                });
+                let i::StmtKind::Drop(value) = header.stmts.pop().expect("condition").kind else {
+                    unreachable!()
+                };
+                cond = value;
+                let mut condition = header.stmts;
                 let label_id = self.label(label);
                 self.loop_labels.push((label, label_id));
                 let before = self.in_loop;
                 self.in_loop = true;
-                let mut condition = Vec::new();
-                let cond = self.expr(cond, &mut condition, false);
                 let has_prefix = !condition.is_empty();
                 let mut stmts = Vec::new();
                 if has_prefix {
@@ -3707,7 +3735,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 }
                 self.block(&body, &mut stmts);
                 self.in_loop = before;
-                self.loop_labels.pop();
+                let label_id = self.loop_labels.pop().expect("loop frame").1;
                 let cond = if has_prefix {
                     i::Expr {
                         kind: i::ExprKind::Lit(i::Lit::Bool(true)),
@@ -3811,7 +3839,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 let mut stmts = Vec::new();
                 self.block(&body, &mut stmts);
                 self.in_loop = before;
-                self.loop_labels.pop();
+                let label_id = self.loop_labels.pop().expect("loop frame").1;
                 out.push(stmt(
                     i::StmtKind::ForRange {
                         label: label_id,

@@ -6,6 +6,7 @@ mod cleanup;
 mod legalize;
 mod locals;
 mod lower;
+mod matching;
 mod never;
 
 use canoa_base::{CfgExpr, FileId, Platform, Target};
@@ -221,6 +222,17 @@ mod source_tests {
             &plain_options(),
         )
     }
+    #[test]
+    fn numeric_source_matches_lower_and_prepare_on_all_targets() {
+        let ir = from_source(include_str!(
+            "../../../tests/conformance/run/types/match-numeric/main.cn"
+        ));
+        canoa_ir::validate(&ir);
+        for caps in [&TS, &RUST, &SWIFT, &KOTLIN] {
+            canoa_ir::validate(&legalize(&ir, caps));
+        }
+    }
+
     #[test]
     fn tuple_values_and_elements_validate_on_every_target() {
         use canoa_ir::{Type, TypeClass};

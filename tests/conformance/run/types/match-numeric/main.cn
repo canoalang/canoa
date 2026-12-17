@@ -1,0 +1,115 @@
+fn mark(n: int): int { print(n); return n }
+fn guard(flag: bool): bool { print("guard"); return flag }
+fn index(): int { print("index"); return 0 }
+
+fn choose(n: int, flag: bool): int {
+  return match (mark(n)) {
+    1 | 2 if (guard(flag)) => 10,
+    1 => 11,
+    2 => 12,
+    _ => 99,
+  }
+}
+
+fn optional(n: int?): int? {
+  return match (n) { null => null, -3 => 4, _ => n }
+}
+
+fn known(n: int?): int {
+  if (n != null) { return match (n) { 7 => n, _ => n } }
+  return -1
+}
+
+type Reading = { value: int }
+fn chained(p: Reading?): int {
+  return match (p?.value) { null => -1, 7 => 7, _ => 0 }
+}
+
+fn fractional(n: float): int {
+  return match (n) { -0.0 => 1, 1_000.5 => 2, _ => 3 }
+}
+
+fn optionalBool(flag: bool?): string {
+  return match (flag) { null => "null", true => "yes", false => "no" }
+}
+
+fn guarded(n: int, flags: bool[]): int {
+  return match (n) { 0 | 1 if (flags[index()]) => mark(10), _ => mark(20) }
+}
+
+fn actions(n: int) {
+  match (n) { 0 => { print("zero") }, 1 => { print("one") }, _ => { print("other") } }
+}
+
+fn leaving(n: int): int {
+  return match (n) {
+    0 if (n >= 0) => { const x = mark(7); return x },
+    _ => { return 9 },
+  }
+}
+
+fn observe(n: int): int { print("observe"); return n }
+fn nestedNever(n: int): int {
+  return observe(match (n) { 0 if (guard(true)) => { return 7 }, _ => { return 9 } })
+}
+
+fn coalesce(n: int?): int {
+  return n ?? match (mark(0)) { 0 if (guard(true)) => { return 7 }, _ => { return 9 } }
+}
+
+fn looping(flags: bool[]): int {
+  let n = 0
+  while (match (n) { 0 | 1 | 2 if (flags[index()]) => true, _ => false }) { n += 1 }
+  return n
+}
+
+fn conditionExit(): int {
+  let n = 0
+  for (const i of 0..<3) {
+    const _ = i
+    n += 1
+    while (match (n) { 1 => { break }, _ => n < 2 }) { n += 10 }
+    n += 100
+  }
+  return n
+}
+
+fn conditionContinue(): int {
+  let n = 0
+  for (const i of 0..<3) {
+    const _ = i
+    n += 1
+    while (match (n) { 1 | 2 | 3 => { continue }, _ => false }) {}
+    n += 100
+  }
+  return n
+}
+
+fn sum(a: int, b: int): int { return a + b }
+fn orderedBinary(flags: bool[]): int {
+  return mark(30) + match (mark(0)) { 0 if (flags[index()]) => 1, _ => 2 }
+}
+fn orderedCall(flags: bool[]): int {
+  return sum(mark(40), match (mark(0)) { 0 if (flags[index()]) => 1, _ => 2 })
+}
+fn lazy(flag: bool, flags: bool[]): bool {
+  return flag && match (0) { 0 if (flags[index()]) => true, _ => false }
+}
+
+export fn main() {
+  print(choose(1, true)); print(choose(1, false))
+  print(choose(2, true)); print(choose(2, false)); print(choose(8, true))
+  print(optional(null)); print(optional(-3)); print(optional(7))
+  print(known(null)); print(known(7))
+  print(chained(null)); print(chained({ value: 7 })); print(chained({ value: 8 }))
+  print(fractional(0.0)); print(fractional(1_000.5)); print(fractional(2.0))
+  print(optionalBool(null)); print(optionalBool(true)); print(optionalBool(false))
+  print(guarded(0, [true])); print(guarded(0, [false])); print(guarded(2, []))
+  actions(0); actions(1); actions(2)
+  print(leaving(0)); print(leaving(2))
+  print(nestedNever(0)); print(nestedNever(2))
+  print(coalesce(3)); print(coalesce(null))
+  print(looping([true])); print(looping([false])); print(conditionExit()); print(conditionContinue())
+  print(orderedBinary([true])); print(orderedCall([true]))
+  print(lazy(false, [])); print(lazy(true, [true]))
+}

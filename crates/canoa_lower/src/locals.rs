@@ -34,7 +34,7 @@ pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
                     crate::never::block(&mut func.body, &ir.types, &quiet);
                 }
                 clean(&mut func.body, &mut func.locals, &quiet, swift_indices);
-                number_labels(&func.body, &mut func.labels, &mut 0);
+                renumber_labels(&func.body, &mut func.labels);
             }
             ItemKind::State(state) => {
                 if let StateInit::Lazy(body) = &mut state.init {
@@ -554,6 +554,9 @@ fn number_expr_labels(value: &Expr, labels: &mut IdVec<LabelId, Name>, next: &mu
             number_expr_labels(value, labels, next);
         }
     }
+}
+pub(crate) fn renumber_labels(body: &Block, labels: &mut IdVec<LabelId, Name>) {
+    number_labels(body, labels, &mut 0);
 }
 fn number_labels(body: &Block, labels: &mut IdVec<LabelId, Name>, next: &mut u32) {
     for statement in &body.stmts {

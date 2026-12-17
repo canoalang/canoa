@@ -1981,8 +1981,6 @@ impl<'a> Builder<'a> {
     }
 
     fn match_expr(&mut self, b: &mut BodyB, node: NodeId) -> Expr {
-        // Preserve patterns for match checking; executable IR and target emission follow (M2-09).
-        self.later(node, "`match`");
         let on = self
             .syn
             .children(node)
@@ -2013,6 +2011,12 @@ impl<'a> Builder<'a> {
                 .map(|value| self.expr(b, value))
                 .unwrap_or_else(|| b.expr(Expr::Missing, self.span(arm)));
             arms.push(crate::Arm { pat, guard, body });
+        }
+        if arms
+            .iter()
+            .any(|arm| !crate::hir::scalar_match_pattern(&b.pats, arm.pat))
+        {
+            self.later(node, "`match`");
         }
         Expr::Match { on, arms }
     }
@@ -2847,7 +2851,7 @@ mod tests {
                 .count(),
             2
         );
-        assert_eq!(hir.diagnostics.len(), 3, "{:?}", hir.diagnostics);
+        assert_eq!(hir.diagnostics.len(), 2, "{:?}", hir.diagnostics);
         assert!(
             hir.diagnostics
                 .iter()

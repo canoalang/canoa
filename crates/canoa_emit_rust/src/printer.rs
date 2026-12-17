@@ -736,6 +736,7 @@ impl<'a> Body<'a> {
             StmtKind::Match { subject, arms, .. } => self.scalar_match(
                 w,
                 subject,
+                None,
                 arms.iter()
                     .map(|arm| (&arm.pattern, arm.guard.as_ref(), Some(&arm.body), None)),
             ),
@@ -1500,6 +1501,7 @@ impl<'a> Body<'a> {
             ExprKind::Match { subject, arms, .. } => self.scalar_match(
                 w,
                 subject,
+                Some(e.ty),
                 arms.iter().map(|arm| match &arm.value {
                     ArmValue::Expr(value) => (&arm.pattern, arm.guard.as_ref(), None, Some(value)),
                     ArmValue::Leave(body) => (&arm.pattern, arm.guard.as_ref(), Some(body), None),
@@ -1541,6 +1543,7 @@ impl<'a> Body<'a> {
         &self,
         w: &mut CodeWriter,
         subject: &Expr,
+        result: Option<TypeId>,
         arms: impl IntoIterator<
             Item = (
                 &'b Pattern,
@@ -1566,7 +1569,13 @@ impl<'a> Body<'a> {
                     self.block(w, body);
                 }
                 if let Some(value) = value {
-                    self.expr(w, value, At::Any, Want::Owned);
+                    self.expected(
+                        w,
+                        value,
+                        At::Any,
+                        Want::Owned,
+                        result.expect("match value result"),
+                    );
                 }
                 w.text(",");
             }

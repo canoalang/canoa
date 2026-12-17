@@ -66,3 +66,6 @@ mod scalar_match_tests;
 
 #[cfg(test)]
 mod guard_match_tests;
+
+#[cfg(test)]
+mod source_match_tests;

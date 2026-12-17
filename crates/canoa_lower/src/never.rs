@@ -297,3 +297,46 @@ pub(crate) fn expr_blocks(value: &Expr) -> Vec<&Block> {
     }
     blocks
 }
+
+/// A nonreturning match must reach native preparation as a statement root;
+/// enclosing calls/stores cannot execute after it. Other functions keep row 21.
+pub(crate) fn has_exit_match(body: &Block, types: &IdVec<TypeId, Type>) -> bool {
+    fn value(expr: &Expr, types: &IdVec<TypeId, Type>) -> bool {
+        if let ExprKind::Match { arms, .. } = &expr.kind {
+            if types[expr.ty] == Type::Never {
+                return true;
+            }
+            if arms.iter().any(
+                |arm| matches!(&arm.value, ArmValue::Leave(body) if has_exit_match(body, types)),
+            ) {
+                return true;
+            }
+        }
+        children(expr, true)
+            .into_iter()
+            .any(|expr| value(expr, types))
+    }
+    body.stmts.iter().any(|stmt| {
+        if statement_values(stmt)
+            .into_iter()
+            .any(|expr| value(expr, types))
+        {
+            return true;
+        }
+        match &stmt.kind {
+            StmtKind::If { then, els, .. } => {
+                has_exit_match(then, types) || has_exit_match(els, types)
+            }
+            StmtKind::Scope(body)
+            | StmtKind::Labeled { body, .. }
+            | StmtKind::While { body, .. }
+            | StmtKind::ForRange { body, .. }
+            | StmtKind::ForEach { body, .. } => has_exit_match(body, types),
+            StmtKind::Match { arms, .. } => arms.iter().any(|arm| {
+                arm.guard.as_ref().is_some_and(|guard| value(guard, types))
+                    || has_exit_match(&arm.body, types)
+            }),
+            _ => false,
+        }
+    })
+}

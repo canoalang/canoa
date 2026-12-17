@@ -449,6 +449,21 @@ pub enum Pat {
     Or(Vec<PatId>),
 }
 
+/// The source pattern family whose execution is currently implemented.
+pub(crate) fn scalar_match_pattern(pats: &IdVec<PatId, Pat>, pat: PatId) -> bool {
+    let literal = |pat: PatId| {
+        matches!(
+            &pats[pat],
+            Pat::Lit(Lit::Int(_) | Lit::Float(_) | Lit::Bool(_) | Lit::Null)
+        )
+    };
+    match &pats[pat] {
+        Pat::Wild => true,
+        Pat::Or(parts) => parts.iter().all(|part| literal(*part)),
+        _ => literal(pat),
+    }
+}
+
 /// Spans live here, beside the HIR, so that HIR values hold no position.
 #[derive(Clone, Debug)]
 pub struct SourceIndex {

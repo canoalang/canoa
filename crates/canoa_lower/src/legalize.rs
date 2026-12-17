@@ -25,6 +25,13 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         }
         match &mut item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
+                if crate::never::has_exit_match(&func.body, &types) {
+                    crate::never::block(
+                        &mut func.body,
+                        &types,
+                        &crate::locals::Quiet::conservative(&types),
+                    );
+                }
                 let mut pass = Pass {
                     target: caps.target,
                     types: &types,
@@ -410,7 +417,15 @@ impl Pass<'_> {
                 }
                 StmtKind::While { label, cond, body } => {
                     self.expr(cond, &mut prefix);
+                    prefix.push(crate::legalize::statement(
+                        StmtKind::Drop(cond.clone()),
+                        cond.origin,
+                    ));
                     self.header_jumps(&mut prefix);
+                    let StmtKind::Drop(value) = prefix.pop().expect("condition").kind else {
+                        unreachable!()
+                    };
+                    *cond = value;
                     self.loop_body(label, body);
                     if !prefix.is_empty() {
                         let origin = Origin::Made(span(statement.origin));

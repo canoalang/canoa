@@ -66,6 +66,8 @@ pub struct BodyTypes {
     /// The expression type before its contextual conversion (TYP8).
     pub uncoerced: IdVec<ExprId, TypeId>,
     pub pats: IdVec<PatId, TypeId>,
+    /// The declared match subject type, before flow narrowing of its read.
+    pub match_subjects: FxHashMap<ExprId, TypeId>,
     pub locals: IdVec<LocalId, TypeId>,
     /// What each name, member, variant and call resolves to.
     pub res: IdVec<ExprId, Option<Res>>,
@@ -674,6 +676,7 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         uncoerced: exprs.clone(),
         exprs,
         pats,
+        match_subjects: FxHashMap::default(),
         locals,
         res,
         cfg: Cfg { blocks, entry },
@@ -960,7 +963,6 @@ struct BodyCheck<'a, 'b> {
     assignment: Option<(ExprId, LocalId)>,
     statement_matches: canoa_base::FxHashSet<ExprId>,
     match_patterns: FxHashMap<PatId, matching::Pattern>,
-    match_subjects: FxHashMap<ExprId, TypeId>,
 }
 // Preserve initializer-specific diagnostics for each name of a literal tuple.
 // A projection of an arbitrary tuple has no source initializer expression.
@@ -1018,7 +1020,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             table,
             statement_matches: matching::statement_matches(body),
             match_patterns: FxHashMap::default(),
-            match_subjects: FxHashMap::default(),
             out: empty_body(body, error),
             diagnostics: BodyDiagnostics::new(body),
             typing: Typing::new(body),

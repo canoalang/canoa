@@ -1169,15 +1169,14 @@ impl<'a> Body<'a> {
         match pattern {
             Pattern::Wild => "_".into(),
             Pattern::Null => "nil".into(),
-            Pattern::Lit(value) => format!(
-                "{}{}",
-                literal(value),
+            Pattern::Lit(value) => {
+                let value = literal(value);
                 if matches!(self.ty(ty), Type::Optional(_)) {
-                    "?"
+                    format!(".some({value})")
                 } else {
-                    ""
+                    value
                 }
-            ),
+            }
             Pattern::Or(parts) => parts
                 .iter()
                 .map(|part| self.scalar_pattern(part, ty))
