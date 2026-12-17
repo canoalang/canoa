@@ -55,6 +55,8 @@ fun cnIndex(index: Int, count: Int): Int {
     return index
 }
 
+fun <T> cnIdx(values: List<T>, index: Long): T = values[cnIndex(index, values.size)]
+
 fun <T> cnArrSwap(values: MutableList<T>, i: Long, j: Long) {
     val first = cnIndex(i, values.size)
     val second = cnIndex(j, values.size)

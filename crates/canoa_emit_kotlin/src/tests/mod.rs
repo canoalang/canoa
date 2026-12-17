@@ -620,3 +620,86 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
     assert!(ordinary.contains("sealed interface cn_Result<T, E>"));
     assert!(ordinary.contains("cn_Result.Ok<Long, String>(7L)"));
 }
+
+#[test]
+fn deep_nested_index_write_stays_linear_and_avoids_exponential_expansion() {
+    let mut ir = module_with("deep_index", Vec::new(), Vec::new());
+    let mut current = canoa_ir::TypeId(5); // string
+    for _ in 0..31 {
+        current = ir.types.push(canoa_ir::Type::Array(current));
+        ir.classes.push(canoa_ir::TypeClass::SharedHeap);
+    }
+    let origin = canoa_ir::Origin::Made(canoa_base::Span::default());
+    let mut locals = canoa_base::IdVec::new();
+    let arr = locals.push(canoa_ir::Local {
+        name: canoa_ir::Name::User("arr".into()),
+        ty: current,
+        kind: canoa_ir::LocalKind::Param,
+        repr: canoa_ir::LocalRepr::Plain,
+        counter: None,
+        changed: false,
+        unused: false,
+        origin,
+    });
+    let zero = || canoa_ir::Expr {
+        origin,
+        ty: canoa_ir::TypeId(3),
+        kind: canoa_ir::ExprKind::Lit(canoa_ir::Lit::Int(0)),
+    };
+    let steps = (0..31)
+        .map(|_| canoa_ir::Step::Index {
+            index: Box::new(zero()),
+            check: canoa_ir::IndexCheck {
+                elem_may_be_null: false,
+            },
+        })
+        .collect();
+    ir.items.push(canoa_ir::Item {
+        origin,
+        kind: canoa_ir::ItemKind::Fn(canoa_ir::Func {
+            type_params: vec![],
+            name: canoa_ir::Name::User("setDeep".into()),
+            vis: canoa_ir::Vis::Export,
+            params: vec![canoa_ir::Param {
+                local: arr,
+                mode: canoa_ir::ParamMode::Read,
+            }],
+            result: canoa_ir::TypeId(0),
+            is_async: false,
+            isolation: canoa_ir::Isolation::Nonisolated,
+            kotlin_inline: false,
+            locals,
+            labels: Default::default(),
+            body: canoa_ir::Block {
+                stmts: vec![canoa_ir::Stmt {
+                    origin,
+                    split: false,
+                    kind: canoa_ir::StmtKind::Assign {
+                        place: canoa_ir::Place {
+                            root: canoa_ir::Root::Local(arr),
+                            steps,
+                        },
+                        op: None,
+                        value: canoa_ir::Expr {
+                            origin,
+                            ty: canoa_ir::TypeId(5),
+                            kind: canoa_ir::ExprKind::Lit(canoa_ir::Lit::Str("ok".into())),
+                        },
+                        mark: canoa_ir::OpMark {
+                            proof: canoa_ir::Proof::Checked,
+                            zero_test: false,
+                            non_negative: false,
+                            in_index: false,
+                        },
+                        scratch: canoa_ir::Scratch::default(),
+                    },
+                }],
+            },
+        }),
+    });
+    let output = crate::emit(&ir, &EmitOptions::default());
+    let text = &output.files[0].text;
+    assert!(text.len() < 4096, "emitted Kotlin blew up: {}", text.len());
+    assert!(text.contains("cnIdx("));
+    assert!(text.contains("[cnIndex(0L,"));
+}

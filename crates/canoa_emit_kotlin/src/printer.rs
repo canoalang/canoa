@@ -1230,7 +1230,7 @@ impl Printer<'_> {
             Root::Local(id) => fx.locals[id].ty,
             Root::State(item) => self.state_of(item).2,
         };
-        for step in &place.steps {
+        for (position, step) in place.steps.iter().enumerate() {
             match step {
                 canoa_ir::Step::Field(index) => {
                     let field = self
@@ -1257,7 +1257,14 @@ impl Printer<'_> {
                 canoa_ir::Step::Index { index, .. } => {
                     let mut w = CodeWriter::new(INDENT);
                     self.expr(&mut w, fx, index);
-                    text = format!("{text}[cnIndex({}, {text}.size)]", w.finish("".into()).text);
+                    let index_text = w.finish("".into()).text;
+                    if (read || position + 1 < place.steps.len())
+                        && matches!(self.ty(ty), Type::Array(_))
+                    {
+                        text = format!("cnIdx({text}, {index_text})");
+                    } else {
+                        text = format!("{text}[cnIndex({index_text}, {text}.size)]");
+                    }
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
                 canoa_ir::Step::Unwrap { proved } => {
