@@ -400,6 +400,8 @@ Verification · rust, feature
 - [ ] Use a sales-stage state machine with payloads. Compare branch values and evaluation counts on all targets.
 - [ ] Missing cases get precise diagnostics, and payloads cannot escape their scope.
 
+Progress · Canonical IR supports variant tests and proof-checked payload reads, including branch exclusions, copies, joins and loop invalidation. Native emitters support read-only projections and Swift case accessors. Source payload execution, payload mutation and the complete state-machine acceptance case remain pending.
+
 Verification · rust, feature
 
 ### M2-10 · Implement generics, capabilities and methods

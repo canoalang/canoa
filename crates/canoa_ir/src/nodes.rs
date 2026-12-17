@@ -260,6 +260,11 @@ impl FileIr {
                         .expect("record field")
                         .ty
                 }
+                Step::Payload { variant, field } => {
+                    self.enum_variants(ty).expect("payload enum")[*variant as usize].fields
+                        [*field as usize]
+                        .ty
+                }
                 Step::Elem(index) => match &self.types[ty] {
                     Type::Tuple(parts) => parts[*index as usize],
                     _ => panic!("tuple element needs a tuple"),
@@ -853,6 +858,10 @@ pub enum ExprKind {
         variant: u32,
         payload: Vec<Expr>,
     },
+    Is {
+        operand: Box<Expr>,
+        variant: u32,
+    },
     /// Field values are in evaluation order, independently of their declaration indices.
     Record {
         ty: TypeId,
@@ -1103,6 +1112,11 @@ pub struct Place {
 #[derive(Clone, Debug)]
 pub enum Step {
     Field(u32),
+    /// A field of a variant established by flow (V5).
+    Payload {
+        variant: u32,
+        field: u32,
+    },
     /// A constant element of a tuple (TYP5).
     Elem(u32),
     Index {

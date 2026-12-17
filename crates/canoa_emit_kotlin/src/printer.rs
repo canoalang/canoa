@@ -1000,6 +1000,18 @@ impl Printer<'_> {
                     text.push_str(&spell(field.name));
                     ty = field.ty;
                 }
+                canoa_ir::Step::Payload { variant, field } => {
+                    let variant =
+                        &self.ir.enum_variants(ty).expect("enum payload")[*variant as usize];
+                    let field = &variant.fields[*field as usize];
+                    text = format!(
+                        "({text} as {}.{}).{}",
+                        kotlin_type(self.ir, self.ty(ty)),
+                        spell(&variant.name),
+                        spell(&field.name)
+                    );
+                    ty = field.ty;
+                }
                 canoa_ir::Step::Elem(index) => {
                     text.push_str(&format!(".v{index}"));
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
@@ -1129,6 +1141,23 @@ impl Printer<'_> {
                     self.expr(w, fx, value);
                 }
                 w.text(")");
+            }
+            ExprKind::Is { operand, variant } => {
+                let variants = self.ir.enum_variants(operand.ty).expect("enum test");
+                w.text("(");
+                self.expr(w, fx, operand);
+                w.text(
+                    if variants.iter().any(|variant| !variant.fields.is_empty()) {
+                        ") is "
+                    } else {
+                        ") == "
+                    },
+                );
+                w.text(&format!(
+                    "{}.{}",
+                    kotlin_type(self.ir, self.ty(operand.ty)),
+                    spell(&variants[*variant as usize].name)
+                ));
             }
             ExprKind::Variant {
                 ty,
@@ -1304,6 +1333,7 @@ impl Printer<'_> {
             }
             ExprKind::Lit(_) => Shape::Atom,
             ExprKind::Coalesce(..) => Shape::Paren,
+            ExprKind::Is { .. } => Shape::Infix(EQUALITY),
             ExprKind::Unwrap { .. } => Shape::Call,
             ExprKind::Variant { .. } => Shape::Atom,
             ExprKind::Record { .. } | ExprKind::Array(_) | ExprKind::Tuple(_) => Shape::Call,

@@ -166,7 +166,9 @@ pub(crate) fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
         ExprKind::Tuple(parts) | ExprKind::Variant { payload: parts, .. } => parts.iter().collect(),
         ExprKind::Array(parts) => parts.iter().map(ArrayPart::value).collect(),
         ExprKind::Use { place, .. } => place.indices().collect(),
-        ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => vec![operand],
+        ExprKind::Unary { operand, .. }
+        | ExprKind::Unwrap { operand, .. }
+        | ExprKind::Is { operand, .. } => vec![operand],
         ExprKind::Binary { lhs, rhs, .. } => vec![lhs, rhs],
         ExprKind::And(lhs, rhs) | ExprKind::Or(lhs, rhs) | ExprKind::Coalesce(lhs, rhs) => {
             if conditional {
@@ -227,7 +229,9 @@ pub(crate) fn children_mut(value: &mut Expr) -> Vec<&mut Expr> {
         }
         ExprKind::Array(parts) => parts.iter_mut().map(ArrayPart::value_mut).collect(),
         ExprKind::Use { place, .. } => place.indices_mut().collect(),
-        ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => vec![operand],
+        ExprKind::Unary { operand, .. }
+        | ExprKind::Unwrap { operand, .. }
+        | ExprKind::Is { operand, .. } => vec![operand],
         ExprKind::Binary { lhs, rhs, .. }
         | ExprKind::And(lhs, rhs)
         | ExprKind::Or(lhs, rhs)

@@ -1232,6 +1232,18 @@ impl<'a> Printer<'a> {
                     text.push_str(&canonical(field.name));
                     ty = field.ty;
                 }
+                canoa_ir::Step::Payload { variant, field } => {
+                    let variant =
+                        &self.ir.enum_variants(ty).expect("enum payload")[*variant as usize];
+                    let field = &variant.fields[*field as usize];
+                    let tag = literal(&Lit::Str(canonical(&variant.name).into()));
+                    text = format!(
+                        "({text} as Extract<{}, {{ readonly kind: {tag} }}>).{}",
+                        ts_type(self.ir, self.ty(ty)),
+                        canonical(&field.name)
+                    );
+                    ty = field.ty;
+                }
                 canoa_ir::Step::Elem(index) => {
                     text.push_str(&format!("[{index}]"));
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
@@ -1329,6 +1341,19 @@ impl<'a> Printer<'a> {
                     self.expr(w, fx, value);
                 }
                 w.text("] as const");
+            }
+            ExprKind::Is { operand, variant } => {
+                let variants = self.ir.enum_variants(operand.ty).expect("enum test");
+                w.text("(");
+                self.expr(w, fx, operand);
+                if variants.iter().any(|variant| !variant.fields.is_empty()) {
+                    w.text(").kind === ");
+                } else {
+                    w.text(") === ");
+                }
+                w.text(&literal(&Lit::Str(
+                    canonical(&variants[*variant as usize].name).into(),
+                )));
             }
             ExprKind::Variant {
                 ty,
@@ -1459,7 +1484,7 @@ impl<'a> Printer<'a> {
             | ExprKind::Array(_)
             | ExprKind::Tuple(_) => true,
             ExprKind::Unary { op, .. } => *op == UnOp::Neg,
-            ExprKind::And(..) | ExprKind::Or(..) => false,
+            ExprKind::And(..) | ExprKind::Or(..) | ExprKind::Is { .. } => false,
             ExprKind::Binary {
                 op, lhs, scratch, ..
             } => {

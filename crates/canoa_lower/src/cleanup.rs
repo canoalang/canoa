@@ -266,9 +266,9 @@ fn printed_type_uses<'a>(
                     value(arg, locals, need, target);
                 }
             }
-            ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => {
-                value(operand, locals, need, target)
-            }
+            ExprKind::Unary { operand, .. }
+            | ExprKind::Unwrap { operand, .. }
+            | ExprKind::Is { operand, .. } => value(operand, locals, need, target),
             ExprKind::Binary { lhs, rhs, .. }
             | ExprKind::And(lhs, rhs)
             | ExprKind::Coalesce(lhs, rhs)
@@ -533,9 +533,9 @@ fn expr(value: &mut Expr, visit: &mut impl FnMut(&mut ItemRef), copy: &mut impl 
                 }
             }
         }
-        ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => {
-            expr(operand, visit, copy)
-        }
+        ExprKind::Unary { operand, .. }
+        | ExprKind::Unwrap { operand, .. }
+        | ExprKind::Is { operand, .. } => expr(operand, visit, copy),
         ExprKind::Binary { lhs, rhs, .. }
         | ExprKind::And(lhs, rhs)
         | ExprKind::Or(lhs, rhs)

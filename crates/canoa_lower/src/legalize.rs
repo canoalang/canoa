@@ -397,6 +397,13 @@ impl Pass<'_> {
                     self.whole_expr(expr, &mut prefix);
                 }
                 StmtKind::Assign { place, value, .. } => {
+                    assert!(
+                        !place
+                            .steps
+                            .iter()
+                            .any(|step| matches!(step, Step::Payload { .. })),
+                        "V14: payload writes need target preparation"
+                    );
                     self.indices(place, &mut prefix);
                     self.whole_expr(value, &mut prefix);
                 }
@@ -857,7 +864,15 @@ impl Pass<'_> {
                 scratch: Scratch::default(),
             });
         }
-        if let ExprKind::Use { place, .. } = &mut expr.kind {
+        if let ExprKind::Use { place, how } = &mut expr.kind {
+            assert!(
+                !matches!(how, Use::Store(StoreMark::Move))
+                    || !place
+                        .steps
+                        .iter()
+                        .any(|step| matches!(step, Step::Payload { .. })),
+                "V14: payload moves need target preparation"
+            );
             self.indices(place, prefix);
         }
         if matches!(
@@ -941,7 +956,16 @@ impl Pass<'_> {
                     let mut added = Vec::new();
                     match &mut call.args[index] {
                         Arg::Value(value) => self.expr(value, &mut added),
-                        Arg::Mut(place, _) => self.indices(place, &mut added),
+                        Arg::Mut(place, _) => {
+                            assert!(
+                                !place
+                                    .steps
+                                    .iter()
+                                    .any(|step| matches!(step, Step::Payload { .. })),
+                                "V14: payload writes need target preparation"
+                            );
+                            self.indices(place, &mut added);
+                        }
                     }
                     if !added.is_empty() {
                         for prior in &mut call.args[..index] {
@@ -966,6 +990,7 @@ impl Pass<'_> {
                 }
             }
             ExprKind::Unary { operand, .. } => self.expr(operand, prefix),
+            ExprKind::Is { operand, .. } => self.expr(operand, prefix),
             ExprKind::Unwrap { operand, proved } => {
                 self.expr(operand, prefix);
                 if matches!(&operand.kind, ExprKind::Use { place, .. } if place.indices().next().is_some())

@@ -11,7 +11,16 @@ const UNKNOWN: Version = 0;
 const PRESENT: Version = 1;
 struct Value {
     nullable: bool,
+    threshold: usize,
+    bad_inputs: usize,
     users: Vec<Version>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Part {
+    Field(u32),
+    Variant(u32),
+    NotVariant(u32),
+    Payload(u32, u32),
 }
 #[derive(Default)]
 struct Effect {
@@ -22,7 +31,7 @@ struct Effect {
 }
 struct Node {
     root: Root,
-    field: Option<u32>,
+    field: Option<Part>,
     children: Vec<Path>,
     shared: bool,
 }
@@ -45,8 +54,9 @@ struct Loop {
 }
 struct Proofs<'a> {
     ir: &'a FileIr,
+    locals: &'a IdVec<LocalId, Local>,
     roots: FxHashMap<Root, Path>,
-    fields: FxHashMap<(Path, u32), Path>,
+    fields: FxHashMap<(Path, Part), Path>,
     nodes: Vec<Node>,
     present: Vec<Version>,
     values: Vec<Value>,
@@ -66,6 +76,7 @@ impl<'a> Proofs<'a> {
     fn new(ir: &'a FileIr, locals: &'a IdVec<LocalId, Local>) -> Self {
         Self {
             ir,
+            locals,
             roots: FxHashMap::default(),
             fields: FxHashMap::default(),
             nodes: Vec::new(),
@@ -73,10 +84,14 @@ impl<'a> Proofs<'a> {
             values: vec![
                 Value {
                     nullable: true,
+                    threshold: 1,
+                    bad_inputs: 0,
                     users: Vec::new(),
                 },
                 Value {
                     nullable: false,
+                    threshold: 1,
+                    bad_inputs: 0,
                     users: Vec::new(),
                 },
             ],
@@ -124,6 +139,9 @@ impl<'a> Proofs<'a> {
         path
     }
     fn field(&mut self, parent: Path, field: u32) -> Path {
+        self.member(parent, Part::Field(field))
+    }
+    fn member(&mut self, parent: Path, field: Part) -> Path {
         if let Some(&path) = self.fields.get(&(parent, field)) {
             return path;
         }
@@ -139,15 +157,49 @@ impl<'a> Proofs<'a> {
         self.nodes[parent].children.push(path);
         path
     }
+    fn root_type(&self, root: Root) -> TypeId {
+        match root {
+            Root::Local(local) => self.locals[local].ty,
+            Root::State(reference) => match reference {
+                ItemRef::Own(item) => {
+                    let ItemKind::State(cell) = &self.ir.items[item.index()].kind else {
+                        unreachable!()
+                    };
+                    cell.ty
+                }
+                ItemRef::Other(item) => {
+                    let OtherKind::State { ty, .. } = self.ir.others[item].kind else {
+                        unreachable!()
+                    };
+                    ty
+                }
+            },
+        }
+    }
+    // Register every token during discovery so snapshots and loop phis see
+    // negative proofs as well as explicit positive tests.
+    fn variant_paths(&mut self, path: Path, ty: TypeId) {
+        for variant in 0..self.ir.enum_variants(ty).expect("enum").len() as u32 {
+            self.member(path, Part::Variant(variant));
+            self.member(path, Part::NotVariant(variant));
+        }
+    }
     fn path(&mut self, place: &Place) -> Path {
         let mut path = self.root(place.root);
+        let mut ty = self.root_type(place.root);
         for step in &place.steps {
             if matches!(step, Step::Index { .. }) {
                 break;
             }
-            if let Step::Field(field) | Step::Elem(field) = step {
-                path = self.field(path, *field);
+            match step {
+                Step::Field(field) | Step::Elem(field) => path = self.field(path, *field),
+                Step::Payload { variant, field } => {
+                    self.variant_paths(path, ty);
+                    path = self.member(path, Part::Payload(*variant, *field));
+                }
+                _ => {}
             }
+            ty = self.ir.projected_type(ty, std::slice::from_ref(step));
         }
         path
     }
@@ -259,12 +311,41 @@ impl<'a> Proofs<'a> {
         let id = self.values.len();
         self.values.push(Value {
             nullable: false,
+            threshold: 1,
+            bad_inputs: 0,
             users: Vec::new(),
         });
         for &input in inputs {
             self.values[input].users.push(id);
         }
         id
+    }
+    fn require_variant(&mut self, path: Option<Path>, ty: TypeId, variant: u32, origin: Origin) {
+        require(self.live && path.is_some(), "V5", origin);
+        let path = path.expect("stable variant path");
+        let tag = self.member(path, Part::Variant(variant));
+        let variants = self.ir.enum_variants(ty).expect("validated enum").len();
+        let exclusions: Vec<_> = (0..variants as u32)
+            .filter(|other| *other != variant)
+            .map(|other| {
+                let excluded = self.member(path, Part::NotVariant(other));
+                self.present[excluded]
+            })
+            .collect();
+        // A positive test or exclusion of every other case suffices. A proof
+        // is invalid only when both alternatives receive an unknown input.
+        let remaining = self.value(&exclusions);
+        let either = self.value(&[self.present[tag], remaining]);
+        self.values[either].threshold = 2;
+        self.requirements.push((either, origin));
+    }
+    fn variant_facts(&mut self, path: Path, ty: TypeId, variant: u32) {
+        for other in 0..self.ir.enum_variants(ty).expect("enum").len() as u32 {
+            let tag = self.member(path, Part::Variant(other));
+            let excluded = self.member(path, Part::NotVariant(other));
+            self.set(tag, if other == variant { PRESENT } else { UNKNOWN });
+            self.set(excluded, if other == variant { UNKNOWN } else { PRESENT });
+        }
     }
     fn require_present(&mut self, path: Option<Path>, origin: Origin) {
         require(self.live && path.is_some(), "V5", origin);
@@ -278,8 +359,11 @@ impl<'a> Proofs<'a> {
             for i in 0..values[value].users.len() {
                 let user = values[value].users[i];
                 if !values[user].nullable {
-                    values[user].nullable = true;
-                    pending.push_back(user);
+                    values[user].bad_inputs += 1;
+                    if values[user].bad_inputs >= values[user].threshold {
+                        values[user].nullable = true;
+                        pending.push_back(user);
+                    }
                 }
             }
         }
@@ -334,6 +418,23 @@ impl<'a> Proofs<'a> {
         }
         if !matches!(self.ir.types[value.ty], Type::Optional(_)) {
             facts.push((dest, PRESENT));
+        }
+        if let ExprKind::Variant {
+            ty,
+            variant,
+            payload,
+        } = &value.kind
+        {
+            for other in 0..self.ir.enum_variants(*ty).expect("enum").len() as u32 {
+                let tag = self.member(dest, Part::Variant(other));
+                let excluded = self.member(dest, Part::NotVariant(other));
+                facts.push((tag, if other == *variant { PRESENT } else { UNKNOWN }));
+                facts.push((excluded, if other == *variant { UNKNOWN } else { PRESENT }));
+            }
+            for (index, value) in payload.iter().enumerate() {
+                let child = self.member(dest, Part::Payload(*variant, index as u32));
+                self.stored_facts(child, value, facts);
+            }
         }
         if let ExprKind::Tuple(parts) = &value.kind {
             for (index, part) in parts.iter().enumerate() {
@@ -440,6 +541,11 @@ impl<'a> Proofs<'a> {
             return;
         }
 
+        if let ExprKind::Is { operand, .. } = &expr.kind
+            && let Some(path) = self.stable(operand)
+        {
+            self.variant_paths(path, operand.ty);
+        }
         if let ExprKind::Use { place, .. } = &expr.kind {
             self.path(place);
             if let Root::State(reference) = place.root
@@ -574,12 +680,17 @@ impl<'a> Proofs<'a> {
         }
         let mut path = self.root(place.root);
         let mut tracked = true;
+        let mut ty = self.root_type(place.root);
         for step in &place.steps {
             match step {
                 Step::Field(field) | Step::Elem(field) => {
                     if tracked {
                         path = self.field(path, *field);
                     }
+                }
+                Step::Payload { variant, field } => {
+                    self.require_variant(tracked.then_some(path), ty, *variant, origin);
+                    path = self.member(path, Part::Payload(*variant, *field));
                 }
                 Step::Index { index, .. } => {
                     if indices {
@@ -592,6 +703,7 @@ impl<'a> Proofs<'a> {
                 }
                 Step::Unwrap { proved: false } => {}
             }
+            ty = self.ir.projected_type(ty, std::slice::from_ref(step));
         }
         path
     }
@@ -642,6 +754,28 @@ impl<'a> Proofs<'a> {
                     );
                     Branches { yes, no }
                 }
+            }
+            ExprKind::Is { operand, variant } => {
+                self.expr(operand);
+                let path = self.stable(operand);
+                let start = Exit {
+                    live: self.live,
+                    changes: Vec::new(),
+                };
+                let yes = self.branch(&start, |this| {
+                    if let Some(path) = path {
+                        this.variant_facts(path, operand.ty, *variant);
+                    }
+                });
+                let no = self.branch(&start, |this| {
+                    if let Some(path) = path {
+                        let tag = this.member(path, Part::Variant(*variant));
+                        let excluded = this.member(path, Part::NotVariant(*variant));
+                        this.set(tag, UNKNOWN);
+                        this.set(excluded, PRESENT);
+                    }
+                });
+                Branches { yes, no }
             }
             _ => {
                 self.expr(expr);
@@ -736,16 +870,19 @@ impl<'a> Proofs<'a> {
                     self.pattern_facts(part, ty, child);
                 }
             }
-            Pattern::Variant {
-                variant,
-                payload: Some(parts),
-            } => {
-                let fields = self.ir.enum_variants(base).expect("validated enum pattern")
-                    [*variant as usize]
-                    .fields
-                    .clone();
-                for (part, field) in parts.iter().zip(fields) {
-                    self.pattern_facts(part, field.ty, None);
+            Pattern::Variant { variant, payload } => {
+                if let Some(path) = path {
+                    self.variant_facts(path, base, *variant);
+                }
+                if let Some(parts) = payload {
+                    let fields = self.ir.enum_variants(base).expect("enum")[*variant as usize]
+                        .fields
+                        .clone();
+                    for (index, (part, field)) in parts.iter().zip(fields).enumerate() {
+                        let child = path
+                            .map(|path| self.member(path, Part::Payload(*variant, index as u32)));
+                        self.pattern_facts(part, field.ty, child);
+                    }
                 }
             }
             Pattern::Or(parts) => {
@@ -1144,7 +1281,9 @@ fn children(expr: &Expr) -> Vec<&Expr> {
         ExprKind::Array(parts) => parts.iter().map(ArrayPart::value).collect(),
         ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
         ExprKind::Tuple(parts) | ExprKind::Variant { payload: parts, .. } => parts.iter().collect(),
-        ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => vec![operand],
+        ExprKind::Unary { operand, .. }
+        | ExprKind::Unwrap { operand, .. }
+        | ExprKind::Is { operand, .. } => vec![operand],
         ExprKind::Binary { lhs, rhs, .. }
         | ExprKind::And(lhs, rhs)
         | ExprKind::Or(lhs, rhs)

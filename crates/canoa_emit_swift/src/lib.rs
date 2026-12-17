@@ -282,6 +282,56 @@ impl<'a> File<'a> {
             });
             w.newline();
             w.text("}");
+            if variants.iter().any(|variant| !variant.fields.is_empty()) {
+                let access = if declaration.vis == Vis::Public {
+                    "public "
+                } else {
+                    ""
+                };
+                w.newline();
+                w.text(&format!(
+                    "extension {} {{",
+                    self.top(&plain_name(&declaration.name))
+                ));
+                w.indented(|w| {
+                    for variant in variants {
+                        let name = plain_name(&variant.name);
+                        let case = swift_name(&canoa_base::swift_variant_name(&name));
+                        w.newline();
+                        w.text(&format!("{access}nonisolated var cnIs_{name}: Bool {{"));
+                        w.indented(|w| {
+                            w.newline();
+                            w.text(&format!("if case .{case} = self {{ return true }}"));
+                            w.newline();
+                            w.text("return false");
+                        });
+                        w.newline();
+                        w.text("}");
+                        for (index, field) in variant.fields.iter().enumerate() {
+                            w.newline();
+                            w.text(&format!(
+                                "{access}nonisolated var cnGet_{name}_{}: {} {{",
+                                plain_name(&field.name),
+                                self.type_name(field.ty)
+                            ));
+                            w.indented(|w| {
+                                w.newline();
+                                let args = (0..variant.fields.len())
+                                    .map(|i| if i == index { "let v" } else { "_" })
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
+                                w.text(&format!("if case .{case}({args}) = self {{ return v }}"));
+                                w.newline();
+                                w.text("cnUnreachable()");
+                            });
+                            w.newline();
+                            w.text("}");
+                        }
+                    }
+                });
+                w.newline();
+                w.text("}");
+            }
             return;
         }
         let canoa_ir::DeclKind::Record { fields } = &declaration.kind else {
@@ -727,6 +777,18 @@ impl<'a> Body<'a> {
                     text.push_str(&swift_name(&plain_name(field.name)));
                     ty = field.ty;
                 }
+                canoa_ir::Step::Payload { variant, field } => {
+                    assert!(!mutable, "payload writes need target preparation");
+                    let variant =
+                        &self.file.ir.enum_variants(ty).expect("enum payload")[*variant as usize];
+                    let field = &variant.fields[*field as usize];
+                    text.push_str(&format!(
+                        ".cnGet_{}_{}",
+                        plain_name(&variant.name),
+                        plain_name(&field.name)
+                    ));
+                    ty = field.ty;
+                }
                 canoa_ir::Step::Elem(index) => {
                     text.push_str(&format!(".p{index}"));
                     ty = self.file.ir.projected_type(ty, std::slice::from_ref(step));
@@ -1082,6 +1144,25 @@ impl<'a> Body<'a> {
                     self.expr(w, value);
                 }
                 w.text(")");
+            }
+            ExprKind::Is { operand, variant } => {
+                let variants = self.file.ir.enum_variants(operand.ty).expect("enum test");
+                w.text("(");
+                self.expr(w, operand);
+                if variants.iter().any(|variant| !variant.fields.is_empty()) {
+                    w.text(&format!(
+                        ").cnIs_{}",
+                        plain_name(&variants[*variant as usize].name)
+                    ));
+                } else {
+                    w.text(&format!(
+                        ") == {}.{}",
+                        self.file.type_name(operand.ty),
+                        swift_name(&canoa_base::swift_variant_name(&plain_name(
+                            &variants[*variant as usize].name
+                        )))
+                    ));
+                }
             }
             ExprKind::Variant {
                 ty,

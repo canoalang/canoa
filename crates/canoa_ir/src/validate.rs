@@ -508,6 +508,18 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     require(field.is_some(), "V3", o);
                     field.expect("record field").ty
                 }
+                Step::Payload { variant, field } => {
+                    let variants = self.ir.enum_variants(ty);
+                    require(variants.is_some(), "V3", o);
+                    let fields = variants
+                        .expect("enum")
+                        .get(*variant as usize)
+                        .map(|variant| &variant.fields);
+                    require(fields.is_some(), "V1", o);
+                    let field = fields.expect("variant").get(*field as usize);
+                    require(field.is_some(), "V1", o);
+                    field.expect("payload field").ty
+                }
                 Step::Elem(index) => match self.ty(ty, o) {
                     Type::Tuple(parts) if (*index as usize) < parts.len() => parts[*index as usize],
                     _ => {
@@ -977,6 +989,17 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 };
                 self.same(inner, e.ty, e.origin);
                 self.same(right.ty, e.ty, e.origin);
+            }
+            ExprKind::Is { operand, variant } => {
+                self.expr(operand);
+                self.is(e.ty, Type::Bool, e.origin);
+                let variants = self.ir.enum_variants(operand.ty);
+                require(variants.is_some(), "V3", e.origin);
+                require(
+                    (*variant as usize) < variants.expect("enum").len(),
+                    "V1",
+                    e.origin,
+                );
             }
             ExprKind::Unwrap { operand, .. } => {
                 self.expr(operand);

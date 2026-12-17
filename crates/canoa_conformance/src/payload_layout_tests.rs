@@ -88,6 +88,104 @@ fn factory(ir: &mut i::FileIr, name: &str, value: i::Expr) {
         origin: MADE,
     });
 }
+const BOOL: i::TypeId = i::TypeId(2);
+fn statement(kind: i::StmtKind) -> i::Stmt {
+    i::Stmt {
+        kind,
+        origin: MADE,
+        split: false,
+    }
+}
+fn block(stmts: Vec<i::Stmt>) -> i::Block {
+    i::Block { stmts }
+}
+fn read(local: i::LocalId, steps: Vec<i::Step>, ty: i::TypeId) -> i::Expr {
+    expr(
+        i::ExprKind::Use {
+            place: i::Place {
+                root: i::Root::Local(local),
+                steps,
+            },
+            how: i::Use::Read,
+        },
+        ty,
+    )
+}
+fn is(value: i::Expr, variant: u32) -> i::Expr {
+    expr(
+        i::ExprKind::Is {
+            operand: Box::new(value),
+            variant,
+        },
+        BOOL,
+    )
+}
+fn local(ty: i::TypeId, name: &str, kind: i::LocalKind) -> i::Local {
+    i::Local {
+        name: i::Name::User(name.into()),
+        ty,
+        kind,
+        repr: i::LocalRepr::Plain,
+        changed: false,
+        unused: false,
+        counter: None,
+        origin: MADE,
+    }
+}
+fn reader(
+    ir: &mut i::FileIr,
+    name: &str,
+    ty: i::TypeId,
+    variant: u32,
+    field: u32,
+    fallback: i::Expr,
+) {
+    let result = fallback.ty;
+    let mut locals = canoa_base::IdVec::default();
+    let input = locals.push(local(ty, "input", i::LocalKind::Param));
+    let mut value = read(
+        input,
+        vec![i::Step::Payload { variant, field }],
+        ir.enum_variants(ty).unwrap()[variant as usize].fields[field as usize].ty,
+    );
+    if let i::Type::Optional(inner) = ir.types[value.ty] {
+        value = expr(
+            i::ExprKind::Unwrap {
+                operand: Box::new(value),
+                proved: false,
+            },
+            inner,
+        );
+    } else if let i::ExprKind::Use { how, .. } = &mut value.kind {
+        *how = i::Use::Store(if ir.type_classes()[result] == i::TypeClass::Plain {
+            i::StoreMark::Plain
+        } else {
+            i::StoreMark::Copy(i::CopyReason::Unproved)
+        });
+    }
+    ir.items.push(i::Item {
+        kind: i::ItemKind::Fn(i::Func {
+            name: i::Name::User(name.into()),
+            vis: i::Vis::Export,
+            params: vec![i::Param {
+                local: input,
+                mode: i::ParamMode::Read,
+            }],
+            result,
+            is_async: false,
+            isolation: i::Isolation::MainActor,
+            kotlin_inline: false,
+            locals,
+            labels: Default::default(),
+            body: block(vec![statement(i::StmtKind::If {
+                cond: is(read(input, vec![], ty), variant),
+                then: block(vec![statement(i::StmtKind::Return(Some(value)))]),
+                els: block(vec![statement(i::StmtKind::Return(Some(fallback)))]),
+            })]),
+        }),
+        origin: MADE,
+    });
+}
 fn program() -> i::FileIr {
     let mut workspace = Workspace::new(1);
     workspace.set_text("canoa.json", r#"{"src":".","targets":{"rust":{}}}"#.into());
@@ -224,6 +322,53 @@ fn program() -> i::FileIr {
         "tree",
         construct(tree, 0, vec![construct(tree, 1, Vec::new())]),
     );
+    reader(
+        &mut ir,
+        "read_left",
+        event,
+        0,
+        0,
+        expr(i::ExprKind::Lit(i::Lit::Int(-1)), INT),
+    );
+    reader(
+        &mut ir,
+        "read_text",
+        event,
+        1,
+        0,
+        expr(i::ExprKind::Lit(i::Lit::Str("none".into())), STR),
+    );
+    reader(
+        &mut ir,
+        "read_meta",
+        event,
+        2,
+        0,
+        expr(i::ExprKind::Lit(i::Lit::Str("none".into())), STR),
+    );
+    reader(
+        &mut ir,
+        "read_optional",
+        event,
+        4,
+        0,
+        expr(i::ExprKind::Lit(i::Lit::Int(-1)), INT),
+    );
+    reader(
+        &mut ir,
+        "read_scalar",
+        scalar,
+        1,
+        0,
+        expr(i::ExprKind::Lit(i::Lit::Int(-1)), INT),
+    );
+    reader(&mut ir, "read_tree", tree, 0, 0, construct(tree, 1, vec![]));
+    let (_, phase) = enumeration(
+        &mut ir,
+        "Phase",
+        vec![variant("Open", vec![]), variant("Closed", vec![])],
+    );
+    factory(&mut ir, "unit_is", is(construct(phase, 0, vec![]), 0));
     ir.classes = ir.type_classes();
     assert_eq!(ir.classes[event], i::TypeClass::Owned);
     assert_eq!(ir.classes[scalar], i::TypeClass::Plain);
@@ -267,6 +412,9 @@ export function cn_probe(_args: string[] = []): number {
   console.log(empty().kind);
   const f = scalar(); if (f.kind !== "Two") throw new Error(); console.log(f.value);
   const g = tree(); if (g.kind !== "Node" || g.next.kind !== "Empty") throw new Error(); console.log("tree");
+  console.log(read_left(a)); console.log(read_left(b)); console.log(read_text(b)); console.log(read_text(a));
+  console.log(read_meta(c)); console.log(read_optional(e)); console.log(read_scalar(f));
+  console.log(read_tree(g).kind === "Empty"); console.log(unit_is());
   return 0;
 }
 "#
@@ -275,14 +423,19 @@ export function cn_probe(_args: string[] = []): number {
             r#"
 pub(crate) fn cn_probe(_args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> i32 {
   exercise();
-  match pair() { Event::Pair { left, right } => println!("{}", left + right), _ => panic!() }
-  match text() { Event::Text { name } => println!("{}", name), _ => panic!() }
-  match meta() { Event::Meta { __proto__ } => println!("{}", __proto__), _ => panic!() }
+  let a = pair(); let b = text(); let c = meta(); let e = optional(); let f = scalar();
+  match &a { Event::Pair { left, right } => println!("{}", left + right), _ => panic!() }
+  match &b { Event::Text { name } => println!("{}", name), _ => panic!() }
+  match &c { Event::Meta { __proto__ } => println!("{}", __proto__), _ => panic!() }
   match items() { Event::Items { value } => println!("{}", value.len()), _ => panic!() }
-  match optional() { Event::Opt { value } => println!("{}", value.unwrap()), _ => panic!() }
+  match &e { Event::Opt { value } => println!("{}", value.unwrap()), _ => panic!() }
   match empty() { Event::Empty => println!("Empty"), _ => panic!() }
-  match scalar() { Scalar::Two { value } => println!("{}", value), _ => panic!() }
+  match f { Scalar::Two { value } => println!("{}", value), _ => panic!() }
   match tree() { Tree::Node { next } => match *next { Tree::Empty => println!("tree"), _ => panic!() }, _ => panic!() }
+  println!("{}", read_left(&a)); println!("{}", read_left(&b));
+  println!("{}", read_text(&b)); println!("{}", read_text(&empty()));
+  println!("{}", read_meta(&c)); println!("{}", read_optional(&e)); println!("{}", read_scalar(f));
+  println!("{}", matches!(read_tree(&tree()), Tree::Empty)); println!("{}", unit_is());
   0
 }
 "#
@@ -291,14 +444,19 @@ pub(crate) fn cn_probe(_args: impl ::std::iter::IntoIterator<Item = ::std::ffi::
             r#"
 @MainActor func c0001_cnProbe(_ args: [String]) async -> Int32 {
   c0001_exercise()
-  if case .pair(left: let a, right: let b) = c0001_pair() { print(a + b) } else { fatalError() }
-  if case .text(name: let n) = c0001_text() { print(n) } else { fatalError() }
-  if case .meta(__proto__: let n) = c0001_meta() { print(n) } else { fatalError() }
+  let p = c0001_pair(); let t = c0001_text(); let m = c0001_meta(); let o = c0001_optional(); let s = c0001_scalar()
+  if case .pair(left: let a, right: let b) = p { print(a + b) } else { fatalError() }
+  if case .text(name: let n) = t { print(n) } else { fatalError() }
+  if case .meta(__proto__: let n) = m { print(n) } else { fatalError() }
   if case .items(value: let v) = c0001_items() { print(v.count) } else { fatalError() }
-  if case .opt(value: let v) = c0001_optional() { print(v!) } else { fatalError() }
+  if case .opt(value: let v) = o { print(v!) } else { fatalError() }
   if case .empty = c0001_empty() { print("Empty") } else { fatalError() }
-  if case .two(value: let v) = c0001_scalar() { print(v) } else { fatalError() }
+  if case .two(value: let v) = s { print(v) } else { fatalError() }
   if case .node(next: .empty) = c0001_tree() { print("tree") } else { fatalError() }
+  print(c0001_read_left(p)); print(c0001_read_left(t))
+  print(c0001_read_text(t)); print(c0001_read_text(c0001_empty()))
+  print(c0001_read_meta(m)); print(c0001_read_optional(o)); print(c0001_read_scalar(s))
+  print(c0001_read_tree(c0001_tree()).cnIs_Empty); print(c0001_unit_is())
   return 0
 }
 "#
@@ -315,6 +473,9 @@ fun cnProbe(args: Array<String>): Int {
   check(empty() is Event.Empty); println("Empty")
   val f = scalar(); check(f is Scalar.Two); println(f.value)
   val g = tree(); check(g is Tree.Node && g.next is Tree.Empty); println("tree")
+  println(read_left(a)); println(read_left(b)); println(read_text(b)); println(read_text(a))
+  println(read_meta(c)); println(read_optional(e)); println(read_scalar(f))
+  println(read_tree(g) is Tree.Empty); println(unit_is())
   return 0
 }
 "#
@@ -344,7 +505,7 @@ fn payload_constructors_run_on_all_native_profiles() {
             .into_iter()
             .map(|target| (target, printed(target)))
             .collect(),
-        "3\n4\n7\n9\n16\nhi\nsafe\n2\n14\nEmpty\n13\ntree\n",
+        "3\n4\n7\n9\n16\nhi\nsafe\n2\n14\nEmpty\n13\ntree\n7\n-1\nhi\nnone\nsafe\n14\n13\ntrue\ntrue\n",
     );
 }
 
@@ -418,5 +579,406 @@ fn payload_layout_validation_rejects_bad_fields_and_constructor_arguments() {
         let panic =
             std::panic::catch_unwind(|| i::validate(&ir)).expect_err("invalid payload IR accepted");
         assert!(panic.downcast_ref::<String>().unwrap().starts_with(rule));
+    }
+}
+
+fn left_reader(ir: &mut i::FileIr) -> &mut i::Func {
+    ir.items
+        .iter_mut()
+        .find_map(|item| match &mut item.kind {
+            i::ItemKind::Fn(f) if f.name == i::Name::User("read_left".into()) => Some(f),
+            _ => None,
+        })
+        .unwrap()
+}
+fn left_value() -> i::Expr {
+    read(
+        i::LocalId(0),
+        vec![i::Step::Payload {
+            variant: 0,
+            field: 0,
+        }],
+        INT,
+    )
+}
+fn ret(value: i::Expr) -> i::Stmt {
+    statement(i::StmtKind::Return(Some(value)))
+}
+fn negative(ir: &i::FileIr, rule: &str) {
+    let error =
+        std::panic::catch_unwind(|| i::validate(ir)).expect_err("invalid variant proof accepted");
+    let message = error
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| error.downcast_ref::<&str>().copied())
+        .unwrap();
+    assert!(message.starts_with(rule), "expected {rule}, got {message}");
+}
+#[test]
+fn payload_reads_require_the_matching_variant_and_valid_indices() {
+    for (variant, field, rule) in [(0, 0, "V5"), (1, 0, "V3"), (0, 2, "V1"), (99, 0, "V1")] {
+        let mut ir = program();
+        let f = left_reader(&mut ir);
+        f.body = block(vec![ret(read(
+            i::LocalId(0),
+            vec![i::Step::Payload { variant, field }],
+            INT,
+        ))]);
+        negative(&ir, rule);
+    }
+    let mut ir = program();
+    let f = left_reader(&mut ir);
+    let i::StmtKind::If { cond, .. } = &mut f.body.stmts[0].kind else {
+        unreachable!()
+    };
+    let i::ExprKind::Is { variant, .. } = &mut cond.kind else {
+        unreachable!()
+    };
+    *variant = 5;
+    negative(&ir, "V5");
+}
+#[test]
+fn variant_tests_validate_their_operand_result_and_variant_index() {
+    for case in 0..3 {
+        let mut ir = program();
+        let f = left_reader(&mut ir);
+        let i::StmtKind::If { cond, .. } = &mut f.body.stmts[0].kind else {
+            unreachable!()
+        };
+        match case {
+            0 => {
+                let i::ExprKind::Is { variant, .. } = &mut cond.kind else {
+                    unreachable!()
+                };
+                *variant = 99;
+            }
+            1 => {
+                let i::ExprKind::Is { operand, .. } = &mut cond.kind else {
+                    unreachable!()
+                };
+                **operand = expr(i::ExprKind::Lit(i::Lit::Int(1)), INT);
+            }
+            _ => cond.ty = INT,
+        }
+        negative(&ir, if case == 0 { "V1" } else { "V3" });
+    }
+}
+fn empty_assign(ty: i::TypeId) -> i::Stmt {
+    statement(i::StmtKind::Assign {
+        place: i::Place {
+            root: i::Root::Local(i::LocalId(0)),
+            steps: vec![],
+        },
+        op: None,
+        value: construct(ty, 5, vec![]),
+        mark: i::OpMark {
+            proof: i::Proof::NoCheck,
+            zero_test: false,
+            non_negative: false,
+            in_index: false,
+        },
+        scratch: Default::default(),
+    })
+}
+#[test]
+fn variant_proofs_expire_on_assignment_joins_and_loop_backedges() {
+    for case in 0..3 {
+        let mut ir = program();
+        let f = left_reader(&mut ir);
+        let ty = f.locals[i::LocalId(0)].ty;
+        f.locals[i::LocalId(0)].changed = true;
+        f.params[0].mode = i::ParamMode::Owned;
+        let i::StmtKind::If { then, els, .. } = &mut f.body.stmts[0].kind else {
+            unreachable!()
+        };
+        match case {
+            0 => then.stmts.insert(0, empty_assign(ty)),
+            1 => {
+                then.stmts.clear();
+                els.stmts.clear();
+                f.body.stmts.push(ret(left_value()));
+            }
+            _ => {
+                *then = block(vec![statement(i::StmtKind::While {
+                    label: None,
+                    cond: expr(i::ExprKind::Lit(i::Lit::Bool(true)), BOOL),
+                    body: block(vec![
+                        statement(i::StmtKind::Drop(left_value())),
+                        empty_assign(ty),
+                    ]),
+                })]);
+            }
+        }
+        negative(&ir, "V5");
+    }
+}
+#[test]
+fn variant_proofs_follow_negation_short_circuit_and_exclusion_chains() {
+    for case in 0..3 {
+        let mut ir = program();
+        let f = left_reader(&mut ir);
+        let ty = f.locals[i::LocalId(0)].ty;
+        let cond = is(read(i::LocalId(0), vec![], ty), 0);
+        f.body = match case {
+            0 => block(vec![
+                statement(i::StmtKind::If {
+                    cond: expr(
+                        i::ExprKind::Unary {
+                            op: i::UnOp::Not,
+                            operand: Box::new(cond),
+                            mark: i::OpMark {
+                                proof: i::Proof::NoCheck,
+                                zero_test: false,
+                                non_negative: false,
+                                in_index: false,
+                            },
+                            scratch: Default::default(),
+                        },
+                        BOOL,
+                    ),
+                    then: block(vec![ret(expr(i::ExprKind::Lit(i::Lit::Int(-1)), INT))]),
+                    els: block(vec![]),
+                }),
+                ret(left_value()),
+            ]),
+            1 => {
+                let always_true = expr(
+                    i::ExprKind::Is {
+                        operand: Box::new(construct(
+                            ty,
+                            0,
+                            vec![left_value(), expr(i::ExprKind::Lit(i::Lit::Int(1)), INT)],
+                        )),
+                        variant: 0,
+                    },
+                    BOOL,
+                );
+                block(vec![statement(i::StmtKind::If {
+                    cond: expr(
+                        i::ExprKind::And(Box::new(cond), Box::new(always_true)),
+                        BOOL,
+                    ),
+                    then: block(vec![ret(left_value())]),
+                    els: block(vec![ret(expr(i::ExprKind::Lit(i::Lit::Int(-1)), INT))]),
+                })])
+            }
+            _ => {
+                let mut stmts: Vec<_> = (1..6)
+                    .map(|variant| {
+                        statement(i::StmtKind::If {
+                            cond: is(read(i::LocalId(0), vec![], ty), variant),
+                            then: block(vec![ret(expr(i::ExprKind::Lit(i::Lit::Int(-1)), INT))]),
+                            els: block(vec![]),
+                        })
+                    })
+                    .collect();
+                stmts.push(ret(left_value()));
+                block(stmts)
+            }
+        };
+        i::validate(&ir);
+    }
+}
+#[test]
+fn copied_values_keep_variant_proofs_after_the_source_is_reassigned() {
+    let mut ir = program();
+    let f = ir
+        .items
+        .iter_mut()
+        .find_map(|item| match &mut item.kind {
+            i::ItemKind::Fn(f) if f.name == i::Name::User("read_scalar".into()) => Some(f),
+            _ => None,
+        })
+        .unwrap();
+    let ty = f.locals[i::LocalId(0)].ty;
+    f.params[0].mode = i::ParamMode::Owned;
+    f.locals[i::LocalId(0)].changed = true;
+    let snapshot = f.locals.push(local(ty, "snapshot", i::LocalKind::Const));
+    let mut copied = read(i::LocalId(0), vec![], ty);
+    let i::ExprKind::Use { how, .. } = &mut copied.kind else {
+        unreachable!()
+    };
+    *how = i::Use::Store(i::StoreMark::Plain);
+    let i::StmtKind::If { then, .. } = &mut f.body.stmts[0].kind else {
+        unreachable!()
+    };
+    *then = block(vec![
+        statement(i::StmtKind::Let {
+            local: snapshot,
+            init: Some(copied),
+        }),
+        statement(i::StmtKind::Assign {
+            place: i::Place {
+                root: i::Root::Local(i::LocalId(0)),
+                steps: vec![],
+            },
+            op: None,
+            value: construct(ty, 0, vec![expr(i::ExprKind::Lit(i::Lit::Int(0)), INT)]),
+            mark: i::OpMark {
+                proof: i::Proof::NoCheck,
+                zero_test: false,
+                non_negative: false,
+                in_index: false,
+            },
+            scratch: Default::default(),
+        }),
+        ret(read(
+            snapshot,
+            vec![i::Step::Payload {
+                variant: 1,
+                field: 0,
+            }],
+            INT,
+        )),
+    ]);
+    i::validate(&ir);
+}
+#[test]
+fn matching_a_payload_variant_establishes_its_projection_proof() {
+    let mut ir = program();
+    let f = left_reader(&mut ir);
+    let ty = f.locals[i::LocalId(0)].ty;
+    f.body = block(vec![statement(i::StmtKind::Match {
+        subject: read(i::LocalId(0), vec![], ty),
+        consumed: false,
+        arms: vec![
+            i::Arm {
+                pattern: i::Pattern::Variant {
+                    variant: 0,
+                    payload: Some(vec![i::Pattern::Wild, i::Pattern::Wild]),
+                },
+                guard: None,
+                body: block(vec![ret(left_value())]),
+            },
+            i::Arm {
+                pattern: i::Pattern::Wild,
+                guard: None,
+                body: block(vec![ret(expr(i::ExprKind::Lit(i::Lit::Int(-1)), INT))]),
+            },
+        ],
+    })]);
+    i::validate(&ir);
+}
+
+#[test]
+fn calls_invalidate_variant_proofs_of_mutable_shared_state() {
+    for call_between in [false, true] {
+        let mut ir = program();
+        let f = left_reader(&mut ir);
+        let ty = f.locals[i::LocalId(0)].ty;
+        let state = i::ItemId(ir.items.len() as u32);
+        ir.items.push(i::Item {
+            kind: i::ItemKind::State(i::StateCell {
+                name: i::Name::User("current_event".into()),
+                vis: i::Vis::Private,
+                ty,
+                is_let: true,
+                init: i::StateInit::Constant(construct(ty, 5, vec![])),
+                locals: Default::default(),
+            }),
+            origin: MADE,
+        });
+        let mark = ir.items.iter().position(|item| matches!(&item.kind, i::ItemKind::Fn(f) if f.name == i::Name::User("mark".into()))).unwrap();
+        let state_read = |steps, ty| {
+            expr(
+                i::ExprKind::Use {
+                    place: i::Place {
+                        root: i::Root::State(i::ItemRef::Own(state)),
+                        steps,
+                    },
+                    how: i::Use::Read,
+                },
+                ty,
+            )
+        };
+        let mut then = vec![];
+        if call_between {
+            then.push(statement(i::StmtKind::Expr(expr(
+                i::ExprKind::Call(i::Call {
+                    callee: i::Callee::Fn(i::ItemRef::Own(i::ItemId(mark as u32))),
+                    type_args: vec![],
+                    args: vec![i::Arg::Value(expr(i::ExprKind::Lit(i::Lit::Int(1)), INT))],
+                    hidden: vec![],
+                    mark: i::OpMark {
+                        proof: i::Proof::NoCheck,
+                        zero_test: false,
+                        non_negative: false,
+                        in_index: false,
+                    },
+                    fit_test: false,
+                    scratch: Default::default(),
+                }),
+                INT,
+            ))));
+        }
+        then.push(ret(state_read(
+            vec![i::Step::Payload {
+                variant: 0,
+                field: 0,
+            }],
+            INT,
+        )));
+        left_reader(&mut ir).body = block(vec![statement(i::StmtKind::If {
+            cond: is(state_read(vec![], ty), 0),
+            then: block(then),
+            els: block(vec![ret(expr(i::ExprKind::Lit(i::Lit::Int(-1)), INT))]),
+        })]);
+        if call_between {
+            negative(&ir, "V5");
+        } else {
+            i::validate(&ir);
+        }
+    }
+}
+#[test]
+fn constructor_proofs_support_optional_and_tuple_projections() {
+    let mut ir = program();
+    let ty = left_reader(&mut ir).locals[i::LocalId(0)].ty;
+    let optional = ir.types.push(i::Type::Optional(ty));
+    let tuple = ir.types.push(i::Type::Tuple(vec![INT, ty]));
+    ir.classes = ir.type_classes();
+    for in_tuple in [false, true] {
+        let mut ir = ir.clone();
+        let f = left_reader(&mut ir);
+        let input = f.locals.push(local(
+            if in_tuple { tuple } else { optional },
+            "wrapped",
+            i::LocalKind::Const,
+        ));
+        let value = construct(
+            ty,
+            0,
+            vec![
+                expr(i::ExprKind::Lit(i::Lit::Int(4)), INT),
+                expr(i::ExprKind::Lit(i::Lit::Int(9)), INT),
+            ],
+        );
+        let init = if in_tuple {
+            expr(
+                i::ExprKind::Tuple(vec![expr(i::ExprKind::Lit(i::Lit::Int(1)), INT), value]),
+                tuple,
+            )
+        } else {
+            value
+        };
+        let steps = vec![
+            if in_tuple {
+                i::Step::Elem(1)
+            } else {
+                i::Step::Unwrap { proved: true }
+            },
+            i::Step::Payload {
+                variant: 0,
+                field: 1,
+            },
+        ];
+        f.body = block(vec![
+            statement(i::StmtKind::Let {
+                local: input,
+                init: Some(init),
+            }),
+            ret(read(input, steps, INT)),
+        ]);
+        i::validate(&ir);
     }
 }

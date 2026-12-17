@@ -973,12 +973,12 @@ impl<'a> Body<'a> {
         };
         let mut ty = self.root_type(place.root);
         let mut view = match place.root {
-            Root::Local(id) => self
-                .func
-                .params
-                .iter()
-                .any(|param| param.local == id && param.mode == ParamMode::Read),
-            Root::State(_) => true,
+            Root::Local(id) => self.func.params.iter().any(|param| {
+                param.local == id
+                    && param.mode == ParamMode::Read
+                    && self.m.ir.classes[ty] != canoa_ir::TypeClass::Plain
+            }),
+            Root::State(_) => self.m.ir.classes[ty] != canoa_ir::TypeClass::Plain,
         };
         for (position, step) in place.steps.iter().enumerate() {
             match step {
@@ -995,6 +995,48 @@ impl<'a> Body<'a> {
                     }
                     ty = field.ty;
                     view = false;
+                }
+                canoa_ir::Step::Payload { variant, field } => {
+                    assert!(!mutable, "payload writes need target preparation");
+                    let variant =
+                        &self.m.ir.enum_variants(ty).expect("enum payload")[*variant as usize];
+                    let field = &variant.fields[*field as usize];
+                    let borrowed = if view { text } else { format!("&{text}") };
+                    let plain = self.m.ir.classes[field.ty] == canoa_ir::TypeClass::Plain;
+                    let read = if plain {
+                        if field.indirect {
+                            "**cn_payload".into()
+                        } else {
+                            "*cn_payload".into()
+                        }
+                    } else {
+                        let value = if field.indirect {
+                            "cn_payload.as_ref()"
+                        } else {
+                            "cn_payload"
+                        };
+                        match self.ty(field.ty) {
+                            Type::String => format!("{value}.as_str()"),
+                            Type::Array(_) => format!("{value}.as_slice()"),
+                            Type::Optional(inner) => format!(
+                                "{value}{}",
+                                if matches!(self.ty(*inner), Type::String | Type::Array(_)) {
+                                    ".as_deref()"
+                                } else {
+                                    ".as_ref()"
+                                }
+                            ),
+                            _ => value.into(),
+                        }
+                    };
+                    text = format!(
+                        "{{ let cn_value = match {borrowed} {{ {}::{} {{ {}: cn_payload, .. }} => {read}, _ => unreachable!() }}; cn_value }}",
+                        self.type_text(ty, false),
+                        spell(&variant.name),
+                        spell(&field.name)
+                    );
+                    ty = field.ty;
+                    view = !plain;
                 }
                 canoa_ir::Step::Elem(index) => {
                     text.push_str(&format!(".{index}"));
@@ -1072,7 +1114,10 @@ impl<'a> Body<'a> {
             return false;
         }
         if let ExprKind::Use { place, .. } = &e.kind
-            && matches!(place.steps.last(), Some(canoa_ir::Step::Unwrap { .. }))
+            && matches!(
+                place.steps.last(),
+                Some(canoa_ir::Step::Unwrap { .. } | canoa_ir::Step::Payload { .. })
+            )
             && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain
         {
             return true;
@@ -1294,7 +1339,7 @@ impl<'a> Body<'a> {
     fn atomic(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Exit(_) => false,
-            ExprKind::Coalesce(..) | ExprKind::Unwrap { .. } => true,
+            ExprKind::Coalesce(..) | ExprKind::Unwrap { .. } | ExprKind::Is { .. } => true,
             ExprKind::Lit(Lit::Int(value)) => *value >= 0,
             // NaN and the infinities are the constants of `f64`.
             ExprKind::Lit(Lit::Float(value)) => !value.is_sign_negative() || !value.is_finite(),
@@ -1462,6 +1507,21 @@ impl<'a> Body<'a> {
                         w.text(", ");
                     }
                     self.expected(w, value, At::Any, Want::Owned, *ty);
+                }
+                w.text(")");
+            }
+            ExprKind::Is { operand, variant } => {
+                let variants = self.m.ir.enum_variants(operand.ty).expect("enum test");
+                let variant = &variants[*variant as usize];
+                w.text("matches!(");
+                self.expr(w, operand, At::Any, Want::View);
+                w.text(&format!(
+                    ", {}::{}",
+                    self.type_text(operand.ty, false),
+                    spell(&variant.name)
+                ));
+                if !variant.fields.is_empty() {
+                    w.text(" { .. }");
                 }
                 w.text(")");
             }

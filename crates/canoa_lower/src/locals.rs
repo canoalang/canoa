@@ -102,7 +102,7 @@ impl<'a> Quiet<'a> {
                     .iter()
                     .all(|arg| arg.as_value().is_some_and(|value| self.expr(value)))
             }
-            ExprKind::Unary { operand, .. } => self.expr(operand),
+            ExprKind::Unary { operand, .. } | ExprKind::Is { operand, .. } => self.expr(operand),
             ExprKind::Unwrap { operand, proved } => *proved && self.expr(operand),
             ExprKind::Binary {
                 op, lhs, rhs, mark, ..
@@ -753,9 +753,9 @@ fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
                 }
             }
         }
-        ExprKind::Unary { operand, .. } | ExprKind::Unwrap { operand, .. } => {
-            read_expr(operand, read)
-        }
+        ExprKind::Unary { operand, .. }
+        | ExprKind::Unwrap { operand, .. }
+        | ExprKind::Is { operand, .. } => read_expr(operand, read),
         ExprKind::Binary { lhs, rhs, .. }
         | ExprKind::And(lhs, rhs)
         | ExprKind::Or(lhs, rhs)

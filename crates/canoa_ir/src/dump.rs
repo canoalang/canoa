@@ -296,6 +296,16 @@ impl Dump<'_> {
                     text.push_str(&name(field.name));
                     ty = field.ty;
                 }
+                Step::Payload { variant, field } => {
+                    let declaration =
+                        &self.ir.enum_variants(ty).expect("payload enum")[*variant as usize];
+                    text.push_str(&format!(
+                        ".{}.{}",
+                        name(&declaration.name),
+                        name(&declaration.fields[*field as usize].name)
+                    ));
+                    ty = declaration.fields[*field as usize].ty;
+                }
                 Step::Elem(index) => {
                     text.push_str(&format!("[{index}]"));
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
@@ -498,6 +508,14 @@ impl Dump<'_> {
                 },
                 0,
             ),
+            ExprKind::Is { operand, variant } => {
+                let variant =
+                    &self.ir.enum_variants(operand.ty).expect("enum test")[*variant as usize];
+                (
+                    format!("{} is .{}", self.expr(operand, 7), name(&variant.name)),
+                    7,
+                )
+            }
             ExprKind::Unwrap { operand, proved } => (
                 format!("{}!{}", self.expr(operand, 11), flag(*proved, "proved")),
                 11,
