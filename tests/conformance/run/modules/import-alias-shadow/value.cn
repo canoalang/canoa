@@ -1,0 +1,9 @@
+export type RemoteBox = { remote: int }
+
+export fn make(): int {
+  return 42
+}
+
+export fn buildBox(value: int): RemoteBox {
+  return { remote: value }
+}

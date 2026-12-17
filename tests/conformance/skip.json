@@ -1,5 +1,12 @@
 [
   {
+    "case": "conformance/run/modules/import-alias-shadow",
+    "target": "swift",
+    "kind": "unsupported",
+    "decision": "MOD5",
+    "reason": "Swift places top-level private and exported module declarations in one build unit; MOD5 requires unique Swift top-level names. The runtime import-alias and top-level shadow case configures TypeScript, Rust and Kotlin."
+  },
+  {
     "case": "conformance/run/types/generic-import-names",
     "target": "swift",
     "kind": "unsupported",

@@ -1,0 +1,15 @@
+import { RemoteBox as Box, make as remote, buildBox } from "./value"
+
+type LocalBox = { local: int }
+
+const make = 7
+
+export fn main() {
+  const localBox: LocalBox = { local: make }
+  const remoteBox: Box = buildBox(make)
+  assert(make == 7)
+  assert(remote() == 42)
+  assert(localBox.local == 7)
+  assert(remoteBox.remote == 7)
+  print(`${make}:${remote()}:${remoteBox.remote}`)
+}
