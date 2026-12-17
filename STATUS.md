@@ -17,12 +17,13 @@ Kotlin and library starters pass their native tests. Swift/Kotlin host build,
 test, release entries and Unicode arguments pass in both source extensions.
 Web/API template language gates, async tests and the wider release work remain.
 
-Canonical Result supports synchronous same-error propagation and void success.
+Canonical Result supports synchronous same-error propagation, void success, and `Result.ok()`/`Result.err()` across all four targets in all three checking modes.
 Opaque Error construction, read-only properties, equality/display, and closed
 primitive or aggregate error conversion pass strict native probes on all four
-targets. Generic error conversion and broader Result methods remain gated.
-Rust string materialization costs and full production qualification remain open
-in the audit.
+targets. Generic error conversion, `Result.map`/`mapErr`, callbacks and native/JSON boundaries remain gated.
+Rust borrowed-string argument and escaping getter materialization retain documented linear costs, and full production qualification remains open
+in the audit. Also added the C11 `import-alias-shadow` regression (passing TS/Rust/Kotlin, Swift skipped under `MOD5`), fixed Kotlin single-overload linear indexing (`cnIdx`), and fixed Rust `generic_argument` plain tuple/shape view borrowing (`enum-values` passing all 3 modes).
+Upstream `kotlinc 2.4.10` exhibits exponential `O(2^depth)` K2 `AbstractTypeChecker` type-check time on `conformance/run/types/generic-display-depth` (`31` nested mutable containers) and continues to require excluding that single case when running the full Kotlin conformance batch.
 
 Semantic editor tooling is now implemented in `canoa_ide` and `canoa_lsp`, exposed
 through `canoa lsp` and `canoa lsp --stdio`. VS Code and Zed packages now launch
@@ -30,16 +31,15 @@ the server; suggestions use compiler types and unsaved buffers. See
 [the editor guide](editors/README.md) for installation and verification details.
 Full LSP/editor milestone acceptance remains open.
 
-Twelve [runnable example projects](examples/README.md) cover the implemented
-language. The latest complete native example rerun is pending integration fixes. The [local npm launcher](npm/README.md) passes offline tarball
+Twelve [runnable example projects](examples/README.md) execute across all four native targets. The [local npm launcher](npm/README.md) passes offline tarball
 installation and failure-path checks. It provides Vite/Bun clients for the build
 service and remains private; six-platform release distribution is outstanding.
 
-One hundred eight diagnostic pages include 216 executable bad/corrected examples,
+One hundred eighteen diagnostic pages include 236 executable bad/corrected examples,
 checked by `python3 -B ci/test_error_examples.py target/release/canoa`.
-Documented codes now total 233, and 230 codes have passing diagnostic cases;
-strict coverage remains incomplete at 346 required codes.
-No new milestone has been marked met.
+Documented codes now total 243 pages, and 241 of 346 required codes have passing diagnostic cases;
+105 cases and 103 pages remain open for unimplemented M2–M5 features.
+No new Canoa milestone is marked met (`M2-09` stays met in `canoa`; `CRM-01` pre-migration capture is now complete in `canoa-crm`).
 
 M1 baseline audited at revision `4c36a1d17007f0713644e14d495a44f356f9f057`.
 

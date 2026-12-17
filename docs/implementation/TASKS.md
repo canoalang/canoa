@@ -442,7 +442,7 @@ Verification · rust, feature
 - [ ] A failing expression skips later effects exactly once and returns the expected payload. An actual trap retains its specified exit.
 - [ ] Measure the ordinary enum representation for C-12.
 
-Progress · Partial local implementation: canonical Result constructors, copies, equality, matching and synchronous same-error try, including void success, pass on all four targets in three modes. Opaque Error construction, read-only properties and equality/display pass native, service, mirror and real editor checks. Closed primitive and aggregate error conversion, including char, pass strict native probes on all four targets. Generic error conversion, Result methods, callbacks and native/JSON boundaries remain gated. Rust borrowed-string argument and escaping getter materialization retain documented linear costs; full M2-11 and production acceptance remain open.
+Progress · Partial local implementation: canonical Result constructors, copies, equality, matching, synchronous same-error try (including void success), and Result.ok()/Result.err() with TYP4 and void-value diagnostics pass on all four targets in three modes. Opaque Error construction, read-only properties and equality/display pass native, service, mirror and real editor checks. Closed primitive and aggregate error conversion, including char, pass strict native probes on all four targets. Result.map()/mapErr() (awaiting M2-13 closures/callbacks), generic error conversion, remaining backlog diagnostics and native/JSON boundaries remain gated. Rust borrowed-string argument and escaping getter materialization retain documented linear costs; full M2-11 and production acceptance remain open.
 
 Verification · rust, feature
 
@@ -744,7 +744,7 @@ Verification · rust, init
 - [ ] Native callers compile across all four targets. Pure body changes preserve signatures except specified effects.
 - [ ] check warns without writing records. build updates deterministically. sync verification continues in M5-07.
 
-Progress · Partial local implementation: scalar nongeneric public functions, native names, body-independent recorded signatures, sync and API-change diagnostics pass all four local native callers. Isolation-only body changes are tracked. Public nominal/generic boundaries and full milestone acceptance remain outstanding.
+Progress · Partial local implementation: scalar nongeneric public functions, native names, body-independent recorded signatures, sync, API-change diagnostics and C11 import-alias-shadow regression pass TypeScript, Rust and Kotlin (Swift skips conflicting same-module symbols under MOD5). Isolation-only body changes are tracked. Public nominal/generic boundaries and full milestone acceptance remain outstanding.
 
 Verification · rust, feature
 
@@ -1084,8 +1084,10 @@ Verification · web, differential, audit, rust
 
 **Acceptance**
 
-- [ ] Record current outputs and the exact failing Canoa diagnostics. Include empty list, create, update, stale update 409, delete and invalid input.
-- [ ] Tests use synthetic data and the existing disposable DB and HTTP test modes only.
+- [x] Record current outputs and the exact failing Canoa diagnostics. Include empty list, create, update, stale update 409, delete and invalid input.
+- [x] Tests use synthetic data and the existing disposable DB and HTTP test modes only.
+
+Progress · Baseline captured in canoa-crm README.md and tests/http.ts: isolated disposable runs pass bun run test, bun run test:db (SurrealKV via CLI), and bun run test:http (loopback Axum + in-memory SurrealDB covering empty GET, 422 invalid JSON/negative cents, POST rev 1, PUT rev 2, 409 stale PUT/DELETE, DELETE rev 2, and final empty GET). Source-only root canoa check / ts & rust builds reproduce both CN2699 (#if) errors on app/client.cn and app/server.cn, while isolated app/pipeline.cn builds as a library on all four targets.
 
 Verification · crmBase
 
