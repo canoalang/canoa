@@ -60,6 +60,17 @@ pub(super) fn conditional(cond: i::Expr, value: i::Expr, origin: i::Origin) -> i
     )
 }
 
+pub(super) fn variant_test(operand: i::Expr, variant: u32, origin: i::Origin) -> i::Expr {
+    expr(
+        i::ExprKind::Is {
+            operand: Box::new(operand),
+            variant,
+        },
+        BOOL,
+        origin,
+    )
+}
+
 impl Module<'_> {
     pub(super) fn prepare_equality(&mut self, source_items: u32) {
         // Named helpers stand with their declaration, including types only used
@@ -67,7 +78,8 @@ impl Module<'_> {
         for def in self.decl_order.clone() {
             self.type_of(&h::Ty::Named(def, Box::new([])));
         }
-        self.prepare_finite_values();
+        self.out.classes = self.out.type_classes();
+        self.eq_finite = self.out.finite_values();
         let types: Vec<_> = self
             .out
             .types
@@ -110,46 +122,6 @@ impl Module<'_> {
                 _ => continue,
             };
             self.eq_fns.insert(ty, reference);
-        }
-    }
-    // TYP7's least solution for finite record/tuple values. Collections can be
-    // empty and optionals can be null, independently of their element type.
-    fn prepare_finite_values(&mut self) {
-        let mut pending = vec![0; self.out.types.len()];
-        let mut dependents = vec![Vec::new(); self.out.types.len()];
-        let mut ready = Vec::new();
-        for (ty, kind) in self.out.types.iter() {
-            if *kind == i::Type::Never {
-                continue;
-            }
-            let parts: Vec<_> = match kind {
-                i::Type::Tuple(parts) => parts.clone(),
-                i::Type::Named { .. } | i::Type::Shape { .. } => self
-                    .out
-                    .record_fields(ty)
-                    .unwrap_or_default()
-                    .iter()
-                    .map(|field| field.ty)
-                    .collect(),
-                _ => Vec::new(),
-            };
-            pending[ty.index()] = parts.len();
-            if parts.is_empty() {
-                ready.push(ty);
-            }
-            for part in parts {
-                dependents[part.index()].push(ty);
-            }
-        }
-        self.eq_finite = vec![false; self.out.types.len()];
-        while let Some(ty) = ready.pop() {
-            self.eq_finite[ty.index()] = true;
-            for &parent in &dependents[ty.index()] {
-                pending[parent.index()] -= 1;
-                if pending[parent.index()] == 0 {
-                    ready.push(parent);
-                }
-            }
         }
     }
     pub(super) fn finish_equality(&mut self) {
@@ -270,6 +242,31 @@ impl Module<'_> {
                 func.body
                     .stmts
                     .push(returned(binary(i::BinOp::Eq, lhs, rhs, origin), origin));
+            }
+            i::Type::Named { .. } if self.out.enum_variants(ty).is_some() => {
+                for (variant, declaration) in self.out.enum_variants(ty).unwrap().iter().enumerate()
+                {
+                    let test = variant_test(lhs.clone(), variant as u32, origin);
+                    let mut equal = variant_test(rhs.clone(), variant as u32, origin);
+                    for (field, declaration) in declaration.fields.iter().enumerate() {
+                        let step = i::Step::Payload {
+                            variant: variant as u32,
+                            field: field as u32,
+                        };
+                        let part = self.equal(
+                            project(lhs.clone(), step.clone(), declaration.ty),
+                            project(rhs.clone(), step, declaration.ty),
+                            origin,
+                        );
+                        equal = expr(
+                            i::ExprKind::And(Box::new(equal), Box::new(part)),
+                            BOOL,
+                            origin,
+                        );
+                    }
+                    func.body.stmts.push(conditional(test, equal, origin));
+                }
+                func.body.stmts.push(stmt(i::StmtKind::Unreachable, origin));
             }
             i::Type::Optional(inner) => {
                 let null = expr(i::ExprKind::Lit(i::Lit::Null), ty, origin);

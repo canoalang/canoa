@@ -86,7 +86,9 @@ pub(crate) fn lower(
                     index += 1;
                 }
             }
-            if matches!(item.kind, h::ItemKind::Record { .. }) {
+            if matches!(item.kind, h::ItemKind::Record { .. })
+                || matches!(&item.kind, h::ItemKind::Enum { variants, .. } if variants.iter().any(|variant| !variant.fields.is_empty()))
+            {
                 copy_own.insert(def, i::ItemId(index));
                 index += 1;
             }
@@ -227,7 +229,9 @@ pub(crate) fn lower(
                 }
             }
             let origin = i::Origin::Made(hir.index.items[id]);
-            if matches!(item.kind, h::ItemKind::Record { .. }) {
+            if matches!(item.kind, h::ItemKind::Record { .. })
+                || matches!(&item.kind, h::ItemKind::Enum { variants, .. } if variants.iter().any(|variant| !variant.fields.is_empty()))
+            {
                 let derived = ctx.copy_function(def, origin);
                 assert_eq!(ctx.copy_own[&def].index(), ctx.out.items.len());
                 ctx.out.items.push(i::Item {
@@ -760,6 +764,59 @@ impl Module<'_> {
                 native: false,
             };
         }
+        if let Some(variants) = self.out.enum_variants(ty) {
+            for (variant, declaration) in variants.iter().enumerate() {
+                let payload = declaration
+                    .fields
+                    .iter()
+                    .enumerate()
+                    .map(|(field, declaration)| i::Expr {
+                        kind: i::ExprKind::Use {
+                            place: i::Place {
+                                root: i::Root::Local(i::LocalId(0)),
+                                steps: vec![i::Step::Payload {
+                                    variant: variant as u32,
+                                    field: field as u32,
+                                }],
+                            },
+                            how: i::Use::Store(
+                                if self.out.classes[declaration.ty] == i::TypeClass::Plain {
+                                    i::StoreMark::Plain
+                                } else {
+                                    i::StoreMark::Copy(i::CopyReason::Unproved)
+                                },
+                            ),
+                        },
+                        ty: declaration.ty,
+                        origin,
+                    })
+                    .collect();
+                let value = equality::expr(
+                    i::ExprKind::Variant {
+                        ty,
+                        variant: variant as u32,
+                        payload,
+                    },
+                    ty,
+                    origin,
+                );
+                let test = equality::variant_test(
+                    equality::read(i::LocalId(0), ty, origin),
+                    variant as u32,
+                    origin,
+                );
+                func.body
+                    .stmts
+                    .push(equality::conditional(test, value, origin));
+            }
+            func.body.stmts.push(stmt(i::StmtKind::Unreachable, origin));
+            return i::Derived {
+                kind: i::DerivedKind::Copy,
+                of: ty,
+                func,
+                native: false,
+            };
+        }
         let fields = self
             .out
             .record_fields(ty)
@@ -935,15 +992,27 @@ impl Module<'_> {
         while index < self.decl_order.len() {
             let def = self.decl_order[index];
             if let h::DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind {
+                let variants = variants.clone();
+                let variants = variants
+                    .into_iter()
+                    .map(|variant| i::VariantDecl {
+                        name: i::Name::User(variant.name),
+                        fields: variant
+                            .fields
+                            .into_iter()
+                            .map(|field| i::FieldDecl {
+                                ty: self.type_of(&field.ty),
+                                name: i::Name::User(field.name),
+                                optional: false,
+                                default: None,
+                                indirect: field.indirect,
+                            })
+                            .collect(),
+                        raw: None,
+                    })
+                    .collect();
                 self.out.decls[self.decl_ids[&def]].kind = i::DeclKind::Enum {
-                    variants: variants
-                        .iter()
-                        .map(|variant| i::VariantDecl {
-                            name: i::Name::User(variant.name.clone()),
-                            fields: Vec::new(),
-                            raw: None,
-                        })
-                        .collect(),
+                    variants,
                     raw: None,
                     swift_moved_case: false,
                 };

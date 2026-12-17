@@ -13,7 +13,7 @@ mod target_tests;
 #[cfg(test)]
 mod tests;
 
-use canoa_base::{IdVec, Idx, Span, Target};
+use canoa_base::{FxHashSet, IdVec, Idx, Span, Target};
 use canoa_ir::{
     Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
     FileIr, Func, Intrinsic, Isolation, ItemKind, ItemRef, LabelId, Lit, Local, LocalId, LocalRepr,
@@ -43,9 +43,25 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         .namespace
         .as_deref()
         .map_or(String::new(), |ns| format!("{ns}_"));
+    let finite = ir.finite_values();
+    let empty_enums = ir
+        .types
+        .iter()
+        .filter_map(|(ty, kind)| match kind {
+            Type::Named { decl, .. }
+                if !finite[ty.index()]
+                    && matches!(ir.decls[*decl].kind, canoa_ir::DeclKind::Enum { .. }) =>
+            {
+                Some(*decl)
+            }
+            _ => None,
+        })
+        .collect();
     let file = File {
         ir,
         prefix: &prefix,
+        empty_enums: &empty_enums,
+        finite: &finite,
     };
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
@@ -59,7 +75,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             ItemKind::Fn(f) | ItemKind::Derived(canoa_ir::Derived { func: f, .. }) => {
                 file.func(&mut w, f, item.origin)
             }
-            ItemKind::Type(id) => file.type_declaration(&mut w, &ir.decls[*id], item.origin),
+            ItemKind::Type(id) => file.type_declaration(&mut w, *id, item.origin),
             ItemKind::State(cell) => file.state(&mut w, cell, item.origin),
             ItemKind::Main(main) => file.start(&mut w, main, item.origin),
         }
@@ -139,6 +155,8 @@ pub fn print_api(api: &FileIr) -> String {
     let file = File {
         ir: api,
         prefix: "",
+        empty_enums: &FxHashSet::default(),
+        finite: &api.finite_values(),
     };
     let mut entries = Vec::new();
     for item in &api.items {
@@ -181,6 +199,8 @@ pub fn print_api(api: &FileIr) -> String {
 /// One module: the IR and the prefix of the name space.
 #[derive(Clone, Copy)]
 struct File<'a> {
+    finite: &'a [bool],
+    empty_enums: &'a FxHashSet<canoa_ir::DeclId>,
     ir: &'a FileIr,
     prefix: &'a str,
 }
@@ -230,12 +250,8 @@ impl<'a> File<'a> {
         .into()
     }
 
-    fn type_declaration(
-        &self,
-        w: &mut CodeWriter,
-        declaration: &canoa_ir::TypeDecl,
-        origin: Origin,
-    ) {
+    fn type_declaration(&self, w: &mut CodeWriter, id: canoa_ir::DeclId, origin: Origin) {
+        let declaration = &self.ir.decls[id];
         if let canoa_ir::DeclKind::Enum { variants, .. } = &declaration.kind {
             self.position(w, origin);
             let access = match declaration.vis {
@@ -243,6 +259,15 @@ impl<'a> File<'a> {
                 Vis::Export => "",
                 Vis::Public => "public ",
             };
+            if self.empty_enums.contains(&id) {
+                // Swift rejects enums with only recursive cases. With no
+                // finite Canoa value, an empty enum preserves the value set.
+                w.text(&format!(
+                    "nonisolated {access}enum {}: Sendable {{}}",
+                    self.top(&plain_name(&declaration.name))
+                ));
+                return;
+            }
             let conformance = if declaration.native.swift_hashable {
                 "Hashable, Sendable"
             } else if declaration.native.swift_equatable {
@@ -534,6 +559,15 @@ impl<'a> File<'a> {
                 element_places: &[],
             };
             w.indented(|w| {
+                if f.params
+                    .iter()
+                    .any(|param| !self.finite[f.locals[param.local].ty.index()])
+                {
+                    // An argument with no finite value makes the body unreachable.
+                    w.newline();
+                    w.text("cnUnreachable()");
+                    return;
+                }
                 for p in &f.params {
                     // A changed parameter is a variable of the body; a `consuming` parameter is one already.
                     if f.locals[p.local].changed && p.mode == ParamMode::Read {

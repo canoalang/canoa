@@ -1090,11 +1090,9 @@ impl<'a> Builder<'a> {
         }
         if !type_params.is_empty()
             || raw.is_some()
-            || variants
-                .iter()
-                .any(|variant| !variant.fields.is_empty() || variant.raw.is_some())
+            || variants.iter().any(|variant| variant.raw.is_some())
         {
-            self.later(node, "An enum with payload, raw values or type parameters");
+            self.later(node, "An enum with raw values or type parameters");
         }
         let texts = variants
             .iter()

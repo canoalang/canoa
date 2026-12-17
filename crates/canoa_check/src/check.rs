@@ -5538,17 +5538,26 @@ export fn main() {
 
     #[test]
     fn unsupported_enum_values_stay_gated() {
-        for declaration in [
-            "enum Pending<T> { Empty }",
-            "enum Pending { Some(value: int), Empty }",
-            "enum Pending: string { Empty = \"empty\" }",
+        for (declaration, unsupported_declaration) in [
+            ("enum Pending<T> { Empty }", true),
+            ("enum Pending { Some(value: int), Empty }", false),
+            ("enum Pending: string { Empty = \"empty\" }", true),
         ] {
             let source = format!(
                 "{declaration}; export fn invalid() {{ const value = Pending.Empty; print(value) }}"
             );
             let (hir, sigs, typed) = checked(&source);
-            assert_eq!(hir.diagnostics.len(), 1, "{:?}", hir.diagnostics);
-            assert_eq!(hir.diagnostics[0].code, canoa_base::Code(2699));
+            assert_eq!(
+                hir.diagnostics.len(),
+                usize::from(unsupported_declaration),
+                "{:?}",
+                hir.diagnostics
+            );
+            assert!(
+                hir.diagnostics
+                    .iter()
+                    .all(|diagnostic| diagnostic.code == canoa_base::Code(2699))
+            );
             assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
             assert_eq!(typed.diagnostics.len(), 1, "{:?}", typed.diagnostics);
             assert_eq!(typed.diagnostics[0].code, canoa_base::Code(2699));

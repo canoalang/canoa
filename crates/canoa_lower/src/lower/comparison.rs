@@ -1,5 +1,5 @@
 //! Total structural order shared by the array ordering operations (TYP7, VAL10).
-use super::equality::{binary, conditional, expr, project, read, returned};
+use super::equality::{binary, conditional, expr, project, read, returned, variant_test};
 use super::*;
 
 const INT: i::TypeId = i::TypeId(3);
@@ -67,6 +67,13 @@ impl Module<'_> {
                 i::Type::Array(element) => pending.extend([*element, INT]),
                 i::Type::Tuple(parts) => pending.extend(parts),
                 i::Type::Named { decl, .. } if self.decl_order[decl.index()].file != self.file => {}
+                i::Type::Named { .. } if self.out.enum_variants(ty).is_some() => pending.extend(
+                    self.out
+                        .enum_variants(ty)
+                        .unwrap()
+                        .iter()
+                        .flat_map(|variant| variant.fields.iter().map(|field| field.ty)),
+                ),
                 i::Type::Named { .. } | i::Type::Shape { .. } => pending.extend(
                     self.out
                         .record_fields(ty)
@@ -266,6 +273,55 @@ impl Module<'_> {
                         ));
                         func.body.stmts.push(conditional(
                             binary(i::BinOp::Eq, rhs.clone(), value, origin),
+                            integer(1, origin),
+                            origin,
+                        ));
+                    }
+                }
+                i::Type::Named { .. } if self.out.enum_variants(ty).is_some() => {
+                    for (variant, declaration) in
+                        self.out.enum_variants(ty).unwrap().iter().enumerate()
+                    {
+                        let mut parts = Vec::new();
+                        for (field, declaration) in declaration.fields.iter().enumerate() {
+                            let step = i::Step::Payload {
+                                variant: variant as u32,
+                                field: field as u32,
+                            };
+                            parts.extend(self.compare_part(
+                                &mut func,
+                                project(lhs.clone(), step.clone(), declaration.ty),
+                                project(rhs.clone(), step, declaration.ty),
+                                origin,
+                            ));
+                        }
+                        parts.push(returned(integer(0, origin), origin));
+                        func.body.stmts.push(stmt(
+                            i::StmtKind::If {
+                                cond: variant_test(lhs.clone(), variant as u32, origin),
+                                then: i::Block {
+                                    stmts: vec![
+                                        stmt(
+                                            i::StmtKind::If {
+                                                cond: variant_test(
+                                                    rhs.clone(),
+                                                    variant as u32,
+                                                    origin,
+                                                ),
+                                                then: i::Block { stmts: parts },
+                                                els: i::Block::default(),
+                                            },
+                                            origin,
+                                        ),
+                                        returned(integer(-1, origin), origin),
+                                    ],
+                                },
+                                els: i::Block::default(),
+                            },
+                            origin,
+                        ));
+                        func.body.stmts.push(conditional(
+                            variant_test(rhs.clone(), variant as u32, origin),
                             integer(1, origin),
                             origin,
                         ));

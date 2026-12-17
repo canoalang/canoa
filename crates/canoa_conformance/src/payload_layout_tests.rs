@@ -985,3 +985,6 @@ fn constructor_proofs_support_optional_and_tuple_projections() {
 
 #[path = "payload_match_tests.rs"]
 mod matching;
+
+#[path = "payload_derived_tests.rs"]
+mod derived;
