@@ -2547,7 +2547,7 @@ impl<'a> Body<'a> {
                     w.text(")");
                 }
             }
-            Type::Named { .. }
+            Type::Named { .. } | Type::Tuple(_) | Type::Shape { .. }
                 if want == Want::View
                     && contains_parameter(self.m.ir, formal)
                     && self.m.ir.classes[value.ty] == canoa_ir::TypeClass::Plain =>
