@@ -644,6 +644,9 @@ sealed interface Result<T, E> {
     class Err<T, E>(@JvmField var error: E) : Result<T, E>
 }
 
+fun <T, E> cnResultOk(result: Result<T, E>): T? = if (result is Result.Ok) result.value else null
+fun <T, E> cnResultErr(result: Result<T, E>): E? = if (result is Result.Err) result.error else null
+
 // Opaque immutable failure values (ERR5).
 class CnError(@JvmField val name: String, @JvmField val message: String)
 fun cnErrorEq(left: CnError, right: CnError): Boolean = left.name == right.name && left.message == right.message

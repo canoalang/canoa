@@ -1839,6 +1839,37 @@ impl<'a, 'b> Visitor<'a, 'b> {
             );
             return;
         }
+        if matches!(key, Intrinsic::ResultOk | Intrinsic::ResultErr) {
+            require(args.len() == 1 && c.type_args.is_empty(), "V3", e.origin);
+            let Type::Named {
+                decl,
+                args: type_args,
+            } = self.ty(args[0].ty, args[0].origin).clone()
+            else {
+                require(false, "V3", e.origin);
+                return;
+            };
+            require(
+                self.ir.decls[decl].name == Name::Made(MadeName::Result) && type_args.len() == 2,
+                "V3",
+                e.origin,
+            );
+            let picked = type_args[usize::from(key == Intrinsic::ResultErr)];
+            if key == Intrinsic::ResultOk {
+                require(*self.ty(picked, e.origin) != Type::Void, "V3", e.origin);
+            }
+            require(
+                !matches!(self.ty(picked, e.origin), Type::Optional(_)),
+                "V3",
+                e.origin,
+            );
+            let Type::Optional(inner) = *self.ty(e.ty, e.origin) else {
+                require(false, "V3", e.origin);
+                return;
+            };
+            self.same(picked, inner, e.origin);
+            return;
+        }
         let count = match key {
             Intrinsic::CorePrint
             | Intrinsic::IntConstruct
@@ -1883,7 +1914,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ErrorShow => unreachable!("error intrinsic handled above"),
             Intrinsic::CoreTestCheck => Type::Bool,
             Intrinsic::CoreTrap => Type::Never,
-            Intrinsic::IntParse => unreachable!("optional result handled above"),
+            Intrinsic::IntParse | Intrinsic::ResultOk | Intrinsic::ResultErr => {
+                unreachable!("optional result handled above")
+            }
             Intrinsic::IntConstruct
             | Intrinsic::IntMIN
             | Intrinsic::IntMAX

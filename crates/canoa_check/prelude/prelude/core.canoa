@@ -20,6 +20,14 @@ enum Result<T, E> {
   Err(error: E),
 }
 
+impl Result<T, E> {
+  @intrinsic("result.ok") @consuming
+  fn ok(self): T?
+
+  @intrinsic("result.err") @consuming
+  fn err(self): E?
+}
+
 @intrinsic("type.Error")
 type Error
 

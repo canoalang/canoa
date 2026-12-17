@@ -60,12 +60,14 @@ enum Rt {
     ErrorFrom,
     ErrorEq,
     ErrorShow,
+    ResultOk,
+    ResultErr,
 }
 
 const RESULT_TYPE: u64 = 1 << 62;
 const ERROR_TYPE: u64 = 1 << 63;
 
-const RT_NAMES: [&str; 34] = [
+const RT_NAMES: [&str; 36] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -100,6 +102,8 @@ const RT_NAMES: [&str; 34] = [
     "cn_errorFrom",
     "cn_errorEq",
     "cn_errorShow",
+    "cn_resultOk",
+    "cn_resultErr",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -2100,6 +2104,8 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ErrorMessage
                     | Intrinsic::ErrorEq
                     | Intrinsic::ErrorShow
+                    | Intrinsic::ResultOk
+                    | Intrinsic::ResultErr
                     | Intrinsic::CoreTestCheck
                     | Intrinsic::CoreTestFail
                     | Intrinsic::CoreTestFailEqual
@@ -2695,6 +2701,24 @@ impl<'a> Printer<'a> {
             Intrinsic::IntParse => {
                 self.rt(w, Rt::ParseInt);
                 self.args(w, fx, call);
+            }
+            Intrinsic::ResultOk | Intrinsic::ResultErr => {
+                let copied = self.ir.needs_value_copy(result);
+                if copied {
+                    self.copy_start(w, result);
+                }
+                self.rt(
+                    w,
+                    if key == Intrinsic::ResultOk {
+                        Rt::ResultOk
+                    } else {
+                        Rt::ResultErr
+                    },
+                );
+                self.args(w, fx, call);
+                if copied {
+                    self.copy_end(w, result);
+                }
             }
             Intrinsic::IntMIN => w.text(&format!("-{MAX}")),
             Intrinsic::IntMAX => w.text(MAX),

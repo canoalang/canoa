@@ -184,4 +184,39 @@ mod tests {
         wrong.decls[decl].name = i::Name::User("Result".into());
         assert!(std::panic::catch_unwind(|| i::validate(&wrong)).is_err());
     }
+
+    #[test]
+    fn result_ok_and_err_validate_and_retain_copy_helpers() {
+        let ir = crate::source_tests::from_source(
+            r#"
+            type Box = { items: int[] }
+            fn forward<T>(r: Result<T, string>): T? { return r.ok() }
+            fn forwardErr<E>(r: Result<int, E>): E? { return r.err() }
+            export fn main() {
+                const ok: Result<Box, string> = .Ok({ items: [1] })
+                const err: Result<int, Box> = .Err({ items: [2] })
+                const scalar_ok: Result<int, string> = .Ok(1)
+                const scalar_err: Result<int, int> = .Err(2)
+                print(forward(scalar_ok) ?? 0)
+                print(forwardErr(scalar_err) ?? 0)
+                print(ok.ok()?.items.length ?? 0)
+                print(err.err()?.items.length ?? 0)
+            }
+        "#,
+        );
+        canoa_ir::validate(&ir);
+        for target in canoa_base::Target::ALL {
+            let legal = crate::legalize(&ir, crate::caps(target));
+            canoa_ir::validate(&legal);
+            if matches!(target, canoa_base::Target::Ts | canoa_base::Target::Kotlin) {
+                assert!(
+                    legal
+                        .copy_fns
+                        .iter()
+                        .any(|copy| matches!(legal.types[copy.of], i::Type::Optional(_))),
+                    "target {target:?} must keep Optional copy helpers for Result.ok/err"
+                );
+            }
+        }
+    }
 }

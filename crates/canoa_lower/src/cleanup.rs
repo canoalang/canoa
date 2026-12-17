@@ -587,6 +587,8 @@ fn expr(
                         | Intrinsic::ArrayToSorted
                         | Intrinsic::ArrayMin
                         | Intrinsic::ArrayMax
+                        | Intrinsic::ResultOk
+                        | Intrinsic::ResultErr
                 )
             ) {
                 copy(value.ty);

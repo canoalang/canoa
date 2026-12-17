@@ -1,0 +1,54 @@
+fn voidOk(value: Result<void, string>) {
+  _ = value.ok() //~ void-value
+}
+
+fn optionalVoidOk(value: Result<void, string>?) {
+  _ = value?.ok() //~ void-value
+}
+
+fn optionalOk(value: Result<int?, string>) {
+  _ = value.ok() //~ optional-type-argument
+}
+
+fn optionalErr(value: Result<int, string?>) {
+  _ = value.err() //~ optional-type-argument
+}
+
+fn genericUnconstrainedOk<T>(value: Result<T, string>) {
+  _ = value.ok() //~ optional-type-argument
+}
+
+fn genericUnconstrainedErr<E>(value: Result<int, E>) {
+  _ = value.err() //~ optional-type-argument
+}
+
+fn genericDisplayOk<T extends Display>(value: Result<T, string>) {
+  _ = value.ok() //~ optional-type-argument
+}
+
+fn bareMethod(value: Result<int, string>) {
+  _ = value.ok //~ method-without-call
+}
+
+fn extraArgument(value: Result<int, string>) {
+  _ = value.ok(1) //~ argument-count
+}
+
+fn explicitTypeArg(value: Result<int, string>) {
+  _ = value.ok<int>() //~ type-argument-count
+}
+
+fn forwardedGenericOk<T>(value: Result<T, string>): T? {
+  return value.ok()
+}
+
+export fn validComplementary(voidResult: Result<void, string>, optOk: Result<int?, string>, optErr: Result<int, string?>) {
+  const e1: string? = voidResult.err()
+  const e2: string? = optOk.err()
+  const v: int? = optErr.ok()
+  const r: Result<int, string> = .Ok(1)
+  _ = forwardedGenericOk(r)
+  _ = e1
+  _ = e2
+  _ = v
+}

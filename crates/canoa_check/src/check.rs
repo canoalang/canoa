@@ -2853,6 +2853,30 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 if let DefKind::Enum { variants, .. } = self.sigs.defs[&def].kind.clone() {
                     if self.sigs.prelude_result == Some(def)
+                        && matches!(word.as_str(), "ok" | "err")
+                    {
+                        self.out.res[id] = self.prelude_member("Result", &word).map(Res::Def);
+                        let picked = if word == "ok" {
+                            arguments.first().copied()
+                        } else {
+                            arguments.get(1).copied()
+                        }
+                        .unwrap_or_else(|| self.table.put(TypeData::Error));
+                        let result = if matches!(
+                            self.table.values[picked],
+                            TypeData::Void | TypeData::Error
+                        ) {
+                            self.table.put(TypeData::Error)
+                        } else {
+                            self.table.optional(picked)
+                        };
+                        return self.table.put(TypeData::Fn {
+                            params: Box::new([]),
+                            result,
+                            is_async: false,
+                        });
+                    }
+                    if self.sigs.prelude_result == Some(def)
                         && word == "value"
                         && arguments
                             .first()
@@ -3451,6 +3475,48 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.error("constraint-not-met", span, "The array element needs `Joinable`: a string, char, bool or number. Format other values as strings before joining them.");
             }
         }
+        let mut invalid_result = false;
+        if matches!(intrinsic, Some("result.ok" | "result.err"))
+            && let Expr::Member { receiver, .. } = self.body.exprs[callee]
+        {
+            let receiver_ty = match self.table.values[self.out.exprs[receiver]] {
+                TypeData::Optional(inner) => inner,
+                _ => self.out.exprs[receiver],
+            };
+            if let TypeData::Named(def, ref type_args_of_result) =
+                self.table.values[receiver_ty].clone()
+                && self.sigs.prelude_result == Some(def)
+            {
+                let is_ok = intrinsic == Some("result.ok");
+                let picked = if is_ok {
+                    type_args_of_result.first().copied()
+                } else {
+                    type_args_of_result.get(1).copied()
+                };
+                if let Some(picked) = picked {
+                    if is_ok && matches!(self.table.values[picked], TypeData::Void) {
+                        self.error(
+                            "void-value",
+                            span,
+                            "An `Ok` with void success has no value.",
+                        );
+                        invalid_result = true;
+                    } else if matches!(self.table.values[picked], TypeData::Optional(_))
+                        || self.optional_parameter(picked)
+                    {
+                        let (param_name, sig_part) = if is_ok { ("T", "T?") } else { ("E", "E?") };
+                        self.error(
+                            "optional-type-argument",
+                            span,
+                            format!(
+                                "`{param_name}` is written with `{sig_part}` in this function's signature, so its type argument must be nonoptional."
+                            ),
+                        );
+                        invalid_result = true;
+                    }
+                }
+            }
+        }
         let min = match intrinsic {
             Some("core.assert") => 1,
             Some("array.slice" | "array.join") => 0,
@@ -3470,7 +3536,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         for (n, arg) in args.iter().enumerate() {
             let value = arg_expr(arg);
             if !matches!(arg, Arg::Value(_)) {
-                if intrinsic.is_some_and(|key| key.starts_with("array.") || key == "int.parse") {
+                if intrinsic.is_some_and(|key| {
+                    key.starts_with("array.") || key == "int.parse" || key.starts_with("result.")
+                }) {
                     let (code, message) = if matches!(arg, Arg::Mut(_)) {
                         ("amp-not-expected", "This argument is a value, without `&`.")
                     } else {
@@ -3533,7 +3601,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         self.out.res[id] = self.out.res[callee];
         self.event(id, EventKind::Call);
-        result
+        if invalid_result {
+            self.table.put(TypeData::Error)
+        } else {
+            result
+        }
     }
     fn number_context(&mut self, other: TypeId, literal: ExprId) -> Option<TypeId> {
         let (base, optional) = match self.table.values[other] {

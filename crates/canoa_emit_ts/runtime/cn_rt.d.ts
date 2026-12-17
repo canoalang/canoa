@@ -65,6 +65,8 @@ export type CnResult<T, E> = {
     readonly kind: "Err";
     error: E;
 };
+export declare function cn_resultOk<T, E>(value: CnResult<T, E>): T | undefined;
+export declare function cn_resultErr<T, E>(value: CnResult<T, E>): E | undefined;
 /** The opaque immutable failure value (ERR5). */
 export declare class CnError {
     private readonly cn_errorBrand;

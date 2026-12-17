@@ -187,6 +187,7 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         | Intrinsic::ArrayLast
         | Intrinsic::ArrayPop
         | Intrinsic::ArrayShift => panic!("the array element gives the result type"),
+        Intrinsic::ResultOk | Intrinsic::ResultErr => panic!("Result gives the result type"),
         Intrinsic::ArraySort
         | Intrinsic::ArrayUnshift
         | Intrinsic::ArrayClear

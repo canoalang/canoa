@@ -1,0 +1,69 @@
+type Box = { items: int[] }
+
+fn forwardOk<T>(value: Result<T, string>): T? {
+  return value.ok()
+}
+
+fn forwardErr<E>(value: Result<int, E>): E? {
+  return value.err()
+}
+
+export fn main() {
+  const okVal: Result<int, string> = .Ok(42)
+  const errVal: Result<int, string> = .Err("boom")
+  print(okVal.ok() ?? -1)
+  print(okVal.err() ?? "no-err")
+  print(errVal.ok() ?? -1)
+  print(errVal.err() ?? "no-err")
+
+  const voidOk: Result<void, string> = .Ok()
+  const voidErr: Result<void, string> = .Err("void-err")
+  print(voidOk.err() ?? "void-ok")
+  print(voidErr.err() ?? "void-ok")
+
+  const optOk: Result<int?, string> = .Err("opt-err")
+  const optOkPresent: Result<int?, string> = .Ok(null)
+  print(optOk.err() ?? "no-opt-err")
+  print(optOkPresent.err() ?? "no-opt-err")
+
+  const optErr: Result<int, string?> = .Ok(7)
+  const optErrMissing: Result<int, string?> = .Err(null)
+  print(optErr.ok() ?? -1)
+  print(optErrMissing.ok() ?? -1)
+
+  if (okVal is .Ok) {
+    print(okVal.ok() ?? -1)
+    print(okVal.err() ?? "narrow-ok")
+  }
+  if (errVal is .Err) {
+    print(errVal.ok() ?? -1)
+    print(errVal.err() ?? "narrow-err")
+  }
+
+  const maybeOk: Result<int, string>? = Result.Ok<int, string>(9)
+  const maybeNone: Result<int, string>? = null
+  const maybeErr: Result<int, string>? = Result.Err<int, string>("chain-err")
+  print(maybeOk?.ok() ?? -1)
+  print(maybeNone?.ok() ?? -1)
+  print(maybeErr?.err() ?? "no-chain-err")
+  print(maybeNone?.err() ?? "no-chain-err")
+
+  print(forwardOk(okVal) ?? -1)
+  print(forwardErr(errVal) ?? "no-cmp-err")
+
+  // Copy isolation when extracting mutable payloads on TS/Kotlin/Swift/Rust.
+  let boxOk: Result<Box, string> = .Ok({ items: [1, 2] })
+  let extracted = boxOk.ok()!
+  extracted.items.push(3)
+  print(boxOk.ok()!.items.length)
+  print(extracted.items.length)
+
+  let boxErr: Result<int, Box> = .Err({ items: [10] })
+  let extractedErr = boxErr.err()!
+  extractedErr.items.push(20)
+  print(boxErr.err()!.items.length)
+  print(extractedErr.items.length)
+
+  _ = okVal.ok()
+  _ = errVal.err()
+}

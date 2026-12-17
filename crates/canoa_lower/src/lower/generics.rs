@@ -372,9 +372,12 @@ impl Module<'_> {
                             | i::Intrinsic::ArrayEntries
                             | i::Intrinsic::ArrayToSorted,
                         ) => Some(value.ty),
-                        i::Callee::Intrinsic(i::Intrinsic::ArrayMin | i::Intrinsic::ArrayMax) => {
-                            Some(value.ty)
-                        }
+                        i::Callee::Intrinsic(
+                            i::Intrinsic::ArrayMin
+                            | i::Intrinsic::ArrayMax
+                            | i::Intrinsic::ResultOk
+                            | i::Intrinsic::ResultErr,
+                        ) => Some(value.ty),
                         i::Callee::Intrinsic(i::Intrinsic::ArrayFilled)
                             if invocation.hidden.is_empty() =>
                         {
@@ -556,7 +559,9 @@ pub(crate) fn mark_hidden_usage(ir: &mut i::FileIr) {
                         | i::Intrinsic::ArrayEntries
                         | i::Intrinsic::ArrayToSorted
                         | i::Intrinsic::ArrayMin
-                        | i::Intrinsic::ArrayMax,
+                        | i::Intrinsic::ArrayMax
+                        | i::Intrinsic::ResultOk
+                        | i::Intrinsic::ResultErr,
                     ) => Some(value.ty),
                     i::Callee::Intrinsic(i::Intrinsic::ArrayFilled)
                         if invocation.hidden.is_empty() =>

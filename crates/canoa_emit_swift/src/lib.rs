@@ -2420,6 +2420,14 @@ impl<'a> Body<'a> {
                 self.operand(w, Operand::Expr(arg(call, 0)), Class::Atom);
                 w.text(".cnShow()");
             }
+            Intrinsic::ResultOk | Intrinsic::ResultErr => {
+                self.operand(w, Operand::Expr(arg(call, 0)), Class::Atom);
+                w.text(if key == Intrinsic::ResultOk {
+                    ".ok()"
+                } else {
+                    ".err()"
+                });
+            }
             Intrinsic::CoreTestCheck => self.call_form(w, "cnTestCheck", args),
             Intrinsic::CoreTestFail => self.call_form(w, "cnFailTest", args),
             Intrinsic::CoreTestFailEqual => self.call_form(w, "cnFailTestEqual", args),

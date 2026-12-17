@@ -2585,10 +2585,14 @@ impl<'a, 'b> Function<'a, 'b> {
             h::DefKind::Fn { result, .. } => result.clone(),
             _ => unreachable!("a checked function"),
         };
-        let actual = if invocation.type_args.is_empty() {
-            self.ctx.type_of(&result)
-        } else {
+        let actual = if matches!(
+            operation,
+            Some(i::Intrinsic::ResultOk | i::Intrinsic::ResultErr)
+        ) || !invocation.type_args.is_empty()
+        {
             original
+        } else {
+            self.ctx.type_of(&result)
         };
         let value = i::Expr {
             kind: i::ExprKind::Call(invocation),
@@ -5226,6 +5230,8 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "array.filled" => i::Intrinsic::ArrayFilled,
         "array.toReversed" => i::Intrinsic::ArrayToReversed,
         "array.entries" => i::Intrinsic::ArrayEntries,
+        "result.ok" => i::Intrinsic::ResultOk,
+        "result.err" => i::Intrinsic::ResultErr,
         _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),
     }
 }

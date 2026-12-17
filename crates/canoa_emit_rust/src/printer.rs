@@ -2025,7 +2025,9 @@ impl<'a> Body<'a> {
             | Intrinsic::ArrayToSorted
             | Intrinsic::ArrayMin
             | Intrinsic::ArrayMax
-            | Intrinsic::ArrayJoin => true,
+            | Intrinsic::ArrayJoin
+            | Intrinsic::ResultOk
+            | Intrinsic::ResultErr => true,
         }
     }
 
@@ -3038,6 +3040,34 @@ impl<'a> Body<'a> {
                 }));
                 self.expr(w, arg(call, 0), At::Any, Want::View);
                 w.text(")");
+            }
+            Intrinsic::ResultOk | Intrinsic::ResultErr => {
+                let receiver = arg(call, 0);
+                let suffix = if key == Intrinsic::ResultOk {
+                    ".ok()"
+                } else {
+                    ".err()"
+                };
+                if !self.is_view(receiver)
+                    && !matches!(
+                        receiver.kind,
+                        ExprKind::Use {
+                            how: Use::Read | Use::Store(StoreMark::Alias),
+                            ..
+                        }
+                    )
+                {
+                    w.text("(");
+                    self.expr(w, receiver, At::Any, Want::Owned);
+                    w.text(")");
+                    w.text(suffix);
+                } else {
+                    w.text("(");
+                    self.expr(w, receiver, At::Any, Want::View);
+                    w.text(").as_ref()");
+                    w.text(suffix);
+                    w.text(".cloned()");
+                }
             }
         }
     }

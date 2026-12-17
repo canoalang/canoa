@@ -972,6 +972,8 @@ nonisolated public enum CnResult<T, E> {
             yield &error
         }
     }
+    nonisolated public func ok() -> T? { if case .ok(let value) = self { return value }; return nil }
+    nonisolated public func err() -> E? { if case .err(let error) = self { return error }; return nil }
 }
 extension CnResult: Sendable where T: Sendable, E: Sendable {}
 extension CnResult: CnEq where T: CnEq, E: CnEq {

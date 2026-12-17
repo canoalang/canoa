@@ -410,6 +410,8 @@ export function cn_testCheck(condition: boolean): boolean {
 }
 
 export type CnResult<T, E> = { readonly kind: "Ok"; value: T } | { readonly kind: "Err"; error: E };
+export function cn_resultOk<T, E>(value: CnResult<T, E>): T | undefined { return value.kind === "Ok" ? value.value : undefined; }
+export function cn_resultErr<T, E>(value: CnResult<T, E>): E | undefined { return value.kind === "Err" ? value.error : undefined; }
 
 /** The opaque immutable failure value (ERR5). */
 export class CnError {
