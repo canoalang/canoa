@@ -1,0 +1,2 @@
+#endif //~ unknown-directive
+export fn main() {}

@@ -1,0 +1,5 @@
+type Counter = { value: int }
+impl Counter {
+  fn read(self: Counter): int { return self.value } //~ self-type
+}
+export fn main() {}

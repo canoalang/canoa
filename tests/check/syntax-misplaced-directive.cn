@@ -1,0 +1,6 @@
+export fn classify(x: int): int {
+  return match (x) {
+    #if (ts) { 1 => 1 } //~ misplaced-directive
+    _ => 0
+  }
+}

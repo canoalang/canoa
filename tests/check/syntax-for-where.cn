@@ -1,0 +1,5 @@
+export fn main() {
+  for (const x of [1, 2] where x > 0) { //~ for-where
+    print(x)
+  }
+}

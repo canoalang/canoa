@@ -1,0 +1,3 @@
+#if () { //~ condition-token
+}
+export fn main() {}

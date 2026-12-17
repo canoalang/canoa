@@ -1,0 +1,6 @@
+export fn classify(x: int): int {
+  return match (x) {
+    => 1 //~ expected-pattern
+    _ => 0
+  }
+}

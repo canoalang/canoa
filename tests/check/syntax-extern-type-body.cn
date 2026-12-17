@@ -1,0 +1,2 @@
+extern type View //~ extern-type-body
+export fn main() {}

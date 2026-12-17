@@ -1,0 +1,4 @@
+#if (ts) {
+} #else #if (rust) { //~ else-if-directive
+}
+export fn main() {}

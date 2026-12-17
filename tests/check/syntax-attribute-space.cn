@@ -1,0 +1,2 @@
+@ ts //~ attribute-space
+export fn main() {}
