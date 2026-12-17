@@ -1,6 +1,7 @@
 //! The IR (`toolchain/ir.md`): the nodes of one module after step 5, the intrinsics, the code writer
 //! with its span maps, and what a printer gives back.
 
+mod classes;
 mod dump;
 mod float_text;
 mod intrinsic;

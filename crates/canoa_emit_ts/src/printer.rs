@@ -512,19 +512,36 @@ impl<'a> Printer<'a> {
                 } else {
                     "export "
                 };
-                let values = variants
-                    .iter()
-                    .map(|variant| literal(&Lit::Str(canonical(&variant.name).into())))
-                    .collect::<Vec<_>>();
-                w.text(&format!(
-                    "{vis}type {} = {};",
-                    spell(&declaration.name),
-                    if values.is_empty() {
-                        "never".into()
-                    } else {
-                        values.join(" | ")
+                if variants.iter().any(|variant| !variant.fields.is_empty()) {
+                    w.text(&format!("{vis}type {} =", spell(&declaration.name)));
+                    for variant in variants {
+                        w.newline();
+                        w.text(&format!(
+                            "  | {{ readonly kind: {}",
+                            literal(&Lit::Str(canonical(&variant.name).into()))
+                        ));
+                        for field in &variant.fields {
+                            w.text(&format!("; {}: ", canonical(&field.name)));
+                            w.text(&ts_type(self.ir, self.ty(field.ty)));
+                        }
+                        w.text(" }");
                     }
-                ));
+                    w.text(";");
+                } else {
+                    let values = variants
+                        .iter()
+                        .map(|variant| literal(&Lit::Str(canonical(&variant.name).into())))
+                        .collect::<Vec<_>>();
+                    w.text(&format!(
+                        "{vis}type {} = {};",
+                        spell(&declaration.name),
+                        if values.is_empty() {
+                            "never".into()
+                        } else {
+                            values.join(" | ")
+                        }
+                    ));
+                }
                 let local = spell(&declaration.name);
                 if declaration.vis != Vis::Private && local != canonical(&declaration.name) {
                     w.newline();
@@ -849,7 +866,11 @@ impl<'a> Printer<'a> {
                 scratch,
             } => self.assign(w, fx, place, *op, value, *mark, *scratch),
             StmtKind::Expr(expr) => {
+                let object = matches!(expr.kind, ExprKind::Record { .. })
+                    || matches!(expr.kind, ExprKind::Variant { ty, .. } if !self.ir.is_plain_enum(ty));
+                if object { w.text("("); }
                 self.expr(w, fx, expr);
+                if object { w.text(")"); }
                 w.text(";");
             }
             StmtKind::Match { subject, arms, .. } => self.scalar_match(w, fx, subject, arms),
@@ -1309,13 +1330,29 @@ impl<'a> Printer<'a> {
                 }
                 w.text("] as const");
             }
-            ExprKind::Variant { ty, variant, .. } => {
-                w.text(&literal(&Lit::Str(
-                    canonical(
-                        &self.ir.enum_variants(*ty).expect("enum variant")[*variant as usize].name,
-                    )
-                    .into(),
-                )));
+            ExprKind::Variant {
+                ty,
+                variant,
+                payload,
+            } => {
+                let variants = self.ir.enum_variants(*ty).expect("enum variant");
+                let variant = &variants[*variant as usize];
+                let tag = literal(&Lit::Str(canonical(&variant.name).into()));
+                if variants.iter().all(|variant| variant.fields.is_empty()) {
+                    w.text(&tag);
+                } else {
+                    w.text(&format!("{{ kind: {tag}"));
+                    for (value, field) in payload.iter().zip(&variant.fields) {
+                        let key = canonical(&field.name);
+                        if key == "__proto__" {
+                            w.text(", [\"__proto__\"]: ");
+                        } else {
+                            w.text(&format!(", {key}: "));
+                        }
+                        self.expr(w, fx, value);
+                    }
+                    w.text(" }");
+                }
             }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.ir.record_fields(*ty).expect("record constructor");

@@ -69,3 +69,6 @@ mod guard_match_tests;
 
 #[cfg(test)]
 mod source_match_tests;
+
+#[cfg(test)]
+mod payload_layout_tests;

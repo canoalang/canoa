@@ -397,17 +397,47 @@ impl Printer<'_> {
 
     fn type_declaration(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
         if let canoa_ir::DeclKind::Enum { variants, .. } = &declaration.kind {
+            let payload = variants.iter().any(|variant| !variant.fields.is_empty());
             w.text(&format!(
-                "{}enum class {} {{",
+                "{}{} {} {{",
                 visibility(declaration.vis),
+                if payload {
+                    "sealed interface"
+                } else {
+                    "enum class"
+                },
                 spell(&declaration.name)
             ));
             w.indented(|w| {
                 for (index, variant) in variants.iter().enumerate() {
                     w.newline();
-                    w.text(&spell(&variant.name));
-                    if index + 1 < variants.len() {
-                        w.text(",");
+                    if payload {
+                        w.text(if variant.fields.is_empty() {
+                            "object "
+                        } else {
+                            "class "
+                        });
+                        w.text(&spell(&variant.name));
+                        if !variant.fields.is_empty() {
+                            w.text("(");
+                            for (index, field) in variant.fields.iter().enumerate() {
+                                if index > 0 {
+                                    w.text(", ");
+                                }
+                                w.text(&format!(
+                                    "var {}: {}",
+                                    spell(&field.name),
+                                    kotlin_type(self.ir, self.ty(field.ty))
+                                ));
+                            }
+                            w.text(")");
+                        }
+                        w.text(&format!(" : {}", spell(&declaration.name)));
+                    } else {
+                        w.text(&spell(&variant.name));
+                        if index + 1 < variants.len() {
+                            w.text(",");
+                        }
                     }
                 }
             });
@@ -1100,7 +1130,11 @@ impl Printer<'_> {
                 }
                 w.text(")");
             }
-            ExprKind::Variant { ty, variant, .. } => {
+            ExprKind::Variant {
+                ty,
+                variant,
+                payload,
+            } => {
                 w.text(&format!(
                     "{}.{}",
                     kotlin_type(self.ir, self.ty(*ty)),
@@ -1108,6 +1142,16 @@ impl Printer<'_> {
                         &self.ir.enum_variants(*ty).expect("enum variant")[*variant as usize].name
                     )
                 ));
+                if !payload.is_empty() {
+                    w.text("(");
+                    for (index, value) in payload.iter().enumerate() {
+                        if index > 0 {
+                            w.text(", ");
+                        }
+                        self.expr(w, fx, value);
+                    }
+                    w.text(")");
+                }
             }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.ir.record_fields(*ty).expect("record constructor");

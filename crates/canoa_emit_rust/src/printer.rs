@@ -493,7 +493,24 @@ impl Module<'_> {
             w.indented(|w| {
                 for variant in variants {
                     w.newline();
-                    w.text(&format!("{},", spell(&variant.name)));
+                    w.text(&spell(&variant.name));
+                    if !variant.fields.is_empty() {
+                        w.text(" { ");
+                        for (index, field) in variant.fields.iter().enumerate() {
+                            if index > 0 {
+                                w.text(", ");
+                            }
+                            let ty = self.type_text(field.ty, false);
+                            let ty = if field.indirect {
+                                format!("::std::boxed::Box<{ty}>")
+                            } else {
+                                ty
+                            };
+                            w.text(&format!("{}: {ty}", spell(&field.name)));
+                        }
+                        w.text(" }");
+                    }
+                    w.text(",");
                 }
             });
             w.newline();
@@ -1448,7 +1465,11 @@ impl<'a> Body<'a> {
                 }
                 w.text(")");
             }
-            ExprKind::Variant { ty, variant, .. } => {
+            ExprKind::Variant {
+                ty,
+                variant,
+                payload,
+            } => {
                 w.text(&format!(
                     "{}::{}",
                     self.type_text(*ty, false),
@@ -1457,6 +1478,26 @@ impl<'a> Body<'a> {
                             .name
                     )
                 ));
+                if !payload.is_empty() {
+                    w.text(" { ");
+                    let fields = &self.m.ir.enum_variants(*ty).expect("enum variant")
+                        [*variant as usize]
+                        .fields;
+                    for (index, (value, field)) in payload.iter().zip(fields).enumerate() {
+                        if index > 0 {
+                            w.text(", ");
+                        }
+                        w.text(&format!("{}: ", spell(&field.name)));
+                        if field.indirect {
+                            w.text("::std::boxed::Box::new(");
+                        }
+                        self.expected(w, value, At::Any, Want::Owned, field.ty);
+                        if field.indirect {
+                            w.text(")");
+                        }
+                    }
+                    w.text(" }");
+                }
             }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.m.ir.record_fields(*ty).expect("record constructor");

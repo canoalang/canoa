@@ -12,7 +12,8 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         let declaration = &mut ir.decls[DeclId(index as u32)];
         declaration.native.rust_clone = caps.target == Target::Rust;
         let plain_enum = matches!(&declaration.kind, DeclKind::Enum { variants, .. } if variants.iter().all(|variant| variant.fields.is_empty()));
-        declaration.native.rust_copy = plain_enum && caps.target == Target::Rust;
+        let copy_enum = matches!(&declaration.kind, DeclKind::Enum { variants, .. } if variants.iter().flat_map(|variant| &variant.fields).all(|field| !field.indirect && classes[field.ty] == TypeClass::Plain));
+        declaration.native.rust_copy = copy_enum && caps.target == Target::Rust;
         declaration.native.rust_partial_eq = plain_enum && caps.target == Target::Rust;
         declaration.native.rust_eq_hash = plain_enum && caps.target == Target::Rust;
         declaration.native.swift_equatable = plain_enum && caps.target == Target::Swift;

@@ -257,10 +257,27 @@ impl<'a> File<'a> {
             w.indented(|w| {
                 for variant in variants {
                     w.newline();
+                    if variant.fields.iter().any(|field| field.indirect) {
+                        w.text("indirect ");
+                    }
                     w.text(&format!(
                         "case {}",
                         swift_name(&canoa_base::swift_variant_name(&plain_name(&variant.name)))
                     ));
+                    if !variant.fields.is_empty() {
+                        w.text("(");
+                        for (index, field) in variant.fields.iter().enumerate() {
+                            if index > 0 {
+                                w.text(", ");
+                            }
+                            w.text(&format!(
+                                "{}: {}",
+                                argument_label(&plain_name(&field.name)),
+                                self.type_name(field.ty)
+                            ));
+                        }
+                        w.text(")");
+                    }
                 }
             });
             w.newline();
@@ -1066,7 +1083,11 @@ impl<'a> Body<'a> {
                 }
                 w.text(")");
             }
-            ExprKind::Variant { ty, variant, .. } => {
+            ExprKind::Variant {
+                ty,
+                variant,
+                payload,
+            } => {
                 let name =
                     &self.file.ir.enum_variants(*ty).expect("enum variant")[*variant as usize].name;
                 w.text(&format!(
@@ -1074,6 +1095,20 @@ impl<'a> Body<'a> {
                     self.file.type_name(*ty),
                     swift_name(&canoa_base::swift_variant_name(&plain_name(name)))
                 ));
+                if !payload.is_empty() {
+                    let fields = &self.file.ir.enum_variants(*ty).expect("enum variant")
+                        [*variant as usize]
+                        .fields;
+                    w.text("(");
+                    for (index, (value, field)) in payload.iter().zip(fields).enumerate() {
+                        if index > 0 {
+                            w.text(", ");
+                        }
+                        w.text(&format!("{}: ", argument_label(&plain_name(&field.name))));
+                        self.expr(w, value);
+                    }
+                    w.text(")");
+                }
             }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.file.ir.record_fields(*ty).expect("record constructor");

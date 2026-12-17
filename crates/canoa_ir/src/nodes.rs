@@ -138,6 +138,15 @@ impl FileIr {
                 }
                 Type::Array(element) => vec![*element],
                 Type::Tuple(parts) => parts.clone(),
+                Type::Named { decl, .. }
+                    if matches!(self.decls[*decl].kind, DeclKind::Enum { .. }) =>
+                {
+                    self.decls[*decl]
+                        .kind
+                        .fields()
+                        .map(|field| field.ty)
+                        .collect()
+                }
                 Type::Named { .. } | Type::Shape { .. } => self
                     .record_fields(ty)
                     .unwrap_or_default()
