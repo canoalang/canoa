@@ -53,7 +53,15 @@ pub(crate) struct Quiet<'a> {
     own: Vec<bool>,
     others: Vec<bool>,
 }
-impl Quiet<'_> {
+impl<'a> Quiet<'a> {
+    /// Without module-state facts, retain every state read before an exit.
+    pub(crate) fn conservative(types: &'a IdVec<TypeId, Type>) -> Self {
+        Self {
+            types,
+            own: Vec::new(),
+            others: Vec::new(),
+        }
+    }
     pub(crate) fn expr(&self, value: &Expr) -> bool {
         match &value.kind {
             ExprKind::Lit(_) => true,
@@ -72,8 +80,12 @@ impl Quiet<'_> {
             }
             ExprKind::Use { place, .. } => match place.root {
                 Root::Local(_) => true,
-                Root::State(ItemRef::Own(id)) => self.own[id.0 as usize],
-                Root::State(ItemRef::Other(id)) => self.others[id.0 as usize],
+                Root::State(ItemRef::Own(id)) => {
+                    self.own.get(id.0 as usize).copied().unwrap_or(false)
+                }
+                Root::State(ItemRef::Other(id)) => {
+                    self.others.get(id.0 as usize).copied().unwrap_or(false)
+                }
             },
             ExprKind::Call(call) => {
                 matches!(

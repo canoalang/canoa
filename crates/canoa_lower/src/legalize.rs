@@ -1,3 +1,5 @@
+mod matching;
+
 use crate::Caps;
 use canoa_base::{IdVec, Span, Target};
 use canoa_ir::*;
@@ -150,11 +152,14 @@ fn block_jump(body: &Block, depth: usize, target: Target) -> bool {
                 block_jump(body, depth + usize::from(target == Target::Rust), target)
             }
             StmtKind::Match { arms, .. } => arms.iter().any(|arm| {
-                block_jump(
-                    &arm.body,
-                    depth + usize::from(target == Target::Swift),
-                    target,
-                )
+                arm.guard
+                    .as_ref()
+                    .is_some_and(|guard| value_blocks(guard, target))
+                    || block_jump(
+                        &arm.body,
+                        depth + usize::from(target == Target::Swift),
+                        target,
+                    )
             }),
             StmtKind::Scope(body) => block_jump(body, depth, target),
             StmtKind::If { then, els, .. } => {
@@ -240,7 +245,7 @@ impl Pass<'_> {
         }
         self.loops.push((*label, self.block_depth));
         self.block(body);
-        self.loops.pop();
+        *label = self.loops.pop().expect("loop frame").0;
     }
 
     fn capture(&mut self, value: Expr, prefix: &mut Vec<Stmt>) -> Expr {
@@ -349,6 +354,7 @@ impl Pass<'_> {
                 };
             }
             let mut prefix = Vec::new();
+            let mut replacement = None;
             match &mut statement.kind {
                 StmtKind::Let {
                     init: Some(expr), ..
@@ -377,18 +383,25 @@ impl Pass<'_> {
                     arms.retain(|_| keep.next().expect("arm plan"));
                     self.expr(subject, &mut prefix);
                     self.block_depth += usize::from(self.target == Target::Swift);
-                    for arm in arms {
+                    let mut guards = Vec::new();
+                    for arm in arms.iter_mut() {
+                        let mut branch = Vec::new();
                         if let Some(guard) = &mut arm.guard {
-                            let mut branch = Vec::new();
-                            self.expr(guard, &mut branch);
-                            assert!(
-                                branch.is_empty(),
-                                "V14: match guard prefixes need arm fallthrough preparation"
-                            );
+                            self.guard_expr(guard, &mut branch);
                         }
+                        guards.push(branch);
                         self.block(&mut arm.body);
                     }
                     self.block_depth -= usize::from(self.target == Target::Swift);
+                    if guards.iter().any(|guard| !guard.is_empty()) {
+                        replacement = Some(self.guarded_match(
+                            subject.clone(),
+                            std::mem::take(arms),
+                            guards,
+                            &mut prefix,
+                            statement.origin,
+                        ));
+                    }
                 }
                 StmtKind::If { cond, then, els } => {
                     self.expr(cond, &mut prefix);
@@ -397,7 +410,40 @@ impl Pass<'_> {
                 }
                 StmtKind::While { label, cond, body } => {
                     self.expr(cond, &mut prefix);
+                    self.header_jumps(&mut prefix);
                     self.loop_body(label, body);
+                    if !prefix.is_empty() {
+                        let origin = Origin::Made(span(statement.origin));
+                        prefix.push(crate::legalize::statement(
+                            StmtKind::If {
+                                cond: Expr {
+                                    kind: ExprKind::Unary {
+                                        op: UnOp::Not,
+                                        operand: Box::new(cond.clone()),
+                                        mark: plain(),
+                                        scratch: Scratch::default(),
+                                    },
+                                    ty: cond.ty,
+                                    origin,
+                                },
+                                then: Block {
+                                    stmts: vec![crate::legalize::statement(
+                                        StmtKind::Break(None),
+                                        origin,
+                                    )],
+                                },
+                                els: Block::default(),
+                            },
+                            origin,
+                        ));
+                        prefix.append(&mut body.stmts);
+                        body.stmts = std::mem::take(&mut prefix);
+                        *cond = Expr {
+                            kind: ExprKind::Lit(Lit::Bool(true)),
+                            ty: cond.ty,
+                            origin,
+                        };
+                    }
                 }
                 StmtKind::ForRange {
                     label, range, body, ..
@@ -448,7 +494,7 @@ impl Pass<'_> {
             // An unused declaration still evaluates its initializer, in its original order.
 
             result.extend(prefix);
-            result.push(statement);
+            result.push(replacement.unwrap_or(statement));
         }
         block.stmts = result;
     }
@@ -501,17 +547,16 @@ impl Pass<'_> {
         arms.retain(|_| keep.next().expect("arm plan"));
         self.expr(subject, prefix);
         let mut bodies = Vec::new();
+        let mut guards = Vec::new();
         self.block_depth += usize::from(self.target == Target::Swift);
         let mut split = self.target == Target::Ts || self.target == Target::Swift && !whole;
         for arm in arms.iter_mut() {
+            let mut branch = Vec::new();
             if let Some(guard) = &mut arm.guard {
-                let mut branch = Vec::new();
-                self.expr(guard, &mut branch);
-                assert!(
-                    branch.is_empty(),
-                    "V14: match guard prefixes need arm fallthrough preparation"
-                );
+                self.guard_expr(guard, &mut branch);
             }
+            split |= !branch.is_empty();
+            guards.push(branch);
             let mut body = Vec::new();
             match &mut arm.value {
                 ArmValue::Expr(expr) => {
@@ -577,14 +622,19 @@ impl Pass<'_> {
                 }
             })
             .collect();
-        prefix.push(statement(
-            StmtKind::Match {
-                subject: (**subject).clone(),
-                arms: lowered,
-                consumed: *consumed,
-            },
-            origin,
-        ));
+        if guards.iter().any(|guard| !guard.is_empty()) {
+            let lowered = self.guarded_match((**subject).clone(), lowered, guards, prefix, origin);
+            prefix.push(lowered);
+        } else {
+            prefix.push(statement(
+                StmtKind::Match {
+                    subject: (**subject).clone(),
+                    arms: lowered,
+                    consumed: *consumed,
+                },
+                origin,
+            ));
+        }
         value.kind = ExprKind::Use {
             place: Place {
                 root: Root::Local(local),

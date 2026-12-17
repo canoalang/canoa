@@ -63,3 +63,6 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod scalar_match_tests;
+
+#[cfg(test)]
+mod guard_match_tests;
