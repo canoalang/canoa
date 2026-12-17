@@ -289,6 +289,16 @@ nonisolated func cnIntMul(_ a: Int, _ b: Int) -> Int {
     return r
 }
 
+/// Check UTF-8 units so only ASCII digits are accepted (NUM5).
+nonisolated func cnParseInt(_ text: String) -> Int? {
+    let bytes = text.utf8
+    let digits = bytes.dropFirst(bytes.first == 45 ? 1 : 0)
+    guard !digits.isEmpty, digits.allSatisfy({ (48...57).contains($0) }),
+          let n = Int(text), (-9_007_199_254_740_991...9_007_199_254_740_991).contains(n)
+    else { return nil }
+    return n
+}
+
 /// `a.div(b)`: toward zero. The range is symmetric, so only zero traps.
 @inline(__always)
 nonisolated func cnIntDiv(_ a: Int, _ b: Int) -> Int {

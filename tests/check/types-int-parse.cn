@@ -1,0 +1,10 @@
+export fn invalid(text: string) {
+  print(int.parse()) //~ argument-count
+  print(int.parse(text, 10)) //~ argument-count
+  print(int.parse(42)) //~ type-mismatch
+  print(int.parse(&text)) //~ amp-not-expected
+  print(int?.parse(text)) //~ never-null
+}
+export fn unchecked(text: string): int {
+  return int.parse(text) //~ type-mismatch
+}

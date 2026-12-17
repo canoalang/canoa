@@ -161,8 +161,8 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         Intrinsic::CorePrint | Intrinsic::CoreAssert | Intrinsic::ArrayPush => VOID,
         Intrinsic::CoreTrap => NEVER,
         Intrinsic::ArrayIncludes => BOOL,
-        Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
-            panic!("search result is optional int")
+        Intrinsic::IntParse | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {
+            panic!("result is optional int")
         }
         Intrinsic::ArrayToSorted
         | Intrinsic::ArrayMin
