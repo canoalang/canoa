@@ -1,0 +1,3 @@
+export enum Tree { Leaf(value: int), Branch(next: Tree), Empty }
+export enum Bag { Values(items: int[]), Empty }
+export fn initial(): Tree { return .Branch(.Leaf(7)) }

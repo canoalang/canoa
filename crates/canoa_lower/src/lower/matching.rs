@@ -45,9 +45,14 @@ impl Function<'_, '_> {
                     },
                 }
             }
-            h::Pat::Variant { fields: None, .. } => i::Pattern::Variant {
+            h::Pat::Variant { fields, .. } => i::Pattern::Variant {
                 variant: self.typed.pattern_variants[&pat],
-                payload: None,
+                payload: fields.map(|parts| {
+                    parts
+                        .into_iter()
+                        .map(|part| self.match_pattern(part))
+                        .collect()
+                }),
             },
             h::Pat::Tuple(parts) => i::Pattern::Tuple(
                 parts

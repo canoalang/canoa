@@ -2123,7 +2123,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         !def.file.is_declaration()
             && matches!(&self.sigs.defs[&def].kind,
             DefKind::Enum { type_params, raw, variants } if type_params.is_empty()
-                && raw.is_none() && variants.iter().all(|variant| variant.fields.is_empty() && variant.raw.is_none()))
+                && raw.is_none() && variants.iter().all(|variant| variant.raw.is_none()))
     }
 
     fn enum_variant(&mut self, def: DefId, name: Symbol, id: ExprId, qualified: bool) -> TypeId {
@@ -2140,6 +2140,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             .iter()
             .position(|variant| variant.name.as_ref() == spelling)
         {
+            if !variants[index].fields.is_empty() && self.callee != Some(id) {
+                self.error(
+                    "variant-args",
+                    self.spans.exprs[id],
+                    "A variant with a payload needs its arguments in parentheses.",
+                );
+                return self.table.put(TypeData::Error);
+            }
             self.out.res[id] = Some(Res::Variant(def, index as u32));
             return self.table.ty(&Ty::Named(def, Box::new([])));
         }
@@ -2177,6 +2185,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         while let Some(id) = pending.pop() {
             match &self.body.exprs[id] {
                 Expr::Variant(_) => return true,
+                Expr::Call { callee, .. }
+                    if matches!(self.body.exprs[*callee], Expr::Variant(_)) =>
+                {
+                    return true;
+                }
                 Expr::Array(parts) => pending.extend(parts.iter().map(|part| match part {
                     crate::ArrayPart::Item(value) | crate::ArrayPart::Spread(value) => *value,
                 })),
@@ -2617,7 +2630,44 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             return ty;
         }
-        if matches!(self.out.res[callee], Some(Res::Variant(..))) {
+        if let Some(Res::Variant(def, variant)) = self.out.res[callee] {
+            let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind else {
+                unreachable!()
+            };
+            let fields = variants[variant as usize].fields.clone();
+            if !fields.is_empty() {
+                if args.len() != fields.len() {
+                    self.error(
+                        "variant-args",
+                        span,
+                        format!(
+                            "This variant takes {} arguments, and {} are given.",
+                            fields.len(),
+                            args.len()
+                        ),
+                    );
+                }
+                for (index, arg) in args.iter().enumerate() {
+                    let value = arg_expr(arg);
+                    if !matches!(arg, Arg::Value(_)) {
+                        self.error(
+                            if matches!(arg, Arg::Mut(_)) {
+                                "amp-not-expected"
+                            } else {
+                                "spread-argument"
+                            },
+                            self.spans.exprs[value],
+                            "A payload field takes one value argument.",
+                        );
+                        self.value(value, None);
+                        continue;
+                    }
+                    let expected = fields.get(index).map(|field| self.table.ty(&field.ty));
+                    self.value(value, expected);
+                }
+                self.out.res[id] = Some(Res::Variant(def, variant));
+                return self.table.ty(&Ty::Named(def, Box::new([])));
+            }
             let mut diagnostic = diag(
                 "variant-args",
                 span,
@@ -3307,15 +3357,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         {
             return self.table.put(TypeData::Bool);
         }
+        if left_ty == right_ty && matches!(a, TypeData::String) && op == BinOp::Add {
+            return left_ty;
+        }
         if left_ty == right_ty
             && matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
             && let TypeData::Named(def, _) = a
-            && matches!(&self.sigs.defs[def].kind, DefKind::Enum { variants, .. } if variants.iter().all(|variant| variant.fields.is_empty()))
+            && matches!(self.sigs.defs[def].kind, DefKind::Enum { .. })
+            && self.ordering_problem(left_ty).is_none()
         {
             return self.table.put(TypeData::Bool);
-        }
-        if left_ty == right_ty && matches!(a, TypeData::String) && op == BinOp::Add {
-            return left_ty;
         }
         let equality_type = if self.table.fits(left_ty, right_ty) {
             Some(right_ty)
@@ -5540,7 +5591,6 @@ export fn main() {
     fn unsupported_enum_values_stay_gated() {
         for (declaration, unsupported_declaration) in [
             ("enum Pending<T> { Empty }", true),
-            ("enum Pending { Some(value: int), Empty }", false),
             ("enum Pending: string { Empty = \"empty\" }", true),
         ] {
             let source = format!(

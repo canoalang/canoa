@@ -1695,11 +1695,24 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         let origin = i::Origin::Source(self.spans.exprs[id]);
         if let Some(h::Res::Variant(_, variant)) = self.typed.res[id] {
+            let payload = if let h::Expr::Call { args, .. } = self.body.exprs[id].clone() {
+                args.into_iter()
+                    .map(|arg| {
+                        let h::Arg::Value(value) = arg else {
+                            unreachable!("checked payload argument")
+                        };
+                        let value = self.expr(value, out, true);
+                        self.field_value(value, out)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let value = i::Expr {
                 kind: i::ExprKind::Variant {
                     ty: original,
                     variant,
-                    payload: Vec::new(),
+                    payload,
                 },
                 ty: original,
                 origin,
@@ -2223,7 +2236,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     if matches!(
                         op,
                         h::BinOp::Lt | h::BinOp::Le | h::BinOp::Gt | h::BinOp::Ge
-                    ) && self.ctx.out.is_plain_enum(lhs.ty)
+                    ) && self.ctx.out.enum_variants(lhs.ty).is_some()
                     {
                         let comparison = self.ctx.compare(lhs, rhs, origin);
                         return i::Expr {

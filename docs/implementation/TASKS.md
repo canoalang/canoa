@@ -397,10 +397,10 @@ Verification · rust, feature
 
 **Acceptance**
 
-- [ ] Use a sales-stage state machine with payloads. Compare branch values and evaluation counts on all targets.
-- [ ] Missing cases get precise diagnostics, and payloads cannot escape their scope.
+- [x] Use a sales-stage state machine with payloads. Compare branch values and evaluation counts on all targets.
+- [x] Missing cases get precise diagnostics, and payloads cannot escape their scope.
 
-Progress · Canonical IR supports variant tests and proof-checked payload reads, including branch exclusions, copies, joins and loop invalidation. Native emitters support read-only projections and Swift case accessors. Payload patterns now prepare as ordered variant tests, nested projections and scoped bindings before guards, including optional/recursive values and alternatives. Source payload declarations now preserve fields and type classes; derived copy/equality/order support payloads. Native checks include deep copy independence and recursive enums with and without finite values. Source payload expressions, optimized ownership/mutation and the complete state-machine acceptance case remain pending.
+Progress · Canonical IR supports variant tests and proof-checked payload reads, including branch exclusions, copies, joins and loop invalidation. Native emitters support read-only projections and Swift case accessors. Payload patterns now prepare as ordered variant tests, nested projections and scoped bindings before guards, including optional/recursive values and alternatives. Source payload declarations now preserve fields and type classes; derived copy/equality/order support payloads. Native checks include deep copy independence and recursive enums with and without finite values. Source constructors and nested payload matching now execute the sales-stage state machine and imported recursive enums across targets. Constructor/scope/exhaustiveness diagnostics and three-mode execution are covered. Source variant narrowing/field access outside patterns and optimized ownership/mutation remain pending.
 
 Verification · rust, feature
 

@@ -56,7 +56,6 @@ export enum Bag { Items(value: int[]), Empty }
 export enum Tree { Node(next: Tree), Empty }
 export enum Loop { Again(next: Loop) }
 export enum Maybe { Value(value: int?), Empty }
-export enum Signal { Mark(value: void), Empty }
 export fn main() {}
 "#
         .into(),

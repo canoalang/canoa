@@ -1,0 +1,1 @@
+enum Invalid { Value(value: void), Empty } //~ void-value

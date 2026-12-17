@@ -1,0 +1,59 @@
+type Lead = { id: int, tags: int[] }
+enum Stage { New(id: int), Qualified(lead: Lead), Won(amount: float, tags: int[]), Lost(reason: string), Empty }
+fn mark(n: int): int { print(n); return n }
+fn subject(stage: Stage): Stage { print("subject"); return stage }
+fn advance(stage: Stage): Stage {
+  return match (subject(stage)) {
+    .New(id) => .Qualified({ id: id, tags: [id, 2] }),
+    .Qualified({ id: id, tags: tags }) => .Won(id, tags),
+    .Won(_, _) => .Lost("closed"),
+    .Lost(_) => .Empty,
+    .Empty => .New(1),
+  }
+}
+fn score(stage: Stage): int {
+  return match (stage) {
+    .New(n) => n,
+    .Qualified({ id: n, tags: tags }) => n + tags.length,
+    .Won(7.0, tags) => tags.length + 100,
+    .Won(_, _) => 10,
+    .Lost("closed") => -1,
+    .Lost(_) => -2,
+    .Empty => 0,
+  }
+}
+fn collect(stage: Stage): int[] { return match (stage) { .Won(_, tags) => tags, _ => [] } }
+fn nullable(stage: Stage?): int { return match (stage) { null => -5, .New(n) => n, _ => 0 } }
+fn choose(stage: Stage): int {
+  return match (stage) {
+    .New(n) | .Qualified({ id: n }) if (mark(n) == 0) => 100,
+    .New(n) => n + 1,
+    _ => 0,
+  }
+}
+enum Pair { Both(values: [int, string]), Empty }
+fn tuplePayload(): int {
+  const pair = Pair.Both([5, "ok"])
+  return match (pair) { .Both([n, "ok"]) => n, .Both(_) => -1, .Empty => 0 }
+}
+fn joined(flag: bool): int {
+  const next = match (flag) { true => Stage.New(11), false => .Lost("no") }
+  return score(next)
+}
+export fn main() {
+  const start = Stage.New(mark(7))
+  print(score(start))
+  const qualified = advance(start); print(score(qualified))
+  const won = advance(qualified); print(score(won))
+  let tags = collect(won); tags.push(9)
+  print(tags.length); print(score(won))
+  print(score(advance(won))); print(score(advance(Stage.Lost("closed"))))
+  print(nullable(null)); print(nullable(.New(4)))
+  print(choose(.New(7)))
+  const pair: Stage = .Won(mark(3), [mark(4)])
+  print(score(pair)); print(Stage.New(7) == start); print(Stage.New(8) != start)
+  print(score(.Qualified({ id: 9, tags: [] })))
+  print(Stage.New(99) < Stage.Qualified({ id: 1, tags: [] }))
+  print(Stage.Won(7.0, [1, 2]) < Stage.Won(7.0, [1, 3]))
+  print(tuplePayload()); print(joined(true)); print(joined(false))
+}

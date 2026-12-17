@@ -1174,6 +1174,18 @@ impl Types<'_> {
                     });
                 }
                 let ty = self.ty(&field.ty, params, (def, type_at), errors);
+                if ty == Ty::Void {
+                    errors.push(SigError {
+                        diagnostic: diag(
+                            "void-value",
+                            Span::default(),
+                            "`void` cannot be the type of a field.",
+                        ),
+                        at: SigPlace::Decl(def, type_at),
+                        label_at: Vec::new(),
+                        edit_at: Vec::new(),
+                    });
+                }
                 FieldTy {
                     name: field.name.clone(),
                     ty: if field.optional {

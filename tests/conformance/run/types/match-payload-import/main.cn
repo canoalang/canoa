@@ -1,0 +1,13 @@
+import { Tree as Node, Bag, initial } from "./model"
+fn value(node: Node): int {
+  return match (node) { .Branch(.Leaf(n)) => n, .Leaf(n) => n, _ => 0 }
+}
+fn items(bag: Bag): int[] { return match (bag) { .Values(values) => values, .Empty => [] } }
+export fn main() {
+  print(value(initial())); print(value(Node.Leaf(9))); print(value(.Empty))
+  print(initial() == Node.Branch(.Leaf(7)))
+  print(Node.Leaf(3) < Node.Branch(.Empty))
+  const bag: Bag = .Values([1, 2])
+  let copy = items(bag); copy.push(3)
+  print(copy.length); print(items(bag).length)
+}

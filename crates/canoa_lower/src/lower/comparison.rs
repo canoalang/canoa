@@ -32,7 +32,7 @@ impl Module<'_> {
                     )
                 {
                     let ty = self.type_ids[typed.exprs[*left].index()];
-                    if self.out.is_plain_enum(ty) {
+                    if self.out.enum_variants(ty).is_some() {
                         pending.push(ty);
                     }
                 }

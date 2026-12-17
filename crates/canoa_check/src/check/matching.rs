@@ -145,16 +145,20 @@ impl BodyCheck<'_, '_> {
                 .iter()
                 .all(|(_, ty)| self.executable_match_type(*ty, seen)),
             TypeData::Named(def, _) => match self.sigs.defs[&def].kind.clone() {
-                DefKind::Enum { variants, .. } => {
-                    variants.iter().all(|variant| variant.fields.is_empty())
-                }
+                DefKind::Enum { variants, .. } => variants.iter().all(|variant| {
+                    variant.fields.iter().all(|field| {
+                        let ty = self.table.ty(&field.ty);
+                        self.executable_match_type(ty, seen)
+                    })
+                }),
                 DefKind::Record { fields, .. } => fields.iter().all(|field| {
                     let ty = self.table.ty(&field.ty);
                     self.executable_match_type(ty, seen)
                 }),
                 _ => false,
             },
-            TypeData::String
+            TypeData::Void
+            | TypeData::String
             | TypeData::Bool
             | TypeData::Int
             | TypeData::Float
@@ -1394,13 +1398,13 @@ mod tests {
     }
 
     #[test]
-    fn unit_enum_execution_does_not_admit_payload_subjects() {
+    fn payload_subjects_are_executable_through_containers() {
         for source in [
             "enum E { A, B(n: int) }; export fn f(n: E): int { return match (n) { .A => 1, _ => 2 } }",
             "enum E { A, B(n: int) }; type R = { inner: E }; export fn f(n: R): int { return match (n) { {inner: .A} => 1, _ => 2 } }",
             "enum E { A, B(n: int) }; export fn f(n: E[]): int { return match (n) { _ => 1 } }",
         ] {
-            expect_codes(source, &["not-supported-yet"]);
+            expect_codes(source, &[]);
         }
     }
 
@@ -1680,14 +1684,31 @@ mod tests {
             "export fn f(v: int): int { return match (v) { 0x10 => 1, 16 => 2, _ => 3, } }",
             &["unreachable-arm"],
         );
-        expect_codes(
-            "export enum E { A(empty: void) }; export fn f(v: E): int { return match (v) { .A(_) => 1, } }",
-            &[],
-        );
-        expect_codes(
-            "export enum E { A(empty: void) }; export fn f(v: E): int { return match (v) { .A(x) => x, } }",
-            &["void-value"],
-        );
+        for (binding, expected) in [("_", vec![]), ("x", vec![crate::diag::row("void-value").0])] {
+            let source = format!(
+                "export enum E {{ A(empty: int) }}; export fn f(v: E): int {{ return match (v) {{ .A({binding}) => 1 }} }}"
+            );
+            let (hir, mut signatures, _) = checked(&source);
+            // Simulate a generic payload instantiated with void; writing void
+            // directly as a source field type is invalid (TYP4.11).
+            let definition = signatures
+                .defs
+                .values_mut()
+                .find(|def| def.name.as_ref() == "E")
+                .unwrap();
+            let DefKind::Enum { variants, .. } = &mut definition.kind else {
+                unreachable!()
+            };
+            variants[0].fields[0].ty = Ty::Void;
+            let typed = crate::check(hir.file, &hir, &signatures, &canoa_base::Configs::default());
+            let found: Vec<_> = typed
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.severity == canoa_base::Severity::Error)
+                .map(|diagnostic| diagnostic.code)
+                .collect();
+            assert_eq!(found, expected, "{:?}", typed.diagnostics);
+        }
     }
     #[test]
     fn wide_record_patterns_skip_unconstrained_fields_without_deep_recursion() {

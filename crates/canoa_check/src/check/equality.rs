@@ -43,6 +43,29 @@ impl BodyCheck<'_, '_> {
                     .enumerate()
                     .map(|(index, ty)| (*ty, Some(Part::Element(index))))
                     .collect(),
+                TypeData::Named(def, _)
+                    if matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. }) =>
+                {
+                    let DefKind::Enum { variants, .. } = self.sigs.defs[&def].kind.clone() else {
+                        unreachable!()
+                    };
+                    variants
+                        .into_iter()
+                        .flat_map(|variant| {
+                            variant
+                                .fields
+                                .into_iter()
+                                .map(move |field| (variant.name.clone(), field))
+                        })
+                        .map(|(variant, field)| {
+                            let ty = self.table.ty(&field.ty);
+                            (
+                                ty,
+                                Some(Part::Field(format!("{variant}.{}", field.name).into())),
+                            )
+                        })
+                        .collect()
+                }
                 TypeData::Named(..) | TypeData::Shape(_) => self
                     .record_fields(ty)
                     .unwrap_or_default()

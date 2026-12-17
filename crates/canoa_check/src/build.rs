@@ -2699,11 +2699,7 @@ mod tests {
             }
         }"#;
         let hir = initializer(source);
-        assert_eq!(hir.diagnostics.len(), 1, "{:?}", hir.diagnostics);
-        assert_eq!(
-            hir.diagnostics[0].code,
-            crate::diag::row("not-supported-yet").0
-        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
         let (body_id, body) = hir.bodies.iter().next().expect("function body");
         let (match_id, on, arms) = body
             .exprs

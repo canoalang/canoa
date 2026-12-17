@@ -1,0 +1,30 @@
+enum Stage { New(id: int), Won(amount: float), Empty }
+export fn invalid(stage: Stage) {
+  _ = Stage.New //~ variant-args
+  _ = Stage.New() //~ variant-args
+  _ = Stage.New(1, 2) //~ variant-args
+  _ = Stage.New("bad") //~ type-mismatch
+  _ = Stage.Empty() //~ variant-args
+  const n = 1
+  _ = Stage.New(&n) //~ amp-not-expected
+  _ = Stage.New(...[1]) //~ spread-argument
+}
+export fn missing(stage: Stage): int {
+  return match (stage) { .New(id) => id, .Empty => 0 } //~ non-exhaustive
+}
+export fn scope(stage: Stage): int {
+  match (stage) { .New(id) => { print(id) }, _ => {} }
+  return id //~ use-before-declaration
+}
+export fn repeat(stage: Stage): int {
+  return match (stage) { .New(_) => 1, .New(id) => id, _ => 0 } //~ unreachable-arm
+}
+export fn ambiguous() {
+  const n = .New(1) //~ variant-no-type
+}
+enum Nullable { Value(n: int?), Empty }
+export fn unordered(a: Nullable, b: Nullable) {
+  print(a < b) //~ operator-types
+  let values: Nullable[] = [a, b]
+  values.sort() //~ constraint-not-met
+}
