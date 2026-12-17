@@ -3962,16 +3962,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             if self.out.chains[root].is_some() && !mutating {
                 break;
             }
-            if matches!(self.out.res[root], Some(Res::Payload(..))) {
-                self.diagnostics
-                    .push(unsupported(self.spans.exprs[id], "Mutable payload access"));
-                return;
-            }
             match self.body.exprs[root] {
                 Expr::Member { receiver, .. }
                     if matches!(
                         self.out.res[root],
-                        Some(Res::Field(..) | Res::ShapeField(_))
+                        Some(Res::Field(..) | Res::ShapeField(_) | Res::Payload(..))
                     ) =>
                 {
                     root = receiver
@@ -4432,6 +4427,80 @@ mod tests {
         checker.expr(body.root, None);
         checker.settle_types();
         run(&mut checker);
+    }
+
+    #[test]
+    fn payload_writes_preserve_enclosing_tag_and_distinguish_loop_siblings() {
+        let (_, _, typed) = checked(
+            r#"
+            type Detail = { score: int }
+            enum State { Full(count: int, detail: Detail, items: int[], other: int[]), Empty }
+            export fn run(input: State) {
+                let value = input
+                if (value is .Full) {
+                    value.count++
+                    value.detail.score = 4
+                    value.items.push(5)
+                    for (&item of value.items) { item += value.other.length }
+                    print(value.count)
+                }
+            }
+        "#,
+        );
+        assert!(
+            typed
+                .diagnostics
+                .iter()
+                .all(|d| d.severity != canoa_base::Severity::Error),
+            "{:?}",
+            typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn payload_writes_keep_readonly_roots_and_loop_overlap_errors() {
+        let (_, _, typed) = checked(
+            r#"
+            enum State { Full(count: int, items: int[], other: int[]), Empty }
+            export fn immutable(input: State) {
+                if (input is .Full) { input.count = 1 }
+                const value = State.Full(1, [2], [3])
+                value.count++
+                match (input) {
+                    .Full(count, items, other) => { count++ },
+                    .Empty => {},
+                }
+            }
+            export fn overlapping(input: State) {
+                let value = input
+                if (value is .Full) {
+                    for (&item of value.items) { item += value.items.length }
+                }
+            }
+        "#,
+        );
+        let readonly = crate::diag::row("assign-to-read-only").0;
+        let overlap = crate::diag::row("X3").0;
+        assert_eq!(
+            typed
+                .diagnostics
+                .iter()
+                .filter(|d| d.code == readonly)
+                .count(),
+            3,
+            "{:?}",
+            typed.diagnostics
+        );
+        assert_eq!(
+            typed
+                .diagnostics
+                .iter()
+                .filter(|d| d.code == overlap)
+                .count(),
+            1,
+            "{:?}",
+            typed.diagnostics
+        );
     }
 
     #[test]

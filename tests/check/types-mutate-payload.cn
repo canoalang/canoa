@@ -1,0 +1,35 @@
+type Detail = { score: int }
+enum Payload { Data(count: int, detail: Detail, values: int[]), Empty }
+
+export fn unproven(input: Payload) {
+  let payload = input
+  payload.count = 1 //~ payload-needs-narrowing
+  payload = .Empty
+  payload.count = 2 //~ unknown-member
+}
+export fn parameter(payload: Payload) {
+  if (payload is .Data) {
+    payload.count = 1 //~ assign-to-read-only
+    payload.detail.score++ //~ assign-to-read-only
+    payload.values[0] = 2 //~ assign-to-read-only
+    payload.values.push(3) //~ X6
+  }
+}
+export fn constant() {
+  const payload = Payload.Data(1, { score: 2 }, [3])
+  payload.count += 1 //~ assign-to-read-only
+  payload.detail.score = 2 //~ assign-to-read-only
+  payload.values[0]++ //~ assign-to-read-only
+  payload.values.push(4) //~ X6
+}
+export fn binding(payload: Payload) {
+  match (payload) {
+    .Data(count, detail, values) => {
+      count++ //~ assign-to-read-only
+      detail.score = 1 //~ assign-to-read-only
+      values.push(2) //~ X6
+    },
+    .Empty => {},
+  }
+}
+export fn main() {}

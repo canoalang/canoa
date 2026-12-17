@@ -1,0 +1,1 @@
+export enum Imported { Value(items: int[]) }

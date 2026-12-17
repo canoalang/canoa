@@ -1,13 +1,30 @@
 mod matching;
 
 use crate::Caps;
-use canoa_base::{IdVec, Span, Target};
+use canoa_base::{FxHashMap, IdVec, Span, Target};
 use canoa_ir::*;
 
 pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     let mut ir = input.clone();
     let types = ir.types.clone();
     let classes = ir.classes.clone();
+    let state_types: FxHashMap<_, _> = ir
+        .items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            let ItemKind::State(state) = &item.kind else {
+                return None;
+            };
+            Some((ItemRef::Own(ItemId(index as u32)), state.ty))
+        })
+        .chain(ir.others.iter().filter_map(|(id, item)| {
+            let OtherKind::State { ty, .. } = item.kind else {
+                return None;
+            };
+            Some((ItemRef::Other(id), ty))
+        }))
+        .collect();
     for index in 0..ir.decls.len() {
         let declaration = &mut ir.decls[DeclId(index as u32)];
         declaration.native.rust_clone = caps.target == Target::Rust;
@@ -39,6 +56,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                     types: &types,
                     decls: &ir.decls,
                     classes: &classes,
+                    state_types: &state_types,
                     locals: &mut func.locals,
                     labels: Some(&mut func.labels),
                     loops: Vec::new(),
@@ -68,6 +86,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         types: &types,
                         decls: &ir.decls,
                         classes: &classes,
+                        state_types: &state_types,
                         locals: &mut state.locals,
                         labels: None,
                         loops: Vec::new(),
@@ -88,6 +107,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         types: &types,
                         decls: &ir.decls,
                         classes: &classes,
+                        state_types: &state_types,
                         locals: &mut state.locals,
                         labels: None,
                         loops: Vec::new(),
@@ -118,6 +138,7 @@ struct Pass<'a> {
     types: &'a IdVec<TypeId, Type>,
     decls: &'a IdVec<DeclId, TypeDecl>,
     classes: &'a IdVec<TypeId, TypeClass>,
+    state_types: &'a FxHashMap<ItemRef, TypeId>,
     locals: &'a mut IdVec<LocalId, Local>,
     next: u32,
     labels: Option<&'a mut IdVec<LabelId, Name>>,
@@ -396,16 +417,49 @@ impl Pass<'_> {
                 | StmtKind::Return(Some(expr)) => {
                     self.whole_expr(expr, &mut prefix);
                 }
-                StmtKind::Assign { place, value, .. } => {
-                    assert!(
-                        !place
-                            .steps
-                            .iter()
-                            .any(|step| matches!(step, Step::Payload { .. })),
-                        "V14: payload writes need target preparation"
-                    );
+                StmtKind::Assign {
+                    place,
+                    value,
+                    op,
+                    mark,
+                    ..
+                } => {
                     self.indices(place, &mut prefix);
                     self.whole_expr(value, &mut prefix);
+                    if place
+                        .steps
+                        .iter()
+                        .any(|step| matches!(step, Step::Payload { .. }))
+                    {
+                        // Resolve RHS effects before borrowing/extracting the payload.
+                        self.freeze(value, &mut prefix);
+                        if matches!(self.target, Target::Ts | Target::Kotlin) {
+                            if place
+                                .steps
+                                .iter()
+                                .any(|step| matches!(step, Step::Unwrap { proved: false }))
+                            {
+                                prefix.push(crate::legalize::statement(
+                                    StmtKind::Drop(Expr {
+                                        kind: ExprKind::Use {
+                                            place: place.clone(),
+                                            how: Use::Read,
+                                        },
+                                        ty: self.place_type(place),
+                                        origin: statement.origin,
+                                    }),
+                                    statement.origin,
+                                ));
+                            }
+                            self.shared_payload_assignment(
+                                place,
+                                value,
+                                op,
+                                *mark,
+                                statement.origin,
+                            );
+                        }
+                    }
                 }
                 StmtKind::Match { subject, arms, .. } => {
                     let mut keep = scalar_arms(
@@ -723,6 +777,141 @@ impl Pass<'_> {
             }),
         };
     }
+    fn place_type(&self, place: &Place) -> TypeId {
+        let mut ty = match place.root {
+            Root::Local(local) => self.locals[local].ty,
+            Root::State(item) => self.state_types[&item],
+        };
+        for step in &place.steps {
+            ty = match (step, &self.types[ty]) {
+                (Step::Unwrap { .. }, Type::Optional(inner)) => *inner,
+                (Step::Index { .. }, Type::Array(inner)) => *inner,
+                (Step::Elem(index), Type::Tuple(parts)) => parts[*index as usize],
+                (Step::Field(index), Type::Shape { args, .. }) => args[*index as usize],
+                (Step::Field(index), Type::Named { decl, .. }) => {
+                    let DeclKind::Record { fields } = &self.decls[*decl].kind else {
+                        unreachable!()
+                    };
+                    fields[*index as usize].ty
+                }
+                (Step::Payload { variant, field }, Type::Named { decl, .. }) => {
+                    let DeclKind::Enum { variants, .. } = &self.decls[*decl].kind else {
+                        unreachable!()
+                    };
+                    variants[*variant as usize].fields[*field as usize].ty
+                }
+                _ => unreachable!("validated mutation place"),
+            };
+        }
+        ty
+    }
+    fn shared_payload_assignment(
+        &self,
+        place: &mut Place,
+        value: &mut Expr,
+        op: &mut Option<AssignOp>,
+        mark: OpMark,
+        origin: Origin,
+    ) {
+        let mut boundary = None;
+        for (index, step) in place.steps.iter().enumerate() {
+            if let Step::Payload { variant, field } = step {
+                let prefix = Place {
+                    root: place.root,
+                    steps: place.steps[..index].to_vec(),
+                };
+                let ty = self.place_type(&prefix);
+                if self.classes[ty] != TypeClass::Owned {
+                    boundary = Some((index, ty, *variant, *field));
+                }
+            }
+        }
+        let Some((index, ty, variant, field)) = boundary else {
+            return;
+        };
+        if let Some(operation) = op.take() {
+            let read = Expr {
+                kind: ExprKind::Use {
+                    place: place.clone(),
+                    how: Use::Read,
+                },
+                ty: self.place_type(place),
+                origin,
+            };
+            let rhs = value.clone();
+            *value = Expr {
+                kind: ExprKind::Binary {
+                    op: match operation {
+                        AssignOp::Add => BinOp::Add,
+                        AssignOp::Sub => BinOp::Sub,
+                        AssignOp::Mul => BinOp::Mul,
+                        AssignOp::Div => BinOp::Div,
+                        AssignOp::Rem => BinOp::Rem,
+                    },
+                    lhs: Box::new(read),
+                    rhs: Box::new(rhs),
+                    mark,
+                    scratch: Scratch::default(),
+                },
+                ty: value.ty,
+                origin,
+            };
+        }
+        // The last shared enum boundary has only optional unwraps after its
+        // selected field: shared values contain no mutable record/array part.
+        assert!(
+            place.steps[index + 1..]
+                .iter()
+                .all(|step| matches!(step, Step::Unwrap { .. }))
+        );
+        let mut parent = Place {
+            root: place.root,
+            steps: place.steps[..index].to_vec(),
+        };
+        let Type::Named { decl, .. } = self.types[ty] else {
+            unreachable!()
+        };
+        let DeclKind::Enum { variants, .. } = &self.decls[decl].kind else {
+            unreachable!()
+        };
+        let payload = variants[variant as usize]
+            .fields
+            .iter()
+            .enumerate()
+            .map(|(at, part)| {
+                if at == field as usize {
+                    return value.clone();
+                }
+                let mut projection = parent.clone();
+                projection.steps.push(Step::Payload {
+                    variant,
+                    field: at as u32,
+                });
+                Expr {
+                    kind: ExprKind::Use {
+                        place: projection,
+                        how: Use::Read,
+                    },
+                    ty: part.ty,
+                    origin,
+                }
+            })
+            .collect();
+        *value = Expr {
+            kind: ExprKind::Variant {
+                ty,
+                variant,
+                payload,
+            },
+            ty,
+            origin,
+        };
+        if matches!(parent.steps.last(), Some(Step::Unwrap { .. })) {
+            parent.steps.pop();
+        }
+        *place = parent;
+        self.shared_payload_assignment(place, value, op, mark, origin);
+    }
     fn whole_expr(&mut self, value: &mut Expr, prefix: &mut Vec<Stmt>) {
         if self.target == Target::Swift && matches!(value.kind, ExprKind::Match { .. }) {
             self.match_value(value, prefix, true);
@@ -942,18 +1131,17 @@ impl Pass<'_> {
                 }
             }
             ExprKind::Call(call) => {
+                let payload_mut = call.args.iter().any(|arg| matches!(arg, Arg::Mut(place, _) if place.steps.iter().any(|step| matches!(step, Step::Payload { .. }))));
                 for index in 0..call.args.len() {
                     let mut added = Vec::new();
                     match &mut call.args[index] {
-                        Arg::Value(value) => self.expr(value, &mut added),
+                        Arg::Value(value) => {
+                            self.expr(value, &mut added);
+                            if payload_mut {
+                                self.freeze(value, &mut added);
+                            }
+                        }
                         Arg::Mut(place, _) => {
-                            assert!(
-                                !place
-                                    .steps
-                                    .iter()
-                                    .any(|step| matches!(step, Step::Payload { .. })),
-                                "V14: payload writes need target preparation"
-                            );
                             self.indices(place, &mut added);
                         }
                     }

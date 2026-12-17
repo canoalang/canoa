@@ -975,7 +975,9 @@ impl Module<'_> {
                 i::DeclKind::Enum {
                     variants: Vec::new(),
                     raw: None,
-                    swift_moved_case: false,
+                    swift_moved_case: visibility(signature.vis) != i::Vis::Public
+                        && matches!(&signature.kind, h::DefKind::Enum { variants, .. }
+                            if !variants.is_empty() && variants.iter().all(|variant| !variant.fields.is_empty())),
                 }
             } else {
                 i::DeclKind::Record { fields: Vec::new() }
@@ -992,6 +994,9 @@ impl Module<'_> {
         while index < self.decl_order.len() {
             let def = self.decl_order[index];
             if let h::DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind {
+                let swift_moved_case = self.out.decls[self.decl_ids[&def]].vis != i::Vis::Public
+                    && !variants.is_empty()
+                    && variants.iter().all(|variant| !variant.fields.is_empty());
                 let variants = variants.clone();
                 let variants = variants
                     .into_iter()
@@ -1014,7 +1019,7 @@ impl Module<'_> {
                 self.out.decls[self.decl_ids[&def]].kind = i::DeclKind::Enum {
                     variants,
                     raw: None,
-                    swift_moved_case: false,
+                    swift_moved_case,
                 };
                 index += 1;
                 continue;
@@ -1363,7 +1368,11 @@ impl<'a, 'b> Function<'a, 'b> {
                             h::Expr::Member { receiver, .. }
                                 if matches!(
                                     typed.res[root],
-                                    Some(h::Res::Field(..) | h::Res::ShapeField(_))
+                                    Some(
+                                        h::Res::Field(..)
+                                            | h::Res::ShapeField(_)
+                                            | h::Res::Payload(..)
+                                    )
                                 ) =>
                             {
                                 root = receiver
@@ -2484,6 +2493,7 @@ impl<'a, 'b> Function<'a, 'b> {
             unreachable!()
         };
         if i::info(operation).changes_receiver {
+            self.payload_copy_sites(receiver);
             let mut target = if let Some(place) = self.chain_places.get(&receiver) {
                 place.clone()
             } else {
@@ -3369,6 +3379,34 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         value
     }
+    fn payload_copy_sites(&mut self, mut source: h::ExprId) {
+        loop {
+            match self.body.exprs[source] {
+                h::Expr::Member { receiver, .. } => {
+                    if let Some(h::Res::Payload(def, ..)) = self.typed.res[source]
+                        && visibility(self.ctx.sigs.defs[&def].vis) == i::Vis::Public
+                    {
+                        let mut ty = self.typed.chains[receiver]
+                            .map_or(self.typed.exprs[receiver], |chain| chain.inner);
+                        while let h::TypeData::Optional(inner) = self.ctx.types.types[ty] {
+                            ty = inner;
+                        }
+                        self.ctx.out.copies.push(i::CopySite {
+                            origin: i::Origin::Source(self.spans.exprs[receiver]),
+                            ty: self.ctx.type_ids[ty.index()],
+                            reason: i::CopyReason::SwiftPayload,
+                            in_loop: self.in_loop,
+                            targets: i::TargetSet(1 << canoa_base::Target::Swift.index()),
+                        });
+                    }
+                    source = receiver;
+                }
+                h::Expr::Index { receiver, .. } => source = receiver,
+                h::Expr::Force(value) => source = value,
+                _ => break,
+            }
+        }
+    }
     fn place(&mut self, id: h::ExprId, out: &mut Vec<i::Stmt>) -> i::Place {
         enum SourceStep {
             Projection(i::Step),
@@ -3386,12 +3424,16 @@ impl<'a, 'b> Function<'a, 'b> {
             explicit = false;
             match self.body.exprs[root_id] {
                 h::Expr::Member { receiver, .. } => {
-                    let Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) =
-                        self.typed.res[root_id]
-                    else {
-                        break;
+                    let step = match self.typed.res[root_id] {
+                        Some(h::Res::Field(_, index) | h::Res::ShapeField(index)) => {
+                            i::Step::Field(index)
+                        }
+                        Some(h::Res::Payload(_, variant, field)) => {
+                            i::Step::Payload { variant, field }
+                        }
+                        _ => break,
                     };
-                    steps.push(SourceStep::Projection(i::Step::Field(index)));
+                    steps.push(SourceStep::Projection(step));
                     root_id = receiver;
                 }
                 h::Expr::Index {
@@ -3686,6 +3728,7 @@ impl<'a, 'b> Function<'a, 'b> {
             out.push(stmt(i::StmtKind::Expr(value), origin));
             return;
         }
+        self.payload_copy_sites(source);
         if target
             .steps
             .iter()
@@ -4044,6 +4087,8 @@ impl<'a, 'b> Function<'a, 'b> {
                 );
             }
             h::Stmt::While { label, cond, body } => {
+                let before = self.in_loop;
+                self.in_loop = true;
                 let mut source_condition = self.source_condition(cond);
                 let structured = source_condition.structured();
                 if structured {
@@ -4089,8 +4134,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 let mut condition = header.stmts;
                 let label_id = self.label(label);
                 self.loop_labels.push((label, label_id));
-                let before = self.in_loop;
-                self.in_loop = true;
+
                 let has_prefix = !condition.is_empty();
                 let mut stmts = Vec::new();
                 if has_prefix {
@@ -4166,6 +4210,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     (from, to, closed, counter)
                 } else {
                     let source = if in_place {
+                        self.payload_copy_sites(over);
                         let mut place = self.place(over, out);
                         if self.typed.narrowed[over] {
                             push_unwrap(&mut place, true);

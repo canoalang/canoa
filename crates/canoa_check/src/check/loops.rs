@@ -4,6 +4,7 @@ use super::*;
 #[derive(PartialEq, Eq)]
 enum Step {
     Field(u32),
+    Payload(u32, u32),
     Index,
 }
 struct LoopPlace {
@@ -45,8 +46,14 @@ impl BodyCheck<'_, '_> {
                     });
                 }
                 let mut place = self.loop_place(receiver)?;
-                if let Some(Res::Field(_, index) | Res::ShapeField(index)) = self.out.res[id] {
-                    place.push(Step::Field(index));
+                match self.out.res[id] {
+                    Some(Res::Field(_, index) | Res::ShapeField(index)) => {
+                        place.push(Step::Field(index))
+                    }
+                    Some(Res::Payload(_, variant, field)) => {
+                        place.push(Step::Payload(variant, field))
+                    }
+                    _ => {}
                 }
                 Some(place)
             }

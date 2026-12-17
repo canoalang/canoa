@@ -997,10 +997,38 @@ impl<'a> Body<'a> {
                     view = false;
                 }
                 canoa_ir::Step::Payload { variant, field } => {
-                    assert!(!mutable, "payload writes need target preparation");
-                    let variant =
-                        &self.m.ir.enum_variants(ty).expect("enum payload")[*variant as usize];
+                    let variants = self.m.ir.enum_variants(ty).expect("enum payload");
+                    let fallback = if variants.len() == 1 {
+                        ""
+                    } else {
+                        ", _ => unreachable!()"
+                    };
+                    let variant = &variants[*variant as usize];
                     let field = &variant.fields[*field as usize];
+                    if mutable {
+                        let reference = position == 0
+                            && matches!(place.root, Root::Local(local)
+                            if self.element_views.contains(&local));
+                        let borrowed = if reference {
+                            format!("&mut *{text}")
+                        } else {
+                            format!("&mut {text}")
+                        };
+                        let binding = if field.indirect {
+                            "cn_payload.as_mut()"
+                        } else {
+                            "cn_payload"
+                        };
+                        text = format!(
+                            "(*match {borrowed} {{ {}::{} {{ {}: cn_payload, .. }} => {binding}{fallback} }})",
+                            self.type_text(ty, false),
+                            spell(&variant.name),
+                            spell(&field.name)
+                        );
+                        ty = field.ty;
+                        view = false;
+                        continue;
+                    }
                     let borrowed = if view { text } else { format!("&{text}") };
                     let plain = self.m.ir.classes[field.ty] == canoa_ir::TypeClass::Plain;
                     let read = if plain {
@@ -1030,7 +1058,7 @@ impl<'a> Body<'a> {
                         }
                     };
                     text = format!(
-                        "{{ let cn_value = match {borrowed} {{ {}::{} {{ {}: cn_payload, .. }} => {read}, _ => unreachable!() }}; cn_value }}",
+                        "{{ let cn_value = match {borrowed} {{ {}::{} {{ {}: cn_payload, .. }} => {read}{fallback} }}; cn_value }}",
                         self.type_text(ty, false),
                         spell(&variant.name),
                         spell(&field.name)

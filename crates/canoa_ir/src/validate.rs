@@ -240,7 +240,14 @@ pub fn validate(ir: &FileIr) {
         } = &declaration.kind
         {
             require(!variants.is_empty(), "V2", origin);
-            require(raw.is_none() && !swift_moved_case, "V3", origin);
+            require(raw.is_none(), "V3", origin);
+            require(
+                !*swift_moved_case
+                    || (declaration.vis != Vis::Public
+                        && variants.iter().all(|variant| !variant.fields.is_empty())),
+                "V3",
+                origin,
+            );
             let unit = variants.iter().all(|variant| variant.fields.is_empty());
             let copy = variants
                 .iter()
@@ -331,10 +338,36 @@ pub fn validate(ir: &FileIr) {
             }
         }
     }
+    // Swift payload copies have no StoreCopy node (IR6.2.8): the Swift
+    // accessor copies a public enum while rebuilding its selected case.
+    for site in ir
+        .copies
+        .iter()
+        .filter(|site| site.reason == CopyReason::SwiftPayload)
+    {
+        check_origin(site.origin);
+        require((site.ty.0 as usize) < ir.types.len(), "V1", site.origin);
+        let Type::Named { decl, .. } = ir.types[site.ty] else {
+            require(false, "V8", site.origin);
+            unreachable!()
+        };
+        require(
+            ir.decls[decl].vis == Vis::Public
+                && matches!(ir.decls[decl].kind, DeclKind::Enum { .. }),
+            "V8",
+            site.origin,
+        );
+        require(
+            site.targets == TargetSet(1 << canoa_base::Target::Swift.index()),
+            "V8",
+            site.origin,
+        );
+    }
     // Copy reports are a multiset: two copies at one origin still have two entries.
     let mut reports = ir
         .copies
         .iter()
+        .filter(|site| site.reason != CopyReason::SwiftPayload)
         .map(|c| (c.origin, c.ty, c.reason))
         .collect::<Vec<_>>();
     for copy in copies {

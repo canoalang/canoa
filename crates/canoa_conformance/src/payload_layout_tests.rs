@@ -33,6 +33,8 @@ fn enumeration(
     name: &str,
     variants: Vec<i::VariantDecl>,
 ) -> (i::DeclId, i::TypeId) {
+    let swift_moved_case =
+        !variants.is_empty() && variants.iter().all(|variant| !variant.fields.is_empty());
     let decl = ir.decls.push(i::TypeDecl {
         name: i::Name::User(name.into()),
         module: ir.module.clone(),
@@ -41,7 +43,7 @@ fn enumeration(
         kind: i::DeclKind::Enum {
             variants,
             raw: None,
-            swift_moved_case: false,
+            swift_moved_case,
         },
         native: i::NativeDerives::default(),
     });
@@ -54,6 +56,101 @@ fn enumeration(
         origin: MADE,
     });
     (decl, ty)
+}
+
+fn payload_mutation_program(public: bool) -> i::FileIr {
+    let mut workspace = Workspace::new(1);
+    workspace.set_text("canoa.json", crate::cases::RUN_PROJECT.into());
+    workspace.set_text(
+        "main.cn",
+        r#"
+enum Counter { Value(count: int, items: int[]) }
+export fn main() {
+  let value = Counter.Value(1, [2])
+  const saved = value
+  value.count += 3
+  value.items.push(value.count)
+  value.items[0] = 6
+  print(saved.count); print(saved.items[0]); print(saved.items.length)
+  print(value.count); print(value.items[0]); print(value.items[1])
+}
+"#
+        .into(),
+    );
+    let built = workspace.snapshot().build(&Request {
+        files: Files::All,
+        goal: Goal::Copies,
+        options: BuildOptions {
+            debug: true,
+            ownership: false,
+            facts: canoa_project::FactsMode::Conservative,
+            probe: false,
+        },
+    });
+    assert!(built.diagnostics.is_empty(), "{:?}", built.diagnostics);
+    let mut ir = (*built.irs[0].2).clone();
+    if public {
+        // Test the canonical public representation while source admission is gated.
+        for index in 0..ir.decls.len() {
+            let declaration = &mut ir.decls[i::DeclId(index as u32)];
+            if declaration.name == i::Name::User("Counter".into()) {
+                declaration.vis = i::Vis::Public;
+                let i::DeclKind::Enum {
+                    swift_moved_case, ..
+                } = &mut declaration.kind
+                else {
+                    unreachable!()
+                };
+                *swift_moved_case = false;
+            }
+        }
+    }
+    i::validate(&ir);
+    ir
+}
+
+#[test]
+fn swift_payload_mutation_accessors_preserve_public_shape() {
+    for public in [false, true] {
+        let printed =
+            crate::labeled_tests::print_ir(&payload_mutation_program(public), Target::Swift);
+        let text = printed
+            .files
+            .iter()
+            .map(|file| file.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("_modify {"));
+        assert!(text.contains("defer { self = .value("));
+        assert_eq!(text.contains("case cnMoved"), !public);
+        assert_eq!(text.contains("self = .cnMoved"), !public);
+        if public {
+            assert!(text.contains("public enum "));
+        }
+    }
+    let printed = crate::labeled_tests::print_ir(&program(), Target::Swift);
+    let text = printed
+        .files
+        .iter()
+        .map(|file| file.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("self = .empty"));
+    assert!(text.contains("defer { self = .pair("));
+}
+
+#[test]
+#[ignore = "requires all native toolchains; exercised explicitly for public payload mutation"]
+fn public_payload_mutation_runs_on_all_native_profiles() {
+    let ir = payload_mutation_program(true);
+    crate::labeled_tests::run_profiles(
+        "CANOA_PUBLIC_PAYLOAD_MUTATION_OUT",
+        Target::ALL
+            .into_iter()
+            .map(|target| (target, crate::labeled_tests::print_ir(&ir, target)))
+            .collect(),
+        "1\n2\n1\n4\n6\n4\n",
+    );
 }
 fn construct(ty: i::TypeId, variant: u32, payload: Vec<i::Expr>) -> i::Expr {
     expr(

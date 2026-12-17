@@ -252,7 +252,12 @@ impl<'a> File<'a> {
 
     fn type_declaration(&self, w: &mut CodeWriter, id: canoa_ir::DeclId, origin: Origin) {
         let declaration = &self.ir.decls[id];
-        if let canoa_ir::DeclKind::Enum { variants, .. } = &declaration.kind {
+        if let canoa_ir::DeclKind::Enum {
+            variants,
+            swift_moved_case,
+            ..
+        } = &declaration.kind
+        {
             self.position(w, origin);
             let access = match declaration.vis {
                 Vis::Private => "private ",
@@ -304,6 +309,10 @@ impl<'a> File<'a> {
                         w.text(")");
                     }
                 }
+                if *swift_moved_case {
+                    w.newline();
+                    w.text("case cnMoved");
+                }
             });
             w.newline();
             w.text("}");
@@ -325,6 +334,10 @@ impl<'a> File<'a> {
                         w.newline();
                         w.text(&format!("{access}nonisolated var cnIs_{name}: Bool {{"));
                         w.indented(|w| {
+                            if *swift_moved_case {
+                                w.newline();
+                                w.text("if case .cnMoved = self { cnUnreachable() }");
+                            }
                             w.newline();
                             w.text(&format!("if case .{case} = self {{ return true }}"));
                             w.newline();
@@ -341,13 +354,52 @@ impl<'a> File<'a> {
                             ));
                             w.indented(|w| {
                                 w.newline();
-                                let args = (0..variant.fields.len())
-                                    .map(|i| if i == index { "let v" } else { "_" })
-                                    .collect::<Vec<_>>()
-                                    .join(", ");
-                                w.text(&format!("if case .{case}({args}) = self {{ return v }}"));
+                                w.text("get {");
+                                w.indented(|w| {
+                                    w.newline();
+                                    let args = (0..variant.fields.len())
+                                        .map(|i| if i == index { "let v" } else { "_" })
+                                        .collect::<Vec<_>>()
+                                        .join(", ");
+                                    w.text(&format!("if case .{case}({args}) = self {{ return v }}"));
+                                    w.newline();
+                                    w.text("cnUnreachable()");
+                                });
                                 w.newline();
-                                w.text("cnUnreachable()");
+                                w.text("}");
+                                if declaration.vis != Vis::Public
+                                    && !*swift_moved_case
+                                    && !variants.iter().any(|variant| variant.fields.is_empty())
+                                {
+                                    return;
+                                }
+                                w.newline();
+                                w.text("_modify {");
+                                w.indented(|w| {
+                                    w.newline();
+                                    let args = (0..variant.fields.len())
+                                        .map(|i| format!("{} cn_v{i}", if i == index { "var" } else { "let" }))
+                                        .collect::<Vec<_>>()
+                                        .join(", ");
+                                    w.text(&format!("guard case .{case}({args}) = self else {{ cnUnreachable() }}"));
+                                    if declaration.vis != Vis::Public {
+                                        let empty = if *swift_moved_case {
+                                            "cnMoved".to_owned()
+                                        } else {
+                                            let empty = variants.iter().find(|variant| variant.fields.is_empty()).expect("private enum has an empty case");
+                                            swift_name(&canoa_base::swift_variant_name(&plain_name(&empty.name)))
+                                        };
+                                        w.newline();
+                                        w.text(&format!("self = .{empty}"));
+                                    }
+                                    w.newline();
+                                    let args = variant.fields.iter().enumerate().map(|(i, field)| format!("{}: cn_v{i}", argument_label(&plain_name(&field.name)))).collect::<Vec<_>>().join(", ");
+                                    w.text(&format!("defer {{ self = .{case}({args}) }}"));
+                                    w.newline();
+                                    w.text(&format!("yield &cn_v{index}"));
+                                });
+                                w.newline();
+                                w.text("}");
                             });
                             w.newline();
                             w.text("}");
@@ -812,7 +864,6 @@ impl<'a> Body<'a> {
                     ty = field.ty;
                 }
                 canoa_ir::Step::Payload { variant, field } => {
-                    assert!(!mutable, "payload writes need target preparation");
                     let variant =
                         &self.file.ir.enum_variants(ty).expect("enum payload")[*variant as usize];
                     let field = &variant.fields[*field as usize];
@@ -1352,6 +1403,10 @@ impl<'a> Body<'a> {
         self.expr(w, subject);
         w.text(" {");
         w.indented(|w| {
+            if let Some(pattern) = self.moved_pattern(subject.ty) {
+                w.newline();
+                w.text(&format!("case {pattern}: cnUnreachable()"));
+            }
             for (pattern, guard, body, value) in arms {
                 w.newline();
                 if matches!(pattern, Pattern::Wild) && guard.is_none() {
@@ -1392,6 +1447,26 @@ impl<'a> Body<'a> {
         });
         w.newline();
         w.text("}");
+    }
+
+    fn moved_pattern(&self, ty: TypeId) -> Option<String> {
+        match self.ty(ty) {
+            Type::Named { decl, .. }
+                if matches!(
+                    self.file.ir.decls[*decl].kind,
+                    canoa_ir::DeclKind::Enum {
+                        swift_moved_case: true,
+                        ..
+                    }
+                ) =>
+            {
+                Some(".cnMoved".into())
+            }
+            Type::Optional(inner) => self
+                .moved_pattern(*inner)
+                .map(|case| format!(".some({case})")),
+            _ => None,
+        }
     }
 
     /// The class of the printed form of `e`; it follows the forms of `expr_text`.

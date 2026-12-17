@@ -146,6 +146,109 @@ mod source_tests {
     }
 
     #[test]
+    fn source_payload_mutation_preserves_layout_metadata_and_prepares() {
+        use canoa_ir as i;
+        let source = concat!(
+            include_str!("../../../tests/conformance/run/types/mutate-payload/model.cn"),
+            "\n",
+            include_str!("../../../tests/conformance/run/types/mutate-payload/main.cn"),
+        )
+        .replace("import { Imported } from \"./model\"", "");
+        let ir = from_source(&source);
+        for (name, moved) in [
+            ("Counter", true),
+            ("Imported", true),
+            ("Payload", false),
+            ("MaybeCount", false),
+        ] {
+            let declaration = ir
+                .decls
+                .iter()
+                .find(|(_, declaration)| declaration.name == i::Name::User(name.into()))
+                .unwrap()
+                .1;
+            assert!(
+                matches!(&declaration.kind, i::DeclKind::Enum { swift_moved_case, .. } if *swift_moved_case == moved),
+                "{name}"
+            );
+        }
+        assert!(
+            !ir.copies
+                .iter()
+                .any(|site| site.reason == i::CopyReason::SwiftPayload)
+        );
+        i::validate(&ir);
+        for target in Target::ALL {
+            i::validate(&legalize(&ir, caps(target)));
+        }
+    }
+
+    #[test]
+    fn resolved_public_payload_writes_report_swift_copy_sites() {
+        use canoa_ir as i;
+        // Public source admission remains gated; exercise resolved public metadata
+        // without changing that frontend rule.
+        let source = "enum Counter { Current(value: int, items: int[]) }; export fn main() { let counter = Counter.Current(1, [2]); counter.value = 3; counter.value++; counter.items.push(4); for (&item of counter.items) { item += 1 }; print(counter.value) }";
+        let ir = from_source_with_public(source, &["Counter"]);
+        let declaration = ir
+            .decls
+            .iter()
+            .find(|(_, declaration)| declaration.name == i::Name::User("Counter".into()))
+            .unwrap()
+            .1;
+        assert_eq!(declaration.vis, i::Vis::Public);
+        assert!(matches!(
+            &declaration.kind,
+            i::DeclKind::Enum {
+                swift_moved_case: false,
+                ..
+            }
+        ));
+        let sites: Vec<_> = ir
+            .copies
+            .iter()
+            .filter(|site| site.reason == i::CopyReason::SwiftPayload)
+            .collect();
+        assert_eq!(sites.len(), 4);
+        assert!(
+            sites
+                .iter()
+                .all(|site| site.targets == i::TargetSet(1 << Target::Swift.index()))
+        );
+        i::validate(&ir);
+        for target in Target::ALL {
+            i::validate(&legalize(&ir, caps(target)));
+        }
+    }
+
+    #[test]
+    fn resolved_public_optional_chain_payload_copy_uses_the_enum_receiver_type() {
+        use canoa_ir as i;
+        let source = "enum Counter { Value(items: int[]) }; fn append(input: Counter?): int { let value = input; value?.items.push(1); return value?.items.length ?? -1 }; export fn main() { print(append(.Value([2]))); print(append(null)) }";
+        let ir = from_source_with_public(source, &["Counter"]);
+        let sites: Vec<_> = ir
+            .copies
+            .iter()
+            .filter(|site| site.reason == i::CopyReason::SwiftPayload)
+            .collect();
+        assert_eq!(sites.len(), 1);
+        let site = sites[0];
+        let i::Type::Named { decl, .. } = ir.types[site.ty] else {
+            panic!("copy site must name the enum, excluding its nullable wrapper")
+        };
+        assert_eq!(ir.decls[decl].name, i::Name::User("Counter".into()));
+        assert_eq!(ir.decls[decl].vis, i::Vis::Public);
+        let i::Origin::Source(span) = site.origin else {
+            panic!("source receiver origin")
+        };
+        assert_eq!(&source[span.start as usize..span.end as usize], "value");
+        i::validate(&ir);
+        for target in Target::ALL {
+            i::validate(&legalize(&ir, caps(target)));
+        }
+    }
+
+    #[test]
     fn string_patterns_prepare_as_value_tests() {
         use canoa_ir as i;
         let mut ir = from_source("export fn main() {}");
@@ -183,6 +286,9 @@ mod source_tests {
     }
 
     pub(super) fn from_source(source: &str) -> FileIr {
+        from_source_with_public(source, &[])
+    }
+    fn from_source_with_public(source: &str, public: &[&str]) -> FileIr {
         let mut hirs: Vec<_> = declaration_files()
             .iter()
             .enumerate()
@@ -207,6 +313,11 @@ mod source_tests {
             })
             .collect();
         let mut signatures = resolve(&inputs, &configs);
+        for signature in signatures.defs.values_mut() {
+            if public.contains(&signature.name.as_ref()) {
+                signature.vis = canoa_check::Vis::Public;
+            }
+        }
         signatures
             .modules
             .insert(FileId(10), ("main".into(), "main.cn".into()));
