@@ -86,6 +86,15 @@ pub fn int_mul(a: i64, b: i64) -> i64 {
     }
 }
 
+/// NUM5 accepts ASCII decimal digits and an optional minus, never a plus.
+pub fn parse_int(text: &str) -> Option<i64> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    if digits.is_empty() || !digits.as_bytes().iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    text.parse::<i64>().ok().filter(|&n| !out_of_range(n))
+}
+
 /// `a.div(b)` with `zeroTest`: toward zero. `MIN.div(-1)` cannot occur for `int`.
 #[inline(always)]
 pub fn int_div(a: i64, b: i64) -> i64 {

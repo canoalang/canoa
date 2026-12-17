@@ -6,6 +6,9 @@ impl int {
   @intrinsic("int.construct")
   fn construct<N extends AnyWhole>(value: N): int
 
+  @intrinsic("int.parse")
+  fn parse(text: string): int?
+
   @intrinsic("int.MIN")
   const MIN: int = -9007199254740991
 

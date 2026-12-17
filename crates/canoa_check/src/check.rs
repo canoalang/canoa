@@ -236,6 +236,15 @@ impl Table {
         };
         self.put(value)
     }
+    fn function(&mut self, params: &[crate::ParamTy], result: &Ty, is_async: bool) -> TypeId {
+        let params = params.iter().map(|p| self.ty(&p.ty)).collect();
+        let result = self.ty(result);
+        self.put(TypeData::Fn {
+            params,
+            result,
+            is_async,
+        })
+    }
     fn text(&self, id: TypeId, sigs: &Signatures) -> String {
         match &self.values[id] {
             TypeData::Error => "{error}".into(),
@@ -1685,15 +1694,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         result,
                         is_async,
                         ..
-                    } => {
-                        let args = params.iter().map(|p| self.table.ty(&p.ty)).collect();
-                        let result = self.table.ty(result);
-                        self.table.put(TypeData::Fn {
-                            params: args,
-                            result,
-                            is_async: *is_async,
-                        })
-                    }
+                    } => self.table.function(params, result, *is_async),
                     DefKind::Const(ty) | DefKind::Let(ty) => {
                         self.call_fact((FnKey::Def(def), self.spans.exprs[id]));
                         if matches!(sig.kind, DefKind::Let(_)) {
@@ -2327,7 +2328,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 .push(unsupported(self.spans.exprs[id], "This prelude member"));
             return self.table.put(TypeData::Error);
         }
-        let static_type = if let Expr::Name(qual) = self.body.exprs[receiver] {
+        let static_type = if let Expr::Name(qual) = self.body.exprs[receiver]
+            && !self.scopes.iter().any(|scope| scope.contains_key(&qual))
+            && !matches!(self.out.res[receiver], Some(Res::Local(_)))
+        {
             match self.name(qual) {
                 "int" => Some("int"),
                 "float" => Some("float"),
@@ -2343,6 +2347,29 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 TypeData::Float
             });
             self.out.exprs[receiver] = primitive;
+            if owner == "int" && word == "parse" {
+                if optional {
+                    self.error(
+                        "never-null",
+                        self.spans.exprs[id],
+                        "A type is never `null`; remove `?.`.",
+                    );
+                }
+                let def = self
+                    .prelude_member(owner, &word)
+                    .expect("int.parse declaration");
+                self.out.res[id] = Some(Res::Def(def));
+                let DefKind::Fn {
+                    params,
+                    result,
+                    is_async,
+                    ..
+                } = &self.sigs.defs[&def].kind
+                else {
+                    unreachable!("int.parse is a function");
+                };
+                return self.table.function(params, result, *is_async);
+            }
             if (owner == "int" && matches!(word.as_str(), "MAX" | "MIN"))
                 || (owner == "float" && matches!(word.as_str(), "NaN" | "Infinity"))
             {
@@ -2994,7 +3021,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         for (n, arg) in args.iter().enumerate() {
             let value = arg_expr(arg);
             if !matches!(arg, Arg::Value(_)) {
-                if intrinsic.is_some_and(|key| key.starts_with("array.")) {
+                if intrinsic.is_some_and(|key| key.starts_with("array.") || key == "int.parse") {
                     let (code, message) = if matches!(arg, Arg::Mut(_)) {
                         ("amp-not-expected", "This argument is a value, without `&`.")
                     } else {

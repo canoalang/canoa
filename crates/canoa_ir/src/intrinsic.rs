@@ -12,6 +12,7 @@ pub enum Intrinsic {
     CoreAssert,
     CoreTrap,
     IntConstruct,
+    IntParse,
     IntMIN,
     IntMAX,
     IntDiv,
@@ -125,6 +126,7 @@ static CORE_PRINT: IntrinsicInfo = global("core.print", &[PLAIN], Effect::Effect
 static CORE_ASSERT: IntrinsicInfo = global("core.assert", &[PLAIN, PLAIN], Effect::MayTrap);
 static CORE_TRAP: IntrinsicInfo = global("core.trap", &[PLAIN], Effect::MayTrap);
 static INT_CONSTRUCT: IntrinsicInfo = global("int.construct", &[PLAIN], Effect::MayTrap);
+static INT_PARSE: IntrinsicInfo = global("int.parse", &[PLAIN], Effect::Pure);
 static INT_MIN: IntrinsicInfo = global("int.MIN", &[], Effect::Pure);
 static INT_MAX: IntrinsicInfo = global("int.MAX", &[], Effect::Pure);
 static INT_DIV: IntrinsicInfo = IntrinsicInfo {
@@ -307,6 +309,7 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::CoreAssert => &CORE_ASSERT,
         Intrinsic::CoreTrap => &CORE_TRAP,
         Intrinsic::IntConstruct => &INT_CONSTRUCT,
+        Intrinsic::IntParse => &INT_PARSE,
         Intrinsic::IntMIN => &INT_MIN,
         Intrinsic::IntMAX => &INT_MAX,
         Intrinsic::IntDiv => &INT_DIV,
@@ -353,11 +356,12 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 42] = [
+    const ALL: [Intrinsic; 43] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTrap,
         I::IntConstruct,
+        I::IntParse,
         I::IntMIN,
         I::IntMAX,
         I::IntDiv,

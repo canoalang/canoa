@@ -11,9 +11,14 @@ The native programs print the integral decimal digest; the Canoa float printer
 has the same text in this range. This gives `499999500000` at the preflight size
 1,000,000 and `4999999950000000` at the configured size 100,000,000.
 
-The canonical Canoa program uses the argument reader required by testing §12.1.
-Current frontend support for array arguments and optional unwrapping is missing;
-integer parsing belongs to M2-17. The runner must report those compiler errors
-and collect no candidate timing. Native-reference correctness alone does not
-prove generated/native equivalence or meet the 1.1 budget. M2-07, M2-08 and
-M2-17 own the remaining compiler dependencies.
+The canonical program reads its size with `int.parse(args[0])!`. The workspace
+tests compile this source for all four targets. With the native toolchains
+installed, run the release programs and their handwritten references with
+
+```sh
+cargo test -p canoa_conformance floating_references_match_the_independent_exact_digest -- --ignored --nocapture
+```
+
+The test checks both programs against the formula at 0, 1, 2, 9, 100, 1,000,000
+and 100,000,000 on Node, Bun, Rust, Swift and the JVM. The 1.1 time and memory
+budgets require a separate run on a qualified host.

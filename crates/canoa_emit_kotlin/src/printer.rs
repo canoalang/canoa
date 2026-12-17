@@ -1571,7 +1571,7 @@ impl Printer<'_> {
             | Intrinsic::MathRound
             | Intrinsic::MathSqrt
             | Intrinsic::StringConstruct => Shape::Call,
-            Intrinsic::StringCount => Shape::Call,
+            Intrinsic::IntParse | Intrinsic::StringCount => Shape::Call,
         }
     }
 
@@ -1869,6 +1869,12 @@ impl Printer<'_> {
             }
             Intrinsic::IntConstruct => self.expr(w, fx, arg(call, 0)),
             Intrinsic::IntMIN => w.text("-9007199254740991L"),
+            Intrinsic::IntParse => {
+                self.need(INT);
+                w.text("cnParseInt(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(")");
+            }
             Intrinsic::IntMAX => w.text("9007199254740991L"),
             Intrinsic::IntDiv => {
                 let (a, b) = (Opd::Expr(arg(call, 0)), Opd::Expr(arg(call, 1)));

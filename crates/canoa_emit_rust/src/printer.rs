@@ -1381,6 +1381,7 @@ impl<'a> Body<'a> {
             Intrinsic::CorePrint
             | Intrinsic::CoreAssert
             | Intrinsic::CoreTrap
+            | Intrinsic::IntParse
             | Intrinsic::IntMAX
             | Intrinsic::FloatNaN
             | Intrinsic::FloatInfinity
@@ -2174,8 +2175,12 @@ impl<'a> Body<'a> {
             Intrinsic::StringConstruct => {
                 self.template_value(w, &[Part::Hole(arg(call, 0))], call.scratch.s)
             }
-            Intrinsic::StringCount => {
-                w.text(&self.rt("str_count("));
+            Intrinsic::IntParse | Intrinsic::StringCount => {
+                w.text(&self.rt(if key == Intrinsic::IntParse {
+                    "parse_int("
+                } else {
+                    "str_count("
+                }));
                 self.expr(w, arg(call, 0), At::Any, Want::View);
                 w.text(")");
             }

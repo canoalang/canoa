@@ -2026,13 +2026,16 @@ impl<'a, 'b> Function<'a, 'b> {
                         origin,
                     );
                 }
-                let callee_kind = if let Some(key) = key {
-                    i::Callee::Intrinsic(intrinsic(key))
+                let operation = key.map(intrinsic);
+                let callee_kind = if let Some(op) = operation {
+                    i::Callee::Intrinsic(op)
                 } else {
                     i::Callee::Fn(self.ctx.item(def))
                 };
                 let mut values = Vec::new();
-                if let h::Expr::Member { receiver, .. } = self.body.exprs[callee] {
+                if let h::Expr::Member { receiver, .. } = self.body.exprs[callee]
+                    && operation.is_none_or(|op| i::info(op).receiver)
+                {
                     let value = self.expr(receiver, out, false);
                     if self.ctx.out.types[value.ty] == i::Type::Never {
                         return value;
@@ -4299,6 +4302,7 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "core.print" => i::Intrinsic::CorePrint,
         "core.assert" => i::Intrinsic::CoreAssert,
         "core.trap" => i::Intrinsic::CoreTrap,
+        "int.parse" => i::Intrinsic::IntParse,
         "int.div" => i::Intrinsic::IntDiv,
         "string.count" => i::Intrinsic::StringCount,
         "array.at" => i::Intrinsic::ArrayAt,

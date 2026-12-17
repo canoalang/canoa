@@ -35,6 +35,7 @@ enum Rt {
     IntPow,
     MainTrap,
     OverflowTrap,
+    ParseInt,
     Print,
     Start,
     StrCompare,
@@ -53,7 +54,7 @@ enum Rt {
     ArrayExtreme,
 }
 
-const RT_NAMES: [&str; 25] = [
+const RT_NAMES: [&str; 26] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -63,6 +64,7 @@ const RT_NAMES: [&str; 25] = [
     "cn_intPow",
     "cn_mainTrap",
     "cn_overflowTrap",
+    "cn_parseInt",
     "cn_print",
     "cn_start",
     "cn_strCompare",
@@ -1524,6 +1526,7 @@ impl<'a> Printer<'a> {
                     Intrinsic::CorePrint
                     | Intrinsic::CoreAssert
                     | Intrinsic::CoreTrap
+                    | Intrinsic::IntParse
                     | Intrinsic::IntMAX
                     | Intrinsic::IntDiv
                     | Intrinsic::FloatNaN
@@ -2073,6 +2076,10 @@ impl<'a> Printer<'a> {
                     "the TypeScript printer of M1 has no fixed-width numbers for `int(x)`"
                 );
                 self.expr(w, fx, value);
+            }
+            Intrinsic::IntParse => {
+                self.rt(w, Rt::ParseInt);
+                self.args(w, fx, call);
             }
             Intrinsic::IntMIN => w.text(&format!("-{MAX}")),
             Intrinsic::IntMAX => w.text(MAX),

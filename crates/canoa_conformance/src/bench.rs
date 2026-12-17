@@ -896,6 +896,21 @@ mod tests {
         assert!(output_paths(&root, &root.join("output"), &report).is_ok());
     }
 
+    fn floating_project(root: &Path, target: Target) -> Vec<OutputFile> {
+        let name = "numeric-loop-float";
+        let case = source_case(&root.join("benchmarks").join(name), name).unwrap();
+        let printed = crate::compile::print_benchmark(&case, target).unwrap();
+        native::benchmark_project(target, &printed).unwrap()
+    }
+
+    #[test]
+    fn canonical_floating_loop_compiles_with_the_real_argument_reader() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for target in Target::ALL {
+            floating_project(&root, target);
+        }
+    }
+
     #[test]
     #[ignore = "needs the pinned four-target native toolchains"]
     fn floating_references_match_the_independent_exact_digest() {
@@ -926,34 +941,43 @@ mod tests {
                     type_text: Vec::new(),
                 })
                 .collect();
-            let launches = native::build_benchmark(
-                target,
-                &dir,
-                &outputs,
-                &tools,
-                true,
-                &mut |dir, program, args| report.command(dir, program, args).map(|_| ()),
-            )
-            .unwrap();
-            for launch in launches {
-                for size in [0_u64, 1, 2, 9, 100, 1_000_000, 100_000_000] {
-                    let mut args = launch.first.clone();
-                    args.push(size.to_string());
-                    let args: Vec<_> = args.iter().map(String::as_str).collect();
-                    let actual = report
-                        .command(&launch.dir, launch.program.to_str().unwrap(), &args)
-                        .unwrap();
-                    assert_eq!(
-                        actual,
-                        format!("{}\n", size * size.saturating_sub(1) / 2),
-                        "{target:?} {} n={size}",
-                        engine(launch.variant)
-                    );
-                    println!(
-                        "{} {} n={size}: exact digest verified",
-                        canoa_project::target_name(target),
-                        engine(launch.variant)
-                    );
+            let generated = root
+                .join("target/float-loop-check")
+                .join(canoa_project::target_name(target));
+            let project = floating_project(&root, target);
+            native::write_project(&generated, &project).unwrap();
+            for (path, files, reference) in [(&dir, &outputs, true), (&generated, &project, false)]
+            {
+                let launches = native::build_benchmark(
+                    target,
+                    path,
+                    files,
+                    &tools,
+                    reference,
+                    &mut |dir, program, args| report.command(dir, program, args).map(|_| ()),
+                )
+                .unwrap();
+                let kind = if reference { "reference" } else { "generated" };
+                for launch in launches {
+                    for size in [0_u64, 1, 2, 9, 100, 1_000_000, 100_000_000] {
+                        let mut args = launch.first.clone();
+                        args.push(size.to_string());
+                        let args: Vec<_> = args.iter().map(String::as_str).collect();
+                        let actual = report
+                            .command(&launch.dir, launch.program.to_str().unwrap(), &args)
+                            .unwrap();
+                        assert_eq!(
+                            actual,
+                            format!("{}\n", size * size.saturating_sub(1) / 2),
+                            "{kind} {target:?} {} n={size}",
+                            engine(launch.variant)
+                        );
+                        println!(
+                            "{kind} {} {} n={size}: exact digest verified",
+                            canoa_project::target_name(target),
+                            engine(launch.variant)
+                        );
+                    }
                 }
             }
             for path in files(&dir).unwrap() {

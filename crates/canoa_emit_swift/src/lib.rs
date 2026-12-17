@@ -1769,6 +1769,7 @@ impl<'a> Body<'a> {
             // `int(x)` of an `int` is `x`: M1 has no other whole-number type.
             Intrinsic::IntConstruct => self.expr(w, arg(call, 0)),
             Intrinsic::IntMIN => w.text("-9007199254740991"),
+            Intrinsic::IntParse => self.call_form(w, "cnParseInt", args),
             Intrinsic::IntMAX => w.text("9007199254740991"),
             Intrinsic::IntDiv if call.mark.zero_test => self.call_form(w, "cnIntDiv", args),
             Intrinsic::IntDiv => self.infix(w, args[0], "/", args[1], true),

@@ -178,6 +178,18 @@ function cn_mul(a: number, b: number): number {
   return p;
 }
 
+/** NUM5 requires the entire decimal text. Normalize negative zero to the one integer zero. */
+export function cn_parseInt(text: string): number | undefined {
+  const start = text.charCodeAt(0) === 45 ? 1 : 0;
+  if (start === text.length) return undefined;
+  for (let i = start; i < text.length; i++) {
+    const digit = text.charCodeAt(i);
+    if (digit < 48 || digit > 57) return undefined;
+  }
+  const n = Number(text);
+  return Number.isSafeInteger(n) ? n + 0 : undefined;
+}
+
 /** `a ** b` on two `int`: exact; traps for a negative exponent and when the result leaves the range. */
 export function cn_intPow(a: number, b: number): number {
   if (b < 0) cn_trap("negative exponent");

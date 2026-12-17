@@ -1381,6 +1381,16 @@ impl<'a, 'b> Visitor<'a, 'b> {
             .iter()
             .map(|arg| arg.as_value().expect("validated value argument"))
             .collect::<Vec<_>>();
+        if key == Intrinsic::IntParse {
+            require(args.len() == 1 && c.type_args.is_empty(), "V3", e.origin);
+            self.is(args[0].ty, Type::String, args[0].origin);
+            require(
+                matches!(self.ty(e.ty, e.origin), Type::Optional(inner) if self.ir.types[*inner] == Type::Int),
+                "V3",
+                e.origin,
+            );
+            return;
+        }
         let count = match key {
             Intrinsic::CorePrint
             | Intrinsic::IntConstruct
@@ -1413,6 +1423,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
         let result = match key {
             Intrinsic::CorePrint | Intrinsic::CoreAssert => Type::Void,
             Intrinsic::CoreTrap => Type::Never,
+            Intrinsic::IntParse => unreachable!("optional result handled above"),
             Intrinsic::IntConstruct
             | Intrinsic::IntMIN
             | Intrinsic::IntMAX

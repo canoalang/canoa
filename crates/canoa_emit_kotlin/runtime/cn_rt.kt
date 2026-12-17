@@ -303,6 +303,14 @@ fun cnIntMul(a: Long, b: Long): Long {
     return r
 }
 
+/** NUM5 excludes non-ASCII digits and the leading plus accepted by toLongOrNull. */
+fun cnParseInt(text: String): Long? {
+    val start = if (text.startsWith('-')) 1 else 0
+    if (start == text.length) return null
+    for (i in start until text.length) if (text[i] !in '0'..'9') return null
+    return text.toLongOrNull()?.takeIf { it in -CN_MAX_INT..CN_MAX_INT }
+}
+
 fun cnIntDiv(a: Long, b: Long): Long {
     if (b == 0L) cnTrap("division by zero")
     return a / b

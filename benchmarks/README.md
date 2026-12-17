@@ -26,8 +26,8 @@ and report are `target/bench/` and `target/bench/report.json`; explicit `--work-
 and `--json` override those paths. A missing workload remains `pending` and the
 command returns 1. Invalid names or incompatible case/mode options return 2.
 The floating-point loop now has a canonical Canoa program and native references.
-Its frontend dependencies remain unsupported, and the other 19 programs are
-missing, so the inventory cannot report a passing benchmark run. Reports retain raw attempts, derived statistics, build
+The generated and reference programs share an exact digest test. The other 19
+workloads still need programs. Reports retain raw attempts, derived statistics, build
 commands and streams, input hashes and detected input changes. Fixed-host and
 same-CPU baseline checks are explicitly unverified, even if diagnostic ratios
 fit a budget. A changed input fails the result while preserving its initial hash.
@@ -38,9 +38,8 @@ marked input cache, removing stale files and refusing unowned destinations.
 
 ## Workload ownership
 
-All generated/native measurements below remain pending. The floating-point loop
-has sources and independently verified native references; its Canoa build fails
-on the current array/optional frontend support. Other workloads still need sources. The owner column names
+Official measurements remain pending. The [floating-point loop](numeric-loop-float/)
+checks the generated code and native references on all four targets. The owner column names
 the implementation cards needed for the feature; M2-05 owns the harness and
 M2-18 owns the M2 performance audit. TS means each of Node and Bun; Swift must
 also be measured on macOS. Limits are time and memory ratios, not milliseconds.

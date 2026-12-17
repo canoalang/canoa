@@ -3276,19 +3276,20 @@ mod tests {
             [
                 "int None None",
                 "construct Some(DeclIndex(0)) Some(\"int.construct\")",
+                "parse Some(DeclIndex(0)) Some(\"int.parse\")",
                 "MIN Some(DeclIndex(0)) Some(\"int.MIN\")",
                 "MAX Some(DeclIndex(0)) Some(\"int.MAX\")",
                 "div Some(DeclIndex(0)) Some(\"int.div\")",
                 "float None None",
-                "construct Some(DeclIndex(5)) Some(\"float.construct\")",
-                "NaN Some(DeclIndex(5)) Some(\"float.NaN\")",
-                "Infinity Some(DeclIndex(5)) Some(\"float.Infinity\")",
+                "construct Some(DeclIndex(6)) Some(\"float.construct\")",
+                "NaN Some(DeclIndex(6)) Some(\"float.NaN\")",
+                "Infinity Some(DeclIndex(6)) Some(\"float.Infinity\")",
                 "Math None None",
-                "floor Some(DeclIndex(9)) Some(\"math.floor\")",
-                "ceil Some(DeclIndex(9)) Some(\"math.ceil\")",
-                "trunc Some(DeclIndex(9)) Some(\"math.trunc\")",
-                "round Some(DeclIndex(9)) Some(\"math.round\")",
-                "sqrt Some(DeclIndex(9)) Some(\"math.sqrt\")",
+                "floor Some(DeclIndex(10)) Some(\"math.floor\")",
+                "ceil Some(DeclIndex(10)) Some(\"math.ceil\")",
+                "trunc Some(DeclIndex(10)) Some(\"math.trunc\")",
+                "round Some(DeclIndex(10)) Some(\"math.round\")",
+                "sqrt Some(DeclIndex(10)) Some(\"math.sqrt\")",
             ]
         "#]]
         .assert_debug_eq(&decls);
