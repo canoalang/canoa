@@ -648,7 +648,7 @@
         "A generic collection helper with a record payload behaves identically on four targets. Bad calls fail in Canoa before native compilation.",
         "A signature change invalidates importers. Capture emitted size for C-13."
       ],
-      "progress": "Partial local implementation: native generic functions and private/exported generic records and enums preserve applied payloads, copies, equality, Display bounds, optional rules and caller dictionary indices across all four targets. Generic Show/Inner templates are emitted per declaration without expanding applied type families. Contextual generic record literal inference, distinct char values and scalar ordering pass focused tests and strict native probes. LSP invalidation, declaration mirrors and real VS Code suggestions pass locally. Methods, other capabilities, defaults, phantom/recursive generic source declarations and native public generic types remain outstanding."
+      "progress": "Partial local implementation: native generic functions, Comparable and Hashable generic constraints (CN2501), user impl blocks (self/&self methods, static impl functions, impl const constant & lazy bindings for generic & non-generic owners), optional/default/rest parameters (CN2602/CN2603/CN2605), and private/exported generic records and enums preserve applied payloads, copies, equality, Display bounds, optional rules and caller dictionary indices across all four targets. Generic Show/Inner templates are emitted per declaration without expanding applied type families. Contextual generic record literal inference, distinct char values and scalar ordering pass focused tests and strict native probes. LSP invalidation, declaration mirrors and real VS Code suggestions pass locally. Phantom/recursive generic source declarations, impl Trait for Type / impl on type aliases, native public generic types, and emitted size capture for C-13 remain open."
     },
     {
       "id": "M2-11",
@@ -715,7 +715,8 @@
       "accept": [
         "Goldens verify order and lookup across all runtimes with Unicode edge cases. No source alias leaks after a value leaves the map.",
         "Compare map-cache results with its reference."
-      ]
+      ],
+      "progress": "Partial local implementation: ordered Map<K, V> and Set<T> with Hashable key/element constraints, insertion-order preserving update/delete+reinsert, Optional value collapse, structural Copy, order-independent Eq, Display formatting, for..of snapshot iteration, and constraint-not-met/map-index diagnostics pass across all four targets in three modes. Map.forEach/Set.forEach (awaiting M2-13 function values), m.get(k)! mutating place writeback, and the map-cache benchmark comparison remain open."
     },
     {
       "id": "M2-13",
