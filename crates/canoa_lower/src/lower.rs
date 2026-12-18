@@ -117,9 +117,23 @@ pub(crate) fn lower(
                 format_own.insert((def, kind), i::ItemId(index));
                 index += 1;
             }
+        } else if let h::ItemKind::Fn { sig, .. } = &item.kind {
+            if let Some(decl) = item.decl {
+                let def = h::DefId { file, decl };
+                own.insert(def, i::ItemId(index));
+                index += 1;
+                for (param_index, param) in sig.params.iter().enumerate() {
+                    if param.default.is_some() {
+                        default_own.insert((def, param_index as u32), i::ItemId(index));
+                        index += 1;
+                    }
+                }
+            } else {
+                index += 1;
+            }
         } else if matches!(
             item.kind,
-            h::ItemKind::Fn { .. } | h::ItemKind::Const { .. } | h::ItemKind::Let { .. }
+            h::ItemKind::Const { .. } | h::ItemKind::Let { .. }
         ) {
             if let Some(decl) = item.decl {
                 own.insert(h::DefId { file, decl }, i::ItemId(index));
@@ -452,6 +466,72 @@ pub(crate) fn lower(
             kind,
             origin: i::Origin::Source(hir.index.items[id]),
         });
+        if let h::ItemKind::Fn { sig, .. } = &item.kind
+            && let Some(def) = def
+        {
+            let h::DefKind::Fn {
+                type_params,
+                params: param_tys,
+                ..
+            } = &sigs.defs[&def].kind
+            else {
+                unreachable!()
+            };
+            let vis = if sigs.defs[&def].vis == h::Vis::Private {
+                i::Vis::Private
+            } else {
+                i::Vis::Export
+            };
+            let fn_type_params = generic_parameters(type_params);
+            let owner_name = sigs.defs[&def]
+                .owner
+                .map(|owner| sigs.defs[&owner].name.as_ref());
+            for (param_index, param) in sig.params.iter().enumerate() {
+                if let Some(default_body) = param.default {
+                    let result = ctx.type_of(&param_tys[param_index].ty);
+                    let mut d_ctx = Function::new(&mut ctx, default_body);
+                    let root = d_ctx.body.root;
+                    let origin = i::Origin::Made(d_ctx.spans.exprs[root]);
+                    let mut stmts = Vec::new();
+                    let value = d_ctx.expr(root, &mut stmts, true);
+                    stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
+                    let func = i::Func {
+                        type_params: fn_type_params.clone(),
+                        name: param_default_name(
+                            owner_name,
+                            hir.names.name(item.name),
+                            param_index as u32,
+                        ),
+                        vis,
+                        params: Vec::new(),
+                        result,
+                        is_async: false,
+                        isolation: if facts
+                            .free
+                            .contains(&h::FnKey::Default(def, param_index as u32))
+                        {
+                            i::Isolation::Nonisolated
+                        } else {
+                            i::Isolation::MainActor
+                        },
+                        kotlin_inline: false,
+                        owner: None,
+                        method: false,
+                        locals: d_ctx.locals,
+                        labels: d_ctx.labels,
+                        body: i::Block { stmts },
+                    };
+                    assert_eq!(
+                        ctx.default_own[&(def, param_index as u32)].index(),
+                        ctx.out.items.len()
+                    );
+                    ctx.out.items.push(i::Item {
+                        kind: i::ItemKind::Fn(func),
+                        origin,
+                    });
+                }
+            }
+        }
         if sigs.entry == Some(file)
             && hir.names.name(item.name) == "main"
             && matches!(item.kind, h::ItemKind::Fn { .. })
@@ -1424,6 +1504,83 @@ impl Module<'_> {
         i::ItemRef::Other(id)
     }
 
+    fn param_default(&mut self, def: h::DefId, param: u32) -> i::ItemRef {
+        if def.file == self.file {
+            return i::ItemRef::Own(self.default_own[&(def, param)]);
+        }
+        if let Some(id) = self.default_other.get(&(def, param)) {
+            return i::ItemRef::Other(*id);
+        }
+        let signature = &self.sigs.defs[&def];
+        let h::DefKind::Fn {
+            type_params,
+            params,
+            ..
+        } = &signature.kind
+        else {
+            unreachable!()
+        };
+        let owner_name = signature
+            .owner
+            .map(|owner| self.sigs.defs[&owner].name.as_ref());
+        let name = param_default_name(owner_name, &signature.name, param);
+        let result = params[param as usize].ty.clone();
+        let result = self.type_of(&result);
+        let fn_type_params = generic_parameters(type_params);
+        let (module, source) = self.sigs.modules[&def.file].clone();
+        let id = self.out.others.push(i::OtherItem {
+            local_name: None,
+            module: module.clone(),
+            source: source.clone(),
+            kind: i::OtherKind::Fn(i::Func {
+                type_params: fn_type_params,
+                name,
+                vis: i::Vis::Export,
+                params: Vec::new(),
+                result,
+                is_async: false,
+                isolation: if self.facts.free.contains(&h::FnKey::Default(def, param)) {
+                    i::Isolation::Nonisolated
+                } else {
+                    i::Isolation::MainActor
+                },
+                kotlin_inline: false,
+                owner: None,
+                method: false,
+                locals: IdVec::new(),
+                labels: IdVec::new(),
+                body: i::Block::default(),
+            }),
+        });
+        self.default_other.insert((def, param), id);
+        self.add_import(module, source, i::ImportName::Item(id));
+        i::ItemRef::Other(id)
+    }
+
+    fn subst(&mut self, ty: i::TypeId, args: &[i::TypeId]) -> i::TypeId {
+        if args.is_empty() {
+            return ty;
+        }
+        let mapped = match self.out.types[ty].clone() {
+            i::Type::Param(index) => return args[index as usize],
+            i::Type::Optional(inner) => i::Type::Optional(self.subst(inner, args)),
+            i::Type::Array(inner) => i::Type::Array(self.subst(inner, args)),
+            i::Type::Tuple(parts) => {
+                i::Type::Tuple(parts.into_iter().map(|t| self.subst(t, args)).collect())
+            }
+            i::Type::Named { decl, args: inner } => i::Type::Named {
+                decl,
+                args: inner.into_iter().map(|t| self.subst(t, args)).collect(),
+            },
+            i::Type::Shape { shape, args: inner } => i::Type::Shape {
+                shape,
+                args: inner.into_iter().map(|t| self.subst(t, args)).collect(),
+            },
+            _ => return ty,
+        };
+        intern(&mut self.out, mapped)
+    }
+
     fn add_import(&mut self, module: Box<str>, source: Box<str>, name: i::ImportName) {
         if let Some(import) = self
             .out
@@ -1719,6 +1876,20 @@ fn default_name(ty: &str, field: &str) -> i::Name {
         ty: ty.into(),
         field: field.into(),
     })
+}
+
+fn param_default_name(owner: Option<&str>, fn_name: &str, index: u32) -> i::Name {
+    let name: Box<str> = if let Some(owner) = owner {
+        format!(
+            "{}_{}",
+            owner.replace('_', "_0"),
+            fn_name.replace('_', "_0")
+        )
+        .into()
+    } else {
+        fn_name.into()
+    };
+    i::Name::Made(i::MadeName::DefaultParam { name, index })
 }
 
 fn copy_head(ty: i::TypeId, name: &str, vis: i::Vis, origin: i::Origin) -> i::Func {
@@ -2624,8 +2795,56 @@ impl<'a, 'b> Function<'a, 'b> {
             };
             values.push(i::Arg::Value(value));
         }
-        for arg in args {
-            let h::Arg::Value(id) = arg else {
+        let param_sigs = match &sig.kind {
+            h::DefKind::Fn { params, .. } | h::DefKind::ExternFn { params, .. } => params.clone(),
+            _ => unreachable!(),
+        };
+        let has_rest = param_sigs.last().is_some_and(|p| p.rest);
+        let fixed_len = if has_rest {
+            param_sigs.len() - 1
+        } else {
+            param_sigs.len()
+        };
+        let call_type_args: Vec<i::TypeId> = self
+            .typed
+            .type_args
+            .get(&id)
+            .map(|arguments| {
+                arguments
+                    .iter()
+                    .map(|ty| self.ctx.type_ids[ty.index()])
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut call_hidden = Vec::new();
+        if !call_type_args.is_empty() {
+            let h::DefKind::Fn { type_params, .. } = &sig.kind else {
+                unreachable!()
+            };
+            for (index, parameter) in generic_parameters(type_params).iter().enumerate() {
+                for need in &parameter.needs {
+                    let of = call_type_args[index];
+                    let i::HiddenKind::Derived(kind) = need.kind;
+                    let item = match kind {
+                        i::DerivedKind::Eq => self.ctx.eq_fns.get(&of).copied(),
+                        i::DerivedKind::Show | i::DerivedKind::Inner => {
+                            self.ctx.format_reference(kind, of)
+                        }
+                        _ => None,
+                    };
+                    call_hidden.push(i::HiddenArg {
+                        type_args: Vec::new(),
+                        kind: need.kind,
+                        of,
+                        item,
+                        hidden: Vec::new(),
+                    });
+                }
+            }
+        }
+        let provided_fixed = args.len().min(fixed_len);
+        for arg in &args[..provided_fixed] {
+            let h::Arg::Value(id) = *arg else {
                 unreachable!("M1 arguments are values")
             };
             let value = self.expr(id, out, false);
@@ -2646,39 +2865,92 @@ impl<'a, 'b> Function<'a, 'b> {
             };
             values.push(i::Arg::Value(value));
         }
+        if operation != Some(i::Intrinsic::CoreAssert)
+            && !matches!(key, Some("array.slice" | "array.join"))
+        {
+            for (p_idx, param_sig) in param_sigs
+                .iter()
+                .enumerate()
+                .take(fixed_len)
+                .skip(provided_fixed)
+            {
+                let param_ty = self.ctx.type_of(&param_sig.ty);
+                let param_ty = self.ctx.subst(param_ty, &call_type_args);
+                if param_sig.optional {
+                    values.push(i::Arg::Value(i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Null),
+                        ty: param_ty,
+                        origin,
+                    }));
+                } else {
+                    let default_item = self.ctx.param_default(def, p_idx as u32);
+                    let mut d_call = call(i::Callee::Fn(default_item), Vec::new(), false, false);
+                    d_call.type_args = call_type_args.clone();
+                    d_call.hidden = call_hidden.clone();
+                    let expr = i::Expr {
+                        kind: i::ExprKind::Call(d_call),
+                        ty: param_ty,
+                        origin,
+                    };
+                    let expr = self.temp(expr, out);
+                    values.push(i::Arg::Value(expr));
+                }
+            }
+        }
+        if has_rest {
+            let rest_ty = self.ctx.type_of(&param_sigs[fixed_len].ty);
+            let rest_ty = self.ctx.subst(rest_ty, &call_type_args);
+            let rest_args = &args[provided_fixed..];
+            let expr = if rest_args.len() == 1
+                && let h::Arg::Spread(spread_id) = rest_args[0]
+            {
+                let v = self.expr(spread_id, out, false);
+                if self.ctx.out.types[v.ty] == i::Type::Never {
+                    return v;
+                }
+                v
+            } else {
+                let mut parts = Vec::with_capacity(rest_args.len());
+                for arg in rest_args {
+                    match *arg {
+                        h::Arg::Value(id) => {
+                            let v = self.expr(id, out, true);
+                            if self.ctx.out.types[v.ty] == i::Type::Never {
+                                return v;
+                            }
+                            parts.push(i::ArrayPart::Elem(v));
+                        }
+                        h::Arg::Spread(id) => {
+                            let v = self.expr(id, out, true);
+                            if self.ctx.out.types[v.ty] == i::Type::Never {
+                                return v;
+                            }
+                            parts.push(i::ArrayPart::Spread(v));
+                        }
+                        h::Arg::Mut(_) => unreachable!("rest argument has no &"),
+                    }
+                }
+                i::Expr {
+                    kind: i::ExprKind::Array(parts),
+                    ty: rest_ty,
+                    origin,
+                }
+            };
+            let expr = if simple(&expr) {
+                expr
+            } else {
+                self.temp(expr, out)
+            };
+            values.push(i::Arg::Value(expr));
+        }
         if operation == Some(i::Intrinsic::CoreAssert) {
             values.truncate(1);
         }
         let div = key == Some("int.div");
         let mut invocation = call(callee_kind, values, div, div);
-        if let Some(arguments) = self.typed.type_args.get(&id) {
-            invocation.type_args = arguments
-                .iter()
-                .map(|ty| self.ctx.type_ids[ty.index()])
-                .collect();
-            let h::DefKind::Fn { type_params, .. } = &sig.kind else {
-                unreachable!()
-            };
-            for (index, parameter) in generic_parameters(type_params).iter().enumerate() {
-                for need in &parameter.needs {
-                    let of = invocation.type_args[index];
-                    let i::HiddenKind::Derived(kind) = need.kind;
-                    let item = match kind {
-                        i::DerivedKind::Eq => self.ctx.eq_fns.get(&of).copied(),
-                        i::DerivedKind::Show | i::DerivedKind::Inner => {
-                            self.ctx.format_reference(kind, of)
-                        }
-                        _ => None,
-                    };
-                    invocation.hidden.push(i::HiddenArg {
-                        type_args: Vec::new(),
-                        kind: need.kind,
-                        of,
-                        item,
-                        hidden: Vec::new(),
-                    });
-                }
-            }
+        if !call_type_args.is_empty() {
+            invocation.type_args = call_type_args;
+            invocation.hidden = call_hidden;
         }
         if operation == Some(i::Intrinsic::StringConstruct) {
             invocation.type_args.clear();

@@ -1,0 +1,25 @@
+import { greet, sumFrom, collect, Acc } from "./library"
+
+export fn main() {
+  print(greet())
+  print(greet("Ada"))
+  print(greet("Ada", "Dr"))
+  print(greet("Ada", null, "a", "b"))
+  const extra = ["x", "y"]
+  print(greet("Ada", "Ms", ...extra))
+  print(greet("Ada", "Mx", "z", ...extra))
+
+  print(`${sumFrom()}`)
+  print(`${sumFrom(5, 1, 2, 3)}`)
+  const nums = [4, 5]
+  print(`${sumFrom(1, ...nums)}`)
+
+  const xs = collect(10, 20, 30)
+  print(`${xs.length} ${xs[0]} ${xs[2]}`)
+  const ys = collect("a", ...extra)
+  print(ys.join("-"))
+
+  print(`${Acc.init().value} ${Acc.init(42).value}`)
+  const acc = Acc.init()
+  print(`${acc.addAll()} ${acc.addAll(2, 3, 4)}`)
+}

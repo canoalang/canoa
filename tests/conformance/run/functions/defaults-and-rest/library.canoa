@@ -1,0 +1,39 @@
+fn nextBase(): int {
+  return 100
+}
+
+export fn greet(name: string = "world", title?: string, ...tags: string[]): string {
+  const head = title != null ? `${title} ${name}` : name
+  if (tags.length == 0) {
+    return head
+  }
+  return `${head} [${tags.join(",")}]`
+}
+
+export fn sumFrom(base: int = nextBase(), ...nums: int[]): int {
+  let total = base
+  for (const n of nums) {
+    total += n
+  }
+  return total
+}
+
+export fn collect<T>(first: T, ...rest: T[]): T[] {
+  return [first, ...rest]
+}
+
+export type Acc = { value: int }
+
+impl Acc {
+  fn init(start: int = 10): Acc {
+    return { value: start }
+  }
+
+  fn addAll(self, bonus: int = 1, ...more: int[]): int {
+    let total = self.value + bonus
+    for (const n of more) {
+      total += n
+    }
+    return total
+  }
+}

@@ -759,16 +759,8 @@ impl<'a> Builder<'a> {
             let rest = self.token(param, K::Dot3).is_some();
             let optional = self.token(param, K::Question).is_some();
             let default = self.node_after(param, K::Eq);
-            if user {
-                if written == Written::Mut {
-                    self.later(param, "An `&` parameter");
-                } else if rest {
-                    self.later(param, "A rest parameter");
-                } else if optional {
-                    self.later(param, "An optional parameter");
-                } else if default.is_some() {
-                    self.later(param, "A default value");
-                }
+            if user && written == Written::Mut {
+                self.later(param, "An `&` parameter");
             }
             let pattern = self.child(param, is_pattern_kind);
             let name_token = pattern
@@ -781,7 +773,17 @@ impl<'a> Builder<'a> {
             let ty = match self.child(param, is_type_kind) {
                 Some(ty) => {
                     let ty = self.ty(ty);
-                    if optional && self.prelude {
+                    if optional {
+                        if matches!(self.types[ty], TypeExpr::Optional(_)) {
+                            self.report(
+                                param,
+                                diag(
+                                    "nested-optional",
+                                    self.type_spans[ty],
+                                    "An optional parameter cannot have an optional inner type.",
+                                ),
+                            );
+                        }
                         let span = self.type_spans[ty];
                         self.type_spans.push(span);
                         self.types.push(TypeExpr::Optional(ty))
@@ -809,15 +811,21 @@ impl<'a> Builder<'a> {
                 name: name.map(|(symbol, _)| self.names.name(symbol).into()),
                 ty: self.text(ty),
                 written,
+                optional,
                 has_default: optional || default.is_some(),
                 rest,
                 marks: Marks::default(),
+            });
+            let default = default.map(|value| {
+                let mut body = BodyB::default();
+                let root = self.expr(&mut body, value);
+                self.finish(body, root)
             });
             decls.push(ParamDecl {
                 name: name.map(|(symbol, _)| symbol),
                 ty,
                 written,
-                default: None,
+                default,
                 rest,
             });
             patterns.push((pattern, self.span(param), written));
@@ -3600,6 +3608,7 @@ mod tests {
                                         args: [],
                                     },
                                     written: Plain,
+                                    optional: false,
                                     has_default: false,
                                     rest: false,
                                     marks: Marks(
@@ -3617,6 +3626,7 @@ mod tests {
                                         args: [],
                                     },
                                     written: Plain,
+                                    optional: false,
                                     has_default: false,
                                     rest: false,
                                     marks: Marks(

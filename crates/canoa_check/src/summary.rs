@@ -155,6 +155,7 @@ pub struct ParamText {
     pub name: Option<Box<str>>,
     pub ty: TypeText,
     pub written: Written,
+    pub optional: bool,
     pub has_default: bool,
     pub rest: bool,
     pub marks: Marks,

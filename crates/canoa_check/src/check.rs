@@ -167,8 +167,8 @@ pub fn check(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Con
     for (id, item) in hir.items.iter() {
         if let crate::ItemKind::Fn { sig, body } = &item.kind {
             let def = item.decl.map(|decl| DefId { file, decl });
-            let expected = def
-                .and_then(|def| signatures.defs.get(&def))
+            let fn_sig = def.and_then(|def| signatures.defs.get(&def));
+            let expected = fn_sig
                 .and_then(|sig| match &sig.kind {
                     crate::DefKind::Fn { result, .. } => Some(result.clone()),
                     _ => None,
@@ -176,6 +176,19 @@ pub fn check(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Con
                 .unwrap_or(crate::Ty::Void);
             let result = checker.table.ty(&expected);
             checker.body(*body, Some(id), result, sig.result.is_some());
+            for (index, param) in sig.params.iter().enumerate() {
+                if let Some(default_body) = param.default {
+                    let param_expected = fn_sig
+                        .and_then(|sig| match &sig.kind {
+                            DefKind::Fn { params, .. } => params.get(index).map(|p| &p.ty),
+                            _ => None,
+                        })
+                        .cloned()
+                        .unwrap_or(crate::Ty::Error);
+                    let param_ty = checker.table.ty(&param_expected);
+                    checker.body(default_body, Some(id), param_ty, true);
+                }
+            }
         } else if let ItemKind::Test { body, .. } = &item.kind {
             let result = checker.table.put(TypeData::Void);
             checker.body(*body, Some(id), result, false);
@@ -566,7 +579,8 @@ impl<'a> Checker<'a> {
             item,
         );
         if let Some(item) = item
-            && let ItemKind::Fn { sig, .. } = &self.hir.items[item].kind
+            && let ItemKind::Fn { sig, body: fn_body } = &self.hir.items[item].kind
+            && id == *fn_body
         {
             let fn_def = self.hir.items[item].decl.map(|decl| DefId {
                 file: self.file,
@@ -613,11 +627,10 @@ impl<'a> Checker<'a> {
                 check.bind(*pat, ty, None);
             }
         }
-        let initializer = item.is_some_and(|item| {
-            matches!(
-                self.hir.items[item].kind,
-                ItemKind::Const { .. } | ItemKind::Let { .. } | ItemKind::Record { .. }
-            )
+        let initializer = item.is_some_and(|item| match &self.hir.items[item].kind {
+            ItemKind::Const { .. } | ItemKind::Let { .. } | ItemKind::Record { .. } => true,
+            ItemKind::Fn { body: fn_body, .. } => id != *fn_body,
+            _ => false,
         });
         let expected = initializer
             .then_some(result)
@@ -691,6 +704,13 @@ impl<'a> Checker<'a> {
                                 .iter()
                                 .position(|field| field.default == Some(id))
                                 .expect("field default body") as u32,
+                        ),
+                        ItemKind::Fn { sig, body: fn_body } if *fn_body != id => FnKey::Default(
+                            def,
+                            sig.params
+                                .iter()
+                                .position(|param| param.default == Some(id))
+                                .expect("param default body") as u32,
                         ),
                         _ => FnKey::Def(def),
                     }
@@ -2064,6 +2084,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         "use-before-declaration",
                         self.spans.exprs[id],
                         format!("`{spelling}` is used before its declaration on line `{line}`."),
+                    );
+                } else if self.item.is_some_and(|item| {
+                    matches!(
+                        &self.hir.items[item].kind,
+                        ItemKind::Fn { sig, body: fn_body }
+                            if !std::ptr::eq(self.body, &self.hir.bodies[*fn_body])
+                                && sig.params.iter().any(|p| p.name == Some(name))
+                    )
+                }) {
+                    self.error(
+                        "default-names-parameter",
+                        self.spans.exprs[id],
+                        format!("A default value cannot name the parameter `{spelling}`."),
                     );
                 } else {
                     let candidates = self.variant_candidates(&spelling);
@@ -3743,42 +3776,102 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
             }
         }
+        let param_sigs = def.and_then(|def| match &self.sigs.defs[&def].kind {
+            DefKind::Fn { params, .. } | DefKind::ExternFn { params, .. } => {
+                Some(params.as_slice())
+            }
+            _ => None,
+        });
+        let has_rest = param_sigs.is_some_and(|s| s.last().is_some_and(|p| p.rest));
+        let fixed_len = if has_rest && !params.is_empty() {
+            params.len() - 1
+        } else {
+            params.len()
+        };
         let min = match intrinsic {
             Some("core.assert") => 1,
             Some("array.slice" | "array.join") => 0,
-            _ => params.len(),
+            _ => param_sigs.map_or(fixed_len, |s| {
+                s[..fixed_len].iter().take_while(|p| !p.has_default).count()
+            }),
         };
-        if args.len() < min || args.len() > params.len() {
+        if args.len() < min || (!has_rest && args.len() > fixed_len) {
             self.error(
                 "argument-count",
                 span,
                 format!(
                     "This call takes {} arguments, and {} are given.",
-                    params.len(),
+                    if has_rest {
+                        format!("at least {min}")
+                    } else {
+                        fixed_len.to_string()
+                    },
                     args.len()
                 ),
             );
         }
+        if let Some(def) = def
+            && !def.file.is_declaration()
+            && let Some(sigs) = param_sigs
+        {
+            for (index, param) in sigs[..fixed_len].iter().enumerate() {
+                if index >= args.len() && param.has_default && !param.optional {
+                    self.call_fact((FnKey::Default(def, index as u32), span));
+                }
+            }
+        }
+        let rest_array = has_rest.then(|| params[fixed_len]);
+        let rest_elem = rest_array.map(|array| match self.table.values[array] {
+            TypeData::Array(elem) => elem,
+            _ => self.table.put(TypeData::Error),
+        });
+        let count = args.len();
         for (n, arg) in args.iter().enumerate() {
             let value = arg_expr(arg);
-            if !matches!(arg, Arg::Value(_)) {
-                if intrinsic.is_some_and(|key| {
-                    key.starts_with("array.") || key == "int.parse" || key.starts_with("result.")
-                }) {
-                    let (code, message) = if matches!(arg, Arg::Mut(_)) {
-                        ("amp-not-expected", "This argument is a value, without `&`.")
-                    } else {
-                        (
-                            "spread-argument",
-                            "This parameter takes one value, without a spread.",
-                        )
-                    };
-                    self.error(code, self.spans.exprs[value], message);
-                    self.value(value, None);
-                    continue;
+            if has_rest && n >= fixed_len {
+                match arg {
+                    Arg::Value(v) => {
+                        if let Some(&found) = checked_arguments.get(v) {
+                            let converted =
+                                rest_elem.map_or(found, |want| self.coerce(*v, found, want));
+                            self.out.exprs[*v] = converted;
+                        } else {
+                            self.value(*v, rest_elem);
+                        }
+                    }
+                    Arg::Spread(v) => {
+                        if n + 1 != count {
+                            self.error(
+                                "spread-argument",
+                                self.spans.exprs[*v],
+                                "A rest spread must be the last argument.",
+                            );
+                        }
+                        self.value(*v, rest_array);
+                    }
+                    Arg::Mut(v) => {
+                        self.value(*v, rest_elem);
+                        self.error(
+                            "amp-not-expected",
+                            self.spans.exprs[*v],
+                            "This argument is a value, without `&`.",
+                        );
+                    }
                 }
-                self.diagnostics
-                    .push(unsupported(self.spans.exprs[value], "This argument form"));
+                continue;
+            }
+            if !matches!(arg, Arg::Value(_)) {
+                let (code, message) = if matches!(arg, Arg::Mut(_)) {
+                    ("amp-not-expected", "This argument is a value, without `&`.")
+                } else {
+                    (
+                        "spread-argument",
+                        "This parameter takes one value, without a spread.",
+                    )
+                };
+                self.error(code, self.spans.exprs[value], message);
+                self.value(value, None);
+                continue;
             }
             let expected = params
                 .get(n)

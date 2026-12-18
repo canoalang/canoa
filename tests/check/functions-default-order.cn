@@ -1,0 +1,7 @@
+fn bad(a: int = 1, b: int): int { //~ default-order
+  return a + b
+}
+
+export fn main() {
+  print(`${bad(1, 2)}`)
+}

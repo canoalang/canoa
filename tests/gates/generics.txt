@@ -1,6 +1,10 @@
 conformance/run/functions/generic-functions
+conformance/run/functions/defaults-and-rest
 conformance/run/types/generic-comparable
 conformance/run/types/impl-methods
+check/functions-default-order.cn
+check/functions-rest-parameter.cn
+check/functions-default-names-parameter.cn
 check/types-generic-functions.cn
 check/types-generic-capabilities.cn
 check/types-impl-call-forms.cn

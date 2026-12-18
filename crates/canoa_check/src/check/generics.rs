@@ -454,6 +454,7 @@ impl BodyCheck<'_, '_> {
                         name: field.name.clone(),
                         ty: field.ty.clone(),
                         written: crate::Written::Plain,
+                        optional: false,
                         has_default: false,
                         rest: false,
                         marks: crate::Marks::default(),

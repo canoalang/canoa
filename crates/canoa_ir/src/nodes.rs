@@ -58,6 +58,7 @@ pub enum MadeName {
     DerivedArg(u8),
     PatternParam { index: u32 },
     DefaultField { ty: Box<str>, field: Box<str> },
+    DefaultParam { name: Box<str>, index: u32 },
     Derived { kind: DerivedKind, of: DerivedOf },
 }
 
@@ -76,6 +77,7 @@ impl MadeName {
             MadeName::DerivedArg(index) => format!("cn_a{index}"),
             MadeName::PatternParam { index } => format!("cn_arg{index}"),
             MadeName::DefaultField { ty, field } => format!("cn_default_{ty}_{field}"),
+            MadeName::DefaultParam { name, index } => format!("cn_default_{name}_{index}"),
             MadeName::Derived { kind, of } => format!(
                 "cn_{}_{}",
                 match kind {

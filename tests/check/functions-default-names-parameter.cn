@@ -1,0 +1,7 @@
+fn bad(a: int, b: int = a): int { //~ default-names-parameter
+  return a + b
+}
+
+export fn main() {
+  print(`${bad(1)}`)
+}

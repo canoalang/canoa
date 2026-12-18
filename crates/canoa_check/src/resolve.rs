@@ -479,6 +479,7 @@ pub struct ParamTy {
     pub name: Box<str>,
     pub ty: Ty,
     pub written: Written,
+    pub optional: bool,
     pub has_default: bool,
     pub rest: bool,
     pub marks: Marks,
@@ -1680,11 +1681,51 @@ impl Types<'_> {
                         errors,
                     ),
                     written: param.written,
+                    optional: param.optional,
                     has_default: param.has_default,
                     rest: param.rest,
                     marks: param.marks,
                 });
                 let params: Vec<ParamTy> = params.collect();
+                if !def.file.is_declaration() {
+                    let mut seen_default = false;
+                    for (i, p) in params.iter().enumerate() {
+                        if p.rest {
+                            let valid = i + 1 == params.len()
+                                && matches!(p.ty, Ty::Array(_) | Ty::Error)
+                                && !p.has_default
+                                && p.written == Written::Plain;
+                            if !valid {
+                                errors.push(SigError {
+                                    diagnostic: diag(
+                                        "rest-parameter",
+                                        Span::default(),
+                                        "A rest parameter is the last parameter, has an array type, and has no default and no `&`.",
+                                    ),
+                                    at: SigPlace::Decl(def, DeclPart::ParamType(i as u32)),
+                                    label_at: Vec::new(),
+                                    edit_at: Vec::new(),
+                                });
+                            }
+                        } else if p.has_default {
+                            seen_default = true;
+                        } else if seen_default {
+                            errors.push(SigError {
+                                diagnostic: diag(
+                                    "default-order",
+                                    Span::default(),
+                                    format!(
+                                        "`{}` has no default and follows a parameter with one.",
+                                        p.name
+                                    ),
+                                ),
+                                at: SigPlace::Decl(def, DeclPart::ParamType(i as u32)),
+                                label_at: Vec::new(),
+                                edit_at: Vec::new(),
+                            });
+                        }
+                    }
+                }
                 let result = match &sig.result {
                     Some(result) => self.ty(result, &names, (def, DeclPart::Result), errors),
                     None => Ty::Void,

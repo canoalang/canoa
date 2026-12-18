@@ -1,0 +1,13 @@
+world
+Ada
+Dr Ada
+Ada [a,b]
+Ms Ada [x,y]
+Mx Ada [z,x,y]
+100
+11
+10
+3 10 30
+a-x-y
+10 42
+11 19

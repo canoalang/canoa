@@ -1,0 +1,7 @@
+export fn bad1(...xs: int[], last: int): int { //~ rest-parameter
+  return xs.length + last
+}
+
+export fn bad2(...x: int): int { //~ rest-parameter
+  return x
+}
