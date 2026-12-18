@@ -4246,10 +4246,13 @@ impl<'a, 'b> Function<'a, 'b> {
                 int,
             )));
         }
-        let callback_result = if key == "array.forEach" {
-            actual
-        } else {
-            boolean
+        let callback_result = match key {
+            "array.forEach" => actual,
+            "array.map" => match self.ctx.out.types[actual] {
+                i::Type::Array(mapped) => mapped,
+                _ => unreachable!("checked array result"),
+            },
+            _ => boolean,
         };
         let cb_call = i::Expr {
             kind: i::ExprKind::Call(call(i::Callee::Fn(cb_item), cb_args, false, false)),
@@ -4264,7 +4267,49 @@ impl<'a, 'b> Function<'a, 'b> {
                 origin,
             }
         };
-        let (accumulator, body, value) = if key == "array.forEach" {
+        let (accumulator, body, value) = if key == "array.map" {
+            let builder = new_local(self, actual, i::LocalKind::Temp, true);
+            out.push(stmt(
+                i::StmtKind::Let {
+                    local: builder,
+                    init: Some(i::Expr {
+                        kind: i::ExprKind::Array(Vec::new()),
+                        ty: actual,
+                        origin,
+                    }),
+                },
+                origin,
+            ));
+            let void = self.primitive(i::Type::Void);
+            let push = i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(i::Intrinsic::ArrayPush),
+                    vec![
+                        i::Arg::Mut(
+                            i::Place {
+                                root: i::Root::Local(builder),
+                                steps: Vec::new(),
+                            },
+                            i::MutPass::InPlace,
+                        ),
+                        i::Arg::Value(i::Expr {
+                            kind: i::ExprKind::Array(vec![i::ArrayPart::Elem(cb_call)]),
+                            ty: actual,
+                            origin,
+                        }),
+                    ],
+                    false,
+                    false,
+                )),
+                ty: void,
+                origin,
+            };
+            (
+                Some(builder),
+                vec![stmt(i::StmtKind::Expr(push), origin)],
+                None,
+            )
+        } else if key == "array.forEach" {
             (None, vec![stmt(i::StmtKind::Expr(cb_call), origin)], None)
         } else {
             let (ty, init) = match key {
@@ -4406,6 +4451,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 | "array.count"
                 | "array.findIndex"
                 | "array.find"
+                | "array.map"
         ) {
             return self.array_loop_call(callee, args, key, actual, want, out, store, origin);
         }

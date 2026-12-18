@@ -63,6 +63,9 @@ impl Array<T> {
   @intrinsic("array.every")
   fn every(self, @called f: (value: T, index: int) => bool): bool
 
+  @intrinsic("array.map")
+  fn map<U>(self, @called f: (value: T, index: int) => U): U[]
+
   @intrinsic("array.find")
   fn find(self, @called f: (value: T, index: int) => bool): T?
 

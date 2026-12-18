@@ -379,6 +379,11 @@ impl Table {
                 (&self.values[got], &self.values[want]),
                 (TypeData::Int, TypeData::Float)
             )
+            || matches!(
+                (&self.values[got], &self.values[want]),
+                (TypeData::Fn { params: a, .. }, TypeData::Fn { params: b, result, .. })
+                    if a == b && matches!(self.values[*result], TypeData::Error)
+            )
             || matches!(self.values[want], TypeData::Optional(inner)
                 if !matches!(self.values[got], TypeData::Optional(_)) && self.fits(got, inner))
     }
@@ -3014,6 +3019,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | "count"
                         | "findIndex"
                         | "find"
+                        | "map"
                 ) =>
             {
                 self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
@@ -3042,10 +3048,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     "first" | "last" | "pop" | "shift" | "min" | "max" => {
                         (Vec::new(), self.table.optional(element))
                     }
-                    "forEach" | "some" | "every" | "count" | "findIndex" | "find" => {
+                    "forEach" | "some" | "every" | "count" | "findIndex" | "find" | "map" => {
                         let void = self.table.put(TypeData::Void);
                         let bool_ty = self.table.put(TypeData::Bool);
-                        let callback_result = if word == "forEach" { void } else { bool_ty };
+                        let callback_result = match word.as_str() {
+                            "forEach" => void,
+                            // The lambda decides: `map` takes the callback's result type.
+                            "map" => self.table.put(TypeData::Error),
+                            _ => bool_ty,
+                        };
                         let callback = self.table.put(TypeData::Fn {
                             params: vec![element, int].into(),
                             result: callback_result,
@@ -3055,6 +3066,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             "forEach" => void,
                             "count" | "findIndex" => int,
                             "find" => self.table.optional(element),
+                            "map" => callback_result,
                             _ => bool_ty,
                         };
                         (vec![callback], result)
@@ -3976,6 +3988,22 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             DefKind::Fn { intrinsic, .. } => intrinsic.as_deref(),
             _ => None,
         });
+        if intrinsic == Some("array.map") && args.len() == 1 {
+            let argument = arg_expr(&args[0]);
+            self.value(argument, Some(params[0]));
+            // The callback keeps its own type: its result is the element type of the array.
+            self.out.exprs[argument] = self.out.uncoerced[argument];
+            let mapped = match self.table.values[self.out.uncoerced[argument]] {
+                TypeData::Fn { result, .. } => result,
+                _ => self.table.put(TypeData::Error),
+            };
+            self.callee = outer_callee;
+            return if matches!(self.table.values[mapped], TypeData::Error | TypeData::Void) {
+                self.table.put(TypeData::Error)
+            } else {
+                self.table.put(TypeData::Array(mapped))
+            };
+        }
         if matches!(
             intrinsic,
             Some("array.push" | "array.unshift" | "array.splice" | "array.concat")
