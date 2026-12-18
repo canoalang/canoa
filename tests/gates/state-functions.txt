@@ -1,2 +1,6 @@
 conformance/run/modules/private-state
 conformance/run/functions/local-lambdas
+conformance/run/functions/lambda-captures
+conformance/run/functions/function-values
+conformance/run/functions/for-each-callbacks
+conformance/run/functions/array-callbacks

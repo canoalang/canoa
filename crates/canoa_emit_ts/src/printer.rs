@@ -257,6 +257,20 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
 fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
     match ty {
         Type::Param(index) => return spell(&parameters[*index as usize].name),
+        Type::Fn { params, result } => {
+            let params: Vec<_> = params
+                .iter()
+                .enumerate()
+                .map(|(index, ty)| {
+                    format!("a{index}: {}", ts_type_in(ir, &ir.types[*ty], parameters))
+                })
+                .collect();
+            return format!(
+                "({}) => {}",
+                params.join(", "),
+                ts_type_in(ir, &ir.types[*result], parameters)
+            );
+        }
         Type::Void => "void",
         Type::Never => "never",
         Type::Bool => "boolean",
@@ -1958,6 +1972,7 @@ impl<'a> Printer<'a> {
         match &expr.kind {
             ExprKind::Exit(_) => unreachable!("legalize splits expression exits for TypeScript"),
             ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::FnRef(item) => w.text(&self.callee_name(*item)),
             ExprKind::Coalesce(left, right) => {
                 w.text("(");
                 self.expr(w, fx, left);
@@ -2138,6 +2153,7 @@ impl<'a> Printer<'a> {
             | ExprKind::Template(_)
             | ExprKind::Record { .. }
             | ExprKind::Try(_)
+            | ExprKind::FnRef(_)
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Tuple(_) => true,
@@ -2157,6 +2173,7 @@ impl<'a> Printer<'a> {
                         Type::String => *op != BinOp::Add,
                         Type::Char => true,
                         Type::Param(_)
+                        | Type::Fn { .. }
                         | Type::Bool
                         | Type::Optional(_)
                         | Type::Void
@@ -2170,7 +2187,7 @@ impl<'a> Printer<'a> {
                     }
             }
             ExprKind::Call(call) => match call.callee {
-                Callee::Fn(_) | Callee::Hidden { .. } => true,
+                Callee::Fn(_) | Callee::Hidden { .. } | Callee::Local(_) => true,
                 Callee::Intrinsic(key) => match key {
                     Intrinsic::IntConstruct | Intrinsic::FloatConstruct => {
                         self.atomic(arg(call, 0))
@@ -2482,6 +2499,10 @@ impl<'a> Printer<'a> {
                     canoa_ir::DerivedKind::Inner => "inner",
                 };
                 w.text(&format!("cn_p{param}_{suffix}"));
+                return self.args(w, fx, call);
+            }
+            Callee::Local(local) => {
+                w.text(&fx.local(local));
                 return self.args(w, fx, call);
             }
             Callee::Fn(item) => {
@@ -3170,6 +3191,7 @@ impl<'a> Printer<'a> {
                 w.text(")");
             }
             ty @ (Type::Param(_)
+            | Type::Fn { .. }
             | Type::Void
             | Type::Never
             | Type::Named { .. }

@@ -1,0 +1,8 @@
+export fn main() {
+  let m = Map<string, int>()
+  m.set("a", 1)
+  m.forEach((value, key) => print(`${key}${value}`))
+  let s = Set<int>()
+  s.add(1)
+  s.forEach((value) => print(value))
+}

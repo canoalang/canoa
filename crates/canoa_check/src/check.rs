@@ -972,6 +972,18 @@ fn written_type_in(
                 .map(|part| written_type_in(hir, *part, table, sigs, params))
                 .collect(),
         ),
+        crate::TypeExpr::Fn {
+            params: parts,
+            result,
+            is_async,
+        } => TypeData::Fn {
+            params: parts
+                .iter()
+                .map(|part| written_type_in(hir, *part, table, sigs, params))
+                .collect(),
+            result: written_type_in(hir, *result, table, sigs, params),
+            is_async: *is_async,
+        },
         _ => TypeData::Error,
     };
     table.put(ty)
@@ -1568,7 +1580,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 result,
                 body,
                 is_async,
-            } => self.lambda_type(id, &params, &param_types, result, body, is_async),
+            } => self.lambda_type(id, &params, &param_types, result, body, is_async, expected),
             Expr::Index {
                 receiver,
                 index,
@@ -1823,6 +1835,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let ty = if matches!(self.table.values[ty], TypeData::Fn { .. })
             && self.callee != Some(id)
             && !matches!(self.body.exprs[id], Expr::Lambda { .. })
+            && !self.function_value_name(id)
         {
             if self.out.res[id].is_some_and(|res| matches!(res, Res::Def(def) if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { type_params, intrinsic: None, .. } if !type_params.is_empty()))) && expected.is_none() {
                 self.error("generic-value-no-type", span, "A generic function value needs an expected function type. Call the function with arguments instead.");
@@ -1893,9 +1906,33 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.out.exprs[id] = result;
         result
     }
+    /// A named function or local lambda that takes only the leading parameters of the
+    /// expected function type (types 6.5, point 3.6); the call passes just those.
+    fn shorter_function_value(&self, id: ExprId, ty: TypeId, want: TypeId) -> bool {
+        let (
+            TypeData::Fn { params, result, .. },
+            TypeData::Fn {
+                params: wanted,
+                result: wanted_result,
+                ..
+            },
+        ) = (&self.table.values[ty], &self.table.values[want])
+        else {
+            return false;
+        };
+        self.function_value_name(id)
+            && matches!(self.body.exprs[id], Expr::Name(_))
+            && !matches!(self.out.res[id], Some(Res::Local(local)) if !self.local_lambdas.contains_key(&local))
+            && params.len() < wanted.len()
+            && params
+                .iter()
+                .zip(wanted.iter())
+                .all(|(own, want)| own == want)
+            && result == wanted_result
+    }
     fn coerce(&mut self, id: ExprId, ty: TypeId, want: TypeId) -> TypeId {
         let span = self.spans.exprs[id];
-        if !self.table.fits(ty, want) {
+        if !self.table.fits(ty, want) && !self.shorter_function_value(id, ty, want) {
             if self.char_string_mismatch(id, ty, want) {
                 return self.table.put(TypeData::Error);
             }
@@ -2191,7 +2228,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 _ => false,
             });
         let mut diagnostic = diag(
-            "type-mismatch",
+            "literal-for-enum",
             self.spans.exprs[id],
             format!(
                 "Expected `{}`, found `{}`. Write a variant or use `{}.from(...)`.",
@@ -2971,6 +3008,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | "min"
                         | "max"
                         | "join"
+                        | "forEach"
+                        | "some"
+                        | "every"
+                        | "count"
+                        | "findIndex"
+                        | "find"
                 ) =>
             {
                 self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
@@ -2998,6 +3041,23 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     "concat" => (vec![self.table.put(TypeData::Array(ty))], ty),
                     "first" | "last" | "pop" | "shift" | "min" | "max" => {
                         (Vec::new(), self.table.optional(element))
+                    }
+                    "forEach" | "some" | "every" | "count" | "findIndex" | "find" => {
+                        let void = self.table.put(TypeData::Void);
+                        let bool_ty = self.table.put(TypeData::Bool);
+                        let callback_result = if word == "forEach" { void } else { bool_ty };
+                        let callback = self.table.put(TypeData::Fn {
+                            params: vec![element, int].into(),
+                            result: callback_result,
+                            is_async: false,
+                        });
+                        let result = match word.as_str() {
+                            "forEach" => void,
+                            "count" | "findIndex" => int,
+                            "find" => self.table.optional(element),
+                            _ => bool_ty,
+                        };
+                        (vec![callback], result)
                     }
                     "push" | "unshift" => (vec![ty], self.table.put(TypeData::Void)),
                     "swap" => (vec![int, int], self.table.put(TypeData::Void)),
@@ -5097,6 +5157,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 crate::TypeExpr::Array(inner) => pending.push(*inner),
                 crate::TypeExpr::Tuple(parts) => pending.extend(parts.iter().copied()),
+                crate::TypeExpr::Fn { params, result, .. } => {
+                    pending.extend(params.iter().copied());
+                    pending.push(*result);
+                }
                 _ => {}
             }
         }
@@ -7242,7 +7306,7 @@ export fn main() {
             let diagnostic = typed
                 .diagnostics
                 .iter()
-                .find(|diagnostic| diagnostic.code == crate::diag::row("type-mismatch").0)
+                .find(|diagnostic| diagnostic.code == crate::diag::row("literal-for-enum").0)
                 .expect("literal mismatch");
             assert_eq!(diagnostic.fixes.len(), 1);
             assert_eq!(diagnostic.fixes[0].edits[0].text, ".Ready");

@@ -17,9 +17,9 @@ export fn invalid(value: Valid) {
   const method = Valid.from //~ method-without-call
   Valid.from() //~ argument-count
   Valid.from(1, 2) //~ argument-count
-  const literal: Valid = 42 //~ type-mismatch
-  const equal = value == -1 //~ type-mismatch
-  const reverse = 42 != value //~ type-mismatch
+  const literal: Valid = 42 //~ literal-for-enum
+  const equal = value == -1 //~ literal-for-enum
+  const reverse = 42 != value //~ literal-for-enum
   const arithmetic = value + 1 //~ operator-types
   const ordering = value < 2 //~ operator-types
   assert(parsed == .A)

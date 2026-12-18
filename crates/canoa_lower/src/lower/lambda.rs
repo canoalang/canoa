@@ -30,7 +30,53 @@ pub(super) fn slots(
     (slots, order)
 }
 
-pub(super) fn local_scope(body: &h::Body, lifted: Option<h::ExprId>) -> FxHashSet<h::LocalId> {
+/// Locals a lambda reads from its enclosing body, in first-use order.
+pub(super) fn captures(
+    body: &h::Body,
+    typed: &h::BodyTypes,
+    spans: &h::BodySpans,
+    lambda: h::ExprId,
+) -> Vec<h::LocalId> {
+    let h::Expr::Lambda { params, .. } = &body.exprs[lambda] else {
+        unreachable!()
+    };
+    let params: FxHashSet<_> = params
+        .iter()
+        .filter_map(|pat| match body.pats[*pat] {
+            h::Pat::Bind(local) => Some(local),
+            _ => None,
+        })
+        .collect();
+    let range = spans.exprs[lambda];
+    let mut found: Vec<(u32, h::LocalId)> = body
+        .exprs
+        .iter()
+        .filter(|(id, value)| {
+            matches!(value, h::Expr::Name(_))
+                && range.start <= spans.exprs[*id].start
+                && spans.exprs[*id].end <= range.end
+        })
+        .filter_map(|(id, _)| match typed.res[id] {
+            Some(h::Res::Local(local)) if !params.contains(&local) => {
+                Some((spans.exprs[id].start, local))
+            }
+            _ => None,
+        })
+        .collect();
+    found.sort_by_key(|(start, _)| *start);
+    let mut seen = FxHashSet::default();
+    found
+        .into_iter()
+        .filter_map(|(_, local)| seen.insert(local).then_some(local))
+        .collect()
+}
+
+pub(super) fn local_scope(
+    body: &h::Body,
+    typed: &h::BodyTypes,
+    spans: &h::BodySpans,
+    lifted: Option<h::ExprId>,
+) -> FxHashSet<h::LocalId> {
     let parameters = |expr| {
         let h::Expr::Lambda { params, .. } = &body.exprs[expr] else {
             unreachable!()
@@ -46,7 +92,9 @@ pub(super) fn local_scope(body: &h::Body, lifted: Option<h::ExprId>) -> FxHashSe
             .collect::<FxHashSet<_>>()
     };
     if let Some(expr) = lifted {
-        return parameters(expr);
+        let mut scope = parameters(expr);
+        scope.extend(captures(body, typed, spans, expr));
+        return scope;
     }
     let mut included: FxHashSet<_> = body.locals.iter().map(|(id, _)| id).collect();
     for (expr, value) in body.exprs.iter() {
@@ -85,12 +133,17 @@ impl Module<'_> {
             let result = self.type_ids[result.index()];
             let origin = i::Origin::Source(self.hir.index.bodies[body_id].exprs[expr]);
             let mut function = Function::new_scoped(self, body_id, Some(expr));
+            let captured = captures(function.body, function.typed, function.spans, expr);
             let params = params
                 .iter()
                 .map(|pat| {
                     let h::Pat::Bind(local) = function.body.pats[*pat] else {
                         unreachable!()
                     };
+                    local
+                })
+                .chain(captured)
+                .map(|local| {
                     let local = function.local(local);
                     function.locals[local].kind = i::LocalKind::Param;
                     i::Param {
@@ -101,7 +154,12 @@ impl Module<'_> {
                 .collect();
             let mut stmts = Vec::new();
             let value = function.expr(body, &mut stmts, true);
-            stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
+            if function.ctx.out.types[result] == i::Type::Void {
+                stmts.push(stmt(i::StmtKind::Expr(value), origin));
+                stmts.push(stmt(i::StmtKind::Return(None), origin));
+            } else {
+                stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
+            }
             let func = i::Func {
                 type_params: Vec::new(),
                 name: i::Name::Made(i::MadeName::Lambda {
@@ -129,7 +187,27 @@ impl Module<'_> {
 }
 
 impl Function<'_, '_> {
+    /// Copies each captured `const` into a fresh temporary at the declaration, so a
+    /// shadowing binding at a call site cannot change what the lambda reads.
+    pub(super) fn snapshot_captures(
+        &mut self,
+        lambda: h::ExprId,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) {
+        let mut values = Vec::new();
+        for local in captures(self.body, self.typed, self.spans, lambda) {
+            let local = self.local(local);
+            let value = self.read(local, origin);
+            values.push(self.temp(value, out));
+        }
+        self.lambda_captures.insert(lambda, values);
+    }
+
     pub(super) fn lambda_callee(&self, callee: h::ExprId) -> Option<i::ItemId> {
+        if matches!(self.body.exprs[callee], h::Expr::Lambda { .. }) {
+            return self.ctx.lambda_items.get(&(self.body_id, callee)).copied();
+        }
         let Some(h::Res::Local(local)) = self.typed.res[callee] else {
             return None;
         };
@@ -143,6 +221,45 @@ impl Function<'_, '_> {
                 None
             }
         })
+    }
+
+    /// A call of a local or parameter that holds a function value.
+    pub(super) fn function_value_call(
+        &mut self,
+        local: h::LocalId,
+        args: Vec<h::Arg>,
+        ty: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        store: bool,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let mut values = Vec::new();
+        for argument in args {
+            let h::Arg::Value(id) = argument else {
+                unreachable!("function value argument")
+            };
+            let value = self.expr(id, out, false);
+            if self.ctx.out.types[value.ty] == i::Type::Never {
+                return value;
+            }
+            let value = if simple(&value) {
+                value
+            } else {
+                self.temp(value, out)
+            };
+            values.push(i::Arg::Value(value));
+        }
+        let value = i::Expr {
+            kind: i::ExprKind::Call(call(
+                i::Callee::Local(self.local(local)),
+                values,
+                false,
+                false,
+            )),
+            ty,
+            origin,
+        };
+        self.convert_and_store(value, ty, store)
     }
 
     pub(super) fn lambda_call(
@@ -170,6 +287,25 @@ impl Function<'_, '_> {
             };
             values.push(i::Arg::Value(value));
         }
+        let lambda = self
+            .body
+            .stmts
+            .iter()
+            .find_map(|(_, statement)| match statement {
+                h::Stmt::Bind { init, .. }
+                    if self.ctx.lambda_items.get(&(self.body_id, *init)) == Some(&item) =>
+                {
+                    Some(*init)
+                }
+                _ => None,
+            })
+            .expect("lambda declaration");
+        let captured = self
+            .lambda_captures
+            .get(&lambda)
+            .cloned()
+            .unwrap_or_default();
+        values.extend(captured.into_iter().map(i::Arg::Value));
         let value = i::Expr {
             kind: i::ExprKind::Call(call(
                 i::Callee::Fn(i::ItemRef::Own(item)),

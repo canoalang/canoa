@@ -1,0 +1,16 @@
+fn show(value: int, key: string) {
+  print(`${key}=${value}`)
+}
+export fn main() {
+  let m = Map<string, int>()
+  m.set("a", 1)
+  m.set("b", 2)
+  m.forEach((value: int, key: string) => print(`${key}:${value}`))
+  m.forEach(show)
+  let s = Set<int>()
+  s.add(5)
+  s.add(7)
+  s.forEach((value: int) => print(`item ${value}`))
+  m.forEach((value, key) => print(`inferred ${key}${value}`))
+  s.forEach((value) => print(`inferred ${value}`))
+}

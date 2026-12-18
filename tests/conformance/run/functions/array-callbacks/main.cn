@@ -1,0 +1,24 @@
+fn show(value: int) {
+  print(`show ${value}`)
+}
+export fn main() {
+  const xs: int[] = [4, 8, 15]
+  xs.forEach((value: int) => print(`v${value}`))
+  xs.forEach((value, index) => print(`${index}:${value}`))
+  xs.forEach(show)
+  print(xs.some((value: int) => value > 10))
+  print(xs.some((value) => value > 100))
+  print(xs.every((value) => value > 0))
+  print(xs.every((value: int, index: int) => value > index * 8))
+  print(xs.count((value) => value > 5))
+  print(xs.count((value: int, index: int) => index > 0))
+  const none: int[] = []
+  print(none.every((value) => value > 0))
+  print(none.count((value) => value > 0))
+  print(xs.findIndex((value) => value > 5))
+  print(xs.findIndex((value, index) => value > 100 || index > 5))
+  print(none.findIndex((value) => true))
+  print(xs.find((value) => value > 5) ?? -1)
+  print(xs.find((value) => value > 100) ?? -1)
+  print(none.find((value) => true) == null)
+}

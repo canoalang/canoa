@@ -1,0 +1,6 @@
+export fn main() {
+  const items: Map<string, int> = [] //~ array-for-collection
+  const unique: Set<int> = [1, 2] //~ array-for-collection
+  print(items.size)
+  print(unique.size)
+}

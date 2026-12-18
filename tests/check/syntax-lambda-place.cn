@@ -1,0 +1,5 @@
+export fn main() {
+  const flag = true
+  const bad = flag || (x: int) => x //~ lambda-place not-bool unused-binding
+  print(flag)
+}

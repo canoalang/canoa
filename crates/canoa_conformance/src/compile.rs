@@ -171,9 +171,27 @@ pub fn check_case(case: &CheckCase, options: BuildOptions) -> Result<Option<Vec<
         }
         workspace.set_missing_folders(case.missing_folders.clone());
         let snapshot = workspace.snapshot();
+        let goal = match &case.recorded {
+            Some(recorded) => Goal::Facts {
+                recorded: snapshot
+                    .project()
+                    .targets
+                    .iter()
+                    .map(|config| {
+                        let name = canoa_project::target_name(config.target);
+                        let text = recorded
+                            .iter()
+                            .find(|(target, _)| target == name)
+                            .map(|(_, text)| text.clone());
+                        (config.target, text)
+                    })
+                    .collect(),
+            },
+            None => Goal::Copies,
+        };
         let built = snapshot.build(&Request {
             files: Files::All,
-            goal: Goal::Copies,
+            goal,
             options,
         });
         let places: Vec<(Place, String)> = built

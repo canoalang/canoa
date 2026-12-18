@@ -1,0 +1,5 @@
+enum Side: string { Left = "left", Right = "right" }
+export fn main() {
+  const side: Side = "left" //~ literal-for-enum
+  print(side.raw)
+}

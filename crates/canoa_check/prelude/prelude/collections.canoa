@@ -53,6 +53,24 @@ impl Array<T> {
 
   @intrinsic("array.reverse")
   fn reverse(&self)
+
+  @intrinsic("array.forEach")
+  fn forEach(self, @called f: (value: T, index: int) => void)
+
+  @intrinsic("array.some")
+  fn some(self, @called f: (value: T, index: int) => bool): bool
+
+  @intrinsic("array.every")
+  fn every(self, @called f: (value: T, index: int) => bool): bool
+
+  @intrinsic("array.find")
+  fn find(self, @called f: (value: T, index: int) => bool): T?
+
+  @intrinsic("array.findIndex")
+  fn findIndex(self, @called f: (value: T, index: int) => bool): int
+
+  @intrinsic("array.count")
+  fn count(self, @called f: (value: T, index: int) => bool): int
 }
 
 impl Array<T extends Equatable> {

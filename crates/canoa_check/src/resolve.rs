@@ -1978,6 +1978,18 @@ impl Types<'_> {
                     .map(|part| self.ty(part, params, at, errors))
                     .collect(),
             ),
+            TypeText::Fn {
+                params: parts,
+                result,
+                is_async,
+            } => Ty::Fn {
+                params: parts
+                    .iter()
+                    .map(|part| self.ty(part, params, at, errors))
+                    .collect(),
+                result: Box::new(self.ty(result, params, at, errors)),
+                is_async: *is_async,
+            },
             TypeText::Named { path, args } => {
                 let args: Vec<Ty> = args
                     .iter()
@@ -2051,7 +2063,6 @@ impl Types<'_> {
                     }
                 }
             }
-            _ => Ty::Error,
         }
     }
 

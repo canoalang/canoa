@@ -228,6 +228,10 @@ pub(crate) fn lower(
                     }
                 }
             }
+            h::TypeData::Fn { params, result, .. } => i::Type::Fn {
+                params: params.iter().map(|ty| ctx.type_ids[ty.index()]).collect(),
+                result: ctx.type_ids[result.index()],
+            },
             _ => i::Type::Void,
         };
         let id = intern(&mut ctx.out, ty);
@@ -2004,6 +2008,10 @@ impl Module<'_> {
                 i::Type::Tuple(parts.iter().map(|part| self.type_of(part)).collect())
             }
             h::Ty::Never => i::Type::Never,
+            h::Ty::Fn { params, result, .. } => i::Type::Fn {
+                params: params.iter().map(|part| self.type_of(part)).collect(),
+                result: self.type_of(result),
+            },
             h::Ty::Shape(fields) => {
                 let fields = fields
                     .iter()
@@ -2260,6 +2268,8 @@ struct Function<'a, 'b> {
     temps: u32,
     in_loop: bool,
     direct_test: bool,
+    /// Values captured by each lambda, snapshotted at its declaration.
+    lambda_captures: FxHashMap<h::ExprId, Vec<i::Expr>>,
 }
 // Keep branch-local work attached to the condition that establishes its facts.
 struct Condition {
@@ -2301,7 +2311,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let typed = &ctx.types.bodies[body];
         let spans = &ctx.hir.index.bodies[body];
         let mut locals = IdVec::new();
-        let included = lambda::local_scope(hir, lambda);
+        let included = lambda::local_scope(hir, typed, spans, lambda);
         let mut local_ids = vec![None; hir.locals.len()];
         for (id, local) in hir.locals.iter() {
             if !included.contains(&id) {
@@ -2369,6 +2379,7 @@ impl<'a, 'b> Function<'a, 'b> {
             temps: 0,
             in_loop: false,
             direct_test: false,
+            lambda_captures: FxHashMap::default(),
         }
     }
     fn local(&self, local: h::LocalId) -> i::LocalId {
@@ -2790,6 +2801,22 @@ impl<'a, 'b> Function<'a, 'b> {
         origin: i::Origin,
         store: bool,
     ) -> i::Expr {
+        if let Some(item) = self.lambda_callee(id) {
+            return i::Expr {
+                kind: i::ExprKind::FnRef(i::ItemRef::Own(item)),
+                ty,
+                origin,
+            };
+        }
+        if let Some(h::Res::Def(def)) = self.typed.res[id]
+            && matches!(self.ctx.sigs.defs[&def].kind, h::DefKind::Fn { .. })
+        {
+            return i::Expr {
+                kind: i::ExprKind::FnRef(self.ctx.item(def)),
+                ty,
+                origin,
+            };
+        }
         let root = match self.typed.res[id].expect("a checked name resolves") {
             h::Res::Local(local) => i::Root::Local(self.local(local)),
             h::Res::Def(def) => i::Root::State(self.ctx.item(def)),
@@ -3080,6 +3107,14 @@ impl<'a, 'b> Function<'a, 'b> {
         } = target;
         if let Some(item) = self.lambda_callee(callee) {
             return self.lambda_call(item, args, ty, out, store, origin);
+        }
+        if let Some(h::Res::Local(local)) = self.typed.res[callee]
+            && matches!(
+                self.ctx.types.types[self.typed.exprs[callee]],
+                h::TypeData::Fn { .. }
+            )
+        {
+            return self.function_value_call(local, args, ty, out, store, origin);
         }
         let def = match self.typed.res[callee] {
             Some(h::Res::Def(def)) => def,
@@ -3663,6 +3698,15 @@ impl<'a, 'b> Function<'a, 'b> {
                 }
             }),
             h::Expr::Name(_) => return self.expr_name(id, ty, origin, store),
+            h::Expr::Lambda { .. } => {
+                return i::Expr {
+                    kind: i::ExprKind::FnRef(i::ItemRef::Own(
+                        self.ctx.lambda_items[&(self.body_id, id)],
+                    )),
+                    ty,
+                    origin,
+                };
+            }
             h::Expr::Array(parts) if matches!(self.ctx.out.types[original], i::Type::Tuple(_)) => {
                 let values = parts
                     .into_iter()
@@ -4090,6 +4134,258 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         self.convert_and_store(result, want, store)
     }
+    /// `forEach`, `some`, `every` and `count` of an array: a loop over its entries that calls
+    /// the callback with the value and, when the callback takes it, the index.
+    #[allow(clippy::too_many_arguments)]
+    fn array_loop_call(
+        &mut self,
+        callee: h::ExprId,
+        args: Vec<h::Arg>,
+        key: &str,
+        actual: i::TypeId,
+        want: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        store: bool,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let h::Expr::Member { receiver, .. } = self.body.exprs[callee] else {
+            unreachable!()
+        };
+        let array = self.expr(receiver, out, false);
+        if self.ctx.out.types[array.ty] == i::Type::Never {
+            return array;
+        }
+        let i::Type::Array(element) = self.ctx.out.types[array.ty] else {
+            unreachable!("checked array receiver")
+        };
+        let h::Arg::Value(cb_expr) = args[0] else {
+            unreachable!("checked array callback")
+        };
+        let (cb_item, arity) = if let Some(item) = self.lambda_callee(cb_expr) {
+            let lambda = if matches!(self.body.exprs[cb_expr], h::Expr::Lambda { .. }) {
+                Some(cb_expr)
+            } else {
+                self.body
+                    .stmts
+                    .iter()
+                    .find_map(|(_, statement)| match statement {
+                        h::Stmt::Bind { init, .. }
+                            if self.ctx.lambda_items.get(&(self.body_id, *init)) == Some(&item) =>
+                        {
+                            Some(*init)
+                        }
+                        _ => None,
+                    })
+            };
+            let Some(h::Expr::Lambda { params, .. }) = lambda.map(|id| &self.body.exprs[id]) else {
+                unreachable!("lambda declaration")
+            };
+            (i::ItemRef::Own(item), params.len())
+        } else if let Some(h::Res::Def(def)) = self.typed.res[cb_expr] {
+            let h::DefKind::Fn { params, .. } = &self.ctx.sigs.defs[&def].kind else {
+                unreachable!("checked array callback target")
+            };
+            (self.ctx.item(def), params.len())
+        } else {
+            unreachable!("checked array callback target");
+        };
+        let int = self.primitive(i::Type::Int);
+        let boolean = self.primitive(i::Type::Bool);
+        let pair = self.primitive(i::Type::Tuple(vec![int, element]));
+        let entries_ty = self.primitive(i::Type::Array(pair));
+        let over = i::Expr {
+            kind: i::ExprKind::Call(call(
+                i::Callee::Intrinsic(i::Intrinsic::ArrayEntries),
+                vec![i::Arg::Value(array)],
+                false,
+                false,
+            )),
+            ty: entries_ty,
+            origin,
+        };
+        let new_local = |this: &mut Self, ty: i::TypeId, kind: i::LocalKind, changed: bool| {
+            this.temps += 1;
+            this.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::T,
+                    n: this.temps,
+                },
+                ty,
+                kind,
+                repr: i::LocalRepr::Plain,
+                changed,
+                unused: false,
+                counter: None,
+                origin,
+            })
+        };
+        let elem_local = new_local(self, pair, i::LocalKind::LoopVar, false);
+        let elem_use = i::Expr {
+            kind: i::ExprKind::Use {
+                place: i::Place {
+                    root: i::Root::Local(elem_local),
+                    steps: Vec::new(),
+                },
+                how: i::Use::Read,
+            },
+            ty: pair,
+            origin,
+        };
+        let index_use = equality::project(elem_use.clone(), i::Step::Elem(0), int);
+        let value_use = equality::project(elem_use.clone(), i::Step::Elem(1), element);
+        let maybe = self.primitive(i::Type::Optional(element));
+        let mut cb_args = vec![i::Arg::Value(equality::project(
+            elem_use.clone(),
+            i::Step::Elem(1),
+            element,
+        ))];
+        if arity > 1 {
+            cb_args.push(i::Arg::Value(equality::project(
+                elem_use,
+                i::Step::Elem(0),
+                int,
+            )));
+        }
+        let callback_result = if key == "array.forEach" {
+            actual
+        } else {
+            boolean
+        };
+        let cb_call = i::Expr {
+            kind: i::ExprKind::Call(call(i::Callee::Fn(cb_item), cb_args, false, false)),
+            ty: callback_result,
+            origin,
+        };
+        let literal = |this: &mut Self, lit: i::Lit, ty: i::TypeId| {
+            let _ = this;
+            i::Expr {
+                kind: i::ExprKind::Lit(lit),
+                ty,
+                origin,
+            }
+        };
+        let (accumulator, body, value) = if key == "array.forEach" {
+            (None, vec![stmt(i::StmtKind::Expr(cb_call), origin)], None)
+        } else {
+            let (ty, init) = match key {
+                "array.some" => (boolean, literal(self, i::Lit::Bool(false), boolean)),
+                "array.every" => (boolean, literal(self, i::Lit::Bool(true), boolean)),
+                "array.findIndex" => (int, literal(self, i::Lit::Int(-1), int)),
+                "array.find" => (maybe, literal(self, i::Lit::Null, maybe)),
+                _ => (int, literal(self, i::Lit::Int(0), int)),
+            };
+            let acc = new_local(self, ty, i::LocalKind::Temp, true);
+            out.push(stmt(
+                i::StmtKind::Let {
+                    local: acc,
+                    init: Some(init),
+                },
+                origin,
+            ));
+            let assign = |value: i::Expr| {
+                stmt(
+                    i::StmtKind::Assign {
+                        place: i::Place {
+                            root: i::Root::Local(acc),
+                            steps: Vec::new(),
+                        },
+                        op: None,
+                        value,
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    origin,
+                )
+            };
+            let body = match key {
+                "array.some" => i::StmtKind::If {
+                    cond: cb_call,
+                    then: i::Block {
+                        stmts: vec![
+                            assign(literal(self, i::Lit::Bool(true), boolean)),
+                            stmt(i::StmtKind::Break(None), origin),
+                        ],
+                    },
+                    els: i::Block::default(),
+                },
+                "array.find" => i::StmtKind::If {
+                    cond: cb_call,
+                    then: i::Block {
+                        stmts: vec![assign(value_use), stmt(i::StmtKind::Break(None), origin)],
+                    },
+                    els: i::Block::default(),
+                },
+                "array.findIndex" => i::StmtKind::If {
+                    cond: cb_call,
+                    then: i::Block {
+                        stmts: vec![assign(index_use), stmt(i::StmtKind::Break(None), origin)],
+                    },
+                    els: i::Block::default(),
+                },
+                "array.every" => i::StmtKind::If {
+                    cond: cb_call,
+                    then: i::Block::default(),
+                    els: i::Block {
+                        stmts: vec![
+                            assign(literal(self, i::Lit::Bool(false), boolean)),
+                            stmt(i::StmtKind::Break(None), origin),
+                        ],
+                    },
+                },
+                _ => {
+                    let sum = i::Expr {
+                        kind: i::ExprKind::Binary {
+                            op: i::BinOp::Add,
+                            lhs: Box::new(self.read(acc, origin)),
+                            rhs: Box::new(literal(self, i::Lit::Int(1), int)),
+                            mark: mark(true, false),
+                            scratch: i::Scratch::default(),
+                        },
+                        ty: int,
+                        origin,
+                    };
+                    i::StmtKind::If {
+                        cond: cb_call,
+                        then: i::Block {
+                            stmts: vec![assign(sum)],
+                        },
+                        els: i::Block::default(),
+                    }
+                }
+            };
+            (Some(acc), vec![stmt(body, origin)], Some(ty))
+        };
+        out.push(stmt(
+            i::StmtKind::ForEach {
+                label: None,
+                binding: i::LoopBinding::One(elem_local),
+                over,
+                kind: i::LoopKind::Consume,
+                body: i::Block { stmts: body },
+                scratch: i::Scratch::default(),
+            },
+            origin,
+        ));
+        let result = match accumulator {
+            Some(acc) => self.read(acc, origin),
+            None => i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(i::Intrinsic::CoreTestCheck),
+                    vec![i::Arg::Value(i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Bool(true)),
+                        ty: boolean,
+                        origin,
+                    })],
+                    false,
+                    false,
+                )),
+                ty: actual,
+                origin,
+            },
+        };
+        let _ = value;
+        self.convert_and_store(result, want, store)
+    }
     #[allow(clippy::too_many_arguments)]
     fn array_call(
         &mut self,
@@ -4102,6 +4398,17 @@ impl<'a, 'b> Function<'a, 'b> {
         store: bool,
         origin: i::Origin,
     ) -> i::Expr {
+        if matches!(
+            key,
+            "array.forEach"
+                | "array.some"
+                | "array.every"
+                | "array.count"
+                | "array.findIndex"
+                | "array.find"
+        ) {
+            return self.array_loop_call(callee, args, key, actual, want, out, store, origin);
+        }
         let operation = intrinsic(key);
         if operation == i::Intrinsic::ArrayFilled {
             let i::Type::Array(element) = self.ctx.out.types[actual] else {
@@ -5807,8 +6114,13 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             _ => {
                 let value = self.expr(expr, out, false);
-                let assertion_marker = self.direct_test
-                    && matches!(&value.kind,
+                // `forEach` lowers to its loop and leaves a `true` check as its void value.
+                let each_marker = matches!(&value.kind,
+                    i::ExprKind::Call(invocation) if matches!(invocation.callee, i::Callee::Intrinsic(i::Intrinsic::CoreTestCheck))
+                        && matches!(invocation.args.as_slice(), [i::Arg::Value(i::Expr { kind: i::ExprKind::Lit(i::Lit::Bool(true)), .. })]));
+                let assertion_marker = each_marker
+                    || self.direct_test
+                        && matches!(&value.kind,
                     i::ExprKind::Call(invocation) if matches!(invocation.callee, i::Callee::Intrinsic(i::Intrinsic::CoreAssert))
                         && matches!(invocation.args.as_slice(), [i::Arg::Value(i::Expr { kind: i::ExprKind::Lit(i::Lit::Bool(true)), .. })]));
                 if !assertion_marker {
@@ -5822,6 +6134,7 @@ impl<'a, 'b> Function<'a, 'b> {
         match self.body.stmts[id].clone() {
             h::Stmt::Bind { pat, init, .. } => {
                 if matches!(self.body.exprs[init], h::Expr::Lambda { .. }) {
+                    self.snapshot_captures(init, out, origin);
                     return;
                 }
                 let value = self.expr(init, out, true);

@@ -180,6 +180,17 @@ fn ty(ir: &FileIr, id: TypeId) -> String {
             );
         }
         Type::Named { decl, .. } => return name(&ir.decls[decl].name),
+        Type::Fn { ref params, result } => {
+            return format!(
+                "({}) => {}",
+                params
+                    .iter()
+                    .map(|param| ty(ir, *param))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                ty(ir, result)
+            );
+        }
         Type::Shape { ref args, shape } => {
             return format!(
                 "{{ {} }}",
@@ -448,6 +459,7 @@ impl Dump<'_> {
     fn expr(&self, e: &Expr, parent: u8) -> String {
         let (text, prec) = match &e.kind {
             ExprKind::Try(operand) => (format!("try {}", self.expr(operand, 13)), 13),
+            ExprKind::FnRef(item) => (format!("fn {}", item_name(self.ir, *item)), 14),
             ExprKind::Match {
                 subject,
                 arms,
@@ -543,6 +555,7 @@ impl Dump<'_> {
             ExprKind::Call(c) => {
                 let callee = match c.callee {
                     Callee::Hidden { kind, param } => format!("hidden{param}.{kind:?}"),
+                    Callee::Local(local) => format!("local{}", local.0),
                     Callee::Fn(i) => item_name(self.ir, i),
                     Callee::Intrinsic(i) => format!("@{}", info(i).key),
                 };

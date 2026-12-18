@@ -50,6 +50,9 @@ pub struct CheckCase {
     /// The root `canoa.json` (from the folder, or made) and the source files, by workspace path.
     pub files: Vec<(String, CheckText)>,
     pub missing_folders: Vec<Box<str>>,
+    /// Recorded APIs by target name, when the folder has a `.canoa/api` directory: the case is
+    /// then built with the API comparison of stage A.
+    pub recorded: Option<Vec<(String, Arc<str>)>>,
 }
 
 pub enum CheckText {
@@ -168,10 +171,23 @@ pub fn load(tests: &Path) -> Result<Suite, String> {
             };
             files.push((relative(&source, &base)?, text));
         }
+        let api = base.join(".canoa/api");
+        let recorded = if folder && api.is_dir() {
+            let mut recorded = Vec::new();
+            for target in ["ts", "rust", "swift", "kotlin"] {
+                if let Some(text) = read(&api.join(format!("{target}.txt")))? {
+                    recorded.push((target.to_string(), text));
+                }
+            }
+            Some(recorded)
+        } else {
+            None
+        };
         check.push(CheckCase {
             name,
             files,
             missing_folders,
+            recorded,
         });
     }
     let skips = match read(&conformance.join("skip.json"))? {

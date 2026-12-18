@@ -145,6 +145,17 @@ fn kotlin_type(ir: &FileIr, ty: &Type) -> String {
 fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
     match ty {
         Type::Param(index) => return spell(&parameters[*index as usize].name),
+        Type::Fn { params, result } => {
+            let params: Vec<_> = params
+                .iter()
+                .map(|ty| kotlin_type_in(ir, &ir.types[*ty], parameters))
+                .collect();
+            return format!(
+                "({}) -> {}",
+                params.join(", "),
+                kotlin_type_in(ir, &ir.types[*result], parameters)
+            );
+        }
         Type::Void => "Unit",
         Type::Never => "Nothing",
         Type::Bool => "Boolean",
@@ -1487,6 +1498,7 @@ impl Printer<'_> {
                 canoa_ir::Exit::Continue(label) => self.jump(w, fx, "continue", *label),
             },
             ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::FnRef(item) => w.text(&format!("::{}", self.callee_name(*item))),
             ExprKind::Coalesce(left, right) => {
                 w.text("(");
                 self.expr(w, fx, left);
@@ -1739,7 +1751,7 @@ impl Printer<'_> {
 
     fn shape(&self, fx: Fx<'_>, expr: &Expr) -> Shape {
         match &expr.kind {
-            ExprKind::Exit(_) => Shape::Atom,
+            ExprKind::Exit(_) | ExprKind::FnRef(_) => Shape::Atom,
             ExprKind::Lit(Lit::Int(value)) if *value < 0 => Shape::Negative,
             ExprKind::Lit(Lit::Float(value)) if value.is_finite() && value.is_sign_negative() => {
                 Shape::Negative
@@ -2026,6 +2038,18 @@ impl Printer<'_> {
                     canoa_ir::DerivedKind::Inner => "inner",
                 };
                 w.text(&format!("cn_p{param}_{suffix}("));
+                for (index, arg) in call.args.iter().enumerate() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, fx, arg.as_value().unwrap());
+                }
+                w.text(")");
+                return;
+            }
+            Callee::Local(local) => {
+                w.text(&spell(&fx.locals[local].name));
+                w.text("(");
                 for (index, arg) in call.args.iter().enumerate() {
                     if index != 0 {
                         w.text(", ");
@@ -2729,6 +2753,7 @@ impl Printer<'_> {
                         self.template_value(w, fx, &[Part::Value(Opd::Expr(value))]);
                     }
                     Type::Param(_)
+                    | Type::Fn { .. }
                     | Type::Int
                     | Type::Bool
                     | Type::Void

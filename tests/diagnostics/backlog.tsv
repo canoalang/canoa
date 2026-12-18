@@ -19,7 +19,7 @@ CN1017	string-prefix	M1-04	Reachable scalar lexer/parser rejection; add a marked
 CN1018	unterminated-template	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-unterminated-template.cn:1	present	passed		tests/check/syntax-unterminated-template.cn	existing	source
 CN1019	unterminated-raw-text	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-unterminated-raw-text.cn	proposed	source
 CN1020	raw-tag-space	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-raw-tag-space.cn	proposed	source
-CN1021	unterminated-attribute	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-unterminated-attribute.cn	proposed	source
+CN1021	unterminated-attribute	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.	tests/check/syntax-unterminated-attribute.cn:2	present	passed		tests/check/syntax-unterminated-attribute.cn	existing	source
 CN1022	unknown-directive	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-unknown-directive.cn	proposed	source
 CN1101	reserved-later	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-reserved-later.cn:1	present	passed		tests/check/syntax-reserved-later.cn	existing	source
 CN1102	typescript-word	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-typescript-word.cn	proposed	source
@@ -56,7 +56,7 @@ CN1132	for-where	M3-03	Complete grammar and SYN14/SYN15 rejection; no later sema
 CN1133	paren-list	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-paren-list.cn	proposed	source
 CN1134	quoted-field	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-quoted-field.cn	proposed	source
 CN1135	computed-field	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-computed-field.cn	proposed	source
-CN1136	lambda-place	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-lambda-place.cn	proposed	source
+CN1136	lambda-place	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.	tests/check/syntax-lambda-place.cn:3	present	passed		tests/check/syntax-lambda-place.cn	existing	source
 CN1137	exit-place	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-exit-place.cn:2	present	passed		tests/check/syntax-exit-place.cn	existing	source
 CN1138	mixed-coalesce	M3-03	Complete grammar and SYN14/SYN15 rejection; no later semantic execution needed.		missing	unmarked		tests/check/diagnostic-mixed-coalesce.cn	proposed	source
 CN1139	loop-statement	M1-04	Reachable scalar lexer/parser rejection; add a marked case and error page.	tests/check/syntax-loop-statement.cn:2	present	passed		tests/check/syntax-loop-statement.cn	existing	source
@@ -124,7 +124,7 @@ CN2009	static-called-as-method	M2-10	Generic arguments, capability checks or imp
 CN2010	function-called-as-method	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-function-called-as-method.cn	proposed	source
 CN2011	unknown-variant	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-unknown-variant.cn	proposed	source
 CN2012	variant-no-type	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-variant-no-type.cn	proposed	source
-CN2013	literal-for-enum	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-literal-for-enum.cn	proposed	source
+CN2013	literal-for-enum	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.	tests/check/enums-literal-for-enum.cn:3;tests/check/types-enum-raw.cn:20	present	passed		tests/check/enums-literal-for-enum.cn	existing	source
 CN2014	reserved-prefix	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/names-reserved-prefix.cn:1	present	passed		tests/check/names-reserved-prefix.cn	existing	source
 CN2015	this-keyword	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-this-keyword.cn	proposed	source
 CN2016	label-not-on-loop	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/syntax-label-not-on-loop.cn:2	present	passed		tests/check/syntax-label-not-on-loop.cn	existing	source
@@ -158,7 +158,7 @@ CN2125	char-string	M3-02	Char/scalar text indexing, text search semantics or sca
 CN2126	literal-out-of-range	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/numbers-literal-out-of-range.cn:5	present	passed		tests/check/numbers-literal-out-of-range.cn	existing	source
 CN2127	not-display	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-not-display.cn	proposed	source
 CN2128	null-no-type	M2-07	Optional types, coalescing, narrowing or optional-chain places.		missing	unmarked		tests/check/diagnostic-null-no-type.cn	proposed	source
-CN2129	array-for-collection	M2-12	Map/Set collection construction and lookup.		missing	unmarked		tests/check/diagnostic-array-for-collection.cn	proposed	source
+CN2129	array-for-collection	M2-12	Map/Set collection construction and lookup.	tests/check/types-array-for-collection.cn:2;tests/check/types-array-for-collection.cn:3	present	passed		tests/check/types-array-for-collection.cn	existing	source
 CN2130	branch-types	M2-07	Optional types, coalescing, narrowing or optional-chain places.		missing	unmarked		tests/check/diagnostic-branch-types.cn	proposed	source
 CN2131	always-traps	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/numbers-always-traps.cn:2	present	passed		tests/check/numbers-always-traps.cn	existing	source
 CN2200	same-module-name	M1-04	Single-package module lookup, export or scalar entry validation.	tests/check/modules-same-name/util.cn:1	present	passed		tests/check/modules-same-name/util.cn	existing	source
@@ -182,8 +182,8 @@ CN2305	amp-not-expected	M2-14	Places, parameter views, overlapping access or dea
 CN2306	conflicting-type-arguments	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-conflicting-type-arguments.cn	proposed	source
 CN2307	cannot-infer-lambda-parameter	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-cannot-infer-lambda-parameter.cn	proposed	source
 CN2308	cannot-infer	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-cannot-infer.cn	proposed	source
-CN2309	lambda-parameter-count	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-lambda-parameter-count.cn	proposed	source
-CN2310	lambda-parameter-type	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-lambda-parameter-type.cn	proposed	source
+CN2309	lambda-parameter-count	M2-13	Contextual function values, lambdas, module state or inference cycles.	tests/check/types-lambda-parameter-count.cn:4	present	passed		tests/check/types-lambda-parameter-count.cn	existing	source
+CN2310	lambda-parameter-type	M2-13	Contextual function values, lambdas, module state or inference cycles.	tests/check/types-lambda-parameter-type.cn:2	present	passed		tests/check/types-lambda-parameter-type.cn	existing	source
 CN2311	generic-value-no-type	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-generic-value-no-type.cn	proposed	source
 CN2312	inference-cycle	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-inference-cycle.cn	proposed	source
 CN2313	whole-division	M3-01	Whole-division rejects / on fixed-width whole numbers; int / int is valid and produces float.		missing	unmarked		tests/check/diagnostic-whole-division.cn	proposed	source
@@ -304,8 +304,8 @@ CN4307	foreign-unwrapped-function	M5-07	Typed foreign TypeScript imports, values
 CN4401	unknown-condition	M5-03	Conditional target/platform names, availability or branch signature equality.		missing	unmarked		tests/check/diagnostic-unknown-condition/canoa.json	proposed	project
 CN4402	missing-in-configuration	M5-03	Conditional target/platform names, availability or branch signature equality.		missing	unmarked		tests/check/diagnostic-missing-in-configuration/canoa.json	proposed	project
 CN4403	branch-signature-mismatch	M5-03	Conditional target/platform names, availability or branch signature equality.		missing	unmarked		tests/check/diagnostic-branch-signature-mismatch/canoa.json	proposed	project
-CN4501	api-changed	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-api-changed/canoa.json	proposed	project
-CN4502	api-file-missing	M4-02	Public boundary, native exported names or recorded API comparison.		missing	unmarked		tests/check/diagnostic-api-file-missing/canoa.json	proposed	project
+CN4501	api-changed	M4-02	Public boundary, native exported names or recorded API comparison.	tests/check/project-api-changed/main.cn:1	present	passed		tests/check/project-api-changed/main.cn	existing	project
+CN4502	api-file-missing	M4-02	Public boundary, native exported names or recorded API comparison.	tests/check/project-api-file-missing/canoa.json:1	present	passed		tests/check/project-api-file-missing/canoa.json	existing	project
 CN4601	target-text-error	M5-06	Native tool invocation, diagnostics mapping, missing tools or host settings.		missing	unmarked		tests/check/diagnostic-target-text-error/canoa.json	proposed	native
 CN4602	target-text-warning	M5-06	Native tool invocation, diagnostics mapping, missing tools or host settings.		missing	unmarked		tests/check/diagnostic-target-text-warning/canoa.json	proposed	native
 CN4603	rust-panic-abort	M5-06	Native tool invocation, diagnostics mapping, missing tools or host settings.		missing	unmarked		tests/check/diagnostic-rust-panic-abort/canoa.json	proposed	native

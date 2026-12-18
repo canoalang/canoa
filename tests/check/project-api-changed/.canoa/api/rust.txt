@@ -1,0 +1,4 @@
+canoa-api 1 rust
+
+module main
+fn count: pub fn count() -> i64 [free]

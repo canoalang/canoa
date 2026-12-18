@@ -1,0 +1,4 @@
+export fn main() {
+  const same = (value) => value //~ lambda-parameter-type
+  print(same(1))
+}

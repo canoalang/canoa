@@ -463,7 +463,7 @@ Verification · rust, feature
 - [ ] Goldens verify order and lookup across all runtimes with Unicode edge cases. No source alias leaks after a value leaves the map.
 - [ ] Compare map-cache results with its reference.
 
-Progress · Partial local implementation: ordered Map<K, V> and Set<T> with Hashable key/element constraints, insertion-order preserving update/delete+reinsert, Optional value collapse, structural Copy, order-independent Eq, Display formatting, for..of snapshot iteration, and constraint-not-met/map-index diagnostics pass across all four targets in three modes. Map.forEach/Set.forEach (awaiting M2-13 function values), m.get(k)! mutating place writeback, and the map-cache benchmark comparison remain open.
+Progress · Partial local implementation: ordered Map<K, V> and Set<T> with Hashable key/element constraints, insertion-order preserving update/delete+reinsert, Optional value collapse, structural Copy, order-independent Eq, Display formatting, for..of snapshot iteration, and constraint-not-met/map-index diagnostics pass across all four targets in three modes. Map.forEach/Set.forEach now execute with lambda and named-function callbacks (Rust and Swift; TS and Kotlin not executed on this host), m.get(k)! mutating place writeback, and the map-cache benchmark comparison remain open.
 
 Verification · rust, feature
 
@@ -484,7 +484,7 @@ Verification · rust, feature
 - [ ] Observe one initialization and the prescribed capture behavior on every target. Cycles produce the specified error or trap.
 - [ ] No Rust borrow panic or Swift exclusivity failure. Capture tests cover independent copies and shared variables.
 
-Progress · Partial local implementation: private scalar module variables with literal initializers and pure noncapturing typed local const lambdas execute across all four targets in all three modes. LSP lambda scope/types and public isolation witnesses pass. Full dynamic initializers, non-scalar/exported state, captures, function values and escape representation remain outstanding.
+Progress · Partial local implementation: private scalar module variables with literal initializers and pure typed local const lambdas, including by-value capture of immutable scalar `const` locals (snapshotted at declaration, passed as hidden parameters), Array `forEach`/`some`/`every`/`count` callbacks (named functions and lambdas, optional index, leading-parameter callbacks), execute in all three modes on Rust and Swift (TypeScript and Kotlin execution not re-run on this host: no node/kotlinc). LSP lambda scope/types and public isolation witnesses pass. First-class function values now exist as a new IR type and indirect call: function types in parameters and locals, noncapturing local lambdas and plain top-level functions passed, aliased and called by value (Rust and Swift execute in three modes; the generated TypeScript also runs correctly under Bun for these cases without `tsc` type-checking; the Kotlin emitter is written but not executed on this host). Full dynamic initializers, non-scalar/exported state, capturing closures and escaping function values, function types in public APIs and generic function values remain outstanding.
 
 Verification · rust, feature
 

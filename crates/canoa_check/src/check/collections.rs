@@ -28,6 +28,36 @@ impl BodyCheck<'_, '_> {
                 }
                 return array;
             }
+            Some(kind @ (TypeData::Map(..) | TypeData::Set(_))) => {
+                let name = if matches!(kind, TypeData::Map(..)) {
+                    "Map"
+                } else {
+                    "Set"
+                };
+                let span = self.spans.exprs[id];
+                let mut diagnostic = diag(
+                    "array-for-collection",
+                    span,
+                    format!("An array literal is not a `{name}`. Write `{name}([...])`."),
+                );
+                if parts.is_empty() {
+                    diagnostic.fixes.push(fix(
+                        self.file,
+                        format!("Write `{name}()`"),
+                        true,
+                        vec![(span, format!("{name}()"))],
+                    ));
+                }
+                self.diagnostics.push(diagnostic);
+                for part in parts {
+                    match part {
+                        ArrayPart::Item(value) | ArrayPart::Spread(value) => {
+                            self.value(value, None);
+                        }
+                    }
+                }
+                return self.table.put(TypeData::Error);
+            }
             Some(TypeData::Tuple(elements)) => {
                 let mut valid = parts.len() == elements.len();
                 if !valid {

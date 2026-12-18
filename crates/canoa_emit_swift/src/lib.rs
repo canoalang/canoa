@@ -386,6 +386,10 @@ impl<'a> File<'a> {
             Type::Param(index) => {
                 return parameter_name(&self.type_params[*index as usize]);
             }
+            Type::Fn { params, result } => {
+                let params: Vec<_> = params.iter().map(|ty| self.type_name(*ty)).collect();
+                return format!("({}) -> {}", params.join(", "), self.type_name(*result));
+            }
             Type::Void => "CnVoid",
             Type::Never => "Never",
             Type::Bool => "Bool",
@@ -2034,6 +2038,7 @@ impl<'a> Body<'a> {
         match &e.kind {
             ExprKind::Exit(_) => unreachable!("legalize splits expression exits for Swift"),
             ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::FnRef(item) => w.text(&self.file.fn_name(self.file.func_of(*item))),
             ExprKind::Coalesce(left, right) => {
                 w.text("(");
                 self.expr(w, left);
@@ -2549,6 +2554,7 @@ impl<'a> Body<'a> {
                     self.call_form(w, &self.file.fn_name(f), &args);
                 }
             }
+            Callee::Local(local) => self.call_form(w, &self.local(local), &args),
             Callee::Intrinsic(key) => self.intrinsic(w, key, call, &args),
         }
     }
@@ -2949,6 +2955,7 @@ impl<'a> Body<'a> {
                 Type::Float => self.call_form(w, "cnFloatText", args),
                 Type::Bool => self.call_form(w, "String", args),
                 Type::Param(_)
+                | Type::Fn { .. }
                 | Type::Void
                 | Type::Never
                 | Type::Array(_)
@@ -3037,6 +3044,7 @@ impl<'a> Body<'a> {
                     w.text(&format!(" }} else {{ {out}.write(\"null\") }}"));
                 }
                 Type::Param(_)
+                | Type::Fn { .. }
                 | Type::Void
                 | Type::Never
                 | Type::Named { .. }

@@ -1,0 +1,2 @@
+public fn count(): float { return 2.0 } //~ api-changed
+export fn main() {}

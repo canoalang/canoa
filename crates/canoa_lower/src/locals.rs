@@ -65,7 +65,7 @@ impl<'a> Quiet<'a> {
     }
     pub(crate) fn expr(&self, value: &Expr) -> bool {
         match &value.kind {
-            ExprKind::Lit(_) => true,
+            ExprKind::Lit(_) | ExprKind::FnRef(_) => true,
             ExprKind::Record { fields, .. } => fields.iter().all(|field| self.expr(&field.value)),
             ExprKind::Variant { payload, .. } => payload.iter().all(|value| self.expr(value)),
             ExprKind::Tuple(parts) => parts.iter().all(|part| self.expr(part)),
@@ -732,7 +732,7 @@ fn read_place(place: &Place, read: &mut impl FnMut(LocalId)) {
 fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
     match &value.kind {
         ExprKind::Exit(Exit::Return(Some(value))) => read_expr(value, read),
-        ExprKind::Exit(_) => {}
+        ExprKind::Exit(_) | ExprKind::FnRef(_) => {}
         ExprKind::Array(parts) => {
             for part in parts {
                 read_expr(part.value(), read);

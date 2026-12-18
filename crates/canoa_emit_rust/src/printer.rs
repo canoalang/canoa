@@ -542,6 +542,16 @@ impl Module<'_> {
                 let name = spell(&self.type_params[*index as usize].name);
                 return if view { format!("&{name}") } else { name };
             }
+            Type::Fn { params, result } => {
+                let params: Vec<_> = params.iter().map(|ty| self.type_text(*ty, true)).collect();
+                let text = format!(
+                    "fn({}) -> {}",
+                    params.join(", "),
+                    self.type_text(*result, false)
+                );
+                // A function pointer is `Copy`: a view of it is the value.
+                return text;
+            }
             Type::Void => "()",
             Type::Never => "::std::convert::Infallible",
             Type::Bool => self.native_type("bool"),
@@ -2303,6 +2313,7 @@ impl<'a> Body<'a> {
             | ExprKind::Template(_)
             | ExprKind::Record { .. }
             | ExprKind::Try(_)
+            | ExprKind::FnRef(_)
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Tuple(_) => true,
@@ -2311,7 +2322,7 @@ impl<'a> Body<'a> {
                     kind: canoa_ir::DerivedKind::Eq,
                     ..
                 } => false,
-                Callee::Fn(_) | Callee::Hidden { .. } => true,
+                Callee::Fn(_) | Callee::Hidden { .. } | Callee::Local(_) => true,
                 Callee::Intrinsic(key) => self.intrinsic_atomic(key, call),
             },
             ExprKind::Unary { .. } | ExprKind::And(..) | ExprKind::Or(..) => false,
@@ -2424,6 +2435,7 @@ impl<'a> Body<'a> {
                 canoa_ir::Exit::Continue(label) => self.jump_text(w, "continue", *label),
             },
             ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::FnRef(item) => w.text(&self.callee_name(*item)),
             ExprKind::Coalesce(left, right) => {
                 w.text("match ");
                 self.expr(w, left, At::Any, Want::Owned);
@@ -3082,6 +3094,18 @@ impl<'a> Body<'a> {
                     } else {
                         self.expected(w, value, At::Any, want, ty);
                     }
+                }
+                w.text(")");
+            }
+            Callee::Local(local) => {
+                w.text(&self.local_name(local));
+                w.text("(");
+                for (index, argument) in call.args.iter().enumerate() {
+                    if index > 0 {
+                        w.text(", ");
+                    }
+                    let value = argument.as_value().expect("value argument");
+                    self.expr(w, value, At::Any, Want::View);
                 }
                 w.text(")");
             }
@@ -3774,6 +3798,7 @@ impl<'a> Body<'a> {
                 w.text(&format!(", None => {}.push_str(\"null\") }}", out.name));
             }
             other @ (Type::Param(_)
+            | Type::Fn { .. }
             | Type::Void
             | Type::Never
             | Type::Named { .. }

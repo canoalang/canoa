@@ -179,7 +179,7 @@ impl FileIr {
                     .iter()
                     .all(|part| eval_ty(ir, *part, env, active, memo, cycled)),
                 Type::Param(index) => env.get(*index as usize).copied().unwrap_or(false),
-                Type::Optional(_) | Type::Map(_, _) | Type::Set(_) => false,
+                Type::Optional(_) | Type::Map(_, _) | Type::Set(_) | Type::Fn { .. } => false,
                 Type::Named { decl, args } => {
                     let arg_caps: Vec<bool> = args
                         .iter()
@@ -1052,6 +1052,8 @@ pub enum ExprKind {
         how: Use,
     },
     Call(Call),
+    /// The value of a noncapturing function item.
+    FnRef(ItemRef),
     Variant {
         ty: TypeId,
         variant: u32,
@@ -1224,7 +1226,12 @@ pub struct HiddenArg {
 
 #[derive(Clone, Debug)]
 pub enum Callee {
-    Hidden { kind: DerivedKind, param: u32 },
+    /// A call of a local or parameter that holds a function value.
+    Local(LocalId),
+    Hidden {
+        kind: DerivedKind,
+        param: u32,
+    },
     Fn(ItemRef),
     Intrinsic(Intrinsic),
 }
@@ -1417,8 +1424,19 @@ pub enum Type {
     Map(TypeId, TypeId),
     Set(TypeId),
     Tuple(Vec<TypeId>),
-    Shape { shape: ShapeId, args: Vec<TypeId> },
-    Named { decl: DeclId, args: Vec<TypeId> },
+    Shape {
+        shape: ShapeId,
+        args: Vec<TypeId>,
+    },
+    Named {
+        decl: DeclId,
+        args: Vec<TypeId>,
+    },
+    /// A first-class function: a noncapturing function passed or called by value.
+    Fn {
+        params: Vec<TypeId>,
+        result: TypeId,
+    },
 }
 
 #[cfg(test)]

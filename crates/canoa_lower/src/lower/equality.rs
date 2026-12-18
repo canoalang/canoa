@@ -71,6 +71,21 @@ pub(super) fn variant_test(operand: i::Expr, variant: u32, origin: i::Origin) ->
     )
 }
 
+/// Function values have no equality; types that hold one get no helper.
+fn contains_fn(ir: &i::FileIr, ty: i::TypeId) -> bool {
+    match &ir.types[ty] {
+        i::Type::Fn { .. } => true,
+        i::Type::Optional(inner) | i::Type::Array(inner) | i::Type::Set(inner) => {
+            contains_fn(ir, *inner)
+        }
+        i::Type::Map(key, value) => contains_fn(ir, *key) || contains_fn(ir, *value),
+        i::Type::Tuple(parts) | i::Type::Shape { args: parts, .. } => {
+            parts.iter().any(|part| contains_fn(ir, *part))
+        }
+        _ => false,
+    }
+}
+
 impl Module<'_> {
     pub(super) fn prepare_equality(&mut self, source_items: u32) {
         // Named helpers stand with their declaration, including types only used
@@ -87,6 +102,9 @@ impl Module<'_> {
             .map(|(ty, kind)| (ty, kind.clone()))
             .collect();
         for (ty, kind) in types {
+            if contains_fn(&self.out, ty) {
+                continue;
+            }
             let reference = match kind {
                 i::Type::Named { decl, .. } => {
                     let def = self.decl_order[decl.index()];
@@ -293,7 +311,10 @@ impl Module<'_> {
                     .collect();
             }
             expr(i::ExprKind::Call(invocation), BOOL, origin)
-        } else if matches!(self.out.types[ty], i::Type::Void | i::Type::Never) {
+        } else if matches!(
+            self.out.types[ty],
+            i::Type::Void | i::Type::Never | i::Type::Fn { .. }
+        ) {
             boolean(true, origin)
         } else {
             binary(i::BinOp::Eq, lhs, rhs, origin)

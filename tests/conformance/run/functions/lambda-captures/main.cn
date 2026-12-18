@@ -1,0 +1,15 @@
+export fn main() {
+  const base = 40
+  const label = "n="
+  const add = (value: int) => value + base
+  const show = (value: int) => `${label}x${value}`
+  assert(add(2) == 42)
+  assert(show(1) == "n=x1")
+  if (true) {
+    const base = 100
+    assert(add(1) == 41)
+    const local = (value: int) => value + base
+    assert(local(1) == 101)
+  }
+  print("ok lambda captures")
+}

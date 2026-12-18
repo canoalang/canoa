@@ -1,0 +1,10 @@
+a:1
+b:2
+a=1
+b=2
+item 5
+item 7
+inferred a1
+inferred b2
+inferred 5
+inferred 7

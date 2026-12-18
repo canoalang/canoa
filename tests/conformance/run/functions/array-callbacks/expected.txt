@@ -1,0 +1,23 @@
+v4
+v8
+v15
+0:4
+1:8
+2:15
+show 4
+show 8
+show 15
+true
+false
+true
+false
+2
+2
+true
+0
+1
+-1
+-1
+8
+-1
+true

@@ -1,0 +1,2 @@
+export fn main() {}
+@ts(Array<string> //~ unterminated-attribute expected-expression

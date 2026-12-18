@@ -1889,6 +1889,39 @@ impl<'a> Builder<'a> {
                 };
                 self.new_type(ty, span)
             }
+            K::FnType => {
+                let list = self.child(node, |k| k == K::ParamList);
+                let mut params = Vec::new();
+                if let Some(list) = list {
+                    for param in self.syn.children(list) {
+                        if self.kind(param) != K::Param {
+                            continue;
+                        }
+                        params.push(match self.child(param, is_type_kind) {
+                            Some(ty) => self.ty(ty),
+                            None => self.new_type(TypeExpr::Missing, span),
+                        });
+                    }
+                }
+                let result = match self
+                    .syn
+                    .children(node)
+                    .into_iter()
+                    .rfind(|&child| is_type_kind(self.kind(child)))
+                {
+                    Some(result) => self.ty(result),
+                    None => self.new_type(TypeExpr::Missing, span),
+                };
+                let is_async = self.token(node, K::AsyncKw).is_some();
+                self.new_type(
+                    TypeExpr::Fn {
+                        params,
+                        result,
+                        is_async,
+                    },
+                    span,
+                )
+            }
             kind => {
                 if user {
                     let what = match kind {
@@ -1929,6 +1962,15 @@ impl<'a> Builder<'a> {
             TypeExpr::Tuple(parts) => {
                 TypeText::Tuple(parts.iter().map(|part| self.text(*part)).collect())
             }
+            TypeExpr::Fn {
+                params,
+                result,
+                is_async,
+            } => TypeText::Fn {
+                params: params.iter().map(|part| self.text(*part)).collect(),
+                result: Box::new(self.text(*result)),
+                is_async: *is_async,
+            },
             _ => TypeText::Missing,
         }
     }

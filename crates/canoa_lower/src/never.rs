@@ -160,7 +160,7 @@ fn note_breaks(value: &Expr, loops: &mut [(Option<LabelId>, bool, bool)]) {
 pub(crate) fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
     match &value.kind {
         ExprKind::Exit(Exit::Return(Some(value))) => vec![value],
-        ExprKind::Exit(_) => Vec::new(),
+        ExprKind::Exit(_) | ExprKind::FnRef(_) => Vec::new(),
         ExprKind::Call(call) => call.args.iter().flat_map(Arg::children).collect(),
         ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
         ExprKind::Tuple(parts) | ExprKind::Variant { payload: parts, .. } => parts.iter().collect(),
@@ -213,7 +213,7 @@ pub(crate) fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
 pub(crate) fn children_mut(value: &mut Expr) -> Vec<&mut Expr> {
     match &mut value.kind {
         ExprKind::Exit(Exit::Return(Some(value))) => vec![value],
-        ExprKind::Exit(_) | ExprKind::Lit(_) => Vec::new(),
+        ExprKind::Exit(_) | ExprKind::Lit(_) | ExprKind::FnRef(_) => Vec::new(),
         ExprKind::Call(call) => call
             .args
             .iter_mut()

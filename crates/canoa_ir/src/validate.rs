@@ -1022,6 +1022,25 @@ impl<'a, 'b> Visitor<'a, 'b> {
         check_origin(e.origin);
         self.ty(e.ty, e.origin);
         match &e.kind {
+            ExprKind::FnRef(r) => {
+                let ItemType::Fn(f) = self.item(*r, e.origin) else {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                };
+                let Type::Fn { params, result } = self.ty(e.ty, e.origin).clone() else {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                };
+                require(
+                    f.type_params.is_empty() && f.params.len() == params.len(),
+                    "V3",
+                    e.origin,
+                );
+                for (param, want) in f.params.iter().zip(params) {
+                    self.same(f.locals[param.local].ty, want, e.origin);
+                }
+                self.same(f.result, result, e.origin);
+            }
             ExprKind::Try(operand) => {
                 let statement = std::mem::replace(&mut self.void_try_statement, false);
                 require(
@@ -1256,6 +1275,27 @@ impl<'a, 'b> Visitor<'a, 'b> {
                                 e.origin,
                             )
                         }
+                    }
+                    Callee::Local(local) => {
+                        require((local.0 as usize) < self.locals.len(), "V1", e.origin);
+                        let Type::Fn { params, result } =
+                            self.ty(self.locals[local].ty, e.origin).clone()
+                        else {
+                            require(false, "V3", e.origin);
+                            unreachable!()
+                        };
+                        require(
+                            c.type_args.is_empty()
+                                && c.hidden.is_empty()
+                                && c.args.len() == params.len(),
+                            "V3",
+                            e.origin,
+                        );
+                        for (arg, want) in c.args.iter().zip(params) {
+                            let a = arg.as_value().expect("function value argument");
+                            self.same(a.ty, want, a.origin);
+                        }
+                        self.same(e.ty, result, e.origin);
                     }
                     Callee::Intrinsic(key) => self.intrinsic(key, c, e),
                 }

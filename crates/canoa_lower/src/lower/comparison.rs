@@ -643,7 +643,11 @@ impl Module<'_> {
                         func.body.stmts.extend(stmts);
                     }
                 }
-                i::Type::Param(_) | i::Type::Optional(_) | i::Type::Map(_, _) | i::Type::Set(_) => {
+                i::Type::Param(_)
+                | i::Type::Optional(_)
+                | i::Type::Map(_, _)
+                | i::Type::Set(_)
+                | i::Type::Fn { .. } => {
                     unreachable!(
                         "type parameters use hidden comparison and optionals have no order"
                     )
