@@ -1,0 +1,5 @@
+enum Shape { Circle(kind: int), Square(side: int) } //~ payload-field-kind
+
+export fn main() {
+  print(1)
+}

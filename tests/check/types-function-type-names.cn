@@ -1,0 +1,7 @@
+fn apply(f: (int) => int, value: int): int { //~ function-type-names
+  return f(value)
+}
+
+export fn main() {
+  print(apply((x: int) => x + 1, 1))
+}

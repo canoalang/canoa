@@ -66,6 +66,15 @@ impl Array<T> {
   @intrinsic("array.map")
   fn map<U>(self, @called f: (value: T, index: int) => U): U[]
 
+  @intrinsic("array.flatMap")
+  fn flatMap<U>(self, @called f: (value: T, index: int) => U[]): U[]
+
+  @intrinsic("array.filter")
+  fn filter(self, @called f: (value: T, index: int) => bool): T[]
+
+  @intrinsic("array.reduce")
+  fn reduce<U>(self, start: U, @called f: (total: U, value: T) => U): U
+
   @intrinsic("array.find")
   fn find(self, @called f: (value: T, index: int) => bool): T?
 

@@ -1187,7 +1187,42 @@ impl<'a> Builder<'a> {
             return;
         }
         let Some(record) = self.child(node, |kind| kind == K::RecordType) else {
-            self.other_decl(node, "A `type` declaration");
+            let generic = self.child(node, |kind| kind == K::TypeParamList).is_some();
+            let target = self.child(node, is_type_kind);
+            let Some(target) = target.filter(|_| !generic && !self.prelude) else {
+                self.other_decl(node, "A `type` declaration");
+                return;
+            };
+            let span = self.span(node);
+            let vis = self.vis(node);
+            let (name, name_text) = self.decl_name(node);
+            let ty = self.ty(target);
+            let decl = self.push_decl(DeclSig {
+                name: name_text,
+                vis,
+                cfg: CfgExpr::True,
+                owner: None,
+                intrinsic: None,
+                kind: DeclKind::Alias {
+                    type_params: Vec::new(),
+                    ty: self.text(ty),
+                },
+            });
+            self.push_item(
+                Item {
+                    name,
+                    vis,
+                    cfg: CfgExpr::True,
+                    decl: Some(decl),
+                    parent: None,
+                    attrs: Vec::new(),
+                    kind: ItemKind::Alias {
+                        type_params: Vec::new(),
+                        ty,
+                    },
+                },
+                span,
+            );
             return;
         };
         let span = self.span(node);
@@ -1288,6 +1323,14 @@ impl<'a> Builder<'a> {
                     }
                     None => self.names.intern(""),
                 };
+                if self.names.name(name) == "kind" {
+                    let error = diag(
+                        "payload-field-kind",
+                        self.span(node),
+                        "A payload field cannot be named `kind`: the JSON form and the TypeScript form of an enum use `kind` for the variant.",
+                    );
+                    self.report(node, error);
+                }
                 let ty = self
                     .child(field, is_type_kind)
                     .map(|ty| self.ty(ty))
@@ -1897,6 +1940,14 @@ impl<'a> Builder<'a> {
                         if self.kind(param) != K::Param {
                             continue;
                         }
+                        if self.child(param, is_pattern_kind).is_none() {
+                            let error = diag(
+                                "function-type-names",
+                                self.span(param),
+                                "A function type names its parameters: `(x: int) => int`.",
+                            );
+                            self.report(param, error);
+                        }
                         params.push(match self.child(param, is_type_kind) {
                             Some(ty) => self.ty(ty),
                             None => self.new_type(TypeExpr::Missing, span),
@@ -1921,6 +1972,17 @@ impl<'a> Builder<'a> {
                     },
                     span,
                 )
+            }
+            K::UnionType => {
+                if user {
+                    let error = diag(
+                        "union-type",
+                        span,
+                        "Canoa has no union type. Write an enum: `enum <Name> { ... }`.",
+                    );
+                    self.report(node, error);
+                }
+                self.new_type(TypeExpr::Missing, span)
             }
             kind => {
                 if user {

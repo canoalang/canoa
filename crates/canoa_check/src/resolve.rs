@@ -708,6 +708,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 summary: input.summary,
                 scope: &sigs.scopes[&input.file],
                 by_file: &by_file,
+                depth: std::cell::Cell::new(0),
             };
             let mut errors = Vec::new();
             let kind = types.def_kind(def, decl, &mut errors);
@@ -1625,6 +1626,8 @@ struct Types<'a> {
     summary: &'a Summary,
     scope: &'a FxHashMap<Box<str>, Vec<Binding>>,
     by_file: &'a FxHashMap<FileId, &'a ResolveInput<'a>>,
+    /// How many aliases the type being resolved is inside: a cycle of aliases never ends.
+    depth: std::cell::Cell<u32>,
 }
 
 impl Types<'_> {
@@ -1779,8 +1782,22 @@ impl Types<'_> {
             }
             DeclKind::Impl { type_params } => DefKind::Impl {
                 target: builtin(&decl.name, &[]).or_else(|| {
-                    self.type_decl(&decl.name)
-                        .map(|def| Ty::Named(def, Box::new([])))
+                    self.type_decl(&decl.name).map(|def| {
+                        // `impl` on an alias is `impl-on-alias`: no member then belongs to it.
+                        if self
+                            .summary
+                            .decls
+                            .get(def.decl.0 as usize)
+                            .is_some_and(|target| {
+                                def.file == self.file
+                                    && matches!(target.kind, DeclKind::Alias { .. })
+                            })
+                        {
+                            Ty::Error
+                        } else {
+                            Ty::Named(def, Box::new([]))
+                        }
+                    })
                 }),
                 type_params: type_params.iter().map(type_param).collect(),
             },
@@ -1873,9 +1890,9 @@ impl Types<'_> {
                     variants,
                 }
             }
-            DeclKind::Alias { .. } => DefKind::Alias {
+            DeclKind::Alias { ty, .. } => DefKind::Alias {
                 type_params: Vec::new(),
-                ty: Ty::Error,
+                ty: self.ty(ty, &[], (def, DeclPart::Type), errors),
             },
             DeclKind::ExternType { entries } => DefKind::ExternType {
                 entries: entries.clone(),
@@ -2056,6 +2073,32 @@ impl Types<'_> {
                     return ty;
                 }
                 match self.type_decl(name) {
+                    Some(def)
+                        if def.file == self.file
+                            && let Some(DeclKind::Alias { ty, .. }) = self
+                                .summary
+                                .decls
+                                .get(def.decl.0 as usize)
+                                .map(|decl| &decl.kind) =>
+                    {
+                        if self.depth.get() >= 16 {
+                            errors.push(SigError {
+                                diagnostic: diag(
+                                    "alias-cycle",
+                                    Span::default(),
+                                    format!("The alias `{name}` depends on itself."),
+                                ),
+                                at: SigPlace::Decl(at.0, at.1),
+                                label_at: Vec::new(),
+                                edit_at: Vec::new(),
+                            });
+                            return Ty::Error;
+                        }
+                        self.depth.set(self.depth.get() + 1);
+                        let expanded = self.ty(ty, &[], at, errors);
+                        self.depth.set(self.depth.get() - 1);
+                        expanded
+                    }
                     Some(def) => Ty::Named(def, args.into()),
                     None => {
                         errors.push(unknown_type(name, at));

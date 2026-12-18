@@ -1,6 +1,7 @@
 fn show(value: int) {
   print(`show ${value}`)
 }
+fn twice(value: int): int[] { return [value, value] }
 export fn main() {
   const xs: int[] = [4, 8, 15]
   xs.forEach((value: int) => print(`v${value}`))
@@ -27,4 +28,17 @@ export fn main() {
   const labels = xs.map((value, index) => `${index}=${value}`)
   print(labels[1])
   print(none.map((value) => value > 0).length)
+  const big = xs.filter((value) => value > 5)
+  print(big.length)
+  print(big[1])
+  print(xs.filter((value, index) => index != 1).length)
+  print(none.filter((value) => value > 0).length)
+  print(xs.reduce(0, (total, value) => total + value))
+  print(xs.reduce(100, (total: int, value: int) => total - value))
+  print(none.reduce(7, (total, value) => total + value))
+  print(xs.reduce("", (text, value) => `${text}${value};`))
+  const flat = xs.flatMap(twice)
+  print(flat.length)
+  print(flat[3])
+  print(none.flatMap(twice).length)
 }

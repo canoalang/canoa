@@ -1,0 +1,4 @@
+type A = B //~ alias-cycle
+type B = A //~ alias-cycle
+
+export fn main() { print(1) }

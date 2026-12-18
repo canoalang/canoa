@@ -1,0 +1,7 @@
+type P = { x: int }
+type Q = P
+impl Q { //~ impl-on-alias
+  fn show(self) { print(self.x) }
+}
+
+export fn main() { print(1) }

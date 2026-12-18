@@ -134,11 +134,11 @@ CN2101	missing-type-arguments	M2-10	Generic arguments, capability checks or impl
 CN2102	type-argument-count	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-type-argument-count.cn	proposed	source
 CN2103	nested-optional	M2-07	Optional types, coalescing, narrowing or optional-chain places.		missing	unmarked		tests/check/diagnostic-nested-optional.cn	proposed	source
 CN2104	tuple-size	M2-08	Typed arrays, tuples, indexing, collection literals or iteration.		missing	unmarked		tests/check/diagnostic-tuple-size.cn	proposed	source
-CN2105	function-type-names	M2-13	Contextual function values, lambdas, module state or inference cycles.		missing	unmarked		tests/check/diagnostic-function-type-names.cn	proposed	source
+CN2105	function-type-names	M2-13	Contextual function values, lambdas, module state or inference cycles.	tests/check/types-function-type-names.cn:1	present	passed		tests/check/types-function-type-names.cn	existing	source
 CN2106	field-order	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-field-order.cn	proposed	source
 CN2107	inline-to-named	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-inline-to-named.cn	proposed	source
 CN2108	raw-value-enum	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-raw-value-enum.cn	proposed	source
-CN2109	payload-field-kind	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-payload-field-kind.cn	proposed	source
+CN2109	payload-field-kind	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.	tests/check/enums-payload-field-kind.cn:1	present	passed		tests/check/enums-payload-field-kind.cn	existing	source
 CN2110	variant-args	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-variant-args.cn	proposed	source
 CN2111	optional-type-argument	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-optional-type-argument.cn	proposed	source
 CN2112	optional-of-type-parameter	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-optional-of-type-parameter.cn	proposed	source
@@ -147,8 +147,8 @@ CN2114	tuple-index	M2-08	Typed arrays, tuples, indexing, collection literals or 
 CN2115	empty-array-no-type	M2-08	Typed arrays, tuples, indexing, collection literals or iteration.		missing	unmarked		tests/check/diagnostic-empty-array-no-type.cn	proposed	source
 CN2116	amp-function-value	M2-14	Places, parameter views, overlapping access or dead changes.		missing	unmarked		tests/check/diagnostic-amp-function-value.cn	proposed	source
 CN2117	async-mismatch	M5-04	Async/task operands, async defaults, dropped tasks or initializer spawn.		missing	unmarked		tests/check/diagnostic-async-mismatch.cn	proposed	source
-CN2118	alias-cycle	M2-06	Record field identity, construction, update and exported record visibility.		missing	unmarked		tests/check/diagnostic-alias-cycle.cn	proposed	source
-CN2119	union-type	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.		missing	unmarked		tests/check/diagnostic-union-type.cn	proposed	source
+CN2118	alias-cycle	M2-06	Record field identity, construction, update and exported record visibility.	tests/check/types-alias-cycle.cn:1	present	passed		tests/check/types-alias-cycle.cn	existing	source
+CN2119	union-type	M2-09	Enum variants, payloads, patterns or exhaustive match control flow.	tests/check/types-union-type.cn:1	present	passed		tests/check/types-union-type.cn	existing	source
 CN2120	void-value	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/types-void-value.cn:2;tests/check/types-void-value.cn:3;tests/check/types-void-value.cn:5;tests/check/types-void-value.cn:6;tests/check/types-void-value.cn:7;tests/check/types-void-value.cn:8;tests/check/types-void-value.cn:9;tests/check/types-void-value.cn:10;tests/check/types-void-value.cn:14	present	passed		tests/check/types-void-value.cn	existing	source
 CN2121	type-mismatch	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/syntax/invalid-utf8/sibling.cn:2;tests/check/types-type-mismatch.cn:2	present	passed		tests/check/syntax/invalid-utf8/sibling.cn	existing	source
 CN2122	division-gives-float	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/numbers-division-and-store.cn:4;tests/check/numbers-division-gives-float.cn:2	present	passed		tests/check/numbers-division-and-store.cn	existing	source
@@ -246,7 +246,7 @@ CN2613	unreachable-code	M1-04	Scalar names, calls, operators or control flow can
 CN2614	dropped-value	M1-04	Scalar names, calls, operators or control flow can expose this diagnostic.	tests/check/values-dropped-value.cn:2	present	passed		tests/check/values-dropped-value.cn	existing	source
 CN2615	dropped-result	M2-11	Result values, dropped Result diagnostics or try propagation.		missing	unmarked		tests/check/diagnostic-dropped-result.cn	proposed	source
 CN2616	impl-foreign-type	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-impl-foreign-type.cn	proposed	source
-CN2617	impl-on-alias	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-impl-on-alias.cn	proposed	source
+CN2617	impl-on-alias	M2-10	Generic arguments, capability checks or impl/self method resolution.	tests/check/types-impl-on-alias.cn:3	present	passed		tests/check/types-impl-on-alias.cn	existing	source
 CN2618	self-in-static	M2-10	Generic arguments, capability checks or impl/self method resolution.		missing	unmarked		tests/check/diagnostic-self-in-static.cn	proposed	source
 CN2619	try-outside-result	M2-11	Result values, dropped Result diagnostics or try propagation.		missing	unmarked		tests/check/diagnostic-try-outside-result.cn	proposed	source
 CN2620	try-on-optional	M2-11	Result values, dropped Result diagnostics or try propagation.		missing	unmarked		tests/check/diagnostic-try-on-optional.cn	proposed	source

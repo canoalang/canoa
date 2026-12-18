@@ -1,0 +1,32 @@
+type Score = int
+type Scores = Score[]
+type Point = { x: int, y: int }
+type Pair = [int, string]
+type Lookup = Map<string, Score>
+type Maybe = Score?
+
+fn total(values: Scores): Score {
+  let sum: Score = 0
+  for (const value of values) {
+    sum += value
+  }
+  return sum
+}
+
+fn move(point: Point, by: Score): Point {
+  return { x: point.x + by, y: point.y }
+}
+
+export fn main() {
+  const scores: Scores = [3, 4, 5]
+  print(total(scores))
+  const point: Point = move({ x: 1, y: 2 }, 10)
+  print(point.x)
+  const pair: Pair = [7, "seven"]
+  print(pair[1])
+  let lookup: Lookup = Map<string, int>()
+  lookup.set("a", 1)
+  print(lookup.size)
+  const maybe: Maybe = null
+  print(maybe ?? -1)
+}

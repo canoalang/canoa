@@ -4158,7 +4158,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let i::Type::Array(element) = self.ctx.out.types[array.ty] else {
             unreachable!("checked array receiver")
         };
-        let h::Arg::Value(cb_expr) = args[0] else {
+        let h::Arg::Value(cb_expr) = args[args.len() - 1] else {
             unreachable!("checked array callback")
         };
         let (cb_item, arity) = if let Some(item) = self.lambda_callee(cb_expr) {
@@ -4234,6 +4234,57 @@ impl<'a, 'b> Function<'a, 'b> {
         let index_use = equality::project(elem_use.clone(), i::Step::Elem(0), int);
         let value_use = equality::project(elem_use.clone(), i::Step::Elem(1), element);
         let maybe = self.primitive(i::Type::Optional(element));
+        if key == "array.reduce" {
+            let h::Arg::Value(init_expr) = args[0] else {
+                unreachable!("checked reduce start")
+            };
+            let init = self.expr(init_expr, out, false);
+            let init = self.convert_and_store(init, actual, true);
+            let acc = new_local(self, actual, i::LocalKind::Temp, true);
+            out.push(stmt(
+                i::StmtKind::Let {
+                    local: acc,
+                    init: Some(init),
+                },
+                origin,
+            ));
+            let mut reduce_args = vec![i::Arg::Value(self.read(acc, origin))];
+            if arity > 1 {
+                reduce_args.push(i::Arg::Value(value_use));
+            }
+            let step = i::Expr {
+                kind: i::ExprKind::Call(call(i::Callee::Fn(cb_item), reduce_args, false, false)),
+                ty: actual,
+                origin,
+            };
+            out.push(stmt(
+                i::StmtKind::ForEach {
+                    label: None,
+                    binding: i::LoopBinding::One(elem_local),
+                    over,
+                    kind: i::LoopKind::Consume,
+                    body: i::Block {
+                        stmts: vec![stmt(
+                            i::StmtKind::Assign {
+                                place: i::Place {
+                                    root: i::Root::Local(acc),
+                                    steps: Vec::new(),
+                                },
+                                op: None,
+                                value: step,
+                                mark: mark(false, false),
+                                scratch: i::Scratch::default(),
+                            },
+                            origin,
+                        )],
+                    },
+                    scratch: i::Scratch::default(),
+                },
+                origin,
+            ));
+            let result = self.read(acc, origin);
+            return self.convert_and_store(result, want, store);
+        }
         let mut cb_args = vec![i::Arg::Value(equality::project(
             elem_use.clone(),
             i::Step::Elem(1),
@@ -4248,6 +4299,7 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         let callback_result = match key {
             "array.forEach" => actual,
+            "array.flatMap" => actual,
             "array.map" => match self.ctx.out.types[actual] {
                 i::Type::Array(mapped) => mapped,
                 _ => unreachable!("checked array result"),
@@ -4267,7 +4319,9 @@ impl<'a, 'b> Function<'a, 'b> {
                 origin,
             }
         };
-        let (accumulator, body, value) = if key == "array.map" {
+        let filter = key == "array.filter";
+        let flat = key == "array.flatMap";
+        let (accumulator, body, value) = if key == "array.map" || flat || filter {
             let builder = new_local(self, actual, i::LocalKind::Temp, true);
             out.push(stmt(
                 i::StmtKind::Let {
@@ -4293,7 +4347,11 @@ impl<'a, 'b> Function<'a, 'b> {
                             i::MutPass::InPlace,
                         ),
                         i::Arg::Value(i::Expr {
-                            kind: i::ExprKind::Array(vec![i::ArrayPart::Elem(cb_call)]),
+                            kind: i::ExprKind::Array(vec![if flat {
+                                i::ArrayPart::Spread(cb_call.clone())
+                            } else {
+                                i::ArrayPart::Elem(if filter { value_use } else { cb_call.clone() })
+                            }]),
                             ty: actual,
                             origin,
                         }),
@@ -4304,11 +4362,20 @@ impl<'a, 'b> Function<'a, 'b> {
                 ty: void,
                 origin,
             };
-            (
-                Some(builder),
-                vec![stmt(i::StmtKind::Expr(push), origin)],
-                None,
-            )
+            let push = stmt(i::StmtKind::Expr(push), origin);
+            let body = if filter {
+                stmt(
+                    i::StmtKind::If {
+                        cond: cb_call,
+                        then: i::Block { stmts: vec![push] },
+                        els: i::Block::default(),
+                    },
+                    origin,
+                )
+            } else {
+                push
+            };
+            (Some(builder), vec![body], None)
         } else if key == "array.forEach" {
             (None, vec![stmt(i::StmtKind::Expr(cb_call), origin)], None)
         } else {
@@ -4452,6 +4519,9 @@ impl<'a, 'b> Function<'a, 'b> {
                 | "array.findIndex"
                 | "array.find"
                 | "array.map"
+                | "array.flatMap"
+                | "array.filter"
+                | "array.reduce"
         ) {
             return self.array_loop_call(callee, args, key, actual, want, out, store, origin);
         }

@@ -12,3 +12,4 @@ check/types-record-inline-duplicate.cn
 check/types-record-inline-to-named.cn
 check/types-record-field-order.cn
 check/types-record-spread-diagnostics.cn
+conformance/run/types/aliases

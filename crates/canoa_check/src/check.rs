@@ -932,6 +932,18 @@ fn written_type_in(
                     .get(&hir.file)
                     .and_then(|scope| scope.get(name))
                     .and_then(|bindings| {
+                        // An alias is its target, already resolved in the signatures.
+                        if let Some(DefKind::Alias { ty, .. }) = bindings
+                            .iter()
+                            .find_map(|binding| match binding {
+                                Binding::Def(def) => sigs.defs.get(def).map(|sig| &sig.kind),
+                                _ => None,
+                            })
+                            .filter(|kind| matches!(kind, DefKind::Alias { .. }))
+                        {
+                            let target = table.ty(ty);
+                            return Some(table.values[target].clone());
+                        }
                         bindings.iter().find_map(|binding| match binding {
                             Binding::Def(def)
                                 if matches!(
@@ -1933,7 +1945,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 .iter()
                 .zip(wanted.iter())
                 .all(|(own, want)| own == want)
-            && result == wanted_result
+            && (result == wanted_result
+                || matches!(self.table.values[*wanted_result], TypeData::Error))
     }
     fn coerce(&mut self, id: ExprId, ty: TypeId, want: TypeId) -> TypeId {
         let span = self.spans.exprs[id];
@@ -3020,6 +3033,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | "findIndex"
                         | "find"
                         | "map"
+                        | "flatMap"
+                        | "filter"
+                        | "reduce"
                 ) =>
             {
                 self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
@@ -3048,13 +3064,23 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     "first" | "last" | "pop" | "shift" | "min" | "max" => {
                         (Vec::new(), self.table.optional(element))
                     }
-                    "forEach" | "some" | "every" | "count" | "findIndex" | "find" | "map" => {
+                    "reduce" => {
+                        let error = self.table.put(TypeData::Error);
+                        let callback = self.table.put(TypeData::Fn {
+                            params: vec![error, element].into(),
+                            result: error,
+                            is_async: false,
+                        });
+                        (vec![error, callback], error)
+                    }
+                    "forEach" | "some" | "every" | "count" | "findIndex" | "find" | "map"
+                    | "flatMap" | "filter" => {
                         let void = self.table.put(TypeData::Void);
                         let bool_ty = self.table.put(TypeData::Bool);
                         let callback_result = match word.as_str() {
                             "forEach" => void,
                             // The lambda decides: `map` takes the callback's result type.
-                            "map" => self.table.put(TypeData::Error),
+                            "map" | "flatMap" => self.table.put(TypeData::Error),
                             _ => bool_ty,
                         };
                         let callback = self.table.put(TypeData::Fn {
@@ -3066,7 +3092,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             "forEach" => void,
                             "count" | "findIndex" => int,
                             "find" => self.table.optional(element),
-                            "map" => callback_result,
+                            "map" | "flatMap" => callback_result,
+                            "filter" => ty,
                             _ => bool_ty,
                         };
                         (vec![callback], result)
@@ -3988,7 +4015,24 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             DefKind::Fn { intrinsic, .. } => intrinsic.as_deref(),
             _ => None,
         });
-        if intrinsic == Some("array.map") && args.len() == 1 {
+        if intrinsic == Some("array.reduce") && args.len() == 2 {
+            let start = self.value(arg_expr(&args[0]), None);
+            let TypeData::Fn {
+                params: callback, ..
+            } = self.table.values[params[1]].clone()
+            else {
+                unreachable!()
+            };
+            let wanted = self.table.put(TypeData::Fn {
+                params: vec![start, callback[1]].into(),
+                result: start,
+                is_async: false,
+            });
+            self.value(arg_expr(&args[1]), Some(wanted));
+            self.callee = outer_callee;
+            return start;
+        }
+        if matches!(intrinsic, Some("array.map" | "array.flatMap")) && args.len() == 1 {
             let argument = arg_expr(&args[0]);
             self.value(argument, Some(params[0]));
             // The callback keeps its own type: its result is the element type of the array.
@@ -3998,8 +4042,20 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 _ => self.table.put(TypeData::Error),
             };
             self.callee = outer_callee;
+            let flat = intrinsic == Some("array.flatMap");
             return if matches!(self.table.values[mapped], TypeData::Error | TypeData::Void) {
                 self.table.put(TypeData::Error)
+            } else if flat {
+                if matches!(self.table.values[mapped], TypeData::Array(_)) {
+                    mapped
+                } else {
+                    self.error(
+                        "type-mismatch",
+                        self.spans.exprs[argument],
+                        "The callback of `flatMap` returns an array.",
+                    );
+                    self.table.put(TypeData::Error)
+                }
             } else {
                 self.table.put(TypeData::Array(mapped))
             };
