@@ -139,6 +139,8 @@ fn signature_type(module: &Module<'_>, ty: i::TypeId) -> h::Ty {
         i::Type::Param(index) => h::Ty::Param(*index),
         i::Type::Optional(inner) => h::Ty::Optional(Box::new(rec(*inner))),
         i::Type::Array(inner) => h::Ty::Array(Box::new(rec(*inner))),
+        i::Type::Map(key, value) => h::Ty::Map(Box::new(rec(*key)), Box::new(rec(*value))),
+        i::Type::Set(element) => h::Ty::Set(Box::new(rec(*element))),
         i::Type::Tuple(parts) => h::Ty::Tuple(parts.iter().map(|ty| rec(*ty)).collect()),
         i::Type::Named { decl, args } => h::Ty::Named(
             module.decl_order[decl.index()],

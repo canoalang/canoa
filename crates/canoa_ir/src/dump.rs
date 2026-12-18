@@ -167,6 +167,8 @@ fn ty(ir: &FileIr, id: TypeId) -> String {
         Type::Char => "char",
         Type::Optional(inner) => return format!("{}?", ty(ir, inner)),
         Type::Array(element) => return format!("{}[]", ty(ir, element)),
+        Type::Map(key, value) => return format!("Map<{}, {}>", ty(ir, key), ty(ir, value)),
+        Type::Set(element) => return format!("Set<{}>", ty(ir, element)),
         Type::Tuple(ref parts) => {
             return format!(
                 "[{}]",

@@ -557,6 +557,19 @@ impl Module<'_> {
                     format!("::std::vec::Vec<{}>", self.type_text(*element, false))
                 };
             }
+            Type::Map(key, value) => {
+                let text = format!(
+                    "{}<{}, {}>",
+                    self.rt("CnMap"),
+                    self.type_text(*key, false),
+                    self.type_text(*value, false)
+                );
+                return if view { format!("&{text}") } else { text };
+            }
+            Type::Set(element) => {
+                let text = format!("{}<{}>", self.rt("CnSet"), self.type_text(*element, false));
+                return if view { format!("&{text}") } else { text };
+            }
             Type::Tuple(parts) => {
                 let text = format!(
                     "({})",
@@ -876,8 +889,8 @@ impl Module<'_> {
                         bounds.push("::std::clone::Clone".to_string());
                     }
                     if param.constraints.hashable {
-                        bounds.push("::std::cmp::Eq".into());
-                        bounds.push("::std::hash::Hash".into());
+                        bounds.push("::std::cmp::PartialEq".into());
+                        bounds.push(self.rt("CnHashKey"));
                     } else if param.constraints.equatable {
                         bounds.push("::std::cmp::PartialEq".into());
                     }
@@ -1008,6 +1021,22 @@ impl Module<'_> {
             });
             w.newline();
             w.text("}");
+            if native.rust_eq_hash && variants.iter().all(|v| v.fields.is_empty()) {
+                let name = spell(&declaration.name);
+                w.newline();
+                w.text(&format!(
+                    "impl {parameters} {} for {name}{parameters} {{",
+                    self.rt("CnHashKey")
+                ));
+                w.indented(|w| {
+                    w.newline();
+                    w.text("fn cn_hash<H: ::std::hash::Hasher>(&self, state: &mut H) { ::std::hash::Hash::hash(self, state); }");
+                    w.newline();
+                    w.text("fn cn_key_eq(&self, other: &Self) -> bool { self == other }");
+                });
+                w.newline();
+                w.text("}");
+            }
             if let Some(raw) = raw {
                 let name = spell(&declaration.name);
                 let (result, argument) = match raw {
@@ -1307,11 +1336,24 @@ impl<'a> Body<'a> {
         if p.needs
             .iter()
             .any(|n| n.kind == canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Copy))
+            || (self.func.params.iter().any(|param| {
+                matches!(
+                    self.ty(self.local(param.local).ty),
+                    Type::Map(_, _) | Type::Set(_)
+                )
+            }) && p.needs.iter().any(|n| {
+                matches!(
+                    n.kind,
+                    canoa_ir::HiddenKind::Derived(
+                        canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
+                    )
+                )
+            }))
         {
             bounds.push("::std::clone::Clone".to_string());
         }
         if p.constraints.hashable {
-            bounds.extend(["::std::cmp::Eq".into(), "::std::hash::Hash".into()]);
+            bounds.extend(["::std::cmp::PartialEq".into(), self.rt("CnHashKey")]);
         } else if p.constraints.equatable {
             bounds.push("::std::cmp::PartialEq".into());
         }
@@ -2141,7 +2183,11 @@ impl<'a> Body<'a> {
         }
         if matches!(
             self.ty(e.ty),
-            Type::Named { .. } | Type::Shape { .. } | Type::Tuple(_)
+            Type::Named { .. }
+                | Type::Shape { .. }
+                | Type::Tuple(_)
+                | Type::Map(_, _)
+                | Type::Set(_)
         ) && (is_result(self.m.ir, e.ty)
             || self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain)
         {
@@ -2340,6 +2386,25 @@ impl<'a> Body<'a> {
             | Intrinsic::ArrayMin
             | Intrinsic::ArrayMax
             | Intrinsic::ArrayJoin
+            | Intrinsic::MapConstruct
+            | Intrinsic::MapConstructEntries
+            | Intrinsic::MapSize
+            | Intrinsic::MapGet
+            | Intrinsic::MapSet
+            | Intrinsic::MapHas
+            | Intrinsic::MapDelete
+            | Intrinsic::MapClear
+            | Intrinsic::MapKeys
+            | Intrinsic::MapValues
+            | Intrinsic::MapEntries
+            | Intrinsic::SetConstruct
+            | Intrinsic::SetConstructValues
+            | Intrinsic::SetSize
+            | Intrinsic::SetHas
+            | Intrinsic::SetAdd
+            | Intrinsic::SetDelete
+            | Intrinsic::SetClear
+            | Intrinsic::SetValues
             | Intrinsic::ResultOk
             | Intrinsic::ResultErr => true,
         }
@@ -2863,7 +2928,11 @@ impl<'a> Body<'a> {
                     w.text(")");
                 }
             }
-            Type::Named { .. } | Type::Tuple(_) | Type::Shape { .. }
+            Type::Named { .. }
+            | Type::Tuple(_)
+            | Type::Shape { .. }
+            | Type::Map(_, _)
+            | Type::Set(_)
                 if want == Want::View
                     && contains_parameter(self.m.ir, formal)
                     && self.m.ir.classes[value.ty] == canoa_ir::TypeClass::Plain =>
@@ -3289,6 +3358,105 @@ impl<'a> Body<'a> {
                 self.expr(w, arg(call, 0), At::Any, Want::View);
                 w.text(").len() as i64");
             }
+            Intrinsic::MapConstruct => {
+                w.text(&self.rt("CnMap::new()"));
+            }
+            Intrinsic::MapConstructEntries => {
+                w.text(&self.rt("CnMap::from_entries("));
+                self.expr(w, arg(call, 0), At::Any, Want::Owned);
+                w.text(")");
+            }
+            Intrinsic::MapSize | Intrinsic::SetSize => {
+                w.text("(");
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(").size()");
+            }
+            Intrinsic::MapGet => {
+                w.text("(");
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(").get(&(");
+                self.expr(w, arg(call, 1), At::Any, Want::Owned);
+                w.text("))");
+                let Type::Map(_, val_ty) = self.ty(arg(call, 0).ty) else {
+                    unreachable!()
+                };
+                if matches!(self.ty(*val_ty), Type::Optional(_)) {
+                    w.text(".flatten()");
+                }
+            }
+            Intrinsic::MapHas | Intrinsic::SetHas => {
+                w.text("(");
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(").has(&(");
+                self.expr(w, arg(call, 1), At::Any, Want::Owned);
+                w.text("))");
+            }
+            Intrinsic::MapSet => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let ty = self
+                    .m
+                    .ir
+                    .projected_type(self.root_type(place.root), &place.steps);
+                let Type::Map(key_ty, val_ty) = self.ty(ty) else {
+                    unreachable!()
+                };
+                w.text(&self.place_mode(place, true));
+                w.text(".set(");
+                self.expected(w, arg(call, 1), At::Any, Want::Owned, *key_ty);
+                w.text(", ");
+                self.expected(w, arg(call, 2), At::Any, Want::Owned, *val_ty);
+                w.text(")");
+            }
+            Intrinsic::MapDelete | Intrinsic::SetDelete => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text(&self.place_mode(place, true));
+                w.text(".delete(&(");
+                self.expr(w, arg(call, 1), At::Any, Want::Owned);
+                w.text("))");
+            }
+            Intrinsic::MapClear | Intrinsic::SetClear => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text(&self.place_mode(place, true));
+                w.text(".clear()");
+            }
+            Intrinsic::MapKeys => {
+                w.text("(");
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(").keys()");
+            }
+            Intrinsic::MapValues | Intrinsic::SetValues => {
+                w.text("(");
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(").values()");
+            }
+            Intrinsic::MapEntries => {
+                w.text("(");
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(").entries()");
+            }
+            Intrinsic::SetConstruct => {
+                w.text(&self.rt("CnSet::new()"));
+            }
+            Intrinsic::SetConstructValues => {
+                w.text(&self.rt("CnSet::from_values("));
+                self.expr(w, arg(call, 0), At::Any, Want::Owned);
+                w.text(")");
+            }
+            Intrinsic::SetAdd => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text(&self.place_mode(place, true));
+                w.text(".add(");
+                self.expr(w, arg(call, 1), At::Any, Want::Owned);
+                w.text(")");
+            }
             Intrinsic::ArrayPush => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
@@ -3611,6 +3779,8 @@ impl<'a> Body<'a> {
             | Type::Named { .. }
             | Type::Shape { .. }
             | Type::Array(_)
+            | Type::Map(_, _)
+            | Type::Set(_)
             | Type::Tuple(_)) => {
                 panic!("a template hole of type {other:?}")
             }
@@ -3621,7 +3791,10 @@ impl<'a> Body<'a> {
 fn contains_parameter(ir: &FileIr, ty: TypeId) -> bool {
     match &ir.types[ty] {
         Type::Param(_) => true,
-        Type::Optional(inner) | Type::Array(inner) => contains_parameter(ir, *inner),
+        Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) => {
+            contains_parameter(ir, *inner)
+        }
+        Type::Map(key, value) => contains_parameter(ir, *key) || contains_parameter(ir, *value),
         Type::Tuple(parts) | Type::Shape { args: parts, .. } | Type::Named { args: parts, .. } => {
             parts.iter().any(|part| contains_parameter(ir, *part))
         }

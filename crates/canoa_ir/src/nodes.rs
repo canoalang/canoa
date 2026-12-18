@@ -179,7 +179,7 @@ impl FileIr {
                     .iter()
                     .all(|part| eval_ty(ir, *part, env, active, memo, cycled)),
                 Type::Param(index) => env.get(*index as usize).copied().unwrap_or(false),
-                Type::Optional(_) => false,
+                Type::Optional(_) | Type::Map(_, _) | Type::Set(_) => false,
                 Type::Named { decl, args } => {
                     let arg_caps: Vec<bool> = args
                         .iter()
@@ -282,7 +282,12 @@ impl FileIr {
     pub fn needs_value_copy(&self, ty: TypeId) -> bool {
         match &self.types[ty] {
             Type::Optional(inner) => self.needs_value_copy(*inner),
-            Type::Tuple(_) | Type::Array(_) | Type::Shape { .. } | Type::Param(_) => true,
+            Type::Tuple(_)
+            | Type::Array(_)
+            | Type::Map(_, _)
+            | Type::Set(_)
+            | Type::Shape { .. }
+            | Type::Param(_) => true,
             Type::Named { decl, .. } => match &self.decls[*decl].kind {
                 DeclKind::Opaque => false,
                 DeclKind::Record { .. } => true,
@@ -303,7 +308,11 @@ impl FileIr {
         ) -> bool {
             match &ir.types[ty] {
                 Type::Param(index) => env.get(*index as usize).copied().unwrap_or(true),
-                Type::String | Type::Array(_) | Type::Shape { .. } => false,
+                Type::String
+                | Type::Array(_)
+                | Type::Map(_, _)
+                | Type::Set(_)
+                | Type::Shape { .. } => false,
                 Type::Optional(inner) => value(ir, *inner, env, active),
                 Type::Tuple(parts) => parts.iter().all(|ty| value(ir, *ty, env, active)),
                 Type::Named { decl, args } => {
@@ -1405,6 +1414,8 @@ pub enum Type {
     Char,
     Optional(TypeId),
     Array(TypeId),
+    Map(TypeId, TypeId),
+    Set(TypeId),
     Tuple(Vec<TypeId>),
     Shape { shape: ShapeId, args: Vec<TypeId> },
     Named { decl: DeclId, args: Vec<TypeId> },

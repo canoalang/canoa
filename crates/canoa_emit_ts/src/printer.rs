@@ -271,6 +271,16 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
         Type::Array(element) => {
             return format!("({})[]", ts_type_in(ir, &ir.types[*element], parameters));
         }
+        Type::Map(key, value) => {
+            return format!(
+                "Map<{}, {}>",
+                ts_type_in(ir, &ir.types[*key], parameters),
+                ts_type_in(ir, &ir.types[*value], parameters)
+            );
+        }
+        Type::Set(element) => {
+            return format!("Set<{}>", ts_type_in(ir, &ir.types[*element], parameters));
+        }
         Type::Tuple(parts) => {
             return format!(
                 "readonly [{}]",
@@ -566,7 +576,11 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
             continue;
         }
         match &ir.types[ty] {
-            Type::Optional(inner) | Type::Array(inner) => types.push(*inner),
+            Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) => types.push(*inner),
+            Type::Map(key, value) => {
+                types.push(*key);
+                types.push(*value);
+            }
             Type::Tuple(parts) => types.extend(parts),
             Type::Shape { args, .. } => types.extend(args),
             Type::Named { decl, args } => {
@@ -2148,6 +2162,8 @@ impl<'a> Printer<'a> {
                         | Type::Void
                         | Type::Never
                         | Type::Array(_)
+                        | Type::Map(_, _)
+                        | Type::Set(_)
                         | Type::Tuple(_)
                         | Type::Named { .. }
                         | Type::Shape { .. } => true,
@@ -2188,7 +2204,25 @@ impl<'a> Printer<'a> {
                     | Intrinsic::MathTrunc
                     | Intrinsic::MathRound
                     | Intrinsic::MathSqrt => true,
-                    Intrinsic::StringCount | Intrinsic::ArrayLength => true,
+                    Intrinsic::StringCount
+                    | Intrinsic::ArrayLength
+                    | Intrinsic::MapConstruct
+                    | Intrinsic::MapConstructEntries
+                    | Intrinsic::MapSize
+                    | Intrinsic::MapHas
+                    | Intrinsic::MapDelete
+                    | Intrinsic::MapClear
+                    | Intrinsic::MapKeys
+                    | Intrinsic::MapValues
+                    | Intrinsic::MapEntries
+                    | Intrinsic::SetConstruct
+                    | Intrinsic::SetConstructValues
+                    | Intrinsic::SetSize
+                    | Intrinsic::SetHas
+                    | Intrinsic::SetDelete
+                    | Intrinsic::SetClear
+                    | Intrinsic::SetValues => true,
+                    Intrinsic::MapGet | Intrinsic::MapSet | Intrinsic::SetAdd => false,
                     Intrinsic::ArrayAt
                     | Intrinsic::ArrayFirst
                     | Intrinsic::ArrayLast
@@ -2677,6 +2711,92 @@ impl<'a> Printer<'a> {
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
                 w.text(".length");
             }
+            Intrinsic::MapConstruct => w.text("new Map()"),
+            Intrinsic::MapConstructEntries => {
+                w.text("new Map(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(")");
+            }
+            Intrinsic::MapSize | Intrinsic::SetSize => {
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                w.text(".size");
+            }
+            Intrinsic::MapGet => {
+                w.text("(");
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                w.text(".get(");
+                self.expr(w, fx, arg(call, 1));
+                w.text(") ?? undefined)");
+            }
+            Intrinsic::MapHas | Intrinsic::SetHas => {
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                w.text(".has(");
+                self.expr(w, fx, arg(call, 1));
+                w.text(")");
+            }
+            Intrinsic::MapKeys => {
+                w.text("Array.from(");
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                w.text(".keys())");
+            }
+            Intrinsic::MapValues | Intrinsic::SetValues => {
+                w.text("Array.from(");
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                w.text(".values())");
+            }
+            Intrinsic::MapEntries => {
+                w.text("Array.from(");
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
+                w.text(".entries())");
+            }
+            Intrinsic::SetConstruct => w.text("new Set()"),
+            Intrinsic::SetConstructValues => {
+                w.text("new Set(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(")");
+            }
+            Intrinsic::MapSet => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let name = self.read_place(fx, place);
+                w.text("(void ");
+                w.append(&name);
+                w.text(".set(");
+                self.expr(w, fx, arg(call, 1));
+                w.text(", ");
+                self.expr(w, fx, arg(call, 2));
+                w.text("))");
+            }
+            Intrinsic::MapDelete | Intrinsic::SetDelete => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let name = self.read_place(fx, place);
+                w.append(&name);
+                w.text(".delete(");
+                self.expr(w, fx, arg(call, 1));
+                w.text(")");
+            }
+            Intrinsic::MapClear | Intrinsic::SetClear => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let name = self.read_place(fx, place);
+                w.append(&name);
+                w.text(".clear()");
+            }
+            Intrinsic::SetAdd => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let name = self.read_place(fx, place);
+                w.text("(void ");
+                w.append(&name);
+                w.text(".add(");
+                self.expr(w, fx, arg(call, 1));
+                w.text("))");
+            }
             Intrinsic::ArrayPush => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
@@ -3055,6 +3175,8 @@ impl<'a> Printer<'a> {
             | Type::Named { .. }
             | Type::Shape { .. }
             | Type::Array(_)
+            | Type::Map(_, _)
+            | Type::Set(_)
             | Type::Tuple(_)) => {
                 panic!("a value of type {ty:?} has no text")
             }
@@ -3223,7 +3345,13 @@ fn contains_builtin(ir: &FileIr, ty: &Type, name: &Name) -> bool {
                     .iter()
                     .any(|ty| contains_builtin(ir, &ir.types[*ty], name))
         }
-        Type::Optional(inner) | Type::Array(inner) => contains_builtin(ir, &ir.types[*inner], name),
+        Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) => {
+            contains_builtin(ir, &ir.types[*inner], name)
+        }
+        Type::Map(key, value) => {
+            contains_builtin(ir, &ir.types[*key], name)
+                || contains_builtin(ir, &ir.types[*value], name)
+        }
         Type::Tuple(parts) | Type::Shape { args: parts, .. } => parts
             .iter()
             .any(|ty| contains_builtin(ir, &ir.types[*ty], name)),

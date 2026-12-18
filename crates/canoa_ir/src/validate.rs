@@ -55,6 +55,16 @@ pub fn validate(ir: &FileIr) {
             require((element.0 as usize) < ir.types.len(), "V1", origin);
             require(!matches!(ir.types[*element], Type::Void), "V3", origin);
         }
+        if let Type::Map(key, value) = t {
+            require((key.0 as usize) < ir.types.len(), "V1", origin);
+            require((value.0 as usize) < ir.types.len(), "V1", origin);
+            require(!matches!(ir.types[*key], Type::Void), "V3", origin);
+            require(!matches!(ir.types[*value], Type::Void), "V3", origin);
+        }
+        if let Type::Set(element) = t {
+            require((element.0 as usize) < ir.types.len(), "V1", origin);
+            require(!matches!(ir.types[*element], Type::Void), "V3", origin);
+        }
         if let Type::Tuple(parts) = t {
             require((2..=6).contains(&parts.len()), "V2", origin);
             require(
@@ -622,8 +632,13 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 self.same(actual, bindings[*index as usize], origin);
             }
             (Type::Optional(actual), Type::Optional(want))
-            | (Type::Array(actual), Type::Array(want)) => {
+            | (Type::Array(actual), Type::Array(want))
+            | (Type::Set(actual), Type::Set(want)) => {
                 self.same_bound(*actual, *want, bindings, origin)
+            }
+            (Type::Map(ak, av), Type::Map(wk, wv)) => {
+                self.same_bound(*ak, *wk, bindings, origin);
+                self.same_bound(*av, *wv, bindings, origin);
             }
             (_, Type::Optional(want)) => self.same_bound(actual, *want, bindings, origin),
             (Type::Shape { shape: a, args: aa }, Type::Shape { shape: b, args: bb }) => {
@@ -1852,6 +1867,215 @@ impl<'a, 'b> Visitor<'a, 'b> {
             }
             return;
         }
+        if matches!(
+            key,
+            Intrinsic::MapConstruct
+                | Intrinsic::MapConstructEntries
+                | Intrinsic::MapSize
+                | Intrinsic::MapGet
+                | Intrinsic::MapSet
+                | Intrinsic::MapHas
+                | Intrinsic::MapDelete
+                | Intrinsic::MapClear
+                | Intrinsic::MapKeys
+                | Intrinsic::MapValues
+                | Intrinsic::MapEntries
+        ) {
+            if key == Intrinsic::MapConstruct {
+                require(c.args.is_empty(), "V3", e.origin);
+                require(
+                    matches!(self.ty(e.ty, e.origin), Type::Map(_, _)),
+                    "V3",
+                    e.origin,
+                );
+                return;
+            }
+            if key == Intrinsic::MapConstructEntries {
+                require(c.args.len() == 1, "V3", e.origin);
+                let Type::Map(key_ty, val_ty) = *self.ty(e.ty, e.origin) else {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                };
+                let arg = c.args[0].as_value();
+                require(arg.is_some(), "V3", e.origin);
+                let arg = arg.expect("map entries argument");
+                let Type::Array(pair) = *self.ty(arg.ty, arg.origin) else {
+                    require(false, "V3", arg.origin);
+                    unreachable!()
+                };
+                require(
+                    matches!(self.ty(pair, arg.origin), Type::Tuple(parts) if parts.len() == 2 && parts[0] == key_ty && parts[1] == val_ty),
+                    "V3",
+                    arg.origin,
+                );
+                return;
+            }
+            let count = match key {
+                Intrinsic::MapGet | Intrinsic::MapHas | Intrinsic::MapDelete => 2,
+                Intrinsic::MapSet => 3,
+                _ => 1,
+            };
+            require(c.args.len() == count, "V3", e.origin);
+            let map_ty = if info(key).changes_receiver {
+                let Arg::Mut(place, MutPass::InPlace) = &c.args[0] else {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                };
+                let root = match place.root {
+                    Root::Local(local) => self.local(local, e.origin).ty,
+                    Root::State(reference) => match self.item(reference, e.origin) {
+                        ItemType::State(ty) => ty,
+                        _ => unreachable!(),
+                    },
+                };
+                self.ir.projected_type(root, &place.steps)
+            } else {
+                let receiver = c.args[0].as_value();
+                require(receiver.is_some(), "V3", e.origin);
+                receiver.expect("map receiver").ty
+            };
+            let Type::Map(key_ty, val_ty) = *self.ty(map_ty, e.origin) else {
+                require(false, "V3", e.origin);
+                unreachable!()
+            };
+            if count >= 2 {
+                let k = c.args[1].as_value();
+                require(k.is_some(), "V3", e.origin);
+                let k = k.expect("map key");
+                self.same(k.ty, key_ty, k.origin);
+            }
+            if count == 3 {
+                let v = c.args[2].as_value();
+                require(v.is_some(), "V3", e.origin);
+                let v = v.expect("map value");
+                self.same(v.ty, val_ty, v.origin);
+            }
+            match key {
+                Intrinsic::MapSize => self.is(e.ty, Type::Int, e.origin),
+                Intrinsic::MapHas | Intrinsic::MapDelete => self.is(e.ty, Type::Bool, e.origin),
+                Intrinsic::MapSet | Intrinsic::MapClear => self.is(e.ty, Type::Void, e.origin),
+                Intrinsic::MapGet => {
+                    let ok = match self.ty(val_ty, e.origin) {
+                        Type::Optional(_) => e.ty == val_ty,
+                        _ => {
+                            matches!(self.ty(e.ty, e.origin), Type::Optional(inner) if *inner == val_ty)
+                        }
+                    };
+                    require(ok, "V3", e.origin);
+                }
+                Intrinsic::MapKeys => {
+                    require(
+                        matches!(self.ty(e.ty, e.origin), Type::Array(inner) if *inner == key_ty),
+                        "V3",
+                        e.origin,
+                    );
+                }
+                Intrinsic::MapValues => {
+                    require(
+                        matches!(self.ty(e.ty, e.origin), Type::Array(inner) if *inner == val_ty),
+                        "V3",
+                        e.origin,
+                    );
+                }
+                Intrinsic::MapEntries => {
+                    let Type::Array(pair) = *self.ty(e.ty, e.origin) else {
+                        require(false, "V3", e.origin);
+                        unreachable!()
+                    };
+                    require(
+                        matches!(self.ty(pair, e.origin), Type::Tuple(parts) if parts.len() == 2 && parts[0] == key_ty && parts[1] == val_ty),
+                        "V3",
+                        e.origin,
+                    );
+                }
+                _ => unreachable!(),
+            }
+            return;
+        }
+        if matches!(
+            key,
+            Intrinsic::SetConstruct
+                | Intrinsic::SetConstructValues
+                | Intrinsic::SetSize
+                | Intrinsic::SetHas
+                | Intrinsic::SetAdd
+                | Intrinsic::SetDelete
+                | Intrinsic::SetClear
+                | Intrinsic::SetValues
+        ) {
+            if key == Intrinsic::SetConstruct {
+                require(c.args.is_empty(), "V3", e.origin);
+                require(
+                    matches!(self.ty(e.ty, e.origin), Type::Set(_)),
+                    "V3",
+                    e.origin,
+                );
+                return;
+            }
+            if key == Intrinsic::SetConstructValues {
+                require(c.args.len() == 1, "V3", e.origin);
+                let Type::Set(elem_ty) = *self.ty(e.ty, e.origin) else {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                };
+                let arg = c.args[0].as_value();
+                require(arg.is_some(), "V3", e.origin);
+                let arg = arg.expect("set values argument");
+                require(
+                    matches!(self.ty(arg.ty, arg.origin), Type::Array(inner) if *inner == elem_ty),
+                    "V3",
+                    arg.origin,
+                );
+                return;
+            }
+            let count = match key {
+                Intrinsic::SetHas | Intrinsic::SetAdd | Intrinsic::SetDelete => 2,
+                _ => 1,
+            };
+            require(c.args.len() == count, "V3", e.origin);
+            let set_ty = if info(key).changes_receiver {
+                let Arg::Mut(place, MutPass::InPlace) = &c.args[0] else {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                };
+                let root = match place.root {
+                    Root::Local(local) => self.local(local, e.origin).ty,
+                    Root::State(reference) => match self.item(reference, e.origin) {
+                        ItemType::State(ty) => ty,
+                        _ => unreachable!(),
+                    },
+                };
+                self.ir.projected_type(root, &place.steps)
+            } else {
+                let receiver = c.args[0].as_value();
+                require(receiver.is_some(), "V3", e.origin);
+                receiver.expect("set receiver").ty
+            };
+            let Type::Set(elem_ty) = *self.ty(set_ty, e.origin) else {
+                require(false, "V3", e.origin);
+                unreachable!()
+            };
+            if count == 2 {
+                let v = c.args[1].as_value();
+                require(v.is_some(), "V3", e.origin);
+                let v = v.expect("set element");
+                self.same(v.ty, elem_ty, v.origin);
+            }
+            match key {
+                Intrinsic::SetSize => self.is(e.ty, Type::Int, e.origin),
+                Intrinsic::SetHas | Intrinsic::SetDelete => self.is(e.ty, Type::Bool, e.origin),
+                Intrinsic::SetAdd | Intrinsic::SetClear => self.is(e.ty, Type::Void, e.origin),
+                Intrinsic::SetValues => {
+                    require(
+                        matches!(self.ty(e.ty, e.origin), Type::Array(inner) if *inner == elem_ty),
+                        "V3",
+                        e.origin,
+                    );
+                }
+                _ => unreachable!(),
+            }
+            return;
+        }
         let args = c
             .args
             .iter()
@@ -1983,8 +2207,27 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ArrayToSorted
             | Intrinsic::ArrayMin
             | Intrinsic::ArrayMax
-            | Intrinsic::ArrayJoin => {
-                unreachable!("array intrinsic handled above")
+            | Intrinsic::ArrayJoin
+            | Intrinsic::MapConstruct
+            | Intrinsic::MapConstructEntries
+            | Intrinsic::MapSize
+            | Intrinsic::MapGet
+            | Intrinsic::MapSet
+            | Intrinsic::MapHas
+            | Intrinsic::MapDelete
+            | Intrinsic::MapClear
+            | Intrinsic::MapKeys
+            | Intrinsic::MapValues
+            | Intrinsic::MapEntries
+            | Intrinsic::SetConstruct
+            | Intrinsic::SetConstructValues
+            | Intrinsic::SetSize
+            | Intrinsic::SetHas
+            | Intrinsic::SetAdd
+            | Intrinsic::SetDelete
+            | Intrinsic::SetClear
+            | Intrinsic::SetValues => {
+                unreachable!("array/map/set intrinsic handled above")
             }
         };
         self.is(e.ty, result, e.origin);

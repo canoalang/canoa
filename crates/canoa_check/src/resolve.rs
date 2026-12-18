@@ -2026,6 +2026,20 @@ impl Types<'_> {
                             label_at: Vec::new(),
                             edit_at: Vec::new(),
                         });
+                    } else if let Some(key) = args.first()
+                        && !matches!(key, Ty::Error)
+                        && !self.is_hashable_ty(key, params)
+                    {
+                        errors.push(SigError {
+                            diagnostic: diag(
+                                "constraint-not-met",
+                                Span::default(),
+                                format!("`{name}` needs a `Hashable` key type argument."),
+                            ),
+                            at: SigPlace::Decl(at.0, at.1),
+                            label_at: Vec::new(),
+                            edit_at: Vec::new(),
+                        });
                     }
                     return ty;
                 }
@@ -2063,6 +2077,28 @@ impl Types<'_> {
                 }
                 _ => None,
             })
+    }
+
+    fn is_hashable_ty(&self, ty: &Ty, params: &[&TypeParamText]) -> bool {
+        match ty {
+            Ty::Bool | Ty::Int | Ty::Char | Ty::String => true,
+            Ty::Fixed(fixed) => !matches!(fixed, crate::Fixed::F32),
+            Ty::Param(i) => params
+                .get(*i as usize)
+                .is_some_and(|p| type_param(p).bounds.0 & (1 << 1) != 0),
+            Ty::Named(def, _) => self
+                .by_file
+                .get(&def.file)
+                .and_then(|input| input.summary.decls.get(def.decl.0 as usize))
+                .is_some_and(|decl| {
+                    matches!(
+                        &decl.kind,
+                        DeclKind::Enum { variants, .. }
+                            if variants.iter().all(|v| v.fields.is_empty())
+                    )
+                }),
+            _ => false,
+        }
     }
 }
 

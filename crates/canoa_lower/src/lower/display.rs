@@ -115,7 +115,8 @@ impl Module<'_> {
     fn format_template(&mut self, ty: i::TypeId) -> i::TypeId {
         let finite = self.out.finite_values();
         if !finite[ty.index()]
-            || matches!(self.out.types[ty],i::Type::Array(inner)|i::Type::Optional(inner) if !finite[inner.index()])
+            || matches!(self.out.types[ty],i::Type::Array(inner)|i::Type::Set(inner)|i::Type::Optional(inner) if !finite[inner.index()])
+            || matches!(self.out.types[ty], i::Type::Map(k, v) if !finite[k.index()] || !finite[v.index()])
         {
             return ty;
         }
@@ -123,6 +124,8 @@ impl Module<'_> {
         let kind = match self.out.types[ty].clone() {
             i::Type::Named { decl, .. } => return self.nominal_type(self.decl_order[decl.index()]),
             i::Type::Array(_) => i::Type::Array(parameter(self, 0)),
+            i::Type::Set(_) => i::Type::Set(parameter(self, 0)),
+            i::Type::Map(_, _) => i::Type::Map(parameter(self, 0), parameter(self, 1)),
             i::Type::Optional(_) => i::Type::Optional(parameter(self, 0)),
             i::Type::Tuple(parts) => i::Type::Tuple(
                 (0..parts.len())
@@ -211,7 +214,8 @@ impl Module<'_> {
             i::Type::Named { args, .. } | i::Type::Shape { args, .. } | i::Type::Tuple(args) => {
                 args
             }
-            i::Type::Array(inner) | i::Type::Optional(inner) => vec![inner],
+            i::Type::Array(inner) | i::Type::Set(inner) | i::Type::Optional(inner) => vec![inner],
+            i::Type::Map(k, v) => vec![k, v],
             _ => vec![],
         };
         for arg in args {
@@ -357,7 +361,23 @@ impl Module<'_> {
                     locals[value].unused = true;
                     stmts.push(returned(text("[]", o), o));
                 }
-                i::Type::Array(element) => self.inner_array(v, element, &mut locals, &mut stmts, o),
+                i::Type::Array(element) => {
+                    self.inner_array(v, element, "[", &mut locals, &mut stmts, o)
+                }
+                i::Type::Set(element) if !finite[element.index()] => {
+                    locals[value].unused = true;
+                    stmts.push(returned(text("Set []", o), o));
+                }
+                i::Type::Set(element) => self.inner_set(v, element, &mut locals, &mut stmts, o),
+                i::Type::Map(key_ty, val_ty)
+                    if !finite[key_ty.index()] || !finite[val_ty.index()] =>
+                {
+                    locals[value].unused = true;
+                    stmts.push(returned(text("Map {}", o), o));
+                }
+                i::Type::Map(key_ty, val_ty) => {
+                    self.inner_map(v, key_ty, val_ty, &mut locals, &mut stmts, o)
+                }
                 i::Type::Named { decl, .. }
                     if matches!(self.out.decls[decl].kind, i::DeclKind::Enum { .. }) =>
                 {
@@ -426,6 +446,7 @@ impl Module<'_> {
         &mut self,
         v: i::Expr,
         element: i::TypeId,
+        prefix: &str,
         locals: &mut IdVec<i::LocalId, i::Local>,
         stmts: &mut Vec<i::Stmt>,
         o: i::Origin,
@@ -459,7 +480,7 @@ impl Module<'_> {
         stmts.push(stmt(
             i::StmtKind::Let {
                 local: string,
-                init: Some(text("[", o)),
+                init: Some(text(prefix, o)),
             },
             o,
         ));
@@ -536,6 +557,207 @@ impl Module<'_> {
                 vec![
                     i::TemplatePart::Hole(read(string, STRING, o)),
                     i::TemplatePart::Text("]".into()),
+                ],
+                o,
+            ),
+            o,
+        ));
+    }
+    fn inner_set(
+        &mut self,
+        v: i::Expr,
+        element: i::TypeId,
+        locals: &mut IdVec<i::LocalId, i::Local>,
+        stmts: &mut Vec<i::Stmt>,
+        o: i::Origin,
+    ) {
+        let values_ty = intern(&mut self.out, i::Type::Array(element));
+        let values_local = locals.push(i::Local {
+            name: i::Name::Temp {
+                prefix: i::TempPrefix::T,
+                n: locals.len() as u32 + 1,
+            },
+            ty: values_ty,
+            kind: i::LocalKind::Temp,
+            repr: i::LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: None,
+            origin: o,
+        });
+        stmts.push(stmt(
+            i::StmtKind::Let {
+                local: values_local,
+                init: Some(expr(
+                    i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::SetValues),
+                        vec![i::Arg::Value(v)],
+                        false,
+                        false,
+                    )),
+                    values_ty,
+                    o,
+                )),
+            },
+            o,
+        ));
+        self.inner_array(
+            read(values_local, values_ty, o),
+            element,
+            "Set [",
+            locals,
+            stmts,
+            o,
+        );
+    }
+    fn inner_map(
+        &mut self,
+        v: i::Expr,
+        key_ty: i::TypeId,
+        val_ty: i::TypeId,
+        locals: &mut IdVec<i::LocalId, i::Local>,
+        stmts: &mut Vec<i::Stmt>,
+        o: i::Origin,
+    ) {
+        let pair_ty = intern(&mut self.out, i::Type::Tuple(vec![key_ty, val_ty]));
+        let entries_ty = intern(&mut self.out, i::Type::Array(pair_ty));
+        let entries_local = locals.push(i::Local {
+            name: i::Name::Temp {
+                prefix: i::TempPrefix::T,
+                n: locals.len() as u32 + 1,
+            },
+            ty: entries_ty,
+            kind: i::LocalKind::Temp,
+            repr: i::LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: None,
+            origin: o,
+        });
+        stmts.push(stmt(
+            i::StmtKind::Let {
+                local: entries_local,
+                init: Some(expr(
+                    i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::MapEntries),
+                        vec![i::Arg::Value(v)],
+                        false,
+                        false,
+                    )),
+                    entries_ty,
+                    o,
+                )),
+            },
+            o,
+        ));
+        let string = locals.push(i::Local {
+            name: i::Name::Temp {
+                prefix: i::TempPrefix::T,
+                n: locals.len() as u32 + 1,
+            },
+            ty: STRING,
+            kind: i::LocalKind::Let,
+            repr: i::LocalRepr::Plain,
+            changed: true,
+            unused: false,
+            counter: None,
+            origin: o,
+        });
+        let counter = locals.push(i::Local {
+            name: i::Name::Temp {
+                prefix: i::TempPrefix::I,
+                n: 1,
+            },
+            ty: i::TypeId(3),
+            kind: i::LocalKind::LoopVar,
+            repr: i::LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: Some(i::CounterMark::Counter64),
+            origin: o,
+        });
+        stmts.push(stmt(
+            i::StmtKind::Let {
+                local: string,
+                init: Some(text("Map {", o)),
+            },
+            o,
+        ));
+        let cond = equality::binary(
+            i::BinOp::Ne,
+            read(counter, i::TypeId(3), o),
+            expr(i::ExprKind::Lit(i::Lit::Int(0)), i::TypeId(3), o),
+            o,
+        );
+        let append = |value| {
+            stmt(
+                i::StmtKind::Assign {
+                    place: i::Place {
+                        root: i::Root::Local(string),
+                        steps: Vec::new(),
+                    },
+                    op: Some(i::AssignOp::Add),
+                    value,
+                    mark: mark(false, false),
+                    scratch: i::Scratch::default(),
+                },
+                o,
+            )
+        };
+        let mut body = vec![stmt(
+            i::StmtKind::If {
+                cond,
+                then: i::Block {
+                    stmts: vec![append(text(", ", o))],
+                },
+                els: i::Block::default(),
+            },
+            o,
+        )];
+        let entries_expr = read(entries_local, entries_ty, o);
+        let part = project(
+            entries_expr.clone(),
+            i::Step::Index {
+                index: Box::new(read(counter, i::TypeId(3), o)),
+                check: i::IndexCheck {
+                    elem_may_be_null: false,
+                },
+            },
+            pair_ty,
+        );
+        let key_part = project(part.clone(), i::Step::Elem(0), key_ty);
+        let val_part = project(part, i::Step::Elem(1), val_ty);
+        body.push(append(self.inner_text(key_part, o)));
+        body.push(append(text(": ", o)));
+        body.push(append(self.inner_text(val_part, o)));
+        let length = expr(
+            i::ExprKind::Call(call(
+                i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
+                vec![i::Arg::Value(entries_expr)],
+                false,
+                false,
+            )),
+            i::TypeId(3),
+            o,
+        );
+        stmts.push(stmt(
+            i::StmtKind::ForRange {
+                label: None,
+                counter,
+                range: i::RangeExpr {
+                    from: Box::new(expr(i::ExprKind::Lit(i::Lit::Int(0)), i::TypeId(3), o)),
+                    to: Box::new(length),
+                    closed: false,
+                },
+                body: i::Block { stmts: body },
+            },
+            o,
+        ));
+        stmts.push(returned(
+            template(
+                vec![
+                    i::TemplatePart::Hole(read(string, STRING, o)),
+                    i::TemplatePart::Text("}".into()),
                 ],
                 o,
             ),

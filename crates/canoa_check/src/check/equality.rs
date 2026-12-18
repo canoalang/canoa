@@ -54,6 +54,8 @@ impl BodyCheck<'_, '_> {
                 }
                 TypeData::Optional(inner) if !ordered => vec![(inner, None)],
                 TypeData::Array(inner) => vec![(inner, Some(Part::Array))],
+                TypeData::Map(_, value) if !ordered => vec![(value, None)],
+                TypeData::Set(_) if !ordered => continue,
                 TypeData::Tuple(parts) => parts
                     .iter()
                     .enumerate()

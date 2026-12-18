@@ -403,6 +403,16 @@ impl<'a> File<'a> {
                     format!("[{inner}]")
                 };
             }
+            Type::Map(key, value) => {
+                return format!(
+                    "CnMap<{}, {}>",
+                    self.type_name(*key),
+                    self.type_name(*value)
+                );
+            }
+            Type::Set(element) => {
+                return format!("CnSet<{}>", self.type_name(*element));
+            }
             Type::Tuple(parts) => {
                 return format!(
                     "CnTuple{}<{}>",
@@ -1142,6 +1152,9 @@ impl<'a> File<'a> {
             for formatter in std::iter::once(show).chain(inner) {
                 if let Some(param) = formatter.func.type_params.get(index) {
                     let name = parameter_name(parameter);
+                    if param.constraints.hashable {
+                        bounds.push(format!("{name}: Hashable"));
+                    }
                     if param.constraints.comparable {
                         bounds.push(format!("{name}: CnCompare"));
                     } else if param.constraints.equatable || param.constraints.hashable {
@@ -1208,6 +1221,9 @@ impl<'a> File<'a> {
     }
     fn param_bounds(&self, p: &canoa_ir::TypeParam) -> Vec<&'static str> {
         let mut bounds = Vec::new();
+        if p.constraints.hashable {
+            bounds.push("Hashable");
+        }
         if p.constraints.comparable {
             bounds.push("CnCompare");
         } else if p.constraints.equatable || p.constraints.hashable {
@@ -1329,7 +1345,12 @@ impl<'a> File<'a> {
     fn contains_parameter(&self, ty: TypeId, index: u32) -> bool {
         match self.ty(ty) {
             Type::Param(found) => *found == index,
-            Type::Optional(inner) | Type::Array(inner) => self.contains_parameter(*inner, index),
+            Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) => {
+                self.contains_parameter(*inner, index)
+            }
+            Type::Map(key, value) => {
+                self.contains_parameter(*key, index) || self.contains_parameter(*value, index)
+            }
             Type::Tuple(parts)
             | Type::Named { args: parts, .. }
             | Type::Shape { args: parts, .. } => parts
@@ -2736,6 +2757,106 @@ impl<'a> Body<'a> {
                 self.expr(w, arg(call, 0));
                 w.text(").count");
             }
+            Intrinsic::MapConstruct => {
+                w.text("CnMap()");
+            }
+            Intrinsic::MapConstructEntries => {
+                w.text("CnMap(entries: ");
+                self.expr(w, arg(call, 0));
+                w.text(")");
+            }
+            Intrinsic::MapSize | Intrinsic::SetSize => {
+                w.text("(");
+                self.expr(w, arg(call, 0));
+                w.text(").cnSize");
+            }
+            Intrinsic::MapGet => {
+                let Type::Map(_, val_ty) = self.ty(arg(call, 0).ty) else {
+                    unreachable!()
+                };
+                let flat = matches!(self.ty(*val_ty), Type::Optional(_));
+                if flat {
+                    w.text("cnFlat(");
+                }
+                w.text("(");
+                self.expr(w, arg(call, 0));
+                w.text(").cnGet(");
+                self.expr(w, arg(call, 1));
+                w.text(")");
+                if flat {
+                    w.text(")");
+                }
+            }
+            Intrinsic::MapHas | Intrinsic::SetHas => {
+                w.text("(");
+                self.expr(w, arg(call, 0));
+                w.text(").cnHas(");
+                self.expr(w, arg(call, 1));
+                w.text(")");
+            }
+            Intrinsic::MapSet => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let (name, _) = self.place(place);
+                w.text(&name);
+                w.text(".cnSet(");
+                self.expr(w, arg(call, 1));
+                w.text(", ");
+                self.expr(w, arg(call, 2));
+                w.text(")");
+            }
+            Intrinsic::MapDelete | Intrinsic::SetDelete => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let (name, _) = self.place(place);
+                w.text(&name);
+                w.text(".cnDelete(");
+                self.expr(w, arg(call, 1));
+                w.text(")");
+            }
+            Intrinsic::MapClear | Intrinsic::SetClear => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let (name, _) = self.place(place);
+                w.text(&name);
+                w.text(".cnClear()");
+            }
+            Intrinsic::MapKeys => {
+                w.text("(");
+                self.expr(w, arg(call, 0));
+                w.text(").cnKeys()");
+            }
+            Intrinsic::MapValues | Intrinsic::SetValues => {
+                w.text("(");
+                self.expr(w, arg(call, 0));
+                w.text(").cnValues()");
+            }
+            Intrinsic::MapEntries => {
+                w.text("(");
+                self.expr(w, arg(call, 0));
+                w.text(").cnEntries()");
+            }
+            Intrinsic::SetConstruct => {
+                w.text("CnSet()");
+            }
+            Intrinsic::SetConstructValues => {
+                w.text("CnSet(values: ");
+                self.expr(w, arg(call, 0));
+                w.text(")");
+            }
+            Intrinsic::SetAdd => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let (name, _) = self.place(place);
+                w.text(&name);
+                w.text(".cnAdd(");
+                self.expr(w, arg(call, 1));
+                w.text(")");
+            }
             Intrinsic::ArrayPush => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
@@ -2831,6 +2952,8 @@ impl<'a> Body<'a> {
                 | Type::Void
                 | Type::Never
                 | Type::Array(_)
+                | Type::Map(_, _)
+                | Type::Set(_)
                 | Type::Tuple(_)
                 | Type::Named { .. }
                 | Type::Shape { .. }
@@ -2919,6 +3042,8 @@ impl<'a> Body<'a> {
                 | Type::Named { .. }
                 | Type::Shape { .. }
                 | Type::Array(_)
+                | Type::Map(_, _)
+                | Type::Set(_)
                 | Type::Tuple(_) => {
                     panic!("a hole of a template has a `Display` type")
                 }

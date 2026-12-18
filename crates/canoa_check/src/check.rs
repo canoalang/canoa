@@ -283,6 +283,8 @@ impl Table {
             Ty::Fixed(t) => TypeData::Fixed(*t),
             Ty::Optional(t) => TypeData::Optional(self.ty(t)),
             Ty::Array(t) => TypeData::Array(self.ty(t)),
+            Ty::Map(k, v) => TypeData::Map(self.ty(k), self.ty(v)),
+            Ty::Set(t) => TypeData::Set(self.ty(t)),
             Ty::Tuple(parts) => TypeData::Tuple(parts.iter().map(|part| self.ty(part)).collect()),
             Ty::Named(def, args) => {
                 TypeData::Named(*def, args.iter().map(|arg| self.ty(arg)).collect())
@@ -304,7 +306,6 @@ impl Table {
             },
             Ty::Param(i) => TypeData::Param(*i),
             Ty::Foreign => TypeData::Foreign,
-            _ => TypeData::Error,
         };
         self.put(value)
     }
@@ -907,6 +908,20 @@ fn written_type_in(
                 "char" => TypeData::Char,
                 "void" => TypeData::Void,
                 "never" => TypeData::Never,
+                "Map" => {
+                    if arguments.len() == 2 {
+                        TypeData::Map(arguments[0], arguments[1])
+                    } else {
+                        TypeData::Error
+                    }
+                }
+                "Set" => {
+                    if arguments.len() == 1 {
+                        TypeData::Set(arguments[0])
+                    } else {
+                        TypeData::Error
+                    }
+                }
                 name => sigs
                     .scopes
                     .get(&hir.file)
@@ -2995,6 +3010,87 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     is_async: false,
                 });
             }
+            TypeData::Map(key, value) => {
+                let Some(def) = self.prelude_member("Map", &word) else {
+                    self.error(
+                        "unknown-member",
+                        self.spans.exprs[id],
+                        format!("`Map` has no member `{word}`."),
+                    );
+                    return self.table.put(TypeData::Error);
+                };
+                self.out.res[id] = Some(Res::Def(def));
+                let bool_ty = self.table.put(TypeData::Bool);
+                let void_ty = self.table.put(TypeData::Void);
+                let int_ty = self.table.put(TypeData::Int);
+                if word == "size" {
+                    return int_ty;
+                }
+                let (params, result) = match word.as_str() {
+                    "get" => (vec![key], self.table.optional(value)),
+                    "set" => (vec![key, value], void_ty),
+                    "has" | "delete" => (vec![key], bool_ty),
+                    "clear" => (Vec::new(), void_ty),
+                    "keys" => (Vec::new(), self.table.put(TypeData::Array(key))),
+                    "values" => (Vec::new(), self.table.put(TypeData::Array(value))),
+                    "entries" => {
+                        let pair = self.table.put(TypeData::Tuple(vec![key, value].into()));
+                        (Vec::new(), self.table.put(TypeData::Array(pair)))
+                    }
+                    "forEach" => {
+                        let cb = self.table.put(TypeData::Fn {
+                            params: vec![value, key].into(),
+                            result: void_ty,
+                            is_async: false,
+                        });
+                        (vec![cb], void_ty)
+                    }
+                    _ => unreachable!(),
+                };
+                return self.table.put(TypeData::Fn {
+                    params: params.into_boxed_slice(),
+                    result,
+                    is_async: false,
+                });
+            }
+            TypeData::Set(element) => {
+                let Some(def) = self.prelude_member("Set", &word) else {
+                    self.error(
+                        "unknown-member",
+                        self.spans.exprs[id],
+                        format!("`Set` has no member `{word}`."),
+                    );
+                    return self.table.put(TypeData::Error);
+                };
+                self.out.res[id] = Some(Res::Def(def));
+                let bool_ty = self.table.put(TypeData::Bool);
+                let void_ty = self.table.put(TypeData::Void);
+                let int_ty = self.table.put(TypeData::Int);
+                if word == "size" {
+                    return int_ty;
+                }
+                let (params, result) = match word.as_str() {
+                    "has" | "add" | "delete" => {
+                        (vec![element], if word == "add" { void_ty } else { bool_ty })
+                    }
+                    "clear" => (Vec::new(), void_ty),
+                    "values" => (Vec::new(), self.table.put(TypeData::Array(element))),
+                    "forEach" => {
+                        let cb = self.table.put(TypeData::Fn {
+                            params: vec![element].into(),
+                            result: void_ty,
+                            is_async: false,
+                        });
+                        (vec![cb], void_ty)
+                    }
+                    _ => unreachable!(),
+                };
+                return self.table.put(TypeData::Fn {
+                    params: params.into_boxed_slice(),
+                    result,
+                    is_async: false,
+                });
+            }
             TypeData::Named(def, arguments) => {
                 if let DefKind::Enum { raw: Some(raw), .. } = &self.sigs.defs[&def].kind
                     && word == "raw"
@@ -3257,6 +3353,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             _ => None,
         }
     }
+    fn prelude_type(&self, name: &str) -> Option<DefId> {
+        self.sigs.defs.iter().find_map(|(id, sig)| {
+            (id.file.is_declaration()
+                && sig.name.as_ref() == name
+                && matches!(sig.kind, DefKind::Opaque { .. }))
+            .then_some(*id)
+        })
+    }
     fn prelude_member(&self, owner: &str, name: &str) -> Option<DefId> {
         self.sigs.defs.iter().find_map(|(id, sig)| {
             let parent = sig.owner.and_then(|id| self.sigs.defs.get(&id));
@@ -3403,6 +3507,203 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.event(id, EventKind::Call);
         array
     }
+
+    pub(super) fn is_hashable(&self, ty: TypeId) -> bool {
+        match &self.table.values[ty] {
+            TypeData::Error
+            | TypeData::Never
+            | TypeData::Bool
+            | TypeData::Int
+            | TypeData::Char
+            | TypeData::String => true,
+            TypeData::Fixed(fixed) => !matches!(fixed, crate::Fixed::F32),
+            TypeData::Named(def, _) => {
+                matches!(
+                    &self.sigs.defs[def].kind,
+                    DefKind::Enum { variants, .. }
+                        if variants.iter().all(|variant| variant.fields.is_empty())
+                )
+            }
+            TypeData::Param(index) => self.parameter_bound(*index, 1),
+            _ => false,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn collection_constructor_call(
+        &mut self,
+        kind: &str,
+        callee: ExprId,
+        args: Vec<Arg>,
+        type_args: &[crate::TypeExprId],
+        id: ExprId,
+        optional: bool,
+        expected: Option<TypeId>,
+    ) -> TypeId {
+        let span = self.spans.exprs[id];
+        let error = self.table.put(TypeData::Error);
+        let need_targs = if kind == "Map" { 2 } else { 1 };
+        if !type_args.is_empty() && type_args.len() != need_targs {
+            self.error(
+                "type-argument-count",
+                self.spans.exprs[callee],
+                format!(
+                    "`{kind}` takes {need_targs} type arguments; {} are given.",
+                    type_args.len()
+                ),
+            );
+        }
+        if args.len() > 1 {
+            self.error(
+                "argument-count",
+                span,
+                format!(
+                    "`{kind}` takes at most 1 argument, and {} are given.",
+                    args.len()
+                ),
+            );
+        }
+        let resolved_targs: Vec<TypeId> = type_args.iter().map(|&ty| self.local_type(ty)).collect();
+        if kind == "Map" {
+            let expected_kv = expected.and_then(|t| match self.table.values[t] {
+                TypeData::Map(k, v) => Some((k, v)),
+                _ => None,
+            });
+            let (mut k, mut v) = if resolved_targs.len() >= 2 {
+                (resolved_targs[0], resolved_targs[1])
+            } else if let Some((ek, ev)) = expected_kv {
+                (ek, ev)
+            } else {
+                (error, error)
+            };
+            if let Some(arg) = args.into_iter().next() {
+                let expr_id = arg_expr(&arg);
+                if !matches!(arg, Arg::Value(_)) {
+                    self.error(
+                        if matches!(arg, Arg::Mut(_)) {
+                            "amp-not-expected"
+                        } else {
+                            "spread-argument"
+                        },
+                        self.spans.exprs[expr_id],
+                        "This parameter takes one value, without `&` or spread.",
+                    );
+                }
+                let want = (k != error && v != error).then(|| {
+                    let pair = self.table.put(TypeData::Tuple(vec![k, v].into()));
+                    self.table.put(TypeData::Array(pair))
+                });
+                let got = self.value(expr_id, want);
+                if k == error
+                    && v == error
+                    && let TypeData::Array(elem) = self.table.values[got]
+                    && let TypeData::Tuple(parts) = &self.table.values[elem]
+                    && parts.len() == 2
+                {
+                    k = parts[0];
+                    v = parts[1];
+                }
+            } else if resolved_targs.is_empty() && expected_kv.is_none() {
+                self.error(
+                    "cannot-infer",
+                    span,
+                    "Cannot infer the type arguments of `Map`. Write `Map<K, V>()`.",
+                );
+            }
+            if k != error
+                && (expected_kv.is_none() || !resolved_targs.is_empty())
+                && !self.is_hashable(k)
+            {
+                self.error(
+                    "constraint-not-met",
+                    span,
+                    "`Map` needs a `Hashable` key type.",
+                );
+            }
+            let result = self.table.put(TypeData::Map(k, v));
+            let pair = self.table.put(TypeData::Tuple(vec![k, v].into()));
+            let entries_ty = self.table.put(TypeData::Array(pair));
+            let fn_ty = self.table.put(TypeData::Fn {
+                params: vec![entries_ty].into(),
+                result,
+                is_async: false,
+            });
+            self.out.exprs[callee] = fn_ty;
+            self.out.uncoerced[callee] = fn_ty;
+            let type_def = self.prelude_type("Map");
+            if let Some(def) = type_def {
+                self.out.res[callee] = Some(Res::Def(def));
+                self.out.res[id] = Some(Res::Def(def));
+            }
+            self.event(id, EventKind::Call);
+            let _ = optional;
+            return result;
+        }
+        let expected_t = expected.and_then(|t| match self.table.values[t] {
+            TypeData::Set(inner) => Some(inner),
+            _ => None,
+        });
+        let mut elem = if !resolved_targs.is_empty() {
+            resolved_targs[0]
+        } else if let Some(et) = expected_t {
+            et
+        } else {
+            error
+        };
+        if let Some(arg) = args.into_iter().next() {
+            let expr_id = arg_expr(&arg);
+            if !matches!(arg, Arg::Value(_)) {
+                self.error(
+                    if matches!(arg, Arg::Mut(_)) {
+                        "amp-not-expected"
+                    } else {
+                        "spread-argument"
+                    },
+                    self.spans.exprs[expr_id],
+                    "This parameter takes one value, without `&` or spread.",
+                );
+            }
+            let want = (elem != error).then(|| self.table.put(TypeData::Array(elem)));
+            let got = self.value(expr_id, want);
+            if elem == error
+                && let TypeData::Array(inner) = self.table.values[got]
+            {
+                elem = inner;
+            }
+        } else if resolved_targs.is_empty() && expected_t.is_none() {
+            self.error(
+                "cannot-infer",
+                span,
+                "Cannot infer the type argument of `Set`. Write `Set<T>()`.",
+            );
+        }
+        if elem != error
+            && (expected_t.is_none() || !resolved_targs.is_empty())
+            && !self.is_hashable(elem)
+        {
+            self.error(
+                "constraint-not-met",
+                span,
+                "`Set` needs a `Hashable` element type.",
+            );
+        }
+        let result = self.table.put(TypeData::Set(elem));
+        let values_ty = self.table.put(TypeData::Array(elem));
+        let fn_ty = self.table.put(TypeData::Fn {
+            params: vec![values_ty].into(),
+            result,
+            is_async: false,
+        });
+        self.out.exprs[callee] = fn_ty;
+        self.out.uncoerced[callee] = fn_ty;
+        let type_def = self.prelude_type("Set");
+        if let Some(def) = type_def {
+            self.out.res[callee] = Some(Res::Def(def));
+            self.out.res[id] = Some(Res::Def(def));
+        }
+        self.event(id, EventKind::Call);
+        result
+    }
     fn call(
         &mut self,
         callee: ExprId,
@@ -3423,6 +3724,27 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let outer_callee = self.callee.replace(callee);
         let expected = expected.or_else(|| self.partial_result_type(id));
+        if let Expr::Name(name) = self.body.exprs[callee]
+            && matches!(self.name(name), "Map" | "Set")
+            && !self.scopes.iter().any(|scope| scope.contains_key(&name))
+            && self
+                .sigs
+                .scopes
+                .get(&self.file)
+                .and_then(|scope| scope.get(self.name(name)))
+                .is_none_or(|bindings| {
+                    bindings
+                        .iter()
+                        .all(|b| matches!(b, Binding::Def(def) if def.file.is_declaration()))
+                })
+        {
+            let kind_name = self.name(name).to_owned();
+            let result = self.collection_constructor_call(
+                &kind_name, callee, args, type_args, id, optional, expected,
+            );
+            self.callee = outer_callee;
+            return result;
+        }
         let context = matches!(self.body.exprs[callee], Expr::Variant(_))
             .then_some(expected)
             .flatten();
@@ -3664,8 +3986,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.event(id, EventKind::Call);
             return result;
         }
-        if intrinsic.is_some_and(|key| key.starts_with("array."))
-            && let Some(def) = def
+        if intrinsic.is_some_and(|key| {
+            key.starts_with("array.") || key.starts_with("map.") || key.starts_with("set.")
+        }) && let Some(def) = def
             && matches!(
                 self.sigs.defs[&def].kind,
                 DefKind::Fn {
@@ -4697,6 +5020,49 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             );
                         }
                     }
+                    if path.len() == 1 {
+                        let name = self.hir.names.name(path[0]);
+                        if matches!(name, "Map" | "Set") {
+                            let need = if name == "Map" { 2 } else { 1 };
+                            if args.len() != need {
+                                self.error(
+                                    if args.is_empty() {
+                                        "missing-type-arguments"
+                                    } else {
+                                        "type-argument-count"
+                                    },
+                                    self.hir.index.types[id],
+                                    format!(
+                                        "`{name}` takes {need} type arguments; {} are given.",
+                                        args.len()
+                                    ),
+                                );
+                            } else {
+                                let resolved = written_type_in(
+                                    self.hir,
+                                    id,
+                                    self.table,
+                                    self.sigs,
+                                    &parameters,
+                                );
+                                let key_ty = match self.table.values[resolved] {
+                                    TypeData::Map(k, _) | TypeData::Set(k) => Some(k),
+                                    _ => None,
+                                };
+                                if let Some(key_ty) = key_ty
+                                    && !matches!(self.table.values[key_ty], TypeData::Error)
+                                    && !self.is_hashable(key_ty)
+                                {
+                                    self.error(
+                                        "constraint-not-met",
+                                        self.hir.index.types[args[0]],
+                                        format!("`{name}` needs a `Hashable` key type argument."),
+                                    );
+                                }
+                            }
+                            continue;
+                        }
+                    }
                     let resolved =
                         written_type_in(self.hir, id, self.table, self.sigs, &parameters);
                     if matches!(self.table.values[resolved], TypeData::Error) {
@@ -4925,8 +5291,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 } else {
                     match self.table.values[over_ty] {
                         TypeData::Array(element) => element,
+                        TypeData::Map(key, value) => {
+                            self.table.put(TypeData::Tuple(vec![key, value].into()))
+                        }
+                        TypeData::Set(element) => element,
                         TypeData::Error | TypeData::Never => over_ty,
-                        TypeData::String | TypeData::Map(_, _) | TypeData::Set(_) => {
+                        TypeData::String => {
                             self.diagnostics
                                 .push(unsupported(self.spans.exprs[over], "This iteration"));
                             self.table.put(TypeData::Error)
@@ -5033,6 +5403,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     ) =>
                 {
                     root = receiver;
+                }
+                Expr::Call { callee, .. }
+                    if mutating
+                        && matches!(self.out.res[callee], Some(Res::Def(def))
+                        if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: Some(key), .. } if key.as_ref() == "map.get"))
+                        && matches!(self.body.exprs[root], Expr::Call { .. }) =>
+                {
+                    if let Expr::Member { receiver, .. } = self.body.exprs[callee] {
+                        root = receiver;
+                    } else {
+                        break;
+                    }
                 }
                 Expr::Call { callee, .. }
                     if matches!(self.out.res[callee], Some(Res::Def(def))

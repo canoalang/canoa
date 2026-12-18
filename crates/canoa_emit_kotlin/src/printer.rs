@@ -161,6 +161,19 @@ fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) ->
                 kotlin_type_in(ir, &ir.types[*element], parameters)
             );
         }
+        Type::Map(key, value) => {
+            return format!(
+                "LinkedHashMap<{}, {}>",
+                kotlin_type_in(ir, &ir.types[*key], parameters),
+                kotlin_type_in(ir, &ir.types[*value], parameters)
+            );
+        }
+        Type::Set(element) => {
+            return format!(
+                "LinkedHashSet<{}>",
+                kotlin_type_in(ir, &ir.types[*element], parameters)
+            );
+        }
         Type::Tuple(parts) => {
             return format!(
                 "CnTuple{}<{}>",
@@ -1933,6 +1946,25 @@ impl Printer<'_> {
             | Intrinsic::ArrayIncludes
             | Intrinsic::ArrayIndexOf
             | Intrinsic::ArrayLastIndexOf
+            | Intrinsic::MapConstruct
+            | Intrinsic::MapConstructEntries
+            | Intrinsic::MapSize
+            | Intrinsic::MapGet
+            | Intrinsic::MapSet
+            | Intrinsic::MapHas
+            | Intrinsic::MapDelete
+            | Intrinsic::MapClear
+            | Intrinsic::MapKeys
+            | Intrinsic::MapValues
+            | Intrinsic::MapEntries
+            | Intrinsic::SetConstruct
+            | Intrinsic::SetConstructValues
+            | Intrinsic::SetSize
+            | Intrinsic::SetHas
+            | Intrinsic::SetAdd
+            | Intrinsic::SetDelete
+            | Intrinsic::SetClear
+            | Intrinsic::SetValues
             | Intrinsic::ArraySort
             | Intrinsic::ArrayToSorted
             | Intrinsic::ArrayMin
@@ -2435,6 +2467,114 @@ impl Printer<'_> {
                 self.expr(w, fx, arg(call, 0));
                 w.text(").size.toLong()");
             }
+            Intrinsic::MapConstruct => {
+                w.text("LinkedHashMap()");
+            }
+            Intrinsic::MapConstructEntries => {
+                w.text("cnMapFrom(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(")");
+            }
+            Intrinsic::MapSize | Intrinsic::SetSize => {
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(").size.toLong()");
+            }
+            Intrinsic::MapGet => {
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(")[");
+                self.expr(w, fx, arg(call, 1));
+                w.text("]");
+            }
+            Intrinsic::MapHas => {
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(").containsKey(");
+                self.expr(w, fx, arg(call, 1));
+                w.text(")");
+            }
+            Intrinsic::MapSet => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text(&self.access(fx, place, false));
+                w.text("[");
+                self.expr(w, fx, arg(call, 1));
+                w.text("] = ");
+                self.expr(w, fx, arg(call, 2));
+            }
+            Intrinsic::MapDelete => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text("cnMapDelete(");
+                w.text(&self.access(fx, place, false));
+                w.text(", ");
+                self.expr(w, fx, arg(call, 1));
+                w.text(")");
+            }
+            Intrinsic::MapClear | Intrinsic::SetClear => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text(&self.access(fx, place, false));
+                w.text(".clear()");
+            }
+            Intrinsic::MapKeys => {
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(").keys.toMutableList()");
+            }
+            Intrinsic::MapValues => {
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(").values.toMutableList()");
+            }
+            Intrinsic::MapEntries => {
+                w.text("cnMapEntries(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(")");
+            }
+            Intrinsic::SetConstruct => {
+                w.text("LinkedHashSet()");
+            }
+            Intrinsic::SetConstructValues => {
+                w.text("cnSetFrom(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(")");
+            }
+            Intrinsic::SetHas => {
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(").contains(");
+                self.expr(w, fx, arg(call, 1));
+                w.text(")");
+            }
+            Intrinsic::SetAdd => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text("run { ");
+                w.text(&self.access(fx, place, false));
+                w.text(".add(");
+                self.expr(w, fx, arg(call, 1));
+                w.text("); Unit }");
+            }
+            Intrinsic::SetDelete => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text(&self.access(fx, place, false));
+                w.text(".remove(");
+                self.expr(w, fx, arg(call, 1));
+                w.text(")");
+            }
+            Intrinsic::SetValues => {
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(").toMutableList()");
+            }
             Intrinsic::ArrayPush => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
@@ -2594,6 +2734,8 @@ impl Printer<'_> {
                     | Type::Void
                     | Type::Never
                     | Type::Array(_)
+                    | Type::Map(_, _)
+                    | Type::Set(_)
                     | Type::Tuple(_)
                     | Type::Named { .. }
                     | Type::Shape { .. } => {

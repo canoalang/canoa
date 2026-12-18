@@ -651,3 +651,17 @@ fun <T, E> cnResultErr(result: Result<T, E>): E? = if (result is Result.Err) res
 class CnError(@JvmField val name: String, @JvmField val message: String)
 fun cnErrorEq(left: CnError, right: CnError): Boolean = left.name == right.name && left.message == right.message
 fun cnShowError(value: CnError): String = if (value.name.isEmpty()) value.message else if (value.message.isEmpty()) value.name else value.name + ": " + value.message
+
+fun <K, V> cnMapFrom(entries: List<CnTuple2<K, V>>): LinkedHashMap<K, V> {
+    val map = LinkedHashMap<K, V>()
+    for (entry in entries) map[entry.v0] = entry.v1
+    return map
+}
+fun <K, V> cnMapEntries(map: LinkedHashMap<K, V>): MutableList<CnTuple2<K, V>> {
+    val out = ArrayList<CnTuple2<K, V>>(map.size)
+    for ((k, v) in map) out.add(CnTuple2(k, v))
+    return out
+}
+fun <K, V> cnMapDelete(map: LinkedHashMap<K, V>, key: K): Boolean =
+    if (map.containsKey(key)) { map.remove(key); true } else false
+fun <T> cnSetFrom(values: List<T>): LinkedHashSet<T> = LinkedHashSet(values)

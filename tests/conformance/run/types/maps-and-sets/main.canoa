@@ -1,0 +1,124 @@
+enum Color {
+    Red,
+    Blue,
+}
+
+type Box = {
+    count: int,
+}
+
+fn showIntMap(m: Map<string, int>): string {
+    let parts: string[] = [];
+    for (const [k, v] of m) {
+        parts.push(`${k}=${v}`);
+    }
+    return parts.join(",");
+}
+
+fn showIntSet(s: Set<int>): string {
+    let parts: string[] = [];
+    for (const v of s) {
+        parts.push(`${v}`);
+    }
+    return parts.join(",");
+}
+
+export fn main(): void {
+    // 1. Empty Map, set, update preserves order, delete + reinsert moves to end
+    let m: Map<string, int> = Map();
+    m.set("a", 1);
+    m.set("b", 2);
+    m.set("c", 3);
+    m.set("b", 20);
+    print(showIntMap(m));
+    print(m.size);
+    print(m.has("b"));
+    print(m.get("b"));
+    print(m.get("missing"));
+
+    print(m.delete("b"));
+    print(m.delete("b"));
+    m.set("b", 99);
+    print(showIntMap(m));
+    print(m.keys().join(","));
+    print(m.values().join(","));
+
+    // 2. Map(entries) with duplicate keys keeps insertion position of first key, last value
+    const m2 = Map([["x", 1], ["y", 2], ["x", 3]]);
+    print(showIntMap(m2));
+    print(`${m2}`);
+
+    // 3. Copy semantics (value copy on let/const)
+    let copyMap = m;
+    copyMap.set("d", 4);
+    print(m.has("d"));
+    print(copyMap.has("d"));
+
+    // 4. Order-independent equality
+    const eqA = Map([["k1", 10], ["k2", 20]]);
+    const eqB = Map([["k2", 20], ["k1", 10]]);
+    print(eqA == eqB);
+    print(eqA != m2);
+
+    // 5. Optional values (V? collapses on get, has distinguishes absent vs null)
+    let optMap: Map<string, int?> = Map();
+    optMap.set("nil", null);
+    optMap.set("val", 7);
+    print(optMap.has("nil"));
+    print(optMap.get("nil"));
+    print(optMap.has("none"));
+    print(optMap.delete("nil"));
+    print(optMap.has("nil"));
+
+    // 6. Bool keys and unit enum keys
+    let bMap: Map<bool, string> = Map();
+    bMap.set(true, "yes");
+    print(bMap.get(true));
+
+    let eMap: Map<Color, int> = Map();
+    eMap.set(Color.Red, 1);
+    eMap.set(Color.Blue, 2);
+    print(eMap.get(Color.Blue));
+
+    // 7. Clear map
+
+    m.clear();
+    print(m.size);
+    print(`${m}`);
+
+    // 8. Set<T> operations
+    let s: Set<int> = Set();
+    s.add(10);
+    s.add(20);
+    s.add(10);
+    s.add(30);
+    print(showIntSet(s));
+    print(s.size);
+    print(s.has(20));
+    print(s.delete(20));
+    print(s.delete(20));
+    s.add(20);
+    print(showIntSet(s));
+    print(s.values().length);
+    print(`${s}`);
+
+    const s2 = Set([30, 10, 20, 10]);
+    print(s == s2);
+
+    let sCopy = s;
+    sCopy.add(40);
+    print(s.has(40));
+    print(sCopy.has(40));
+
+    s.clear();
+    print(s.size);
+    print(`${s}`);
+
+    // 9. Nested owned value copy in Map
+    let boxes: Map<string, Box> = Map();
+    boxes.set("one", { count: 1 });
+    let boxesCopy = boxes;
+    boxesCopy.set("one", { count: 2 });
+    print(boxes.get("one")!.count);
+    print(boxesCopy.get("one")!.count);
+}

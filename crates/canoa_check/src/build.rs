@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// The type names of the prelude that are not in the language of M1.
-const LATER_TYPES: [&str; 16] = [
+const LATER_TYPES: [&str; 14] = [
     "i8",
     "i16",
     "i32",
@@ -29,8 +29,6 @@ const LATER_TYPES: [&str; 16] = [
     "u64",
     "f32",
     "Array",
-    "Map",
-    "Set",
     "Task",
     "Bytes",
     "Range",
@@ -439,7 +437,11 @@ impl<'a> Builder<'a> {
 
     /// The name token of a declaration, with its occurrence.
     fn decl_name(&mut self, node: NodeId) -> (Symbol, Box<str>) {
-        match self.token(node, K::Ident) {
+        match self.token(node, K::Ident).or_else(|| {
+            self.prelude
+                .then(|| self.token(node, K::DeleteKw))
+                .flatten()
+        }) {
             Some(t) => {
                 let span = self.syn.tok_span(t);
                 self.occ(span, Role::Decl);

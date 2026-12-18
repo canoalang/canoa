@@ -11,6 +11,8 @@ pub fn substitute_type(
         Type::Param(index) => return args.get(*index as usize).copied(),
         Type::Optional(inner) => Type::Optional(map(*inner)?),
         Type::Array(inner) => Type::Array(map(*inner)?),
+        Type::Map(key, value) => Type::Map(map(*key)?, map(*value)?),
+        Type::Set(element) => Type::Set(map(*element)?),
         Type::Tuple(parts) => {
             Type::Tuple(parts.iter().map(|part| map(*part)).collect::<Option<_>>()?)
         }
@@ -40,6 +42,11 @@ impl FileIr {
             Type::Param(index) => return args[index as usize],
             Type::Optional(inner) => Type::Optional(self.intern_substitution(inner, args)),
             Type::Array(inner) => Type::Array(self.intern_substitution(inner, args)),
+            Type::Map(key, value) => Type::Map(
+                self.intern_substitution(key, args),
+                self.intern_substitution(value, args),
+            ),
+            Type::Set(element) => Type::Set(self.intern_substitution(element, args)),
             Type::Tuple(parts) => Type::Tuple(
                 parts
                     .into_iter()

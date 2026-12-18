@@ -199,6 +199,10 @@ pub(crate) fn lower(
             h::TypeData::Char => i::Type::Char,
             h::TypeData::Optional(inner) => i::Type::Optional(ctx.type_ids[inner.index()]),
             h::TypeData::Array(element) => i::Type::Array(ctx.type_ids[element.index()]),
+            h::TypeData::Map(key, value) => {
+                i::Type::Map(ctx.type_ids[key.index()], ctx.type_ids[value.index()])
+            }
+            h::TypeData::Set(element) => i::Type::Set(ctx.type_ids[element.index()]),
             h::TypeData::Tuple(parts) => i::Type::Tuple(
                 parts
                     .iter()
@@ -662,7 +666,12 @@ pub(crate) fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
             .max()
             .unwrap_or(i::TypeClass::Plain),
         i::Type::Named { decl, .. } if matches!(ir.decls[decl].kind, i::DeclKind::Enum { ref variants, .. } if variants.iter().all(|variant| variant.fields.is_empty())) => i::TypeClass::Plain,
-        i::Type::Param(_) | i::Type::Array(_) | i::Type::Named { .. } | i::Type::Shape { .. } => i::TypeClass::Owned,
+        i::Type::Param(_)
+        | i::Type::Array(_)
+        | i::Type::Map(_, _)
+        | i::Type::Set(_)
+        | i::Type::Named { .. }
+        | i::Type::Shape { .. } => i::TypeClass::Owned,
         _ => i::TypeClass::Plain,
     });
     ir.types.push(ty)
@@ -729,7 +738,7 @@ impl Module<'_> {
     }
 
     fn fill_copy_function(
-        &self,
+        &mut self,
         ty: i::TypeId,
         mut func: i::Func,
         origin: i::Origin,
@@ -746,6 +755,32 @@ impl Module<'_> {
             match self.out.types[ty] {
                 i::Type::Array(element) if !finite(element) => Some(equality::returned(
                     equality::expr(i::ExprKind::Array(Vec::new()), ty, origin),
+                    origin,
+                )),
+                i::Type::Map(k, v) if !finite(k) || !finite(v) => Some(equality::returned(
+                    equality::expr(
+                        i::ExprKind::Call(call(
+                            i::Callee::Intrinsic(i::Intrinsic::MapConstruct),
+                            Vec::new(),
+                            false,
+                            false,
+                        )),
+                        ty,
+                        origin,
+                    ),
+                    origin,
+                )),
+                i::Type::Set(element) if !finite(element) => Some(equality::returned(
+                    equality::expr(
+                        i::ExprKind::Call(call(
+                            i::Callee::Intrinsic(i::Intrinsic::SetConstruct),
+                            Vec::new(),
+                            false,
+                            false,
+                        )),
+                        ty,
+                        origin,
+                    ),
                     origin,
                 )),
                 i::Type::Optional(inner) if !finite(inner) => Some(equality::returned(
@@ -849,6 +884,261 @@ impl Module<'_> {
                         }),
                     },
                     ty: inner,
+                    origin,
+                })),
+                origin,
+            ));
+            return i::Derived {
+                kind: i::DerivedKind::Copy,
+                of: ty,
+                func,
+                native: false,
+            };
+        }
+        if let i::Type::Map(key_ty, val_ty) = self.out.types[ty] {
+            let pair_ty = self
+                .out
+                .types
+                .iter()
+                .find_map(|(id, t)| (*t == i::Type::Tuple(vec![key_ty, val_ty])).then_some(id));
+            let entries_ty = pair_ty.and_then(|pair| {
+                self.out
+                    .types
+                    .iter()
+                    .find_map(|(id, t)| (*t == i::Type::Array(pair)).then_some(id))
+            });
+            if !self.out.needs_value_copy(val_ty)
+                && !self.out.needs_value_copy(key_ty)
+                && let Some(entries_ty) = entries_ty
+            {
+                let entries = i::Expr {
+                    kind: i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::MapEntries),
+                        vec![i::Arg::Value(i::Expr {
+                            kind: i::ExprKind::Use {
+                                place: i::Place {
+                                    root: i::Root::Local(i::LocalId(0)),
+                                    steps: Vec::new(),
+                                },
+                                how: i::Use::Read,
+                            },
+                            ty,
+                            origin,
+                        })],
+                        false,
+                        false,
+                    )),
+                    ty: entries_ty,
+                    origin,
+                };
+                func.body.stmts.push(stmt(
+                    i::StmtKind::Return(Some(i::Expr {
+                        kind: i::ExprKind::Call(call(
+                            i::Callee::Intrinsic(i::Intrinsic::MapConstructEntries),
+                            vec![i::Arg::Value(entries)],
+                            false,
+                            false,
+                        )),
+                        ty,
+                        origin,
+                    })),
+                    origin,
+                ));
+                return i::Derived {
+                    kind: i::DerivedKind::Copy,
+                    of: ty,
+                    func,
+                    native: false,
+                };
+            }
+            let pair_ty = pair_ty
+                .unwrap_or_else(|| intern(&mut self.out, i::Type::Tuple(vec![key_ty, val_ty])));
+            let entries_ty =
+                entries_ty.unwrap_or_else(|| intern(&mut self.out, i::Type::Array(pair_ty)));
+            let builder = func.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::T,
+                    n: 1,
+                },
+                ty,
+                kind: i::LocalKind::Let,
+                repr: i::LocalRepr::Plain,
+                changed: true,
+                unused: false,
+                counter: None,
+                origin,
+            });
+            func.body.stmts.push(stmt(
+                i::StmtKind::Let {
+                    local: builder,
+                    init: Some(i::Expr {
+                        kind: i::ExprKind::Call(call(
+                            i::Callee::Intrinsic(i::Intrinsic::MapConstruct),
+                            Vec::new(),
+                            false,
+                            false,
+                        )),
+                        ty,
+                        origin,
+                    }),
+                },
+                origin,
+            ));
+            let entry_local = func.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::T,
+                    n: 2,
+                },
+                ty: pair_ty,
+                kind: i::LocalKind::LoopVar,
+                repr: i::LocalRepr::Plain,
+                changed: false,
+                unused: false,
+                counter: None,
+                origin,
+            });
+            let entries = i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(i::Intrinsic::MapEntries),
+                    vec![i::Arg::Value(i::Expr {
+                        kind: i::ExprKind::Use {
+                            place: i::Place {
+                                root: i::Root::Local(i::LocalId(0)),
+                                steps: Vec::new(),
+                            },
+                            how: i::Use::Read,
+                        },
+                        ty,
+                        origin,
+                    })],
+                    false,
+                    false,
+                )),
+                ty: entries_ty,
+                origin,
+            };
+            let store_mark = |ty: i::TypeId| {
+                i::Use::Store(if self.out.classes[ty] == i::TypeClass::Plain {
+                    i::StoreMark::Plain
+                } else {
+                    i::StoreMark::Copy(i::CopyReason::Unproved)
+                })
+            };
+            let key_val = i::Expr {
+                kind: i::ExprKind::Use {
+                    place: i::Place {
+                        root: i::Root::Local(entry_local),
+                        steps: vec![i::Step::Elem(0)],
+                    },
+                    how: store_mark(key_ty),
+                },
+                ty: key_ty,
+                origin,
+            };
+            let val_val = i::Expr {
+                kind: i::ExprKind::Use {
+                    place: i::Place {
+                        root: i::Root::Local(entry_local),
+                        steps: vec![i::Step::Elem(1)],
+                    },
+                    how: store_mark(val_ty),
+                },
+                ty: val_ty,
+                origin,
+            };
+            let void = self
+                .out
+                .types
+                .iter()
+                .find_map(|(id, t)| (*t == i::Type::Void).then_some(id))
+                .expect("void type");
+            func.body.stmts.push(stmt(
+                i::StmtKind::ForEach {
+                    label: None,
+                    binding: i::LoopBinding::One(entry_local),
+                    over: entries,
+                    kind: i::LoopKind::Consume,
+                    body: i::Block {
+                        stmts: vec![stmt(
+                            i::StmtKind::Expr(i::Expr {
+                                kind: i::ExprKind::Call(call(
+                                    i::Callee::Intrinsic(i::Intrinsic::MapSet),
+                                    vec![
+                                        i::Arg::Mut(
+                                            i::Place {
+                                                root: i::Root::Local(builder),
+                                                steps: Vec::new(),
+                                            },
+                                            i::MutPass::InPlace,
+                                        ),
+                                        i::Arg::Value(key_val),
+                                        i::Arg::Value(val_val),
+                                    ],
+                                    false,
+                                    false,
+                                )),
+                                ty: void,
+                                origin,
+                            }),
+                            origin,
+                        )],
+                    },
+                    scratch: i::Scratch::default(),
+                },
+                origin,
+            ));
+            func.body.stmts.push(stmt(
+                i::StmtKind::Return(Some(i::Expr {
+                    kind: i::ExprKind::Use {
+                        place: i::Place {
+                            root: i::Root::Local(builder),
+                            steps: Vec::new(),
+                        },
+                        how: i::Use::Read,
+                    },
+                    ty,
+                    origin,
+                })),
+                origin,
+            ));
+            return i::Derived {
+                kind: i::DerivedKind::Copy,
+                of: ty,
+                func,
+                native: false,
+            };
+        }
+        if let i::Type::Set(elem_ty) = self.out.types[ty] {
+            let values_ty = intern(&mut self.out, i::Type::Array(elem_ty));
+            let values = i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(i::Intrinsic::SetValues),
+                    vec![i::Arg::Value(i::Expr {
+                        kind: i::ExprKind::Use {
+                            place: i::Place {
+                                root: i::Root::Local(i::LocalId(0)),
+                                steps: Vec::new(),
+                            },
+                            how: i::Use::Read,
+                        },
+                        ty,
+                        origin,
+                    })],
+                    false,
+                    false,
+                )),
+                ty: values_ty,
+                origin,
+            };
+            func.body.stmts.push(stmt(
+                i::StmtKind::Return(Some(i::Expr {
+                    kind: i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::SetConstructValues),
+                        vec![i::Arg::Value(values)],
+                        false,
+                        false,
+                    )),
+                    ty,
                     origin,
                 })),
                 origin,
@@ -1175,6 +1465,8 @@ impl Module<'_> {
                 (matches!(
                     kind,
                     i::Type::Array(_)
+                        | i::Type::Map(_, _)
+                        | i::Type::Set(_)
                         | i::Type::Tuple(_)
                         | i::Type::Shape { .. }
                         | i::Type::Optional(_)
@@ -1565,6 +1857,10 @@ impl Module<'_> {
             i::Type::Param(index) => return args[index as usize],
             i::Type::Optional(inner) => i::Type::Optional(self.subst(inner, args)),
             i::Type::Array(inner) => i::Type::Array(self.subst(inner, args)),
+            i::Type::Map(key, value) => {
+                i::Type::Map(self.subst(key, args), self.subst(value, args))
+            }
+            i::Type::Set(element) => i::Type::Set(self.subst(element, args)),
             i::Type::Tuple(parts) => {
                 i::Type::Tuple(parts.into_iter().map(|t| self.subst(t, args)).collect())
             }
@@ -1702,6 +1998,8 @@ impl Module<'_> {
             h::Ty::Char => i::Type::Char,
             h::Ty::Optional(inner) => i::Type::Optional(self.type_of(inner)),
             h::Ty::Array(element) => i::Type::Array(self.type_of(element)),
+            h::Ty::Map(key, value) => i::Type::Map(self.type_of(key), self.type_of(value)),
+            h::Ty::Set(element) => i::Type::Set(self.type_of(element)),
             h::Ty::Tuple(parts) => {
                 i::Type::Tuple(parts.iter().map(|part| self.type_of(part)).collect())
             }
@@ -2607,6 +2905,35 @@ impl<'a, 'b> Function<'a, 'b> {
         } = target;
         if let Some(h::Res::Def(def)) = self.typed.res[id]
             && let h::DefKind::Fn {
+                intrinsic: Some(ref key),
+                ..
+            } = self.ctx.sigs.defs[&def].kind
+            && matches!(key.as_ref(), "map.size" | "set.size")
+        {
+            let op = intrinsic(key);
+            let receiver = self.expr(receiver, out, false);
+            if self.ctx.out.types[receiver.ty] == i::Type::Never {
+                return receiver;
+            }
+            let receiver = if simple(&receiver) {
+                receiver
+            } else {
+                self.temp(receiver, out)
+            };
+            let result = i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(op),
+                    vec![i::Arg::Value(receiver)],
+                    false,
+                    false,
+                )),
+                ty: original,
+                origin,
+            };
+            return self.convert_and_store(result, ty, store);
+        }
+        if let Some(h::Res::Def(def)) = self.typed.res[id]
+            && let h::DefKind::Fn {
                 intrinsic: Some(key),
                 ..
             } = &self.ctx.sigs.defs[&def].kind
@@ -2663,6 +2990,35 @@ impl<'a, 'b> Function<'a, 'b> {
             let value = self.project(receiver, index, out, origin);
             let value = self.narrow_read(id, value);
             return self.convert_and_store(value, ty, store);
+        }
+        if let Some(h::Res::Def(def)) = self.typed.res[id]
+            && let h::DefKind::Fn {
+                intrinsic: Some(ref key),
+                ..
+            } = self.ctx.sigs.defs[&def].kind
+            && matches!(key.as_ref(), "map.size" | "set.size")
+        {
+            let op = intrinsic(key);
+            let receiver = self.expr(receiver, out, false);
+            if self.ctx.out.types[receiver.ty] == i::Type::Never {
+                return receiver;
+            }
+            let receiver = if simple(&receiver) {
+                receiver
+            } else {
+                self.temp(receiver, out)
+            };
+            let result = i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(op),
+                    vec![i::Arg::Value(receiver)],
+                    false,
+                    false,
+                )),
+                ty: original,
+                origin,
+            };
+            return self.convert_and_store(result, ty, store);
         }
         if let Some(h::Res::Def(def)) = self.typed.res[id]
             && !def.file.is_declaration()
@@ -2732,8 +3088,32 @@ impl<'a, 'b> Function<'a, 'b> {
         let sig = &self.ctx.sigs.defs[&def];
         let key = match &sig.kind {
             h::DefKind::Fn { intrinsic, .. } => intrinsic.as_deref(),
+            h::DefKind::Opaque { intrinsic } => Some(intrinsic.as_ref()),
             _ => None,
         };
+        if matches!(key, Some("type.Map" | "type.Set")) {
+            return self.collection_constructor(
+                args,
+                key.expect("collection type key"),
+                original,
+                ty,
+                out,
+                store,
+                origin,
+            );
+        }
+        if key.is_some_and(|key| key.starts_with("map.") || key.starts_with("set.")) {
+            return self.collection_call(
+                callee,
+                args,
+                key.expect("collection key"),
+                original,
+                ty,
+                out,
+                store,
+                origin,
+            );
+        }
         if key.is_some_and(|key| key.starts_with("array.")) {
             return self.array_call(
                 callee,
@@ -3455,6 +3835,260 @@ impl<'a, 'b> Function<'a, 'b> {
             other => unreachable!("unsupported source expression {id:?}: {other:?}"),
         };
         self.finish_plain(kind, target)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn collection_constructor(
+        &mut self,
+        args: Vec<h::Arg>,
+        key: &str,
+        actual: i::TypeId,
+        want: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        store: bool,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let operation = match (key, args.len()) {
+            ("type.Map", 0) => i::Intrinsic::MapConstruct,
+            ("type.Map", 1) => i::Intrinsic::MapConstructEntries,
+            ("type.Set", 0) => i::Intrinsic::SetConstruct,
+            ("type.Set", 1) => i::Intrinsic::SetConstructValues,
+            _ => unreachable!("checked collection constructor"),
+        };
+        let mut arguments = Vec::new();
+        for arg in args {
+            let h::Arg::Value(value) = arg else {
+                unreachable!("checked collection constructor arg");
+            };
+            let value = self.expr(value, out, true);
+            let value = self.field_value(value, out);
+            arguments.push(i::Arg::Value(value));
+        }
+        let result = i::Expr {
+            kind: i::ExprKind::Call(call(
+                i::Callee::Intrinsic(operation),
+                arguments,
+                false,
+                false,
+            )),
+            ty: actual,
+            origin,
+        };
+        self.convert_and_store(result, want, store)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn collection_call(
+        &mut self,
+        callee: h::ExprId,
+        args: Vec<h::Arg>,
+        key: &str,
+        actual: i::TypeId,
+        want: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        store: bool,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let h::Expr::Member { receiver, .. } = self.body.exprs[callee] else {
+            unreachable!()
+        };
+        if matches!(key, "map.forEach" | "set.forEach") {
+            let receiver_expr = self.expr(receiver, out, false);
+            if self.ctx.out.types[receiver_expr.ty] == i::Type::Never {
+                return receiver_expr;
+            }
+            let h::Arg::Value(cb_expr) = args[0] else {
+                unreachable!("checked forEach callback");
+            };
+            let cb_item = if let Some(item) = self.lambda_callee(cb_expr) {
+                i::ItemRef::Own(item)
+            } else if let Some(h::Res::Def(def)) = self.typed.res[cb_expr] {
+                self.ctx.item(def)
+            } else {
+                unreachable!("checked forEach callback target");
+            };
+            let (over, elem_ty, call_args_from) = match self.ctx.out.types[receiver_expr.ty] {
+                i::Type::Map(k, v) => {
+                    let pair = self.primitive(i::Type::Tuple(vec![k, v]));
+                    let entries_ty = self.primitive(i::Type::Array(pair));
+                    let entries = i::Expr {
+                        kind: i::ExprKind::Call(call(
+                            i::Callee::Intrinsic(i::Intrinsic::MapEntries),
+                            vec![i::Arg::Value(receiver_expr)],
+                            false,
+                            false,
+                        )),
+                        ty: entries_ty,
+                        origin,
+                    };
+                    (entries, pair, Some((k, v)))
+                }
+                i::Type::Set(elem) => {
+                    let values_ty = self.primitive(i::Type::Array(elem));
+                    let values = i::Expr {
+                        kind: i::ExprKind::Call(call(
+                            i::Callee::Intrinsic(i::Intrinsic::SetValues),
+                            vec![i::Arg::Value(receiver_expr)],
+                            false,
+                            false,
+                        )),
+                        ty: values_ty,
+                        origin,
+                    };
+                    (values, elem, None)
+                }
+                _ => unreachable!("checked map/set forEach receiver"),
+            };
+            self.temps += 1;
+            let elem_local = self.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::T,
+                    n: self.temps,
+                },
+                ty: elem_ty,
+                kind: i::LocalKind::LoopVar,
+                repr: i::LocalRepr::Plain,
+                changed: false,
+                unused: false,
+                counter: None,
+                origin,
+            });
+            let elem_use = i::Expr {
+                kind: i::ExprKind::Use {
+                    place: i::Place {
+                        root: i::Root::Local(elem_local),
+                        steps: Vec::new(),
+                    },
+                    how: i::Use::Read,
+                },
+                ty: elem_ty,
+                origin,
+            };
+            let cb_args = if let Some((k, v)) = call_args_from {
+                vec![
+                    i::Arg::Value(equality::project(elem_use.clone(), i::Step::Elem(1), v)),
+                    i::Arg::Value(equality::project(elem_use, i::Step::Elem(0), k)),
+                ]
+            } else {
+                vec![i::Arg::Value(elem_use)]
+            };
+            let cb_call = stmt(
+                i::StmtKind::Expr(i::Expr {
+                    kind: i::ExprKind::Call(call(i::Callee::Fn(cb_item), cb_args, false, false)),
+                    ty: actual,
+                    origin,
+                }),
+                origin,
+            );
+            let for_stmt = stmt(
+                i::StmtKind::ForEach {
+                    label: None,
+                    binding: i::LoopBinding::One(elem_local),
+                    over,
+                    kind: i::LoopKind::Consume,
+                    body: i::Block {
+                        stmts: vec![cb_call],
+                    },
+                    scratch: i::Scratch::default(),
+                },
+                origin,
+            );
+            out.push(for_stmt);
+            return i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(i::Intrinsic::CoreTestCheck),
+                    vec![i::Arg::Value(i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Bool(true)),
+                        ty: self.primitive(i::Type::Bool),
+                        origin,
+                    })],
+                    false,
+                    false,
+                )),
+                ty: actual,
+                origin,
+            };
+        }
+        let operation = intrinsic(key);
+        if i::info(operation).changes_receiver {
+            self.payload_copy_sites(receiver);
+            let mut target = if let Some(place) = self.chain_places.get(&receiver) {
+                place.clone()
+            } else {
+                self.place(receiver, out)
+            };
+            let root_ty = match target.root {
+                i::Root::Local(local) => self.locals[local].ty,
+                i::Root::State(reference) => match reference {
+                    i::ItemRef::Own(item) => match &self.ctx.out.items[item.index()].kind {
+                        i::ItemKind::State(state) => state.ty,
+                        _ => unreachable!(),
+                    },
+                    i::ItemRef::Other(item) => match self.ctx.out.others[item].kind {
+                        i::OtherKind::State { ty, .. } => ty,
+                        _ => unreachable!(),
+                    },
+                },
+            };
+            let collection_ty = self.ctx.out.projected_type(root_ty, &target.steps);
+            if matches!(self.ctx.out.types[collection_ty], i::Type::Optional(_))
+                && self.typed.narrowed[receiver]
+            {
+                push_unwrap(&mut target, self.typed.store_narrowed[receiver]);
+            }
+            let mut arguments = vec![i::Arg::Mut(target, i::MutPass::InPlace)];
+            let stored = matches!(operation, i::Intrinsic::MapSet | i::Intrinsic::SetAdd);
+            for arg in args {
+                let h::Arg::Value(value) = arg else {
+                    unreachable!("checked collection argument")
+                };
+                let value = self.expr(value, out, stored);
+                let value = if stored {
+                    self.field_value(value, out)
+                } else {
+                    self.temp(value, out)
+                };
+                arguments.push(i::Arg::Value(value));
+            }
+            let result = i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(operation),
+                    arguments,
+                    false,
+                    false,
+                )),
+                ty: actual,
+                origin,
+            };
+            return self.convert_and_store(result, want, store);
+        }
+        let receiver = self.expr(receiver, out, false);
+        if self.ctx.out.types[receiver.ty] == i::Type::Never {
+            return receiver;
+        }
+        let receiver = if simple(&receiver) {
+            receiver
+        } else {
+            self.temp(receiver, out)
+        };
+        let mut arguments = vec![i::Arg::Value(receiver)];
+        for arg in args {
+            let h::Arg::Value(value) = arg else {
+                unreachable!("checked collection argument")
+            };
+            let value = self.expr(value, out, false);
+            let value = self.temp(value, out);
+            arguments.push(i::Arg::Value(value));
+        }
+        let result = i::Expr {
+            kind: i::ExprKind::Call(call(
+                i::Callee::Intrinsic(operation),
+                arguments,
+                false,
+                false,
+            )),
+            ty: actual,
+            origin,
+        };
+        self.convert_and_store(result, want, store)
     }
     #[allow(clippy::too_many_arguments)]
     fn array_call(
@@ -5487,6 +6121,36 @@ impl<'a, 'b> Function<'a, 'b> {
                         return;
                     }
                     if !in_place {
+                        let source = match self.ctx.out.types[source.ty] {
+                            i::Type::Map(k, v) => {
+                                let pair = self.primitive(i::Type::Tuple(vec![k, v]));
+                                let entries_ty = self.primitive(i::Type::Array(pair));
+                                i::Expr {
+                                    kind: i::ExprKind::Call(call(
+                                        i::Callee::Intrinsic(i::Intrinsic::MapEntries),
+                                        vec![i::Arg::Value(source)],
+                                        false,
+                                        false,
+                                    )),
+                                    ty: entries_ty,
+                                    origin,
+                                }
+                            }
+                            i::Type::Set(elem) => {
+                                let values_ty = self.primitive(i::Type::Array(elem));
+                                i::Expr {
+                                    kind: i::ExprKind::Call(call(
+                                        i::Callee::Intrinsic(i::Intrinsic::SetValues),
+                                        vec![i::Arg::Value(source)],
+                                        false,
+                                        false,
+                                    )),
+                                    ty: values_ty,
+                                    origin,
+                                }
+                            }
+                            _ => source,
+                        };
                         self.array_each(label, pat, source, &body, out, origin);
                         return;
                     }
@@ -5608,6 +6272,25 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "array.filled" => i::Intrinsic::ArrayFilled,
         "array.toReversed" => i::Intrinsic::ArrayToReversed,
         "array.entries" => i::Intrinsic::ArrayEntries,
+        "map.construct" => i::Intrinsic::MapConstruct,
+        "map.constructEntries" => i::Intrinsic::MapConstructEntries,
+        "map.size" => i::Intrinsic::MapSize,
+        "map.get" => i::Intrinsic::MapGet,
+        "map.set" => i::Intrinsic::MapSet,
+        "map.has" => i::Intrinsic::MapHas,
+        "map.delete" => i::Intrinsic::MapDelete,
+        "map.clear" => i::Intrinsic::MapClear,
+        "map.keys" => i::Intrinsic::MapKeys,
+        "map.values" => i::Intrinsic::MapValues,
+        "map.entries" => i::Intrinsic::MapEntries,
+        "set.construct" => i::Intrinsic::SetConstruct,
+        "set.constructValues" => i::Intrinsic::SetConstructValues,
+        "set.size" => i::Intrinsic::SetSize,
+        "set.has" => i::Intrinsic::SetHas,
+        "set.add" => i::Intrinsic::SetAdd,
+        "set.delete" => i::Intrinsic::SetDelete,
+        "set.clear" => i::Intrinsic::SetClear,
+        "set.values" => i::Intrinsic::SetValues,
         "result.ok" => i::Intrinsic::ResultOk,
         "result.err" => i::Intrinsic::ResultErr,
         _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),

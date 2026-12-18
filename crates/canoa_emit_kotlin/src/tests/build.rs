@@ -192,9 +192,15 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         | Intrinsic::ArrayUnshift
         | Intrinsic::ArrayClear
         | Intrinsic::ArraySwap
-        | Intrinsic::ArrayReverse => VOID,
+        | Intrinsic::ArrayReverse
+        | Intrinsic::MapSet
+        | Intrinsic::MapClear
+        | Intrinsic::SetAdd
+        | Intrinsic::SetClear => VOID,
         Intrinsic::StringCount
         | Intrinsic::ArrayLength
+        | Intrinsic::MapSize
+        | Intrinsic::SetSize
         | Intrinsic::IntConstruct
         | Intrinsic::IntMIN
         | Intrinsic::IntMAX
@@ -208,6 +214,16 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         | Intrinsic::FloatInfinity
         | Intrinsic::MathSqrt => FLOAT,
         Intrinsic::StringConstruct | Intrinsic::ArrayJoin => STRING,
+        Intrinsic::MapHas | Intrinsic::MapDelete | Intrinsic::SetHas | Intrinsic::SetDelete => BOOL,
+        Intrinsic::MapConstruct
+        | Intrinsic::MapConstructEntries
+        | Intrinsic::MapGet
+        | Intrinsic::MapKeys
+        | Intrinsic::MapValues
+        | Intrinsic::MapEntries
+        | Intrinsic::SetConstruct
+        | Intrinsic::SetConstructValues
+        | Intrinsic::SetValues => panic!("Map/Set gives its own result type"),
     };
     call_of(Callee::Intrinsic(key), args, ty, CHECKED)
 }

@@ -60,6 +60,25 @@ pub enum Intrinsic {
     ArrayMin,
     ArrayMax,
     ArrayJoin,
+    MapConstruct,
+    MapConstructEntries,
+    MapSize,
+    MapGet,
+    MapSet,
+    MapHas,
+    MapDelete,
+    MapClear,
+    MapKeys,
+    MapValues,
+    MapEntries,
+    SetConstruct,
+    SetConstructValues,
+    SetSize,
+    SetHas,
+    SetAdd,
+    SetDelete,
+    SetClear,
+    SetValues,
     ResultOk,
     ResultErr,
 }
@@ -348,6 +367,111 @@ static ARRAY_SWAP: IntrinsicInfo = IntrinsicInfo {
     changes_receiver: true,
     ..global("array.swap", &[PLAIN, PLAIN], Effect::Effect)
 };
+static MAP_CONSTRUCT: IntrinsicInfo = global("map.construct", &[], Effect::Pure);
+static MAP_CONSTRUCT_ENTRIES: IntrinsicInfo = global(
+    "map.constructEntries",
+    &[ParamInfo {
+        called: false,
+        stored: true,
+    }],
+    Effect::MayTrap,
+);
+static MAP_SIZE: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("map.size", &[], Effect::Pure)
+};
+static MAP_GET: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    view_result: true,
+    ..global("map.get", &[PLAIN], Effect::Pure)
+};
+static MAP_SET: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global(
+        "map.set",
+        &[
+            ParamInfo {
+                called: false,
+                stored: true,
+            },
+            ParamInfo {
+                called: false,
+                stored: true,
+            },
+        ],
+        Effect::MayTrap,
+    )
+};
+static MAP_HAS: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("map.has", &[PLAIN], Effect::Pure)
+};
+static MAP_DELETE: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("map.delete", &[PLAIN], Effect::Effect)
+};
+static MAP_CLEAR: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("map.clear", &[], Effect::Effect)
+};
+static MAP_KEYS: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("map.keys", &[], Effect::Pure)
+};
+static MAP_VALUES: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("map.values", &[], Effect::Pure)
+};
+static MAP_ENTRIES: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("map.entries", &[], Effect::Pure)
+};
+static SET_CONSTRUCT: IntrinsicInfo = global("set.construct", &[], Effect::Pure);
+static SET_CONSTRUCT_VALUES: IntrinsicInfo = global(
+    "set.constructValues",
+    &[ParamInfo {
+        called: false,
+        stored: true,
+    }],
+    Effect::MayTrap,
+);
+static SET_SIZE: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("set.size", &[], Effect::Pure)
+};
+static SET_HAS: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("set.has", &[PLAIN], Effect::Pure)
+};
+static SET_ADD: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global(
+        "set.add",
+        &[ParamInfo {
+            called: false,
+            stored: true,
+        }],
+        Effect::MayTrap,
+    )
+};
+static SET_DELETE: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("set.delete", &[PLAIN], Effect::Effect)
+};
+static SET_CLEAR: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("set.clear", &[], Effect::Effect)
+};
+static SET_VALUES: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("set.values", &[], Effect::Pure)
+};
 static ARRAY_REVERSE: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     changes_receiver: true,
@@ -409,6 +533,25 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::ArrayMin => &ARRAY_MIN,
         Intrinsic::ArrayMax => &ARRAY_MAX,
         Intrinsic::ArrayJoin => &ARRAY_JOIN,
+        Intrinsic::MapConstruct => &MAP_CONSTRUCT,
+        Intrinsic::MapConstructEntries => &MAP_CONSTRUCT_ENTRIES,
+        Intrinsic::MapSize => &MAP_SIZE,
+        Intrinsic::MapGet => &MAP_GET,
+        Intrinsic::MapSet => &MAP_SET,
+        Intrinsic::MapHas => &MAP_HAS,
+        Intrinsic::MapDelete => &MAP_DELETE,
+        Intrinsic::MapClear => &MAP_CLEAR,
+        Intrinsic::MapKeys => &MAP_KEYS,
+        Intrinsic::MapValues => &MAP_VALUES,
+        Intrinsic::MapEntries => &MAP_ENTRIES,
+        Intrinsic::SetConstruct => &SET_CONSTRUCT,
+        Intrinsic::SetConstructValues => &SET_CONSTRUCT_VALUES,
+        Intrinsic::SetSize => &SET_SIZE,
+        Intrinsic::SetHas => &SET_HAS,
+        Intrinsic::SetAdd => &SET_ADD,
+        Intrinsic::SetDelete => &SET_DELETE,
+        Intrinsic::SetClear => &SET_CLEAR,
+        Intrinsic::SetValues => &SET_VALUES,
         Intrinsic::ResultOk => &RESULT_OK,
         Intrinsic::ResultErr => &RESULT_ERR,
     }
@@ -419,7 +562,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 54] = [
+    const ALL: [Intrinsic; 73] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -472,6 +615,25 @@ mod tests {
         I::ArrayMin,
         I::ArrayMax,
         I::ArrayJoin,
+        I::MapConstruct,
+        I::MapConstructEntries,
+        I::MapSize,
+        I::MapGet,
+        I::MapSet,
+        I::MapHas,
+        I::MapDelete,
+        I::MapClear,
+        I::MapKeys,
+        I::MapValues,
+        I::MapEntries,
+        I::SetConstruct,
+        I::SetConstructValues,
+        I::SetSize,
+        I::SetHas,
+        I::SetAdd,
+        I::SetDelete,
+        I::SetClear,
+        I::SetValues,
         I::ResultOk,
         I::ResultErr,
     ];
@@ -529,6 +691,21 @@ mod tests {
                 I::ArrayMin,
                 I::ArrayMax,
                 I::ArrayJoin,
+                I::MapSize,
+                I::MapGet,
+                I::MapSet,
+                I::MapHas,
+                I::MapDelete,
+                I::MapClear,
+                I::MapKeys,
+                I::MapValues,
+                I::MapEntries,
+                I::SetSize,
+                I::SetHas,
+                I::SetAdd,
+                I::SetDelete,
+                I::SetClear,
+                I::SetValues,
                 I::ResultOk,
                 I::ResultErr
             ]
@@ -548,7 +725,13 @@ mod tests {
                 I::ArraySwap,
                 I::ArrayReverse,
                 I::ArraySplice,
-                I::ArraySort
+                I::ArraySort,
+                I::MapSet,
+                I::MapDelete,
+                I::MapClear,
+                I::SetAdd,
+                I::SetDelete,
+                I::SetClear,
             ]
         );
         assert!(info(I::ArrayPush).params[0].stored);

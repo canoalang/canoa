@@ -1196,3 +1196,314 @@ tuple_compare!(A 0, B 1, C 2);
 tuple_compare!(A 0, B 1, C 2, D 3);
 tuple_compare!(A 0, B 1, C 2, D 3, E 4);
 tuple_compare!(A 0, B 1, C 2, D 3, E 4, F 5);
+
+pub trait CnHashKey {
+    fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H);
+    fn cn_key_eq(&self, other: &Self) -> bool;
+}
+
+impl CnHashKey for bool {
+    fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(self, state);
+    }
+    fn cn_key_eq(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+impl CnHashKey for i64 {
+    fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(self, state);
+    }
+    fn cn_key_eq(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+impl CnHashKey for f64 {
+    fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let bits = if *self == 0.0 {
+            0.0f64.to_bits()
+        } else {
+            self.to_bits()
+        };
+        std::hash::Hash::hash(&bits, state);
+    }
+    fn cn_key_eq(&self, other: &Self) -> bool {
+        if self.is_nan() && other.is_nan() {
+            true
+        } else {
+            self == other
+        }
+    }
+}
+
+impl CnHashKey for char {
+    fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(self, state);
+    }
+    fn cn_key_eq(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+impl CnHashKey for String {
+    fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(self, state);
+    }
+    fn cn_key_eq(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+macro_rules! tuple_hash_key {
+    ($($name:ident $idx:tt),+) => {
+        impl<$($name: CnHashKey),+> CnHashKey for ($($name,)+) {
+            fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+                $(self.$idx.cn_hash(state);)+
+            }
+            fn cn_key_eq(&self, other: &Self) -> bool {
+                $(self.$idx.cn_key_eq(&other.$idx))&&+
+            }
+        }
+    };
+}
+tuple_hash_key!(A 0, B 1);
+tuple_hash_key!(A 0, B 1, C 2);
+tuple_hash_key!(A 0, B 1, C 2, D 3);
+tuple_hash_key!(A 0, B 1, C 2, D 3, E 4);
+tuple_hash_key!(A 0, B 1, C 2, D 3, E 4, F 5);
+
+#[derive(Clone, Debug)]
+struct MapSlot<K, V> {
+    key: K,
+    value: V,
+    prev: Option<usize>,
+    next: Option<usize>,
+    hash: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct CnMap<K, V> {
+    buckets: std::collections::HashMap<u64, Vec<usize>>,
+    slots: Vec<Option<MapSlot<K, V>>>,
+    free: Vec<usize>,
+    head: Option<usize>,
+    tail: Option<usize>,
+    len: usize,
+}
+
+impl<K: CnHashKey + Clone, V: Clone> CnMap<K, V> {
+    pub fn new() -> Self {
+        Self {
+            buckets: std::collections::HashMap::new(),
+            slots: Vec::new(),
+            free: Vec::new(),
+            head: None,
+            tail: None,
+            len: 0,
+        }
+    }
+
+    pub fn from_entries(entries: Vec<(K, V)>) -> Self {
+        let mut map = Self::new();
+        for (k, v) in entries {
+            map.set(k, v);
+        }
+        map
+    }
+
+    fn key_hash(key: &K) -> u64 {
+        use std::hash::Hasher;
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        key.cn_hash(&mut hasher);
+        hasher.finish()
+    }
+
+    fn find_slot(&self, key: &K, hash: u64) -> Option<usize> {
+        let bucket = self.buckets.get(&hash)?;
+        for &idx in bucket {
+            if let Some(slot) = &self.slots[idx]
+                && slot.key.cn_key_eq(key)
+            {
+                return Some(idx);
+            }
+        }
+        None
+    }
+
+    pub fn size(&self) -> i64 {
+        self.len as i64
+    }
+
+    pub fn has(&self, key: &K) -> bool {
+        let hash = Self::key_hash(key);
+        self.find_slot(key, hash).is_some()
+    }
+
+    pub fn get(&self, key: &K) -> Option<V> {
+        let hash = Self::key_hash(key);
+        let idx = self.find_slot(key, hash)?;
+        self.slots[idx].as_ref().map(|s| s.value.clone())
+    }
+
+    pub fn set(&mut self, key: K, value: V) {
+        let hash = Self::key_hash(&key);
+        if let Some(idx) = self.find_slot(&key, hash) {
+            if let Some(slot) = &mut self.slots[idx] {
+                slot.value = value;
+            }
+            return;
+        }
+        let prev = self.tail;
+        let slot = MapSlot {
+            key,
+            value,
+            prev,
+            next: None,
+            hash,
+        };
+        let idx = if let Some(free_idx) = self.free.pop() {
+            self.slots[free_idx] = Some(slot);
+            free_idx
+        } else {
+            let new_idx = self.slots.len();
+            self.slots.push(Some(slot));
+            new_idx
+        };
+        if let Some(prev_idx) = prev {
+            if let Some(prev_slot) = &mut self.slots[prev_idx] {
+                prev_slot.next = Some(idx);
+            }
+        } else {
+            self.head = Some(idx);
+        }
+        self.tail = Some(idx);
+        self.buckets.entry(hash).or_default().push(idx);
+        self.len += 1;
+    }
+
+    pub fn delete(&mut self, key: &K) -> bool {
+        let hash = Self::key_hash(key);
+        let Some(idx) = self.find_slot(key, hash) else {
+            return false;
+        };
+        if let Some(bucket) = self.buckets.get_mut(&hash) {
+            bucket.retain(|&i| i != idx);
+            if bucket.is_empty() {
+                self.buckets.remove(&hash);
+            }
+        }
+        let slot = self.slots[idx].take().unwrap();
+        match slot.prev {
+            Some(prev_idx) => {
+                if let Some(prev_slot) = &mut self.slots[prev_idx] {
+                    prev_slot.next = slot.next;
+                }
+            }
+            None => self.head = slot.next,
+        }
+        match slot.next {
+            Some(next_idx) => {
+                if let Some(next_slot) = &mut self.slots[next_idx] {
+                    next_slot.prev = slot.prev;
+                }
+            }
+            None => self.tail = slot.prev,
+        }
+        self.free.push(idx);
+        self.len -= 1;
+        true
+    }
+
+    pub fn clear(&mut self) {
+        self.buckets.clear();
+        self.slots.clear();
+        self.free.clear();
+        self.head = None;
+        self.tail = None;
+        self.len = 0;
+    }
+}
+
+impl<K: Clone, V: Clone> CnMap<K, V> {
+    pub fn keys(&self) -> Vec<K> {
+        let mut out = Vec::with_capacity(self.len);
+        let mut cur = self.head;
+        while let Some(idx) = cur {
+            let slot = self.slots[idx].as_ref().unwrap();
+            out.push(slot.key.clone());
+            cur = slot.next;
+        }
+        out
+    }
+
+    pub fn values(&self) -> Vec<V> {
+        let mut out = Vec::with_capacity(self.len);
+        let mut cur = self.head;
+        while let Some(idx) = cur {
+            let slot = self.slots[idx].as_ref().unwrap();
+            out.push(slot.value.clone());
+            cur = slot.next;
+        }
+        out
+    }
+
+    pub fn entries(&self) -> Vec<(K, V)> {
+        let mut out = Vec::with_capacity(self.len);
+        let mut cur = self.head;
+        while let Some(idx) = cur {
+            let slot = self.slots[idx].as_ref().unwrap();
+            out.push((slot.key.clone(), slot.value.clone()));
+            cur = slot.next;
+        }
+        out
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CnSet<T> {
+    inner: CnMap<T, ()>,
+}
+
+impl<T: CnHashKey + Clone> CnSet<T> {
+    pub fn new() -> Self {
+        Self {
+            inner: CnMap::new(),
+        }
+    }
+
+    pub fn from_values(values: Vec<T>) -> Self {
+        let mut set = Self::new();
+        for v in values {
+            set.add(v);
+        }
+        set
+    }
+
+    pub fn size(&self) -> i64 {
+        self.inner.size()
+    }
+
+    pub fn has(&self, value: &T) -> bool {
+        self.inner.has(value)
+    }
+
+    pub fn add(&mut self, value: T) {
+        self.inner.set(value, ());
+    }
+
+    pub fn delete(&mut self, value: &T) -> bool {
+        self.inner.delete(value)
+    }
+
+    pub fn clear(&mut self) {
+        self.inner.clear();
+    }
+}
+
+impl<T: Clone> CnSet<T> {
+    pub fn values(&self) -> Vec<T> {
+        self.inner.keys()
+    }
+}

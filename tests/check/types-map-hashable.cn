@@ -1,0 +1,13 @@
+type Point = {
+    x: int,
+}
+
+export fn main(): void {
+    const m1: Map<int[], int> = Map(); //~ constraint-not-met
+    const s1: Set<Point> = Set(); //~ constraint-not-met
+    const m2: Map<string, int> = Map();
+    const _v = m2["a"]; //~ map-index
+    const m3: Map<string, int> = Map();
+    const _cmp = m2 < m3; //~ CN2317
+    print(`${m1.size} ${s1.size} ${_v ?? 0} ${_cmp}`);
+}

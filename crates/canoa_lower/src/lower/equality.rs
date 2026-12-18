@@ -132,6 +132,8 @@ impl Module<'_> {
                 }
                 i::Type::Optional(_)
                 | i::Type::Array(_)
+                | i::Type::Map(_, _)
+                | i::Type::Set(_)
                 | i::Type::Tuple(_)
                 | i::Type::Shape { .. } => {
                     let id = i::ItemId(source_items + self.eq_structural.len() as u32);
@@ -297,7 +299,7 @@ impl Module<'_> {
             binary(i::BinOp::Eq, lhs, rhs, origin)
         }
     }
-    pub(super) fn equality_function(&self, ty: i::TypeId) -> i::Derived {
+    pub(super) fn equality_function(&mut self, ty: i::TypeId) -> i::Derived {
         let origin = i::Origin::Made(Span::default());
         let mut func = self.equality_head(ty);
         if !self.eq_finite[ty.index()] {
@@ -443,6 +445,264 @@ impl Module<'_> {
                         body: i::Block {
                             stmts: vec![conditional(different, boolean(false, origin), origin)],
                         },
+                    },
+                    origin,
+                ));
+                func.body
+                    .stmts
+                    .push(returned(boolean(true, origin), origin));
+            }
+            i::Type::Map(key_ty, val_ty)
+                if !self.eq_finite[key_ty.index()] || !self.eq_finite[val_ty.index()] =>
+            {
+                func.locals[i::LocalId(0)].unused = true;
+                func.locals[i::LocalId(1)].unused = true;
+                func.body
+                    .stmts
+                    .push(returned(boolean(true, origin), origin));
+            }
+            i::Type::Map(key_ty, val_ty) => {
+                let (key_ty, val_ty) = (*key_ty, *val_ty);
+                let size = |value| {
+                    expr(
+                        i::ExprKind::Call(call(
+                            i::Callee::Intrinsic(i::Intrinsic::MapSize),
+                            vec![i::Arg::Value(value)],
+                            false,
+                            false,
+                        )),
+                        INT,
+                        origin,
+                    )
+                };
+                func.body.stmts.push(conditional(
+                    binary(i::BinOp::Ne, size(lhs.clone()), size(rhs.clone()), origin),
+                    boolean(false, origin),
+                    origin,
+                ));
+                let pair_ty = intern(&mut self.out, i::Type::Tuple(vec![key_ty, val_ty]));
+                let entries_ty = intern(&mut self.out, i::Type::Array(pair_ty));
+                let entries = expr(
+                    i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::MapEntries),
+                        vec![i::Arg::Value(lhs)],
+                        false,
+                        false,
+                    )),
+                    entries_ty,
+                    origin,
+                );
+                let entry_local = func.locals.push(i::Local {
+                    name: i::Name::Temp {
+                        prefix: i::TempPrefix::T,
+                        n: 1,
+                    },
+                    ty: pair_ty,
+                    kind: i::LocalKind::LoopVar,
+                    repr: i::LocalRepr::Plain,
+                    changed: false,
+                    unused: false,
+                    counter: None,
+                    origin,
+                });
+                let entry_expr = read(entry_local, pair_ty, origin);
+                let key_expr = project(entry_expr.clone(), i::Step::Elem(0), key_ty);
+                let val_expr = project(entry_expr, i::Step::Elem(1), val_ty);
+                let has = expr(
+                    i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::MapHas),
+                        vec![i::Arg::Value(rhs.clone()), i::Arg::Value(key_expr.clone())],
+                        false,
+                        false,
+                    )),
+                    BOOL,
+                    origin,
+                );
+                let not_has = expr(
+                    i::ExprKind::Unary {
+                        op: i::UnOp::Not,
+                        operand: Box::new(has),
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    BOOL,
+                    origin,
+                );
+                let get_ty = if matches!(self.out.types[val_ty], i::Type::Optional(_)) {
+                    val_ty
+                } else {
+                    intern(&mut self.out, i::Type::Optional(val_ty))
+                };
+                let rhs_tmp = func.locals.push(i::Local {
+                    name: i::Name::Temp {
+                        prefix: i::TempPrefix::T,
+                        n: 2,
+                    },
+                    ty: get_ty,
+                    kind: i::LocalKind::Temp,
+                    repr: i::LocalRepr::Plain,
+                    changed: false,
+                    unused: false,
+                    counter: None,
+                    origin,
+                });
+                let rhs_opt = expr(
+                    i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::MapGet),
+                        vec![i::Arg::Value(rhs), i::Arg::Value(key_expr)],
+                        false,
+                        false,
+                    )),
+                    get_ty,
+                    origin,
+                );
+                let let_rhs = stmt(
+                    i::StmtKind::Let {
+                        local: rhs_tmp,
+                        init: Some(rhs_opt),
+                    },
+                    origin,
+                );
+                let rhs_read = read(rhs_tmp, get_ty, origin);
+                let (guard_stmt, rhs_val) =
+                    if matches!(self.out.types[val_ty], i::Type::Optional(_)) {
+                        (
+                            conditional(not_has, boolean(false, origin), origin),
+                            rhs_read,
+                        )
+                    } else {
+                        let is_null = binary(
+                            i::BinOp::Eq,
+                            rhs_read.clone(),
+                            expr(i::ExprKind::Lit(i::Lit::Null), get_ty, origin),
+                            origin,
+                        );
+                        let unwrapped = expr(
+                            i::ExprKind::Unwrap {
+                                operand: Box::new(rhs_read),
+                                proved: true,
+                            },
+                            val_ty,
+                            origin,
+                        );
+                        (
+                            conditional(is_null, boolean(false, origin), origin),
+                            unwrapped,
+                        )
+                    };
+                let eq_val = self.equal(val_expr, rhs_val, origin);
+                let ne_val = expr(
+                    i::ExprKind::Unary {
+                        op: i::UnOp::Not,
+                        operand: Box::new(eq_val),
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    BOOL,
+                    origin,
+                );
+                func.body.stmts.push(stmt(
+                    i::StmtKind::ForEach {
+                        label: None,
+                        binding: i::LoopBinding::One(entry_local),
+                        over: entries,
+                        kind: i::LoopKind::Consume,
+                        body: i::Block {
+                            stmts: vec![
+                                let_rhs,
+                                guard_stmt,
+                                conditional(ne_val, boolean(false, origin), origin),
+                            ],
+                        },
+                        scratch: i::Scratch::default(),
+                    },
+                    origin,
+                ));
+                func.body
+                    .stmts
+                    .push(returned(boolean(true, origin), origin));
+            }
+            i::Type::Set(elem_ty) if !self.eq_finite[elem_ty.index()] => {
+                func.locals[i::LocalId(0)].unused = true;
+                func.locals[i::LocalId(1)].unused = true;
+                func.body
+                    .stmts
+                    .push(returned(boolean(true, origin), origin));
+            }
+            i::Type::Set(elem_ty) => {
+                let elem_ty = *elem_ty;
+                let size = |value| {
+                    expr(
+                        i::ExprKind::Call(call(
+                            i::Callee::Intrinsic(i::Intrinsic::SetSize),
+                            vec![i::Arg::Value(value)],
+                            false,
+                            false,
+                        )),
+                        INT,
+                        origin,
+                    )
+                };
+                func.body.stmts.push(conditional(
+                    binary(i::BinOp::Ne, size(lhs.clone()), size(rhs.clone()), origin),
+                    boolean(false, origin),
+                    origin,
+                ));
+                let values_ty = intern(&mut self.out, i::Type::Array(elem_ty));
+                let values = expr(
+                    i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::SetValues),
+                        vec![i::Arg::Value(lhs)],
+                        false,
+                        false,
+                    )),
+                    values_ty,
+                    origin,
+                );
+                let elem_local = func.locals.push(i::Local {
+                    name: i::Name::Temp {
+                        prefix: i::TempPrefix::T,
+                        n: 1,
+                    },
+                    ty: elem_ty,
+                    kind: i::LocalKind::LoopVar,
+                    repr: i::LocalRepr::Plain,
+                    changed: false,
+                    unused: false,
+                    counter: None,
+                    origin,
+                });
+                let elem_expr = read(elem_local, elem_ty, origin);
+                let has = expr(
+                    i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::SetHas),
+                        vec![i::Arg::Value(rhs), i::Arg::Value(elem_expr)],
+                        false,
+                        false,
+                    )),
+                    BOOL,
+                    origin,
+                );
+                let not_has = expr(
+                    i::ExprKind::Unary {
+                        op: i::UnOp::Not,
+                        operand: Box::new(has),
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    BOOL,
+                    origin,
+                );
+                func.body.stmts.push(stmt(
+                    i::StmtKind::ForEach {
+                        label: None,
+                        binding: i::LoopBinding::One(elem_local),
+                        over: values,
+                        kind: i::LoopKind::Consume,
+                        body: i::Block {
+                            stmts: vec![conditional(not_has, boolean(false, origin), origin)],
+                        },
+                        scratch: i::Scratch::default(),
                     },
                     origin,
                 ));

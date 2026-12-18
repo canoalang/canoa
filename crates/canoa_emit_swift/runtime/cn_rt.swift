@@ -1117,3 +1117,174 @@ extension CnTuple6: CnCompare where A: CnCompare, B: CnCompare, C: CnCompare, D:
         return p5.cnCmp(other.p5)
     }
 }
+
+extension CnTuple2: Equatable where A: Equatable, B: Equatable {
+    nonisolated public static func == (lhs: Self, rhs: Self) -> Bool { lhs.p0 == rhs.p0 && lhs.p1 == rhs.p1 }
+}
+extension CnTuple2: Hashable where A: Hashable, B: Hashable {
+    nonisolated public func hash(into hasher: inout Hasher) { hasher.combine(p0); hasher.combine(p1) }
+}
+extension CnTuple3: Equatable where A: Equatable, B: Equatable, C: Equatable {
+    nonisolated public static func == (lhs: Self, rhs: Self) -> Bool { lhs.p0 == rhs.p0 && lhs.p1 == rhs.p1 && lhs.p2 == rhs.p2 }
+}
+extension CnTuple3: Hashable where A: Hashable, B: Hashable, C: Hashable {
+    nonisolated public func hash(into hasher: inout Hasher) { hasher.combine(p0); hasher.combine(p1); hasher.combine(p2) }
+}
+extension CnTuple4: Equatable where A: Equatable, B: Equatable, C: Equatable, D: Equatable {
+    nonisolated public static func == (lhs: Self, rhs: Self) -> Bool { lhs.p0 == rhs.p0 && lhs.p1 == rhs.p1 && lhs.p2 == rhs.p2 && lhs.p3 == rhs.p3 }
+}
+extension CnTuple4: Hashable where A: Hashable, B: Hashable, C: Hashable, D: Hashable {
+    nonisolated public func hash(into hasher: inout Hasher) { hasher.combine(p0); hasher.combine(p1); hasher.combine(p2); hasher.combine(p3) }
+}
+extension CnTuple5: Equatable where A: Equatable, B: Equatable, C: Equatable, D: Equatable, E: Equatable {
+    nonisolated public static func == (lhs: Self, rhs: Self) -> Bool { lhs.p0 == rhs.p0 && lhs.p1 == rhs.p1 && lhs.p2 == rhs.p2 && lhs.p3 == rhs.p3 && lhs.p4 == rhs.p4 }
+}
+extension CnTuple5: Hashable where A: Hashable, B: Hashable, C: Hashable, D: Hashable, E: Hashable {
+    nonisolated public func hash(into hasher: inout Hasher) { hasher.combine(p0); hasher.combine(p1); hasher.combine(p2); hasher.combine(p3); hasher.combine(p4) }
+}
+extension CnTuple6: Equatable where A: Equatable, B: Equatable, C: Equatable, D: Equatable, E: Equatable, F: Equatable {
+    nonisolated public static func == (lhs: Self, rhs: Self) -> Bool { lhs.p0 == rhs.p0 && lhs.p1 == rhs.p1 && lhs.p2 == rhs.p2 && lhs.p3 == rhs.p3 && lhs.p4 == rhs.p4 && lhs.p5 == rhs.p5 }
+}
+extension CnTuple6: Hashable where A: Hashable, B: Hashable, C: Hashable, D: Hashable, E: Hashable, F: Hashable {
+    nonisolated public func hash(into hasher: inout Hasher) { hasher.combine(p0); hasher.combine(p1); hasher.combine(p2); hasher.combine(p3); hasher.combine(p4); hasher.combine(p5) }
+}
+
+nonisolated public struct CnMap<K: Hashable & Sendable, V: Sendable>: Sendable {
+    private struct Slot: Sendable {
+        var key: K
+        var value: V
+        var prev: Int?
+        var next: Int?
+    }
+    private var slots: [Slot?] = []
+    private var free: [Int] = []
+    private var index: [K: Int] = [:]
+    private var head: Int? = nil
+    private var tail: Int? = nil
+    public private(set) var cnSize: Int = 0
+
+    public init() {}
+
+    public init(entries: [CnTuple2<K, V>]) {
+        for entry in entries {
+            cnSet(entry.p0, entry.p1)
+        }
+    }
+
+    public func cnHas(_ key: K) -> Bool {
+        index[key] != nil
+    }
+
+    public func cnGet(_ key: K) -> V? {
+        guard let i = index[key], let slot = slots[i] else { return nil }
+        return slot.value
+    }
+
+    public mutating func cnSet(_ key: K, _ value: V) {
+        if let i = index[key] {
+            slots[i]?.value = value
+            return
+        }
+        let prev = tail
+        let slot = Slot(key: key, value: value, prev: prev, next: nil)
+        let i: Int
+        if let freeIdx = free.popLast() {
+            slots[freeIdx] = slot
+            i = freeIdx
+        } else {
+            i = slots.count
+            slots.append(slot)
+        }
+        if let prevIdx = prev {
+            slots[prevIdx]?.next = i
+        } else {
+            head = i
+        }
+        tail = i
+        index[key] = i
+        cnSize += 1
+    }
+
+    @discardableResult
+    public mutating func cnDelete(_ key: K) -> Bool {
+        guard let i = index.removeValue(forKey: key), let slot = slots[i] else {
+            return false
+        }
+        slots[i] = nil
+        if let prevIdx = slot.prev {
+            slots[prevIdx]?.next = slot.next
+        } else {
+            head = slot.next
+        }
+        if let nextIdx = slot.next {
+            slots[nextIdx]?.prev = slot.prev
+        } else {
+            tail = slot.prev
+        }
+        free.append(i)
+        cnSize -= 1
+        return true
+    }
+
+    public mutating func cnClear() {
+        slots.removeAll()
+        free.removeAll()
+        index.removeAll()
+        head = nil
+        tail = nil
+        cnSize = 0
+    }
+
+    public func cnKeys() -> [K] {
+        var out: [K] = []
+        out.reserveCapacity(cnSize)
+        var cur = head
+        while let i = cur, let slot = slots[i] {
+            out.append(slot.key)
+            cur = slot.next
+        }
+        return out
+    }
+
+    public func cnValues() -> [V] {
+        var out: [V] = []
+        out.reserveCapacity(cnSize)
+        var cur = head
+        while let i = cur, let slot = slots[i] {
+            out.append(slot.value)
+            cur = slot.next
+        }
+        return out
+    }
+
+    public func cnEntries() -> [CnTuple2<K, V>] {
+        var out: [CnTuple2<K, V>] = []
+        out.reserveCapacity(cnSize)
+        var cur = head
+        while let i = cur, let slot = slots[i] {
+            out.append(CnTuple2(slot.key, slot.value))
+            cur = slot.next
+        }
+        return out
+    }
+}
+
+nonisolated public struct CnSet<T: Hashable & Sendable>: Sendable {
+    private var inner: CnMap<T, CnVoid> = CnMap()
+
+    public init() {}
+
+    public init(values: [T]) {
+        for v in values {
+            cnAdd(v)
+        }
+    }
+
+    public var cnSize: Int { inner.cnSize }
+    public func cnHas(_ value: T) -> Bool { inner.cnHas(value) }
+    public mutating func cnAdd(_ value: T) { inner.cnSet(value, CnVoid()) }
+    @discardableResult
+    public mutating func cnDelete(_ value: T) -> Bool { inner.cnDelete(value) }
+    public mutating func cnClear() { inner.cnClear() }
+    public func cnValues() -> [T] { inner.cnKeys() }
+}

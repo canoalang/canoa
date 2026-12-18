@@ -445,7 +445,11 @@ fn printed_type_uses<'a>(
                 }
                 Type::Shape { args, .. } if include_args => pending.extend(args),
                 Type::Tuple(parts) if include_args => pending.extend(parts),
-                Type::Array(element) => pending.push(*element),
+                Type::Array(element) | Type::Set(element) => pending.push(*element),
+                Type::Map(key, value) => {
+                    pending.push(*key);
+                    pending.push(*value);
+                }
                 _ => {}
             }
         }

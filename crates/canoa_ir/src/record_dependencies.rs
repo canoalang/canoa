@@ -36,11 +36,13 @@ impl Model<'_> {
             } else {
                 yes
             }),
-            Type::Array(_) => Formula::Known(if self.mode == Analysis::Class {
-                TypeClass::Owned as u8
-            } else {
-                yes
-            }),
+            Type::Array(_) | Type::Map(_, _) | Type::Set(_) => {
+                Formula::Known(if self.mode == Analysis::Class {
+                    TypeClass::Owned as u8
+                } else {
+                    yes
+                })
+            }
             Type::Optional(inner) => {
                 if self.mode == Analysis::Values {
                     Formula::Known(yes)

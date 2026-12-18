@@ -84,3 +84,64 @@ impl Array<T extends Joinable> {
   @intrinsic("array.join")
   fn join(self, separator: string = ","): string
 }
+
+@intrinsic("type.Map")
+type Map<K extends Hashable, V>
+
+impl Map<K, V> {
+  @intrinsic("map.size") @property
+  fn size(self): int
+
+  @intrinsic("map.get") @view
+  fn get(self, key: K): V?
+
+  @intrinsic("map.set")
+  fn set(&self, @stored key: K, @stored value: V)
+
+  @intrinsic("map.has")
+  fn has(self, key: K): bool
+
+  @intrinsic("map.delete")
+  fn delete(&self, key: K): bool
+
+  @intrinsic("map.clear")
+  fn clear(&self)
+
+  @intrinsic("map.keys") @consuming
+  fn keys(self): K[]
+
+  @intrinsic("map.values") @consuming
+  fn values(self): V[]
+
+  @intrinsic("map.entries") @consuming
+  fn entries(self): [K, V][]
+
+  @intrinsic("map.forEach")
+  fn forEach(self, @called f: (value: V, key: K) => void)
+}
+
+@intrinsic("type.Set")
+type Set<T extends Hashable>
+
+impl Set<T> {
+  @intrinsic("set.size") @property
+  fn size(self): int
+
+  @intrinsic("set.has")
+  fn has(self, value: T): bool
+
+  @intrinsic("set.add")
+  fn add(&self, @stored value: T)
+
+  @intrinsic("set.delete")
+  fn delete(&self, value: T): bool
+
+  @intrinsic("set.clear")
+  fn clear(&self)
+
+  @intrinsic("set.values") @consuming
+  fn values(self): T[]
+
+  @intrinsic("set.forEach")
+  fn forEach(self, @called f: (value: T) => void)
+}

@@ -800,27 +800,16 @@ impl BodyCheck<'_, '_> {
                 }
                 self.diagnostics.push(diagnostic);
             }
-            if parameter.bounds.0 & (1 << 1) != 0 {
-                let hashable = match &self.table.values[argument] {
-                    TypeData::Bool | TypeData::Int | TypeData::Char | TypeData::String => true,
-                    TypeData::Fixed(fixed) => !matches!(fixed, crate::Fixed::F32),
-                    TypeData::Named(def, _) => {
-                        matches!(&self.sigs.defs[def].kind, DefKind::Enum { variants, .. } if variants.iter().all(|variant| variant.fields.is_empty()))
-                    }
-                    TypeData::Param(index) => self.parameter_bound(*index, 1),
-                    _ => false,
-                };
-                if !hashable {
-                    let mut diagnostic = diag(
-                        "constraint-not-met",
-                        self.spans.exprs[call],
-                        format!("`{}` needs a `Hashable` type argument.", parameter.name),
-                    );
-                    if let Some(fix) = self.constraint_fix(argument, 1, "Hashable") {
-                        diagnostic.fixes.push(fix);
-                    }
-                    self.diagnostics.push(diagnostic);
+            if parameter.bounds.0 & (1 << 1) != 0 && !self.is_hashable(argument) {
+                let mut diagnostic = diag(
+                    "constraint-not-met",
+                    self.spans.exprs[call],
+                    format!("`{}` needs a `Hashable` type argument.", parameter.name),
+                );
+                if let Some(fix) = self.constraint_fix(argument, 1, "Hashable") {
+                    diagnostic.fixes.push(fix);
                 }
+                self.diagnostics.push(diagnostic);
             }
             if parameter.bounds.0 & (1 << 2) != 0
                 && let Some(reason) = self.ordering_problem(argument)

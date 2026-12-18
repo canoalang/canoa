@@ -13,7 +13,13 @@ pub(super) fn collect_parameters(
                 out.push(*index);
             }
         }
-        i::Type::Array(inner) | i::Type::Optional(inner) => collect_parameters(types, *inner, out),
+        i::Type::Array(inner) | i::Type::Set(inner) | i::Type::Optional(inner) => {
+            collect_parameters(types, *inner, out)
+        }
+        i::Type::Map(key, value) => {
+            collect_parameters(types, *key, out);
+            collect_parameters(types, *value, out);
+        }
         i::Type::Tuple(parts)
         | i::Type::Named { args: parts, .. }
         | i::Type::Shape { args: parts, .. } => {
@@ -138,8 +144,12 @@ fn bind_application(
                 *slot = Some(actual);
             }
         }
-        (i::Type::Array(a), i::Type::Array(b)) | (i::Type::Optional(a), i::Type::Optional(b)) => {
-            bind_application(types, *a, *b, bound)
+        (i::Type::Array(a), i::Type::Array(b))
+        | (i::Type::Set(a), i::Type::Set(b))
+        | (i::Type::Optional(a), i::Type::Optional(b)) => bind_application(types, *a, *b, bound),
+        (i::Type::Map(ak, av), i::Type::Map(bk, bv)) => {
+            bind_application(types, *ak, *bk, bound);
+            bind_application(types, *av, *bv, bound);
         }
         (i::Type::Optional(inner), _) => bind_application(types, *inner, actual, bound),
         (
