@@ -1,0 +1,7 @@
+type Point = { x: int }
+
+impl Point {
+  fn getX(self): int {
+    return this.x //~ this-keyword
+  }
+}

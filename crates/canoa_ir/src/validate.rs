@@ -163,6 +163,26 @@ pub fn validate(ir: &FileIr) {
                 );
                 v.type_params = &f.type_params;
                 v.ty(f.result, item.origin);
+                if let Some(decl) = f.owner {
+                    require((decl.0 as usize) < ir.decls.len(), "V1", item.origin);
+                    let owner_k = ir.decls[decl].type_params.len();
+                    require(f.type_params.len() >= owner_k, "V3", item.origin);
+                    if f.method {
+                        require(!f.params.is_empty(), "V3", item.origin);
+                        let self_ty = &ir.types[f.locals[f.params[0].local].ty];
+                        require(
+                            matches!(
+                                self_ty,
+                                Type::Named { decl: d, args }
+                                if *d == decl
+                                    && args.len() == owner_k
+                                    && args.iter().enumerate().all(|(i, a)| ir.types[*a] == Type::Param(i as u32))
+                            ),
+                            "V3",
+                            item.origin,
+                        );
+                    }
+                }
                 for p in &f.params {
                     v.declare(p.local, true, item.origin);
                     require(
@@ -209,6 +229,9 @@ pub fn validate(ir: &FileIr) {
                 v.finish();
             }
             ItemKind::State(s) => {
+                if let Some(decl) = s.owner {
+                    require((decl.0 as usize) < ir.decls.len(), "V1", item.origin);
+                }
                 let labels = IdVec::new();
                 let mut v = Visitor::new(
                     ir,

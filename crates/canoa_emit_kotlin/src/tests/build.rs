@@ -442,6 +442,8 @@ impl Body {
             is_async: false,
             isolation: Isolation::Nonisolated,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals: self.locals,
             labels: self.labels,
             body: block(stmts),
@@ -467,6 +469,7 @@ pub(crate) fn plain_state(name: &str, vis: Vis, ty: TypeId, is_let: bool, value:
         ty,
         is_let,
         init: StateInit::Constant(value),
+        owner: None,
         locals: IdVec::new(),
     })
 }
@@ -485,6 +488,7 @@ pub(crate) fn lazy_state(
         ty,
         is_let,
         init: StateInit::Lazy(block(stmts)),
+        owner: None,
         locals: body.locals,
     })
 }
@@ -543,6 +547,7 @@ pub(crate) fn other_state(
             ty,
             is_let,
             constant,
+            owner: None,
         },
     }
 }

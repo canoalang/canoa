@@ -52,6 +52,10 @@ const PRELUDE_TYPES: [&str; 8] = [
     "int", "float", "bool", "string", "char", "void", "never", "Math",
 ];
 
+pub(crate) fn is_prelude_impl_name(name: &str) -> bool {
+    PRELUDE_TYPES.contains(&name) || LATER_TYPES.contains(&name)
+}
+
 pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
     let mut b = Builder {
         syn: Syntax::new(text, parse),
@@ -115,6 +119,9 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
 #[derive(Default)]
 struct BodyB {
     parenthesized: canoa_base::FxHashSet<ExprId>,
+    self_local: Option<LocalId>,
+    fn_name: Option<String>,
+    in_impl: bool,
     params: Vec<PatId>,
     exprs: IdVec<ExprId, Expr>,
     expr_spans: IdVec<ExprId, Span>,
@@ -506,7 +513,9 @@ impl<'a> Builder<'a> {
             let error = diag("missing-body", span, "A function needs a body: `{ ... }`.");
             self.diagnostics.push(error);
         }
-        let body = (!is_extern).then(|| self.body(&patterns, block, span));
+        let fn_name = self.names.name(name).to_owned();
+        let body = (!is_extern)
+            .then(|| self.body(receiver, &patterns, block, span, owner.is_some(), &fn_name));
         let inline: Vec<_> = if is_extern {
             self.child(node, |kind| kind == K::RawBody)
                 .into_iter()
@@ -732,6 +741,9 @@ impl<'a> Builder<'a> {
             };
             if let Some(t) = self.token(param, K::SelfKw) {
                 if in_impl && i == 0 {
+                    if written == Written::Mut && user {
+                        self.later(param, "A `&self` method");
+                    }
                     receiver = Some(written);
                 } else {
                     let span = self.syn.tok_span(t);
@@ -816,27 +828,28 @@ impl<'a> Builder<'a> {
     fn impl_decl(&mut self, node: NodeId) {
         let span = self.span(node);
         self.marks(node);
-        let (name, name_text) = self.decl_name(node);
+        let has_impl_for = self.syn.parse.errors.iter().any(|d| {
+            d.code == canoa_base::Code(1123) && d.span.start >= span.start && d.span.end <= span.end
+        });
+        let (name, mut name_text) = self.decl_name(node);
+        if has_impl_for {
+            name_text = "".into();
+        }
         let user = !self.prelude;
-        if user {
-            match self.token(node, K::Ident) {
-                Some(t)
-                    if PRELUDE_TYPES.contains(&&*name_text)
-                        || LATER_TYPES.contains(&&*name_text) =>
-                {
-                    let message = format!(
-                        "`impl` stands in the module that declares `{name_text}`. Write a plain function."
-                    );
-                    let at = self.syn.tok_span(t);
-                    self.diagnostics
-                        .push(diag("impl-foreign-type", at, message));
-                }
-                _ => self.later(node, "An `impl` block"),
-            }
+        if user
+            && let Some(t) = self.token(node, K::Ident)
+            && (PRELUDE_TYPES.contains(&&*name_text) || LATER_TYPES.contains(&&*name_text))
+        {
+            let message = format!(
+                "`impl` stands in the module that declares `{name_text}`. Write a plain function."
+            );
+            let at = self.syn.tok_span(t);
+            self.diagnostics
+                .push(diag("impl-foreign-type", at, message));
         }
         let type_params = match self.child(node, |k| k == K::TypeParamList) {
-            Some(list) if !user => self.type_params(list),
-            _ => Vec::new(),
+            Some(list) => self.type_params(list),
+            None => Vec::new(),
         };
         let decl = self.push_decl(DeclSig {
             name: name_text,
@@ -865,7 +878,7 @@ impl<'a> Builder<'a> {
         );
         if user {
             for member in self.syn.children(node) {
-                if self.kind(member) == K::FnDecl
+                if matches!(self.kind(member), K::FnDecl | K::ConstDecl | K::LetDecl)
                     && let Some(token) = self
                         .token(member, K::PublicKw)
                         .or_else(|| self.token(member, K::ExportKw))
@@ -873,7 +886,6 @@ impl<'a> Builder<'a> {
                     self.diagnostics.push(diag("visibility-in-impl", self.syn.tok_span(token), "A function of an `impl` has the visibility of its type; remove this visibility word."));
                 }
             }
-            return;
         }
         let mut members = Vec::new();
         for member in self.syn.children(node) {
@@ -927,6 +939,7 @@ impl<'a> Builder<'a> {
             Expr::Lit(Lit::Float(_)) => Some("float"),
             Expr::Lit(Lit::Bool(_)) => Some("bool"),
             Expr::Lit(Lit::Str(_)) => Some("string"),
+            Expr::Lit(Lit::Char(_)) => Some("char"),
             Expr::Template(parts) if parts.iter().all(|p| matches!(p, TemplatePart::Text(_))) => {
                 Some("string")
             }
@@ -1549,7 +1562,7 @@ impl<'a> Builder<'a> {
         }
         self.summary.tests.push(name.as_str().into());
         let block = self.child(node, |kind| kind == K::Block);
-        let body = self.body(&[], block, span);
+        let body = self.body(None, &[], block, span, false, "");
         let symbol = self.names.intern(&name);
         self.push_item(
             Item {
@@ -1922,6 +1935,7 @@ impl<'a> Builder<'a> {
         });
         self.bodies.push(Body {
             initializer_runs_no_code: false,
+            self_local: b.self_local,
             parenthesized: b.parenthesized,
             params: b.params,
             exprs: b.exprs,
@@ -1933,8 +1947,29 @@ impl<'a> Builder<'a> {
     }
 
     /// The body of a function: its parameters, then its block. With no block, the root is `Missing`.
-    fn body(&mut self, params: &[ParamPattern], block: Option<NodeId>, span: Span) -> BodyId {
-        let mut b = BodyB::default();
+    fn body(
+        &mut self,
+        receiver: Option<Written>,
+        params: &[ParamPattern],
+        block: Option<NodeId>,
+        span: Span,
+        in_impl: bool,
+        fn_name: &str,
+    ) -> BodyId {
+        let mut b = BodyB {
+            in_impl,
+            fn_name: Some(fn_name.to_owned()),
+            ..BodyB::default()
+        };
+        if let Some(written) = receiver {
+            let self_sym = self.names.intern("self");
+            b.local_spans.push(span);
+            b.local_keywords.push(None);
+            b.self_local = Some(b.locals.push(Local {
+                name: self_sym,
+                kind: LocalKind::Param(written),
+            }));
+        }
         for &(pattern, span, written) in params {
             let pat = if let Some(pattern) = pattern {
                 self.local_pattern(&mut b, pattern, LocalKind::Param(written), None)
@@ -2823,6 +2858,38 @@ impl<'a> Builder<'a> {
                 }
             }
             K::LambdaExpr => return self.lambda(b, node),
+            K::SelfExpr => {
+                if let Some(this_tok) = self.token(node, K::ThisKw) {
+                    let at = self.syn.tok_span(this_tok);
+                    let mut error = diag("this-keyword", at, "Canoa has no `this`. Write `self`.");
+                    error.fixes.push(crate::diag::fix(
+                        self.file,
+                        "Write `self`",
+                        b.self_local.is_some(),
+                        vec![(at, "self".into())],
+                    ));
+                    self.diagnostics.push(error);
+                    if b.self_local.is_some() {
+                        Expr::Name(self.names.intern("self"))
+                    } else {
+                        Expr::Missing
+                    }
+                } else if b.self_local.is_some() {
+                    Expr::Name(self.names.intern("self"))
+                } else if b.in_impl {
+                    let name = b.fn_name.as_deref().unwrap_or("function");
+                    self.diagnostics.push(diag(
+                        "self-in-static",
+                        span,
+                        format!("`{name}` has no `self` parameter. Write `self` first to make it a method."),
+                    ));
+                    Expr::Missing
+                } else {
+                    self.diagnostics
+                        .push(diag("unknown-name", span, "`self` is not declared."));
+                    Expr::Missing
+                }
+            }
             K::ReturnExpr => {
                 let value = self.syn.children(node).first().map(|&c| self.expr(b, c));
                 Expr::Return(value)
@@ -2846,7 +2913,6 @@ impl<'a> Builder<'a> {
                     K::TryExpr => "`try`",
                     K::IndexExpr => "An index `[]`",
                     K::VariantExpr => "A variant `.V`",
-                    K::SelfExpr => "`self`",
                     _ => "This expression",
                 };
                 return self.missing(b, node, what);

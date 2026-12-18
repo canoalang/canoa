@@ -5,14 +5,15 @@ pub(super) fn exports(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut 
     let mut errors = Vec::new();
     for input in files.iter().filter(|input| !input.file.is_declaration()) {
         for (index, declaration) in input.summary.decls.iter().enumerate() {
-            // Public signatures have their own ordered boundary diagnostics.
-            if declaration.vis != Vis::Export || declaration.owner.is_some() {
-                continue;
-            }
             let def = DefId {
                 file: input.file,
                 decl: DeclIndex(index as u32),
             };
+            if sigs.defs[&def].vis != Vis::Export
+                || matches!(declaration.kind, DeclKind::Impl { .. })
+            {
+                continue;
+            }
             let signature = &sigs.defs[&def];
             if !configs.list.is_empty() && signature.cfg.0 == 0 {
                 continue;

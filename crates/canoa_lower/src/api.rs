@@ -100,6 +100,8 @@ pub(crate) fn lower(
                     i::Isolation::MainActor
                 },
                 kotlin_inline: false,
+                owner: None,
+                method: false,
                 locals,
                 labels: IdVec::new(),
                 body: i::Block { stmts: Vec::new() },

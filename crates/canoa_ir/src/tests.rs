@@ -91,6 +91,8 @@ pub(crate) fn sample() -> FileIr {
                     is_async: false,
                     isolation: Isolation::Nonisolated,
                     kotlin_inline: false,
+                    owner: None,
+                    method: false,
                     locals,
                     labels: IdVec::new(),
                     body: Block {
@@ -698,6 +700,7 @@ fn v5_calls_invalidate_shared_state_but_keep_read_only_roots() {
                 ty: optional,
                 is_let,
                 init: StateInit::Constant(expr(ExprKind::Lit(Lit::Null), optional)),
+                owner: None,
                 locals: IdVec::new(),
             }),
         });
@@ -1949,6 +1952,7 @@ mod matches {
                     ty: optional,
                     is_let,
                     init: StateInit::Constant(expr(ExprKind::Lit(Lit::Null), optional)),
+                    owner: None,
                     locals: IdVec::new(),
                 }),
             });

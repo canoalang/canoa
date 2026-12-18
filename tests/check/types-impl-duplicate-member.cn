@@ -1,0 +1,7 @@
+type Point = { x: int }
+
+impl Point {
+  fn x(self): int { //~ duplicate-member
+    return 1
+  }
+}

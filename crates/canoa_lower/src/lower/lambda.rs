@@ -114,6 +114,8 @@ impl Module<'_> {
                 is_async: false,
                 isolation: i::Isolation::Nonisolated,
                 kotlin_inline: false,
+                owner: None,
+                method: false,
                 locals: function.locals,
                 labels: function.labels,
                 body: i::Block { stmts },

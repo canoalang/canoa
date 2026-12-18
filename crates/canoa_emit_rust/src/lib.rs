@@ -176,7 +176,19 @@ pub fn print_api(api: &FileIr) -> String {
         .filter_map(|item| match &item.kind {
             ItemKind::Fn(func) if func.vis == canoa_ir::Vis::Public => Some((
                 match &func.name {
-                    canoa_ir::Name::User(name) => name.to_string(),
+                    canoa_ir::Name::User(name) => {
+                        if let Some(owner) = func.owner {
+                            match &api.decls[owner].name {
+                                canoa_ir::Name::User(owner_name) => format!("{owner_name}.{name}"),
+                                canoa_ir::Name::Made(owner_name) => {
+                                    format!("{}.{name}", owner_name.canonical())
+                                }
+                                _ => return None,
+                            }
+                        } else {
+                            name.to_string()
+                        }
+                    }
                     _ => return None,
                 },
                 format!(

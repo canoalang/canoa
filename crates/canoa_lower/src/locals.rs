@@ -11,6 +11,7 @@ pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
                 &item.kind,
                 ItemKind::State(StateCell {
                     init: StateInit::Constant(_),
+                    owner: None,
                     ..
                 })
             )

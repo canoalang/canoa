@@ -175,6 +175,8 @@ fn factory(ir: &mut i::FileIr, name: &str, value: i::Expr) {
             is_async: false,
             isolation: i::Isolation::MainActor,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals: Default::default(),
             labels: Default::default(),
             body: i::Block {
@@ -276,6 +278,8 @@ fn reader(
             is_async: false,
             isolation: i::Isolation::MainActor,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals,
             labels: Default::default(),
             body: block(vec![statement(i::StmtKind::If {
@@ -973,6 +977,7 @@ fn calls_invalidate_variant_proofs_of_mutable_shared_state() {
                 ty,
                 is_let: true,
                 init: i::StateInit::Constant(construct(ty, 5, vec![])),
+                owner: None,
                 locals: Default::default(),
             }),
             origin: MADE,

@@ -188,7 +188,15 @@ pub fn print_api(api: &FileIr) -> String {
         .iter()
         .filter_map(|item| match &item.kind {
             ItemKind::Fn(func) if func.vis == Vis::Public => Some((
-                names::raw(&func.name),
+                if let Some(owner) = func.owner {
+                    format!(
+                        "{}.{}",
+                        names::raw(&api.decls[owner].name),
+                        names::raw(&func.name)
+                    )
+                } else {
+                    names::raw(&func.name)
+                },
                 format!(
                     "{}{}",
                     printer::entry_head(api, func),

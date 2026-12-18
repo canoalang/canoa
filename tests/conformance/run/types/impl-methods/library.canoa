@@ -1,0 +1,68 @@
+export type Counter = { name: string, count: int }
+
+impl Counter {
+  const START = 10
+
+  fn make(name: string): Counter {
+    return { name, count: Counter.START }
+  }
+
+  fn label(self): string {
+    return `${self.name}=${self.count}`
+  }
+
+  fn plus(self, n: int): Counter {
+    return { name: self.name, count: self.count + n }
+  }
+
+  fn isBig(self): bool {
+    return self.count > Counter.START
+  }
+}
+
+export enum Shape { Circle(r: float), Square(side: float) }
+
+impl Shape {
+  fn unit(): Shape {
+    return .Square(1.0)
+  }
+
+  fn area(self): float {
+    return match (self) {
+      .Circle(r) => 3.0 * r * r,
+      .Square(side) => side * side,
+    }
+  }
+}
+
+export enum Level: int { Low = 1, High = 2 }
+
+impl Level {
+  fn next(self): Level {
+    return self == .Low ? .High : .Low
+  }
+}
+
+export type Box<T> = { value: T }
+
+impl Box<T> {
+  fn wrap(value: T): Box<T> {
+    return { value }
+  }
+
+  fn get(self): T {
+    return self.value
+  }
+
+  fn pair<U>(self, other: U): [T, U] {
+    return [self.value, other]
+  }
+}
+
+export type Ranked<T extends Comparable> = { best: T }
+
+impl Ranked<T> {
+  fn better(self, other: T): bool {
+    return other > self.best
+  }
+}

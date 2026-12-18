@@ -1,0 +1,40 @@
+import { Counter, Shape, Level, Box, Ranked } from "./library"
+import { Counter as C } from "./library"
+
+type Local = { n: int }
+
+impl Local {
+  const ZERO = 0
+
+  fn zero(): Local {
+    return { n: Local.ZERO }
+  }
+
+  fn twice(self): int {
+    return self.n * 2
+  }
+}
+
+export fn main() {
+  const c = Counter.make("a")
+  print(c.label())
+  print(c.plus(5).label())
+  print(`${c.isBig()} ${c.plus(1).isBig()}`)
+  print(`${Counter.START}`)
+  const d = C.make("b")
+  print(d.label())
+  const maybe: Counter? = d
+  print(maybe?.label() ?? "none")
+  const none: Counter? = null
+  print(none?.label() ?? "none")
+  print(`${Shape.unit().area()} ${Shape.Circle(1.0).area()}`)
+  print(`${Level.Low.next() == Level.High}`)
+  const b = Box.wrap(3)
+  print(`${b.get()}`)
+  const p = b.pair("x")
+  print(`${p[0]} ${p[1]}`)
+  const r: Ranked<int> = { best: 4 }
+  print(`${r.better(5)} ${r.better(3)}`)
+  const l: Local = { n: 21 }
+  print(`${Local.zero().n} ${l.twice()}`)
+}

@@ -513,6 +513,7 @@ pub enum OtherKind {
         ty: TypeId,
         is_let: bool,
         constant: bool,
+        owner: Option<DeclId>,
     },
 }
 
@@ -720,6 +721,7 @@ pub struct StateCell {
     pub init: StateInit,
     /// The locals of a lazy initializer.
     pub locals: IdVec<LocalId, Local>,
+    pub owner: Option<DeclId>,
 }
 
 #[derive(Clone, Debug)]
@@ -743,6 +745,8 @@ pub struct Func {
     pub isolation: Isolation,
     /// Kotlin `inline fun` (TGT5).
     pub kotlin_inline: bool,
+    pub owner: Option<DeclId>,
+    pub method: bool,
     /// Parameters first, then the other locals of the item in IR order.
     pub locals: IdVec<LocalId, Local>,
     pub labels: IdVec<LabelId, Name>,

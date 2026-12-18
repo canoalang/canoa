@@ -77,6 +77,17 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         if matches!(&item.kind, ItemKind::Derived(derived) if derived.native) {
             continue;
         }
+        match &item.kind {
+            ItemKind::Fn(f) if f.owner.is_some() => continue,
+            ItemKind::State(cell)
+                if cell
+                    .owner
+                    .is_some_and(|owner| ir.decls[owner].type_params.is_empty()) =>
+            {
+                continue;
+            }
+            _ => {}
+        }
         w.newline();
         w.newline();
         match &item.kind {
@@ -300,19 +311,40 @@ pub fn print_api(api: &FileIr) -> String {
     for item in &api.items {
         match &item.kind {
             ItemKind::Fn(f) if f.vis == Vis::Public => {
-                let name = plain_name(&f.name);
+                let name = if let Some(owner) = f.owner {
+                    format!(
+                        "{}.{}",
+                        plain_name(&api.decls[owner].name),
+                        plain_name(&f.name)
+                    )
+                } else {
+                    plain_name(&f.name)
+                };
                 // Section 11 of the chapter: a function is free exactly when its Swift isolation is `nonisolated`.
                 let free = if f.isolation == Isolation::Nonisolated {
                     " [free]"
                 } else {
                     ""
                 };
-                let head = file.head(f, &file.top(&public_name(&f.name)), "public ");
+                let entry_name = if f.owner.is_some() {
+                    swift_name(&public_name(&f.name))
+                } else {
+                    file.top(&public_name(&f.name))
+                };
+                let head = file.head(f, &entry_name, "public ");
                 entries.push((name.clone(), format!("fn {name}: {head}{free}")));
             }
             ItemKind::State(cell) if cell.vis == Vis::Public => {
                 // The recorded binding head leaves out its initializer.
-                let name = plain_name(&cell.name);
+                let name = if let Some(owner) = cell.owner {
+                    format!(
+                        "{}.{}",
+                        plain_name(&api.decls[owner].name),
+                        plain_name(&cell.name)
+                    )
+                } else {
+                    plain_name(&cell.name)
+                };
                 let kind = if cell.is_let { "let" } else { "const" };
                 entries.push((
                     name.clone(),
@@ -454,7 +486,7 @@ impl<'a> File<'a> {
         }
         self.display_conformance(w, id);
         self.comparison_conformance(w, id);
-        let Some(derived) = self.ir.items.iter().find_map(|item| match &item.kind {
+        if let Some(derived) = self.ir.items.iter().find_map(|item| match &item.kind {
             ItemKind::Derived(derived)
                 if derived.kind == canoa_ir::DerivedKind::Eq
                     && matches!(self.ir.types[derived.of],Type::Named{decl,..} if decl==id) =>
@@ -462,63 +494,155 @@ impl<'a> File<'a> {
                 Some(derived)
             }
             _ => None,
-        }) else {
-            return;
-        };
-        let name = self.top(&plain_name(&declaration.name));
-        let access = if declaration.vis == Vis::Public {
-            "public "
-        } else {
-            ""
-        };
-        w.newline();
-        let bounds = derived
-            .func
-            .type_params
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| {
-                p.constraints.equatable
-                    || p.constraints.hashable
-                    || p.needs.iter().any(|need| {
-                        need.kind == canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Eq)
-                    })
-            })
-            .map(|(index, p)| {
-                let parameter = declaration.type_params.get(index).unwrap_or(p);
-                format!("{}: CnEq", parameter_name(parameter))
-            })
-            .collect::<Vec<_>>();
-        let bounds = if bounds.is_empty() {
-            String::new()
-        } else {
-            format!(" where {}", bounds.join(", "))
-        };
-        w.text(&format!("extension {name}: CnEq{bounds} {{"));
-        w.indented(|w| {
-            w.newline();
-            let other = if declaration.type_params.is_empty() {
-                name.as_str()
+        }) {
+            let name = self.top(&plain_name(&declaration.name));
+            let access = if declaration.vis == Vis::Public {
+                "public "
             } else {
-                "Self"
+                ""
             };
-            w.text(&format!(
-                "nonisolated {access}func cnEq(_ other: {other}) -> Bool {{"
-            ));
-            // Swift accepts an empty body for an uninhabited parameter. Even an
-            // empty switch triggers its unreachable-code warning during SIL generation.
-            if !self.empty_enums.contains(&id) {
-                w.text(" ");
-                if derived.native {
-                    w.text("self == other");
+            w.newline();
+            let bounds = derived
+                .func
+                .type_params
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| {
+                    p.constraints.equatable
+                        || p.constraints.hashable
+                        || p.needs.iter().any(|need| {
+                            need.kind == canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Eq)
+                        })
+                })
+                .map(|(index, p)| {
+                    let parameter = declaration.type_params.get(index).unwrap_or(p);
+                    format!("{}: CnEq", parameter_name(parameter))
+                })
+                .collect::<Vec<_>>();
+            let bounds = if bounds.is_empty() {
+                String::new()
+            } else {
+                format!(" where {}", bounds.join(", "))
+            };
+            w.text(&format!("extension {name}: CnEq{bounds} {{"));
+            w.indented(|w| {
+                w.newline();
+                let other = if declaration.type_params.is_empty() {
+                    name.as_str()
                 } else {
-                    w.text(&format!("{}(self, other)", self.fn_name(&derived.func)));
+                    "Self"
+                };
+                w.text(&format!(
+                    "nonisolated {access}func cnEq(_ other: {other}) -> Bool {{"
+                ));
+                // Swift accepts an empty body for an uninhabited parameter. Even an
+                // empty switch triggers its unreachable-code warning during SIL generation.
+                if !self.empty_enums.contains(&id) {
+                    w.text(" ");
+                    if derived.native {
+                        w.text("self == other");
+                    } else {
+                        w.text(&format!("{}(self, other)", self.fn_name(&derived.func)));
+                    }
+                }
+                w.text(" }");
+            });
+            w.newline();
+            w.text("}");
+        }
+        self.impl_extension(w, id);
+    }
+
+    fn impl_extension(&self, w: &mut CodeWriter, id: canoa_ir::DeclId) {
+        let declaration = &self.ir.decls[id];
+        let has_members = self.ir.items.iter().any(|item| match &item.kind {
+            ItemKind::Fn(f) => f.owner == Some(id),
+            ItemKind::State(cell) => cell.owner == Some(id) && declaration.type_params.is_empty(),
+            _ => false,
+        });
+        if !has_members {
+            return;
+        }
+        let type_name = self.top(&plain_name(&declaration.name));
+        // A private type's extension takes no word; Swift rejects `fileprivate extension` there.
+        w.newline();
+        w.text(&format!("extension {type_name} {{"));
+        w.indented(|w| {
+            for item in &self.ir.items {
+                match &item.kind {
+                    ItemKind::Fn(f) if f.owner == Some(id) => {
+                        w.newline();
+                        self.func(w, f, item.origin);
+                    }
+                    ItemKind::State(cell)
+                        if cell.owner == Some(id) && declaration.type_params.is_empty() =>
+                    {
+                        w.newline();
+                        self.impl_state(w, id, cell, item.origin);
+                    }
+                    _ => {}
                 }
             }
-            w.text(" }");
         });
         w.newline();
         w.text("}");
+    }
+
+    fn impl_state(
+        &self,
+        w: &mut CodeWriter,
+        owner: canoa_ir::DeclId,
+        cell: &StateCell,
+        origin: Origin,
+    ) {
+        let access = match cell.vis {
+            Vis::Private => "fileprivate ",
+            Vis::Export => "",
+            Vis::Public => "public ",
+        };
+        let member = self.member_state_name(&cell.name, cell.vis);
+        let ty = self.type_name(cell.ty);
+        if let StateInit::Lazy(block) = &cell.init {
+            self.position(w, origin);
+            w.mapped(origin, |w| {
+                let owner_raw = plain_name(&self.ir.decls[owner].name).replace('_', "_0");
+                let member_raw = plain_name(&cell.name).replace('_', "_0");
+                let storage = format!("cn_cell_{owner_raw}_{member_raw}");
+                w.text(&format!(
+                    "@MainActor private static let {storage}: CnCell<{ty}> = CnCell({}, ",
+                    string_literal(&plain_name(&cell.name))
+                ));
+                let body = Body {
+                    file: *self,
+                    locals: &cell.locals,
+                    labels: None,
+                    element_places: &[],
+                    self_local: None,
+                };
+                body.block(w, block);
+                w.text(")");
+                w.newline();
+                w.text(&format!(
+                    "@MainActor {access}static var {member}: {ty} {{ {storage}.use().value }}"
+                ));
+            });
+            return;
+        }
+        self.position(w, origin);
+        w.mapped(origin, |w| {
+            w.text(&format!("nonisolated {access}static let {member}: {ty}"));
+            if let StateInit::Constant(init) = &cell.init {
+                w.text(" = ");
+                let body = Body {
+                    file: *self,
+                    locals: &cell.locals,
+                    labels: None,
+                    element_places: &[],
+                    self_local: None,
+                };
+                body.expr(w, init);
+            }
+        });
     }
     fn comparison_conformance(&self, w: &mut CodeWriter, id: canoa_ir::DeclId) {
         let declaration = &self.ir.decls[id];
@@ -912,11 +1036,30 @@ impl<'a> File<'a> {
         if let Name::Made(canoa_ir::MadeName::Test(index)) = f.name {
             return test_function(&self.ir.module, index);
         }
+        if f.owner.is_some() {
+            return match f.vis {
+                Vis::Public => swift_name(&format!("cn_b_{}", public_name(&f.name))),
+                Vis::Private | Vis::Export => swift_name(&plain_name(&f.name)),
+            };
+        }
         match f.vis {
             Vis::Public => self.top(&format!("cn_b_{}", public_name(&f.name))),
             Vis::Private => self.top(&plain_name(&f.name)),
             Vis::Export => self.top(&crate::text::export_name(&plain_name(&f.name))),
         }
+    }
+
+    fn member_state_name(&self, name: &Name, vis: Vis) -> String {
+        match vis {
+            Vis::Public => swift_name(&public_name(name)),
+            Vis::Private | Vis::Export => swift_name(&plain_name(name)),
+        }
+    }
+
+    fn state_mangled_name(&self, owner: canoa_ir::DeclId, name: &Name) -> String {
+        let owner_raw = plain_name(&self.ir.decls[owner].name).replace('_', "_0");
+        let member_raw = plain_name(name).replace('_', "_0");
+        format!("cn_impl_{owner_raw}_{member_raw}")
     }
 
     fn func_of(&self, item: ItemRef) -> &'a Func {
@@ -934,18 +1077,35 @@ impl<'a> File<'a> {
 
     /// The name and the type of a state cell.
     fn state_of(&self, item: ItemRef) -> (String, TypeId) {
-        let (name, vis, ty) = match item {
+        let (owner, name, vis, ty) = match item {
             ItemRef::Own(id) => match &self.ir.items[id.index()].kind {
-                ItemKind::State(cell) => (&cell.name, cell.vis, cell.ty),
+                ItemKind::State(cell) => (cell.owner, &cell.name, cell.vis, cell.ty),
                 _ => panic!("a root of a place names a state cell"),
             },
             ItemRef::Other(id) => match &self.ir.others[id].kind {
-                OtherKind::State { name, vis, ty, .. } => (name, *vis, *ty),
+                OtherKind::State {
+                    owner,
+                    name,
+                    vis,
+                    ty,
+                    ..
+                } => (*owner, name, *vis, *ty),
                 OtherKind::Fn(_) | OtherKind::Derived(_) => {
                     panic!("a root of a place names a state cell")
                 }
             },
         };
+        if let Some(owner) = owner {
+            if self.ir.decls[owner].type_params.is_empty() {
+                let type_name = self.top(&plain_name(&self.ir.decls[owner].name));
+                return (
+                    format!("{type_name}.{}", self.member_state_name(name, vis)),
+                    ty,
+                );
+            }
+            let mangled = Name::User(self.state_mangled_name(owner, name).into());
+            return (self.state_name(&mangled, vis), ty);
+        }
         (self.state_name(name, vis), ty)
     }
 
@@ -1046,14 +1206,43 @@ impl<'a> File<'a> {
         };
         scope.head_scoped(f, name, access)
     }
+    fn param_bounds(&self, p: &canoa_ir::TypeParam) -> Vec<&'static str> {
+        let mut bounds = Vec::new();
+        if p.constraints.comparable {
+            bounds.push("CnCompare");
+        } else if p.constraints.equatable || p.constraints.hashable {
+            bounds.push("CnEq");
+        }
+        if p.constraints.display
+            || p.needs.iter().any(|need| {
+                !need.unused
+                    && matches!(
+                        need.kind,
+                        canoa_ir::HiddenKind::Derived(
+                            canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
+                        )
+                    )
+            })
+        {
+            bounds.push("CnShow");
+        }
+        bounds
+    }
     fn head_scoped(&self, f: &Func, name: &str, access: &str) -> String {
         let isolation = match (f.isolation, f.is_async) {
             (Isolation::MainActor, _) => "@MainActor",
             (Isolation::Nonisolated, false) => "nonisolated",
             (Isolation::Nonisolated, true) => "nonisolated(nonsending)",
         };
-        let params: Vec<String> = f
-            .params
+        let owner_k = f
+            .owner
+            .map_or(0, |decl| self.ir.decls[decl].type_params.len());
+        let param_slice = if f.method {
+            &f.params[1..]
+        } else {
+            &f.params[..]
+        };
+        let params: Vec<String> = param_slice
             .iter()
             .map(|p| {
                 let local = &f.locals[p.local];
@@ -1079,6 +1268,7 @@ impl<'a> File<'a> {
             .type_params
             .iter()
             .enumerate()
+            .skip(owner_k)
             .filter(|(index, _)| {
                 f.params
                     .iter()
@@ -1087,8 +1277,31 @@ impl<'a> File<'a> {
             })
             .map(|(_, p)| p)
             .collect();
+        let where_clauses: Vec<_> = f.type_params[..owner_k]
+            .iter()
+            .filter_map(|p| {
+                let bounds = self.param_bounds(p);
+                (!bounds.is_empty())
+                    .then(|| format!("{}: {}", parameter_name(p), bounds.join(" & ")))
+            })
+            .collect();
+        let where_text = if where_clauses.is_empty() {
+            String::new()
+        } else {
+            format!(" where {}", where_clauses.join(", "))
+        };
+        let kind = if f.owner.is_some() && !f.method {
+            "static "
+        } else if f.method
+            && access != "public "
+            && f.params.first().is_some_and(|p| p.mode == ParamMode::Owned)
+        {
+            "consuming "
+        } else {
+            ""
+        };
         format!(
-            "{isolation} {access}func {name}{}({}){is_async}{result}",
+            "{isolation} {access}{kind}func {name}{}({}){is_async}{result}{where_text}",
             if binders.is_empty() {
                 String::new()
             } else {
@@ -1098,26 +1311,7 @@ impl<'a> File<'a> {
                         .iter()
                         .map(|p| {
                             let name = parameter_name(p);
-                            let mut bounds = Vec::new();
-                            if p.constraints.comparable {
-                                bounds.push("CnCompare");
-                            } else if p.constraints.equatable || p.constraints.hashable {
-                                bounds.push("CnEq");
-                            }
-                            if p.constraints.display
-                                || p.needs.iter().any(|need| {
-                                    !need.unused
-                                        && matches!(
-                                            need.kind,
-                                            canoa_ir::HiddenKind::Derived(
-                                                canoa_ir::DerivedKind::Show
-                                                    | canoa_ir::DerivedKind::Inner
-                                            )
-                                        )
-                                })
-                            {
-                                bounds.push("CnShow");
-                            }
+                            let bounds = self.param_bounds(p);
                             if bounds.is_empty() {
                                 name
                             } else {
@@ -1160,7 +1354,11 @@ impl<'a> File<'a> {
             w.newline();
         }
         let access = if f.vis == Vis::Private {
-            "private "
+            if f.owner.is_some() {
+                "fileprivate "
+            } else {
+                "private "
+            }
         } else {
             ""
         };
@@ -1173,6 +1371,7 @@ impl<'a> File<'a> {
                 locals: &f.locals,
                 labels: Some(&f.labels),
                 element_places: &[],
+                self_local: f.method.then(|| f.params[0].local),
             };
             w.indented(|w| {
                 if f.params
@@ -1184,7 +1383,10 @@ impl<'a> File<'a> {
                     w.text("cnUnreachable()");
                     return;
                 }
-                for p in &f.params {
+                for (index, p) in f.params.iter().enumerate() {
+                    if index == 0 && f.method {
+                        continue;
+                    }
                     // A changed parameter is a variable of the body; a `consuming` parameter is one already.
                     if f.locals[p.local].changed && p.mode == ParamMode::Read {
                         let name = body.local(p.local);
@@ -1202,11 +1404,20 @@ impl<'a> File<'a> {
     /// The native entry of a `public` function (`language/interop.md`, section 10.1): the entry conversion of each
     /// parameter (section 9.4), then the call of the body. Swift cannot catch a trap, so it only converts.
     fn entry(&self, w: &mut CodeWriter, f: &Func) {
-        w.text(&self.head(f, &self.top(&public_name(&f.name)), "public "));
+        let entry_name = if f.owner.is_some() {
+            swift_name(&public_name(&f.name))
+        } else {
+            self.top(&public_name(&f.name))
+        };
+        w.text(&self.head(f, &entry_name, "public "));
         w.text(" {");
         w.indented(|w| {
-            let args: Vec<String> = f
-                .params
+            let param_slice = if f.method {
+                &f.params[1..]
+            } else {
+                &f.params[..]
+            };
+            let args: Vec<String> = param_slice
                 .iter()
                 .map(|p| {
                     let local = &f.locals[p.local];
@@ -1218,8 +1429,13 @@ impl<'a> File<'a> {
                     }
                 })
                 .collect();
+            let prefix = if f.owner.is_some() {
+                if f.method { "self." } else { "Self." }
+            } else {
+                ""
+            };
             let call = format!(
-                "{}{}({})",
+                "{}{prefix}{}({})",
                 if f.is_async { "await " } else { "" },
                 self.fn_name(f),
                 args.join(", ")
@@ -1255,21 +1471,27 @@ impl<'a> File<'a> {
     }
 
     fn state(&self, w: &mut CodeWriter, cell: &StateCell, origin: Origin) {
+        let eff_name = cell
+            .owner
+            .filter(|owner| !self.ir.decls[*owner].type_params.is_empty())
+            .map(|owner| Name::User(self.state_mangled_name(owner, &cell.name).into()));
+        let cell_name = eff_name.as_ref().unwrap_or(&cell.name);
         if let StateInit::Lazy(block) = &cell.init {
             self.position(w, origin);
             w.mapped(origin, |w| {
-                let name = plain_name(&cell.name);
+                let name = plain_name(cell_name);
                 let storage = self.top(&format!("cn_cell_{name}"));
                 let ty = self.type_name(cell.ty);
                 w.text(&format!(
                     "@MainActor private let {storage}: CnCell<{ty}> = CnCell({}, ",
-                    string_literal(&name)
+                    string_literal(&plain_name(&cell.name))
                 ));
                 let body = Body {
                     file: *self,
                     locals: &cell.locals,
                     labels: None,
                     element_places: &[],
+                    self_local: None,
                 };
                 body.block(w, block);
                 w.text(")");
@@ -1281,7 +1503,7 @@ impl<'a> File<'a> {
                 };
                 w.text(&format!(
                     "@MainActor {access}var {}: {ty} {{",
-                    self.state_name(&cell.name, cell.vis)
+                    self.state_name(cell_name, cell.vis)
                 ));
                 w.indented(|w| {
                     w.newline();
@@ -1298,7 +1520,11 @@ impl<'a> File<'a> {
         }
         self.position(w, origin);
         w.mapped(origin, |w| {
-            w.text(&self.state_head(cell));
+            let mut renamed = cell.clone();
+            if eff_name.is_some() {
+                renamed.name = cell_name.clone();
+            }
+            w.text(&self.state_head(&renamed));
             match &cell.init {
                 StateInit::Constant(init) => {
                     w.text(" = ");
@@ -1307,6 +1533,7 @@ impl<'a> File<'a> {
                         locals: &cell.locals,
                         labels: None,
                         element_places: &[],
+                        self_local: None,
                     };
                     body.expr(w, init);
                 }
@@ -1424,6 +1651,7 @@ struct Body<'a> {
     locals: &'a IdVec<LocalId, Local>,
     labels: Option<&'a IdVec<LabelId, Name>>,
     element_places: &'a [(LocalId, String)],
+    self_local: Option<LocalId>,
 }
 
 impl<'a> Body<'a> {
@@ -1432,7 +1660,11 @@ impl<'a> Body<'a> {
     }
 
     fn local(&self, id: LocalId) -> String {
-        swift_name(&plain_name(&self.locals[id].name))
+        if self.self_local == Some(id) {
+            "self".to_owned()
+        } else {
+            swift_name(&plain_name(&self.locals[id].name))
+        }
     }
 
     fn label(&self, id: LabelId) -> String {
@@ -2266,7 +2498,35 @@ impl<'a> Body<'a> {
                 if f.is_async {
                     w.text("await ");
                 }
-                self.call_form(w, &self.file.fn_name(f), &args);
+                if let Some(decl) = f.owner {
+                    if f.method {
+                        self.operand(w, args[0], Class::Atom);
+                        w.text(".");
+                        self.call_form(w, &self.file.fn_name(f), &args[1..]);
+                    } else {
+                        let owner_k = self.file.ir.decls[decl].type_params.len();
+                        let type_name = self.file.top(&plain_name(&self.file.ir.decls[decl].name));
+                        let owner_args = if owner_k > 0 {
+                            format!(
+                                "<{}>",
+                                call.type_args[..owner_k]
+                                    .iter()
+                                    .map(|ty| self.file.type_name(*ty))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )
+                        } else {
+                            String::new()
+                        };
+                        self.call_form(
+                            w,
+                            &format!("{type_name}{owner_args}.{}", self.file.fn_name(f)),
+                            &args,
+                        );
+                    }
+                } else {
+                    self.call_form(w, &self.file.fn_name(f), &args);
+                }
             }
             Callee::Intrinsic(key) => self.intrinsic(w, key, call, &args),
         }

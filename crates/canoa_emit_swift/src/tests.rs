@@ -117,6 +117,7 @@ impl Module {
             ty,
             is_let,
             init: StateInit::Constant(init),
+            owner: None,
             locals: IdVec::new(),
         }))
     }
@@ -244,6 +245,8 @@ impl FnB {
             is_async: false,
             isolation,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals: self.locals,
             labels: self.labels,
             body: Block { stmts: body },
@@ -2368,6 +2371,8 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
             is_async: false,
             isolation: canoa_ir::Isolation::Nonisolated,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals: Default::default(),
             labels: Default::default(),
             body: canoa_ir::Block {

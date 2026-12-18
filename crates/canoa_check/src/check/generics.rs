@@ -70,11 +70,40 @@ impl BodyCheck<'_, '_> {
                 _ => {}
             }
         };
-        let item = self.item?;
-        let ItemKind::Fn { sig, .. } = &self.hir.items[item].kind else {
-            return None;
+        let mut item = self.item?;
+        let def = self.hir.items[item].decl.map(|decl| DefId {
+            file: self.file,
+            decl,
+        });
+        if let Some(owner_def) = def.and_then(|d| self.sigs.defs.get(&d)?.owner)
+            && let DefKind::Impl {
+                target: Some(Ty::Named(target_def, _)),
+                ..
+            } = &self.sigs.defs[&owner_def].kind
+        {
+            let owner_k = match &self.sigs.defs[target_def].kind {
+                DefKind::Record { type_params, .. } | DefKind::Enum { type_params, .. } => {
+                    type_params.len()
+                }
+                _ => 0,
+            };
+            if (index as usize) < owner_k
+                && let Some((target_item, _)) = self
+                    .hir
+                    .items
+                    .iter()
+                    .find(|(_, item)| item.decl == Some(target_def.decl))
+            {
+                item = target_item;
+            }
+        }
+        let parameter = match &self.hir.items[item].kind {
+            ItemKind::Fn { sig, .. } => sig.type_params.get(index as usize)?,
+            ItemKind::Record { type_params, .. } | ItemKind::Enum { type_params, .. } => {
+                type_params.get(index as usize)?
+            }
+            _ => return None,
         };
-        let parameter = sig.type_params.get(index as usize)?;
         let name = self.name(parameter.name);
         let whole = self.hir.index.items[item];
         let (at, text) = if let Some(bound) = parameter.bounds.last() {
@@ -480,27 +509,63 @@ impl BodyCheck<'_, '_> {
                 _ => None,
             });
         let mut bindings = vec![None; type_params.len()];
+        let owner_args: Vec<TypeId> = match (self.out.res[callee], &self.body.exprs[callee]) {
+            (Some(Res::Def(def)), Expr::Member { receiver, .. })
+                if matches!(
+                    self.sigs.defs[&def].kind,
+                    DefKind::Fn {
+                        receiver: Some(_),
+                        ..
+                    }
+                ) =>
+            {
+                let mut rec_ty = self.out.exprs[*receiver];
+                if let TypeData::Optional(inner) = self.table.values[rec_ty] {
+                    rec_ty = inner;
+                }
+                match &self.table.values[rec_ty] {
+                    TypeData::Named(_, args) => args.to_vec(),
+                    _ => Vec::new(),
+                }
+            }
+            _ => Vec::new(),
+        };
+        let owner_k = owner_args.len().min(bindings.len());
+        for (slot, &arg) in bindings.iter_mut().zip(&owner_args) {
+            *slot = Some(arg);
+        }
         let explicit = !written.is_empty();
         if explicit {
-            if written.len() != bindings.len() {
+            let expected_count = bindings.len().saturating_sub(owner_k);
+            if expected_count == 0 {
+                self.error(
+                    "type-argument-count",
+                    self.spans.exprs[call],
+                    "This method has no type parameters.",
+                );
+            } else if written.len() != expected_count {
                 self.error(
                     "type-argument-count",
                     self.spans.exprs[call],
                     format!(
-                        "This function takes {} type arguments, and {} are given.",
-                        bindings.len(),
+                        "This function takes {expected_count} type arguments, and {} are given.",
                         written.len()
                     ),
                 );
             }
-            for (index, (binding, written)) in bindings.iter_mut().zip(written).enumerate() {
-                let void_success = index == 0
+            for (index, (binding, written)) in
+                bindings[owner_k..].iter_mut().zip(written).enumerate()
+            {
+                let void_success = owner_k + index == 0
                     && matches!(self.out.res[callee], Some(Res::Variant(owner, _)) if self.sigs.prelude_result == Some(owner));
                 *binding = Some(self.local_type_with_void(*written, void_success));
             }
-        } else {
+        } else if owner_k < type_params.len() {
             let mut candidates = vec![Vec::new(); type_params.len()];
-            let empty_bindings = vec![None; type_params.len()];
+            let mut empty_bindings = vec![None; type_params.len()];
+            for (slot, &arg) in empty_bindings.iter_mut().zip(&owner_args) {
+                *slot = Some(arg);
+            }
             for (arg, &pattern) in args.iter().zip(params.iter()) {
                 let value = arg_expr(arg);
                 if !self.unbound_type(pattern, &empty_bindings)
@@ -606,6 +671,9 @@ impl BodyCheck<'_, '_> {
                 }
             }
             bindings = self.bind_candidates(&candidates, true);
+            for (slot, &arg) in bindings.iter_mut().zip(&owner_args) {
+                *slot = Some(arg);
+            }
         }
         if let Some(slot) = conversion_error_slot
             && !explicit
@@ -671,7 +739,7 @@ impl BodyCheck<'_, '_> {
             })
             .collect();
         for (index, (parameter, &argument)) in type_params.iter().zip(&arguments).enumerate() {
-            if matches!(self.table.values[argument], TypeData::Error) {
+            if index < owner_k || matches!(self.table.values[argument], TypeData::Error) {
                 continue;
             }
             let void_success = index == 0

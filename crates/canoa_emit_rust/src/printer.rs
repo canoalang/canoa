@@ -335,6 +335,17 @@ impl Module<'_> {
             if matches!(&item.kind, ItemKind::Derived(derived) if derived.native) {
                 continue;
             }
+            match &item.kind {
+                ItemKind::Fn(func) if func.owner.is_some() => continue,
+                ItemKind::State(cell)
+                    if cell
+                        .owner
+                        .is_some_and(|owner| self.ir.decls[owner].type_params.is_empty()) =>
+                {
+                    continue;
+                }
+                _ => {}
+            }
             w.newline();
             self.position(w, item.origin);
             w.newline();
@@ -378,6 +389,7 @@ impl Module<'_> {
                 }
                 ImportName::Item(id) => match &self.ir.others[id].kind {
                     OtherKind::Derived(derived) if derived.native => None,
+                    OtherKind::Fn(head) if head.owner.is_some() => None,
                     OtherKind::Fn(head)
                     | OtherKind::Derived(canoa_ir::Derived { func: head, .. }) => {
                         let exported = body_name(head);
@@ -437,6 +449,8 @@ impl Module<'_> {
                     is_async: false,
                     isolation: canoa_ir::Isolation::Nonisolated,
                     kotlin_inline: false,
+                    owner: None,
+                    method: false,
                     locals: cell.locals.clone(),
                     labels: Default::default(),
                     body: Block::default(),
@@ -447,9 +461,9 @@ impl Module<'_> {
                     Vis::Export => "pub(crate) ",
                     Vis::Public => "pub ",
                 });
+                let state_name = rust_state_ident(self.ir, cell);
                 w.text(&format!(
-                    "const {}: {} = ",
-                    spell(&cell.name),
+                    "const {state_name}: {} = ",
                     if self.ir.types[cell.ty] == Type::String {
                         "&'static str".to_owned()
                     } else {
@@ -467,11 +481,8 @@ impl Module<'_> {
         let canoa_ir::StateInit::Lazy(block) = &cell.init else {
             unreachable!()
         };
-        let raw = match &cell.name {
-            Name::User(name) => name.to_string(),
-            Name::Made(name) => name.canonical(),
-            _ => panic!("module state name"),
-        };
+        let raw = rust_state_raw(self.ir, cell);
+        let label = raw_name(&cell.name);
         let function = Func {
             type_params: Vec::new(),
             name: cell.name.clone(),
@@ -481,6 +492,8 @@ impl Module<'_> {
             is_async: false,
             isolation: canoa_ir::Isolation::MainActor,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals: cell.locals.clone(),
             labels: Default::default(),
             body: block.clone(),
@@ -488,7 +501,10 @@ impl Module<'_> {
         let body = Body::new(self, &function);
         let ty = body.type_text(cell.ty, false);
         let runtime = self.rt("CnCell");
-        w.text(&format!("::std::thread_local! {{ static cn_cell_{raw}: {runtime}<{ty}> = {runtime}::new({}, || ", string_literal(&raw)));
+        w.text(&format!(
+            "::std::thread_local! {{ static cn_cell_{raw}: {runtime}<{ty}> = {runtime}::new({}, || ",
+            string_literal(&label)
+        ));
         body.block(w, block);
         w.text("); }");
         w.newline();
@@ -616,6 +632,141 @@ impl Module<'_> {
         scope.type_declaration_scoped(w, declaration);
         scope.display_conformance(w, id);
         scope.comparison_conformance(w, id);
+        scope.impl_block(w, id);
+    }
+
+    fn impl_block(&self, w: &mut CodeWriter, id: canoa_ir::DeclId) {
+        let declaration = &self.ir.decls[id];
+        let has_members = self.ir.items.iter().any(|item| match &item.kind {
+            ItemKind::Fn(func) => func.owner == Some(id),
+            ItemKind::State(cell) => cell.owner == Some(id) && declaration.type_params.is_empty(),
+            _ => false,
+        });
+        if !has_members {
+            return;
+        }
+        let params: Vec<_> = declaration
+            .type_params
+            .iter()
+            .map(|p| spell(&p.name))
+            .collect();
+        let generics = if params.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", params.join(", "))
+        };
+        w.newline();
+        w.text(&format!(
+            "impl{generics} {}{generics} {{",
+            spell(&declaration.name)
+        ));
+        w.indented(|w| {
+            for item in &self.ir.items {
+                match &item.kind {
+                    ItemKind::Fn(func) if func.owner == Some(id) => {
+                        let scope = Module {
+                            type_params: &func.type_params,
+                            shadowed_types: self.shadowed_types.clone(),
+                            ..*self
+                        };
+                        w.newline();
+                        self.position(w, item.origin);
+                        w.newline();
+                        w.mapped(item.origin, |w| Body::new(&scope, func).func(w));
+                    }
+                    ItemKind::State(cell)
+                        if cell.owner == Some(id) && declaration.type_params.is_empty() =>
+                    {
+                        w.newline();
+                        self.position(w, item.origin);
+                        w.newline();
+                        w.mapped(item.origin, |w| self.impl_state(w, id, cell));
+                    }
+                    _ => {}
+                }
+            }
+        });
+        w.newline();
+        w.text("}");
+    }
+
+    fn impl_state(&self, w: &mut CodeWriter, owner: canoa_ir::DeclId, cell: &canoa_ir::StateCell) {
+        let visibility = match cell.vis {
+            Vis::Private => "",
+            Vis::Export => "pub(crate) ",
+            Vis::Public => "pub ",
+        };
+        match &cell.init {
+            canoa_ir::StateInit::Constant(init) => {
+                let func = Func {
+                    type_params: Vec::new(),
+                    name: cell.name.clone(),
+                    vis: cell.vis,
+                    params: Vec::new(),
+                    result: cell.ty,
+                    is_async: false,
+                    isolation: canoa_ir::Isolation::Nonisolated,
+                    kotlin_inline: false,
+                    owner: None,
+                    method: false,
+                    locals: cell.locals.clone(),
+                    labels: Default::default(),
+                    body: Block::default(),
+                };
+                let body = Body::new(self, &func);
+                w.text(&format!(
+                    "{visibility}const {}: {} = ",
+                    spell(&cell.name),
+                    if self.ir.types[cell.ty] == Type::String {
+                        "&'static str".to_owned()
+                    } else {
+                        body.type_text(cell.ty, true)
+                    }
+                ));
+                body.expected(w, init, At::Any, Want::View, cell.ty);
+                w.text(";");
+            }
+            canoa_ir::StateInit::Lazy(block) => {
+                let function = Func {
+                    type_params: Vec::new(),
+                    name: cell.name.clone(),
+                    vis: Vis::Private,
+                    params: Vec::new(),
+                    result: cell.ty,
+                    is_async: false,
+                    isolation: canoa_ir::Isolation::MainActor,
+                    kotlin_inline: false,
+                    owner: None,
+                    method: false,
+                    locals: cell.locals.clone(),
+                    labels: Default::default(),
+                    body: block.clone(),
+                };
+                let body = Body::new(self, &function);
+                let ty = body.type_text(cell.ty, false);
+                let runtime = self.rt("CnCell");
+                let owner_raw = raw_name(&self.ir.decls[owner].name).replace('_', "_0");
+                let member_raw = raw_name(&cell.name).replace('_', "_0");
+                let cell_id = format!("cn_cell_{owner_raw}_{member_raw}");
+                w.text(&format!(
+                    "{visibility}fn {}() -> {ty} {{",
+                    spell(&cell.name)
+                ));
+                w.indented(|w| {
+                    w.newline();
+                    w.text(&format!(
+                        "::std::thread_local! {{ static {cell_id}: {runtime}<{ty}> = {runtime}::new({}, || ",
+                        string_literal(&raw_name(&cell.name))
+                    ));
+                    body.block(w, block);
+                    w.text("); }");
+                    w.newline();
+                    w.text(&format!("{cell_id}.with(|cn_c| cn_c.get())"));
+                });
+                w.newline();
+                w.text("}");
+            }
+        }
     }
     fn comparison_conformance(&self, w: &mut CodeWriter, id: canoa_ir::DeclId) {
         let declaration = &self.ir.decls[id];
@@ -1095,7 +1246,10 @@ impl<'a> Body<'a> {
             w.text(" { ");
             w.text(&self.rt("cn_entry"));
             w.text("(|| { ");
-            for parameter in &self.func.params {
+            for (index, parameter) in self.func.params.iter().enumerate() {
+                if index == 0 && self.func.method {
+                    continue;
+                }
                 let local = self.local(parameter.local);
                 if matches!(self.ty(local.ty), Type::Int) {
                     let name = public_name(&local.name);
@@ -1106,12 +1260,29 @@ impl<'a> Body<'a> {
                     w.text("(\"conversion out of range\"); } ");
                 }
             }
+            if self.func.owner.is_some() {
+                if self.func.method {
+                    let receiver = &self.func.params[0];
+                    let self_ty = self.local(receiver.local).ty;
+                    let clone_self = receiver.mode == ParamMode::Owned
+                        && (is_result(self.m.ir, self_ty)
+                            || self.m.ir.classes[self_ty] != canoa_ir::TypeClass::Plain);
+                    w.text(if clone_self { "self.clone()." } else { "self." });
+                } else {
+                    w.text("Self::");
+                }
+            }
             w.text(&body_name(self.func));
             w.text("(");
+            let mut sep = false;
             for (index, parameter) in self.func.params.iter().enumerate() {
-                if index > 0 {
+                if index == 0 && self.func.method {
+                    continue;
+                }
+                if sep {
                     w.text(", ");
                 }
+                sep = true;
                 let local = self.local(parameter.local);
                 w.text(&public_name(&local.name));
                 if parameter.mode == ParamMode::Owned && matches!(self.ty(local.ty), Type::String) {
@@ -1130,6 +1301,39 @@ impl<'a> Body<'a> {
         w.text(" ");
         self.block(w, &self.func.body);
     }
+
+    fn param_bounds(&self, p: &canoa_ir::TypeParam) -> Vec<String> {
+        let mut bounds = Vec::new();
+        if p.needs
+            .iter()
+            .any(|n| n.kind == canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Copy))
+        {
+            bounds.push("::std::clone::Clone".to_string());
+        }
+        if p.constraints.hashable {
+            bounds.extend(["::std::cmp::Eq".into(), "::std::hash::Hash".into()]);
+        } else if p.constraints.equatable {
+            bounds.push("::std::cmp::PartialEq".into());
+        }
+        if p.constraints.comparable {
+            bounds.push(self.rt("CnCompare"));
+        }
+        if p.constraints.display
+            || p.needs.iter().any(|need| {
+                !need.unused
+                    && matches!(
+                        need.kind,
+                        canoa_ir::HiddenKind::Derived(
+                            canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
+                        )
+                    )
+            })
+        {
+            bounds.push(self.rt("CnShow"));
+        }
+        bounds
+    }
+
     fn function_head(&self, w: &mut CodeWriter) {
         let func = self.func;
         if matches!(func.name, Name::Made(_)) {
@@ -1149,38 +1353,14 @@ impl<'a> Body<'a> {
         } else {
             spell(&func.name)
         });
-        if !func.type_params.is_empty() {
-            let params = func
-                .type_params
+        let owner_k = func
+            .owner
+            .map_or(0, |decl| self.m.ir.decls[decl].type_params.len());
+        if func.type_params.len() > owner_k {
+            let params = func.type_params[owner_k..]
                 .iter()
                 .map(|p| {
-                    let mut bounds = Vec::new();
-                    if p.needs.iter().any(|n| {
-                        n.kind == canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Copy)
-                    }) {
-                        bounds.push("::std::clone::Clone".to_string());
-                    }
-                    if p.constraints.hashable {
-                        bounds.extend(["::std::cmp::Eq".into(), "::std::hash::Hash".into()]);
-                    } else if p.constraints.equatable {
-                        bounds.push("::std::cmp::PartialEq".into());
-                    }
-                    if p.constraints.comparable {
-                        bounds.push(self.rt("CnCompare"));
-                    }
-                    if p.constraints.display
-                        || p.needs.iter().any(|need| {
-                            !need.unused
-                                && matches!(
-                                    need.kind,
-                                    canoa_ir::HiddenKind::Derived(
-                                        canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
-                                    )
-                                )
-                        })
-                    {
-                        bounds.push(self.rt("CnShow"));
-                    }
+                    let bounds = self.param_bounds(p);
                     let name = spell(&p.name);
                     if bounds.is_empty() {
                         name
@@ -1198,6 +1378,20 @@ impl<'a> Body<'a> {
             }
             let local = self.local(param.local);
             w.mapped(local.origin, |w| {
+                if i == 0 && func.method {
+                    let by_ref = (func.vis == Vis::Public || param.mode == ParamMode::Read)
+                        && (is_result(self.m.ir, local.ty)
+                            || self.m.ir.classes[local.ty] != canoa_ir::TypeClass::Plain);
+                    if by_ref {
+                        w.text("&self");
+                    } else {
+                        if local.changed && func.vis != Vis::Public {
+                            w.text("mut ");
+                        }
+                        w.text("self");
+                    }
+                    return;
+                }
                 if local.changed && func.vis != Vis::Public {
                     w.text("mut ");
                 }
@@ -1217,6 +1411,16 @@ impl<'a> Body<'a> {
         if !matches!(self.ty(func.result), Type::Void) {
             w.text(" -> ");
             w.text(&self.type_text(func.result, false));
+        }
+        let owner_bounds: Vec<_> = func.type_params[..owner_k]
+            .iter()
+            .filter_map(|p| {
+                let bounds = self.param_bounds(p);
+                (!bounds.is_empty()).then(|| format!("{}: {}", spell(&p.name), bounds.join(" + ")))
+            })
+            .collect();
+        if !owner_bounds.is_empty() {
+            w.text(&format!(" where {}", owner_bounds.join(", ")));
         }
     }
 
@@ -1494,7 +1698,7 @@ impl<'a> Body<'a> {
     fn state_cell(&self, item: ItemRef) -> bool {
         match item {
             ItemRef::Own(id) => {
-                matches!(&self.m.ir.items[id.index()].kind,ItemKind::State(state) if matches!(state.init,canoa_ir::StateInit::Lazy(_)))
+                matches!(&self.m.ir.items[id.index()].kind, ItemKind::State(state) if matches!(state.init, canoa_ir::StateInit::Lazy(_)))
             }
             ItemRef::Other(id) => matches!(
                 self.m.ir.others[id].kind,
@@ -1506,41 +1710,55 @@ impl<'a> Body<'a> {
         }
     }
     fn state_accessor(&self, item: ItemRef, setter: bool) -> String {
-        let (name, prefix) = match item {
+        match item {
             ItemRef::Own(id) => {
                 let ItemKind::State(state) = &self.m.ir.items[id.index()].kind else {
                     unreachable!()
                 };
-                (&state.name, String::new())
+                if let Some(owner) = state.owner
+                    && self.m.ir.decls[owner].type_params.is_empty()
+                {
+                    return format!(
+                        "{}::{}",
+                        spell(&self.m.ir.decls[owner].name),
+                        spell(&state.name)
+                    );
+                }
+                let raw = rust_state_raw(self.m.ir, state);
+                format!("cn_{}_{raw}", if setter { "set" } else { "get" })
             }
             ItemRef::Other(id) => {
                 let other = &self.m.ir.others[id];
-                let OtherKind::State { name, .. } = &other.kind else {
+                let OtherKind::State { owner, name, .. } = &other.kind else {
                     unreachable!()
                 };
-                let namespace = self
-                    .m
-                    .options
-                    .namespace
-                    .as_ref()
-                    .map_or(String::new(), |namespace| {
-                        format!("::{}", namespace.replace('/', "::"))
-                    });
-                let module = other
-                    .module
-                    .split('/')
-                    .map(|part| ident(&part.replace('-', "_")))
-                    .collect::<Vec<_>>()
-                    .join("::");
-                (name, format!("crate::canoa{namespace}::{module}::"))
+                let prefix = other_module_prefix(self.m.options, other);
+                if let Some(owner) = *owner
+                    && self.m.ir.decls[owner].type_params.is_empty()
+                {
+                    return format!(
+                        "{prefix}{}::{}",
+                        spell(&self.m.ir.decls[owner].name),
+                        spell(name)
+                    );
+                }
+                let raw = if let Some(owner) = *owner {
+                    let owner_raw = raw_name(&self.m.ir.decls[owner].name).replace('_', "_0");
+                    let member_raw = raw_name(name).replace('_', "_0");
+                    format!("cn_impl_{owner_raw}_{member_raw}")
+                } else {
+                    raw_name(name)
+                };
+                format!("{prefix}cn_{}_{raw}", if setter { "set" } else { "get" })
             }
-        };
-        let raw = match name {
-            Name::User(name) => name.to_string(),
-            Name::Made(name) => name.canonical(),
-            _ => panic!("state name"),
-        };
-        format!("{prefix}cn_{}_{raw}", if setter { "set" } else { "get" })
+        }
+    }
+    fn local_name(&self, id: LocalId) -> String {
+        if self.func.method && self.func.params.first().is_some_and(|p| p.local == id) {
+            "self".to_owned()
+        } else {
+            spell(&self.local(id).name)
+        }
     }
     fn place(&self, place: &Place) -> String {
         self.place_mode(place, false)
@@ -1548,7 +1766,7 @@ impl<'a> Body<'a> {
 
     fn place_mode(&self, place: &Place, mutable: bool) -> String {
         let mut text = match place.root {
-            Root::Local(id) => spell(&self.local(id).name),
+            Root::Local(id) => self.local_name(id),
             Root::State(item) if self.state_cell(item) => {
                 format!("{}()", self.state_accessor(item, false))
             }
@@ -1557,26 +1775,39 @@ impl<'a> Body<'a> {
                     let ItemKind::State(s) = &self.m.ir.items[id.index()].kind else {
                         panic!("a state place names a binding")
                     };
-                    spell(&s.name)
+                    if let Some(owner) = s.owner
+                        && self.m.ir.decls[owner].type_params.is_empty()
+                    {
+                        format!(
+                            "{}::{}",
+                            spell(&self.m.ir.decls[owner].name),
+                            spell(&s.name)
+                        )
+                    } else {
+                        rust_state_ident(self.m.ir, s)
+                    }
                 }
                 ItemRef::Other(id) => {
                     let other = &self.m.ir.others[id];
-                    let OtherKind::State { name, .. } = &other.kind else {
+                    let OtherKind::State { owner, name, .. } = &other.kind else {
                         panic!("a state place names a binding")
                     };
-                    let namespace = self
-                        .m
-                        .options
-                        .namespace
-                        .as_ref()
-                        .map_or(String::new(), |ns| format!("::{}", ns.replace('/', "::")));
-                    let module = other
-                        .module
-                        .split('/')
-                        .map(|p| ident(&p.replace('-', "_")))
-                        .collect::<Vec<_>>()
-                        .join("::");
-                    format!("crate::canoa{namespace}::{module}::{}", spell(name))
+                    let prefix = other_module_prefix(self.m.options, other);
+                    if let Some(owner) = *owner
+                        && self.m.ir.decls[owner].type_params.is_empty()
+                    {
+                        format!(
+                            "{prefix}{}::{}",
+                            spell(&self.m.ir.decls[owner].name),
+                            spell(name)
+                        )
+                    } else if let Some(owner) = *owner {
+                        let owner_raw = raw_name(&self.m.ir.decls[owner].name).replace('_', "_0");
+                        let member_raw = raw_name(name).replace('_', "_0");
+                        format!("{prefix}cn_impl_{owner_raw}_{member_raw}")
+                    } else {
+                        format!("{prefix}{}", spell(name))
+                    }
                 }
             },
         };
@@ -1978,8 +2209,10 @@ impl<'a> Body<'a> {
     fn expr(&self, w: &mut CodeWriter, e: &Expr, at: At, want: Want) {
         let (before, after) = self.around(e, want);
         // Only names, literals, calls and blocks get text around them: `&s` is a prefix form and
-        // `s.clone()` a method call.
-        let atomic = before.is_empty() && (!after.is_empty() || self.atomic(e));
+        // `s.clone()` a method call. `Clone::clone(...)` is itself a call.
+        let atomic = (before.is_empty()
+            || (before.starts_with("::std::clone::Clone::clone(") && after == ")"))
+            && (!after.is_empty() || self.atomic(e));
         let paren = at == At::Operand && !atomic;
         w.mapped(e.origin, |w| {
             if paren {
@@ -2689,21 +2922,84 @@ impl<'a> Body<'a> {
                     return self.expr(w, &value, At::Any, Want::Owned);
                 }
                 let head = self.head(item);
-                w.text(&self.callee_name(item));
-                if !call.type_args.is_empty() {
-                    w.text(&format!(
-                        "::<{}>",
-                        call.type_args
-                            .iter()
-                            .map(|ty| self.type_text(*ty, false))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ));
-                }
+                let owner_k = head
+                    .owner
+                    .map_or(0, |decl| self.m.ir.decls[decl].type_params.len());
+                let arg_start = if let Some(decl) = head.owner {
+                    if head.method {
+                        let receiver = call.args[0].as_value().expect("receiver argument");
+                        let want = if head.params[0].mode == ParamMode::Owned {
+                            Want::Owned
+                        } else {
+                            Want::Natural
+                        };
+                        self.expr(w, receiver, At::Operand, want);
+                        w.text(".");
+                        w.text(&body_name(head));
+                        if call.type_args.len() > owner_k {
+                            w.text(&format!(
+                                "::<{}>",
+                                call.type_args[owner_k..]
+                                    .iter()
+                                    .map(|ty| self.type_text(*ty, false))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ));
+                        }
+                        1
+                    } else {
+                        let decl_name = spell(&self.m.ir.decls[decl].name);
+                        let type_path = match item {
+                            ItemRef::Own(_) => decl_name,
+                            ItemRef::Other(id) => format!(
+                                "{}{decl_name}",
+                                other_module_prefix(self.m.options, &self.m.ir.others[id])
+                            ),
+                        };
+                        w.text(&type_path);
+                        if owner_k > 0 {
+                            w.text(&format!(
+                                "::<{}>",
+                                call.type_args[..owner_k]
+                                    .iter()
+                                    .map(|ty| self.type_text(*ty, false))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ));
+                        }
+                        w.text("::");
+                        w.text(&body_name(head));
+                        if call.type_args.len() > owner_k {
+                            w.text(&format!(
+                                "::<{}>",
+                                call.type_args[owner_k..]
+                                    .iter()
+                                    .map(|ty| self.type_text(*ty, false))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ));
+                        }
+                        0
+                    }
+                } else {
+                    w.text(&self.callee_name(item));
+                    if !call.type_args.is_empty() {
+                        w.text(&format!(
+                            "::<{}>",
+                            call.type_args
+                                .iter()
+                                .map(|ty| self.type_text(*ty, false))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ));
+                    }
+                    0
+                };
                 w.text("(");
-                for (i, argument) in call.args.iter().enumerate() {
+                for (offset, argument) in call.args[arg_start..].iter().enumerate() {
+                    let i = arg_start + offset;
                     let value = argument.as_value().expect("value argument");
-                    if i > 0 {
+                    if offset > 0 {
                         w.text(", ");
                     }
                     // A read-only parameter takes a view, a stored one a `String` (VAL5).
@@ -3335,6 +3631,50 @@ fn contains_parameter(ir: &FileIr, ty: TypeId) -> bool {
 
 fn is_result(ir: &FileIr, ty: TypeId) -> bool {
     matches!(&ir.types[ty], Type::Named { decl, .. } if matches!(ir.decls[*decl].name, Name::Made(canoa_ir::MadeName::Result)))
+}
+
+fn other_module_prefix(options: &EmitOptions, other: &canoa_ir::OtherItem) -> String {
+    let namespace = options
+        .namespace
+        .as_ref()
+        .map_or(String::new(), |namespace| {
+            format!("::{}", namespace.replace('/', "::"))
+        });
+    let module = other
+        .module
+        .split('/')
+        .map(|part| ident(&part.replace('-', "_")))
+        .collect::<Vec<_>>()
+        .join("::");
+    format!("crate::canoa{namespace}::{module}::")
+}
+
+fn raw_name(name: &Name) -> String {
+    match name {
+        Name::User(name) => name.to_string(),
+        Name::Made(name) => name.canonical(),
+        _ => panic!("module name"),
+    }
+}
+
+fn rust_state_raw(ir: &FileIr, cell: &canoa_ir::StateCell) -> String {
+    if let Some(owner) = cell.owner
+        && !ir.decls[owner].type_params.is_empty()
+    {
+        let owner_raw = raw_name(&ir.decls[owner].name).replace('_', "_0");
+        let member_raw = raw_name(&cell.name).replace('_', "_0");
+        return format!("cn_impl_{owner_raw}_{member_raw}");
+    }
+    raw_name(&cell.name)
+}
+
+fn rust_state_ident(ir: &FileIr, cell: &canoa_ir::StateCell) -> String {
+    if let Some(owner) = cell.owner
+        && !ir.decls[owner].type_params.is_empty()
+    {
+        return rust_state_raw(ir, cell);
+    }
+    spell(&cell.name)
 }
 
 #[cfg(test)]

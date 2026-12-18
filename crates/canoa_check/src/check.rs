@@ -568,18 +568,42 @@ impl<'a> Checker<'a> {
         if let Some(item) = item
             && let ItemKind::Fn { sig, .. } = &self.hir.items[item].kind
         {
-            let parameters = self.hir.items[item]
-                .decl
-                .and_then(|decl| {
-                    self.sigs.defs.get(&DefId {
-                        file: self.file,
-                        decl,
-                    })
-                })
-                .and_then(|definition| match &definition.kind {
-                    DefKind::Fn { params, .. } => Some(params.as_slice()),
-                    _ => None,
-                });
+            let fn_def = self.hir.items[item].decl.map(|decl| DefId {
+                file: self.file,
+                decl,
+            });
+            if let Some(self_local) = body.self_local {
+                let self_ty =
+                    if let Some(owner_def) = fn_def.and_then(|def| self.sigs.defs[&def].owner)
+                        && let DefKind::Impl {
+                            target: Some(crate::Ty::Named(target_def, _)),
+                            ..
+                        } = &self.sigs.defs[&owner_def].kind
+                    {
+                        let count = match &self.sigs.defs[target_def].kind {
+                            DefKind::Record { type_params, .. }
+                            | DefKind::Enum { type_params, .. } => type_params.len(),
+                            _ => 0,
+                        };
+                        let args: Box<[TypeId]> = (0..count)
+                            .map(|i| check.table.put(TypeData::Param(i as u32)))
+                            .collect();
+                        check.table.put(TypeData::Named(*target_def, args))
+                    } else {
+                        check.table.put(TypeData::Error)
+                    };
+                check.out.locals[self_local] = self_ty;
+                check.declared[self_local.index()] = true;
+                let self_sym = body.locals[self_local].name;
+                check.scopes[0].insert(self_sym, self_local);
+            }
+            let parameters =
+                fn_def
+                    .and_then(|def| self.sigs.defs.get(&def))
+                    .and_then(|definition| match &definition.kind {
+                        DefKind::Fn { params, .. } => Some(params.as_slice()),
+                        _ => None,
+                    });
             for (index, (pat, param)) in body.params.iter().zip(&sig.params).enumerate() {
                 let ty = if let Some(parameter) = parameters.and_then(|params| params.get(index)) {
                     check.table.ty(&parameter.ty)
@@ -702,17 +726,27 @@ impl<'a> Checker<'a> {
                         self.hir.index.items[item.expect("a declaration")].start <= span.start
                             && span.start < self.hir.index.items[item.expect("a declaration")].end
                     });
+            let mut fact_params: Vec<_> = body
+                .params
+                .iter()
+                .map(|_| ParamLocal::Data {
+                    every: no,
+                    some: no,
+                })
+                .collect();
+            if body.self_local.is_some() {
+                fact_params.insert(
+                    0,
+                    ParamLocal::Data {
+                        every: no,
+                        some: no,
+                    },
+                );
+            }
             self.facts.push(FnLocalFacts {
                 key,
                 gates,
-                params: body
-                    .params
-                    .iter()
-                    .map(|_| ParamLocal::Data {
-                        every: no,
-                        some: no,
-                    })
-                    .collect(),
+                params: fact_params,
                 reads: check.reads.clone(),
                 writes: check.writes.clone(),
                 const_reads: check.const_reads.clone(),
@@ -1758,11 +1792,32 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             if self.out.res[id].is_some_and(|res| matches!(res, Res::Def(def) if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { type_params, intrinsic: None, .. } if !type_params.is_empty()))) && expected.is_none() {
                 self.error("generic-value-no-type", span, "A generic function value needs an expected function type. Call the function with arguments instead.");
             } else if matches!(self.body.exprs[id], Expr::Member { .. }) {
-                self.error(
+                let name = match self.body.exprs[id] {
+                    Expr::Member { name, .. } => self.name(name).to_owned(),
+                    _ => unreachable!(),
+                };
+                let mut d = diag(
                     "method-without-call",
                     span,
-                    "A method is used with a call: write `(...)`.",
+                    format!("`{name}` is a method. Call it, or write a lambda: `(x) => x.{name}()`."),
                 );
+                if let Expr::Member { receiver, .. } = self.body.exprs[id]
+                    && let Some(DefKind::Fn { params, .. }) = self
+                        .out
+                        .res[id]
+                        .and_then(|res| match res {
+                            Res::Def(def) => Some(&self.sigs.defs[&def].kind),
+                            _ => None,
+                        })
+                    && params.is_empty()
+                    && matches!(self.body.exprs[receiver], Expr::Name(_))
+                {
+                    let q = self.text(receiver);
+                    let fix_text = format!("(x) => x.{name}()");
+                    let _ = q;
+                    d.fixes.push(fix(self.file, "Write a lambda", false, vec![(span, fix_text)]));
+                }
+                self.diagnostics.push(d);
             } else {
                 self.diagnostics.push(unsupported(span, "A function value"));
             }
@@ -2668,19 +2723,30 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 .get(&self.file)
                 .and_then(|scope| scope.get(self.name(owner)))
                 .and_then(|bindings| bindings.first())
-            && matches!(self.sigs.defs[def].kind, DefKind::Enum { .. })
+            && matches!(
+                self.sigs.defs[def].kind,
+                DefKind::Record { .. } | DefKind::Enum { .. }
+            )
         {
             let def = *def;
             self.out.res[receiver] = Some(Res::Def(def));
-            let ty = self.table.ty(&Ty::Named(def, Box::new([])));
+            let count = match &self.sigs.defs[&def].kind {
+                DefKind::Record { type_params, .. } | DefKind::Enum { type_params, .. } => {
+                    type_params.len()
+                }
+                _ => 0,
+            };
+            let ty_args: Box<[Ty]> = (0..count).map(|_| Ty::Error).collect();
+            let ty = self.table.ty(&Ty::Named(def, ty_args));
             self.out.exprs[receiver] = ty;
             self.out.uncoerced[receiver] = ty;
             if optional {
-                self.error(
-                    "never-null",
-                    self.spans.exprs[id],
-                    "An enum type is never `null`; remove `?.`.",
-                );
+                let what = if matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. }) {
+                    "An enum type is never `null`; remove `?.`."
+                } else {
+                    "A type is never `null`; remove `?.`."
+                };
+                self.error("never-null", self.spans.exprs[id], what);
             }
             if let DefKind::Enum { raw: Some(raw), .. } = &self.sigs.defs[&def].kind {
                 if word == "all" {
@@ -2698,7 +2764,59 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     });
                 }
             }
-            return self.enum_variant(def, name, id, true, expected);
+            if let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind
+                && variants.iter().any(|variant| variant.name.as_ref() == word)
+            {
+                return self.enum_variant(def, name, id, true, expected);
+            }
+            if let Some(member_def) = self.user_type_member(def, &word) {
+                match &self.sigs.defs[&member_def].kind {
+                    DefKind::Fn {
+                        receiver: None,
+                        params,
+                        result,
+                        is_async,
+                        ..
+                    } => {
+                        self.out.res[id] = Some(Res::Def(member_def));
+                        return self.table.function(params, result, *is_async);
+                    }
+                    DefKind::Const(cty) => {
+                        self.out.res[id] = Some(Res::Def(member_def));
+                        self.call_fact((FnKey::Def(member_def), self.spans.exprs[id]));
+                        self.const_read_fact(member_def);
+                        return self
+                            .globals
+                            .get(&member_def)
+                            .copied()
+                            .or_else(|| cty.as_ref().map(|t| self.table.ty(t)))
+                            .unwrap_or_else(|| self.table.put(TypeData::Error));
+                    }
+                    DefKind::Fn {
+                        receiver: Some(_), ..
+                    } => {
+                        self.error(
+                            "unknown-member",
+                            self.spans.exprs[id],
+                            format!(
+                                "`{}` has no static member `{word}`.",
+                                self.sigs.defs[&def].name
+                            ),
+                        );
+                        return self.table.put(TypeData::Error);
+                    }
+                    _ => {}
+                }
+            }
+            if matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. }) {
+                return self.enum_variant(def, name, id, true, expected);
+            }
+            self.error(
+                "unknown-member",
+                self.spans.exprs[id],
+                format!("`{}` has no member `{word}`.", self.sigs.defs[&def].name),
+            );
+            return self.table.put(TypeData::Error);
         }
         if let Expr::Name(owner) = self.body.exprs[receiver]
             && self.name(owner) == "Math"
@@ -2912,14 +3030,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             let template = self.table.ty(&declaration.ty);
                             return self.substitute_type(template, &arguments);
                         }
-                        self.error(
-                            "unknown-member",
-                            self.spans.exprs[id],
-                            format!("`.{}` has no field `{word}`.", declaration.name),
-                        );
-                        return self.table.put(TypeData::Error);
-                    }
-                    if let Some((variant, field)) =
+                        if self.user_type_member(def, &word).is_none() {
+                            self.error(
+                                "unknown-member",
+                                self.spans.exprs[id],
+                                format!("`.{}` has no field `{word}`.", declaration.name),
+                            );
+                            return self.table.put(TypeData::Error);
+                        }
+                    } else if let Some((variant, field)) =
                         variants.iter().enumerate().find_map(|(variant, item)| {
                             item.fields
                                 .iter()
@@ -2934,16 +3053,72 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         return self.table.put(TypeData::Error);
                     }
                 }
-                if let DefKind::Record { fields, .. } = &self.sigs.defs[&def].kind {
-                    if let Some((index, field)) = fields
+                if let DefKind::Record { fields, .. } = &self.sigs.defs[&def].kind
+                    && let Some((index, field)) = fields
                         .iter()
                         .enumerate()
                         .find(|(_, field)| field.name.as_ref() == word)
-                    {
-                        self.out.res[id] = Some(Res::Field(def, index as u32));
-                        let template = self.table.ty(&field.ty);
-                        return self.substitute_type(template, &arguments);
+                {
+                    self.out.res[id] = Some(Res::Field(def, index as u32));
+                    let template = self.table.ty(&field.ty);
+                    return self.substitute_type(template, &arguments);
+                }
+                if let Some(member_def) = self.user_type_member(def, &word) {
+                    match &self.sigs.defs[&member_def].kind {
+                        DefKind::Fn {
+                            receiver: Some(_),
+                            params,
+                            result,
+                            is_async,
+                            ..
+                        } => {
+                            self.out.res[id] = Some(Res::Def(member_def));
+                            let fn_ty = self.table.function(params, result, *is_async);
+                            let substituted: Vec<TypeId> = arguments
+                                .iter()
+                                .copied()
+                                .chain(
+                                    (arguments.len()..match &self.sigs.defs[&member_def].kind {
+                                        DefKind::Fn { type_params, .. } => type_params.len(),
+                                        _ => 0,
+                                    })
+                                        .map(|i| self.table.put(TypeData::Param(i as u32))),
+                                )
+                                .collect();
+                            return self.substitute_type(fn_ty, &substituted);
+                        }
+                        DefKind::Fn {
+                            receiver: None,
+                            params,
+                            ..
+                        } if self.callee == Some(id) => {
+                            let type_name = self.sigs.defs[&def].name.as_ref();
+                            let same_first = params.first().is_some_and(|first| {
+                                let template = self.table.ty(&first.ty);
+                                let bound = self.substitute_type(template, &arguments);
+                                bound == ty
+                            });
+                            let receiver_text = self.text(receiver);
+                            let d = diag(
+                                "static-called-as-method",
+                                self.spans.exprs[id],
+                                format!(
+                                    "`{word}` is a static function. Call it as `{type_name}.{word}(...)`."
+                                ),
+                            );
+                            let _ = (same_first, receiver_text);
+                            self.diagnostics.push(d);
+                            return self.table.put(TypeData::Error);
+                        }
+                        _ => {}
                     }
+                }
+                if matches!(self.sigs.defs[&def].kind, DefKind::Record { .. })
+                    && self
+                        .user_function_for_value(&word)
+                        .filter(|_| self.callee == Some(id))
+                        .is_none()
+                {
                     let span = self.spans.exprs[id];
                     self.error(
                         "unknown-member",
@@ -2987,6 +3162,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 is_async: false,
             });
         }
+        if self.callee == Some(id) && self.user_function_for_value(&word).is_some() {
+            let receiver_text = self.text(receiver);
+            self.error(
+                "function-called-as-method",
+                self.spans.exprs[id],
+                format!(
+                    "`{word}` is a function, not a method. Call it as `{word}({receiver_text})`."
+                ),
+            );
+            return self.table.put(TypeData::Error);
+        }
         // SYN14 suppresses the called member's diagnostic for a regex operand.
         // The receiver and every argument are still checked, including on replay.
         if !self.regex_callees.contains(&id) {
@@ -2997,6 +3183,46 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             );
         }
         self.table.put(TypeData::Error)
+    }
+    fn user_type_member(&self, def: DefId, word: &str) -> Option<DefId> {
+        if def.file.is_declaration() {
+            return None;
+        }
+        self.sigs.defs.iter().find_map(|(id, sig)| {
+            let owner = sig.owner?;
+            (id.file == def.file
+                && sig.name.as_ref() == word
+                && matches!(
+                    &self.sigs.defs.get(&owner)?.kind,
+                    DefKind::Impl { target: Some(Ty::Named(target, _)), .. }
+                    if *target == def
+                ))
+            .then_some(*id)
+        })
+    }
+    fn user_function_for_value(&self, word: &str) -> Option<DefId> {
+        if self
+            .scopes
+            .iter()
+            .any(|scope| scope.keys().any(|sym| self.name(*sym) == word))
+        {
+            return None;
+        }
+        match self.sigs.scopes.get(&self.file)?.get(word)?.first() {
+            Some(Binding::Def(def))
+                if matches!(
+                    self.sigs.defs[def].kind,
+                    DefKind::Fn {
+                        receiver: None,
+                        intrinsic: None,
+                        ..
+                    }
+                ) =>
+            {
+                Some(*def)
+            }
+            _ => None,
+        }
     }
     fn prelude_member(&self, owner: &str, name: &str) -> Option<DefId> {
         self.sigs.defs.iter().find_map(|(id, sig)| {
@@ -4754,9 +4980,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         } else if mutating {
                             let name = self.name(self.body.locals[local].name);
                             match self.body.locals[local].kind {
-                                crate::LocalKind::Param(_) => format!("`{name}` is a read-only parameter. Copy it into a `let` to change the copy, or write `&{name}` in the signature."),
+                                crate::LocalKind::Param(_) => {
+                                    if self.body.self_local == Some(local) {
+                                        "`self` is read-only. Write `&self` in the signature."
+                                            .into()
+                                    } else {
+                                        format!("`{name}` is a read-only parameter. Copy it into a `let` to change the copy, or write `&{name}` in the signature.")
+                                    }
+                                }
                                 _ => format!("`{name}` is read-only. Declare it with `let` to change it."),
                             }
+                        } else if self.body.self_local == Some(local) {
+                            "`self` is read-only. Write `&self` in the signature.".into()
                         } else {
                             format!("`{}` is read-only.", self.name(self.body.locals[local].name))
                         },

@@ -1,0 +1,22 @@
+type Point = { x: int }
+
+impl Point {
+  fn origin(): Point {
+    return { x: 0 }
+  }
+
+  fn getX(self): int {
+    return self.x
+  }
+}
+
+fn double(p: Point): int {
+  return p.x * 2
+}
+
+export fn main() {
+  const p = Point.origin()
+  const a = p.origin() //~ static-called-as-method
+  const b = p.double() //~ function-called-as-method
+  print(`${p.getX()} ${double(p)}`)
+}

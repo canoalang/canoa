@@ -178,6 +178,7 @@ pub struct Body {
     /// Syntax-only classification of a module binding initializer (TYP9).
     /// False for other bodies; independent of inferred types and constant folding.
     pub initializer_runs_no_code: bool,
+    pub self_local: Option<LocalId>,
     pub params: Vec<PatId>,
     pub exprs: IdVec<ExprId, Expr>,
     pub stmts: IdVec<StmtId, Stmt>,

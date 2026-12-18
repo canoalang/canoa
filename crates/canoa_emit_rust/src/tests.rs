@@ -260,6 +260,8 @@ impl FnB {
             is_async: false,
             isolation: Isolation::Nonisolated,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals: self.locals,
             labels: self.labels,
             body: Block { stmts: body },
@@ -2336,6 +2338,7 @@ fn aligned_forms() -> Vec<FileIr> {
             ty: INT,
             is_let: false,
             init: StateInit::Constant(int(42)),
+            owner: None,
             locals: IdVec::new(),
         }),
     });
@@ -2350,6 +2353,7 @@ fn aligned_forms() -> Vec<FileIr> {
             ty: INT,
             is_let: false,
             constant: true,
+            owner: None,
         },
     });
     m.ir.imports.push(Import {
@@ -2689,6 +2693,8 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
             is_async: false,
             isolation: canoa_ir::Isolation::Nonisolated,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals: Default::default(),
             labels: Default::default(),
             body: canoa_ir::Block {

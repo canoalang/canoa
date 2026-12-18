@@ -1,0 +1,7 @@
+type Box<T> = { value: T }
+
+impl Box<U> { //~ impl-type-parameters
+  fn get(self): U {
+    return self.value
+  }
+}

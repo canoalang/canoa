@@ -1,0 +1,7 @@
+type Point = { x: int }
+
+impl Point {
+  fn origin(): int {
+    return self.x //~ self-in-static
+  }
+}

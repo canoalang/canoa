@@ -268,6 +268,8 @@ pub(crate) fn lower(
                             i::Isolation::MainActor
                         },
                         kotlin_inline: false,
+                        owner: None,
+                        method: false,
                         locals: body_ctx.locals,
                         labels: body_ctx.labels,
                         body: i::Block { stmts },
@@ -343,6 +345,8 @@ pub(crate) fn lower(
                     is_async: false,
                     isolation: i::Isolation::MainActor,
                     kotlin_inline: false,
+                    owner: None,
+                    method: false,
                     locals: body_ctx.locals,
                     labels: body_ctx.labels,
                     body,
@@ -362,27 +366,28 @@ pub(crate) fn lower(
                 let mut stmts = Vec::new();
                 let params = body_ctx.parameters(&mut stmts);
                 body_ctx.root(&mut stmts);
-                let h::DefKind::Fn { type_params, .. } =
-                    &sigs.defs[&def.expect("function definition")].kind
-                else {
+                let def = def.expect("function definition");
+                let h::DefKind::Fn { type_params, .. } = &sigs.defs[&def].kind else {
                     unreachable!()
                 };
+                let vis = visibility(sigs.defs[&def].vis);
+                let type_params = generic_parameters(type_params);
+                let owner = body_ctx.ctx.owner_decl(def);
                 i::ItemKind::Fn(i::Func {
-                    type_params: generic_parameters(type_params),
+                    type_params,
                     name: i::Name::User(hir.names.name(item.name).into()),
-                    vis: visibility(item.vis),
+                    vis,
                     params,
                     result,
                     is_async: sig.is_async,
-                    isolation: if facts
-                        .free
-                        .contains(&h::FnKey::Def(def.expect("function definition")))
-                    {
+                    isolation: if facts.free.contains(&h::FnKey::Def(def)) {
                         i::Isolation::Nonisolated
                     } else {
                         i::Isolation::MainActor
                     },
                     kotlin_inline: false,
+                    owner,
+                    method: sig.receiver.is_some() && owner.is_some(),
                     locals: body_ctx.locals,
                     labels: body_ctx.labels,
                     body: i::Block { stmts },
@@ -429,13 +434,16 @@ pub(crate) fn lower(
                     ));
                     i::StateInit::Lazy(i::Block { stmts: prefix })
                 };
+                let vis = visibility(def.map_or(item.vis, |d| body_ctx.ctx.sigs.defs[&d].vis));
+                let owner = def.and_then(|d| body_ctx.ctx.owner_decl(d));
                 i::ItemKind::State(i::StateCell {
                     name: i::Name::User(hir.names.name(item.name).into()),
-                    vis: visibility(item.vis),
+                    vis,
                     ty: result,
                     is_let: matches!(item.kind, h::ItemKind::Let { .. }),
                     init,
                     locals: body_ctx.locals,
+                    owner,
                 })
             }
             _ => unreachable!("only M1 items are lowered"),
@@ -1404,6 +1412,8 @@ impl Module<'_> {
                     i::Isolation::MainActor
                 },
                 kotlin_inline: false,
+                owner: None,
+                method: false,
                 locals: IdVec::new(),
                 labels: IdVec::new(),
                 body: i::Block::default(),
@@ -1515,6 +1525,8 @@ impl Module<'_> {
             is_async: false,
             isolation: i::Isolation::Nonisolated,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals,
             labels: IdVec::new(),
             body,
@@ -1552,6 +1564,28 @@ impl Module<'_> {
         };
         intern(&mut self.out, ty)
     }
+    fn owner_target(&mut self, def: h::DefId) -> Option<(h::DefId, i::DeclId)> {
+        let owner_def = self.sigs.defs.get(&def)?.owner?;
+        let h::DefKind::Impl {
+            target: Some(h::Ty::Named(target_def, _)),
+            ..
+        } = &self.sigs.defs.get(&owner_def)?.kind
+        else {
+            return None;
+        };
+        let target_def = *target_def;
+        if matches!(
+            self.sigs.defs.get(&target_def)?.kind,
+            h::DefKind::Record { .. } | h::DefKind::Enum { .. }
+        ) {
+            Some((target_def, self.declaration(target_def)))
+        } else {
+            None
+        }
+    }
+    fn owner_decl(&mut self, def: h::DefId) -> Option<i::DeclId> {
+        self.owner_target(def).map(|(_, decl)| decl)
+    }
     fn item(&mut self, def: h::DefId) -> i::ItemRef {
         if def.file == self.file {
             return i::ItemRef::Own(self.own[&def]);
@@ -1559,6 +1593,8 @@ impl Module<'_> {
         if let Some(id) = self.other.get(&def) {
             return i::ItemRef::Other(*id);
         }
+        let owner_target = self.owner_target(def);
+        let owner_decl = owner_target.map(|(_, decl)| decl);
         let sig = &self.sigs.defs[&def];
         let (module, source) = self
             .sigs
@@ -1569,45 +1605,71 @@ impl Module<'_> {
         let kind = match &sig.kind {
             h::DefKind::Fn {
                 type_params,
+                receiver,
                 params,
                 result,
                 is_async,
                 ..
             } => {
                 let mut locals = IdVec::new();
-                let params = params
-                    .iter()
-                    .enumerate()
-                    .map(|(index, param)| {
-                        let ty = self.type_of(&param.ty);
-                        let local = locals.push(i::Local {
-                            name: if param.name.is_empty() {
-                                i::Name::Made(i::MadeName::PatternParam {
-                                    index: index as u32,
-                                })
-                            } else {
-                                i::Name::User(param.name.clone())
-                            },
-                            ty,
-                            kind: i::LocalKind::Param,
-                            repr: i::LocalRepr::Plain,
-                            changed: false,
-                            unused: false,
-                            counter: None,
-                            origin: i::Origin::Made(Span::default()),
-                        });
-                        i::Param {
-                            local,
-                            mode: i::ParamMode::Read,
-                        }
-                    })
-                    .collect();
+                let method = receiver.is_some() && owner_target.is_some();
+                let mut lowered_params = Vec::new();
+                if let Some((target_def, _)) = owner_target
+                    && method
+                {
+                    let count = match &self.sigs.defs[&target_def].kind {
+                        h::DefKind::Record { type_params, .. }
+                        | h::DefKind::Enum { type_params, .. } => type_params.len(),
+                        _ => 0,
+                    };
+                    let self_ty = self.type_of(&h::Ty::Named(
+                        target_def,
+                        (0..count).map(|i| h::Ty::Param(i as u32)).collect(),
+                    ));
+                    let local = locals.push(i::Local {
+                        name: i::Name::User("self".into()),
+                        ty: self_ty,
+                        kind: i::LocalKind::Param,
+                        repr: i::LocalRepr::Plain,
+                        changed: false,
+                        unused: false,
+                        counter: None,
+                        origin: i::Origin::Made(Span::default()),
+                    });
+                    lowered_params.push(i::Param {
+                        local,
+                        mode: i::ParamMode::Read,
+                    });
+                }
+                for (index, param) in params.iter().enumerate() {
+                    let ty = self.type_of(&param.ty);
+                    let local = locals.push(i::Local {
+                        name: if param.name.is_empty() {
+                            i::Name::Made(i::MadeName::PatternParam {
+                                index: index as u32,
+                            })
+                        } else {
+                            i::Name::User(param.name.clone())
+                        },
+                        ty,
+                        kind: i::LocalKind::Param,
+                        repr: i::LocalRepr::Plain,
+                        changed: false,
+                        unused: false,
+                        counter: None,
+                        origin: i::Origin::Made(Span::default()),
+                    });
+                    lowered_params.push(i::Param {
+                        local,
+                        mode: i::ParamMode::Read,
+                    });
+                }
                 let result = self.type_of(result);
                 i::OtherKind::Fn(i::Func {
                     type_params: generic_parameters(type_params),
                     name: i::Name::User(sig.name.clone()),
                     vis: visibility(sig.vis),
-                    params,
+                    params: lowered_params,
                     result,
                     is_async: *is_async,
                     isolation: if self.facts.free.contains(&h::FnKey::Def(def)) {
@@ -1616,6 +1678,8 @@ impl Module<'_> {
                         i::Isolation::MainActor
                     },
                     kotlin_inline: false,
+                    owner: owner_decl,
+                    method,
                     locals,
                     labels: IdVec::new(),
                     body: i::Block::default(),
@@ -1633,6 +1697,7 @@ impl Module<'_> {
                     is_let: matches!(sig.kind, h::DefKind::Let(_)),
                     constant: matches!(sig.kind, h::DefKind::Const(_))
                         && self.facts.constants.contains(&def),
+                    owner: owner_decl,
                 }
             }
             _ => unreachable!("a checked M1 reference names a function or a binding"),
@@ -1687,6 +1752,8 @@ fn copy_head(ty: i::TypeId, name: &str, vis: i::Vis, origin: i::Origin) -> i::Fu
         is_async: false,
         isolation: i::Isolation::Nonisolated,
         kotlin_inline: false,
+        owner: None,
+        method: false,
         locals,
         labels: IdVec::new(),
         body: i::Block::default(),
@@ -1839,39 +1906,45 @@ impl<'a, 'b> Function<'a, 'b> {
         self.local_ids[local.index()].expect("a runtime local in this function scope")
     }
     fn parameters(&mut self, out: &mut Vec<i::Stmt>) -> Vec<i::Param> {
-        self.body
-            .params
-            .iter()
-            .enumerate()
-            .map(|(index, &pat)| {
-                let local = if let h::Pat::Bind(local) = self.body.pats[pat] {
-                    let local = self.local(local);
-                    self.locals[local].kind = i::LocalKind::Param;
-                    local
-                } else {
-                    let origin = i::Origin::Source(self.spans.pats[pat]);
-                    let local = self.locals.push(i::Local {
-                        name: i::Name::Made(i::MadeName::PatternParam {
-                            index: index as u32,
-                        }),
-                        ty: self.ctx.type_ids[self.typed.pats[pat].index()],
-                        kind: i::LocalKind::Param,
-                        repr: i::LocalRepr::Plain,
-                        changed: false,
-                        unused: false,
-                        counter: None,
-                        origin,
-                    });
-                    let value = self.read(local, origin);
-                    self.bind_pattern(pat, value, out, origin);
-                    local
-                };
-                i::Param {
-                    local,
-                    mode: i::ParamMode::Read,
-                }
-            })
-            .collect()
+        let mut params = Vec::new();
+        if let Some(self_local) = self.body.self_local {
+            let local = self.local(self_local);
+            self.locals[local].kind = i::LocalKind::Param;
+            self.locals[local].unused = false;
+            params.push(i::Param {
+                local,
+                mode: i::ParamMode::Read,
+            });
+        }
+        for (index, &pat) in self.body.params.iter().enumerate() {
+            let local = if let h::Pat::Bind(local) = self.body.pats[pat] {
+                let local = self.local(local);
+                self.locals[local].kind = i::LocalKind::Param;
+                local
+            } else {
+                let origin = i::Origin::Source(self.spans.pats[pat]);
+                let local = self.locals.push(i::Local {
+                    name: i::Name::Made(i::MadeName::PatternParam {
+                        index: index as u32,
+                    }),
+                    ty: self.ctx.type_ids[self.typed.pats[pat].index()],
+                    kind: i::LocalKind::Param,
+                    repr: i::LocalRepr::Plain,
+                    changed: false,
+                    unused: false,
+                    counter: None,
+                    origin,
+                });
+                let value = self.read(local, origin);
+                self.bind_pattern(pat, value, out, origin);
+                local
+            };
+            params.push(i::Param {
+                local,
+                mode: i::ParamMode::Read,
+            });
+        }
+        params
     }
     fn root(&mut self, out: &mut Vec<i::Stmt>) {
         match self.body.exprs[self.body.root].clone() {
@@ -2420,6 +2493,12 @@ impl<'a, 'b> Function<'a, 'b> {
             let value = self.narrow_read(id, value);
             return self.convert_and_store(value, ty, store);
         }
+        if let Some(h::Res::Def(def)) = self.typed.res[id]
+            && !def.file.is_declaration()
+            && matches!(self.ctx.sigs.defs[&def].kind, h::DefKind::Const(_))
+        {
+            return self.expr_name(id, ty, origin, store);
+        }
         let name = self.ctx.hir.names.name(name);
         let primitive = if let h::Expr::Name(owner) = self.body.exprs[receiver] {
             self.ctx.hir.names.name(owner)
@@ -2519,8 +2598,20 @@ impl<'a, 'b> Function<'a, 'b> {
                 origin,
             )));
         }
+        let has_receiver = operation.map_or_else(
+            || {
+                matches!(
+                    &sig.kind,
+                    h::DefKind::Fn {
+                        receiver: Some(_),
+                        ..
+                    }
+                )
+            },
+            |op| i::info(op).receiver,
+        );
         if let h::Expr::Member { receiver, .. } = self.body.exprs[callee]
-            && operation.is_none_or(|op| i::info(op).receiver)
+            && has_receiver
         {
             let value = self.expr(receiver, out, false);
             if self.ctx.out.types[value.ty] == i::Type::Never {

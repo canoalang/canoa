@@ -1,4 +1,11 @@
 conformance/run/functions/generic-functions
 conformance/run/types/generic-comparable
+conformance/run/types/impl-methods
 check/types-generic-functions.cn
 check/types-generic-capabilities.cn
+check/types-impl-call-forms.cn
+check/types-impl-duplicate-member.cn
+check/types-impl-self-in-static.cn
+check/types-impl-self-read-only.cn
+check/types-impl-this-keyword.cn
+check/types-impl-type-parameters.cn

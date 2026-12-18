@@ -50,6 +50,11 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
     }
     printer.imports(&mut w);
     for item in &ir.items {
+        match &item.kind {
+            ItemKind::Fn(func) if func.owner.is_some() => continue,
+            ItemKind::State(cell) if cell.owner.is_some() => continue,
+            _ => {}
+        }
         w.newline();
         w.newline();
         printer.position(&mut w, item.origin);
@@ -57,7 +62,7 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                 printer.func(w, func)
             }
-            ItemKind::Type(id) => printer.type_declaration(w, &ir.decls[*id]),
+            ItemKind::Type(id) => printer.type_declaration(w, *id),
             ItemKind::State(cell) => printer.state(w, cell),
             ItemKind::Main(main) => printer.main(w, main),
         });
@@ -80,9 +85,22 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
     )
 }
 
+fn member_spell(name: &Name) -> String {
+    let text = raw(name);
+    if matches!(text.as_str(), "equals" | "hashCode" | "toString") {
+        format!("cn_{text}")
+    } else {
+        spell(name)
+    }
+}
+
 fn params(ir: &FileIr, func: &Func) -> String {
-    let mut params: Vec<String> = func
-        .params
+    let param_slice = if func.method {
+        &func.params[1..]
+    } else {
+        &func.params[..]
+    };
+    let mut params: Vec<String> = param_slice
         .iter()
         .map(|param| {
             let local = &func.locals[param.local];
@@ -374,6 +392,8 @@ struct Fx<'a> {
     result: TypeId,
     /// Inside the initializer of a lazy cell: a `return` leaves the lambda of the cell.
     lazy: bool,
+    /// The `self` parameter of an instance method, spelled `this`.
+    self_local: Option<LocalId>,
     /// Object element bindings whose whole assignments update their existing content.
     native_mut: &'a [LocalId],
     block_labels: &'a [LabelId],
@@ -440,6 +460,8 @@ impl Printer<'_> {
                 };
                 let other = &self.ir.others[id];
                 let name = match &other.kind {
+                    OtherKind::Fn(func) if func.owner.is_some() => continue,
+                    OtherKind::State { owner: Some(_), .. } => continue,
                     OtherKind::Fn(func) | OtherKind::Derived(canoa_ir::Derived { func, .. }) => {
                         self.fn_name(func)
                     }
@@ -460,21 +482,112 @@ impl Printer<'_> {
 
     // ----- Items -----
 
-    fn type_declaration(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
+    fn type_declaration(&self, w: &mut CodeWriter, id: canoa_ir::DeclId) {
+        let declaration = &self.ir.decls[id];
         let scope = Printer {
             ir: self.ir,
             options: self.options,
             needs: self.needs,
             type_params: &declaration.type_params,
         };
-        scope.type_declaration_scoped(w, declaration);
+        scope.type_declaration_scoped(w, id);
     }
-    fn type_declaration_scoped(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
+    fn emit_companion(
+        &self,
+        w: &mut CodeWriter,
+        id: canoa_ir::DeclId,
+        raw: Option<canoa_ir::RawKind>,
+        variants: &[canoa_ir::VariantDecl],
+    ) {
+        let declaration = &self.ir.decls[id];
+        let has_statics_or_consts = self.ir.items.iter().any(|item| match &item.kind {
+            ItemKind::Fn(func) => func.owner == Some(id) && !func.method,
+            ItemKind::State(cell) => cell.owner == Some(id),
+            _ => false,
+        });
+        if raw.is_none() && !has_statics_or_consts {
+            return;
+        }
+        w.newline();
+        w.text("companion object {");
+        w.indented(|w| {
+            if let Some(raw) = raw {
+                let name = spell(&declaration.name);
+                let raw_type = if raw == canoa_ir::RawKind::String {
+                    "String"
+                } else {
+                    "Long"
+                };
+                w.newline();
+                w.text(&format!("fun from(raw: {raw_type}): {name}? {{"));
+                w.indented(|w| {
+                    w.newline();
+                    w.text("return when (raw) {");
+                    w.indented(|w| {
+                        for variant in variants {
+                            w.newline();
+                            w.text(&format!(
+                                "{} -> {name}.{}",
+                                literal(variant.raw.as_ref().unwrap()),
+                                spell(&variant.name)
+                            ));
+                        }
+                        w.newline();
+                        w.text("else -> null");
+                    });
+                    w.newline();
+                    w.text("}");
+                });
+                w.newline();
+                w.text("}");
+                w.newline();
+                w.text(&format!("val all: MutableList<{name}>"));
+                w.indented(|w| {
+                    w.newline();
+                    w.text(&format!(
+                        "get() = mutableListOf({})",
+                        variants
+                            .iter()
+                            .map(|variant| format!("{name}.{}", spell(&variant.name)))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                });
+            }
+            for item in &self.ir.items {
+                match &item.kind {
+                    ItemKind::State(cell) if cell.owner == Some(id) => {
+                        w.newline();
+                        self.position(w, item.origin);
+                        w.mapped(item.origin, |w| self.state(w, cell));
+                    }
+                    ItemKind::Fn(func) if func.owner == Some(id) && !func.method => {
+                        w.newline();
+                        self.position(w, item.origin);
+                        w.mapped(item.origin, |w| self.func(w, func));
+                    }
+                    _ => {}
+                }
+            }
+        });
+        w.newline();
+        w.text("}");
+    }
+    fn type_declaration_scoped(&self, w: &mut CodeWriter, id: canoa_ir::DeclId) {
+        let declaration = &self.ir.decls[id];
         if matches!(declaration.kind, canoa_ir::DeclKind::Opaque)
             || matches!(declaration.name, Name::Made(canoa_ir::MadeName::Result))
         {
             return;
         }
+        let has_methods = self.ir.items.iter().any(|item| {
+            matches!(&item.kind, ItemKind::Fn(func) if func.owner == Some(id) && func.method)
+        });
+        let has_statics_or_consts = self.ir.items.iter().any(|item| match &item.kind {
+            ItemKind::Fn(func) => func.owner == Some(id) && !func.method,
+            ItemKind::State(cell) => cell.owner == Some(id),
+            _ => false,
+        });
         if let canoa_ir::DeclKind::Enum { variants, raw, .. } = &declaration.kind {
             let parameters = declaration
                 .type_params
@@ -488,6 +601,7 @@ impl Printer<'_> {
             };
             let payload = !declaration.type_params.is_empty()
                 || variants.iter().any(|variant| !variant.fields.is_empty());
+            let need_semi = raw.is_some() || has_methods || has_statics_or_consts;
             w.text(&format!(
                 "{}{} {}{parameters}{} {{",
                 visibility(declaration.vis),
@@ -508,6 +622,10 @@ impl Printer<'_> {
                 .unwrap_or_default()
             ));
             w.indented(|w| {
+                if !payload && variants.is_empty() && need_semi {
+                    w.newline();
+                    w.text(";");
+                }
                 for (index, variant) in variants.iter().enumerate() {
                     w.newline();
                     if payload {
@@ -542,60 +660,22 @@ impl Printer<'_> {
                         }
                         if index + 1 < variants.len() {
                             w.text(",");
-                        } else if raw.is_some() {
+                        } else if need_semi {
                             w.text(";");
                         }
                     }
                 }
-                if let Some(raw) = raw {
-                    let name = spell(&declaration.name);
-                    let raw_type = if *raw == canoa_ir::RawKind::String {
-                        "String"
-                    } else {
-                        "Long"
-                    };
-                    w.newline();
-                    w.text("companion object {");
-                    w.indented(|w| {
+                for item in &self.ir.items {
+                    if let ItemKind::Fn(func) = &item.kind
+                        && func.owner == Some(id)
+                        && func.method
+                    {
                         w.newline();
-                        w.text(&format!("fun from(raw: {raw_type}): {name}? {{"));
-                        w.indented(|w| {
-                            w.newline();
-                            w.text("return when (raw) {");
-                            w.indented(|w| {
-                                for variant in variants {
-                                    w.newline();
-                                    w.text(&format!(
-                                        "{} -> {name}.{}",
-                                        literal(variant.raw.as_ref().unwrap()),
-                                        spell(&variant.name)
-                                    ));
-                                }
-                                w.newline();
-                                w.text("else -> null");
-                            });
-                            w.newline();
-                            w.text("}");
-                        });
-                        w.newline();
-                        w.text("}");
-                        w.newline();
-                        w.text(&format!("val all: MutableList<{name}>"));
-                        w.indented(|w| {
-                            w.newline();
-                            w.text(&format!(
-                                "get() = mutableListOf({})",
-                                variants
-                                    .iter()
-                                    .map(|variant| format!("{name}.{}", spell(&variant.name)))
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            ));
-                        });
-                    });
-                    w.newline();
-                    w.text("}");
+                        self.position(w, item.origin);
+                        w.mapped(item.origin, |w| self.func(w, func));
+                    }
                 }
+                self.emit_companion(w, id, *raw, variants);
             });
             w.newline();
             w.text("}");
@@ -630,12 +710,32 @@ impl Printer<'_> {
             ));
         }
         w.text(")");
+        if has_methods || has_statics_or_consts {
+            w.text(" {");
+            w.indented(|w| {
+                for item in &self.ir.items {
+                    if let ItemKind::Fn(func) = &item.kind
+                        && func.owner == Some(id)
+                        && func.method
+                    {
+                        w.newline();
+                        self.position(w, item.origin);
+                        w.mapped(item.origin, |w| self.func(w, func));
+                    }
+                }
+                self.emit_companion(w, id, None, &[]);
+            });
+            w.newline();
+            w.text("}");
+        }
     }
 
     /// The name of a function as Canoa code calls it: the body `cn_b_<name>` of a `public` function (CD-interop-37).
     fn fn_name(&self, func: &Func) -> String {
         if func.vis == Vis::Public {
             format!("cn_b_{}", raw(&func.name))
+        } else if func.owner.is_some() {
+            member_spell(&func.name)
         } else {
             spell(&func.name)
         }
@@ -675,6 +775,7 @@ impl Printer<'_> {
     fn callee_name(&self, item: ItemRef) -> String {
         if let ItemRef::Other(id) = item
             && let Some(local) = &self.ir.others[id].local_name
+            && !matches!(&self.ir.others[id].kind, OtherKind::Fn(func) if func.owner.is_some())
         {
             return spell(local);
         }
@@ -712,8 +813,17 @@ impl Printer<'_> {
             // The native entry (CD-interop-37): the entry conversions, the catch of `cnEntry`, then the body.
             self.need(ENTRY);
             w.text(&entry_head(self.ir, func));
-            w.text(&format!(" = cnEntry {{ cn_b_{}(", raw(&func.name)));
-            for (i, param) in func.params.iter().enumerate() {
+            w.text(&format!(
+                " = cnEntry {{ {}cn_b_{}(",
+                if func.method { "this." } else { "" },
+                raw(&func.name)
+            ));
+            let param_slice = if func.method {
+                &func.params[1..]
+            } else {
+                &func.params[..]
+            };
+            for (i, param) in param_slice.iter().enumerate() {
                 let local = &func.locals[param.local];
                 let name = spell(&local.name);
                 w.text(if i == 0 { "" } else { ", " });
@@ -728,15 +838,25 @@ impl Printer<'_> {
             w.text(") }");
             w.newline();
         }
+        let type_param_start = if func.method {
+            func.owner
+                .map_or(0, |decl| self.ir.decls[decl].type_params.len())
+        } else {
+            0
+        };
+        let vis = if func.owner.is_some() {
+            ""
+        } else {
+            visibility(func.vis)
+        };
         w.text(&format!(
-            "{}fun {}{}{}{} {{",
-            visibility(func.vis),
-            if func.type_params.is_empty() {
+            "{vis}fun {}{}{}{} {{",
+            if func.type_params.len() <= type_param_start {
                 String::new()
             } else {
                 format!(
                     "<{}> ",
-                    func.type_params
+                    func.type_params[type_param_start..]
                         .iter()
                         .map(|p| spell(&p.name))
                         .collect::<Vec<_>>()
@@ -756,11 +876,16 @@ impl Printer<'_> {
             labels: &func.labels,
             result: func.result,
             lazy: false,
+            self_local: func.method.then(|| func.params[0].local),
             native_mut: &[],
             block_labels: &[],
         };
-        let changed: Vec<String> = func
-            .params
+        let param_slice = if func.method {
+            &func.params[1..]
+        } else {
+            &func.params[..]
+        };
+        let changed: Vec<String> = param_slice
             .iter()
             .map(|param| &func.locals[param.local])
             .filter(|local| local.changed)
@@ -787,11 +912,16 @@ impl Printer<'_> {
             labels: &no_labels,
             result: cell.ty,
             lazy: true,
+            self_local: None,
             native_mut: &[],
             block_labels: &[],
         };
         let ty = self.type_name(self.ty(cell.ty));
-        let vis = visibility(cell.vis);
+        let vis = if cell.owner.is_some() {
+            ""
+        } else {
+            visibility(cell.vis)
+        };
         match &cell.init {
             StateInit::Constant(value) => {
                 let keyword = match &value.kind {
@@ -801,7 +931,12 @@ impl Printer<'_> {
                     ExprKind::Lit(_) => "const val",
                     _ => "val",
                 };
-                w.text(&format!("{vis}{keyword} {}: {ty} = ", spell(&cell.name)));
+                let state_name = if cell.owner.is_some() {
+                    member_spell(&cell.name)
+                } else {
+                    spell(&cell.name)
+                };
+                w.text(&format!("{vis}{keyword} {state_name}: {ty} = "));
                 self.value(w, fx, value, self.ty(cell.ty));
             }
             StateInit::Lazy(block) => {
@@ -1166,21 +1301,28 @@ impl Printer<'_> {
 
     // ----- Places -----
 
-    /// The name of a binding of module state, and whether it is a lazy cell, and its type.
-    fn state_of(&self, item: ItemRef) -> (&Name, bool, TypeId) {
+    /// The name of a binding of module state, its optional owner type, whether it is a lazy cell, and its type.
+    fn state_of(&self, item: ItemRef) -> (Option<canoa_ir::DeclId>, &Name, bool, TypeId) {
         match item {
             ItemRef::Own(id) => match &self.ir.items[id.index()].kind {
-                ItemKind::State(cell) => {
-                    (&cell.name, matches!(cell.init, StateInit::Lazy(_)), cell.ty)
-                }
+                ItemKind::State(cell) => (
+                    cell.owner,
+                    &cell.name,
+                    matches!(cell.init, StateInit::Lazy(_)),
+                    cell.ty,
+                ),
                 ItemKind::Fn(_) | ItemKind::Main(_) | ItemKind::Type(_) | ItemKind::Derived(_) => {
                     panic!("CN0001: a place whose root is not module state")
                 }
             },
             ItemRef::Other(id) => match &self.ir.others[id].kind {
                 OtherKind::State {
-                    name, constant, ty, ..
-                } => (name, !constant, *ty),
+                    owner,
+                    name,
+                    constant,
+                    ty,
+                    ..
+                } => (*owner, name, !constant, *ty),
                 OtherKind::Fn(_) | OtherKind::Derived(_) => {
                     panic!("CN0001: a place whose root is not module state")
                 }
@@ -1191,7 +1333,7 @@ impl Printer<'_> {
     fn place_type(&self, fx: Fx<'_>, place: &Place) -> TypeId {
         let ty = match place.root {
             Root::Local(id) => fx.locals[id].ty,
-            Root::State(item) => self.state_of(item).2,
+            Root::State(item) => self.state_of(item).3,
         };
         self.ir.projected_type(ty, &place.steps)
     }
@@ -1201,34 +1343,53 @@ impl Printer<'_> {
     fn access(&self, fx: Fx<'_>, place: &Place, read: bool) -> String {
         let mut text = match place.root {
             Root::Local(id) => {
-                let local = &fx.locals[id];
-                let name = spell(&local.name);
-                if read && local.counter == Some(CounterMark::Counter32) {
-                    format!("{name}.toLong()")
+                if fx.self_local == Some(id) {
+                    "this".to_owned()
                 } else {
-                    name
-                }
-            }
-            Root::State(ItemRef::Other(id)) if self.ir.others[id].local_name.is_some() => {
-                let local = spell(self.ir.others[id].local_name.as_ref().unwrap());
-                if self.state_of(ItemRef::Other(id)).1 {
-                    self.need(CELL);
-                    format!("{local}().value")
-                } else {
-                    local
+                    let local = &fx.locals[id];
+                    let name = spell(&local.name);
+                    if read && local.counter == Some(CounterMark::Counter32) {
+                        format!("{name}.toLong()")
+                    } else {
+                        name
+                    }
                 }
             }
             Root::State(item) => match self.state_of(item) {
-                (name, true, _) => {
+                (Some(owner), name, true, _) => {
                     self.need(CELL);
-                    format!("cn_get_{}().value", raw(name))
+                    let decl = &self.ir.decls[owner];
+                    let owner_text = spell(decl.local_name.as_ref().unwrap_or(&decl.name));
+                    format!("{owner_text}.cn_get_{}().value", raw(name))
                 }
-                (name, false, _) => spell(name),
+                (Some(owner), name, false, _) => {
+                    let decl = &self.ir.decls[owner];
+                    let owner_text = spell(decl.local_name.as_ref().unwrap_or(&decl.name));
+                    format!("{owner_text}.{}", member_spell(name))
+                }
+                (None, name, lazy, _) => {
+                    if let Root::State(ItemRef::Other(id)) = place.root
+                        && let Some(local) = &self.ir.others[id].local_name
+                    {
+                        let local = spell(local);
+                        if lazy {
+                            self.need(CELL);
+                            format!("{local}().value")
+                        } else {
+                            local
+                        }
+                    } else if lazy {
+                        self.need(CELL);
+                        format!("cn_get_{}().value", raw(name))
+                    } else {
+                        spell(name)
+                    }
+                }
             },
         };
         let mut ty = match place.root {
             Root::Local(id) => fx.locals[id].ty,
-            Root::State(item) => self.state_of(item).2,
+            Root::State(item) => self.state_of(item).3,
         };
         for (position, step) in place.steps.iter().enumerate() {
             match step {
@@ -1846,11 +2007,34 @@ impl Printer<'_> {
             Callee::Intrinsic(key) => return self.intrinsic(w, fx, key, call, result),
         };
         let func = self.func_of(item);
-        w.text(&self.callee_name(item));
-        if !call.type_args.is_empty() {
+        let type_param_start = if func.method {
+            func.owner
+                .map_or(0, |decl| self.ir.decls[decl].type_params.len())
+        } else {
+            0
+        };
+        let arg_start = if let Some(decl) = func.owner {
+            if func.method {
+                let receiver = call.args[0].as_value().expect("value argument");
+                self.operand(w, fx, Opd::Expr(receiver), Ctx::Tight);
+                w.text(".");
+                w.text(&self.callee_name(item));
+                1
+            } else {
+                let declaration = &self.ir.decls[decl];
+                let owner_text =
+                    spell(declaration.local_name.as_ref().unwrap_or(&declaration.name));
+                w.text(&format!("{owner_text}.{}", self.callee_name(item)));
+                0
+            }
+        } else {
+            w.text(&self.callee_name(item));
+            0
+        };
+        if call.type_args.len() > type_param_start {
             w.text(&format!(
                 "<{}>",
-                call.type_args
+                call.type_args[type_param_start..]
                     .iter()
                     .map(|ty| self.type_name(self.ty(*ty)))
                     .collect::<Vec<_>>()
@@ -1858,16 +2042,21 @@ impl Printer<'_> {
             ));
         }
         w.text("(");
-        for (i, (argument, param)) in call.args.iter().zip(&func.params).enumerate() {
+        let mut has_arg = false;
+        for (argument, param) in call.args[arg_start..].iter().zip(&func.params[arg_start..]) {
             let value = argument.as_value().expect("value argument");
-            w.text(if i == 0 { "" } else { ", " });
+            if has_arg {
+                w.text(", ");
+            }
+            has_arg = true;
             let want = func.locals[param.local].ty;
             self.value(w, fx, value, self.ty(want));
         }
-        for (index, argument) in call.hidden.iter().enumerate() {
-            if !call.args.is_empty() || index != 0 {
+        for argument in &call.hidden {
+            if has_arg {
                 w.text(", ");
             }
+            has_arg = true;
             self.hidden_argument(w, argument);
         }
         w.text(")");

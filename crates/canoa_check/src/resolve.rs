@@ -327,6 +327,37 @@ pub(crate) fn decl_span(hir: &FileHir, decl: DeclIndex, part: DeclPart) -> Span 
                 .map_or(whole, |occ| occ.span);
         }
     }
+    if let ItemKind::Impl { .. } = &item.kind {
+        let name_span = name();
+        return match part {
+            DeclPart::Whole => whole,
+            DeclPart::Name => name_span,
+            DeclPart::TypeParam(index) => hir
+                .index
+                .occurrences
+                .iter()
+                .filter(|occ| {
+                    occ.role == Role::Decl
+                        && whole.start <= occ.span.start
+                        && occ.span.end <= whole.end
+                })
+                .nth(index as usize + 1)
+                .map_or(name_span, |occ| occ.span),
+            DeclPart::Type => {
+                let tail_start = name_span.end as usize;
+                let brace = hir.text[tail_start..whole.end as usize]
+                    .find('{')
+                    .map_or(whole.end as usize, |offset| tail_start + offset);
+                let trimmed = hir.text[tail_start..brace].trim_end();
+                if trimmed.is_empty() {
+                    Span::new(name_span.end, name_span.end)
+                } else {
+                    Span::new(name_span.end, (tail_start + trimmed.len()) as u32)
+                }
+            }
+            _ => whole,
+        };
+    }
     let ItemKind::Fn { sig, body } = &item.kind else {
         return match part {
             DeclPart::Name => name(),
@@ -795,12 +826,317 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
         })
         .collect();
     generic_records::validate(&mut sigs);
+    resolve_impls(files, &mut sigs);
     public_signatures(files, &mut sigs);
     public_names(files, configs, &mut sigs);
     visibility::exports(files, configs, &mut sigs);
     visibility::swift_names(files, configs, &mut sigs);
     mark_indirect(&mut sigs, &order);
     sigs
+}
+
+fn resolve_impls(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
+    // Inherit owner visibility onto impl members across all files first.
+    let mut impl_targets: FxHashMap<DefId, DefId> = FxHashMap::default();
+    for input in files {
+        let mut decls_by_name: FxHashMap<&str, DefId> = FxHashMap::default();
+        for (index, decl) in input.summary.decls.iter().enumerate() {
+            if names_a_decl(decl)
+                && matches!(decl.kind, DeclKind::Record { .. } | DeclKind::Enum { .. })
+            {
+                decls_by_name.insert(
+                    &decl.name,
+                    DefId {
+                        file: input.file,
+                        decl: DeclIndex(index as u32),
+                    },
+                );
+            }
+        }
+        for (index, decl) in input.summary.decls.iter().enumerate() {
+            if matches!(decl.kind, DeclKind::Impl { .. })
+                && let Some(&target_def) = decls_by_name.get(decl.name.as_ref())
+            {
+                let impl_def = DefId {
+                    file: input.file,
+                    decl: DeclIndex(index as u32),
+                };
+                impl_targets.insert(impl_def, target_def);
+            }
+        }
+        if !input.file.is_declaration() {
+            for (index, decl) in input.summary.decls.iter().enumerate() {
+                if let Some(owner_idx) = decl.owner {
+                    let owner_def = DefId {
+                        file: input.file,
+                        decl: owner_idx,
+                    };
+                    if let Some(&target_def) = impl_targets.get(&owner_def) {
+                        let target_vis = sigs.defs[&target_def].vis;
+                        let member_def = DefId {
+                            file: input.file,
+                            decl: DeclIndex(index as u32),
+                        };
+                        if let Some(member) = sigs.defs.get_mut(&member_def) {
+                            member.vis = target_vis;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Validate user impl headers and member collisions.
+    type MemberEntries = Vec<(DefId, DeclPart, canoa_base::CfgSet, bool)>;
+    for input in files.iter().filter(|input| !input.file.is_declaration()) {
+        let scope = &sigs.scopes[&input.file];
+        let mut type_members: FxHashMap<DefId, FxHashMap<String, MemberEntries>> =
+            FxHashMap::default();
+
+        for (index, decl) in input.summary.decls.iter().enumerate() {
+            let def = DefId {
+                file: input.file,
+                decl: DeclIndex(index as u32),
+            };
+            match &decl.kind {
+                DeclKind::Record { fields, .. } => {
+                    let entries = type_members.entry(def).or_default();
+                    let cfg = sigs.defs[&def].cfg;
+                    for (i, field) in fields.iter().enumerate() {
+                        entries.entry(field.name.to_string()).or_default().push((
+                            def,
+                            DeclPart::Field(i as u32),
+                            cfg,
+                            false,
+                        ));
+                    }
+                }
+                DeclKind::Enum { raw, variants, .. } => {
+                    let entries = type_members.entry(def).or_default();
+                    let cfg = sigs.defs[&def].cfg;
+                    if raw.is_some() {
+                        for reserved in ["raw", "from", "all"] {
+                            entries.entry(reserved.to_string()).or_default().push((
+                                def,
+                                DeclPart::Name,
+                                cfg,
+                                false,
+                            ));
+                        }
+                    }
+                    for (vi, variant) in variants.iter().enumerate() {
+                        entries.entry(variant.name.to_string()).or_default().push((
+                            def,
+                            DeclPart::Variant(vi as u32),
+                            cfg,
+                            false,
+                        ));
+                        for (fi, field) in variant.fields.iter().enumerate() {
+                            entries.entry(field.name.to_string()).or_default().push((
+                                def,
+                                DeclPart::VariantField(vi as u32, fi as u32),
+                                cfg,
+                                false,
+                            ));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        for (index, decl) in input.summary.decls.iter().enumerate() {
+            let def = DefId {
+                file: input.file,
+                decl: DeclIndex(index as u32),
+            };
+            if let DeclKind::Impl { type_params } = &decl.kind {
+                if crate::build::is_prelude_impl_name(&decl.name) {
+                    continue;
+                }
+                let binding = scope
+                    .get(decl.name.as_ref())
+                    .and_then(|list| list.first())
+                    .cloned();
+                match binding {
+                    Some(Binding::Def(target_def)) => {
+                        let target_sig = &sigs.defs[&target_def];
+                        if target_def.file != input.file
+                            || matches!(
+                                target_sig.kind,
+                                DefKind::ExternType { .. } | DefKind::Opaque { .. }
+                            )
+                        {
+                            let error = diag(
+                                "impl-foreign-type",
+                                Span::default(),
+                                format!(
+                                    "`impl` stands in the module that declares `{}`. Write a plain function.",
+                                    decl.name
+                                ),
+                            );
+                            sigs.errors.push(SigError {
+                                diagnostic: error,
+                                at: SigPlace::Decl(def, DeclPart::Name),
+                                label_at: Vec::new(),
+                                edit_at: Vec::new(),
+                            });
+                        } else if let DefKind::Alias { ty, .. } = &target_sig.kind {
+                            let target_name = match ty {
+                                Ty::Named(inner, _) => sigs.defs[inner].name.to_string(),
+                                _ => decl.name.to_string(),
+                            };
+                            let mut error = diag(
+                                "impl-on-alias",
+                                Span::default(),
+                                format!("`{}` is an alias. Write `impl {target_name}`.", decl.name),
+                            );
+                            error.fixes.push(fix(
+                                input.file,
+                                format!("Write `impl {target_name}`"),
+                                false,
+                                vec![(Span::default(), target_name)],
+                            ));
+                            sigs.errors.push(SigError {
+                                diagnostic: error,
+                                at: SigPlace::Decl(def, DeclPart::Name),
+                                label_at: Vec::new(),
+                                edit_at: vec![vec![SigPlace::Decl(def, DeclPart::Name)]],
+                            });
+                        } else if let DefKind::Record {
+                            type_params: target_params,
+                            ..
+                        }
+                        | DefKind::Enum {
+                            type_params: target_params,
+                            ..
+                        } = &target_sig.kind
+                        {
+                            let valid = type_params.len() == target_params.len()
+                                && type_params
+                                    .iter()
+                                    .zip(target_params)
+                                    .all(|(a, b)| a.name == b.name && a.bounds.is_empty());
+                            if !valid {
+                                let form = if target_params.is_empty() {
+                                    decl.name.to_string()
+                                } else {
+                                    format!(
+                                        "{}<{}>",
+                                        decl.name,
+                                        target_params
+                                            .iter()
+                                            .map(|p| &*p.name)
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    )
+                                };
+                                let replacement = if target_params.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(
+                                        "<{}>",
+                                        target_params
+                                            .iter()
+                                            .map(|p| &*p.name)
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    )
+                                };
+                                let at = if type_params.is_empty() {
+                                    SigPlace::Decl(def, DeclPart::Name)
+                                } else {
+                                    SigPlace::Decl(def, DeclPart::TypeParam(0))
+                                };
+                                let mut error = diag(
+                                    "impl-type-parameters",
+                                    Span::default(),
+                                    format!(
+                                        "This `impl` writes the type parameters of `{}` as its declaration names them: `{form}`.",
+                                        decl.name
+                                    ),
+                                );
+                                error.fixes.push(fix(
+                                    input.file,
+                                    format!("Write `{form}`"),
+                                    false,
+                                    vec![(Span::default(), replacement)],
+                                ));
+                                sigs.errors.push(SigError {
+                                    diagnostic: error,
+                                    at,
+                                    label_at: Vec::new(),
+                                    edit_at: vec![vec![SigPlace::Decl(def, DeclPart::Type)]],
+                                });
+                            }
+                        } else {
+                            sigs.errors
+                                .push(unknown_type(&decl.name, (def, DeclPart::Name)));
+                        }
+                    }
+                    _ => {
+                        if !decl.name.is_empty() {
+                            sigs.errors
+                                .push(unknown_type(&decl.name, (def, DeclPart::Name)));
+                        }
+                    }
+                }
+            }
+            if let Some(owner_idx) = decl.owner {
+                let owner_def = DefId {
+                    file: input.file,
+                    decl: owner_idx,
+                };
+                if let Some(&target_def) = impl_targets.get(&owner_def) {
+                    let target_name = sigs.defs[&target_def].name.clone();
+                    let cur_cfg = sigs.defs[&def].cfg;
+                    let is_fn = matches!(decl.kind, DeclKind::Fn(_));
+                    let list = type_members
+                        .entry(target_def)
+                        .or_default()
+                        .entry(decl.name.to_string())
+                        .or_default();
+                    let mut conflict = None;
+                    for &(prev_def, prev_part, prev_cfg, prev_is_fn) in list.iter() {
+                        if is_fn
+                            && prev_is_fn
+                            && (prev_cfg.0 & cur_cfg.0 == 0)
+                            && sigs.defs[&prev_def].kind == sigs.defs[&def].kind
+                        {
+                            continue;
+                        }
+                        conflict = Some((prev_def, prev_part));
+                        break;
+                    }
+                    if let Some((first_def, first_part)) = conflict {
+                        let mut error = diag(
+                            "duplicate-member",
+                            Span::default(),
+                            format!("`{target_name}` has two members named `{}`.", decl.name),
+                        );
+                        if first_def != def {
+                            error.labels.push(crate::diag::label(
+                                first_def.file,
+                                Span::default(),
+                                "First member.",
+                            ));
+                        }
+                        sigs.errors.push(SigError {
+                            diagnostic: error,
+                            at: SigPlace::Decl(def, DeclPart::Name),
+                            label_at: if first_def != def {
+                                vec![SigPlace::Decl(first_def, first_part)]
+                            } else {
+                                Vec::new()
+                            },
+                            edit_at: Vec::new(),
+                        });
+                    }
+                    list.push((def, DeclPart::Name, cur_cfg, is_fn));
+                }
+            }
+        }
+    }
 }
 
 /// Native entries are determined by declarations, including types nested in containers.
@@ -1291,12 +1627,40 @@ struct Types<'a> {
 }
 
 impl Types<'_> {
+    fn same_file_nominal(&self, name: &str) -> Option<&[TypeParamText]> {
+        self.scope
+            .get(name)?
+            .iter()
+            .find_map(|binding| match binding {
+                Binding::Def(def) if def.file == self.file => {
+                    match &self.summary.decls.get(def.decl.0 as usize)?.kind {
+                        DeclKind::Record { type_params, .. }
+                        | DeclKind::Enum { type_params, .. } => Some(type_params.as_slice()),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
+    }
+
     fn def_kind(&self, def: DefId, decl: &DeclSig, errors: &mut Vec<SigError>) -> DefKind {
         let owner_params: Vec<TypeParamText> = decl
             .owner
             .and_then(|owner| self.summary.decls.get(owner.0 as usize))
             .map(|owner| match &owner.kind {
-                DeclKind::Impl { type_params } => type_params.clone(),
+                DeclKind::Impl { type_params } => {
+                    if let Some(target_params) = self.same_file_nominal(&owner.name)
+                        && type_params.len() == target_params.len()
+                        && type_params
+                            .iter()
+                            .zip(target_params)
+                            .all(|(a, b)| a.name == b.name)
+                    {
+                        target_params.to_vec()
+                    } else {
+                        type_params.clone()
+                    }
+                }
                 _ => Vec::new(),
             })
             .unwrap_or_default();

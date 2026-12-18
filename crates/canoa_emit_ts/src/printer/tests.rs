@@ -403,6 +403,8 @@ impl Body {
             is_async: false,
             isolation: Isolation::Nonisolated,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals: self.locals,
             labels: self.labels,
             body,
@@ -438,6 +440,7 @@ fn constant(name: &str, vis: Vis, ty: TypeId, is_let: bool, value: Expr, line: u
         ty,
         is_let,
         init: StateInit::Constant(value),
+        owner: None,
         locals: IdVec::new(),
     };
     item(ItemKind::State(cell), line)
@@ -460,6 +463,7 @@ fn lazy(
         is_let,
         init,
         locals: body.locals,
+        owner: None,
     };
     item(ItemKind::State(cell), line)
 }
@@ -1242,6 +1246,7 @@ fn modules() -> Case {
             ty,
             is_let: false,
             constant,
+            owner: None,
         })
     };
     let others = vec![
@@ -2780,6 +2785,8 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
             is_async: false,
             isolation: canoa_ir::Isolation::Nonisolated,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals: Default::default(),
             labels: Default::default(),
             body: canoa_ir::Block {

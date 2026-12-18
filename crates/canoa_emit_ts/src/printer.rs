@@ -195,13 +195,38 @@ fn canonical(name: &Name) -> String {
     }
 }
 
+fn member_name(
+    ir: &FileIr,
+    owner: Option<canoa_ir::DeclId>,
+    name: &Name,
+    use_local_decl: bool,
+) -> Name {
+    let Some(owner) = owner else {
+        return name.clone();
+    };
+    let decl = &ir.decls[owner];
+    let owner_name = if use_local_decl {
+        decl.local_name.as_ref().unwrap_or(&decl.name)
+    } else {
+        &decl.name
+    };
+    let escaped_owner = canonical(owner_name).replace('_', "_0");
+    let escaped_member = canonical(name).replace('_', "_0");
+    Name::User(format!("{escaped_owner}_{escaped_member}").into())
+}
+
 fn public_name(name: &Name) -> String {
     spell(&Name::User(
         canoa_base::native_camel_name(&canonical(name)).into(),
     ))
 }
 fn write_entry_head(writer: &mut CodeWriter, ir: &FileIr, func: &Func) {
-    writer.text(&format!("export function {}(", public_name(&func.name)));
+    let entry = if func.owner.is_some() {
+        spell(&member_name(ir, func.owner, &func.name, false))
+    } else {
+        public_name(&func.name)
+    };
+    writer.text(&format!("export function {entry}("));
     for (index, parameter) in func.params.iter().enumerate() {
         if index > 0 {
             writer.text(", ");
@@ -412,14 +437,15 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                     body.text(";");
                     continue;
                 }
+                let eff_name = member_name(ir, func.owner, &func.name, false);
                 let scope = Printer {
                     type_params: &func.type_params,
                     ..printer
                 };
                 body.newline();
-                Printer::export_keyword(&mut body, func.vis, &func.name);
+                Printer::export_keyword(&mut body, func.vis, &eff_name);
                 body.text("declare function ");
-                body.text(&spell(&func.name));
+                body.text(&spell(&eff_name));
                 if !func.type_params.is_empty() {
                     body.text(&format!(
                         "<{}>",
@@ -478,7 +504,7 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                         result
                     }
                 ));
-                Printer::export_mangled(&mut body, func.vis, &func.name);
+                Printer::export_mangled(&mut body, func.vis, &eff_name);
             }
             ItemKind::Type(id)
                 if ir.decls[*id].vis != Vis::Private
@@ -503,23 +529,24 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                 }
             }
             ItemKind::State(cell) if cell.vis != Vis::Private => {
+                let eff_name = member_name(ir, cell.owner, &cell.name, false);
                 types.push(cell.ty);
                 body.newline();
                 if matches!(cell.init, StateInit::Lazy(_)) {
                     body.text(&format!(
                         "export declare function cn_get_{}(): {};",
-                        canonical(&cell.name),
+                        canonical(&eff_name),
                         printer.type_name(printer.ty(cell.ty))
                     ));
                 } else {
-                    Printer::export_keyword(&mut body, cell.vis, &cell.name);
+                    Printer::export_keyword(&mut body, cell.vis, &eff_name);
                     body.text(&format!(
                         "declare {} {}: {};",
                         if cell.is_let { "let" } else { "const" },
-                        spell(&cell.name),
+                        spell(&eff_name),
                         printer.type_name(printer.ty(cell.ty))
                     ));
-                    Printer::export_mangled(&mut body, cell.vis, &cell.name);
+                    Printer::export_mangled(&mut body, cell.vis, &eff_name);
                 }
             }
             ItemKind::Main(main) => {
@@ -815,21 +842,49 @@ impl<'a> Printer<'a> {
 
     /// The name that another module exports for one of its items, and the name of its binding here.
     fn other_names(&self, other: &canoa_ir::OtherItem) -> (String, String) {
+        let has_local_owner = |owner: Option<canoa_ir::DeclId>| {
+            owner.is_some_and(|decl| self.ir.decls[decl].local_name.is_some())
+        };
         let (exported, local) = match &other.kind {
             OtherKind::Fn(func) if func.vis == Vis::Public => {
-                (format!("cn_b_{}", canonical(&func.name)), None)
+                let exp = member_name(self.ir, func.owner, &func.name, false);
+                let local = has_local_owner(func.owner).then(|| {
+                    format!(
+                        "cn_b_{}",
+                        canonical(&member_name(self.ir, func.owner, &func.name, true))
+                    )
+                });
+                (format!("cn_b_{}", canonical(&exp)), local)
             }
-            OtherKind::Fn(Func { name, .. })
+            OtherKind::Fn(Func { owner, name, .. })
             | OtherKind::Derived(canoa_ir::Derived {
-                func: Func { name, .. },
+                func: Func { owner, name, .. },
                 ..
-            })
-            | OtherKind::State {
+            }) => {
+                let exp = member_name(self.ir, *owner, name, false);
+                let loc = member_name(self.ir, *owner, name, true);
+                (canonical(&exp), Some(spell(&loc)))
+            }
+            OtherKind::State {
+                owner,
                 name,
                 constant: true,
                 ..
-            } => (canonical(name).to_string(), Some(spell(name))),
-            OtherKind::State { name, .. } => (format!("cn_get_{}", canonical(name)), None),
+            } => {
+                let exp = member_name(self.ir, *owner, name, false);
+                let loc = member_name(self.ir, *owner, name, true);
+                (canonical(&exp), Some(spell(&loc)))
+            }
+            OtherKind::State { owner, name, .. } => {
+                let exp = member_name(self.ir, *owner, name, false);
+                let local = has_local_owner(*owner).then(|| {
+                    format!(
+                        "cn_get_{}",
+                        canonical(&member_name(self.ir, *owner, name, true))
+                    )
+                });
+                (format!("cn_get_{}", canonical(&exp)), local)
+            }
         };
         let local = other
             .local_name
@@ -895,6 +950,7 @@ impl<'a> Printer<'a> {
         scope.func_scoped(w, func);
     }
     fn func_scoped(&self, w: &mut CodeWriter, func: &Func) {
+        let eff_name = member_name(self.ir, func.owner, &func.name, false);
         if func.vis == Vis::Public {
             write_entry_head(w, self.ir, func);
             w.text(" { return ");
@@ -911,7 +967,7 @@ impl<'a> Printer<'a> {
                     w.text("(); ");
                 }
             }
-            w.text(&format!("return cn_b_{}(", canonical(&func.name)));
+            w.text(&format!("return cn_b_{}(", canonical(&eff_name)));
             for (index, parameter) in func.params.iter().enumerate() {
                 if index > 0 {
                     w.text(", ");
@@ -926,7 +982,8 @@ impl<'a> Printer<'a> {
             w.newline();
             let mut body = func.clone();
             body.vis = Vis::Export;
-            body.name = Name::User(format!("cn_b_{}", canonical(&func.name)).into());
+            body.owner = None;
+            body.name = Name::User(format!("cn_b_{}", canonical(&eff_name)).into());
             self.func_scoped(w, &body);
             return;
         }
@@ -940,9 +997,9 @@ impl<'a> Printer<'a> {
             element_places: &[],
             native_mut: &[],
         };
-        Self::export_keyword(w, func.vis, &func.name);
+        Self::export_keyword(w, func.vis, &eff_name);
         w.text("function ");
-        w.text(&spell(&func.name));
+        w.text(&spell(&eff_name));
         if !func.type_params.is_empty() {
             w.type_text(|w| {
                 w.text(&format!(
@@ -997,7 +1054,7 @@ impl<'a> Printer<'a> {
         self.annotation(w, func.result);
         w.text(" ");
         self.block(w, fx, &func.body);
-        Self::export_mangled(w, func.vis, &func.name);
+        Self::export_mangled(w, func.vis, &eff_name);
     }
 
     fn type_declaration(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
@@ -1127,16 +1184,17 @@ impl<'a> Printer<'a> {
             element_places: &[],
             native_mut: &[],
         };
+        let eff_name = member_name(self.ir, cell.owner, &cell.name, false);
         match &cell.init {
             StateInit::Constant(init) => {
-                Self::export_keyword(w, cell.vis, &cell.name);
+                Self::export_keyword(w, cell.vis, &eff_name);
                 w.text(if cell.is_let { "let " } else { "const " });
-                w.text(&spell(&cell.name));
+                w.text(&spell(&eff_name));
                 self.annotation(w, cell.ty);
                 w.text(" = ");
                 self.expr(w, fx, init);
                 w.text(";");
-                Self::export_mangled(w, cell.vis, &cell.name);
+                Self::export_mangled(w, cell.vis, &eff_name);
             }
             StateInit::Lazy(block) => self.lazy(w, fx, cell, block),
         }
@@ -1145,7 +1203,8 @@ impl<'a> Printer<'a> {
     /// A lazy cell (`language/execution.md`, sections 4.2 and 4.7): the state `cn_cell_<x>` (0 not initialized,
     /// 1 running, 2 done, 3 failed), the value, and the access function `cn_get_<x>` that runs the table.
     fn lazy(&self, w: &mut CodeWriter, fx: Fx, cell: &StateCell, block: &Block) {
-        let x = canonical(&cell.name);
+        let eff_name = member_name(self.ir, cell.owner, &cell.name, false);
+        let x = canonical(&eff_name);
         let (state, value) = (format!("cn_cell_{x}"), format!("cn_value_{x}"));
         w.text(&format!("let {state} = 0;"));
         w.newline();
@@ -1669,6 +1728,7 @@ impl<'a> Printer<'a> {
                 ItemKind::State(StateCell {
                     name,
                     init: StateInit::Lazy(_),
+                    owner: None,
                     ..
                 }) => Some(canonical(name)),
                 _ => None,
@@ -1699,10 +1759,13 @@ impl<'a> Printer<'a> {
                 }
             }
             Root::State(ItemRef::Own(id)) => match self.item(id) {
-                ItemKind::State(cell) => w.text(&match cell.init {
-                    StateInit::Constant(_) => spell(&cell.name),
-                    StateInit::Lazy(_) => format!("cn_get_{}()", canonical(&cell.name)),
-                }),
+                ItemKind::State(cell) => {
+                    let eff_name = member_name(self.ir, cell.owner, &cell.name, false);
+                    w.text(&match cell.init {
+                        StateInit::Constant(_) => spell(&eff_name),
+                        StateInit::Lazy(_) => format!("cn_get_{}()", canonical(&eff_name)),
+                    });
+                }
                 _ => panic!("a state place names a `State` item"),
             },
             Root::State(ItemRef::Other(id)) => {
@@ -1732,10 +1795,13 @@ impl<'a> Printer<'a> {
                 }
             }
             Root::State(ItemRef::Own(id)) => match self.item(id) {
-                ItemKind::State(cell) => w.text(&match cell.init {
-                    StateInit::Constant(_) => spell(&cell.name),
-                    StateInit::Lazy(_) => format!("cn_value_{}", canonical(&cell.name)),
-                }),
+                ItemKind::State(cell) => {
+                    let eff_name = member_name(self.ir, cell.owner, &cell.name, false);
+                    w.text(&match cell.init {
+                        StateInit::Constant(_) => spell(&eff_name),
+                        StateInit::Lazy(_) => format!("cn_value_{}", canonical(&eff_name)),
+                    });
+                }
                 _ => panic!("a state place names a `State` item"),
             },
             Root::State(ItemRef::Other(_)) => panic!(
@@ -2999,10 +3065,11 @@ impl<'a> Printer<'a> {
         match item {
             ItemRef::Own(id) => match self.item(id) {
                 ItemKind::Fn(func) if func.vis == Vis::Public => {
-                    format!("cn_b_{}", canonical(&func.name))
+                    let eff_name = member_name(self.ir, func.owner, &func.name, false);
+                    format!("cn_b_{}", canonical(&eff_name))
                 }
                 ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
-                    spell(&func.name)
+                    spell(&member_name(self.ir, func.owner, &func.name, false))
                 }
                 ItemKind::State(_) | ItemKind::Main(_) | ItemKind::Type(_) => {
                     panic!("a callee names a function")

@@ -317,6 +317,7 @@ fn a_large_string_constant_uses_runtime_initialization() {
         ty: STRING,
         is_let: false,
         init: canoa_ir::StateInit::Constant(init),
+        owner: None,
         locals: Default::default(),
     };
     let ir = module("large", vec![ItemKind::State(cell)]);
@@ -560,6 +561,8 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
             is_async: false,
             isolation: canoa_ir::Isolation::Nonisolated,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals: Default::default(),
             labels: Default::default(),
             body: canoa_ir::Block {
@@ -668,6 +671,8 @@ fn deep_nested_index_write_stays_linear_and_avoids_exponential_expansion() {
             is_async: false,
             isolation: canoa_ir::Isolation::Nonisolated,
             kotlin_inline: false,
+            owner: None,
+            method: false,
             locals,
             labels: Default::default(),
             body: canoa_ir::Block {

@@ -1,0 +1,7 @@
+type Point = { x: int }
+
+impl Point {
+  fn reset(self) {
+    self.x = 0 //~ assign-to-read-only
+  }
+}
