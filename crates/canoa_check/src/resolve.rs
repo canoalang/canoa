@@ -9,7 +9,7 @@ pub(crate) use display::displayable;
 mod visibility;
 pub use generic_records::substitute_ty;
 pub(crate) use generic_records::{
-    application_errors, argument_errors, invalid_void_type, parameters,
+    application_errors, argument_errors, invalid_void_type, parameters, parts,
 };
 
 use canoa_base::{CfgExpr, CfgSet, Configs, Diagnostic, FileId, FxHashMap, Span, Target};

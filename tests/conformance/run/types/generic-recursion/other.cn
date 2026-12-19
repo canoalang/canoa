@@ -1,0 +1,5 @@
+import { relay } from "./main"
+
+export fn countdown<T extends Display>(value: T, left: int): string {
+  return left == 0 ? `${[value]}` : relay(value, left - 1)
+}

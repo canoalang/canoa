@@ -37,6 +37,8 @@ pub struct FnLocalFacts {
     /// that the body calls, and the body of each hidden call of VAL8: the initializer of each top-level binding that
     /// the body uses, and the default of each argument or field that a call or a record literal of the body leaves out.
     pub calls: Vec<(FnKey, Span)>,
+    /// The type parameters of the body in the type arguments of its calls, in source order.
+    pub type_flows: Vec<TypeFlow>,
     /// The pairs (function, top-level `let`) whose chain of witnesses W1 can print: for each `&` argument, `&self`
     /// receiver or `for (&x of P)` loop whose root is a top-level `let`, the functions of points 1 to 4 of
     /// `language/values-and-ownership.md`, section 10.1, each with that `let`.
@@ -54,6 +56,17 @@ pub struct FnLocalFacts {
     pub constant: bool,
     /// The body has an error: the solver gives it the conservative facts (MOD7).
     pub conservative: bool,
+}
+
+/// Type parameter `from` of the body is in the type argument `to` of a call of `callee`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct TypeFlow {
+    pub from: u32,
+    pub callee: DefId,
+    pub to: u32,
+    /// The argument holds the parameter inside a larger type, as `T[]` does.
+    pub grows: bool,
+    pub span: Span,
 }
 
 #[derive(Clone, PartialEq, Debug)]

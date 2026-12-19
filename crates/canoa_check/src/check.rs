@@ -963,6 +963,7 @@ impl<'a> Checker<'a> {
                 writes: check.writes.clone(),
                 const_reads: check.const_reads.clone(),
                 calls: check.calls.clone(),
+                type_flows: check.type_flows(),
                 w1_pairs: Vec::new(),
                 // A closure runs on the main actor, and a value of a type parameter cannot be sent there.
                 unknown: if unknown
@@ -9393,6 +9394,43 @@ export fn main() {
         assert_eq!(view.constants.len(), 1);
         assert_eq!(view.reach_error.len(), 2);
         assert!(facts.get(FnKey::Test(FileId(10), 99)).unknown);
+    }
+    #[test]
+    fn a_call_that_repeats_with_larger_type_arguments_is_unsupported() {
+        for (source, calls) in [
+            (
+                "fn nest<T>(x: T): int { return nest([x]) }",
+                &["nest([x])"][..],
+            ),
+            (
+                "fn a<T>(x: T): int { return b([x]) }; fn b<T>(x: T): int { return a(x) }",
+                &["b([x])"],
+            ),
+            (
+                "fn late<A, B>(a: A, b: B): int { return late([b], a) }",
+                &["late([b], a)"],
+            ),
+            (
+                "fn turn<A, B>(a: A, b: B): int { return turn([b], 1) }",
+                &[],
+            ),
+            (
+                "fn a<T>(x: T): int { return a(x) + b([x]) }; fn b<T>(x: T): int { return a(1) }",
+                &[],
+            ),
+        ] {
+            let (hir, _, typed) = checked(source);
+            let file = FileId(10);
+            let facts = crate::solve_facts(
+                &[(file, &typed.local_facts)],
+                crate::FactsMode::Conservative,
+            );
+            let found: Vec<_> = crate::fact_warnings(file, &hir, &typed, &facts)
+                .iter()
+                .map(|error| &source[error.span.start as usize..error.span.end as usize])
+                .collect();
+            assert_eq!(found, calls, "{source}");
+        }
     }
     #[test]
     fn equality_checks_long_recursive_type_graphs_without_stack_growth() {

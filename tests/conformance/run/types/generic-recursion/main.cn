@@ -1,0 +1,38 @@
+// Generic functions that call themselves with other type arguments, and reach an end.
+import { countdown } from "./other"
+
+type Box<T> = { value: T }
+
+impl Box<T> {
+  fn depth(self, left: int): int {
+    const next: Box<int> = { value: left }
+    return left == 0 ? 0 : 1 + next.depth(left - 1)
+  }
+}
+
+fn same<T>(value: T, left: int): int {
+  return left == 0 ? 0 : same(value, left - 1) + once([value])
+}
+fn once<T>(value: T): int {
+  const kept = [value]
+  return kept.length + same(1, 0)
+}
+fn swap<A extends Display, B extends Display>(a: A, b: B, left: int): string {
+  return left == 0 ? `${a} ${b}` : swap(b, a, left - 1)
+}
+fn turn<A extends Display, B extends Display>(a: A, b: B, left: int): string {
+  return left == 0 ? `${a} ${b}` : turn([b], 1, left - 1)
+}
+export fn relay<T extends Display>(value: T, left: int): string {
+  return left == 0 ? `${value}` : countdown(value, left - 1)
+}
+
+export fn main() {
+  const box: Box<string> = { value: "a" }
+  print(box.depth(3))
+  print(same("a", 2))
+  print(swap(1, "a", 3))
+  print(turn(true, "a", 1))
+  print(turn(true, "a", 3))
+  print(relay("z", 3))
+}

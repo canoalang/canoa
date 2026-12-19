@@ -57,6 +57,8 @@ pub struct Facts {
     pub constants: FxHashSet<DefId>,
     pub reach_error: FxHashSet<FnKey>,
     pub free: FxHashSet<FnKey>,
+    /// The calls of a generic function that reach it again with larger type arguments each time.
+    growing: FxHashSet<(FileId, Span)>,
     /// The bodies that may read or write a top-level `let`, spawn, or do something unknown.
     effects: FxHashSet<FnKey>,
     free_causes: FxHashMap<FnKey, FreeCause>,
@@ -200,7 +202,45 @@ pub fn solve_facts(files: &[(FileId, &LocalFacts)], _mode: FactsMode) -> Facts {
         }
     }
     isolation::infer(files, &mut facts);
+    facts.growing = growing_calls(files);
     facts
+}
+
+/// The calls that need type arguments without end, as `nest([value])` in `nest<T>(value: T)` does: a
+/// cycle of type parameters with a step that puts the parameter into a larger type.
+fn growing_calls(files: &[(FileId, &LocalFacts)]) -> FxHashSet<(FileId, Span)> {
+    let mut next: FxHashMap<(DefId, u32), Vec<(DefId, u32)>> = FxHashMap::default();
+    let mut growing = Vec::new();
+    for (file, local) in files {
+        for body in &local.fns {
+            let (FnKey::Def(owner) | FnKey::Default(owner, _)) = body.key else {
+                continue;
+            };
+            for flow in &body.type_flows {
+                let (from, to) = ((owner, flow.from), (flow.callee, flow.to));
+                next.entry(from).or_default().push(to);
+                if flow.grows {
+                    growing.push((from, to, (*file, flow.span)));
+                }
+            }
+        }
+    }
+    growing
+        .into_iter()
+        .filter(|&(from, to, _)| {
+            let mut seen = FxHashSet::from_iter([to]);
+            let mut work = vec![to];
+            while let Some(at) = work.pop() {
+                for &to in next.get(&at).into_iter().flatten() {
+                    if seen.insert(to) {
+                        work.push(to);
+                    }
+                }
+            }
+            seen.contains(&from)
+        })
+        .map(|(.., call)| call)
+        .collect()
 }
 
 /// The bodies on no cycle of the call graph (MOD7): Tarjan's components of one body that does not call itself.
@@ -274,13 +314,22 @@ fn acyclic(files: &[(FileId, &LocalFacts)]) -> Vec<FnKey> {
     out
 }
 
-/// The warning of VAL8 for an initializer with an effect (`language/execution.md`, section 4.5).
+/// The warning of VAL8 for an initializer with an effect (`language/execution.md`, section 4.5), and the
+/// error of a generic function that calls itself with type arguments that grow.
 pub fn fact_warnings(
     file: FileId,
     hir: &FileHir,
     types: &FileTypes,
     facts: &Facts,
 ) -> Vec<Diagnostic> {
+    let mut growing: Vec<_> = facts.growing.iter().filter(|call| call.0 == file).collect();
+    growing.sort_unstable_by_key(|call| (call.1.start, call.1.end));
+    let growing = growing.into_iter().map(|&(_, span)| {
+        crate::diag::unsupported(
+            span,
+            "A function that calls itself with type arguments that grow",
+        )
+    });
     hir.items
         .iter()
         .filter_map(|(item, value)| {
@@ -320,6 +369,7 @@ pub fn fact_warnings(
                 )
             })
         })
+        .chain(growing)
         .collect()
 }
 

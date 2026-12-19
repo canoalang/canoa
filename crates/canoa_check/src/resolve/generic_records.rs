@@ -42,7 +42,7 @@ pub(crate) fn parameters(kind: &DefKind) -> &[TypeParamTy] {
     }
 }
 
-pub(super) fn parts(ty: &Ty) -> Vec<&Ty> {
+pub(crate) fn parts(ty: &Ty) -> Vec<&Ty> {
     match ty {
         Ty::Optional(inner) | Ty::Array(inner) | Ty::Set(inner) => vec![inner],
         Ty::Map(key, value) => vec![key, value],
@@ -581,12 +581,6 @@ pub(super) fn validate(sigs: &mut Signatures, aliases: &[AliasUse]) {
                 None
             } else if (0..type_params.len()).any(|index| !used.contains(&(index as u32))) {
                 Some("A generic enum with an unused type parameter")
-            } else if variants
-                .iter()
-                .flat_map(|variant| &variant.fields)
-                .any(|field| field.has_default)
-            {
-                Some("A generic enum payload default")
             } else {
                 sigs.growing
                     .contains(&def)

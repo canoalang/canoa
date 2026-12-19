@@ -257,6 +257,7 @@ mod tests {
             writes: Vec::new(),
             const_reads: Vec::new(),
             calls: Vec::new(),
+            type_flows: Vec::new(),
             w1_pairs: Vec::new(),
             unknown: GateId(0),
             spawns: false,

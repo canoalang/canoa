@@ -19,6 +19,36 @@ const CALLBACK_METHODS: [&str; 5] = [
 ];
 
 impl BodyCheck<'_, '_> {
+    /// How the type parameters of the body reach the type arguments of its calls.
+    pub(super) fn type_flows(&self) -> Vec<crate::TypeFlow> {
+        let mut flows = Vec::new();
+        for (&call, arguments) in &self.out.type_args {
+            let Expr::Call { callee, .. } = self.body.exprs[call] else {
+                continue;
+            };
+            let Some(Res::Def(callee)) = self.out.res[callee] else {
+                continue;
+            };
+            for (to, &argument) in arguments.iter().enumerate() {
+                let whole = self.table.signature(argument);
+                let mut pending = vec![&whole];
+                while let Some(ty) = pending.pop() {
+                    if let Ty::Param(from) = *ty {
+                        flows.push(crate::TypeFlow {
+                            from,
+                            callee,
+                            to: to as u32,
+                            grows: whole != *ty,
+                            span: self.spans.exprs[call],
+                        });
+                    }
+                    pending.extend(crate::resolve::parts(ty));
+                }
+            }
+        }
+        flows.sort_by_key(|flow| (flow.span.start, flow.span.end, flow.to, flow.from));
+        flows
+    }
     pub(super) fn type_parameters(&self) -> &[crate::TypeParamTy] {
         self.item
             .and_then(|item| self.hir.items[item].decl)
