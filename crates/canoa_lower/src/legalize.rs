@@ -6,9 +6,11 @@ use canoa_ir::*;
 
 pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     let mut ir = input.clone();
-    if matches!(caps.target, Target::Ts | Target::Kotlin) {
-        crate::store_back::run(&mut ir);
-    }
+    let returned = if matches!(caps.target, Target::Ts | Target::Kotlin) {
+        crate::store_back::run(&mut ir)
+    } else {
+        FxHashMap::default()
+    };
     let types = ir.types.clone();
     let classes = ir.classes.clone();
     let state_types: FxHashMap<_, _> = ir
@@ -49,7 +51,8 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         declaration.native.swift_equatable = plain_enum && caps.target == Target::Swift;
         declaration.native.swift_hashable = plain_enum && caps.target == Target::Swift;
     }
-    for item in &mut ir.items {
+    for (index, item) in ir.items.iter_mut().enumerate() {
+        let returned = returned.get(&index);
         if let ItemKind::Derived(derived) = &mut item.kind {
             derived.native = derived.kind == DerivedKind::Copy
                 && matches!(caps.target, Target::Rust | Target::Swift);
@@ -65,7 +68,8 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                 }
                 let mut pass = Pass {
                     target: caps.target,
-                    result: Some(func.result),
+                    result: Some(returned.map_or(func.result, |returned| returned.result)),
+                    returned,
                     ownership: ir.options.ownership,
                     types: &types,
                     decls: &ir.decls,
@@ -97,6 +101,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                     let mut pass = Pass {
                         target: caps.target,
                         result: None,
+                        returned: None,
                         ownership: ir.options.ownership,
                         types: &types,
                         decls: &ir.decls,
@@ -119,6 +124,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                     let mut pass = Pass {
                         target: caps.target,
                         result: None,
+                        returned: None,
                         ownership: ir.options.ownership,
                         types: &types,
                         decls: &ir.decls,
@@ -152,6 +158,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
 struct Pass<'a> {
     target: Target,
     result: Option<TypeId>,
+    returned: Option<&'a crate::store_back::Returned>,
     ownership: bool,
     types: &'a IdVec<TypeId, Type>,
     decls: &'a IdVec<DeclId, TypeDecl>,
@@ -1122,6 +1129,10 @@ impl Pass<'_> {
             },
             ty: result,
             origin,
+        };
+        let returned = match self.returned {
+            Some(all) => all.value(Some(returned), self.classes, origin),
+            None => returned,
         };
         prefix.push(statement(
             StmtKind::If {

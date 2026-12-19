@@ -2245,6 +2245,8 @@ struct Function<'a, 'b> {
     chain_inputs: FxHashMap<h::ExprId, i::Expr>,
     chain_places: FxHashMap<h::ExprId, i::Place>,
     entries: Vec<Entry>,
+    /// Where the map entries of the optional chain around a change begin in `entries`.
+    chain_entries: Option<usize>,
     cells: canoa_base::FxHashSet<h::LocalId>,
     ctx: &'b mut Module<'a>,
     body: &'a h::Body,
@@ -2253,8 +2255,8 @@ struct Function<'a, 'b> {
     locals: IdVec<i::LocalId, i::Local>,
     labels: IdVec<i::LabelId, i::Name>,
     loop_labels: Vec<(Option<Symbol>, Option<i::LabelId>)>,
-    /// The `&` loops over a copy of a shared variable, each with its place in `loop_labels`.
-    copied_loops: Vec<(usize, i::Stmt)>,
+    /// The `&` loops over a copy of a shared variable or over a map entry, each with its place in `loop_labels`.
+    copied_loops: Vec<(usize, LoopCopy)>,
     temps: u32,
     in_loop: bool,
     direct_test: bool,
@@ -2294,6 +2296,12 @@ struct Entry {
     local: i::LocalId,
     loaded: bool,
 }
+/// What the end of an `&` loop, and each exit from it, stores back.
+#[derive(Clone)]
+enum LoopCopy {
+    Entries(Vec<Entry>),
+    Variable { place: i::Place, held: i::Expr },
+}
 /// The statements around a call that copy its `&` arguments in and out.
 #[derive(Default)]
 struct Access {
@@ -2324,6 +2332,7 @@ impl<'a, 'b> Function<'a, 'b> {
             chain_inputs: FxHashMap::default(),
             chain_places: FxHashMap::default(),
             entries: Vec::new(),
+            chain_entries: None,
             cells: lambda::cells(hir, typed, spans),
             ctx,
             body: hir,
@@ -2476,8 +2485,13 @@ impl<'a, 'b> Function<'a, 'b> {
         self.temp_as(expr, ty, out)
     }
     fn temp_as(&mut self, expr: i::Expr, ty: i::TypeId, out: &mut Vec<i::Stmt>) -> i::Expr {
+        let init = self.store(expr);
+        self.hold(init, ty, out)
+    }
+    /// A temporary for a value that is stored already.
+    fn hold(&mut self, init: i::Expr, ty: i::TypeId, out: &mut Vec<i::Stmt>) -> i::Expr {
         self.temps += 1;
-        let origin = i::Origin::Made(origin_span(expr.origin));
+        let origin = i::Origin::Made(origin_span(init.origin));
         let local = self.locals.push(i::Local {
             name: i::Name::Temp {
                 prefix: i::TempPrefix::T,
@@ -2491,7 +2505,6 @@ impl<'a, 'b> Function<'a, 'b> {
             counter: None,
             origin,
         });
-        let init = self.store(expr);
         out.push(stmt(
             i::StmtKind::Let {
                 local,
@@ -2556,6 +2569,7 @@ impl<'a, 'b> Function<'a, 'b> {
             .optional_chain(id)
             .expect("checked optional chain");
         let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
+        let mut chain_entries = None;
         let (value, rest) = if matches!(self.body.exprs[steps[0]], h::Expr::Call { .. })
             && matches!(
                 self.ctx.types.types[self.typed.uncoerced[base]],
@@ -2567,7 +2581,10 @@ impl<'a, 'b> Function<'a, 'b> {
             let mutating = steps.last().is_some_and(|last| matches!(self.typed.res[*last], Some(h::Res::Def(def))
                 if matches!(&self.ctx.sigs.defs[&def].kind, h::DefKind::Fn { receiver: Some(h::Written::Mut), .. })));
             let value = if mutating {
+                let entries = self.entries.len();
                 let place = self.place(base, out);
+                self.load_entries(entries, out);
+                chain_entries = Some(entries);
                 i::Expr {
                     kind: i::ExprKind::Use {
                         place,
@@ -2581,7 +2598,16 @@ impl<'a, 'b> Function<'a, 'b> {
             };
             (value, &steps[..])
         };
-        self.chain_tail(value, rest, out, ty, None)
+        let outer = std::mem::replace(&mut self.chain_entries, chain_entries);
+        let value = self.chain_tail(value, rest, out, ty, None);
+        self.chain_entries = outer;
+        value
+    }
+    /// Where the map entries of a changed place begin: the call of a chain stores those of its base.
+    fn changed_entries(&self, place: h::ExprId) -> usize {
+        self.chain_entries
+            .filter(|_| self.chain_places.contains_key(&place))
+            .unwrap_or(self.entries.len())
     }
     fn chain_tail(
         &mut self,
@@ -2636,7 +2662,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 });
                 let then = self.chain_tail(present, &steps[index..], &mut branch, result, storage);
                 if self.ctx.out.types[result] == i::Type::Void {
-                    if let Some(then) = then {
+                    if let Some(then) = then.filter(|then| !lambda::is_void_marker(then)) {
                         branch.push(stmt(i::StmtKind::Expr(then), origin));
                     }
                     out.push(stmt(
@@ -3490,7 +3516,7 @@ impl<'a, 'b> Function<'a, 'b> {
         access: &mut Access,
     ) -> i::Arg {
         self.payload_copy_sites(source);
-        let entries = self.entries.len();
+        let entries = self.changed_entries(source);
         let mut place = if let Some(place) = self.chain_places.get(&source) {
             place.clone()
         } else {
@@ -4171,7 +4197,7 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         let operation = intrinsic(key);
         if i::info(operation).changes_receiver {
-            let entries = self.entries.len();
+            let entries = self.changed_entries(receiver);
             self.payload_copy_sites(receiver);
             let mut target = if let Some(place) = self.chain_places.get(&receiver) {
                 place.clone()
@@ -4621,7 +4647,7 @@ impl<'a, 'b> Function<'a, 'b> {
             unreachable!()
         };
         if i::info(operation).changes_receiver {
-            let entries = self.entries.len();
+            let entries = self.changed_entries(receiver);
             self.payload_copy_sites(receiver);
             let mut target = if let Some(place) = self.chain_places.get(&receiver) {
                 place.clone()
@@ -5873,7 +5899,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 ty: inner,
                 origin,
             };
-            let value = self.temp_as(value, want, out);
+            let value = self.hold(value, want, out);
             let void = self.primitive(i::Type::Void);
             out.push(stmt(
                 i::StmtKind::Expr(i::Expr {
@@ -6321,11 +6347,13 @@ impl<'a, 'b> Function<'a, 'b> {
             origin,
         ));
     }
+    #[allow(clippy::too_many_arguments)]
     fn mutable_array_each(
         &mut self,
         label: Option<Symbol>,
         pat: h::PatId,
         source: i::Expr,
+        entries: usize,
         body: &[h::StmtId],
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
@@ -6336,10 +6364,11 @@ impl<'a, 'b> Function<'a, 'b> {
         let local = self.local(local);
         self.locals[local].kind = i::LocalKind::LoopVar;
         self.locals[local].counter = None;
-        let copied = self.copied_source(&source, body, out, origin);
-        let source = match &copied {
-            Some((held, _)) => held.clone(),
-            None => source,
+        let (source, copy) = if self.entries.len() > entries {
+            let entries = self.entries.split_off(entries);
+            (source, Some(LoopCopy::Entries(entries)))
+        } else {
+            self.copied_source(source, body, out)
         };
         let label_id = self.label(label);
         self.loop_labels.push((label, label_id));
@@ -6347,9 +6376,9 @@ impl<'a, 'b> Function<'a, 'b> {
         self.in_loop = true;
         let mut stmts = Vec::new();
         let copies = self.copied_loops.len();
-        if let Some((_, back)) = &copied {
+        if let Some(copy) = &copy {
             self.copied_loops
-                .push((self.loop_labels.len() - 1, back.clone()));
+                .push((self.loop_labels.len() - 1, copy.clone()));
         }
         self.block(body, &mut stmts);
         self.copied_loops.truncate(copies);
@@ -6366,17 +6395,18 @@ impl<'a, 'b> Function<'a, 'b> {
             },
             origin,
         ));
-        out.extend(copied.map(|(_, back)| back));
+        if let Some(copy) = copy {
+            self.store_copy(copy, out);
+        }
     }
-    /// The copy of a shared variable that an `&` loop walks, and the statement that stores it
-    /// back, when the body may reach the variable (values-and-ownership 9.8).
+    /// What an `&` loop walks: a copy of a shared variable that the body may reach, or the place
+    /// itself (values-and-ownership 9.8).
     fn copied_source(
         &mut self,
-        source: &i::Expr,
+        source: i::Expr,
         body: &[h::StmtId],
         out: &mut Vec<i::Stmt>,
-        origin: i::Origin,
-    ) -> Option<(i::Expr, i::Stmt)> {
+    ) -> (i::Expr, Option<LoopCopy>) {
         let i::ExprKind::Use { place, .. } = &source.kind else {
             unreachable!("the place of an `&` loop")
         };
@@ -6414,15 +6444,27 @@ impl<'a, 'b> Function<'a, 'b> {
                     && reaches(id)
             });
         if !reached {
-            return None;
+            return (source, None);
         }
         let mut place = place.clone();
-        let held = self.temp(source.clone(), out);
+        let held = self.temp(source, out);
         while matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
             place.steps.pop();
         }
-        let back = self.store_back(place, held.clone(), i::Origin::Made(origin_span(origin)));
-        Some((held, back))
+        (held.clone(), Some(LoopCopy::Variable { place, held }))
+    }
+    fn store_copy(&mut self, copy: LoopCopy, out: &mut Vec<i::Stmt>) {
+        match copy {
+            LoopCopy::Entries(entries) => {
+                let from = self.entries.len();
+                self.entries.extend(entries);
+                self.store_entries(from, out);
+            }
+            LoopCopy::Variable { place, held } => {
+                let origin = held.origin;
+                out.push(self.store_back(place, held, origin));
+            }
+        }
     }
     /// Moves the variable that holds a copy back to its place.
     fn store_back(&self, place: i::Place, held: i::Expr, origin: i::Origin) -> i::Stmt {
@@ -6466,7 +6508,7 @@ impl<'a, 'b> Function<'a, 'b> {
             .iter()
             .rev()
             .filter(|(at, _)| *at >= depth)
-            .map(|(_, back)| back.clone())
+            .map(|(_, copy)| copy.clone())
             .collect();
         if back.is_empty() {
             return value;
@@ -6475,7 +6517,9 @@ impl<'a, 'b> Function<'a, 'b> {
             let held = self.temp(value, out);
             self.store(held)
         });
-        out.extend(back);
+        for copy in back {
+            self.store_copy(copy, out);
+        }
         value
     }
     /// The label of a `break` or a `continue`, after the copies of the loops that it leaves.
@@ -6654,11 +6698,7 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             _ => {
                 let value = self.expr(expr, out, false);
-                // `forEach` lowers to its loop and leaves a `true` check as its void value.
-                let each_marker = matches!(&value.kind,
-                    i::ExprKind::Call(invocation) if matches!(invocation.callee, i::Callee::Intrinsic(i::Intrinsic::CoreTestCheck))
-                        && matches!(invocation.args.as_slice(), [i::Arg::Value(i::Expr { kind: i::ExprKind::Lit(i::Lit::Bool(true)), .. })]));
-                let assertion_marker = each_marker
+                let assertion_marker = lambda::is_void_marker(&value)
                     || self.direct_test
                         && matches!(&value.kind,
                     i::ExprKind::Call(invocation) if matches!(invocation.callee, i::Callee::Intrinsic(i::Intrinsic::CoreAssert))
@@ -6925,6 +6965,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 body,
                 in_place,
             } => {
+                let entries = self.entries.len();
                 let (from, to, closed, counter) = if let h::Expr::Range { from, to, closed } =
                     self.body.exprs[over]
                 {
@@ -6946,6 +6987,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     let source = if in_place {
                         self.payload_copy_sites(over);
                         let mut place = self.place(over, out);
+                        self.load_entries(entries, out);
                         if self.typed.narrowed[over] {
                             push_unwrap(&mut place, true);
                         }
@@ -7024,7 +7066,7 @@ impl<'a, 'b> Function<'a, 'b> {
                         self.array_each(label, pat, source, &body, out, origin);
                         return;
                     }
-                    self.mutable_array_each(label, pat, source, &body, out, origin);
+                    self.mutable_array_each(label, pat, source, entries, &body, out, origin);
                     return;
                 };
                 let label_id = self.label(label);

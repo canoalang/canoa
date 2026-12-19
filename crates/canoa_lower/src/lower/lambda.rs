@@ -203,6 +203,13 @@ pub(super) fn local_scope(
     included
 }
 
+/// Whether the value comes from `void_marker`.
+pub(super) fn is_void_marker(value: &i::Expr) -> bool {
+    matches!(&value.kind,
+        i::ExprKind::Call(invocation) if matches!(invocation.callee, i::Callee::Intrinsic(i::Intrinsic::CoreTestCheck))
+            && matches!(invocation.args.as_slice(), [i::Arg::Value(i::Expr { kind: i::ExprKind::Lit(i::Lit::Bool(true)), .. })]))
+}
+
 fn temp_local(value: &i::Expr) -> i::LocalId {
     let i::ExprKind::Use { place, .. } = &value.kind else {
         unreachable!("a variable")

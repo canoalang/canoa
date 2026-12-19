@@ -1,0 +1,4 @@
+Ok(2) 4 1;2;
+Err(Error: -4 is negative) 7 1;2;3;-4;
+Ok() { seen: 6 }
+Err(Error: -5 is negative) { seen: 7 }

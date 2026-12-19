@@ -2119,7 +2119,9 @@ impl<'a> Body<'a> {
         ) {
             return true;
         }
-        if self.m.ir.classes[e.ty] == canoa_ir::TypeClass::Plain && !is_result(self.m.ir, e.ty) {
+        if self.m.ir.classes[e.ty] == canoa_ir::TypeClass::Plain && !is_result(self.m.ir, e.ty)
+            || moves_unwrapped(e)
+        {
             return false;
         }
         if let ExprKind::Use { place, .. } = &e.kind
@@ -2769,6 +2771,18 @@ impl<'a> Body<'a> {
                 }
                 w.text(" }");
             }
+            ExprKind::Use {
+                place:
+                    Place {
+                        root: Root::Local(local),
+                        ..
+                    },
+                ..
+            } if moves_unwrapped(e) => w.text(&format!(
+                "{}({})",
+                self.rt("unwrap"),
+                self.local_name(*local)
+            )),
             ExprKind::Use { place, .. } => w.text(&self.place(place)),
             ExprKind::Call(call) => self.call(w, call),
             ExprKind::Unary { op, operand, .. } => {
@@ -4028,6 +4042,14 @@ fn rust_state_ident(ir: &FileIr, cell: &canoa_ir::StateCell) -> String {
         return rust_state_raw(ir, cell);
     }
     spell(&cell.name)
+}
+
+/// A move out of an optional local takes the value itself, not a view of it.
+fn moves_unwrapped(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Use {
+        place: Place { root: Root::Local(_), steps },
+        how: Use::Store(StoreMark::Move),
+    } if matches!(steps[..], [canoa_ir::Step::Unwrap { .. }]))
 }
 
 #[cfg(test)]

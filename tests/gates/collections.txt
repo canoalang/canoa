@@ -83,3 +83,4 @@ conformance/run/types/map-entries
 conformance/run/traps/map-entry-absent
 check/map-entries.cn
 conformance/run/types/map-nested
+conformance/run/types/map-entry-changes

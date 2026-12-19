@@ -1,0 +1,54 @@
+type Row = { tags: string[]?, cells: int[], size: int? }
+impl Row {
+  fn grow(&self, by: int): int { self.cells.push(by); return self.cells.length }
+}
+type Box = { row: Row? }
+
+fn first(&rows: Map<string, int[]>): int {
+  for (&x of rows.get("a")!) {
+    x *= 10
+    if (x > 15) { return x }
+  }
+  return 0
+}
+fn tens(x: int): Result<int, Error> { return x > 100 ? .Err(Error("big")) : .Ok(x) }
+fn check(&rows: Map<string, int[]>): Result<int, Error> {
+  let total = 0
+  for (&x of rows.get("a")!) {
+    x += 60
+    total += try tens(x)
+  }
+  return .Ok(total)
+}
+let shared = Map<string, int[]>([["k", [1, 2]]])
+fn size(): int { return shared.size + shared.get("k")!.length }
+
+export fn main() {
+  // An `&` loop over an entry: each exit stores the entry.
+  let rows = Map<string, int[]>([["a", [1, 2, 3]], ["b", [4]]])
+  for (&x of rows.get("a")!) { x += 1 }
+  print(rows)
+  rows.set("a", [1, 2, 3])
+  print(`${first(&rows)} ${rows}`)
+  print(`${check(&rows)} ${rows}`)
+  for (&x of shared.get("k")!) { x += size() }
+  print(shared)
+
+  // A loop over a part of an entry, and an entry of an entry.
+  let deep = Map<int, Map<string, Row>>([[1, Map<string, Row>([["r", { tags: null, cells: [1, 2], size: 3 }]])]])
+  for (&cell of deep.get(1)!.get("r")!.cells) { cell -= 1 }
+  print(deep)
+
+  // An optional chain changes a part of an entry, and nothing when the part is null.
+  deep.get(1)!.get("r")!.tags?.push("no")
+  print(deep)
+  deep.get(1)!.get("r")!.tags = ["x"]
+  deep.get(1)!.get("r")!.tags?.push("yes")
+  print(deep.get(1)!.get("r")!.tags?.pop())
+  print(deep)
+  let boxes = Map<string, Box>([["full", { row: { tags: [], cells: [], size: null } }], ["none", { row: null }]])
+  print(boxes.get("full")!.row?.grow(7))
+  print(boxes.get("none")!.row?.grow(7))
+  boxes.get("full")!.row?.tags?.push("t")
+  print(boxes)
+}

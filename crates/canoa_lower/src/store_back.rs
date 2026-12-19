@@ -2,6 +2,7 @@
 //! parameter that does not pass itself, and the caller stores it back.
 use crate::legalize::statement;
 use crate::lower::{generics::walk_block, intern};
+use canoa_base::{FxHashMap, IdVec};
 use canoa_ir::*;
 
 /// What a call of a function gives back: the positions of the parameters, and whether the function has a result.
@@ -11,7 +12,44 @@ struct Back {
     result: bool,
 }
 
-pub(crate) fn run(ir: &mut FileIr) {
+/// The values that each `return` of a function gives back with its own result.
+pub(crate) struct Returned {
+    changed: Vec<(LocalId, TypeId)>,
+    /// The result without the changed values.
+    pub(crate) result: TypeId,
+    holder: TypeId,
+}
+
+impl Returned {
+    pub(crate) fn value(
+        &self,
+        value: Option<Expr>,
+        classes: &IdVec<TypeId, TypeClass>,
+        origin: Origin,
+    ) -> Expr {
+        let mut parts: Vec<_> = value
+            .into_iter()
+            .chain(
+                self.changed
+                    .iter()
+                    .map(|&(local, ty)| moved(classes, whole(local), ty, origin)),
+            )
+            .collect();
+        if parts.len() == 1 {
+            parts.remove(0)
+        } else {
+            Expr {
+                kind: ExprKind::Tuple(parts),
+                ty: self.holder,
+                origin,
+            }
+        }
+    }
+}
+
+/// Gives what the changed functions return, by the index of the item.
+pub(crate) fn run(ir: &mut FileIr) -> FxHashMap<usize, Returned> {
+    let mut returned = FxHashMap::default();
     let items: Vec<_> = (0..ir.items.len())
         .map(|index| match &ir.items[index].kind {
             ItemKind::Fn(func) => head(ir, func),
@@ -25,7 +63,7 @@ pub(crate) fn run(ir: &mut FileIr) {
         })
         .collect();
     if items.iter().chain(&others).all(Option::is_none) {
-        return;
+        return returned;
     }
     for (index, back) in others.iter().enumerate() {
         let Some(back) = back else { continue };
@@ -44,8 +82,9 @@ pub(crate) fn run(ir: &mut FileIr) {
             ItemKind::Fn(func) => {
                 calls(ir, &heads, &mut func.body, &mut func.locals);
                 if let Some(back) = &heads.items[index] {
+                    let result = func.result;
                     declare(ir, func, back);
-                    returns(ir, func, back);
+                    returned.insert(index, returns(&ir.classes, func, back, result));
                 }
             }
             ItemKind::State(StateCell {
@@ -57,6 +96,7 @@ pub(crate) fn run(ir: &mut FileIr) {
         }
         ir.items[index].kind = item;
     }
+    returned
 }
 
 struct Heads {
@@ -102,11 +142,11 @@ fn declare(ir: &mut FileIr, func: &mut Func, back: &Back) {
     func.result = holder(ir, parts);
 }
 
-fn moved(ir: &FileIr, place: Place, ty: TypeId, origin: Origin) -> Expr {
+fn moved(classes: &IdVec<TypeId, TypeClass>, place: Place, ty: TypeId, origin: Origin) -> Expr {
     Expr {
         kind: ExprKind::Use {
             place,
-            how: Use::Store(if ir.classes[ty] == TypeClass::Plain {
+            how: Use::Store(if classes[ty] == TypeClass::Plain {
                 StoreMark::Plain
             } else {
                 StoreMark::Move
@@ -124,20 +164,12 @@ fn whole(local: LocalId) -> Place {
     }
 }
 
-fn temporary(
-    locals: &mut canoa_base::IdVec<LocalId, Local>,
-    ty: TypeId,
-    origin: Origin,
-) -> LocalId {
+fn temporary(locals: &mut IdVec<LocalId, Local>, ty: TypeId, origin: Origin) -> LocalId {
     let local = temporary_local(locals, ty, origin);
     locals.push(local)
 }
 
-fn temporary_local(
-    locals: &canoa_base::IdVec<LocalId, Local>,
-    ty: TypeId,
-    origin: Origin,
-) -> Local {
+fn temporary_local(locals: &IdVec<LocalId, Local>, ty: TypeId, origin: Origin) -> Local {
     let next = locals
         .iter()
         .filter_map(|(_, local)| match local.name {
@@ -161,7 +193,12 @@ fn temporary_local(
     }
 }
 
-fn returns(ir: &FileIr, func: &mut Func, back: &Back) {
+fn returns(
+    classes: &IdVec<TypeId, TypeClass>,
+    func: &mut Func,
+    back: &Back,
+    result: TypeId,
+) -> Returned {
     let origin = Origin::Made(origin_span(func.locals[func.params[0].local].origin));
     // A receiver has no second name on Kotlin, so the body changes a variable that starts as the receiver.
     if func.method && back.params[0] == 0 {
@@ -176,17 +213,24 @@ fn returns(ir: &FileIr, func: &mut Func, back: &Back) {
             statement(
                 StmtKind::Let {
                     local: receiver,
-                    init: Some(moved(ir, whole(param), ty, origin)),
+                    init: Some(moved(classes, whole(param), ty, origin)),
                 },
                 origin,
             ),
         );
-        return leave(ir, func, back, Some(receiver), origin);
+        return leave(classes, func, back, result, Some(receiver), origin);
     }
-    leave(ir, func, back, None, origin);
+    leave(classes, func, back, result, None, origin)
 }
 
-fn leave(ir: &FileIr, func: &mut Func, back: &Back, receiver: Option<LocalId>, origin: Origin) {
+fn leave(
+    classes: &IdVec<TypeId, TypeClass>,
+    func: &mut Func,
+    back: &Back,
+    result: TypeId,
+    receiver: Option<LocalId>,
+    origin: Origin,
+) -> Returned {
     let changed: Vec<_> = back
         .params
         .iter()
@@ -196,46 +240,32 @@ fn leave(ir: &FileIr, func: &mut Func, back: &Back, receiver: Option<LocalId>, o
         })
         .map(|local| (local, func.locals[local].ty))
         .collect();
-    let result = func.result;
-    let value = |value: Option<Expr>, origin: Origin| {
-        let parts: Vec<_> = value
-            .into_iter()
-            .chain(
-                changed
-                    .iter()
-                    .map(|&(local, ty)| moved(ir, whole(local), ty, origin)),
-            )
-            .collect();
-        if let [part] = parts.as_slice() {
-            part.clone()
-        } else {
-            Expr {
-                kind: ExprKind::Tuple(parts),
-                ty: result,
-                origin,
-            }
-        }
+    let returned = Returned {
+        changed,
+        result,
+        holder: func.result,
     };
     walk_block(&mut func.body, &mut |expr| {
         if let ExprKind::Exit(Exit::Return(found)) = &mut expr.kind {
-            let returned = value(found.take().map(|found| *found), expr.origin);
+            let returned = returned.value(found.take().map(|found| *found), classes, expr.origin);
             *found = Some(Box::new(returned));
         }
     });
     blocks(&mut func.body, &mut |body| {
         for statement in &mut body.stmts {
             if let StmtKind::Return(found) = &mut statement.kind {
-                let returned = value(found.take(), statement.origin);
+                let returned = returned.value(found.take(), classes, statement.origin);
                 *found = Some(returned);
             }
         }
     });
     if !back.result && completes(&func.body) {
         func.body.stmts.push(statement(
-            StmtKind::Return(Some(value(None, origin))),
+            StmtKind::Return(Some(returned.value(None, classes, origin))),
             origin,
         ));
     }
+    returned
 }
 
 fn completes(body: &Block) -> bool {
@@ -278,12 +308,7 @@ fn blocks(body: &mut Block, visit: &mut impl FnMut(&mut Block)) {
 }
 
 /// The lowering writes a call with `&` arguments as a statement or as the value of a temporary.
-fn calls(
-    ir: &mut FileIr,
-    heads: &Heads,
-    body: &mut Block,
-    locals: &mut canoa_base::IdVec<LocalId, Local>,
-) {
+fn calls(ir: &mut FileIr, heads: &Heads, body: &mut Block, locals: &mut IdVec<LocalId, Local>) {
     blocks(body, &mut |body| {
         let mut kept = Vec::with_capacity(body.stmts.len());
         for mut made in std::mem::take(&mut body.stmts) {
@@ -324,7 +349,7 @@ fn calls(
                     Root::State(item) => ir.state_type(item),
                 };
                 let ty = ir.projected_type(root, &place.steps);
-                call.args[index] = Arg::Value(moved(ir, place.clone(), ty, origin));
+                call.args[index] = Arg::Value(moved(&ir.classes, place.clone(), ty, origin));
                 parts.push(ty);
                 places.push((place, ty));
             }
@@ -353,7 +378,12 @@ fn calls(
                     StmtKind::Assign {
                         place,
                         op: None,
-                        value: moved(ir, part(index + usize::from(back.result)), ty, origin),
+                        value: moved(
+                            &ir.classes,
+                            part(index + usize::from(back.result)),
+                            ty,
+                            origin,
+                        ),
                         mark: crate::legalize::plain(),
                         scratch: Scratch::default(),
                     },
@@ -366,7 +396,7 @@ fn calls(
                 kept.push(statement(
                     StmtKind::Let {
                         local,
-                        init: Some(moved(ir, part(0), result, origin)),
+                        init: Some(moved(&ir.classes, part(0), result, origin)),
                     },
                     made.origin,
                 ));

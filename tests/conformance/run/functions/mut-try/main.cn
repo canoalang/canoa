@@ -1,0 +1,29 @@
+type Counter = { seen: int }
+impl Counter {
+  fn add(&self, x: int): Result<void, Error> {
+    self.seen += 1
+    try positive(x)
+    self.seen += x
+    return .Ok()
+  }
+}
+fn positive(x: int): Result<int, Error> { return x < 0 ? .Err(Error(`${x} is negative`)) : .Ok(x) }
+
+// The error leaves with the values that the parameters have at that point.
+fn sum(&total: int, &log: string, xs: int[]): Result<int, Error> {
+  for (const x of xs) {
+    log += `${x};`
+    total += try positive(x)
+  }
+  return .Ok(xs.length)
+}
+
+export fn main() {
+  let total = 1
+  let log = ""
+  print(`${sum(&total, &log, [1, 2])} ${total} ${log}`)
+  print(`${sum(&total, &log, [3, -4, 5])} ${total} ${log}`)
+  let counter: Counter = { seen: 0 }
+  print(`${counter.add(5)} ${counter}`)
+  print(`${counter.add(-5)} ${counter}`)
+}
