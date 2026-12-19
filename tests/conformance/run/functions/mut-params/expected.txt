@@ -1,0 +1,33 @@
+1 { x: 3, y: 2 }
+a b a
+1 2 { title: "b", done: true, tags: ["x", "y"] } { title: "a", done: false, tags: [] }
+{ title: "", done: false, tags: [] }
+34
+{ x: 2, y: 3 }
+[2, 3] [1, 5]
+true
+n! 4 1.5
+3
+7
+null
+[3, "p12"]
+Map {"a": 2, "b": 1} Set [1, 2]
+Map {"reset": 0} Set [1, 2, 3]
+[11, 9, 7] 7
+[12, 10, 8]
+12
+[]
+12
+-1
+Dimmed(2)
+Red
+[Dimmed(1), Green]
+1
+1 0
+2 1
+2
+one three
+1
+{ title: "one", done: true, tags: ["z"] }
+[[3, 9, 7], [5, 4]]
+[0, 2]

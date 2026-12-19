@@ -1274,10 +1274,10 @@ impl<'a> File<'a> {
             .map(|p| {
                 let local = &f.locals[p.local];
                 // TGT4: `consuming` for an owned parameter.
-                let consuming = if p.mode == ParamMode::Owned {
-                    "consuming "
-                } else {
-                    ""
+                let consuming = match p.mode {
+                    ParamMode::Owned => "consuming ",
+                    ParamMode::Mut => "inout ",
+                    ParamMode::Read => "",
                 };
                 format!(
                     "_ {}: {consuming}{}",
@@ -1324,6 +1324,8 @@ impl<'a> File<'a> {
             && f.params.first().is_some_and(|p| p.mode == ParamMode::Owned)
         {
             "consuming "
+        } else if f.method && f.params[0].mode == ParamMode::Mut {
+            "mutating "
         } else {
             ""
         };
@@ -1644,6 +1646,8 @@ enum Class {
 enum Operand<'e> {
     Expr(&'e Expr),
     Place(&'e str),
+    /// An `&` argument.
+    Mut(&'e Place),
 }
 
 /// A part of a template after its nested templates are flattened (section 11.1, the row "a template").
@@ -2385,6 +2389,7 @@ impl<'a> Body<'a> {
                 self.expr(w, e);
                 w.text(")");
             }
+            Operand::Mut(place) => w.text(&format!("&{}", self.place_mode(place, true).0)),
             Operand::Expr(e) => self.expr(w, e),
         }
     }
@@ -2496,8 +2501,13 @@ impl<'a> Body<'a> {
         let args: Vec<Operand> = call
             .args
             .iter()
-            .filter_map(Arg::as_value)
-            .map(Operand::Expr)
+            .filter_map(|argument| match argument {
+                Arg::Value(value) => Some(Operand::Expr(value)),
+                Arg::Mut(place, _) if matches!(call.callee, Callee::Fn(_)) => {
+                    Some(Operand::Mut(place))
+                }
+                Arg::Mut(..) => None,
+            })
             .collect();
         match call.callee {
             Callee::Hidden { kind, .. } => match kind {
@@ -2542,7 +2552,10 @@ impl<'a> Body<'a> {
                 }
                 if let Some(decl) = f.owner {
                     if f.method {
-                        self.operand(w, args[0], Class::Atom);
+                        match args[0] {
+                            Operand::Mut(place) => w.text(&self.place_mode(place, true).0),
+                            receiver => self.operand(w, receiver, Class::Atom),
+                        }
                         w.text(".");
                         self.call_form(w, &self.file.fn_name(f), &args[1..]);
                     } else {

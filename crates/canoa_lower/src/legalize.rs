@@ -6,6 +6,9 @@ use canoa_ir::*;
 
 pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     let mut ir = input.clone();
+    if matches!(caps.target, Target::Ts | Target::Kotlin) {
+        crate::store_back::run(&mut ir);
+    }
     let types = ir.types.clone();
     let classes = ir.classes.clone();
     let state_types: FxHashMap<_, _> = ir
@@ -1610,14 +1613,14 @@ impl Pass<'_> {
         }
     }
 }
-fn statement(kind: StmtKind, origin: Origin) -> Stmt {
+pub(crate) fn statement(kind: StmtKind, origin: Origin) -> Stmt {
     Stmt {
         kind,
         origin,
         split: false,
     }
 }
-fn plain() -> OpMark {
+pub(crate) fn plain() -> OpMark {
     OpMark {
         proof: Proof::NoCheck,
         zero_test: false,

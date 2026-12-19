@@ -1,0 +1,124 @@
+import { pushTwice, set } from "./tools"
+
+type Size = { w: int, h: int }
+type Box = { size: Size, label: string, note: string?, other: Size }
+let shared: Box = { size: { w: 1, h: 1 }, label: "s", note: null, other: { w: 0, h: 0 } }
+let hits = 0
+
+impl Size {
+  fn grow(&self, by: int) { self.w += by }
+  fn take(&self, &from: Size) {
+    self.w += from.w
+    from.w = 0
+  }
+  fn area(self): int { return self.w * self.h }
+}
+impl Box {
+  fn widen(&self): int {
+    self.size.grow(2)
+    self.label += "+"
+    return self.size.area()
+  }
+}
+
+fn hit(value: int): int {
+  hits++
+  return value
+}
+fn upper(&text: string) { text = `<${text}>` }
+fn move2(&a: Size, &b: Size) {
+  a.take(&b)
+  b.h = a.w
+}
+fn deep(&n: int, depth: int) {
+  if (depth == 0) { return }
+  n += depth
+  deep(&n, depth - 1)
+}
+fn pick(&n: int, kind: string): string {
+  return match (kind) {
+    "a" => {
+      n = 1
+      return "first"
+    },
+    _ => "rest",
+  }
+}
+fn parse(&count: int, text: string): int? {
+  count++
+  const value = int.parse(text) ?? return null
+  count += 10
+  return value
+}
+fn sum(&total: int, items: int[]) {
+  items.forEach((item) => { total += item })
+}
+fn addAll(&rows: int[][], by: int) {
+  for (&row of rows) {
+    [by, by * 2].forEach((item) => { row.push(item) })
+  }
+  rows.forEach((row) => { rows2 += row.length })
+}
+let rows2 = 0
+fn unused(&n: int, &text: string) {}
+
+export fn main() {
+  let box: Box = { size: { w: 1, h: 2 }, label: "b", note: null, other: { w: 5, h: 1 } }
+  print(box.widen())
+  box.size.take(&box.other)
+  move2(&box.other, &box.size)
+  print(box)
+  upper(&box.label)
+  box.note = "n"
+  upper(&box.note)
+  print(`${box.label} ${box.note ?? "-"}`)
+
+  let boxes = [box, box]
+  for (&item of boxes) {
+    _ = item.widen()
+    upper(&item.label)
+    item.size.grow(1)
+  }
+  boxes[hit(1)].size.grow(hit(10))
+  print(`${boxes[0].label} ${boxes[0].size} ${boxes[1].size} ${hits}`)
+
+  let numbers = [1, 2]
+  for (&n of numbers) { deep(&n, 3) }
+  pushTwice(&numbers, numbers[0])
+  print(`${set(&numbers[3], 40)} ${numbers}`)
+  let words: string[] = []
+  pushTwice(&words, "w")
+  print(`${set(&words[0], "x")} ${words}`)
+  print(set(&box.size, { w: 9, h: 9 }))
+  print(box.size)
+
+  let n = 5
+  print(`${pick(&n, "b")} ${n} ${pick(&n, "a")} ${n}`)
+  let count = 0
+  print(parse(&count, "12") ?? -1)
+  print(parse(&count, "x") ?? -1)
+  print(count)
+  sum(&n, [1, 2, 3])
+  print(n)
+  let rows = [[1], []]
+  addAll(&rows, 4)
+  print(`${rows} ${rows2}`)
+  let text = "t"
+  unused(&n, &text)
+  print(`${n} ${text}`)
+  const flag = n > 100 && set(&n, 0) > 0
+  print(`${flag} ${n}`)
+  const got = n > 0 ? set(&n, 50) : 0
+  print(`${got} ${n}`)
+  while (set(&n, n - 20) > 0) { print(n) }
+
+  print(shared.widen())
+  shared.size.grow(3)
+  upper(&shared.label)
+  move2(&shared.size, &box.size)
+  print(shared)
+  const bump = () => { deep(&n, 2) }
+  bump()
+  bump()
+  print(n)
+}

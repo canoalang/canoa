@@ -1,0 +1,53 @@
+export type Point = { x: int, y: int }
+export type Todo = { title: string, done: bool, tags: string[] }
+export let total: int = 0
+export let board: Todo[] = []
+
+export enum Light { Red, Green, Dimmed(level: int) }
+
+export fn bump(&p: Point) { p.x += 1 }
+export fn rename(&todo: Todo, title: string): string {
+  const old = todo.title
+  todo.title = title
+  return old
+}
+export fn add(&count: int, by: int): int {
+  count += by
+  return count * 10
+}
+export fn addTotal(&count: int) {
+  count += 1
+  total += 100
+}
+export fn fill(&todos: Todo[], title: string) {
+  todos.push({ title, done: false, tags: [] })
+  print(`${todos.length} ${board.length}`)
+}
+
+impl Light {
+  fn next(&self) {
+    self = match (self) {
+      .Red => .Green,
+      .Green => .Dimmed(1),
+      .Dimmed(level) => level > 1 ? .Red : .Dimmed(level + 1),
+    }
+  }
+  fn turn(&self, times: int): string {
+    let i = 0
+    while (i < times) {
+      self.next()
+      i++
+    }
+    return `${self}`
+  }
+}
+impl Todo {
+  fn tag(&self, name: string): int {
+    self.tags.push(name)
+    self.done = true
+    return self.tags.length
+  }
+  fn reset(&self) {
+    self = { title: "", done: false, tags: [] }
+  }
+}

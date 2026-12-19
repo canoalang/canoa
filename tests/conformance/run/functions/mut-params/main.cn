@@ -1,0 +1,149 @@
+import { Light, Point, Todo, add, addTotal, board, bump, fill, rename, total } from "./shapes"
+
+fn swap<T>(&a: T, &b: T) {
+  const held = a
+  a = b
+  b = held
+}
+fn both(&name: string, &count: int, &size: float): bool {
+  name += "!"
+  count++
+  size = size / 2.0
+  return count > 1
+}
+fn maybe(&value: int?, next: int?) { value = next }
+fn pair(&value: [int, string]) { value = [value[0] + 1, `${value[1]}${value[0]}`] }
+fn grow(&scores: Map<string, int>, &seen: Set<int>, key: string) {
+  scores.set(key, (scores.get(key) ?? 0) + 1)
+  seen.add(scores.size)
+  if (scores.size > 2) { scores = Map<string, int>([["reset", 0]]) }
+}
+fn replace(&values: int[]) {
+  values.push(4)
+  values = [values.length, 9]
+  values.push(7)
+}
+fn outer(&values: int[], &count: int) {
+  replace(&values)
+  _ = add(&count, values.length)
+  add2(&values[0], count)
+}
+fn add2(&value: int, by: int) { value += by }
+fn early(&value: int, stop: bool) {
+  if (stop) {
+    value = -1
+    return
+  }
+  value += 5
+}
+fn each(&values: int[]) {
+  for (&value of values) {
+    add2(&value, 1)
+    if (value > 100) { return }
+  }
+}
+fn first(&values: int[]): int? {
+  for (const value of values) {
+    if (value % 2 == 0) {
+      values.clear()
+      return value
+    }
+  }
+  return null
+}
+
+export fn main() {
+  let point: Point = { x: 1, y: 2 }
+  const before = point
+  bump(&point)
+  bump(&point)
+  print(`${before.x} ${point}`)
+
+  let todo: Todo = { title: "a", done: false, tags: [] }
+  const copy = todo
+  print(`${rename(&todo, "b")} ${todo.title} ${copy.title}`)
+  print(`${todo.tag("x")} ${todo.tag("y")} ${todo} ${copy}`)
+  todo.reset()
+  print(todo)
+
+  let n = 1
+  print(n + add(&n, 2) + n)
+  swap(&point.x, &point.y)
+  print(point)
+  let left = [1]
+  let right = [2, 3]
+  swap(&left, &right)
+  right.push(5)
+  print(`${left} ${right}`)
+
+  let name = "n"
+  let size = 3.0
+  print(both(&name, &n, &size))
+  print(`${name} ${n} ${size}`)
+
+  let value: int? = null
+  maybe(&value, 3)
+  print(value)
+  if (value != null) {
+    _ = add(&value, 4)
+    print(value)
+  }
+  maybe(&value, null)
+  print(value)
+  let couple: [int, string] = [1, "p"]
+  pair(&couple)
+  pair(&couple)
+  print(couple)
+
+  let scores = Map<string, int>()
+  let seen = Set<int>()
+  grow(&scores, &seen, "a")
+  grow(&scores, &seen, "b")
+  grow(&scores, &seen, "a")
+  print(`${scores} ${seen}`)
+  grow(&scores, &seen, "c")
+  print(`${scores} ${seen}`)
+
+  let values = [1, 2, 3]
+  outer(&values, &n)
+  print(`${values} ${n}`)
+  each(&values)
+  print(values)
+  print(first(&values))
+  print(values)
+  early(&n, false)
+  print(n)
+  early(&n, true)
+  print(n)
+
+  let light: Light = .Red
+  print(light.turn(3))
+  light.next()
+  print(light)
+  let lights: Light[] = [.Green, light]
+  lights[0].next()
+  lights[1].next()
+  print(lights)
+
+  // The callee reaches the variable by its name: the call works on a copy.
+  addTotal(&total)
+  print(total)
+  fill(&board, "one")
+  fill(&board, "two")
+  print(board.length)
+  _ = rename(&board[1], "three")
+  print(`${board[0].title} ${board[1].title}`)
+  print(board[0].tag("z"))
+  print(board[0])
+
+  let grid = [[1, 2], [3, 4]]
+  const index = 1
+  add2(&grid[index][0], grid[0][1])
+  replace(&grid[0])
+  print(grid)
+  const lift = [1, 2].map((item) => {
+    add2(&n, item)
+    return n
+  })
+  print(lift)
+}

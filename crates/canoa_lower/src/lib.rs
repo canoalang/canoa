@@ -9,6 +9,7 @@ mod locals;
 mod lower;
 mod matching;
 mod never;
+mod store_back;
 
 use canoa_base::{CfgExpr, FileId, Platform, Target};
 use canoa_check::{DeclIndex, Facts, FactsView, FileHir, FileTypes, Signatures};

@@ -460,10 +460,27 @@ impl BodyCheck<'_, '_> {
                 && match self.local_lambdas.get(&local) {
                     Some(&named) => named != lambda,
                     None => {
-                        matches!(self.body.locals[local].kind, crate::LocalKind::Let)
+                        let kind = self.body.locals[local].kind;
+                        kind == crate::LocalKind::Let
+                            || in_place(kind)
                             || !self.lambda_value(self.out.locals[local]) && self.capturable(local)
                     }
                 };
+            if in_place(self.body.locals[local].kind) && !self.called.contains(&lambda) {
+                let name = self.name(self.body.locals[local].name).to_string();
+                let mut diagnostic = crate::diag::diag(
+                    "X5",
+                    self.spans.exprs[id],
+                    format!(
+                        "This lambda can outlive the call, and `{name}` belongs to the caller."
+                    ),
+                );
+                diagnostic.notes.push(format!(
+                    "Copy `{name}` to a local `let` and assign it back."
+                ));
+                self.diagnostics.push(diagnostic);
+                continue;
+            }
             let what = if inlined && self.local_lambdas.contains_key(&local) {
                 continue;
             } else if !inlined && !self.capturable(local) {
@@ -487,6 +504,14 @@ impl BodyCheck<'_, '_> {
             TypeData::Fn { .. } | TypeData::Foreign
         )
     }
+}
+
+/// A name for a place of the caller, or for an element of the collection of a loop.
+fn in_place(kind: crate::LocalKind) -> bool {
+    matches!(
+        kind,
+        crate::LocalKind::Param(crate::Written::Mut) | crate::LocalKind::LoopVar { in_place: true }
+    )
 }
 
 #[cfg(test)]

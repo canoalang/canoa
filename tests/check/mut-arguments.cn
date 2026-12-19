@@ -1,0 +1,43 @@
+type Size = { w: int, h: int }
+type Box = { size: Size, other: Size, list: int[] }
+let shared: Size = { w: 1, h: 1 }
+
+impl Size {
+  fn take(&self, &from: Size) { self.w += from.w }
+}
+fn bump(&n: int) { n++ }
+fn pair(&a: int, &b: int) { a += b }
+fn run(&n: int, f: () => void) { f() }
+fn maybe(&n: int?) { n = null }
+fn half(&n: float) { n = n / 2.0 }
+fn repeat(f: () => void) { f() }
+fn outer(&total: int, size: Size) {
+  repeat(() => { total++ }) //~ X5
+  bump(&size.w) //~ X6
+}
+
+export fn main() {
+  let box: Box = { size: { w: 1, h: 2 }, other: { w: 1, h: 2 }, list: [1, 2] }
+  const fixed = 1
+  let n = 1
+  bump(n) //~ amp-missing
+  bump(&fixed) //~ X6
+  bump(&1) //~ X6
+  bump(&(n + 1)) //~ X6
+  half(&n) //~ type-mismatch
+  maybe(&n) //~ type-mismatch
+  print(`${&n}`) //~ amp-place
+  pair(&n, &n) //~ X1
+  pair(&box.size.w, &box.size.h)
+  pair(&box.list[0], &box.list[1]) //~ X1
+  pair(&shared.w, &shared.h) //~ X1
+  box.size.take(&box.size) //~ X1
+  box.size.take(&box.other)
+  run(&n, () => { n++ }) //~ X2
+  const f = bump //~ amp-function-value
+  fixed2().take(&box.size) //~ X6
+  for (&item of box.list) {
+    repeat(() => { item++ }) //~ X5
+  }
+}
+fn fixed2(): Size { return { w: 1, h: 1 } }

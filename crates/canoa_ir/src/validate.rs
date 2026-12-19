@@ -195,6 +195,7 @@ pub fn validate(ir: &FileIr) {
                 }
                 for p in &f.params {
                     v.declare(p.local, true, item.origin);
+                    v.mutable_elements[p.local.0 as usize] = p.mode == ParamMode::Mut;
                     require(
                         v.locals[p.local].kind == LocalKind::Param,
                         "V4",
@@ -1190,7 +1191,11 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         Arg::Mut(place, pass) => {
                             require(
                                 *pass == MutPass::InPlace
-                                    && matches!(c.callee, Callee::Intrinsic(key) if info(key).changes_receiver),
+                                    && match c.callee {
+                                        Callee::Intrinsic(key) => info(key).changes_receiver,
+                                        Callee::Fn(_) => true,
+                                        _ => false,
+                                    },
                                 "V3",
                                 e.origin,
                             );
@@ -1229,9 +1234,23 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             self.hidden_argument(argument, e.origin);
                         }
                         for (arg, p) in c.args.iter().zip(&f.params) {
-                            let a = arg.as_value().expect("validated value argument");
                             require((p.local.0 as usize) < f.locals.len(), "V1", e.origin);
-                            self.same_bound(a.ty, f.locals[p.local].ty, &c.type_args, a.origin);
+                            require(
+                                matches!(arg, Arg::Mut(..)) == (p.mode == ParamMode::Mut),
+                                "V3",
+                                e.origin,
+                            );
+                            let (ty, origin) = match arg {
+                                Arg::Value(value) => (value.ty, value.origin),
+                                Arg::Mut(place, _) => {
+                                    let root = match place.root {
+                                        Root::Local(local) => self.locals[local].ty,
+                                        Root::State(item) => self.ir.state_type(item),
+                                    };
+                                    (self.ir.projected_type(root, &place.steps), e.origin)
+                                }
+                            };
+                            self.same_bound(ty, f.locals[p.local].ty, &c.type_args, origin);
                         }
                         self.same_bound(e.ty, f.result, &c.type_args, e.origin);
                     }

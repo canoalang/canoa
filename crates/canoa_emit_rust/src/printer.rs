@@ -1230,7 +1230,13 @@ struct Body<'a> {
 
 impl<'a> Body<'a> {
     fn new(m: &'a Module<'a>, func: &'a Func) -> Self {
-        let mut element_views = FxHashSet::default();
+        // An `&` parameter is a reference, as the variable of an `&` loop is.
+        let mut element_views: FxHashSet<_> = func
+            .params
+            .iter()
+            .filter(|param| param.mode == ParamMode::Mut)
+            .map(|param| param.local)
+            .collect();
         let mut blocks = vec![&func.body];
         while let Some(block) = blocks.pop() {
             for statement in &block.stmts {
@@ -1438,6 +1444,10 @@ impl<'a> Body<'a> {
             }
             let local = self.local(param.local);
             w.mapped(local.origin, |w| {
+                if i == 0 && func.method && param.mode == ParamMode::Mut {
+                    w.text("&mut self");
+                    return;
+                }
                 if i == 0 && func.method {
                     let by_ref = (func.vis == Vis::Public || param.mode == ParamMode::Read)
                         && (is_result(self.m.ir, local.ty)
@@ -1452,7 +1462,7 @@ impl<'a> Body<'a> {
                     }
                     return;
                 }
-                if local.changed && func.vis != Vis::Public {
+                if local.changed && func.vis != Vis::Public && param.mode != ParamMode::Mut {
                     w.text("mut ");
                 }
                 w.text(&if func.vis == Vis::Public {
@@ -1461,6 +1471,9 @@ impl<'a> Body<'a> {
                     spell(&local.name)
                 });
                 w.text(": ");
+                if param.mode == ParamMode::Mut {
+                    w.text("&mut ");
+                }
                 w.text(&self.type_text(
                     local.ty,
                     func.vis == Vis::Public || param.mode == ParamMode::Read,
@@ -3044,13 +3057,17 @@ impl<'a> Body<'a> {
                     .map_or(0, |decl| self.m.ir.decls[decl].type_params.len());
                 let arg_start = if let Some(decl) = head.owner {
                     if head.method {
-                        let receiver = call.args[0].as_value().expect("receiver argument");
-                        let want = if head.params[0].mode == ParamMode::Owned {
-                            Want::Owned
-                        } else {
-                            Want::Natural
-                        };
-                        self.expr(w, receiver, At::Operand, want);
+                        match &call.args[0] {
+                            Arg::Value(receiver) => {
+                                let want = if head.params[0].mode == ParamMode::Owned {
+                                    Want::Owned
+                                } else {
+                                    Want::Natural
+                                };
+                                self.expr(w, receiver, At::Operand, want);
+                            }
+                            Arg::Mut(place, _) => w.text(&self.place_mode(place, true)),
+                        }
                         w.text(".");
                         w.text(&body_name(head));
                         if call.type_args.len() > owner_k {
@@ -3115,14 +3132,21 @@ impl<'a> Body<'a> {
                 w.text("(");
                 for (offset, argument) in call.args[arg_start..].iter().enumerate() {
                     let i = arg_start + offset;
-                    let value = argument.as_value().expect("value argument");
                     if offset > 0 {
                         w.text(", ");
                     }
+                    let value = match argument {
+                        Arg::Value(value) => value,
+                        Arg::Mut(place, _) => {
+                            w.text("&mut ");
+                            w.text(&self.place_mode(place, true));
+                            continue;
+                        }
+                    };
                     // A read-only parameter takes a view, a stored one a `String` (VAL5).
                     let want = match head.params.get(i).map(|param| param.mode) {
                         Some(ParamMode::Read) => Want::View,
-                        Some(ParamMode::Owned) | None => Want::Owned,
+                        Some(ParamMode::Owned | ParamMode::Mut) | None => Want::Owned,
                     };
                     let ty = head.locals[head.params[i].local].ty;
                     if !call.type_args.is_empty() && contains_parameter(self.m.ir, ty) {

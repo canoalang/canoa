@@ -2102,7 +2102,7 @@ impl Module<'_> {
                     });
                     lowered_params.push(i::Param {
                         local,
-                        mode: i::ParamMode::Read,
+                        mode: written_mode(receiver.expect("a method has a receiver")),
                     });
                 }
                 for (index, param) in params.iter().enumerate() {
@@ -2125,7 +2125,7 @@ impl Module<'_> {
                     });
                     lowered_params.push(i::Param {
                         local,
-                        mode: i::ParamMode::Read,
+                        mode: written_mode(param.written),
                     });
                 }
                 let result = self.type_of(result);
@@ -2297,6 +2297,12 @@ impl Condition {
         !matches!(self.kind, ConditionKind::Value(..)) && self.work()
     }
 }
+/// The statements around a call that copy its `&` arguments in and out.
+#[derive(Default)]
+struct Access {
+    before: Vec<i::Stmt>,
+    after: Vec<i::Stmt>,
+}
 #[derive(Clone, Copy)]
 struct ExprTarget {
     original: i::TypeId,
@@ -2402,11 +2408,13 @@ impl<'a, 'b> Function<'a, 'b> {
             self.locals[local].unused = false;
             params.push(i::Param {
                 local,
-                mode: i::ParamMode::Read,
+                mode: self.parameter_mode(self_local),
             });
         }
         for (index, &pat) in self.body.params.iter().enumerate() {
+            let mut mode = i::ParamMode::Read;
             let local = if let h::Pat::Bind(local) = self.body.pats[pat] {
+                mode = self.parameter_mode(local);
                 let local = self.local(local);
                 self.locals[local].kind = i::LocalKind::Param;
                 local
@@ -2428,12 +2436,15 @@ impl<'a, 'b> Function<'a, 'b> {
                 self.bind_pattern(pat, value, out, origin);
                 local
             };
-            params.push(i::Param {
-                local,
-                mode: i::ParamMode::Read,
-            });
+            params.push(i::Param { local, mode });
         }
         params
+    }
+    fn parameter_mode(&self, local: h::LocalId) -> i::ParamMode {
+        match self.body.locals[local].kind {
+            h::LocalKind::Param(h::Written::Mut) => i::ParamMode::Mut,
+            _ => i::ParamMode::Read,
+        }
     }
     fn root(&mut self, out: &mut Vec<i::Stmt>) {
         match self.body.exprs[self.body.root].clone() {
@@ -3200,6 +3211,14 @@ impl<'a, 'b> Function<'a, 'b> {
             i::Callee::Fn(self.ctx.item(def))
         };
         let mut values = Vec::new();
+        let mut access = Access::default();
+        let changes_receiver = matches!(
+            &sig.kind,
+            h::DefKind::Fn {
+                receiver: Some(h::Written::Mut),
+                ..
+            }
+        );
         if key == Some("error.construct") {
             values.push(i::Arg::Value(equality::expr(
                 i::ExprKind::Lit(i::Lit::Str("Error".into())),
@@ -3222,16 +3241,20 @@ impl<'a, 'b> Function<'a, 'b> {
         if let h::Expr::Member { receiver, .. } = self.body.exprs[callee]
             && has_receiver
         {
-            let value = self.expr(receiver, out, false);
-            if self.ctx.out.types[value.ty] == i::Type::Never {
-                return value;
-            }
-            let value = if simple(&value) {
-                value
+            if changes_receiver {
+                values.push(self.mut_argument(receiver, def, out, &mut access));
             } else {
-                self.temp(value, out)
-            };
-            values.push(i::Arg::Value(value));
+                let value = self.expr(receiver, out, false);
+                if self.ctx.out.types[value.ty] == i::Type::Never {
+                    return value;
+                }
+                let value = if simple(&value) {
+                    value
+                } else {
+                    self.temp(value, out)
+                };
+                values.push(i::Arg::Value(value));
+            }
         }
         let param_sigs = match &sig.kind {
             h::DefKind::Fn { params, .. } | h::DefKind::ExternFn { params, .. } => params.clone(),
@@ -3282,8 +3305,13 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         let provided_fixed = args.len().min(fixed_len);
         for arg in &args[..provided_fixed] {
-            let h::Arg::Value(id) = *arg else {
-                unreachable!("M1 arguments are values")
+            let id = match *arg {
+                h::Arg::Value(id) => id,
+                h::Arg::Mut(id) => {
+                    values.push(self.mut_argument(id, def, out, &mut access));
+                    continue;
+                }
+                h::Arg::Spread(_) => unreachable!("a spread stands in a rest argument"),
             };
             let value = self.expr(id, out, false);
             if self.ctx.out.types[value.ty] == i::Type::Never {
@@ -3407,12 +3435,115 @@ impl<'a, 'b> Function<'a, 'b> {
         } else {
             self.ctx.type_of(&result)
         };
+        let changes = invocation
+            .args
+            .iter()
+            .any(|argument| matches!(argument, i::Arg::Mut(..)));
         let value = i::Expr {
             kind: i::ExprKind::Call(invocation),
             ty: actual,
             origin,
         };
-        self.convert_and_store(value, ty, store)
+        if !changes {
+            return self.convert_and_store(value, ty, store);
+        }
+        out.extend(access.before);
+        match self.ctx.out.types[actual] {
+            i::Type::Void => {
+                out.push(stmt(i::StmtKind::Expr(value), origin));
+                out.extend(access.after);
+                self.void_marker(ty, origin)
+            }
+            i::Type::Never => value,
+            _ => {
+                let value = self.field_value(value, out);
+                out.extend(access.after);
+                if value.ty == ty && store {
+                    value
+                } else {
+                    self.convert_and_store(value, ty, store)
+                }
+            }
+        }
+    }
+
+    fn root_type(&self, root: i::Root) -> i::TypeId {
+        match root {
+            i::Root::Local(local) => self.locals[local].ty,
+            i::Root::State(item) => self.ctx.out.state_type(item),
+        }
+    }
+
+    /// An `&` argument (VAL6). A value that the callee can reach by its name, or that lies inside an optional,
+    /// goes in and out through a variable of the caller.
+    fn mut_argument(
+        &mut self,
+        source: h::ExprId,
+        callee: h::DefId,
+        out: &mut Vec<i::Stmt>,
+        access: &mut Access,
+    ) -> i::Arg {
+        self.payload_copy_sites(source);
+        let mut place = if let Some(place) = self.chain_places.get(&source) {
+            place.clone()
+        } else {
+            self.place(source, out)
+        };
+        let root = self.root_type(place.root);
+        let mut ty = self.ctx.out.projected_type(root, &place.steps);
+        let passed = self.ctx.type_ids[self.typed.exprs[source].index()];
+        if self.typed.narrowed[source] && ty != passed {
+            push_unwrap(&mut place, self.typed.store_narrowed[source]);
+            ty = passed;
+        }
+        let shared = matches!(place.root, i::Root::State(_))
+            && !self.ctx.facts.free.contains(&h::FnKey::Def(callee));
+        if !shared && !matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
+            return i::Arg::Mut(place, i::MutPass::InPlace);
+        }
+        let origin = i::Origin::Made(self.spans.exprs[source]);
+        let value = i::Expr {
+            kind: i::ExprKind::Use {
+                place: place.clone(),
+                how: i::Use::Read,
+            },
+            ty,
+            origin,
+        };
+        let held = self.temp(value, &mut access.before);
+        let i::ExprKind::Use {
+            place: variable, ..
+        } = &held.kind
+        else {
+            unreachable!("a temporary")
+        };
+        let variable = variable.clone();
+        while matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
+            place.steps.pop();
+        }
+        let mark = if self.ctx.out.classes[held.ty] == i::TypeClass::Plain {
+            i::StoreMark::Plain
+        } else {
+            i::StoreMark::Move
+        };
+        access.after.push(stmt(
+            i::StmtKind::Assign {
+                place,
+                op: None,
+                value: i::Expr {
+                    kind: i::ExprKind::Use {
+                        place: variable.clone(),
+                        how: i::Use::Store(mark),
+                    },
+                    ty: held.ty,
+                    origin,
+                },
+                mark: self::mark(false, false),
+                scratch: i::Scratch::default(),
+            },
+            origin,
+        ));
+        i::Arg::Mut(variable, i::MutPass::InPlace)
     }
 
     #[inline(never)]
@@ -4062,19 +4193,7 @@ impl<'a, 'b> Function<'a, 'b> {
             } else {
                 self.place(receiver, out)
             };
-            let root_ty = match target.root {
-                i::Root::Local(local) => self.locals[local].ty,
-                i::Root::State(reference) => match reference {
-                    i::ItemRef::Own(item) => match &self.ctx.out.items[item.index()].kind {
-                        i::ItemKind::State(state) => state.ty,
-                        _ => unreachable!(),
-                    },
-                    i::ItemRef::Other(item) => match self.ctx.out.others[item].kind {
-                        i::OtherKind::State { ty, .. } => ty,
-                        _ => unreachable!(),
-                    },
-                },
-            };
+            let root_ty = self.root_type(target.root);
             let collection_ty = self.ctx.out.projected_type(root_ty, &target.steps);
             if matches!(self.ctx.out.types[collection_ty], i::Type::Optional(_))
                 && self.typed.narrowed[receiver]
@@ -4523,19 +4642,7 @@ impl<'a, 'b> Function<'a, 'b> {
             } else {
                 self.place(receiver, out)
             };
-            let root_ty = match target.root {
-                i::Root::Local(local) => self.locals[local].ty,
-                i::Root::State(reference) => match reference {
-                    i::ItemRef::Own(item) => match &self.ctx.out.items[item.index()].kind {
-                        i::ItemKind::State(state) => state.ty,
-                        _ => unreachable!(),
-                    },
-                    i::ItemRef::Other(item) => match self.ctx.out.others[item].kind {
-                        i::OtherKind::State { ty, .. } => ty,
-                        _ => unreachable!(),
-                    },
-                },
-            };
+            let root_ty = self.root_type(target.root);
             let mut array = self.ctx.out.projected_type(root_ty, &target.steps);
             if let i::Type::Optional(inner) = self.ctx.out.types[array]
                 && self.typed.narrowed[receiver]
@@ -6586,6 +6693,12 @@ fn check_indexed_unwraps(place: &mut i::Place) {
             i::Step::Unwrap { proved } if indexed => *proved = false,
             _ => {}
         }
+    }
+}
+fn written_mode(written: h::Written) -> i::ParamMode {
+    match written {
+        h::Written::Mut => i::ParamMode::Mut,
+        h::Written::Plain => i::ParamMode::Read,
     }
 }
 fn push_unwrap(place: &mut i::Place, proved: bool) {

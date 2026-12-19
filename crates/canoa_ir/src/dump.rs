@@ -81,6 +81,7 @@ pub fn dump(ir: &FileIr) -> String {
                                 match p.mode {
                                     ParamMode::Read => "read",
                                     ParamMode::Owned => "owned",
+                                    ParamMode::Mut => "mut",
                                 },
                                 d.local(p.local)
                             )

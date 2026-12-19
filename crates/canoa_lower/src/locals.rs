@@ -34,7 +34,14 @@ pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
                 if trim_never {
                     crate::never::block(&mut func.body, &ir.types, &quiet);
                 }
-                clean(&mut func.body, &mut func.locals, &quiet, swift_indices);
+                let protected = func.native_mut().into_iter().collect();
+                clean(
+                    &mut func.body,
+                    &mut func.locals,
+                    &quiet,
+                    swift_indices,
+                    protected,
+                );
                 renumber_labels(&func.body, &mut func.labels);
             }
             ItemKind::State(state) => {
@@ -42,7 +49,13 @@ pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
                     if trim_never {
                         crate::never::block(body, &ir.types, &quiet);
                     }
-                    clean(body, &mut state.locals, &quiet, swift_indices);
+                    clean(
+                        body,
+                        &mut state.locals,
+                        &quiet,
+                        swift_indices,
+                        FxHashSet::default(),
+                    );
                     renumber_labels(body, &mut state.labels);
                 }
             }
@@ -137,11 +150,11 @@ fn clean(
     locals: &mut IdVec<LocalId, Local>,
     quiet: &Quiet<'_>,
     swift_indices: bool,
+    // Writing one of these changes a value of the caller or of an array, also when nothing reads it here.
+    mut protected: FxHashSet<LocalId>,
 ) {
     let mut read = vec![0; locals.len()];
     let mut removable = vec![Vec::new(); locals.len()];
-    // Writing an element binding changes its array even when the binding is never read.
-    let mut protected = FxHashSet::default();
     let mut blocks = vec![&*body];
     while let Some(block) = blocks.pop() {
         for statement in &block.stmts {

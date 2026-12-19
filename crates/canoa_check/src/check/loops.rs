@@ -82,17 +82,37 @@ impl BodyCheck<'_, '_> {
         let Some(place) = self.loop_place(over) else {
             return;
         };
-        let name = match place.root {
-            Res::Local(local) => self.name(self.body.locals[local].name).to_string(),
-            Res::Def(def) => self.sigs.defs[&def].name.to_string(),
-            _ => return,
-        };
+        let name = self.place_name(&place);
         let variable = match self.body.pats[pat] {
             Pat::Bind(local) => self.name(self.body.locals[local].name).to_string(),
             _ => return,
         };
-        let mut statements = body.to_vec();
-        let mut expressions = Vec::new();
+        for id in self.overlapping_uses(&place, body.to_vec(), Vec::new()) {
+            let mut diagnostic = diag(
+                "X3",
+                self.spans.exprs[id],
+                format!("`{name}` is in use by this loop."),
+            );
+            diagnostic.labels.push(label(
+                self.file,
+                self.spans.exprs[over],
+                format!("the loop changes `{name}` here"),
+            ));
+            diagnostic.notes.push(format!(
+                "Use `{variable}`, or loop over `0..<{name}.length`."
+            ));
+            self.diagnostics.push(diagnostic);
+        }
+    }
+
+    /// The expressions of some code that use a place which overlaps `place`.
+    fn overlapping_uses(
+        &self,
+        place: &LoopPlace,
+        mut statements: Vec<StmtId>,
+        mut expressions: Vec<ExprId>,
+    ) -> Vec<ExprId> {
+        let mut found = Vec::new();
         while !statements.is_empty() || !expressions.is_empty() {
             while let Some(id) = statements.pop() {
                 match &self.body.stmts[id] {
@@ -128,21 +148,8 @@ impl BodyCheck<'_, '_> {
             }
             if let Some(id) = expressions.pop() {
                 if let Some(used) = self.loop_place(id) {
-                    if place.overlaps(&used) {
-                        let mut diagnostic = diag(
-                            "X3",
-                            self.spans.exprs[id],
-                            format!("`{name}` is in use by this loop."),
-                        );
-                        diagnostic.labels.push(label(
-                            self.file,
-                            self.spans.exprs[over],
-                            format!("the loop changes `{name}` here"),
-                        ));
-                        diagnostic.notes.push(format!(
-                            "Use `{variable}`, or loop over `0..<{name}.length`."
-                        ));
-                        self.diagnostics.push(diagnostic);
+                    if self.overlap(place, &used) {
+                        found.push(id);
                     }
                     // Receiver prefixes are not independent uses: box.other may
                     // be disjoint from box.items. Index operands still are uses.
@@ -169,6 +176,151 @@ impl BodyCheck<'_, '_> {
                     expressions.extend(narrow::expression_children(&self.body.exprs[id]));
                 }
             }
+        }
+        found
+    }
+
+    /// `overlap` of values-and-ownership 4.3. The only shared roots are the top-level variables: a lambda
+    /// value that shares a local is not supported yet.
+    fn overlap(&self, a: &LoopPlace, b: &LoopPlace) -> bool {
+        a.overlaps(b)
+            || a.root == b.root
+                && matches!(a.root, Res::Def(def) if matches!(self.sigs.defs[&def].kind, DefKind::Let(_)))
+    }
+
+    /// The argument of an `&` parameter: a place of exactly the type of the parameter (types 6.4, 7.3).
+    pub(super) fn mut_argument(&mut self, argument: &Arg, parameter: &str, want: TypeId) {
+        let value = arg_expr(argument);
+        let span = self.spans.exprs[value];
+        let got = self.value(value, None);
+        if !matches!(argument, Arg::Mut(_)) {
+            let mut diagnostic = diag(
+                "amp-missing",
+                span,
+                format!("`{parameter}` is an `&` parameter. Write `&` before the argument."),
+            );
+            diagnostic.fixes.push(fix(
+                self.file,
+                "Write `&`",
+                true,
+                vec![(Span::new(span.start, span.start), "&".into())],
+            ));
+            self.diagnostics.push(diagnostic);
+            return;
+        }
+        // A test of the place does not change the type that the variable has.
+        if got != want && self.out.narrowed[value] && self.table.optional(got) == want {
+            self.out.exprs[value] = want;
+            self.out.uncoerced[value] = want;
+        } else if got != want
+            && !matches!(self.table.values[got], TypeData::Error)
+            && !matches!(self.table.values[want], TypeData::Error)
+        {
+            let (got, want) = (
+                self.table.text(got, self.sigs),
+                self.table.text(want, self.sigs),
+            );
+            self.error(
+                "type-mismatch",
+                span,
+                format!(
+                    "`{parameter}` has the type `{want}`, and this place has the type `{got}`."
+                ),
+            );
+            return;
+        }
+        self.write_place(value, true);
+    }
+
+    /// X1 and X2: the `&` places of one call are apart, and no lambda of the call uses one.
+    pub(super) fn check_accesses(
+        &mut self,
+        callee: ExprId,
+        args: &[Arg],
+        params: &[crate::ParamTy],
+        changes_receiver: bool,
+    ) {
+        let receiver = match self.body.exprs[callee] {
+            Expr::Member { receiver, .. } if changes_receiver => Some(receiver),
+            _ => None,
+        };
+        let mut accesses: Vec<(ExprId, LoopPlace)> = Vec::new();
+        for id in receiver
+            .into_iter()
+            .chain(
+                args.iter()
+                    .zip(params)
+                    .filter_map(|(arg, param)| match arg {
+                        Arg::Mut(value) if param.written == crate::Written::Mut => Some(*value),
+                        _ => None,
+                    }),
+            )
+        {
+            let Some(place) = self.loop_place(id) else {
+                continue;
+            };
+            if let Some((first, other)) = accesses
+                .iter()
+                .find(|(_, other)| self.overlap(other, &place))
+            {
+                let name = self.place_name(&place);
+                let mut diagnostic = diag(
+                    "X1",
+                    self.spans.exprs[id],
+                    format!("`{name}` is passed with `&` twice in one call."),
+                );
+                diagnostic.labels.push(label(
+                    self.file,
+                    self.spans.exprs[*first],
+                    format!("first `&` access to `{name}`"),
+                ));
+                if place.steps.contains(&Step::Index) && other.steps.contains(&Step::Index) {
+                    diagnostic.notes.push(format!("Two elements of `{name}` count as one place; the check does not compare indexes."));
+                }
+                diagnostic
+                    .notes
+                    .push("Split the call into two statements.".into());
+                self.diagnostics.push(diagnostic);
+            }
+            accesses.push((id, place));
+        }
+        if accesses.is_empty() {
+            return;
+        }
+        for argument in args {
+            let lambda = arg_expr(argument);
+            let Expr::Lambda { body, .. } = self.body.exprs[lambda] else {
+                continue;
+            };
+            for (access, place) in &accesses {
+                for id in self.overlapping_uses(place, Vec::new(), vec![body]) {
+                    // One mistake gives one diagnostic: the capture is also one that has no lowering yet.
+                    self.diagnostics.withdraw_unsupported(self.spans.exprs[id]);
+                    let name = self.place_name(place);
+                    let mut diagnostic = diag(
+                        "X2",
+                        self.spans.exprs[id],
+                        format!("This lambda uses `{name}` while `{name}` is passed with `&`."),
+                    );
+                    diagnostic.labels.push(label(
+                        self.file,
+                        self.spans.exprs[*access],
+                        format!("`{name}` is passed with `&` here"),
+                    ));
+                    diagnostic
+                        .notes
+                        .push("Read it into a `const` before the call.".into());
+                    self.diagnostics.push(diagnostic);
+                }
+            }
+        }
+    }
+
+    fn place_name(&self, place: &LoopPlace) -> String {
+        match place.root {
+            Res::Local(local) => self.name(self.body.locals[local].name).to_string(),
+            Res::Def(def) => self.sigs.defs[&def].name.to_string(),
+            _ => unreachable!("the root of a place"),
         }
     }
 }

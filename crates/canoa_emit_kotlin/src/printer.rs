@@ -895,13 +895,14 @@ impl Printer<'_> {
                 format!(": {}", self.type_name(self.ty(func.result)))
             }
         ));
+        let native_mut = func.native_mut();
         let fx = Fx {
             locals: &func.locals,
             labels: &func.labels,
             result: func.result,
             lazy: false,
             self_local: func.method.then(|| func.params[0].local),
-            native_mut: &[],
+            native_mut: &native_mut,
             block_labels: &[],
         };
         let param_slice = if func.method {
@@ -911,6 +912,7 @@ impl Printer<'_> {
         };
         let changed: Vec<String> = param_slice
             .iter()
+            .filter(|param| param.mode != canoa_ir::ParamMode::Mut)
             .map(|param| &func.locals[param.local])
             .filter(|local| local.changed)
             .map(|local| spell(&local.name))
@@ -2070,8 +2072,12 @@ impl Printer<'_> {
         };
         let arg_start = if let Some(decl) = func.owner {
             if func.method {
-                let receiver = call.args[0].as_value().expect("value argument");
-                self.operand(w, fx, Opd::Expr(receiver), Ctx::Tight);
+                match &call.args[0] {
+                    Arg::Value(receiver) => {
+                        self.operand(w, fx, Opd::Expr(receiver), Ctx::Tight);
+                    }
+                    Arg::Mut(place, _) => w.text(&self.access(fx, place, false)),
+                }
                 w.text(".");
                 w.text(&self.callee_name(item));
                 1
@@ -2099,11 +2105,17 @@ impl Printer<'_> {
         w.text("(");
         let mut has_arg = false;
         for (argument, param) in call.args[arg_start..].iter().zip(&func.params[arg_start..]) {
-            let value = argument.as_value().expect("value argument");
             if has_arg {
                 w.text(", ");
             }
             has_arg = true;
+            let value = match argument {
+                Arg::Value(value) => value,
+                Arg::Mut(place, _) => {
+                    w.text(&self.access(fx, place, false));
+                    continue;
+                }
+            };
             let want = func.locals[param.local].ty;
             self.value(w, fx, value, self.ty(want));
         }

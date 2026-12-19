@@ -431,7 +431,7 @@ impl Module<'_> {
     }
 }
 
-fn walk_block(block: &mut i::Block, visit: &mut impl FnMut(&mut i::Expr)) {
+pub(crate) fn walk_block(block: &mut i::Block, visit: &mut impl FnMut(&mut i::Expr)) {
     for statement in &mut block.stmts {
         match &mut statement.kind {
             i::StmtKind::Let {

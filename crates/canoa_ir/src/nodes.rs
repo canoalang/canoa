@@ -354,6 +354,25 @@ impl FileIr {
             .is_some_and(|variants| variants.iter().all(|variant| variant.fields.is_empty()))
     }
 
+    /// Whether TypeScript and Kotlin pass an `&` value of the type by itself (VAL6).
+    pub fn passes_itself(&self, ty: TypeId) -> bool {
+        (matches!(self.types[ty], Type::Array(_)) || self.record_fields(ty).is_some())
+            && self.classes[ty] != TypeClass::Plain
+    }
+
+    pub fn state_type(&self, item: ItemRef) -> TypeId {
+        match item {
+            ItemRef::Own(id) => match &self.items[id.0 as usize].kind {
+                ItemKind::State(state) => state.ty,
+                _ => unreachable!("a state item"),
+            },
+            ItemRef::Other(id) => match self.others[id].kind {
+                OtherKind::State { ty, .. } => ty,
+                _ => unreachable!("a state item"),
+            },
+        }
+    }
+
     pub fn record_fields(&self, ty: TypeId) -> Option<Vec<RecordField<'_>>> {
         let count = match &self.types[ty] {
             Type::Named { decl, .. } => {
@@ -787,6 +806,17 @@ pub struct CapSet {
     pub json: bool,
 }
 
+impl Func {
+    /// The `&` parameters that the target passes by themselves.
+    pub fn native_mut(&self) -> Vec<LocalId> {
+        self.params
+            .iter()
+            .filter(|param| param.mode == ParamMode::Mut)
+            .map(|param| param.local)
+            .collect()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Param {
     pub local: LocalId,
@@ -799,6 +829,8 @@ pub enum ParamMode {
     Read,
     /// Stored on every path (VAL5).
     Owned,
+    /// `&` (VAL6). `legalize` leaves it only where the target changes the caller's value itself.
+    Mut,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

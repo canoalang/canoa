@@ -1182,6 +1182,17 @@ impl BodyDiagnostics {
     fn is_empty(&self) -> bool {
         self.iter().next().is_none()
     }
+    fn withdraw_unsupported(&mut self, span: Span) {
+        let code = crate::diag::row("not-supported-yet").0;
+        for entry in &mut self.entries {
+            if entry
+                .as_ref()
+                .is_some_and(|found| found.code == code && found.span == span)
+            {
+                *entry = None;
+            }
+        }
+    }
     fn finish(self) -> Vec<Diagnostic> {
         self.entries.into_iter().flatten().collect()
     }
@@ -1888,6 +1899,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     d.fixes.push(fix(self.file, "Write a lambda", false, vec![(span, fix_text)]));
                 }
                 self.diagnostics.push(d);
+            } else if let Some(Res::Def(def)) = self.out.res[id]
+                && let DefKind::Fn { params, .. } = &self.sigs.defs[&def].kind
+                && params
+                    .iter()
+                    .any(|param| param.written == crate::Written::Mut)
+            {
+                let name = &self.sigs.defs[&def].name;
+                self.error(
+                    "amp-function-value",
+                    span,
+                    format!("`{name}` has an `&` parameter and cannot be used as a value."),
+                );
             } else {
                 self.diagnostics.push(unsupported(span, "A function value"));
             }
@@ -4206,9 +4229,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.event(id, EventKind::Call);
             return result;
         }
-        if intrinsic.is_some_and(|key| {
-            key.starts_with("array.") || key.starts_with("map.") || key.starts_with("set.")
-        }) && let Some(def) = def
+        if let Some(def) = def
             && matches!(
                 self.sigs.defs[&def].kind,
                 DefKind::Fn {
@@ -4403,6 +4424,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 continue;
             }
+            let by_reference = param_sigs
+                .and_then(|sigs| sigs.get(n))
+                .filter(|sig| sig.written == crate::Written::Mut);
+            if let Some(sig) = by_reference {
+                self.mut_argument(arg, &sig.name, params[n]);
+                continue;
+            }
             if !matches!(arg, Arg::Value(_)) {
                 let (code, message) = if matches!(arg, Arg::Mut(_)) {
                     ("amp-not-expected", "This argument is a value, without `&`.")
@@ -4450,6 +4478,21 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         {
             self.call_fact((FnKey::Def(def), span));
         }
+        let changes_receiver = def.is_some_and(|def| {
+            matches!(
+                self.sigs.defs[&def].kind,
+                DefKind::Fn {
+                    receiver: Some(crate::Written::Mut),
+                    ..
+                }
+            )
+        });
+        self.check_accesses(
+            callee,
+            &args,
+            param_sigs.unwrap_or_default(),
+            changes_receiver,
+        );
         if intrinsic == Some("int.div")
             && args
                 .first()
@@ -5658,7 +5701,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.error(
                 if mutating { "X6" } else { "not-a-place" },
                 self.spans.exprs[id],
-                "The left side of `=` is not a place.",
+                if mutating {
+                    "This value is a temporary. Store it in a `let` first."
+                } else {
+                    "The left side of `=` is not a place."
+                },
             );
             return;
         }

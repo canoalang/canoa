@@ -1065,11 +1065,12 @@ impl<'a> Printer<'a> {
             !func.is_async,
             "the TypeScript printer of M1 prints no `async` function"
         );
+        let native_mut = func.native_mut();
         let fx = Fx {
             locals: &func.locals,
             labels: Some(&func.labels),
             element_places: &[],
-            native_mut: &[],
+            native_mut: &native_mut,
         };
         Self::export_keyword(w, func.vis, &eff_name);
         w.text("function ");
@@ -3069,11 +3070,13 @@ impl<'a> Printer<'a> {
     fn args(&self, w: &mut CodeWriter, fx: Fx, call: &Call) {
         w.text("(");
         for (index, argument) in call.args.iter().enumerate() {
-            let value = argument.as_value().expect("value argument");
             if index > 0 {
                 w.text(", ");
             }
-            self.expr(w, fx, value);
+            match argument {
+                Arg::Value(value) => self.expr(w, fx, value),
+                Arg::Mut(place, _) => w.append(&self.read_place(fx, place)),
+            }
         }
         for (index, argument) in call.hidden.iter().enumerate() {
             if !call.args.is_empty() || index != 0 {

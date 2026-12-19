@@ -1,0 +1,9 @@
+export fn set<T>(&slot: T, value: T): T {
+  const old = slot
+  slot = value
+  return old
+}
+export fn pushTwice<T>(&items: T[], item: T) {
+  items.push(item)
+  items.push(item)
+}

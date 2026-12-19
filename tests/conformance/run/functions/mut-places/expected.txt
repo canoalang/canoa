@@ -1,0 +1,23 @@
+6
+{ size: { w: 0, h: 8 }, label: "b+", note: null, other: { w: 8, h: 1 } }
+<b+> <n>
+<<b+>+> { w: 3, h: 8 } { w: 13, h: 8 } 2
+7 [7, 8, 7, 40]
+w ["x", "w"]
+{ w: 0, h: 8 }
+{ w: 9, h: 9 }
+rest 5 first 1
+12
+-1
+12
+7
+[[1, 4, 8], [4, 8]] 5
+7 t
+false 7
+7 50
+30
+10
+-10
+3
+{ size: { w: 15, h: 1 }, label: "<s+>", note: null, other: { w: 0, h: 0 } }
+-24

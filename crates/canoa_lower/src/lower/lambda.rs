@@ -109,10 +109,20 @@ fn inlined(
     captures(body, typed, spans, lambda)
         .into_iter()
         .any(|local| {
-            matches!(body.locals[local].kind, h::LocalKind::Let)
+            changes(body, local)
                 || matches!(types.types[typed.locals[local]], h::TypeData::Fn { .. })
                 || bound_lambda(body, local).is_some()
         })
+}
+
+/// Whether a lambda that names the local sees, or makes, later changes of it.
+fn changes(body: &h::Body, local: h::LocalId) -> bool {
+    matches!(
+        body.locals[local].kind,
+        h::LocalKind::Let
+            | h::LocalKind::Param(h::Written::Mut)
+            | h::LocalKind::LoopVar { in_place: true }
+    )
 }
 
 /// The lambda that a `const` names.
@@ -345,7 +355,7 @@ impl Function<'_, '_> {
 
     /// A capture without a snapshot: a variable that can change, or a function value.
     fn names_variable(&self, source: h::LocalId) -> bool {
-        matches!(self.body.locals[source].kind, h::LocalKind::Let)
+        changes(self.body, source)
             || matches!(
                 self.ctx.types.types[self.typed.locals[source]],
                 h::TypeData::Fn { .. }

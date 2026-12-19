@@ -503,6 +503,9 @@ impl<'a> Builder<'a> {
             && let Some(list) = list
         {
             for param in self.syn.children(list) {
+                if self.kind(param) == K::Param && self.token(param, K::Amp).is_some() {
+                    self.later(param, "An `&` parameter of a public function");
+                }
                 if let Some(pattern) = self.child(param, is_pattern_kind)
                     && self.kind(pattern) != K::BindPattern
                 {
@@ -732,7 +735,6 @@ impl<'a> Builder<'a> {
         Vec<ParamText>,
         Vec<ParamPattern>,
     ) {
-        let user = !self.prelude;
         let mut receiver = None;
         let mut decls = Vec::new();
         let mut texts = Vec::new();
@@ -748,9 +750,6 @@ impl<'a> Builder<'a> {
             };
             if let Some(t) = self.token(param, K::SelfKw) {
                 if in_impl && i == 0 {
-                    if written == Written::Mut && user {
-                        self.later(param, "A `&self` method");
-                    }
                     receiver = Some(written);
                 } else {
                     let span = self.syn.tok_span(t);
@@ -766,9 +765,6 @@ impl<'a> Builder<'a> {
             let rest = self.token(param, K::Dot3).is_some();
             let optional = self.token(param, K::Question).is_some();
             let default = self.node_after(param, K::Eq);
-            if user && written == Written::Mut {
-                self.later(param, "An `&` parameter");
-            }
             let pattern = self.child(param, is_pattern_kind);
             let name_token = pattern
                 .filter(|&p| self.kind(p) == K::BindPattern)
