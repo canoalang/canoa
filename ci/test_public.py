@@ -80,13 +80,75 @@ public fn first(page: Page<Todo>): string { return `${page.items[0].title} ${pag
 public fn shift(&point: Point, by: int) { point.x += by }
 public fn parse(text: string): Result<int, string> { return text == "" ? .Err("empty") : .Ok(1) }
 public async fn size(list: int[]): int { return list.length }
+
+public type Button = { label: string, press: (todo: Todo) => int }
+let kept: ((n: int) => int)? = null
+
+public fn each(list: int[], act: (n: int) => int): int {
+  let sum = 0
+  for (const n of list) { sum += act(n) }
+  return sum
+}
+public fn find(list: Todo[], test: (todo: Todo) => bool): Todo? {
+  for (const todo of list) { if (test(todo)) { return todo } }
+  return null
+}
+public fn keep(act: ((n: int) => int)?) { kept = act }
+public fn fire(n: int): int { return kept == null ? 0 : kept(n) }
+public fn adder(by: int): (n: int) => int { return (n) => n + by }
+public fn maybe_adder(by: int?): ((n: int) => int)? {
+  if (by == null) { return null }
+  return adder(by)
+}
+public fn press(button: Button, id: int): int { return button.press({ id, title: button.label }) }
+public fn button(label: string): Button { return { label, press: (todo) => todo.id } }
+public fn twice(act: (run: (n: int) => int) => int): int { return act((n) => n * 2) }
+public async fn wait(act: async (n: int) => int): int { return await act(2) }
+public async fn later(by: int): (n: int) => int { return (n) => n + by }
+public fn describe(error: Error): string { return error.message }
+public fn fail(text: string): Error { return Error(text) }
+public fn load(ok: bool): Result<int, Error> { return ok ? .Ok(1) : .Err(Error("no")) }
+
+public enum Mode { On, Off(reason: string) }
+impl Mode {
+  fn toggle(&self) { self = match (self) { .On => .Off("t"), .Off(_) => .On } }
+  fn set(&self, text: string): bool {
+    self = .Off(text)
+    return true
+  }
+}
+public fn bump(&n: int) { n += 1 }
+public fn trade(&a: int, &b: int): int {
+  const old = a
+  a = b
+  b = old
+  return a - b
+}
+public fn tail(&s: string) { s += "x" }
+public fn cut(&s: string, &n: int?): string? {
+  n = (n ?? 0) + 1
+  s += "y"
+  return s == "y" ? null : s
+}
+public fn fill(&list: int[]?, &pair: [int, string]) {
+  if (list != null) { list.push(pair[0]) } else { list = [1] }
+  pair = [pair[0] + 1, pair[1]]
+}
+public fn next_adder(&n: int): (by: int) => int {
+  n += 1
+  return (by) => by + 1
+}
+public async fn tick(&n: int): int {
+  n += 1
+  return n * 2
+}
 '''
 TYPES_EXPECTED = (
-    '1:Ada 2:Lin\n1 of 2 done\n2:Bob\n0:blank\n10\n5 none\na 7\n2 1 3\n2\n0 12 1\nright\nAda 0\n4\n1 empty\n3\n')
+    '1:Ada 2:Lin\n1 of 2 done\n2:Bob\n0:blank\n10\n5 none\na 7\n2 1 3\n2\n0 12 1\nright\nAda 0\n4\n1 empty\n3\n12 Bob\n0 14 0\n7 9 true\n5 6 8 4 9\nbad worse no\nt true u\n2 1 5 -4\nax y 5\n1 2 1\n3 8 4 8\n')
 EXPECTED = 'ready\nHello, Ada\n42\n1.5\ntrue\n255 -3 4000000000 -5 18446744073709551615\n0\n0.05000000074505806\n98\n2 7 9\nnote 7\n'
 
 
-def check(binary, node, rustc, swiftc, java, kotlin_lib, targets):
+def check(binary, node, cargo, swiftc, java, kotlin_lib, targets):
     with tempfile.TemporaryDirectory(prefix='canoa-public-') as folder:
         root = Path(folder)
         (root / 'src').mkdir()
@@ -126,6 +188,21 @@ const counts = todos.count(["x", "y", "x"]); console.log(counts.get("x"), counts
 const center = { x: 1, y: 2 }; console.log(todos.area({ kind: "Dot" }), todos.area({ kind: "Circle", center, radius: 2 }), todos.area({ kind: "Poly", points: [center], align: undefined }));
 console.log(todos.flip("left")); console.log(todos.first({ items: list })); todos.shift(center, 3); console.log(center.x);
 console.log(todos.parse("a").value, todos.parse("").error); console.log(await todos.size([1, 2, 3]));
+console.log(todos.each([1, 2, 3], n => n * 2), todos.find(list, todo => todo.id === 2).title);
+console.log(todos.fire(7), (todos.keep(n => n * 2), todos.fire(7)), (todos.keep(null), todos.fire(7)));
+console.log(todos.adder(3)(4), todos.maybeAdder(4)(5), todos.maybeAdder(null) === undefined);
+console.log(todos.press({ label: "x", press: todo => todo.id }, 5), todos.button("y").press({ id: 6, title: "" }), todos.twice(run => run(4)), await todos.wait(async n => n * 2), (await todos.later(4))(5));
+console.log(todos.describe(todos.fail("bad")), todos.describe({ name: "Error", message: "worse" }), todos.load(false).error.message);
+let mode = todos.Mode_toggle({ kind: "On" }); const set = todos.Mode_set(mode, "u"); console.log(mode.reason, set.result, set.p0.reason);
+const traded = todos.trade(5, 1); console.log(todos.bump(1), traded.p0, traded.p1, traded.result);
+const cut = todos.cut("", 4); console.log(todos.tail("a"), cut.p0, cut.p1); assert.equal(cut.result, undefined);
+const filled = todos.fill(null, [1, "p"]); const again = todos.fill(filled.p0, filled.p1); console.log(again.p0.join(" "), again.p1[0] - 2);
+const made = todos.nextAdder(2); const ticked = await todos.tick(3); console.log(made.p0, made.result(7), ticked.p0, ticked.result);
+for (const bad of [() => todos.bump(0.5), () => todos.cut("", 0.5), () => todos.fill([0.5], [1, ""]), () => todos.nextAdder(1).result(0.5)])
+  assert.throws(bad, error => error.message.includes("conversion out of range"));
+for (const bad of [() => todos.each([1], () => 0.5), () => todos.adder(1)(0.5), () => todos.maybeAdder(1)(0.5), () => todos.twice(run => run(0.5)), () => (todos.keep(() => 0.5), todos.fire(1))])
+  assert.throws(bad, error => error.message.includes("conversion out of range"));
+await assert.rejects(() => todos.wait(async () => 0.5), error => error.message.includes("conversion out of range"));
 assert.equal(todos.maybe(null), undefined); assert.ok(Object.is(todos.maybe(-0), 0)); assert.equal(todos.word("\ud800"), "\ufffd");
 for (const bad of [() => todos.total([[1], [1.5]]), () => todos.maybe(1.5), () => todos.sumMap(new Map([["a", NaN]])), () => todos.swap([1.5, "a"]), () => todos.progress([{ ...ada, id: 0.5 }]),
   () => todos.Todo_label({ ...ada, id: 0.5 }), () => todos.first({ items: [{ ...ada, id: 0.5 }] }), () => todos.area({ kind: "Circle", center: { x: 1, y: 0.5 }, radius: 1 }), () => todos.shift({ x: 0.5, y: 0 }, 1)])
@@ -138,6 +215,7 @@ await assert.rejects(() => todos.size([1.5]), error => error.message.includes("c
                 entry = output / 'entry.rs'
                 entry.write_text('''include!("cn_root.rs");
 fn main() {
+    canoa::cn_isolate();
     std::panic::set_hook(Box::new(|_| {}));
     let trap = std::panic::catch_unwind(|| canoa::api::sum(i64::MAX, 0)).unwrap_err();
     assert_eq!(trap.downcast_ref::<canoa::cn_rt::CnTrap>().unwrap().line, "canoa: trap: conversion out of range");
@@ -154,6 +232,7 @@ fn main() {
 }
 fn types() {
     use canoa::todos::*;
+    use std::rc::Rc;
     let mut list = Vec::new();
     let ada = add_todo(&mut list, "Ada"); add_todo(&mut list, "Lin"); println!("{} {}", list[0].label(), list[1].label());
     list[0].done = true; assert!(!ada.done); println!("{}", progress(&list));
@@ -164,8 +243,20 @@ fn types() {
     let mut center = Point { x: 1, y: 2 }; println!("{} {} {}", area(&Shape::Dot), area(&Shape::Circle { center: center.clone(), radius: 2.0 }), area(&Shape::Poly { points: vec![center.clone()], align: None }));
     println!("{}", flip(Align::Left).raw()); println!("{}", first(&Page { items: list, next: None })); shift(&mut center, 3); println!("{}", center.x);
     println!("{} {}", parse("a").unwrap(), parse("").unwrap_err()); println!("{}", now(size(&[1, 2, 3])));
-    for call in [|| { total(&[vec![1], vec![i64::MAX]]); }, || { maybe(Some(i64::MAX)); }, || { swap(&(i64::MAX, String::new())); }, || { Todo { id: i64::MAX, title: String::new(), done: false, note: None }.label(); },
-        || { area(&Shape::Circle { center: Point { x: 0, y: i64::MIN }, radius: 1.0 }); }, || { shift(&mut Point { x: i64::MAX, y: 0 }, 1); }, || { now(size(&[i64::MAX])); }] {
+    let list = [Todo { id: 2, title: "Bob".to_string(), done: false, note: None }];
+    println!("{} {}", each(&[1, 2, 3], Rc::new(|n| n * 2)), find(&list, Rc::new(|todo| todo.id == 2)).unwrap().title);
+    let idle = fire(7); keep(Some(Rc::new(|n| n * 2))); let doubled = fire(7); keep(None); println!("{idle} {doubled} {}", fire(7));
+    println!("{} {} {}", adder(3)(4), maybe_adder(Some(4)).unwrap()(5), maybe_adder(None).is_none());
+    println!("{} {} {} {} {}", press(&Button { label: "x".to_string(), press: Rc::new(|todo| todo.id) }, 5), (button("y").press)(&Todo::blank(6)), twice(Rc::new(|run| run(4))), now(wait(Rc::new(|n| Box::pin(async move { n * 2 })))), now(later(4))(5));
+    println!("{} {} {}", describe(&fail("bad")), describe(&canoa::cn_rt::CnError::new("worse")), load(false).unwrap_err().message);
+    let mut mode = Mode::On; mode.toggle(); let Mode::Off { reason } = mode.clone() else { panic!() }; print!("{reason} {} ", mode.set("u")); let Mode::Off { reason } = mode else { panic!() }; println!("{reason}");
+    let (mut n, mut a, mut b) = (1, 5, 1); bump(&mut n); let left = trade(&mut a, &mut b); println!("{n} {a} {b} {left}");
+    let (mut s, mut empty, mut n) = ("a".to_string(), String::new(), Some(4)); tail(&mut s); assert!(cut(&mut empty, &mut n).is_none()); println!("{s} {empty} {}", n.unwrap());
+    let (mut numbers, mut pair) = (None, (1, "p".to_string())); fill(&mut numbers, &mut pair); fill(&mut numbers, &mut pair); let numbers = numbers.unwrap(); println!("{} {} {}", numbers[0], numbers[1], pair.0 - 2);
+    let (mut n, mut m) = (2, 3); let made = next_adder(&mut n); let ticked = now(tick(&mut m)); println!("{n} {} {m} {ticked}", made(7));
+    for call in [|| { bump(&mut i64::MAX.clone()); }, || { cut(&mut String::new(), &mut Some(i64::MAX)); }, || { fill(&mut Some(vec![i64::MAX]), &mut (1, String::new())); }, || { total(&[vec![1], vec![i64::MAX]]); }, || { maybe(Some(i64::MAX)); }, || { swap(&(i64::MAX, String::new())); }, || { Todo { id: i64::MAX, title: String::new(), done: false, note: None }.label(); },
+        || { area(&Shape::Circle { center: Point { x: 0, y: i64::MIN }, radius: 1.0 }); }, || { shift(&mut Point { x: i64::MAX, y: 0 }, 1); }, || { now(size(&[i64::MAX])); },
+        || { each(&[1], Rc::new(|_| i64::MAX)); }, || { adder(1)(i64::MAX); }, || { maybe_adder(Some(1)).unwrap()(i64::MAX); }, || { twice(Rc::new(|run| run(i64::MAX))); }, || { keep(Some(Rc::new(|_| i64::MAX))); fire(1); }, || { now(wait(Rc::new(|_| Box::pin(async { i64::MAX })))); }] {
         let trap = std::panic::catch_unwind(call).unwrap_err();
         assert_eq!(trap.downcast_ref::<canoa::cn_rt::CnTrap>().unwrap().line, "canoa: trap: conversion out of range");
     }
@@ -178,8 +269,18 @@ fn now<T>(body: impl std::future::Future<Output = T>) -> T {
     }
 }
 ''', encoding='utf-8')
-                program = output / ('entry.exe' if os.name == 'nt' else 'entry')
-                run([rustc, '--edition=2024', '-D', 'warnings', entry, '-o', program], output)
+                program = output / 'target/debug' / ('entry.exe' if os.name == 'nt' else 'entry')
+                (output / 'Cargo.toml').write_text('''[package]
+name = "entry"
+version = "0.0.0"
+edition = "2024"
+[[bin]]
+name = "entry"
+path = "entry.rs"
+[dependencies]
+tokio = { version = "1.54.1", features = ["rt", "sync", "time"] }
+''', encoding='utf-8')
+                run([cargo, 'rustc', '--quiet', '--', '-D', 'warnings'], output)
                 actual = run([program], output)
             elif target == 'swift':
                 entry = output / 'entry.swift'
@@ -191,6 +292,7 @@ fn now<T>(body: impl std::future::Future<Output = T>) -> T {
     print(mix(255, -3, 4000000000, -5, UInt64.max)); print(grow(UInt64.max)); print(Double(half(0.1))); print(nextChar("a").value); print(summary([7, 8])[0], summary([7, 8])[1], sameBytes([9])[0])
     print(await fetchNote(7))
     if CommandLine.arguments.contains("--invalid-part") { _ = total([[1], [Int.max]]); fatalError("invalid integer was accepted") }
+    if CommandLine.arguments.contains("--invalid-result") { _ = each([1]) { _ in Int.max }; fatalError("invalid integer was accepted") }
     var list: [Todo] = []
     let ada = addTodo(&list, "Ada"); _ = addTodo(&list, "Lin"); print(list[0].label(), list[1].label())
     list[0].done = true; precondition(!ada.done); print(progress(list))
@@ -201,6 +303,18 @@ fn now<T>(body: impl std::future::Future<Output = T>) -> T {
     print(flip(.left).rawValue); print(first(Page(items: list, next: nil))); shift(&center, 3); print(center.x)
     guard case .ok(let value) = parse("a"), case .err(let error) = parse("") else { fatalError("parse") }
     print(value, error); print(await size([1, 2, 3]))
+    print(each([1, 2, 3]) { $0 * 2 }, find(list) { $0.id == 2 }!.title)
+    let idle = fire(7); keep { $0 * 2 }; let doubled = fire(7); keep(nil); print(idle, doubled, fire(7))
+    print(adder(3)(4), maybeAdder(4)!(5), maybeAdder(nil) == nil)
+    print(press(Button(label: "x", press: { $0.id }), 5), button("y").press(Todo.blank(6)), twice { $0(4) }, await wait { $0 * 2 }, await later(4)(5))
+    guard case .err(let failed) = load(false) else { fatalError("load") }
+    print(describe(fail("bad")), describe(CnError("worse")), failed.message)
+    var mode = Mode.on; mode.toggle(); guard case .off(let first) = mode else { fatalError("mode") }; let changed = mode.set("u")
+    guard case .off(let second) = mode else { fatalError("mode") }; print(first, changed, second)
+    var n = 1, a = 5, b = 1; bump(&n); let left = trade(&a, &b); print(n, a, b, left)
+    var s = "a", empty = "", some: Int? = 4; tail(&s); precondition(cut(&empty, &some) == nil); print(s, empty, some!)
+    var numbers: [Int]? = nil, both = CnTuple2(1, "p"); fill(&numbers, &both); fill(&numbers, &both); print(numbers![0], numbers![1], both.p0 - 2)
+    var start = 2, count = 3; let made = nextAdder(&start); let ticked = await tick(&count); print(start, made(7), count, ticked)
 } }
 ''', encoding='utf-8')
                 program = output / 'entry'
@@ -208,7 +322,7 @@ fn now<T>(body: impl std::future::Future<Output = T>) -> T {
                 actual = run([program], output)
                 run([swiftc, '-parse-as-library', '-swift-version', '6', '-warnings-as-errors', '-default-isolation', 'MainActor', *sorted(output.glob('*.swift')), '-o', program], output)
                 assert run([program], output) == EXPECTED + TYPES_EXPECTED
-                for argument in ['--invalid-int', '--invalid-part']:
+                for argument in ['--invalid-int', '--invalid-part', '--invalid-result']:
                     invalid = subprocess.run([program, argument], cwd=output, capture_output=True, text=True, timeout=20)
                     assert invalid.returncode != 0 and 'conversion out of range' in invalid.stderr, invalid.stderr[-3000:]
             else:
@@ -250,11 +364,24 @@ suspend fun types() {
     println("${example.todos.area(example.todos.Shape.Dot).toLong()} ${example.todos.area(example.todos.Shape.Circle(center, 2.0)).toLong()} ${example.todos.area(example.todos.Shape.Poly(mutableListOf(center), null)).toLong()}")
     println(example.todos.flip(example.todos.Align.Left).raw); println(example.todos.first(example.todos.Page(list, null))); example.todos.shift(center, 3L); println(center.x)
     println("${(example.todos.parse("a") as example.Result.Ok).value} ${(example.todos.parse("") as example.Result.Err).error}"); println(example.todos.size(listOf(1L, 2L, 3L)))
+    println("${example.todos.each(listOf(1L, 2L, 3L)) { it * 2 }} ${example.todos.find(list) { it.id == 2L }!!.title}")
+    val idle = example.todos.fire(7L); example.todos.keep { it * 2 }; val doubled = example.todos.fire(7L); example.todos.keep(null); println("$idle $doubled ${example.todos.fire(7L)}")
+    println("${example.todos.adder(3L)(4L)} ${example.todos.maybeAdder(4L)!!(5L)} ${example.todos.maybeAdder(null) == null}")
+    println("${example.todos.press(example.todos.Button("x") { it.id }, 5L)} ${example.todos.button("y").press(example.todos.Todo.blank(6L))} ${example.todos.twice { run -> run(4L) }} ${example.todos.wait { it * 2 }} ${example.todos.later(4L)(5L)}")
+    println("${example.todos.describe(example.todos.fail("bad"))} ${example.todos.describe(example.CnError("Error", "worse"))} ${(example.todos.load(false) as example.Result.Err).error.message}")
+    val mode = example.todos.Mode.On.let { (it as example.todos.Mode).toggle() }; val set = mode.set("u")
+    println("${(mode as example.todos.Mode.Off).reason} ${set.result} ${(set.p0 as example.todos.Mode.Off).reason}")
+    val traded = example.todos.trade(5L, 1L); println("${example.todos.bump(1L)} ${traded.p0} ${traded.p1} ${traded.result}")
+    val s = StringBuilder("a"); val empty = StringBuilder(); example.todos.tail(s); val cut = example.todos.cut(empty, 4L); check(cut.result == null); println("$s $empty ${cut.p1}")
+    val filled = example.todos.fill(null, example.CnTuple2(1L, "p")); val again = example.todos.fill(filled.p0, filled.p1); println("${again.p0!!.joinToString(" ")} ${again.p1.v0 - 2}")
+    val made = example.todos.nextAdder(2L); val ticked = example.todos.tick(3L); println("${made.p0} ${made.result(7L)} ${ticked.p0} ${ticked.result}")
     check(example.todos.total(emptyList()) == 0L && example.todos.sumMap(emptyMap()) == 0L && example.todos.letters(emptySet()) == 0L)
     check(example.todos.word("\uD800") == "\uFFFD")
     val big = Long.MAX_VALUE
     for (bad in listOf<() -> Unit>({ example.todos.total(listOf(mutableListOf(big))) }, { example.todos.maybe(big) }, { example.todos.sumMap(mapOf("a" to big)) }, { example.todos.swap(example.CnTuple2(big, "")) },
-        { example.todos.Todo(big, "", false, null).label() }, { example.todos.area(example.todos.Shape.Circle(example.todos.Point(0L, big), 1.0)) }, { example.todos.shift(example.todos.Point(big, 0L), 1L) }))
+        { example.todos.Todo(big, "", false, null).label() }, { example.todos.area(example.todos.Shape.Circle(example.todos.Point(0L, big), 1.0)) }, { example.todos.shift(example.todos.Point(big, 0L), 1L) },
+        { example.todos.bump(big) }, { example.todos.cut(StringBuilder(), big) }, { example.todos.fill(mutableListOf(big), example.CnTuple2(1L, "")) }, { example.todos.nextAdder(1L).result(big) },
+        { example.todos.each(listOf(1L)) { big } }, { example.todos.adder(1L)(big) }, { example.todos.maybeAdder(1L)!!(big) }, { example.todos.twice { run -> run(big) } }, { example.todos.keep { big }; example.todos.fire(1L) }))
         check(runCatching(bad).exceptionOrNull()?.message == "canoa: trap: conversion out of range")
     check(runCatching { example.todos.letters(setOf(0xD800)) }.exceptionOrNull()?.message == "canoa: trap: invalid char")
 }
@@ -270,10 +397,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
     parser.add_argument('--node', default=shutil.which('node'))
-    parser.add_argument('--rustc', default=shutil.which('rustc'))
+    parser.add_argument('--cargo', default=shutil.which('cargo'))
     parser.add_argument('--swiftc', default=shutil.which('swiftc'))
     parser.add_argument('--java', default=shutil.which('java'))
     parser.add_argument('--kotlin-lib', type=Path, required=True)
     parser.add_argument('--target', action='append', choices=['ts', 'rust', 'swift', 'kotlin'])
     args = parser.parse_args()
-    check(args.binary.resolve(), args.node, args.rustc, args.swiftc, args.java, args.kotlin_lib.resolve(), args.target or ['ts', 'rust', 'swift', 'kotlin'])
+    check(args.binary.resolve(), args.node, args.cargo, args.swiftc, args.java, args.kotlin_lib.resolve(), args.target or ['ts', 'rust', 'swift', 'kotlin'])

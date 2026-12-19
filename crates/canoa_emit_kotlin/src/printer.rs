@@ -113,12 +113,18 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
 /// The head of the native entry of a `public` function (`language/interop.md`, section 10.1): the module file and
 /// `print_api` print it with this one function (`toolchain/ir.md`, section 12.7).
 pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
+    let result = match (&func.entry.back, &entry_values(ir, func)[..]) {
+        (None, _) => result(ir, &ir.types[func.result]),
+        (_, []) => String::new(),
+        (_, [(_, ty)]) => result(ir, &ir.types[*ty]),
+        _ => format!(": {}", holder_name(ir, func)),
+    };
     format!(
         "{}fun {}{}{}",
         if func.is_async { "suspend " } else { "" },
         camel(&raw(&func.name)),
         params(ir, func, true),
-        result(ir, &ir.types[func.result])
+        result
     )
 }
 
@@ -184,6 +190,26 @@ pub(crate) fn type_head(ir: &FileIr, declaration: &canoa_ir::TypeDecl) -> String
     }
 }
 
+/// The values that a native entry returns. The new text of an `&string` stands in its builder (VAL6).
+fn entry_values(ir: &FileIr, func: &Func) -> Vec<(Option<usize>, TypeId)> {
+    let mut values = func.entry_values(&ir.types);
+    values.retain(|(param, ty)| param.is_none() || ir.types[*ty] != Type::String);
+    values
+}
+
+/// The class that the native entry returns in place of several values (VAL6), with its type parameters.
+fn holder_name(ir: &FileIr, func: &Func) -> String {
+    let owner = func.owner.map_or(String::new(), |owner| {
+        format!("{}_", raw(&ir.decls[owner].name))
+    });
+    let parameters: Vec<_> = func.type_params.iter().map(|p| spell(&p.name)).collect();
+    let parameters = match &parameters[..] {
+        [] => String::new(),
+        all => format!("<{}>", all.join(", ")),
+    };
+    format!("cn_holder_{owner}{}{parameters}", raw(&func.name))
+}
+
 fn member_spell(name: &Name) -> String {
     let text = raw(name);
     if matches!(text.as_str(), "equals" | "hashCode" | "toString") {
@@ -197,7 +223,14 @@ fn member_spell(name: &Name) -> String {
 fn read_only(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
     let text = kotlin_type_in(ir, ty, parameters);
     match ty {
-        Type::Optional(inner) => format!("{}?", read_only(ir, &ir.types[*inner], parameters)),
+        Type::Optional(inner)
+            if matches!(
+                ir.types[*inner],
+                Type::Array(_) | Type::Map(..) | Type::Set(_)
+            ) =>
+        {
+            format!("{}?", read_only(ir, &ir.types[*inner], parameters))
+        }
         Type::Array(_) | Type::Map(..) | Type::Set(_) => {
             text.strip_prefix("Mutable").unwrap_or(&text).into()
         }
@@ -214,12 +247,16 @@ fn params(ir: &FileIr, func: &Func, native: bool) -> String {
     };
     let mut params: Vec<String> = param_slice
         .iter()
-        .map(|param| {
+        .zip(usize::from(func.method)..)
+        .map(|(param, index)| {
             let local = &func.locals[param.local];
+            let back = func.gives_back(index);
             format!(
                 "{}: {}",
                 spell(&local.name),
-                if native && param.mode != canoa_ir::ParamMode::Mut {
+                if native && back && ir.types[local.ty] == Type::String {
+                    "StringBuilder".into()
+                } else if native && !back && param.mode != canoa_ir::ParamMode::Mut {
                     read_only(ir, &ir.types[local.ty], &func.type_params)
                 } else {
                     kotlin_type_in(ir, &ir.types[local.ty], &func.type_params)
@@ -1191,6 +1228,56 @@ impl Printer<'_> {
         }
     }
 
+    /// The end of a native entry that gives back the new values of `&` parameters (VAL6): each text goes to its
+    /// builder, and the other values to the caller.
+    fn give_back(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx<'_>,
+        func: &Func,
+        returned: &[(Option<usize>, TypeId)],
+    ) {
+        let slot = |index: usize| match returned.len() {
+            1 => "cn_r".to_string(),
+            _ => format!("cn_r.v{index}"),
+        };
+        let mut values = Vec::new();
+        for (index, (param, ty)) in returned.iter().enumerate() {
+            match param {
+                Some(param) if self.is(*ty, &Type::String) => {
+                    let name = spell(&func.locals[func.params[*param].local].name);
+                    w.text(&format!(
+                        "; {name}.setLength(0); {name}.append({})",
+                        slot(index)
+                    ));
+                }
+                _ => values.push((param.is_none(), slot(index))),
+            }
+        }
+        let wrapped = func.entry.result.as_ref();
+        if let Some((value, _)) = wrapped {
+            let name = spell(&fx.locals[*value].name);
+            w.text(&format!("; val {name} = {}", slot(0)));
+        }
+        w.text("; ");
+        if values.is_empty() {
+            return w.text("Unit");
+        }
+        let holder = values.len() > 1;
+        if holder {
+            let name = holder_name(self.ir, func);
+            w.text(&format!("{name}("));
+        }
+        for (index, (result, value)) in values.iter().enumerate() {
+            w.text(if index > 0 { ", " } else { "" });
+            match wrapped {
+                Some((_, wrapped)) if *result => self.expr(w, fx, wrapped),
+                _ => w.text(value),
+            }
+        }
+        w.text(if holder { ")" } else { "" });
+    }
+
     fn func_scoped(&self, w: &mut CodeWriter, func: &Func) {
         if func.vis == Vis::Public && !func.is_hosted(Target::Kotlin) {
             // The native entry (CD-interop-37): the entry conversions, the catch of `cnEntry`, then the body.
@@ -1244,9 +1331,16 @@ impl Printer<'_> {
                 native_mut: &[],
                 block_labels: &[],
             };
-            for stmt in &func.entry.stmts {
+            for stmt in &func.entry.checks.stmts {
                 self.stmt(w, entry, stmt);
                 w.text("; ");
+            }
+            let gives = func.entry.result.as_ref();
+            let returned = func.entry_values(&self.ir.types);
+            if func.entry.back.is_some() {
+                w.text("val cn_r = ");
+            } else if let Some((value, _)) = gives {
+                w.text(&format!("val {} = ", spell(&locals[*value].name)));
             }
             w.text(&format!(
                 "{}cn_b_{}(",
@@ -1257,8 +1351,17 @@ impl Printer<'_> {
                 let local = &locals[param.local];
                 let name = spell(&local.name);
                 w.text(if i == 0 { "" } else { ", " });
+                let mut wrapped = func.entry.params.iter();
+                if let Some((_, value)) = wrapped.find(|(id, _)| *id == param.local) {
+                    self.expr(w, entry, value);
+                    continue;
+                }
                 w.text(&if self.is(local.ty, &Type::Int) {
                     format!("cnIntIn({name})")
+                } else if self.is(local.ty, &Type::String)
+                    && func.gives_back(i + usize::from(func.method))
+                {
+                    format!("cnStringIn({name}.toString())")
                 } else if self.is(local.ty, &Type::String) {
                     format!("cnStringIn({name})")
                 } else if matches!(self.ty(local.ty), Type::Optional(inner) if self.is(*inner, &Type::String))
@@ -1273,8 +1376,31 @@ impl Printer<'_> {
                     name
                 });
             }
-            w.text(") }");
+            w.text(")");
+            if func.entry.back.is_some() {
+                self.give_back(w, entry, func, &returned);
+            } else if let Some((_, value)) = gives {
+                w.text("; ");
+                self.expr(w, entry, value);
+            }
+            w.text(" }");
             w.newline();
+            let values = entry_values(self.ir, func);
+            if values.len() > 1 {
+                let fields: Vec<_> = values
+                    .iter()
+                    .map(|(param, ty)| {
+                        let name = canoa_ir::holder_field(*param);
+                        format!("@JvmField val {name}: {}", self.type_name(self.ty(*ty)))
+                    })
+                    .collect();
+                w.text(&format!(
+                    "class {}({})",
+                    holder_name(self.ir, func),
+                    fields.join(", ")
+                ));
+                w.newline();
+            }
         }
         let type_param_start = if func.method {
             func.owner

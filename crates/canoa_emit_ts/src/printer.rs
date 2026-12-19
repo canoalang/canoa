@@ -403,7 +403,7 @@ fn write_entry_head(writer: &mut CodeWriter, ir: &FileIr, func: &Func) {
         writer.type_text(|writer| {
             writer.text(&format!(
                 ": {}",
-                if parameter.mode == canoa_ir::ParamMode::Mut {
+                if parameter.mode == canoa_ir::ParamMode::Mut || func.gives_back(index) {
                     ts_type_in(ir, &ir.types[local.ty], &func.type_params)
                 } else {
                     read_only(ir, &ir.types[local.ty], &func.type_params)
@@ -413,13 +413,35 @@ fn write_entry_head(writer: &mut CodeWriter, ir: &FileIr, func: &Func) {
     }
     writer.text(")");
     writer.type_text(|writer| {
-        let result = ts_type_in(ir, &ir.types[func.result], &func.type_params);
+        let result = if func.entry_values(&ir.types).len() > 1 {
+            holder_name(ir, func)
+        } else {
+            ts_type_in(ir, &ir.types[func.result], &func.type_params)
+        };
         writer.text(&if func.is_async {
             format!(": Promise<{result}>")
         } else {
             format!(": {result}")
         })
     });
+}
+/// The type parameters of a head, or of the use of a type: `<T, U>`, or nothing.
+fn type_parameters(parameters: &[canoa_ir::TypeParam]) -> String {
+    let names: Vec<_> = parameters.iter().map(|p| spell(&p.name)).collect();
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", names.join(", "))
+    }
+}
+
+/// The type that the native entry returns in place of several values (VAL6), with its type parameters.
+fn holder_name(ir: &FileIr, func: &Func) -> String {
+    format!(
+        "cn_holder_{}{}",
+        canonical(&member_name(ir, func.owner, &func.name, false)),
+        type_parameters(&func.type_params)
+    )
 }
 pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
     let mut writer = CodeWriter::new(INDENT);
@@ -449,7 +471,12 @@ pub(crate) fn type_entry(ir: &FileIr, id: canoa_ir::DeclId) -> (String, &'static
 fn read_only(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
     let text = ts_type_in(ir, ty, parameters);
     match ty {
-        Type::Optional(inner) => {
+        Type::Optional(inner)
+            if matches!(
+                ir.types[*inner],
+                Type::Array(_) | Type::Map(..) | Type::Set(_)
+            ) =>
+        {
             format!(
                 "{} | undefined",
                 read_only(ir, &ir.types[*inner], parameters)
@@ -1718,14 +1745,30 @@ impl<'a> Printer<'a> {
                 native_mut: &[],
                 state: None,
             };
-            for stmt in &func.entry.stmts {
+            for stmt in &func.entry.checks.stmts {
                 self.stmt(w, entry, stmt);
                 w.text(" ");
             }
-            w.text(&format!("return cn_b_{}(", canonical(&eff_name)));
+            let gives = func.entry.result.as_ref();
+            let values = func.entry_values(&self.ir.types);
+            let holder = values.len() > 1;
+            w.text(&match gives {
+                _ if holder => "const cn_r = ".to_owned(),
+                Some((value, _)) => format!("const {} = ", spell(&locals[*value].name)),
+                None => "return ".to_owned(),
+            });
+            if (holder || gives.is_some()) && func.is_async {
+                w.text("await ");
+            }
+            w.text(&format!("cn_b_{}(", canonical(&eff_name)));
             for (index, parameter) in func.params.iter().enumerate() {
                 if index > 0 {
                     w.text(", ");
+                }
+                let wrapped = func.entry.params.iter();
+                if let Some((_, value)) = wrapped.clone().find(|(id, _)| *id == parameter.local) {
+                    self.expr(w, entry, value);
+                    continue;
                 }
                 let local = &locals[parameter.local];
                 let name = spell(&local.name);
@@ -1741,13 +1784,54 @@ impl<'a> Printer<'a> {
                     ref ty => accepted(ty, &name),
                 });
             }
-            w.text("); }); }");
+            w.text("); ");
+            if holder {
+                if let Some((value, _)) = gives {
+                    w.text(&format!(
+                        "const {} = cn_r[0]; ",
+                        spell(&locals[*value].name)
+                    ));
+                }
+                w.text("return { ");
+                for (slot, (param, _)) in values.iter().enumerate() {
+                    w.text(if slot > 0 { ", " } else { "" });
+                    w.text(&format!("{}: ", canoa_ir::holder_field(*param)));
+                    match gives {
+                        Some((_, value)) if param.is_none() => self.expr(w, entry, value),
+                        _ => w.text(&format!("cn_r[{slot}]")),
+                    }
+                }
+                w.text(" }; ");
+            } else if let Some((_, value)) = gives {
+                w.text("return ");
+                self.expr(w, entry, value);
+                w.text("; ");
+            }
+            w.text("}); }");
             w.newline();
             let mut body = func.clone();
             body.vis = Vis::Export;
             body.owner = None;
             body.name = Name::User(format!("cn_b_{}", canonical(&eff_name)).into());
             self.func_scoped(w, &body);
+            if holder {
+                let fields: Vec<_> = values
+                    .iter()
+                    .map(|(param, ty)| {
+                        let name = canoa_ir::holder_field(*param);
+                        let ty = ts_type_in(self.ir, self.ty(*ty), &func.type_params);
+                        format!("{name}: {ty}")
+                    })
+                    .collect();
+                w.newline();
+                w.type_text(|w| {
+                    w.text(&format!(
+                        "export type {} = {{ {} }};",
+                        holder_name(self.ir, func),
+                        fields.join("; ")
+                    ))
+                });
+            }
             return;
         }
         let native_mut = func.native_mut();

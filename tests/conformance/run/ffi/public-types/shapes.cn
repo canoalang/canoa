@@ -55,3 +55,30 @@ public fn parse(text: string?): Result<int, string> {
 public async fn count(rows: int[][]?): int {
   return rows?.length ?? 0
 }
+
+public enum Mode { On, Off(reason: string) }
+
+impl Mode {
+  fn toggle(&self) { self = match (self) { .On => .Off("toggled"), .Off(_) => .On } }
+}
+
+let kept: ((n: int) => int)? = null
+
+public fn keep(act: ((n: int) => int)?) { kept = act }
+public fn fire(n: int): int { return kept == null ? 0 : kept(n) }
+public fn adder(by: int): (n: int) => int { return (n) => n + by }
+
+public fn trade(&a: int, &b: int): int {
+  const old = a
+  a = b
+  b = old
+  return a - b
+}
+
+public fn tail(&text: string, &count: int?) {
+  text += "!"
+  count = (count ?? 0) + 1
+}
+
+public fn describe(error: Error): string { return error.message }
+public fn load(ok: bool): Result<int, Error> { return ok ? .Ok(1) : .Err(Error("no")) }

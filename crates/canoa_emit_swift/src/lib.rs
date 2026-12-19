@@ -1210,7 +1210,7 @@ impl<'a> File<'a> {
                         format!(
                             "{}: {}",
                             swift_name(&plain_name(&field.name)),
-                            self.type_name(field.ty)
+                            self.parameter_type(field.ty)
                         )
                     })
                     .collect::<Vec<_>>()
@@ -1491,7 +1491,9 @@ impl<'a> File<'a> {
                 let local = &f.locals[p.local];
                 // TGT4: `consuming` for an owned parameter.
                 let consuming = match p.mode {
-                    ParamMode::Owned => "consuming ",
+                    // No body changes a `public` signature (MOD2).
+                    ParamMode::Owned if access != "public " => "consuming ",
+                    ParamMode::Owned => "",
                     ParamMode::Mut => "inout ",
                     ParamMode::Read => "",
                 };
@@ -1759,21 +1761,6 @@ impl<'a> File<'a> {
             } else {
                 &f.params[..]
             };
-            let args: Vec<String> = param_slice
-                .iter()
-                .map(|p| {
-                    let local = &f.locals[p.local];
-                    let name = swift_name(&plain_name(&local.name));
-                    match self.ty(local.ty) {
-                        Type::Int => format!("cnIntIn({name})"),
-                        Type::Optional(inner) if *self.ty(*inner) == Type::Int => {
-                            format!("{name}.map(cnIntIn)")
-                        }
-                        _ if p.mode == ParamMode::Mut => format!("&{name}"),
-                        _ => name,
-                    }
-                })
-                .collect();
             let prefix = if f.owner.is_some() {
                 if f.method { "self." } else { "Self." }
             } else {
@@ -1786,20 +1773,58 @@ impl<'a> File<'a> {
                 element_places: &[],
                 self_local: f.method.then(|| f.params[0].local),
             };
-            for stmt in &f.entry.stmts {
+            let converted = |p: &canoa_ir::Param| {
+                let local = &f.locals[p.local];
+                let name = swift_name(&plain_name(&local.name));
+                match self.ty(local.ty) {
+                    Type::Int => Some(format!("cnIntIn({name})")),
+                    Type::Optional(inner) if *self.ty(*inner) == Type::Int => {
+                        Some(format!("{name}.map(cnIntIn)"))
+                    }
+                    _ => None,
+                }
+            };
+            for p in param_slice.iter().filter(|p| p.mode == ParamMode::Mut) {
+                if let Some(check) = converted(p) {
+                    w.newline();
+                    w.text(&format!("_ = {check}"));
+                }
+            }
+            for stmt in &f.entry.checks.stmts {
                 w.newline();
                 body.stmt(w, stmt, None);
             }
-            let call = format!(
-                "{}{prefix}{}({})",
-                if f.is_async { "await " } else { "" },
-                self.fn_name(f),
-                args.join(", ")
-            );
             w.newline();
-            match self.ty(f.result) {
-                Type::Void | Type::Never => w.text(&call),
-                _ => w.text(&format!("return {call}")),
+            let gives = f.entry.result.as_ref();
+            w.text(&match (gives, self.ty(f.result)) {
+                (Some((value, _)), _) => {
+                    format!("let {} = ", swift_name(&plain_name(&f.locals[*value].name)))
+                }
+                (None, Type::Void | Type::Never) => String::new(),
+                _ => "return ".to_owned(),
+            });
+            let waits = if f.is_async { "await " } else { "" };
+            w.text(&format!("{waits}{prefix}{}(", self.fn_name(f)));
+            for (index, p) in param_slice.iter().enumerate() {
+                if index > 0 {
+                    w.text(", ");
+                }
+                if let Some((_, value)) = f.entry.params.iter().find(|(id, _)| *id == p.local) {
+                    body.expr(w, value);
+                    continue;
+                }
+                let name = swift_name(&plain_name(&f.locals[p.local].name));
+                w.text(&match converted(p) {
+                    _ if p.mode == ParamMode::Mut => format!("&{name}"),
+                    Some(value) => value,
+                    None => name,
+                });
+            }
+            w.text(")");
+            if let Some((_, value)) = gives {
+                w.newline();
+                w.text("return ");
+                body.expr(w, value);
             }
         });
         w.newline();

@@ -1143,6 +1143,31 @@ pub enum StateInit {
 
 // ----- Functions (section 4.5) -----
 
+/// The work of the native entry of a `public` function that the printer does not know from the type at the top of
+/// a value (`language/interop.md`, section 9.4).
+#[derive(Clone, Debug, Default)]
+pub struct Entry {
+    /// The checks below the top of each parameter.
+    pub checks: Block,
+    /// Each parameter of function type that needs a wrapper, with the wrapped value.
+    pub params: Vec<(LocalId, Expr)>,
+    /// The result of the body, and the value that the native caller gets.
+    pub result: Option<(LocalId, Box<Expr>)>,
+    /// Set where the function gives back the new value of an `&` parameter (VAL6).
+    pub back: Option<NativeBack>,
+}
+
+impl Entry {
+    pub fn is_empty(&self) -> bool {
+        self.checks.stmts.is_empty() && self.params.is_empty() && self.result.is_none()
+    }
+}
+
+/// The name of a field of the holder of VAL6: `p<i>` for the parameter at position `i`.
+pub fn holder_field(param: Option<usize>) -> String {
+    param.map_or_else(|| "result".into(), |index| format!("p{index}"))
+}
+
 #[derive(Clone, Debug)]
 pub struct Func {
     pub type_params: Vec<TypeParam>,
@@ -1156,9 +1181,7 @@ pub struct Func {
     pub kotlin_inline: bool,
     /// The function lies on a cycle of the call graph (MOD7).
     pub recursive: bool,
-    /// Set by `legalize`: the checks below the top of each parameter that the native entry of a `public` function
-    /// makes (`language/interop.md`, section 9.4).
-    pub entry: Block,
+    pub entry: Entry,
     /// An `extern fn`; the body holds only the checks of the values of the native code (FFI2).
     pub native: Option<Box<Native>>,
     pub owner: Option<DeclId>,
@@ -1266,6 +1289,25 @@ impl Func {
     /// The inline text of an `extern fn` for one target.
     pub fn inline_text(&self, target: Target) -> Option<&RawText> {
         self.native.as_ref()?.texts[target.index()].as_ref()
+    }
+
+    /// The values that a `public` function returns: its result, then the new value of each parameter that it gives
+    /// back. More than one stand in a holder in its native entry (VAL6).
+    pub fn entry_values(&self, types: &IdVec<TypeId, Type>) -> Vec<(Option<usize>, TypeId)> {
+        let back = self.entry.back.as_ref();
+        let result = back.map_or(self.result, |back| back.result);
+        let result = (types[result] != Type::Void).then_some((None, result));
+        let params = back.into_iter().flat_map(|back| &back.params);
+        result
+            .into_iter()
+            .chain(params.map(|&index| (Some(index), self.locals[self.params[index].local].ty)))
+            .collect()
+    }
+
+    /// Whether the function gives back the new value of the parameter.
+    pub fn gives_back(&self, param: usize) -> bool {
+        let back = self.entry.back.as_ref();
+        back.is_some_and(|back| back.params.contains(&param))
     }
 
     /// What an `extern fn` gives back beside its result.

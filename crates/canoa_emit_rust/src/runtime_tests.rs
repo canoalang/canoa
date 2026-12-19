@@ -444,15 +444,11 @@ fn test_conditions_require_an_active_test_for_both_boolean_values() {
 }
 
 #[test]
-fn opaque_errors_share_data_and_preserve_scalar_equality_and_display() {
+fn opaque_errors_preserve_scalar_equality_and_display() {
     let source = cn_rt::error_from("Error".to_owned(), "message".to_owned());
     let copy = source.clone();
-    assert!(std::sync::Arc::ptr_eq(&source, &copy));
     assert_eq!(cn_rt::error_name(&copy), "Error");
-    assert_eq!(
-        cn_rt::error_message(&copy).as_ptr(),
-        source.message.as_ptr()
-    );
+    assert_eq!(cn_rt::error_message(&copy), "message");
     for (name, message, expected) in [
         ("", "", ""),
         ("Name", "", "Name"),

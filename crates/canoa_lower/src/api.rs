@@ -201,6 +201,8 @@ impl Api<'_> {
             type_params: crate::lower::generic_parameters(type_params),
             name: if self.signatures.prelude_result == Some(def) {
                 i::Name::Made(i::MadeName::Result)
+            } else if self.signatures.prelude_error == Some(def) {
+                i::Name::Made(i::MadeName::Error)
             } else {
                 i::Name::User(signature.name.clone())
             },
@@ -217,6 +219,8 @@ impl Api<'_> {
 
     fn fill(&mut self, def: DefId) {
         let kind = match &self.signatures.defs[&def].kind {
+            // `Error` is a type of the runtime; its declaration has no parts.
+            DefKind::Opaque { .. } => return,
             DefKind::Record { fields, .. } => i::DeclKind::Record {
                 fields: self.fields(fields),
             },
@@ -284,6 +288,15 @@ impl Api<'_> {
             Ty::Named(def, args) => i::Type::Named {
                 decl: self.declaration(*def),
                 args: args.iter().map(|ty| self.ty(ty)).collect(),
+            },
+            Ty::Fn {
+                params,
+                result,
+                is_async,
+            } => i::Type::Fn {
+                params: params.iter().map(|ty| self.ty(ty)).collect(),
+                result: self.ty(result),
+                is_async: *is_async,
             },
             _ => {
                 panic!("a checked public function has an unsupported native boundary type: {ty:?}")

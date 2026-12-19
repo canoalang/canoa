@@ -131,9 +131,9 @@ pub fn dump(ir: &FileIr) -> String {
                         out.push_str(&format!("  inline {} {:?}\n", target.word(), raw.text));
                     }
                 }
-                if !f.entry.stmts.is_empty() {
+                if !f.entry.is_empty() {
                     out.push_str("  entry\n");
-                    d.block(&f.entry, 2, &mut out);
+                    d.block(&f.entry.checks, 2, &mut out);
                 }
                 d.block(&f.body, 1, &mut out);
                 out.push_str("}\n");

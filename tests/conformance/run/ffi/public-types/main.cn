@@ -1,4 +1,4 @@
-import { area, count, depth, flip, index, parse, Page, Point, push, second, Shape, shift, Tree } from "./shapes"
+import { adder, area, count, depth, describe, fire, flip, index, keep, load, Mode, parse, Page, Point, push, second, Shape, shift, tail, trade, Tree } from "./shapes"
 
 export async fn main() {
   let points: Point[] = [Point.at(1)]
@@ -19,4 +19,23 @@ export async fn main() {
   const run = area
   print(run(.Circle({ x: 0, y: 0 }, 1.0)))
   print(await count([[1], [2]]) + await count(null))
+  let mode: Mode = .On
+  mode.toggle()
+  print(mode)
+  keep(adder(3))
+  print(fire(4))
+  keep((n) => n * 2)
+  print(fire(4))
+  let a = 5
+  let b = 1
+  const left = trade(&a, &b)
+  print(`${a} ${b} ${left}`)
+  let text = "hi"
+  let times: int? = null
+  tail(&text, &times)
+  tail(&text, &times)
+  print(`${text} ${times}`)
+  const failed = load(false)
+  print(match (failed) { .Ok(_) => "", .Err(error) => describe(error) })
+  print(load(true))
 }

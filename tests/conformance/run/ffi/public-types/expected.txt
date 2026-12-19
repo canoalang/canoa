@@ -11,3 +11,10 @@ Map {"one": [0, { x: 11, y: 0 }], "two": [1, { x: 4, y: 0 }], "three": [2, null]
 Err("empty") Ok(4)
 3
 2
+Off("toggled")
+7
+8
+1 5 -4
+hi!! 2
+no
+Ok(1)

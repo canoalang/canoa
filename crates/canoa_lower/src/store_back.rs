@@ -94,6 +94,12 @@ pub(crate) fn run(ir: &mut FileIr) -> FxHashMap<usize, Returned> {
                         ir.items[index].kind = item;
                         continue;
                     }
+                    if func.vis == Vis::Public {
+                        func.entry.back = Some(NativeBack {
+                            params: back.params.clone(),
+                            result,
+                        });
+                    }
                     returned.insert(index, returns(&ir.classes, func, back, result));
                 }
             }

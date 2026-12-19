@@ -1280,7 +1280,11 @@ fn public_signatures(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
                             ),
                         ));
                     }
-                    if param.written == Written::Mut && !changes_in_place(&param.ty, sigs) {
+                    let changed = match &param.ty {
+                        Ty::Optional(inner) => inner,
+                        ty => ty,
+                    };
+                    if param.written == Written::Mut && matches!(changed, Ty::Fn { .. }) {
                         errors.push((
                             DeclPart::ParamType(index as u32),
                             crate::diag::unsupported(
@@ -1300,15 +1304,6 @@ fn public_signatures(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
                 });
             }
         }
-    }
-}
-
-/// Whether every target changes the caller's value of an `&` parameter in place; the others need VAL6.
-fn changes_in_place(ty: &Ty, sigs: &Signatures) -> bool {
-    match ty {
-        Ty::Error | Ty::Array(_) | Ty::Map(..) | Ty::Set(_) => true,
-        Ty::Named(def, _) => matches!(sigs.defs[def].kind, DefKind::Record { .. }),
-        _ => false,
     }
 }
 
@@ -1507,7 +1502,7 @@ fn public_type_error(ty: &Ty, sigs: &Signatures) -> Option<(&'static str, String
                 if def.file.is_declaration() && (def.file.0 >= PRELUDE_FILES || matches!(target.name.as_ref(), "Task" | "Range")) {
                     return Some(("boundary-type", format!("`{}` has no native boundary form.", target.name)));
                 }
-                if matches!(target.kind, DefKind::ExternType { .. } | DefKind::Opaque { .. }) {
+                if matches!(target.kind, DefKind::ExternType { .. }) {
                     return Some(("not-supported-yet", format!("`{}` in a public signature is not supported yet.", target.name)));
                 }
                 if target.vis != Vis::Public && !def.file.is_declaration() {
@@ -1519,7 +1514,7 @@ fn public_type_error(ty: &Ty, sigs: &Signatures) -> Option<(&'static str, String
             Ty::Optional(inner) | Ty::Array(inner) | Ty::Set(inner) => pending.push(inner),
             Ty::Map(key, value) => pending.extend([value.as_ref(), key.as_ref()]),
             Ty::Tuple(parts) => pending.extend(parts.iter().rev()),
-            Ty::Fn { .. } => return Some(("not-supported-yet", "A function value in a public signature is not supported yet.".into())),
+            Ty::Fn { params, result, .. } => pending.extend(std::iter::once(result.as_ref()).chain(params.iter().rev())),
             _ => {}
         }
     }
@@ -3190,11 +3185,20 @@ mod tests {
             ("public fn impossible(value: never) {}", Some(4005), "never"),
             ("public fn rows(value: int[][]?) {}", None, ""),
             (
-                "public fn pending(run: () => int) {}",
+                "public fn store(act: (error: Error) => int, &value: int) {}",
+                None,
+                "",
+            ),
+            (
+                "type Hidden = { name: string }; public fn act(run: (value: Hidden) => int) {}",
+                Some(4007),
+                "(value: Hidden) => int",
+            ),
+            (
+                "public fn pending(&act: () => int) {}",
                 Some(2699),
                 "() => int",
             ),
-            ("public fn store(&value: int) {}", Some(2699), "int"),
         ] {
             let hirs = sources(&[source]);
             let inputs: Vec<_> = hirs

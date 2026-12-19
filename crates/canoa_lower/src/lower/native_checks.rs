@@ -33,7 +33,7 @@ enum Made {
     Check,
     /// The body of the wrapper of a function value.
     Wrapper(Way),
-    /// The wrapper of an optional function value.
+    /// The function that gives a function value, or an optional one, its wrapper.
     Present(Way),
 }
 
@@ -74,16 +74,40 @@ pub(crate) fn run(ir: &mut i::FileIr, target: Target) {
                 .iter()
                 .map(|param| (param.local, func.locals[param.local].ty))
                 .collect();
-            let mut stmts = Vec::new();
+            let mut entry = i::Entry {
+                back: func.entry.back.clone(),
+                ..Default::default()
+            };
+            let result = entry.back.as_ref().map_or(func.result, |back| back.result);
             for (local, ty) in params {
-                if !checks.converted(ty) {
-                    stmts.extend(checks.part(read(local, ty, origin), origin));
+                if checks.wraps(ty, Way::In) {
+                    let wrapped = checks.wrapped(read(local, ty, origin), Way::In, origin);
+                    entry.params.push((local, wrapped));
+                } else if !checks.converted(ty) {
+                    entry
+                        .checks
+                        .stmts
+                        .extend(checks.part(read(local, ty, origin), origin));
                 }
+            }
+            let gives = checks.wraps(result, Way::Out);
+            let i::ItemKind::Fn(func) = &mut checks.ir.items[index].kind else {
+                unreachable!()
+            };
+            if gives {
+                let value = func.locals.push(local(
+                    i::Name::Made(i::MadeName::DerivedValue),
+                    result,
+                    i::LocalKind::Temp,
+                    origin,
+                ));
+                let wrapped = checks.wrapped(read(value, result, origin), Way::Out, origin);
+                entry.result = Some((value, Box::new(wrapped)));
             }
             let i::ItemKind::Fn(func) = &mut checks.ir.items[index].kind else {
                 unreachable!()
             };
-            func.entry.stmts = stmts;
+            func.entry = entry;
             continue;
         }
         if !func.calls_native() {
@@ -368,6 +392,14 @@ impl Checks<'_> {
         params.iter().any(|ty| self.crosses(*ty, way.back())) || self.crosses(*result, way)
     }
 
+    /// The call that gives a function value its wrapper.
+    fn wrapped(&mut self, value: i::Expr, way: Way, origin: i::Origin) -> i::Expr {
+        let ty = value.ty;
+        let item = self.function(ty, Made::Present(way));
+        let called = self.call(item, vec![i::Arg::Value(value)]);
+        expr(i::ExprKind::Call(called), ty, origin)
+    }
+
     /// Whether a value that crosses the boundary needs work.
     fn crosses(&self, ty: i::TypeId, way: Way) -> bool {
         self.wraps(ty, way) || way == Way::In && (self.top(ty) || self.needs(ty))
@@ -389,8 +421,7 @@ impl Checks<'_> {
                 let item = self.function(ty, Made::Wrapper(way));
                 i::ExprKind::FnRef(i::ItemRef::Own(item), vec![value])
             } else {
-                let item = self.function(ty, Made::Present(way));
-                i::ExprKind::Call(self.call(item, vec![i::Arg::Value(value)]))
+                return self.wrapped(value, way, origin);
             };
             return expr(kind, ty, origin);
         }
@@ -534,15 +565,19 @@ impl Checks<'_> {
             }
             Made::Present(way) => {
                 let present = self.present(ty);
-                func = head(&[(value, ty)], ty, i::Isolation::MainActor);
+                func = head(&[(value, ty)], ty, i::Isolation::Nonisolated);
                 let whole = read(i::LocalId(0), ty, origin);
-                let null = expr(i::ExprKind::Lit(i::Lit::Null), ty, origin);
-                stmts.push(conditional(
-                    binary(i::BinOp::Eq, whole.clone(), null.clone(), origin),
-                    null,
-                    origin,
-                ));
-                let mut function = project(whole, i::Step::Unwrap { proved: true }, present);
+                let mut function = if present == ty {
+                    whole
+                } else {
+                    let null = expr(i::ExprKind::Lit(i::Lit::Null), ty, origin);
+                    stmts.push(conditional(
+                        binary(i::BinOp::Eq, whole.clone(), null.clone(), origin),
+                        null,
+                        origin,
+                    ));
+                    project(whole, i::Step::Unwrap { proved: true }, present)
+                };
                 if let i::ExprKind::Use { how, .. } = &mut function.kind {
                     *how = i::Use::Store(i::StoreMark::Share);
                 }

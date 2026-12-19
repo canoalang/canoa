@@ -1240,12 +1240,11 @@ impl CnError {
         }
     }
 }
-// Source values share immutable native data. An owned string getter still materializes a String.
-pub fn error_from(name: String, message: String) -> std::sync::Arc<CnError> {
-    std::sync::Arc::new(CnError { name, message })
+pub fn error_from(name: String, message: String) -> CnError {
+    CnError { name, message }
 }
 /// The `Error` of a native failure: the simple name of its type and its text.
-pub fn error_in<E: std::fmt::Display>(error: E) -> std::sync::Arc<CnError> {
+pub fn error_in<E: std::fmt::Display>(error: E) -> CnError {
     let path = std::any::type_name::<E>();
     let path = path.split('<').next().unwrap_or(path);
     let name = path.rsplit("::").next().unwrap_or(path);

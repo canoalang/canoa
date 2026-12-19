@@ -107,12 +107,8 @@ mod tests {
                 assert!(diagnostic.fixes[0].safe);
             }
         }
-        let (_, sigs, _) = checked("public fn unsupported(error:Error):Error{return error}");
-        assert!(
-            sigs.errors.iter().any(|d| d.diagnostic.code.0 == 2699),
-            "{:?}",
-            sigs.errors
-        );
+        let (_, sigs, _) = checked("public fn same(error:Error):Error{return error}");
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
     }
     #[test]
     fn user_error_spelling_does_not_gain_core_constructor_or_properties() {

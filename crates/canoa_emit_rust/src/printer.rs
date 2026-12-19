@@ -833,7 +833,7 @@ impl Module<'_> {
             Type::Named { decl, args } => {
                 let declaration = &self.ir.decls[*decl];
                 let mut name = if self.ir.is_error(ty) {
-                    format!("::std::sync::Arc<{}>", self.rt("CnError"))
+                    self.rt("CnError")
                 } else if self.ir.is_task(ty) {
                     self.uses_tasks.set(true);
                     self.rt("CnTask")
@@ -1659,10 +1659,17 @@ impl<'a> Body<'a> {
                 continue;
             }
             let local = self.local(parameter.local);
+            let name = public_name(&local.name);
+            let changed = parameter.mode == ParamMode::Mut;
+            if changed
+                && matches!(self.ty(local.ty), Type::Optional(inner) if *self.ty(*inner) == Type::Int)
+            {
+                w.text(&format!("{name}.map({}); ", self.m.rt("int_in")));
+            }
             if matches!(self.ty(local.ty), Type::Int) {
-                let name = public_name(&local.name);
+                let view = if changed { "" } else { "&" };
                 w.text(&format!(
-                    "if !(-9007199254740991i64..=9007199254740991i64).contains(&{name}) {{ "
+                    "if !(-9007199254740991i64..=9007199254740991i64).contains({view}{name}) {{ "
                 ));
                 w.text(&self.rt("trap"));
                 w.text("(\"conversion out of range\"); } ");
@@ -1673,10 +1680,36 @@ impl<'a> Body<'a> {
             let local = &mut checked.locals[parameter.local];
             local.name = Name::User(public_name(&local.name).into());
         }
+        // Every value of the entry is a view, also one that the body takes over.
+        for parameter in &mut checked.params {
+            if parameter.mode == ParamMode::Owned {
+                parameter.mode = ParamMode::Read;
+            }
+        }
         let checks = Body::new(self.m, &checked);
-        for stmt in &self.func.entry.stmts {
+        for parameter in &checked.params {
+            let local = &checked.locals[parameter.local];
+            let Some(view) = self.function_view(local.ty) else {
+                continue;
+            };
+            let name = public_name(&local.name);
+            let viewed = format!("let {name} = {}; ", view.replace("{}", &name));
+            w.text(&viewed);
+            let mut wrapped = self.func.entry.params.iter();
+            if let Some((_, value)) = wrapped.find(|(id, _)| *id == parameter.local) {
+                w.text(&format!("let {name} = "));
+                checks.expr(w, value, At::Any, Want::Natural);
+                w.text("; ");
+                w.text(&viewed);
+            }
+        }
+        for stmt in &self.func.entry.checks.stmts {
             checks.stmt(w, stmt);
             w.text(" ");
+        }
+        let gives = self.func.entry.result.as_ref();
+        if let Some((value, _)) = gives {
+            w.text(&format!("let {} = ", spell(&self.local(*value).name)));
         }
         if self.func.owner.is_some() {
             if self.func.method {
@@ -1707,14 +1740,44 @@ impl<'a> Body<'a> {
                 && matches!(self.ty(local.ty), Type::String | Type::Bytes)
             {
                 w.text(".to_owned()");
-            } else if matches!(self.ty(local.ty), Type::Optional(inner) if *self.ty(*inner) == Type::Int)
+            } else if parameter.mode == ParamMode::Owned && self.function_view(local.ty).is_some() {
+                w.text(match self.ty(local.ty) {
+                    Type::Optional(_) => ".cloned()",
+                    _ => ".clone()",
+                });
+            } else if parameter.mode != ParamMode::Mut
+                && matches!(self.ty(local.ty), Type::Optional(inner) if *self.ty(*inner) == Type::Int)
             {
                 w.text(&format!(".map({})", self.m.rt("int_in")));
             }
         }
         w.text(")");
-        w.text(end);
+        if let Some((_, value)) = gives {
+            if self.func.is_async {
+                w.text(".await");
+            }
+            w.text("; ");
+            checks.expr(w, value, At::Any, Want::Natural);
+            w.text(if self.func.is_async {
+                " }).await }"
+            } else {
+                end
+            });
+        } else {
+            w.text(end);
+        }
         w.newline();
+    }
+
+    /// The view of a function value, or of an optional one, that a native entry takes by value.
+    fn function_view(&self, ty: TypeId) -> Option<&'static str> {
+        match self.ty(ty) {
+            Type::Fn { .. } => Some("&{}"),
+            Type::Optional(inner) if matches!(self.ty(*inner), Type::Fn { .. }) => {
+                Some("{}.as_ref()")
+            }
+            _ => None,
+        }
     }
 
     /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
@@ -1948,7 +2011,8 @@ impl<'a> Body<'a> {
                 w.text(&self.type_text(
                     local.ty,
                     param.mode != ParamMode::Mut
-                        && (func.vis == Vis::Public || param.mode == ParamMode::Read),
+                        && (func.vis == Vis::Public && self.function_view(local.ty).is_none()
+                            || func.vis != Vis::Public && param.mode == ParamMode::Read),
                 ));
             });
         }
