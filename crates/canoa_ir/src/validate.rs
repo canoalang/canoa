@@ -1763,7 +1763,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         if let Some(value) = value {
                             self.expr(value);
                             self.same(value.ty, result, value.origin);
-                        } else {
+                        } else if self.ir.types[result] != Type::Foreign {
                             self.is(result, Type::Void, e.origin);
                         }
                     }

@@ -1,0 +1,132 @@
+// Functions that cross between Canoa and TypeScript code (interop, sections 6.4 to 6.6).
+import { on, fire, each, use, curried, maybe, later, mode, double, total, shout, soon, ops, log } from "ts:./lib.ts"
+import { Promise, setTimeout } from "ts:global"
+
+type P = { xs: int[] }
+type Todo = { id: int, title: string }
+type Ops = { add: (a: int, b: int) => int }
+type Pager = { onPage: (page: int) => void }
+type Calc = { f: (n: int) => int, next: Calc? }
+
+const top = (x: int) => { log.add("top", x) }
+
+fn page(n: int) { print(`page ${n}`) }
+fn adder(a: int): (b: int) => int { return (b) => a + b }
+fn inc(n: int): int { return n + 1 }
+async fn slow(n: int): int { return n + 10 }
+fn pick(up: bool): (n: int) => int { return up ? (n) => n + 1 : (n) => n - 1 }
+
+// Canoa functions and lambdas that TypeScript code calls.
+fn given() {
+  const s: string = each([1, 2], (x: int, index: int) => `${index}:${x}`)
+  const todos: Todo[] = [{ id: 1, title: "one" }, { id: 2, title: "two" }]
+  const ids: string = each(todos, ({ id, title }: Todo) => `${id}${title}`)
+  const titles: string = each(todos, (t) => t.title)
+  print(`${s} ${ids} ${titles}`)
+  const pager: Pager = { onPage: (n) => print(-n) }
+  use({ onPage: page })
+  use({ onPage: pager.onPage, title: "x" })
+  use({ onPage: (n: int) => print(n * 2) })
+  const sum: int = curried(adder)
+  const absent: ((x: int) => int)? = sum > 100 ? inc : null
+  const a: string = maybe(absent)
+  const b: string = maybe(inc)
+  const c: string = maybe(pick(false))
+  const d: string = maybe(sum == 5 ? pick(true) : pick(false))
+  const e: string = mode(() => "on")
+  print(`${sum} ${a} ${b} ${c} ${d} ${e}`)
+}
+
+fn chained(c: Calc?): string {
+  const a: string = maybe(c?.f)
+  const b: string = maybe(c?.next?.f)
+  return a + b
+}
+
+// TypeScript functions as Canoa values: the arguments are copies, and the result is checked.
+fn taken() {
+  const f: (x: int) => int = double
+  const t: (p: P) => int = total
+  const p: P = { xs: [1, 2] }
+  const up: (s: string) => string = shout
+  const o: Ops = ops
+  print(`${f(21)} ${t(p) + t(p)} ${p.xs.length} ${["a", "b"].map(up).join("")} ${o.add(1, 2)}`);
+  ["w"].forEach(log.add)
+}
+
+// A callback shares the variables that change, and keeps the value of the others.
+fn listeners() {
+  let count = 0
+  const prefix = "p"
+  on((e) => {
+    count += 1
+    log.add(prefix, e.name, count)
+    return e.x
+  })
+  on((e) => e.target?.value)
+  on(() => print("plain"))
+  on((e) => {
+    const name: string = e.name
+    if (name == "n2") { return "two" }
+    return `${prefix}-${name}`
+  })
+  for (const i of 0..<2) {
+    on(() => { count += i })
+  }
+  const first: string = fire(1)
+  const second: string = fire(2)
+  print(first)
+  print(second)
+  print(count)
+}
+
+// A Canoa lambda may hold a foreign value.
+fn held() {
+  const target = log
+  const add = (x: int) => { target.add("held", x) }
+  add(1)
+  const list: ((x: int) => void)[] = [(x) => { target.add("kept", x) }]
+  list[0](2)
+  on((x) => {
+    const inner: ((n: int) => void)[] = [(n) => { target.add("in", x.name, n) }]
+    inner[0](3)
+    const outer = x
+    for (const tag of ["p", "q"]) {
+      const x = tag
+      const say = () => { target.add(outer.name, x) }
+      say()
+    }
+    return "held"
+  })
+  const all: string = fire(3)
+  print(all)
+  top(1)
+  const lines: string = log.all()
+  print(lines)
+}
+
+fn joined<T>(xs: T[], text: (x: T) => string): string {
+  const done: string = each([","], (separator: string) => xs.map((x) => text(x)).join(separator))
+  return done
+}
+
+async fn delay(ms: int): string {
+  const promise = new Promise<string>((resolve) => {
+    setTimeout(() => { resolve("done") }, ms)
+  })
+  const text: string = await promise
+  return text
+}
+
+export async fn main() {
+  given()
+  print(chained({ f: (n) => n * 10, next: null }) + chained(null))
+  taken()
+  listeners()
+  held()
+  print(joined([1, 2], (n) => `<${n}>`))
+  const a: int = await later(slow)
+  const b: int = await later(async (x: int) => x + 1)
+  const f: async (x: int) => int = soon
+  print(`${a} ${b} ${await f(4)} ${await delay(1)}`)
+}

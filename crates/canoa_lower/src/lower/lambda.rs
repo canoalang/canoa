@@ -107,7 +107,10 @@ fn inlined(
             .into_iter()
             .any(|local| {
                 changes(body, local)
-                    || matches!(types.types[typed.locals[local]], h::TypeData::Fn { .. })
+                    || matches!(
+                        types.types[typed.locals[local]],
+                        h::TypeData::Fn { .. } | h::TypeData::Foreign
+                    )
                     || bound_lambda(body, local).is_some()
             })
 }
@@ -347,14 +350,26 @@ impl Module<'_> {
             let mut function = Function::new_scoped(self, body_id, Some(expr));
             let captured = captures(function.body, function.typed, function.spans, expr);
             let mut patterns = Vec::new();
-            let mut locals: Vec<_> = params
-                .into_iter()
-                .map(|pat| match function.body.pats[pat] {
-                    h::Pat::Bind(local) => function.local(local),
-                    _ => {
-                        let local = function.pattern_parameter(pat, origin);
-                        patterns.push((pat, local));
-                        local
+            let mut locals: Vec<_> = (params.into_iter().enumerate())
+                .map(|(index, pat)| {
+                    let ty = typed.pats[pat];
+                    let converted =
+                        function.callback && function.ctx.types.types[ty] != h::TypeData::Foreign;
+                    match function.body.pats[pat] {
+                        h::Pat::Bind(local) if !converted => function.local(local),
+                        _ => {
+                            let local = function.pattern_parameter(pat, origin);
+                            if converted {
+                                let foreign = function.primitive(i::Type::Foreign);
+                                let name = i::MadeName::PatternParam {
+                                    index: index as u32,
+                                };
+                                function.locals[local].name = i::Name::Made(name);
+                                function.locals[local].ty = foreign;
+                            }
+                            patterns.push((pat, local));
+                            local
+                        }
                     }
                 })
                 .collect();
@@ -373,7 +388,12 @@ impl Module<'_> {
             function.result = Some(result);
             let mut stmts = Vec::new();
             for (pat, local) in patterns {
-                let value = function.read(local, origin);
+                let mut value = function.read(local, origin);
+                if function.callback {
+                    let ty = function.ctx.type_ids[typed.pats[pat].index()];
+                    function.ctx.out.materialize_conversion(ty);
+                    value = equality::expr(i::ExprKind::ToCanoa(Box::new(value)), ty, origin);
+                }
                 function.bind_pattern(pat, value, &mut stmts, origin);
             }
             if let h::Expr::Block(statements) = &function.body.exprs[body] {
@@ -381,9 +401,17 @@ impl Module<'_> {
             } else if function.ctx.out.types[result] == i::Type::Void {
                 function.expression_statement(body, &mut stmts, origin);
             } else {
-                let value = function.expr(body, &mut stmts, true);
+                let mut value = function.expr(body, &mut stmts, true);
+                if function.callback {
+                    value = function.given(value);
+                }
                 stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
             }
+            let result = if function.callback {
+                function.primitive(i::Type::Foreign)
+            } else {
+                result
+            };
             let func = i::Func {
                 type_params,
                 name: i::Name::Made(i::MadeName::Lambda {
@@ -473,7 +501,7 @@ impl Function<'_, '_> {
         changes(self.body, source)
             || matches!(
                 self.ctx.types.types[self.typed.locals[source]],
-                h::TypeData::Fn { .. }
+                h::TypeData::Fn { .. } | h::TypeData::Foreign
             )
     }
 
@@ -513,10 +541,29 @@ impl Function<'_, '_> {
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
     ) -> i::Expr {
+        let mut ty = ty;
+        let callback = self.is_foreign(lambda);
+        if callback {
+            let i::Type::Fn {
+                params, is_async, ..
+            } = &self.ctx.out.types[ty]
+            else {
+                unreachable!("the type of a lambda")
+            };
+            let (count, is_async) = (params.len(), *is_async);
+            let foreign = self.primitive(i::Type::Foreign);
+            ty = self.primitive(i::Type::Fn {
+                params: vec![foreign; count],
+                result: foreign,
+                is_async,
+            });
+        }
         let mut values = Vec::new();
         for source in captures(self.body, self.typed, self.spans, lambda) {
             let value = self.read(self.local(source), origin);
-            values.push(if self.cells.contains(&source) {
+            let stays = matches!(&value.kind,
+                i::ExprKind::Use { place, .. } if callback && self.constant(place));
+            values.push(if stays || self.cells.contains(&source) {
                 value
             } else {
                 self.temp(value, out)
@@ -546,12 +593,16 @@ impl Function<'_, '_> {
     /// The target of a `@called` argument (VAL7). Its value and the captures of a lambda
     /// written there are read once, before the operation calls it.
     pub(super) fn callback(&mut self, expr: h::ExprId, out: &mut Vec<i::Stmt>) -> Callback {
-        let h::TypeData::Fn { params, .. } = &self.ctx.types.types[self.typed.uncoerced[expr]]
-        else {
+        let mut own = &self.ctx.types.types[self.typed.uncoerced[expr]];
+        let foreign = *own == h::TypeData::Foreign;
+        if foreign {
+            own = &self.ctx.types.types[self.typed.exprs[expr]];
+        }
+        let h::TypeData::Fn { params, .. } = own else {
             unreachable!("checked callback")
         };
         let arity = params.len();
-        if self.typed.lambda_values.contains(&expr) {
+        if foreign || self.typed.lambda_values.contains(&expr) {
             let value = self.expr(expr, out, true);
             let value = self.temp(value, out);
             return Callback {

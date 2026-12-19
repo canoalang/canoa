@@ -36,6 +36,9 @@ impl Reads<'_> {
 
 impl Printer<'_> {
     pub(super) fn foreign_op(&self, w: &mut CodeWriter, fx: Fx, op: &ForeignOp) {
+        if let ForeignOp::Function(function) = op {
+            return self.given_function(w, fx, function);
+        }
         for piece in op.pieces() {
             match piece {
                 ForeignPiece::Text(text) => w.text(&text),
@@ -51,26 +54,181 @@ impl Printer<'_> {
         }
     }
 
-    pub(super) fn to_canoa(&self, w: &mut CodeWriter, fx: Fx, value: &Expr, ty: TypeId) {
+    /// A lambda that converts each argument and calls the function (interop, section 6.5, rule 4).
+    fn given_function(&self, w: &mut CodeWriter, fx: Fx, function: &Expr) {
+        let name = match &function.kind {
+            ExprKind::FnRef(item, captures)
+                if captures.is_empty() && self.function(*item).type_params.is_empty() =>
+            {
+                Some(self.callee_name(*item))
+            }
+            ExprKind::Use { place, .. } if place.steps.is_empty() => match place.root {
+                Root::Local(local) if !fx.locals[local].changed => Some(fx.local(local)),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(name) = name {
+            return w.text(&self.wrapped(&name, function.ty, 0));
+        }
+        w.text(&format!(
+            "((cn_w0) => {})(",
+            self.wrapped("cn_w0", function.ty, 1)
+        ));
+        self.expr(w, fx, function);
+        w.text(")");
+    }
+
+    /// `depth` counts the functions around this one, so that their names differ.
+    fn wrapped(&self, function: &str, ty: TypeId, depth: usize) -> String {
+        let (params, result, is_async) = match self.ty(ty) {
+            Type::Optional(inner) => {
+                let inner = self.wrapped(function, *inner, depth);
+                return format!("({function} === undefined ? undefined : {inner})");
+            }
+            Type::Fn {
+                params,
+                result,
+                is_async,
+            } => (params, *result, *is_async),
+            _ => unreachable!("a function value"),
+        };
+        let names: Vec<_> = (0..params.len())
+            .map(|index| match depth {
+                0 => format!("cn_t{}", index + 1),
+                _ => format!("cn_t{}_{depth}", index + 1),
+            })
+            .collect();
+        let args: Vec<_> = (params.iter().zip(&names))
+            .map(|(ty, name)| {
+                let (before, after) = self.conversion_call(*ty);
+                format!("{before}{name}{after}")
+            })
+            .collect();
+        let call = format!("{function}({})", args.join(", "));
+        let names = names.join(", ");
+        if !self.ir.wraps_given(result) {
+            return format!("({names}) => {call}");
+        }
+        let held = format!("cn_w{}", depth + 1);
+        let inner = self.wrapped(&held, result, depth + 2);
+        let (head, wait) = if is_async {
+            ("async ", "await ")
+        } else {
+            ("", "")
+        };
+        format!("{head}({names}) => (({held}) => {inner})({wait}{call})")
+    }
+
+    /// A function that TypeScript types by its place: a lambda with a foreign value in its signature. A capture is
+    /// the variable itself; one with another name outside becomes a parameter of a function around the lambda.
+    pub(super) fn inline_function(
+        &self,
+        w: &mut CodeWriter,
+        outer: Fx,
+        func: &Func,
+        captures: &[Expr],
+    ) {
+        let scope = Printer {
+            type_params: &func.type_params,
+            ..*self
+        };
+        let fx = Fx {
+            locals: &func.locals,
+            labels: Some(&func.labels),
+            element_places: &[],
+            native_mut: &[],
+            state: None,
+        };
+        let (params, captured) = func.params.split_at(func.params.len() - captures.len());
+        let inner = |index: usize| spell(&func.locals[captured[index].local].name);
+        let lexical = captures.iter().enumerate().all(|(index, value)| {
+            matches!(&value.kind, ExprKind::Use { place, .. }
+                if matches!(place.root, Root::Local(local) if outer.local(local) == inner(index)))
+        });
+        if !lexical {
+            let names: Vec<_> = (0..captured.len()).map(inner).collect();
+            w.text(&format!("(({}) => ", names.join(", ")));
+        }
+        w.text(if func.is_async { "async (" } else { "(" });
+        for (index, param) in params.iter().enumerate() {
+            if index > 0 {
+                w.text(", ");
+            }
+            let local = &func.locals[param.local];
+            w.mapped(local.origin, |w| {
+                w.text(&fx.local(param.local));
+                if *self.ty(local.ty) != Type::Foreign {
+                    scope.annotation(w, local.ty);
+                }
+            });
+        }
+        w.text(")");
+        if *self.ty(func.result) != Type::Foreign {
+            if func.is_async {
+                let result = scope.type_name(self.ty(func.result));
+                w.type_text(|w| w.text(&format!(": Promise<{result}>")));
+            } else {
+                scope.annotation(w, func.result);
+            }
+        }
+        w.text(" => ");
+        match func.body.stmts.as_slice() {
+            [
+                canoa_ir::Stmt {
+                    kind: StmtKind::Return(Some(value)),
+                    ..
+                },
+            ] if matches!(
+                &value.kind,
+                ExprKind::Use { .. } | ExprKind::Lit(_) | ExprKind::Call(_) | ExprKind::ToCanoa(_)
+            ) || matches!(&value.kind,
+                    ExprKind::Foreign(op) if !matches!(op, ForeignOp::Object(_))) =>
+            {
+                scope.expr(w, fx, value);
+            }
+            _ => scope.block(w, fx, &func.body),
+        }
+        if !lexical {
+            w.text(")(");
+            for (index, value) in captures.iter().enumerate() {
+                w.text(if index > 0 { ", " } else { "" });
+                self.expr(w, outer, value);
+            }
+            w.text(")");
+        }
+    }
+
+    /// Whether a lambda stands in the text where it is a value, and not among the functions of the module.
+    pub(super) fn inline(&self, func: &Func) -> bool {
+        matches!(func.name, Name::Made(canoa_ir::MadeName::Lambda { .. }))
+            && (*self.ty(func.result) == Type::Foreign
+                || (func.params.iter())
+                    .any(|param| *self.ty(func.locals[param.local].ty) == Type::Foreign))
+    }
+
+    /// The text before and after a TypeScript value that becomes a Canoa value.
+    fn conversion_call(&self, ty: TypeId) -> (String, &'static str) {
         let optional = match self.ty(ty) {
             Type::Optional(inner) => Some(*inner),
             _ => None,
         };
-        let known = self.kept_as_is(optional.unwrap_or(ty));
-        if optional.is_some() && known {
-            w.text("(");
+        let known = self.ir.crosses_as_is(optional.unwrap_or(ty));
+        if !known {
+            return (format!("cn_from{}(", self.conversion_index(ty)), ")");
         }
-        if known {
-            self.rt(w, Rt::Known);
-        } else {
-            w.text(&format!("cn_from{}", self.conversion_index(ty)));
+        self.used.set(self.used.get() | 1 << Rt::Known as u32);
+        match optional {
+            Some(_) => ("(cn_known(".into(), ") ?? undefined)"),
+            None => ("cn_known(".into(), ")"),
         }
-        w.text("(");
+    }
+
+    pub(super) fn to_canoa(&self, w: &mut CodeWriter, fx: Fx, value: &Expr, ty: TypeId) {
+        let (before, after) = self.conversion_call(ty);
+        w.text(&before);
         self.expr(w, fx, value);
-        w.text(")");
-        if optional.is_some() && known {
-            w.text(" ?? undefined)");
-        }
+        w.text(after);
     }
 
     /// The number of the conversion function to a type, in the order of the first need.
@@ -81,22 +239,6 @@ impl Printer<'_> {
             conversions.push(ty);
             conversions.len() - 1
         })
-    }
-
-    /// The first row of the printed conversions: a value with no copy and no check.
-    fn kept_as_is(&self, ty: TypeId) -> bool {
-        match self.ty(ty) {
-            Type::Bool | Type::Float | Type::String => true,
-            Type::Named { decl, .. } => {
-                self.ir.is_plain_enum(ty)
-                    || !self.ir.is_error(ty)
-                        && matches!(
-                            self.ir.decls[*decl].kind,
-                            canoa_ir::DeclKind::Foreign { .. } | canoa_ir::DeclKind::Opaque
-                        )
-            }
-            _ => false,
-        }
     }
 
     pub(super) fn conversions(&self, w: &mut CodeWriter) {
@@ -201,14 +343,33 @@ impl Printer<'_> {
     fn loose(&self, ty: TypeId, open: &mut Vec<TypeId>) -> String {
         let list = |element, open: &mut _| {
             let element = self.loose(element, open);
-            if element.contains(" | ") {
+            if element.contains(" | ") || element.contains(" => ") {
                 format!("({element})")
             } else {
                 element
             }
         };
         match self.ty(ty) {
+            Type::Optional(inner) if matches!(self.ty(*inner), Type::Fn { .. }) => {
+                format!("({}) | null | undefined", self.loose(*inner, open))
+            }
             Type::Optional(inner) => format!("{} | null | undefined", self.loose(*inner, open)),
+            Type::Fn {
+                params,
+                result,
+                is_async,
+            } => {
+                let params: Vec<_> = (params.iter().enumerate())
+                    .map(|(index, ty)| format!("cn_a{index}: {}", self.type_name(self.ty(*ty))))
+                    .collect();
+                let result = self.loose(*result, open);
+                let result = if *is_async {
+                    format!("Promise<{result}>")
+                } else {
+                    result
+                };
+                format!("({}) => {result}", params.join(", "))
+            }
             Type::Array(element) => format!("readonly {}[]", list(*element, open)),
             Type::Set(element) => format!("ReadonlySet<{}>", self.loose(*element, open)),
             Type::Map(key, value) => format!(
@@ -250,7 +411,7 @@ impl Printer<'_> {
 
     /// The expression that builds the Canoa value from the TypeScript expression `from`.
     fn converted(&self, ty: TypeId, from: &str, reads: &mut Reads) -> String {
-        if self.kept_as_is(ty) {
+        if self.ir.crosses_as_is(ty) {
             return from.into();
         }
         // The function of a type that stands in itself, and of an enum, whose form is a statement.
@@ -262,7 +423,7 @@ impl Printer<'_> {
         }
         match self.ty(ty) {
             Type::Optional(inner) => {
-                if self.kept_as_is(*inner) {
+                if self.ir.crosses_as_is(*inner) {
                     return format!("{from} ?? undefined");
                 }
                 let from = reads.held(from);
@@ -297,6 +458,11 @@ impl Printer<'_> {
                 format!("[{}]", parts.join(", "))
             }
             Type::Bytes => format!("{from}.slice()"),
+            Type::Fn {
+                params,
+                result,
+                is_async,
+            } => self.converted_function(params, *result, *is_async, from, reads),
             _ if self.ir.is_error(ty) => {
                 let from = reads.held(from);
                 self.used.set(self.used.get() | 1 << Rt::ErrorFrom as u32);
@@ -332,6 +498,49 @@ impl Printer<'_> {
                 format!("{{ {} }}", fields.join(", "))
             }
         }
+    }
+
+    /// A TypeScript function as a Canoa function: it gets copies and its result is converted.
+    fn converted_function(
+        &self,
+        params: &[TypeId],
+        result: TypeId,
+        is_async: bool,
+        from: &str,
+        reads: &mut Reads,
+    ) -> String {
+        let shared = |ty: TypeId| self.ir.classes[ty] != canoa_ir::TypeClass::Owned;
+        let kept = self.ir.crosses_as_is(result) || *self.ty(result) == Type::Void;
+        if kept && params.iter().all(|ty| shared(*ty)) {
+            return from.into();
+        }
+        let from = reads.held(from);
+        let mut part = reads.inner();
+        let mut heads = Vec::new();
+        let mut args = Vec::new();
+        for (index, ty) in params.iter().enumerate() {
+            let name = format!("cn_a{index}");
+            heads.push(name.clone());
+            args.push(if shared(*ty) {
+                name
+            } else {
+                self.converted(*ty, &name, &mut part)
+            });
+        }
+        let call = format!("{from}({})", args.join(", "));
+        let call = if is_async {
+            format!("await {call}")
+        } else {
+            call
+        };
+        let value = if kept {
+            call
+        } else {
+            self.converted(result, &call, &mut part)
+        };
+        let head = if is_async { "async " } else { "" };
+        let body = arrow(&value, &part.stmts);
+        format!("{head}({}) => {body}", heads.join(", "))
     }
 
     fn each(&self, element: TypeId, reads: &mut Reads) -> String {

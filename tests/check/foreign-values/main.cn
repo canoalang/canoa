@@ -4,6 +4,7 @@ import * as lib from "ts:./lib.ts"
 
 type P = { x: int }
 type Pager = { onPage: (page: int) => void }
+type Named = { name: (text: string) => string }
 enum E { A(x: int), B }
 
 const schema = new lib.Box() //~ initializer-effect
@@ -78,6 +79,42 @@ fn given(pager: Pager) {
   log(pager) //~ foreign-unwrapped-function
   log([pager.onPage == pager.onPage]) //~ not-equatable
   log(...box.tags) //~ spread-argument
+}
+
+fn makePager(): Pager { return { onPage: (n) => print(n) } }
+fn makeNamed(): Named { return { name: (s) => s } }
+
+fn functions<T>(f: (x: T) => int, g: () => T) {
+  log(f) //~ foreign-unwrapped-function
+  log(g)
+  log((x: T) => 1) //~ foreign-needs-type
+  log((w: TextWriter) => 1) //~ foreign-task
+  log(makePager) //~ foreign-unwrapped-function
+  log(makeNamed)
+  log(() => makePager()) //~ foreign-unwrapped-function
+  log({ onPage: makePager().onPage })
+  log((e) => (n) => n) //~ lambda-parameter-type
+  log((e) => e.x + 1) //~ foreign-needs-type
+  log((e) => {
+    if (e.x) { return "a" }
+    return e.x //~ branch-types
+  })
+  const give = () => box.v //~ foreign-needs-type
+  const all = [1].map((x) => box.v) //~ foreign-needs-type
+  const a: (t: Task<int>) => void = box.v //~ foreign-task
+  const _b: (p: Pager) => void = box.v //~ foreign-unwrapped-function
+  const _c: (f: (n: int) => string) => void = box.v //~ foreign-unwrapped-function
+  const d: (f: (s: string) => string) => void = box.v
+  d((s) => s)
+}
+
+fn captured(&n: int) {
+  log(() => n) //~ X5
+  let target = box //~ shared-variable-type
+  target = box
+  const use = () => { log(target) }
+  target = box
+  use()
 }
 
 export async fn main() {

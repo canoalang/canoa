@@ -28,6 +28,16 @@ impl Function<'_, '_> {
         }
     }
 
+    /// A Canoa value given to TypeScript code: a function gets a conversion of its arguments (interop, section 6.5).
+    pub(super) fn given(&mut self, value: i::Expr) -> i::Expr {
+        if !self.ctx.out.wraps_given(value.ty) {
+            return value;
+        }
+        self.ctx.out.materialize_conversion(value.ty);
+        let origin = value.origin;
+        self.foreign(i::ForeignOp::Function(Box::new(value)), origin)
+    }
+
     /// A condition: a foreign value is tested against `true`.
     pub(super) fn truth(&mut self, value: i::Expr, negated: bool) -> i::Expr {
         let origin = value.origin;
@@ -204,7 +214,10 @@ impl Function<'_, '_> {
             | i::ExprKind::Foreign(i::ForeignOp::Name(_)) => {}
             i::ExprKind::Use { place, .. } if place.steps.is_empty() && self.constant(place) => {}
             i::ExprKind::Foreign(
-                op @ (i::ForeignOp::Object(_) | i::ForeignOp::Array(_) | i::ForeignOp::Group(_)),
+                op @ (i::ForeignOp::Object(_)
+                | i::ForeignOp::Array(_)
+                | i::ForeignOp::Group(_)
+                | i::ForeignOp::Function(_)),
             ) => {
                 for part in op.operands_mut() {
                     self.hold_foreign(part, out);
@@ -224,7 +237,7 @@ impl Function<'_, '_> {
         }
     }
 
-    fn constant(&self, place: &i::Place) -> bool {
+    pub(super) fn constant(&self, place: &i::Place) -> bool {
         matches!(place.root, i::Root::Local(local)
             if !self.locals[local].changed && self.locals[local].kind != i::LocalKind::Let)
     }

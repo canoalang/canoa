@@ -372,8 +372,17 @@ impl Table {
                 || format!("T{index}"),
                 |parameter| parameter.name.to_string(),
             ),
-            TypeData::Optional(t) => format!("{}?", self.text_in(*t, sigs, parameters)),
-            TypeData::Array(t) => format!("{}[]", self.text_in(*t, sigs, parameters)),
+            TypeData::Optional(t) | TypeData::Array(t) => {
+                let part = self.text_in(*t, sigs, parameters);
+                let part = match self.values[*t] {
+                    TypeData::Fn { .. } => format!("({part})"),
+                    _ => part,
+                };
+                match self.values[id] {
+                    TypeData::Optional(_) => format!("{part}?"),
+                    _ => format!("{part}[]"),
+                }
+            }
             TypeData::Tuple(parts) => format!(
                 "[{}]",
                 parts
@@ -405,7 +414,21 @@ impl Table {
                     .join(", ")
             ),
             TypeData::Fixed(fixed) => fixed.name().into(),
-            TypeData::Fn { .. } => "function".into(),
+            TypeData::Fn {
+                params,
+                result,
+                is_async,
+            } => {
+                let params: Vec<_> = (params.iter())
+                    .map(|ty| self.text_in(*ty, sigs, parameters))
+                    .collect();
+                format!(
+                    "{}({}) => {}",
+                    if *is_async { "async " } else { "" },
+                    params.join(", "),
+                    self.text_in(*result, sigs, parameters)
+                )
+            }
             TypeData::Map(key, value) => format!(
                 "Map<{}, {}>",
                 self.text_in(*key, sigs, parameters),
@@ -414,7 +437,7 @@ impl Table {
             TypeData::Set(element) => {
                 format!("Set<{}>", self.text_in(*element, sigs, parameters))
             }
-            _ => "type".into(),
+            TypeData::Foreign => "TypeScript value".into(),
         }
     }
     fn fits(&self, got: TypeId, want: TypeId) -> bool {
@@ -2223,7 +2246,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             ty
         };
-        let ty = if self.foreign_inside(ty) {
+        // A callback of TypeScript code takes and gives foreign values.
+        let callback =
+            matches!(self.body.exprs[id], Expr::Lambda { .. }) && self.foreign_place(wanted);
+        let ty = if !callback && self.foreign_inside(ty) {
             self.error(
                 "foreign-needs-type",
                 span,

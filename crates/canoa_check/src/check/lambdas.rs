@@ -272,6 +272,7 @@ impl BodyCheck<'_, '_> {
         expected_type: Option<TypeId>,
     ) -> TypeId {
         let malformed = self.malformed_mapped_lambda(expression);
+        let foreign_place = self.foreign_place(expected_type);
         // Types 6.5, point 3: the parameter types of an expected function type.
         let expected_fn = expected_type.and_then(|ty| {
             let ty = match self.table.values[ty] {
@@ -325,13 +326,13 @@ impl BodyCheck<'_, '_> {
         for (index, &param) in params.iter().enumerate() {
             let ty = if let Some(written) = param_types.get(index).copied().flatten() {
                 let ty = self.local_type(written);
-                if !self.lambda_value(ty) && !malformed {
-                    self.diagnostics.push(crate::diag::unsupported(
-                        self.hir.index.types[written],
-                        "This lambda parameter type",
-                    ));
+                if foreign_place {
+                    self.convertible(self.hir.index.types[written], ty)
+                } else {
+                    ty
                 }
-                ty
+            } else if foreign_place {
+                self.foreign()
             } else if let Some(&inferred) = expected_params
                 .as_ref()
                 .and_then(|expected| expected.get(index))
@@ -352,19 +353,7 @@ impl BodyCheck<'_, '_> {
             self.bind(param, ty, None);
             types.push(ty);
         }
-        let expected = result.map(|written| {
-            let ty = self.local_type(written);
-            if !self.lambda_value(ty)
-                && !matches!(self.table.values[ty], TypeData::Void)
-                && !malformed
-            {
-                self.diagnostics.push(crate::diag::unsupported(
-                    self.hir.index.types[written],
-                    "This lambda result type",
-                ));
-            }
-            ty
-        });
+        let expected = result.map(|written| self.local_type(written));
         let result = expected.or(expected_result);
         let block = matches!(self.body.exprs[body], Expr::Block(_));
         let outer_result = self.result;
@@ -434,11 +423,15 @@ impl BodyCheck<'_, '_> {
         self.lambda = outer_lambda;
         self.result = outer_result;
         self.written_result = outer_written;
-        if !self.lambda_value(found) && !malformed {
-            self.diagnostics.push(crate::diag::unsupported(
-                self.spans.exprs[body],
-                "This lambda result type",
-            ));
+        if foreign_place && !self.is_foreign(found) {
+            let returns = self.lambda_returns.get(&expression);
+            let values: Vec<_> = match returns {
+                Some(returns) => returns.iter().map(|(id, _)| *id).collect(),
+                None => vec![body],
+            };
+            for value in values {
+                self.given(value, found, true);
+            }
         }
         self.scopes.pop();
         // A lambda may leave out trailing parameters: its type is then the expected one
@@ -571,8 +564,6 @@ impl BodyCheck<'_, '_> {
                 }
                 let what = if self.local_lambdas.get(&local) == Some(&lambda) {
                     "A lambda that calls itself"
-                } else if matches!(self.table.values[self.out.locals[local]], TypeData::Foreign) {
-                    "A lambda capture of a foreign value"
                 } else {
                     if (value || !self.called.contains(&lambda))
                         && self.out.shared.contains(&local)
@@ -591,17 +582,22 @@ impl BodyCheck<'_, '_> {
 
     /// The no-cycle rule (values-and-ownership 8.9): no lambda is reachable from a shared variable.
     fn shared_type(&mut self, local: LocalId, lambda: ExprId) {
-        let Some(part) = self.function_part(self.out.locals[local]) else {
+        let ty = self.out.locals[local];
+        let what = if self.is_foreign(ty) {
+            "so it cannot hold a TypeScript value".to_string()
+        } else if let Some(part) = self.part(ty, |this, ty| {
+            matches!(this.table.values[ty], TypeData::Fn { .. })
+        }) {
+            let part = self.table.text(part, self.sigs);
+            format!("so its type cannot hold a function type: `{part}`")
+        } else {
             return;
         };
         let name = self.name(self.body.locals[local].name).to_string();
         let mut diagnostic = crate::diag::diag(
             "shared-variable-type",
             self.spans.locals[local],
-            format!(
-                "`{name}` is shared by a lambda, so its type cannot hold a function type: `{}`.",
-                self.table.text(part, self.sigs)
-            ),
+            format!("`{name}` is shared by a lambda, {what}."),
         );
         let line = self.hir.text[..self.spans.exprs[lambda].start as usize]
             .matches('\n')
@@ -610,22 +606,30 @@ impl BodyCheck<'_, '_> {
         diagnostic
             .notes
             .push(format!("The lambda on line {line} captures `{name}`."));
-        diagnostic.notes.push(
-            "Keep the functions out of the shared variable, or make it a top-level `let`.".into(),
-        );
+        diagnostic.notes.push(if self.is_foreign(ty) {
+            "Give the variable a Canoa type, or make it a top-level `let`.".into()
+        } else {
+            "Keep the functions out of the shared variable, or make it a top-level `let`.".into()
+        });
         self.diagnostics.push(diagnostic);
     }
 
-    /// The first function type that a value of this type can hold.
-    pub(super) fn function_part(&mut self, ty: TypeId) -> Option<TypeId> {
+    /// The first type that a value of this type can hold and that fits `test`.
+    pub(super) fn part(
+        &mut self,
+        ty: TypeId,
+        mut test: impl FnMut(&mut Self, TypeId) -> bool,
+    ) -> Option<TypeId> {
         let mut seen = canoa_base::FxHashSet::default();
         let mut pending = vec![ty];
         while let Some(ty) = pending.pop() {
             if !seen.insert(ty) {
                 continue;
             }
+            if test(self, ty) {
+                return Some(ty);
+            }
             match self.table.values[ty].clone() {
-                TypeData::Fn { .. } => return Some(ty),
                 TypeData::Optional(inner) | TypeData::Array(inner) | TypeData::Set(inner) => {
                     pending.push(inner);
                 }
@@ -652,11 +656,6 @@ impl BodyCheck<'_, '_> {
             }
         }
         None
-    }
-
-    /// A foreign type inside a lambda signature has no lowering yet.
-    fn lambda_value(&self, ty: TypeId) -> bool {
-        !matches!(self.table.values[ty], TypeData::Foreign)
     }
 }
 

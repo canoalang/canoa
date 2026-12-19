@@ -2793,6 +2793,8 @@ struct Function<'a, 'b> {
     direct_test: bool,
     /// Values captured by each lambda, snapshotted at its declaration.
     lambda_captures: FxHashMap<h::ExprId, Vec<i::Expr>>,
+    /// The function is a lambda that TypeScript code calls.
+    callback: bool,
     /// Where `return` goes in the body of an inlined lambda.
     inline: Option<lambda::InlineExit>,
     /// The type parameters in scope, with the codecs of those with `Json`.
@@ -2858,6 +2860,8 @@ impl<'a, 'b> Function<'a, 'b> {
         let typed = &ctx.types.bodies[body];
         let spans = &ctx.hir.index.bodies[body];
         let included = lambda::local_scope(hir, typed, spans, lambda);
+        let callback = lambda
+            .is_some_and(|lambda| ctx.types.types[typed.exprs[lambda]] == h::TypeData::Foreign);
         let mut function = Self {
             body_id: body,
             result: None,
@@ -2881,6 +2885,7 @@ impl<'a, 'b> Function<'a, 'b> {
             in_loop: false,
             direct_test: false,
             lambda_captures: FxHashMap::default(),
+            callback,
             inline: None,
             scope: json::Scope::default(),
         };
@@ -3095,6 +3100,10 @@ impl<'a, 'b> Function<'a, 'b> {
         if self.typed.chains[id].is_some() {
             let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
             let value = self.chain_expr(id, out).expect("a value chain");
+            if self.ctx.out.types[ty] == i::Type::Foreign {
+                let value = self.store(value);
+                return self.given(value);
+            }
             return self.convert_and_store(value, ty, store);
         }
         self.plain_expr(id, out, store, false)
@@ -3104,7 +3113,11 @@ impl<'a, 'b> Function<'a, 'b> {
             .body
             .optional_chain(id)
             .expect("checked optional chain");
-        let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
+        let mut ty = self.typed.exprs[id];
+        if self.ctx.types.types[ty] == h::TypeData::Foreign {
+            ty = self.typed.uncoerced[id];
+        }
+        let ty = self.ctx.type_ids[ty.index()];
         let mut chain_entries = None;
         let (value, rest) = if matches!(self.body.exprs[steps[0]], h::Expr::Call { .. })
             && matches!(
@@ -4486,15 +4499,15 @@ impl<'a, 'b> Function<'a, 'b> {
         match (foreign(original), foreign(ty)) {
             (false, false) => self.target_expr(id, target, out),
             // A Canoa value given to TypeScript code is a store (interop, section 6.5).
-            (false, true) => self.target_expr(
-                id,
-                ExprTarget {
+            (false, true) => {
+                let target = ExprTarget {
                     ty: original,
                     store: true,
                     ..target
-                },
-                out,
-            ),
+                };
+                let value = self.target_expr(id, target, out);
+                self.given(value)
+            }
             (true, converted) => {
                 let value = self.foreign_value(id, out).unwrap_or_else(|| {
                     let ty = original;
@@ -4800,7 +4813,10 @@ impl<'a, 'b> Function<'a, 'b> {
                 return value;
             }
             h::Expr::Return(value) => {
-                let value = value.map(|id| self.expr(id, out, true));
+                let mut value = value.map(|id| self.expr(id, out, true));
+                if self.callback && self.inline.is_none() {
+                    value = value.map(|value| self.given(value));
+                }
                 if let Some(value) = &value
                     && self.ctx.out.types[value.ty] == i::Type::Never
                 {

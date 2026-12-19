@@ -609,6 +609,7 @@ impl FileIr {
             Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) => vec![*inner],
             Type::Map(key, value) => vec![*key, *value],
             Type::Tuple(parts) | Type::Shape { args: parts, .. } => parts.clone(),
+            Type::Fn { params, result, .. } => params.iter().copied().chain([*result]).collect(),
             Type::Named { decl, args } => self.decls[*decl]
                 .kind
                 .fields()
@@ -618,6 +619,33 @@ impl FileIr {
                 })
                 .collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// Whether a value between TypeScript code and Canoa code needs no copy and no check (interop, section 6.4).
+    pub fn crosses_as_is(&self, ty: TypeId) -> bool {
+        match &self.types[ty] {
+            Type::Bool | Type::Float | Type::String | Type::Foreign => true,
+            Type::Named { decl, .. } => {
+                self.is_plain_enum(ty)
+                    || !self.is_error(ty)
+                        && matches!(
+                            self.decls[*decl].kind,
+                            DeclKind::Foreign { .. } | DeclKind::Opaque
+                        )
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a function value given to TypeScript code needs a conversion of its arguments (interop, section 6.5).
+    pub fn wraps_given(&self, ty: TypeId) -> bool {
+        match &self.types[ty] {
+            Type::Optional(inner) => self.wraps_given(*inner),
+            Type::Fn { params, result, .. } => {
+                !params.iter().all(|ty| self.crosses_as_is(*ty)) || self.wraps_given(*result)
+            }
+            _ => false,
         }
     }
 
@@ -1790,6 +1818,8 @@ pub enum ForeignOp {
     Array(Vec<ArrayPart>),
     /// Parentheses that end an optional chain.
     Group(Box<Expr>),
+    /// A Canoa function whose arguments get a conversion when TypeScript code calls it (interop, section 6.5, rule 4).
+    Function(Box<Expr>),
 }
 
 /// A part of the TypeScript text of a `ForeignOp`.
@@ -1815,7 +1845,8 @@ impl ForeignOp {
             | Self::Unwrap(operand)
             | Self::Test { operand, .. }
             | Self::Absent { operand, .. }
-            | Self::Group(operand) => vec![operand],
+            | Self::Group(operand)
+            | Self::Function(operand) => vec![operand],
             Self::Index {
                 object: first,
                 index: second,
@@ -1848,7 +1879,8 @@ impl ForeignOp {
             | Self::Unwrap(operand)
             | Self::Test { operand, .. }
             | Self::Absent { operand, .. }
-            | Self::Group(operand) => vec![operand],
+            | Self::Group(operand)
+            | Self::Function(operand) => vec![operand],
             Self::Index {
                 object: first,
                 index: second,
@@ -2024,7 +2056,9 @@ impl ForeignOp {
                 out.push(text("]"));
                 out
             }
-            Self::Group(operand) => vec![text("("), Operand(operand), text(")")],
+            Self::Group(operand) | Self::Function(operand) => {
+                vec![text("("), Operand(operand), text(")")]
+            }
         }
     }
 }

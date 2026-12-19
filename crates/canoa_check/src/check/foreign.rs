@@ -2,6 +2,9 @@
 use super::*;
 use crate::ArrayPart;
 
+/// The types that a search looked into, each with its place.
+type Seen = canoa_base::FxHashSet<(TypeId, bool)>;
+
 impl BodyCheck<'_, '_> {
     pub(super) fn foreign(&mut self) -> TypeId {
         self.table.put(TypeData::Foreign)
@@ -386,30 +389,73 @@ impl BodyCheck<'_, '_> {
         }
     }
 
-    /// A Canoa value given to TypeScript code (interop 6.5).
-    fn given(&mut self, id: ExprId, ty: TypeId, top: bool) {
-        let top_function = {
-            let inner = match self.table.values[ty] {
-                TypeData::Optional(inner) => inner,
-                _ => ty,
-            };
-            matches!(self.table.values[inner], TypeData::Fn { .. })
-        };
-        if top && top_function {
-            self.diagnostics.push(unsupported(
-                self.spans.exprs[id],
-                "A function given to TypeScript code",
-            ));
-        } else if let Some(function) = self.function_part(ty) {
+    /// A Canoa value given to TypeScript code (interop 6.5). `top` is false for a value printed as written.
+    pub(super) fn given(&mut self, id: ExprId, ty: TypeId, top: bool) {
+        // The lambda checks its own parameters and result.
+        if matches!(self.body.exprs[id], Expr::Lambda { .. }) {
+            return;
+        }
+        let unwrapped = self.unwrapped(ty, top, &mut canoa_base::FxHashSet::default());
+        self.unwrapped_function(self.spans.exprs[id], ty, unwrapped);
+    }
+
+    fn unwrapped_function(&mut self, span: Span, ty: TypeId, function: Option<TypeId>) {
+        if let Some(function) = function {
             let message = format!(
-                "TypeScript code would call a function of type `{}` here without the conversion of its arguments. It stands below the top of a value of type `{}`. Give it at the top of a value given to TypeScript code, for example as a field of an object literal in the call.",
-                self.table.text(function, self.sigs),
-                self.table.text(ty, self.sigs),
+                "TypeScript code would call a function of type `{}` here without the conversion of its arguments. It stands in a value of type `{}`. Give it at the top of a value given to TypeScript code, for example as a field of an object literal in the call.",
+                self.table
+                    .text_in(function, self.sigs, self.type_parameters()),
+                self.table.text_in(ty, self.sigs, self.type_parameters()),
             );
-            if self.wraps(function) {
-                self.error("foreign-unwrapped-function", self.spans.exprs[id], message);
+            self.error("foreign-unwrapped-function", span, message);
+        }
+    }
+
+    /// The first function that TypeScript code would call with no conversion of its arguments, when it gets a value
+    /// of type `ty` (interop 6.5, rule 6). A function at the `top` has a wrapper.
+    fn unwrapped(&mut self, ty: TypeId, top: bool, seen: &mut Seen) -> Option<TypeId> {
+        if !seen.insert((ty, top)) {
+            return None;
+        }
+        let inner = match self.table.values[ty] {
+            TypeData::Optional(inner) => inner,
+            _ => ty,
+        };
+        let TypeData::Fn { params, result, .. } = self.table.values[inner].clone() else {
+            let mut found = None;
+            self.part(ty, |this, part| {
+                if matches!(this.table.values[part], TypeData::Fn { .. }) {
+                    found = this.unwrapped(part, false, seen);
+                }
+                found.is_some()
+            });
+            return found;
+        };
+        let wraps = self.wraps(inner);
+        if wraps && !top || params.iter().any(|ty| self.holds_parameter(*ty)) {
+            return Some(inner);
+        }
+        for param in params.into_iter().filter(|_| wraps) {
+            if let Some(found) = self.unwrapped_argument(param, seen) {
+                return Some(found);
             }
         }
+        self.unwrapped(result, top, seen)
+    }
+
+    /// The same for the arguments of each function in a TypeScript value that becomes a `ty`.
+    fn unwrapped_argument(&mut self, ty: TypeId, seen: &mut Seen) -> Option<TypeId> {
+        let mut found = None;
+        self.part(ty, |this, part| {
+            if let TypeData::Fn { params, result, .. } = this.table.values[part].clone() {
+                found = params
+                    .into_iter()
+                    .find_map(|param| this.unwrapped(param, false, seen))
+                    .or_else(|| this.unwrapped_argument(result, seen));
+            }
+            found.is_some()
+        });
+        found
     }
 
     /// Whether a function value needs a conversion of its arguments (interop 6.5, rule 4).
@@ -425,7 +471,7 @@ impl BodyCheck<'_, '_> {
     /// The first row of the printed conversions of interop 6.4.
     fn known_row(&self, ty: TypeId) -> bool {
         match &self.table.values[ty] {
-            TypeData::Bool | TypeData::Float | TypeData::String => true,
+            TypeData::Bool | TypeData::Float | TypeData::String | TypeData::Foreign => true,
             TypeData::Named(def, _) => match &self.sigs.defs[def].kind {
                 DefKind::ExternType { .. } => true,
                 DefKind::Enum { variants, .. } => {
@@ -464,75 +510,61 @@ impl BodyCheck<'_, '_> {
         if self.holds_parameter(want) {
             return self.needs_type(id);
         }
-        let error = self.table.put(TypeData::Error);
-        let mut seen = canoa_base::FxHashSet::default();
-        let mut pending = vec![want];
-        while let Some(ty) = pending.pop() {
-            if !seen.insert(ty) {
-                continue;
+        let found = self.convertible(self.spans.exprs[id], want);
+        if found == want {
+            self.event(id, EventKind::Call);
+        }
+        found
+    }
+
+    /// The type itself, or an error when no TypeScript value can become one of it.
+    pub(super) fn convertible(&mut self, span: Span, want: TypeId) -> TypeId {
+        if self.holds_parameter(want) {
+            let message = format!(
+                "A TypeScript value cannot become a `{}`, because the type has a type parameter.",
+                self.table.text_in(want, self.sigs, self.type_parameters())
+            );
+            self.error("foreign-needs-type", span, message);
+            return self.table.put(TypeData::Error);
+        }
+        match self.unconvertible(want, &mut canoa_base::FxHashSet::default()) {
+            Some(Some(name)) => {
+                let message = format!("A `{name}` cannot be made from a TypeScript value.");
+                self.error("foreign-task", span, message);
             }
-            let refused = match self.table.values[ty].clone() {
-                TypeData::Error => return error,
-                TypeData::TextWriter => Some("TextWriter".to_owned()),
-                TypeData::Named(def, _)
-                    if self.sigs.prelude_task == Some(def)
-                        || def.file == FileId(9)
-                            && self.sigs.defs[&def].name.as_ref() == "Headers" =>
-                {
-                    Some(self.sigs.defs[&def].name.to_string())
-                }
-                TypeData::Fn { .. } => {
-                    self.diagnostics.push(unsupported(
-                        self.spans.exprs[id],
-                        "A TypeScript function as a Canoa value",
-                    ));
-                    return error;
-                }
-                TypeData::Named(def, arguments)
-                    if matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. }) =>
-                {
-                    let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind else {
-                        unreachable!()
-                    };
-                    for field in variants.iter().flat_map(|variant| &variant.fields) {
-                        let template = self.table.ty(&field.ty);
-                        pending.push(self.substitute_type(template, &arguments));
-                    }
-                    None
-                }
-                TypeData::Optional(inner) | TypeData::Array(inner) | TypeData::Set(inner) => {
-                    pending.push(inner);
-                    None
-                }
-                TypeData::Map(key, value) => {
-                    pending.extend([key, value]);
-                    None
-                }
-                TypeData::Tuple(parts) => {
-                    pending.extend(parts);
-                    None
-                }
-                _ => {
-                    pending.extend(
-                        self.record_fields(ty)
-                            .unwrap_or_default()
-                            .into_iter()
-                            .map(|(_, ty, _)| ty),
-                    );
-                    None
-                }
-            };
-            if let Some(name) = refused {
-                self.error(
-                    "foreign-task",
-                    self.spans.exprs[id],
-                    format!("A `{name}` cannot be made from a TypeScript value."),
-                );
-                return error;
+            Some(None) => {}
+            None => {
+                let function = self.unwrapped_argument(want, &mut canoa_base::FxHashSet::default());
+                self.unwrapped_function(span, want, function);
+                return want;
             }
         }
-        self.event(id, EventKind::Call);
-        want
+        self.table.put(TypeData::Error)
+    }
+
+    /// The first type in `ty` that no conversion makes; it has no name when it is an error.
+    fn unconvertible(&mut self, ty: TypeId, seen: &mut Seen) -> Option<Option<String>> {
+        let mut found = None;
+        self.part(ty, |this, part| {
+            found = match this.table.values[part].clone() {
+                TypeData::Error => Some(None),
+                TypeData::TextWriter => Some(Some("TextWriter".to_owned())),
+                TypeData::Named(def, _)
+                    if this.sigs.prelude_task == Some(def)
+                        || def.file == FileId(9)
+                            && this.sigs.defs[&def].name.as_ref() == "Headers" =>
+                {
+                    Some(Some(this.sigs.defs[&def].name.to_string()))
+                }
+                TypeData::Fn { params, result, .. } if seen.insert((part, true)) => params
+                    .into_iter()
+                    .chain([result])
+                    .find_map(|ty| this.unconvertible(ty, seen)),
+                _ => None,
+            };
+            found.is_some()
+        });
+        found
     }
 
     fn holds_parameter(&self, ty: TypeId) -> bool {
