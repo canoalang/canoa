@@ -50,6 +50,14 @@ impl Error {
   fn message(self): string
 }
 
+@intrinsic("type.Task")
+type Task<T>
+
+impl Task<T> {
+  @intrinsic("task.all")
+  async fn all(tasks: Task<T>[]): T[]
+}
+
 @intrinsic("type.TextWriter")
 type TextWriter
 

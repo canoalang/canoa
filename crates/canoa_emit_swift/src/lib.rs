@@ -72,6 +72,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         ir,
         type_params: &[],
         prefix: &prefix,
+        uses_async: options.uses_async,
         empty_enums: &empty_enums,
         finite: &finite,
     };
@@ -348,6 +349,7 @@ pub fn print_api(api: &FileIr) -> String {
         ir: api,
         type_params: &[],
         prefix: "",
+        uses_async: false,
         empty_enums: &FxHashSet::default(),
         finite: &api.finite_values(),
     };
@@ -420,6 +422,7 @@ struct File<'a> {
     keys: &'a [FxHashSet<u32>],
     ir: &'a FileIr,
     prefix: &'a str,
+    uses_async: bool,
     type_params: &'a [canoa_ir::TypeParam],
 }
 
@@ -499,6 +502,8 @@ impl<'a> File<'a> {
             Type::Named { decl, args } => {
                 let name = if self.ir.is_error(ty) {
                     "CnError".to_string()
+                } else if self.ir.is_task(ty) {
+                    "CnTask".to_string()
                 } else if is_result(self.ir, ty) {
                     "CnResult".to_string()
                 } else {
@@ -549,7 +554,9 @@ impl<'a> File<'a> {
     ) {
         if matches!(
             self.ir.decls[id].name,
-            Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
+            Name::Made(
+                canoa_ir::MadeName::Result | canoa_ir::MadeName::Error | canoa_ir::MadeName::Task
+            )
         ) {
             return;
         }
@@ -1817,6 +1824,12 @@ impl<'a> File<'a> {
             self.fn_name(f),
             if main.takes_args { "cnArgs" } else { "" }
         );
+        let wait = |w: &mut CodeWriter| {
+            if main.is_async || self.uses_async {
+                w.text("await cnWaitAll()");
+                w.newline();
+            }
+        };
         self.position(w, origin);
         w.mapped(origin, |w| {
             w.text(&format!(
@@ -1829,10 +1842,12 @@ impl<'a> File<'a> {
                 if main.returns_int {
                     w.text(&format!("let cn_s: Int32 = cnStatus({call})"));
                     w.newline();
+                    wait(w);
                     w.text("return cnEnd(cn_s)");
                 } else {
                     w.text(&call);
                     w.newline();
+                    wait(w);
                     w.text("return cnEnd(0)");
                 }
             });
@@ -2032,7 +2047,12 @@ impl<'a> Body<'a> {
             } => self.assign(w, place, *op, value, *mark),
             StmtKind::Expr(e) => {
                 // Swift warns about an unused result.
-                if !matches!(self.ty(e.ty), Type::Void | Type::Never) {
+                let void_task = matches!(&e.kind, ExprKind::Await(call)
+                if matches!(&call.kind, ExprKind::Call(Call {
+                    callee: Callee::Intrinsic(Intrinsic::TaskWait),
+                    ..
+                })));
+                if void_task || !matches!(self.ty(e.ty), Type::Void | Type::Never) {
                     w.text("_ = ");
                 }
                 self.expr(w, e);
@@ -2407,6 +2427,19 @@ impl<'a> Body<'a> {
                 }
             }
             ExprKind::Try(_) => unreachable!("try must be legalized for Swift"),
+            ExprKind::Await(call) => {
+                w.text("await ");
+                self.expr(w, call);
+            }
+            ExprKind::Spawn(call) => {
+                w.text("cnSpawn { await ");
+                self.expr(w, call);
+                w.text(if *self.ty(call.ty) == Type::Void {
+                    "; return CnVoid() }"
+                } else {
+                    " }"
+                });
+            }
             ExprKind::Variant {
                 ty,
                 variant,
@@ -2644,9 +2677,10 @@ impl<'a> Body<'a> {
                 Class::Prefix
             }
             ExprKind::Unary { op: UnOp::Not, .. } => Class::Prefix,
+            ExprKind::Await(_) => Class::Other,
+            ExprKind::Spawn(_) => Class::Atom,
             ExprKind::Binary { op, lhs, .. } => binary_class(*op, self.ty(lhs.ty)),
             ExprKind::Call(call) => match call.callee {
-                Callee::Fn(item) if self.file.func_of(item).is_async => Class::Other,
                 Callee::Intrinsic(Intrinsic::IntMIN) => Class::Prefix,
                 Callee::Intrinsic(Intrinsic::MathAbs) if matches!(self.ty(e.ty), Type::Fixed(fixed) if fixed.is_whole() && !fixed.is_signed()) => {
                     self.class(arg(call, 0))
@@ -2885,9 +2919,6 @@ impl<'a> Body<'a> {
                     return self.expr(w, arg(call, 0));
                 }
                 let f = self.file.func_of(item);
-                if f.is_async {
-                    w.text("await ");
-                }
                 if let Some(decl) = f.owner {
                     if f.method {
                         match args[0] {
@@ -3310,6 +3341,8 @@ impl<'a> Body<'a> {
                     ".err()"
                 });
             }
+            Intrinsic::TaskWait => self.call_form(w, "cnAwait", args),
+            Intrinsic::TaskAll => self.call_form(w, "cnAll", args),
             Intrinsic::CellNew => self.call_form(w, "CnVar", args),
             Intrinsic::CoreNativeIn => {
                 if matches!(self.ty(arg(call, 0).ty), Type::Optional(_)) {

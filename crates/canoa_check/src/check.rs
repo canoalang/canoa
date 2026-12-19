@@ -1,5 +1,6 @@
 //! Step 3: the check of one file (architecture, section 9).
 
+mod async_calls;
 mod changes;
 mod chars;
 mod collections;
@@ -805,6 +806,7 @@ impl<'a> Checker<'a> {
         check.find_lambda_values();
         check.check_matches();
         check.check_lambda_names();
+        check.check_async_values();
         check.check_accesses();
         let found = check.out.exprs[body.root];
         let incomplete_body = item.is_some_and(|item| {
@@ -971,7 +973,7 @@ impl<'a> Checker<'a> {
                 } else {
                     no
                 },
-                spawns: false,
+                spawns: check.spawned,
                 copies: Vec::new(),
                 public: false,
                 constant,
@@ -1457,6 +1459,10 @@ struct BodyCheck<'a, 'b> {
     /// The lambda whose body is typed now, and the values that each lambda with an
     /// inferred result returns.
     lambda: Option<ExprId>,
+    /// The operands of `await` and `spawn`, and the receivers of `.then`, `.catch` and `.finally`.
+    waited: FxHashMap<ExprId, ExprId>,
+    chained: canoa_base::FxHashSet<ExprId>,
+    spawned: bool,
     lambda_returns: FxHashMap<ExprId, Vec<(ExprId, bool)>>,
     regex_callees: canoa_base::FxHashSet<ExprId>,
     plain_stores: canoa_base::FxHashSet<ExprId>,
@@ -1564,6 +1570,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             accesses: Vec::new(),
             called: canoa_base::FxHashSet::default(),
             lambda_exits: FxHashMap::default(),
+            waited: Default::default(),
+            chained: Default::default(),
+            spawned: false,
             lambda: None,
             lambda_returns: FxHashMap::default(),
             regex_callees: regex::call_callees(hir, body, spans),
@@ -1824,6 +1833,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let ty = match expr {
             Expr::Missing => self.table.put(TypeData::Error),
+            Expr::Await(operand) => self.await_type(id, operand, expected),
+            Expr::Spawn(operand) => self.spawn_type(id, operand, expected),
             Expr::Try(value) => {
                 let outer = self.enter_exit(id);
                 let ty = self.try_result(id, value);
@@ -3274,19 +3285,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 .get(&self.file)
                 .and_then(|scope| scope.get(self.name(owner)))
                 .and_then(|bindings| bindings.first())
-            && matches!(
-                self.sigs.defs[def].kind,
-                DefKind::Record { .. } | DefKind::Enum { .. }
-            )
+            && (self.sigs.prelude_task == Some(*def)
+                || matches!(
+                    self.sigs.defs[def].kind,
+                    DefKind::Record { .. } | DefKind::Enum { .. }
+                ))
         {
             let def = *def;
             self.out.res[receiver] = Some(Res::Def(def));
-            let count = match &self.sigs.defs[&def].kind {
-                DefKind::Record { type_params, .. } | DefKind::Enum { type_params, .. } => {
-                    type_params.len()
-                }
-                _ => 0,
-            };
+            let count = crate::resolve::parameters(&self.sigs.defs[&def].kind).len();
             let ty_args: Box<[Ty]> = (0..count).map(|_| Ty::Error).collect();
             let ty = self.table.ty(&Ty::Named(def, ty_args));
             self.out.exprs[receiver] = ty;
@@ -4269,7 +4276,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         Some(diagnostic)
     }
     fn user_type_member(&self, def: DefId, word: &str) -> Option<DefId> {
-        if def.file.is_declaration() {
+        if def.file.is_declaration() && self.sigs.prelude_task != Some(def) {
             return None;
         }
         let found = self.sigs.defs.iter().filter_map(|(id, sig)| {
@@ -4713,6 +4720,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         {
             return self.exact_math(receiver, name, callee, &args, id);
         }
+        self.note_then(callee);
         let outer_callee = self.callee.replace(callee);
         let expected = expected.or_else(|| self.partial_result_type(id));
         if let Expr::Name(name) = self.body.exprs[callee]
@@ -4747,6 +4755,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             self.instantiate_call(callee, &args, type_args, id, expected, ty)
         };
+        let ty = self.waited_call(id, ty);
         if matches!(self.table.values[ty], TypeData::Error) {
             for a in args {
                 self.value(arg_expr(&a), Some(ty));
@@ -6618,16 +6627,21 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             Stmt::Expr(expr) => {
                 let ty = self.expr(expr, None);
-                if matches!(self.body.exprs[expr], Expr::Call { .. } | Expr::Try(_))
-                    && self.result_arguments(ty).is_some()
+                if matches!(
+                    self.body.exprs[expr],
+                    Expr::Call { .. } | Expr::Try(_) | Expr::Await(_)
+                ) && self.result_arguments(ty).is_some()
                 {
                     self.dropped_result(expr);
                 }
+                self.dropped_task(expr, ty);
                 if !matches!(
                     self.body.exprs[expr],
                     Expr::Call { .. }
                         | Expr::Return(_)
                         | Expr::Try(_)
+                        | Expr::Await(_)
+                        | Expr::Spawn(_)
                         | Expr::Break(_)
                         | Expr::Continue(_)
                         | Expr::Block(_)

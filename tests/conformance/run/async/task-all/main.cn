@@ -1,0 +1,51 @@
+type Work = { name: string, task: Task<int> }
+
+async fn square(n: int): int {
+  return n * n
+}
+
+async fn nothing() {
+  print("nothing")
+}
+
+async fn check(n: int): Result<int, string> {
+  if (n < 0) { return Result.Err("negative") }
+  return Result.Ok(n)
+}
+
+fn start(n: int): Task<int> {
+  return spawn square(n)
+}
+
+async fn total(tasks: Task<int>[]): int {
+  let sum = 0
+  for (const value of await Task.all(tasks)) { sum += value }
+  return sum
+}
+
+export async fn main() {
+  const tasks = [spawn square(1), spawn square(2), start(3)]
+  print(await Task.all(tasks))
+  print(await total(tasks))
+  print(await spawn total(tasks))
+
+  print(await spawn square(await start(2)))
+
+  const work: Work = { name: "four", task: start(4) }
+  print(`${work.name} ${await work.task}`)
+
+  const quiet = spawn nothing()
+  await quiet
+
+  const maybe: int? = await start(5)
+  print(maybe ?? 0)
+
+  const none: Task<int>[] = []
+  print((await Task.all(none)).length)
+
+  match (await spawn check(-1)) {
+    .Ok(n) => print(n),
+    .Err(text) => print(text),
+  }
+  _ = spawn check(-2)
+}

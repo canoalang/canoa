@@ -69,6 +69,7 @@ impl Module<'_> {
             if def.file != self.file
                 && self.sigs.prelude_result != Some(def)
                 && self.sigs.prelude_error != Some(def)
+                && self.sigs.prelude_task != Some(def)
             {
                 self.out.decls[id].local_name =
                     Some(bind(names.get(&def).and_then(|names| names.first())));

@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// The type names of the prelude that are not in the language of M1.
-const LATER_TYPES: [&str; 3] = ["Array", "Task", "Range"];
+const LATER_TYPES: [&str; 2] = ["Array", "Range"];
 
 fn unsigned_shift(span: Span, op: &str) -> canoa_base::Diagnostic {
     diag(
@@ -44,7 +44,7 @@ const PRELUDE_MARKS: [&str; 6] = [
 ];
 
 /// The names that an `impl` of a user file cannot extend: the types and name spaces of the prelude.
-const PRELUDE_TYPES: [&str; 10] = [
+const PRELUDE_TYPES: [&str; 11] = [
     "int",
     "float",
     "bool",
@@ -55,6 +55,7 @@ const PRELUDE_TYPES: [&str; 10] = [
     "Math",
     "Bytes",
     "TextWriter",
+    "Task",
 ];
 
 pub(crate) fn is_prelude_impl_name(name: &str) -> bool {
@@ -523,8 +524,8 @@ impl<'a> Builder<'a> {
             self.later(node, "An `extern fn` of an `impl`");
         }
         let is_async = self.token(node, K::AsyncKw).is_some();
-        if user && is_async {
-            self.later(node, "An `async fn`");
+        if user && is_async && (is_extern || vis == Vis::Public) {
+            self.later(node, "An `async` function at the native boundary");
         }
         let type_params = match self.child(node, |k| k == K::TypeParamList) {
             Some(list) => self.type_params(list),
@@ -1464,13 +1465,22 @@ impl<'a> Builder<'a> {
             && let Some(intrinsic) = self.marks(node)
         {
             let (name, name_text) = self.decl_name(node);
+            let type_params = self
+                .child(node, |kind| kind == K::TypeParamList)
+                .map(|list| self.type_params(list))
+                .unwrap_or_default();
             let decl = self.push_decl(DeclSig {
                 name: name_text,
                 vis: Vis::Private,
                 cfg: self.cfg.clone(),
                 owner: None,
                 intrinsic: Some(intrinsic),
-                kind: DeclKind::Opaque,
+                kind: DeclKind::Opaque {
+                    type_params: type_params
+                        .iter()
+                        .map(|param| self.param_text(param))
+                        .collect(),
+                },
             });
             self.push_item(
                 Item {
@@ -3433,6 +3443,8 @@ impl<'a> Builder<'a> {
                 }
             }
             K::TryExpr => Expr::Try(self.expr_child(b, node)),
+            K::AwaitExpr => Expr::Await(self.expr_child(b, node)),
+            K::SpawnExpr => Expr::Spawn(self.expr_child(b, node)),
             K::ArrayExpr => Expr::Array(
                 self.syn
                     .children(node)
@@ -3602,8 +3614,6 @@ impl<'a> Builder<'a> {
                     K::IsExpr => "`is`",
                     K::AsExpr => "`as`",
                     K::NewExpr => "`new`",
-                    K::AwaitExpr => "`await`",
-                    K::SpawnExpr => "`spawn`",
                     K::TryExpr => "`try`",
                     K::IndexExpr => "An index `[]`",
                     K::VariantExpr => "A variant `.V`",

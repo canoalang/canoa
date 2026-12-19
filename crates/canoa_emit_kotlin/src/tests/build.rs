@@ -192,7 +192,9 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         Intrinsic::FixedConstruct | Intrinsic::FixedWrap | Intrinsic::FixedDiv => {
             panic!("the call names its fixed width")
         }
-        Intrinsic::ResultOk | Intrinsic::ResultErr => panic!("Result gives the result type"),
+        Intrinsic::ResultOk | Intrinsic::ResultErr | Intrinsic::TaskWait | Intrinsic::TaskAll => {
+            panic!("an argument gives the result type")
+        }
         Intrinsic::ArraySort
         | Intrinsic::ArrayUnshift
         | Intrinsic::ArrayClear
@@ -468,6 +470,7 @@ impl Body {
             is_async: false,
             isolation: Isolation::Nonisolated,
             kotlin_inline: false,
+            recursive: false,
             native: None,
             owner: None,
             method: false,

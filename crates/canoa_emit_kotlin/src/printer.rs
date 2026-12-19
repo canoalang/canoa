@@ -14,7 +14,7 @@ use canoa_ir::{
 
 use crate::float_text::float_literal;
 use crate::names::{base, camel, file_path, package, raw, spell, string_literal};
-use crate::{CELL, ENTRY, FLOAT, INT, STR};
+use crate::{ASYNC, CELL, ENTRY, FLOAT, INT, STR};
 
 /// One level of indentation.
 pub(crate) const INDENT: &str = "    ";
@@ -233,6 +233,8 @@ fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) ->
                 "Result".to_string()
             } else if matches!(declaration.name, Name::Made(canoa_ir::MadeName::Error)) {
                 "CnError".to_string()
+            } else if matches!(declaration.name, Name::Made(canoa_ir::MadeName::Task)) {
+                "CnTask".to_string()
             } else {
                 spell(declaration.local_name.as_ref().unwrap_or(&declaration.name))
             };
@@ -521,7 +523,11 @@ impl Printer<'_> {
                 if let ImportName::Type(id) = name {
                     if matches!(
                         self.ir.decls[*id].name,
-                        Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
+                        Name::Made(
+                            canoa_ir::MadeName::Result
+                                | canoa_ir::MadeName::Error
+                                | canoa_ir::MadeName::Task
+                        )
                     ) {
                         continue;
                     }
@@ -1137,7 +1143,8 @@ impl Printer<'_> {
             visibility(func.vis)
         };
         w.text(&format!(
-            "{vis}fun {}{}{}{} {{",
+            "{vis}{}fun {}{}{}{} {{",
+            if func.is_async { "suspend " } else { "" },
             if func.type_params.len() <= type_param_start {
                 String::new()
             } else {
@@ -1260,8 +1267,14 @@ impl Printer<'_> {
         } else {
             format!("{call}; 0L")
         };
+        let start = if main.is_async || self.options.uses_async {
+            self.need(ASYNC);
+            "cnStartAsync"
+        } else {
+            "cnStart"
+        };
         w.text(&format!(
-            "fun {entry}(args: Array<String>): Int = cnStart(args) {{ {body} }}"
+            "fun {entry}(args: Array<String>): Int = {start}(args) {{ {body} }}"
         ));
     }
 
@@ -1912,6 +1925,30 @@ impl Printer<'_> {
                 w.text(&self.enum_case(operand.ty, *variant, true));
             }
             ExprKind::Try(_) => unreachable!("try must be legalized for Kotlin"),
+            // A call of a `suspend fun` waits with no word of its own.
+            ExprKind::Await(call) => {
+                let copied = matches!(
+                    &call.kind,
+                    ExprKind::Call(Call {
+                        callee: Callee::Intrinsic(Intrinsic::TaskWait | Intrinsic::TaskAll),
+                        ..
+                    })
+                ) && self.ir.needs_value_copy(call.ty);
+                // The task keeps its result, and another `await` can read it.
+                if copied {
+                    self.copy_start(w, call.ty);
+                }
+                self.expr(w, fx, call);
+                if copied {
+                    self.copy_end(w, call.ty);
+                }
+            }
+            ExprKind::Spawn(call) => {
+                self.need(ASYNC);
+                w.text("cnSpawn { ");
+                self.expr(w, fx, call);
+                w.text(" }");
+            }
             ExprKind::Variant {
                 ty,
                 variant,
@@ -2113,6 +2150,7 @@ impl Printer<'_> {
             ExprKind::Is { .. } => Shape::Infix(EQUALITY),
             ExprKind::Unwrap { .. } => Shape::Call,
             ExprKind::Try(_) => Shape::Call,
+            ExprKind::Await(_) | ExprKind::Spawn(_) => Shape::Call,
             ExprKind::Variant { .. } => Shape::Atom,
             ExprKind::Record { .. } | ExprKind::Array(_) | ExprKind::Tuple(_) => Shape::Call,
             ExprKind::Use { how, .. } if self.copy_store(*how, expr.ty) => Shape::Call,
@@ -2534,7 +2572,9 @@ impl Printer<'_> {
             Intrinsic::IntParse
             | Intrinsic::StringCount
             | Intrinsic::ResultOk
-            | Intrinsic::ResultErr => Shape::Call,
+            | Intrinsic::ResultErr
+            | Intrinsic::TaskWait
+            | Intrinsic::TaskAll => Shape::Call,
         }
     }
 
@@ -3281,6 +3321,16 @@ impl Printer<'_> {
                 if copied {
                     self.copy_end(w, result);
                 }
+            }
+            Intrinsic::TaskWait | Intrinsic::TaskAll => {
+                self.need(ASYNC);
+                w.text(if key == Intrinsic::TaskWait {
+                    "cnAwait("
+                } else {
+                    "cnAll("
+                });
+                self.expr(w, fx, arg(call, 0));
+                w.text(")");
             }
             Intrinsic::IntMAX => w.text("9007199254740991L"),
             Intrinsic::IntDiv => {

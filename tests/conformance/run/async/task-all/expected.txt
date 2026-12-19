@@ -1,0 +1,9 @@
+[1, 4, 9]
+14
+14
+16
+four 16
+nothing
+25
+0
+negative

@@ -1,0 +1,10 @@
+async fn status(args: string[]): int {
+  return args.length + 3
+}
+
+export async fn main(args: string[]): int {
+  print("start")
+  const code = await status(args)
+  print(code)
+  return code
+}

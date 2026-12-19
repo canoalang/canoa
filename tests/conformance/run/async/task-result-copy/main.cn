@@ -1,0 +1,25 @@
+type Item = { name: string, tags: string[] }
+
+async fn load(name: string): Item {
+  return { name, tags: ["new"] }
+}
+
+export async fn main() {
+  const task = spawn load("a")
+  let first = await task
+  first.name = "changed"
+  first.tags.push("mine")
+  const second = await task
+  print(second)
+  print(first.tags.length)
+
+  const tasks = [task, spawn load("b")]
+  let all = await Task.all(tasks)
+  all[0].tags.clear()
+  all.push(first)
+  print(all.length)
+  const again = await Task.all(tasks)
+  print(again.length)
+  print(again[0].tags)
+  print((await task).tags.length)
+}

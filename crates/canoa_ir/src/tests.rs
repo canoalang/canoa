@@ -94,6 +94,7 @@ pub(crate) fn sample() -> FileIr {
                     is_async: false,
                     isolation: Isolation::Nonisolated,
                     kotlin_inline: false,
+                    recursive: false,
                     native: None,
                     owner: None,
                     method: false,

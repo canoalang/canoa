@@ -329,6 +329,12 @@ impl Snapshot {
 
         // Dependency modules share the root output tree, never paths outside it.
         let mut emit = emit;
+        emit.uses_async = irs.iter().any(|lowered| {
+            lowered.ir.spawns
+                || lowered.ir.items.iter().any(
+                    |item| matches!(&item.kind, canoa_ir::ItemKind::Main(main) if main.is_async),
+                )
+        });
         emit.source = self.project.packages[0].source.clone();
         emit.dependencies = self
             .project
@@ -754,7 +760,6 @@ impl Snapshot {
             } else {
                 None
             },
-            uses_async: false,
             ..emit.clone()
         }
     }

@@ -1,0 +1,126 @@
+type Item = {
+  name: string,
+  tags: string[],
+}
+
+impl Item {
+  async fn label(self): string {
+    return `${self.name}:${self.tags.join("+")}`
+  }
+
+  async fn add(&self, tag: string): int {
+    self.tags.push(tag)
+    return self.tags.length
+  }
+}
+
+let total = 0
+
+async fn load(id: int): string {
+  print(`load ${id}`)
+  return `page ${id}`
+}
+
+async fn tick() {
+  total += 1
+}
+
+async fn yes(value: bool): bool {
+  print(`yes ${value}`)
+  return value
+}
+
+async fn depth(n: int): int {
+  if (n == 0) {
+    return 0
+  }
+  const below = await depth(n - 1)
+  return below + 1
+}
+
+async fn even(n: int): bool {
+  if (n == 0) {
+    return true
+  }
+  return await odd(n - 1)
+}
+
+async fn odd(n: int): bool {
+  if (n == 0) {
+    return false
+  }
+  return await even(n - 1)
+}
+
+async fn grow(&xs: int[], by: int) {
+  xs.push(by)
+  await tick()
+  xs.push(total)
+}
+
+async fn parse(text: string): Result<int, string> {
+  const n = int.parse(text)
+  if (n == null) {
+    return Result.Err(`bad ${text}`)
+  }
+  return Result.Ok(n)
+}
+
+async fn sum(a: string, b: string): Result<int, string> {
+  const x = try await parse(a)
+  const y = try await parse(b)
+  return Result.Ok(x + y)
+}
+
+async fn find(id: int): string? {
+  return id > 1 ? `found ${id}` : null
+}
+
+async fn pair<T>(a: T, b: T): T[] {
+  await tick()
+  return [a, b]
+}
+
+async fn count(words: Map<string, int>, word: string): int {
+  return words.get(word) ?? 0
+}
+
+export async fn main() {
+  print(await load(1))
+  const both = `${await load(2)} and ${await load(3)}`
+  print(both)
+  print(await yes(false) && await yes(true))
+  print(await yes(true) || await yes(false))
+  await tick()
+  await tick()
+  print(total)
+  print(await depth(50))
+  print(await even(7))
+  let xs = [1]
+  await grow(&xs, 7)
+  print(xs)
+  match (await sum("3", "4")) {
+    .Ok(n) => print(n),
+    .Err(e) => print(e),
+  }
+  match (await sum("3", "x")) {
+    .Ok(n) => print(n),
+    .Err(e) => print(e),
+  }
+  print(await find(1) ?? "none")
+  print(await find(2) ?? "none")
+  let item: Item = { name: "a", tags: ["x"] }
+  print(await item.add("y"))
+  print(await item.label())
+  print(await pair("p", "q"))
+  let words = Map<string, int>()
+  words.set("k", 4)
+  print(await count(words, "k") + await count(words, "z"))
+  let i = 0
+  while (await yes(i < 2)) {
+    i += 1
+  }
+  for (const x of xs) {
+    print(await load(x))
+  }
+}

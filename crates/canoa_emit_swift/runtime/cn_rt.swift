@@ -202,6 +202,14 @@ nonisolated let cnOutMax: Int = 65536
     return false
 }
 
+/// On Linux the main actor leaves the first thread at its first wait, so each start and each resumption of a
+/// task names the thread that the main actor has now.
+@MainActor func cnResumed() {
+    if cnUnderMain {
+        cnMainThread = cnCThread()
+    }
+}
+
 nonisolated func cnWriteFd(_ fd: Int32, _ w: borrowing CnWriter) {
     w.withBytes { (p: UnsafeRawBufferPointer) in
         var done: Int = 0
@@ -1822,4 +1830,52 @@ extension CnSet: CnEq {
 }
 extension CnSet: CnShow where T: CnShow {
     nonisolated public func cnShow(_ out: inout CnWriter) { out.write("Set "); cnValues().cnShow(&out) }
+}
+
+// ----- Tasks (ASY1, ASY3, ASY6; `language/execution.md`, section 7.8) -----
+
+@MainActor public final class CnTask<T> {
+    @exclusivity(unchecked) @usableFromInline var result: T? = nil
+    @exclusivity(unchecked) @usableFromInline var handle: _Concurrency.Task<Void, Never>? = nil
+    @usableFromInline init() {}
+}
+
+@MainActor var cnLive: [ObjectIdentifier: _Concurrency.Task<Void, Never>] = [:]
+
+@MainActor public func cnSpawn<T>(_ body: @escaping @MainActor () async -> T) -> CnTask<T> {
+    let t = CnTask<T>()
+    let id = ObjectIdentifier(t)
+    let h = _Concurrency.Task { @MainActor in
+        cnResumed()
+        let v: T = await body()
+        cnResumed()
+        t.result = v
+        cnLive[id] = nil
+    }
+    t.handle = h
+    cnLive[id] = h
+    return t
+}
+
+@MainActor public func cnAwait<T>(_ t: CnTask<T>) async -> T {
+    if t.result == nil {
+        await t.handle!.value
+        cnResumed()
+    }
+    return t.result!
+}
+
+@MainActor public func cnAll<T>(_ ts: [CnTask<T>]) async -> [T] {
+    var out: [T] = []
+    for t in ts {
+        out.append(await cnAwait(t))
+    }
+    return out
+}
+
+@MainActor public func cnWaitAll() async {
+    while let h = cnLive.values.first {
+        await h.value
+        cnResumed()
+    }
 }

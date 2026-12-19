@@ -1,0 +1,352 @@
+//! `async` calls and `await` (types-and-checking, section 11.5; execution, section 7).
+use super::*;
+
+/// Where an `await` stands.
+enum Place {
+    Async,
+    Default,
+    Test,
+    Other,
+}
+
+impl BodyCheck<'_, '_> {
+    fn await_place(&self) -> Place {
+        if self.lambda.is_some() {
+            return Place::Other;
+        }
+        match self.item.map(|item| &self.hir.items[item].kind) {
+            Some(ItemKind::Fn { sig, body }) => {
+                if !std::ptr::eq(self.body, &self.hir.bodies[*body]) {
+                    Place::Default
+                } else if sig.is_async {
+                    Place::Async
+                } else {
+                    Place::Other
+                }
+            }
+            Some(ItemKind::Record { .. }) => Place::Default,
+            Some(ItemKind::Test { .. }) => Place::Test,
+            _ => Place::Other,
+        }
+    }
+
+    /// The fix of `ts-await-sync`: `async ` before the `fn` or the lambda that holds the `await`.
+    fn async_fix(&self) -> Option<canoa_base::Fix> {
+        let at = match self.lambda {
+            Some(lambda) => self.spans.exprs[lambda].start,
+            None => {
+                let item = self.item?;
+                if !matches!(self.hir.items[item].kind, ItemKind::Fn { .. }) {
+                    return None;
+                }
+                let span = self.hir.index.items[item];
+                span.start + self.source(span).find("fn ")? as u32
+            }
+        };
+        Some(fix(
+            self.file,
+            "Insert `async `",
+            false,
+            vec![(Span::new(at, at), "async ".into())],
+        ))
+    }
+
+    pub(super) fn await_type(
+        &mut self,
+        id: ExprId,
+        operand: ExprId,
+        expected: Option<TypeId>,
+    ) -> TypeId {
+        let span = self.spans.exprs[id];
+        match self.await_place() {
+            Place::Async => {}
+            Place::Default => self.error(
+                "default-await",
+                span,
+                "A default value cannot wait: `await` stands in the body of an `async fn`.",
+            ),
+            Place::Test => self.diagnostics.push(crate::diag::unsupported(
+                span,
+                "An `await` in a `test` block",
+            )),
+            Place::Other => {
+                let mut diagnostic = diag(
+                    "ts-await-sync",
+                    span,
+                    "`await` stands only in an `async fn`, an `async` lambda or a `test` block.",
+                );
+                diagnostic.fixes.extend(self.async_fix());
+                self.diagnostics.push(diagnostic);
+            }
+        }
+        self.waited.insert(operand, id);
+        // The expected type belongs to the result of an async call; a `Task` holds it as its argument.
+        let expected = expected.filter(|_| {
+            matches!(self.body.exprs[operand], Expr::Call { callee, .. }
+            if matches!(self.body.exprs[callee], Expr::Name(name)
+                if self.user_function_for_value(self.name(name)).is_some_and(|def| {
+                    matches!(self.sigs.defs[&def].kind, DefKind::Fn { is_async: true, .. })
+                })))
+        });
+        let ty = self.expr(operand, expected);
+        match &self.table.values[ty] {
+            TypeData::Named(def, arguments)
+                if self.sigs.prelude_task == Some(*def) && !self.is_async_call(operand) =>
+            {
+                return arguments[0];
+            }
+            TypeData::Error => return ty,
+            _ if self.is_async_call(operand) => return ty,
+            _ => {}
+        }
+        self.error(
+            "await-operand",
+            self.spans.exprs[operand],
+            "`await` waits for an async call or a `Task`.",
+        );
+        self.table.put(TypeData::Error)
+    }
+
+    /// `spawn f(x)`: a `Task` of the result of the call (execution, section 7.3).
+    pub(super) fn spawn_type(
+        &mut self,
+        id: ExprId,
+        operand: ExprId,
+        expected: Option<TypeId>,
+    ) -> TypeId {
+        let span = self.spans.exprs[id];
+        if self.in_initializer() {
+            self.error(
+                "initializer-spawn",
+                span,
+                "A top-level initializer cannot start a task. Start it in `main`.",
+            );
+        }
+        self.waited.insert(operand, id);
+        let expected = expected.and_then(|ty| match &self.table.values[ty] {
+            TypeData::Named(def, arguments) if self.sigs.prelude_task == Some(*def) => {
+                Some(arguments[0])
+            }
+            _ => None,
+        });
+        let ty = self.expr(operand, expected);
+        if matches!(self.table.values[ty], TypeData::Error) {
+            return ty;
+        }
+        if !self.is_async_call(operand) {
+            let name = match self.body.exprs[operand] {
+                Expr::Call { callee, .. } => callee,
+                _ => operand,
+            };
+            let message = format!(
+                "`spawn` starts an async call; `{}` is not async.",
+                self.source(self.spans.exprs[name])
+            );
+            self.error("spawn-operand", self.spans.exprs[operand], message);
+            return self.table.put(TypeData::Error);
+        }
+        self.spawned = true;
+        let task = self.sigs.prelude_task.expect("the prelude declares `Task`");
+        self.table.put(TypeData::Named(task, Box::new([ty])))
+    }
+
+    /// The text of a top-level initializer, outside each lambda.
+    fn in_initializer(&self) -> bool {
+        self.lambda.is_none()
+            && self.item.is_some_and(|item| {
+                matches!(
+                    self.hir.items[item].kind,
+                    ItemKind::Const { .. } | ItemKind::Let { .. }
+                )
+            })
+    }
+
+    fn is_async_call(&self, call: ExprId) -> bool {
+        matches!(self.body.exprs[call], Expr::Call { callee, .. }
+            if matches!(self.table.values[self.out.exprs[callee]], TypeData::Fn { is_async: true, .. }))
+    }
+
+    /// Marks the call before `.then`, `.catch` or `.finally`.
+    pub(super) fn note_then(&mut self, callee: ExprId) {
+        if let Expr::Member { receiver, name, .. } = self.body.exprs[callee]
+            && matches!(self.name(name), "then" | "catch" | "finally")
+        {
+            self.chained.insert(receiver);
+        }
+    }
+
+    /// An `async` call stands only under `await` and `spawn`. Gives the type of the callee, or the error type.
+    pub(super) fn waited_call(&mut self, call: ExprId, callee: TypeId) -> TypeId {
+        if !matches!(
+            self.table.values[callee],
+            TypeData::Fn { is_async: true, .. }
+        ) || self.waited.contains_key(&call)
+        {
+            return callee;
+        }
+        let span = self.spans.exprs[call];
+        if self.chained.contains(&call) {
+            let message = format!(
+                "Canoa has no `.then`. Wait for the result: `const r = await {}`.",
+                self.source(span)
+            );
+            self.error("ts-then", span, message);
+            return self.table.put(TypeData::Error);
+        }
+        let initializer = self.in_initializer();
+        let mut message =
+            "An async call needs `await`, or `spawn` to run it with no wait.".to_string();
+        if initializer {
+            message.push_str(
+                " A top-level initializer cannot wait for a task or start one. Do it in `main`.",
+            );
+        }
+        let mut diagnostic = diag("ts-floating-call", span, message);
+        let at = Span::new(span.start, span.start);
+        for (word, offered) in [
+            ("await ", matches!(self.await_place(), Place::Async)),
+            ("spawn ", !initializer),
+        ] {
+            if offered {
+                diagnostic.fixes.push(fix(
+                    self.file,
+                    format!("Insert `{word}`"),
+                    false,
+                    vec![(at, word.into())],
+                ));
+            }
+        }
+        self.diagnostics.push(diagnostic);
+        self.table.put(TypeData::Error)
+    }
+
+    /// `spawn f(x)` as a statement, when the task can fail.
+    pub(super) fn dropped_task(&mut self, id: ExprId, ty: TypeId) {
+        let Expr::Spawn(call) = self.body.exprs[id] else {
+            return;
+        };
+        let TypeData::Named(_, arguments) = &self.table.values[ty] else {
+            return;
+        };
+        if self.result_arguments(arguments[0]).is_none() {
+            return;
+        }
+        let span = self.spans.exprs[id];
+        let mut diagnostic = diag(
+            "dropped-result",
+            span,
+            format!(
+                "The task of `{}` can fail, and nobody awaits it. Await the task, or drop it on purpose: `_ = {}`.",
+                self.source(self.spans.exprs[call]),
+                self.source(span)
+            ),
+        );
+        diagnostic.fixes.push(fix(
+            self.file,
+            "Discard the result explicitly",
+            false,
+            vec![(Span::new(span.start, span.start), "_ = ".into())],
+        ));
+        self.diagnostics.push(diagnostic);
+    }
+
+    fn is_shared(&self, root: Res) -> bool {
+        match root {
+            Res::Local(local) => self.out.shared.contains(&local),
+            Res::Def(def) => matches!(self.sigs.defs[&def].kind, DefKind::Let(_)),
+            _ => false,
+        }
+    }
+
+    /// X4, forms 1 and 2: an `&` place of a call that a task runs or that can wait.
+    pub(super) fn check_call_waits(&mut self, places: &[ExprId], callee: ExprId) {
+        let Some((_, &outer)) = self.waited.iter().find(|(call, _)| {
+            matches!(self.body.exprs[**call], Expr::Call { callee: found, .. } if found == callee)
+        }) else {
+            return;
+        };
+        let spawned = matches!(self.body.exprs[outer], Expr::Spawn(_));
+        for &id in places {
+            let Some(place) = self.loop_place(id) else {
+                continue;
+            };
+            if spawned {
+                let text = self.source(self.spans.exprs[id]).to_string();
+                let text = text.trim_start_matches('&');
+                self.wait_error(id, outer, format!("A task cannot hold `&{text}`."));
+            } else if self.is_shared(place.root) {
+                let name = self.place_name(&place);
+                self.wait_error(id, outer, format!("`{name}` can change at an `await`."));
+            }
+        }
+    }
+
+    /// X4, form 3: `for (&x of shared)` with an `await` in its body.
+    pub(super) fn check_loop_waits(&mut self, over: ExprId, body: &[StmtId]) {
+        let Some(place) = self.loop_place(over) else {
+            return;
+        };
+        if !self.is_shared(place.root) {
+            return;
+        }
+        let wait = self
+            .waited
+            .values()
+            .copied()
+            .filter(|&wait| {
+                let span = self.spans.exprs[wait];
+                matches!(self.body.exprs[wait], Expr::Await(_))
+                    && body.iter().any(|&stmt| {
+                        let whole = self.spans.stmts[stmt];
+                        whole.start <= span.start && span.end <= whole.end
+                    })
+            })
+            .min_by_key(|&wait| self.spans.exprs[wait].start);
+        if let Some(wait) = wait {
+            let name = self.place_name(&place);
+            self.wait_error(over, wait, format!("`{name}` can change at an `await`."));
+        }
+    }
+
+    fn wait_error(&mut self, place: ExprId, wait: ExprId, message: String) {
+        let mut diagnostic = diag("X4", self.spans.exprs[place], message);
+        let text = match self.body.exprs[wait] {
+            Expr::Spawn(_) => "the task starts here",
+            _ => "the wait is here",
+        };
+        diagnostic
+            .labels
+            .push(label(self.file, self.spans.exprs[wait], text));
+        diagnostic
+            .notes
+            .push("Pass the value and return the new value.".into());
+        self.diagnostics.push(diagnostic);
+    }
+
+    /// An `async` function as a value, which is not supported yet.
+    pub(super) fn check_async_values(&mut self) {
+        let called: canoa_base::FxHashSet<_> = self
+            .body
+            .exprs
+            .iter()
+            .filter_map(|(_, expr)| match expr {
+                Expr::Call { callee, .. } => Some(*callee),
+                _ => None,
+            })
+            .collect();
+        for (id, expr) in self.body.exprs.iter() {
+            if !called.contains(&id)
+                && !matches!(expr, Expr::Lambda { .. })
+                && matches!(
+                    self.table.values[self.out.exprs[id]],
+                    TypeData::Fn { is_async: true, .. }
+                )
+            {
+                self.diagnostics.push(crate::diag::unsupported(
+                    self.spans.exprs[id],
+                    "An `async` function value",
+                ));
+            }
+        }
+    }
+}

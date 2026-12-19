@@ -189,6 +189,8 @@ impl<'a> Quiet<'a> {
                 self.expr(cond) && self.expr(then) && self.expr(els)
             }
             ExprKind::Try(_)
+            | ExprKind::Await(_)
+            | ExprKind::Spawn(_)
             | ExprKind::Template(_)
             | ExprKind::Exit(_)
             | ExprKind::Match { .. } => false,
@@ -846,6 +848,8 @@ fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
             }
         }
         ExprKind::Try(operand)
+        | ExprKind::Await(operand)
+        | ExprKind::Spawn(operand)
         | ExprKind::Unary { operand, .. }
         | ExprKind::Unwrap { operand, .. }
         | ExprKind::Is { operand, .. } => read_expr(operand, read),

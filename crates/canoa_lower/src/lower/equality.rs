@@ -104,6 +104,7 @@ pub(super) fn types_without(sigs: &h::Signatures, bytes: bool) -> canoa_base::Fx
                     .flat_map(|variant| &variant.fields)
                     .any(|field| holds(&field.ty, &found, bytes)),
                 h::DefKind::ExternType { .. } => true,
+                h::DefKind::Opaque { .. } => sigs.prelude_task == Some(def),
                 _ => false,
             };
             if held {
@@ -156,7 +157,7 @@ impl Module<'_> {
             let reference = match kind {
                 i::Type::Named { decl, .. } => {
                     let def = self.decl_order[decl.index()];
-                    if self.sigs.prelude_error == Some(def) {
+                    if [self.sigs.prelude_error, self.sigs.prelude_task].contains(&Some(def)) {
                         continue;
                     }
                     if self.sigs.prelude_result == Some(def) {
@@ -283,6 +284,7 @@ impl Module<'_> {
             is_async: false,
             isolation: i::Isolation::Nonisolated,
             kotlin_inline: false,
+            recursive: false,
             native: None,
             owner: None,
             method: false,

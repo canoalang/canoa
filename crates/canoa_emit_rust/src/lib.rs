@@ -20,6 +20,11 @@ mod tests;
 
 /// The M1 runtime of TGT6.
 const RUNTIME: &str = include_str!("../runtime/cn_rt.rs");
+const TASK_RUNTIME: &str = include_str!("../runtime/cn_rt_task.rs");
+
+/// The bits of `RuntimeNeeds`: a use of the runtime, and a use of its part `task`.
+pub(crate) const USED: u64 = 1;
+pub const TASK: u64 = 1 << 1;
 
 #[cfg(test)]
 #[allow(dead_code)]
@@ -42,15 +47,14 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         || module_file(&ir.module),
         |ns| format!("{ns}/{}", module_file(&ir.module)),
     );
-    let (file, uses_runtime, native_if) = printer::print_module(ir, options, path);
+    let (file, needs, native_if) = printer::print_module(ir, options, path);
     let meta = ModuleMeta {
         json_shapes: Vec::new(),
         spawns: ir.spawns,
         primitive_lists: false,
         module: ir.module.clone(),
         source: ir.source.file.clone(),
-        // M1 embeds the complete runtime; bit 0 records a runtime use.
-        needs: RuntimeNeeds(u64::from(uses_runtime)),
+        needs: RuntimeNeeds(needs),
         shapes: ir.shape_names(),
         has_main: ir
             .items
@@ -97,13 +101,22 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
     }
     let mut files = vec![
         root,
-        project_file("cn_rt.rs", RUNTIME),
+        project_file("cn_rt.rs", &runtime(modules, options)),
         project_file(&rec, &record_types(modules)),
     ];
     if options.tests {
         files.push(test_entry(modules));
     }
     files
+}
+
+/// The runtime, with the part `task` only where a module needs it: the part needs `tokio` (TGT6).
+fn runtime(modules: &[ModuleMeta], options: &EmitOptions) -> String {
+    if options.namespace.is_some() || modules.iter().any(|meta| meta.needs.0 & TASK != 0) {
+        format!("{RUNTIME}\n{TASK_RUNTIME}")
+    } else {
+        RUNTIME.to_string()
+    }
 }
 
 fn record_types(modules: &[ModuleMeta]) -> String {

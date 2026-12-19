@@ -1,0 +1,23 @@
+async fn run(f: () => int): int {
+  return f()
+}
+
+// The task can outlive the call, so `f` is kept.
+fn later(f: () => int): Task<int> {
+  return spawn run(f)
+}
+
+async fn each(values: int[], f: (n: int) => string): string {
+  return values.map((n) => f(n)).join(" ")
+}
+
+export async fn main() {
+  let base = 1
+  const add = () => base + 1
+  const task = later(add)
+  base = 10
+  print(await task)
+  print(await spawn run(() => base * 2))
+  print(await spawn each([1, 2], (n) => `n${n + base}`))
+  print(await later(() => 7))
+}

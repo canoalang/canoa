@@ -129,3 +129,9 @@ Lab L3, the first task of M5 (A3), confirms it or moves the server to the templa
 **Question.** May an `impl` hold an `extern fn`? The grammar accepts it (`FnDecl` is an `ImplItem`), but FFI2 describes only a top-level function: the host form names a top-level native function, and no rule gives the native name of a static function or the name of the receiver in a raw text.
 
 **Proposal.** No: a function of the `impl` calls a top-level `extern fn`. Make the form an error with its own code. Until the answer, the compiler says `not-supported-yet`.
+
+## O17 — The main thread of Swift on Linux
+
+**Question.** What is "the main thread" for the output buffer and the trap function of the Swift runtime (`targets/swift.md`, sections 11.2 and 11.3)? The chapter records the thread of `cnStart` one time. On Linux the main actor leaves that thread at its first wait and goes on in a thread of the dispatch pool. After that, `print` takes the path for other threads, and a trap does not flush the buffer: the output before the trap is lost.
+
+**Proposal.** The thread that the main actor has now. The runtime records it again when a task starts and when a wait ends (`cnResumed`). The compiler does this today, because the case `async/task-trap-later` loses a line with the text of the chapter.

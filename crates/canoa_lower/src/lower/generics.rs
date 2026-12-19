@@ -392,7 +392,9 @@ impl Module<'_> {
                             i::Intrinsic::ArrayMin
                             | i::Intrinsic::ArrayMax
                             | i::Intrinsic::ResultOk
-                            | i::Intrinsic::ResultErr,
+                            | i::Intrinsic::ResultErr
+                            | i::Intrinsic::TaskWait
+                            | i::Intrinsic::TaskAll,
                         ) => Some(value.ty),
                         i::Callee::Intrinsic(i::Intrinsic::ArrayFilled)
                             if invocation.hidden.is_empty() =>
@@ -516,6 +518,8 @@ fn walk_expr(value: &mut i::Expr, visit: &mut impl FnMut(&mut i::Expr)) {
             }
         }
         i::ExprKind::Try(operand)
+        | i::ExprKind::Await(operand)
+        | i::ExprKind::Spawn(operand)
         | i::ExprKind::Unary { operand, .. }
         | i::ExprKind::Unwrap { operand, .. }
         | i::ExprKind::Is { operand, .. } => walk_expr(operand, visit),
@@ -596,7 +600,9 @@ pub(crate) fn mark_hidden_usage(ir: &mut i::FileIr) {
                         | i::Intrinsic::ArrayMin
                         | i::Intrinsic::ArrayMax
                         | i::Intrinsic::ResultOk
-                        | i::Intrinsic::ResultErr,
+                        | i::Intrinsic::ResultErr
+                        | i::Intrinsic::TaskWait
+                        | i::Intrinsic::TaskAll,
                     ) => Some(value.ty),
                     i::Callee::Intrinsic(i::Intrinsic::ArrayFilled)
                         if invocation.hidden.is_empty() =>

@@ -1,0 +1,30 @@
+load 1
+page 1
+load 2
+load 3
+page 2 and page 3
+yes false
+false
+yes true
+true
+2
+50
+false
+[1, 7, 3]
+7
+bad x
+none
+found 2
+2
+a:x+y
+["p", "q"]
+4
+yes true
+yes true
+yes false
+load 1
+page 1
+load 7
+page 7
+load 3
+page 3

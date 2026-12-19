@@ -1,0 +1,13 @@
+async fn fails(): int {
+  trap("bad input")
+}
+
+async fn fine(): int {
+  return 1
+}
+
+export async fn main() {
+  const tasks = [spawn fine(), spawn fails()]
+  print("waits")
+  print((await Task.all(tasks)).length)
+}

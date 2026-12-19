@@ -1,0 +1,24 @@
+let log: string[] = []
+
+async fn note(name: string): int {
+  log.push(`${name} starts`)
+  await pause()
+  log.push(`${name} ends`)
+  return name.count()
+}
+
+async fn pause() {}
+
+export async fn main() {
+  // The body of a task starts after the current task waits or ends.
+  const first = spawn note("one")
+  const second = spawn note("three")
+  spawn note("loose")
+  log.push("main goes on")
+  print(await second)
+  print(await first)
+  // A second `await` gives the same value.
+  print(await first)
+  print(log[0])
+  print(log.length)
+}

@@ -192,8 +192,86 @@ pub fn solve_facts(files: &[(FileId, &LocalFacts)], _mode: FactsMode) -> Facts {
             }
         }
     }
+    for key in acyclic(files) {
+        if !facts.reach_error.contains(&key)
+            && let Some(found) = facts.fns.get_mut(&key)
+        {
+            found.recursive = false;
+        }
+    }
     isolation::infer(files, &mut facts);
     facts
+}
+
+/// The bodies on no cycle of the call graph (MOD7): Tarjan's components of one body that does not call itself.
+fn acyclic(files: &[(FileId, &LocalFacts)]) -> Vec<FnKey> {
+    let bodies: Vec<_> = files.iter().flat_map(|(_, local)| &local.fns).collect();
+    let index: FxHashMap<FnKey, usize> = bodies
+        .iter()
+        .enumerate()
+        .map(|(at, body)| (body.key, at))
+        .collect();
+    let calls: Vec<Vec<usize>> = bodies
+        .iter()
+        .map(|body| {
+            body.calls
+                .iter()
+                .filter_map(|(callee, _)| index.get(callee).copied())
+                .collect()
+        })
+        .collect();
+    let mut out = Vec::new();
+    let mut order = vec![0usize; bodies.len()];
+    let mut low = vec![0usize; bodies.len()];
+    let mut open = vec![false; bodies.len()];
+    let (mut next, mut stack) = (0, Vec::new());
+    for root in 0..bodies.len() {
+        if order[root] != 0 {
+            continue;
+        }
+        let mut path = vec![(root, 0)];
+        while let Some((at, edge)) = path.pop() {
+            if edge == 0 {
+                next += 1;
+                order[at] = next;
+                low[at] = next;
+                open[at] = true;
+                stack.push(at);
+            } else {
+                low[at] = low[at].min(low[calls[at][edge - 1]]);
+            }
+            let mut edge = edge;
+            let mut child = None;
+            while let Some(&callee) = calls[at].get(edge) {
+                edge += 1;
+                if order[callee] == 0 {
+                    child = Some(callee);
+                    break;
+                }
+                if open[callee] {
+                    low[at] = low[at].min(order[callee]);
+                }
+            }
+            if let Some(callee) = child {
+                path.push((at, edge));
+                path.push((callee, 0));
+                continue;
+            }
+            if low[at] == order[at] {
+                let start = stack
+                    .iter()
+                    .rposition(|&found| found == at)
+                    .expect("an open body");
+                if stack.len() == start + 1 && !calls[at].contains(&at) {
+                    out.push(bodies[at].key);
+                }
+                for closed in stack.drain(start..) {
+                    open[closed] = false;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The warning of VAL8 for an initializer with an effect (`language/execution.md`, section 4.5).

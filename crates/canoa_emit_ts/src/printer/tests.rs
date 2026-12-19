@@ -406,6 +406,7 @@ impl Body {
             is_async: false,
             isolation: Isolation::Nonisolated,
             kotlin_inline: false,
+            recursive: false,
             native: None,
             owner: None,
             method: false,
@@ -2180,8 +2181,12 @@ fn project_files_write_the_one_runtime_copy() {
     );
     for name in RT_NAMES {
         assert!(
-            runtime.text.contains(&format!("export function {name}("))
-                || runtime.text.contains(&format!("export function {name}<")),
+            ["", "async "]
+                .iter()
+                .any(|word| ["(", "<"].iter().any(|next| {
+                    let head = format!("export {word}function {name}{next}");
+                    runtime.text.contains(&head)
+                })),
             "the runtime exports {name}"
         );
     }
@@ -2810,6 +2815,7 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
             is_async: false,
             isolation: canoa_ir::Isolation::Nonisolated,
             kotlin_inline: false,
+            recursive: false,
             native: None,
             owner: None,
             method: false,

@@ -340,11 +340,15 @@ impl BodyCheck<'_, '_> {
             {
                 inferred
             } else {
-                self.error(
-                    "lambda-parameter-type",
-                    self.spans.pats[param],
-                    "Write the type of this lambda parameter: `(x: int) => ...`.",
-                );
+                // The call that holds the lambda has an error of its own.
+                if !expected_type.is_some_and(|ty| matches!(self.table.values[ty], TypeData::Error))
+                {
+                    self.error(
+                        "lambda-parameter-type",
+                        self.spans.pats[param],
+                        "Write the type of this lambda parameter: `(x: int) => ...`.",
+                    );
+                }
                 self.table.put(TypeData::Error)
             };
             self.bind(param, ty, None);
@@ -406,6 +410,8 @@ impl BodyCheck<'_, '_> {
                 Expr::Call { .. }
                     | Expr::Return(_)
                     | Expr::Try(_)
+                    | Expr::Await(_)
+                    | Expr::Spawn(_)
                     | Expr::Match { .. }
                     | Expr::Missing
             ) && !matches!(self.table.values[found], TypeData::Error)

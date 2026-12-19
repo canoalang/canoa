@@ -18,12 +18,15 @@ use canoa_ir::{
 
 /// The runtime of TGT6, which `project_files` writes (architecture, section 18.3, rule 3).
 const RUNTIME: &str = include_str!("../runtime/cn_rt.kt");
+const ASYNC_RUNTIME: &str = include_str!("../runtime/cn_rt_async.kt");
 
 pub(crate) const ENTRY: u64 = 1;
 pub(crate) const INT: u64 = 1 << 1;
 pub(crate) const FLOAT: u64 = 1 << 2;
 pub(crate) const STR: u64 = 1 << 3;
 pub(crate) const CELL: u64 = 1 << 4;
+/// The second runtime file `cn_rt_async.kt`, which needs `kotlinx-coroutines-core`.
+pub const ASYNC: u64 = 1 << 5;
 
 /// Each part of the runtime that a module may need: its region and its bit in `RuntimeNeeds`.
 const PARTS: [(&str, u64); 5] = [
@@ -91,19 +94,25 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
     } else {
         modules.iter().fold(0, |all, module| all | module.needs.0)
     };
-    let mut w = CodeWriter::new(printer::INDENT);
-    w.text(&header_line("canoa.json"));
-    w.newline();
-    w.text("@file:JvmName(\"CnRt\")");
-    w.newline();
-    w.text(printer::SUPPRESS);
-    w.newline();
-    w.newline();
-    w.text(&format!("package {}", names::base(options)));
-    w.newline();
-    w.newline();
-    w.text(&runtime(needs));
-    let mut files = vec![w.finish("cn_rt.kt".into())];
+    let runtime_file = |path: &str, class: &str, text: &str| {
+        let mut w = CodeWriter::new(printer::INDENT);
+        w.text(&header_line("canoa.json"));
+        w.newline();
+        w.text(&format!("@file:JvmName(\"{class}\")"));
+        w.newline();
+        w.text(printer::SUPPRESS);
+        w.newline();
+        w.newline();
+        w.text(&format!("package {}", names::base(options)));
+        w.newline();
+        w.newline();
+        w.text(text);
+        w.finish(path.into())
+    };
+    let mut files = vec![runtime_file("cn_rt.kt", "CnRt", &runtime(needs))];
+    if needs & ASYNC != 0 {
+        files.push(runtime_file("cn_rt_async.kt", "CnRtAsync", ASYNC_RUNTIME));
+    }
     let shapes = canoa_ir::project_shapes(modules);
     if !shapes.is_empty() {
         let mut records = CodeWriter::new(printer::INDENT);

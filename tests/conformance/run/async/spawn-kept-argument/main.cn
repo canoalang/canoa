@@ -1,0 +1,42 @@
+type Item = { name: string, sizes: int[] }
+
+impl Item {
+  async fn describe(self, mark: string = "!"): string {
+    return `${self.name}:${self.sizes.join("+")}${mark}`
+  }
+}
+
+async fn count(values: int[], extra: int): int {
+  return values.length + extra
+}
+
+async fn name(text: string, ...rest: string[]): string {
+  return text + rest.join("")
+}
+
+export async fn main() {
+  // A task keeps the values of its arguments: a later change is not seen.
+  let values = [1, 2, 3]
+  let extra = 10
+  const counted = spawn count(values, extra)
+  values.push(4)
+  extra = 0
+  print(await counted)
+  print(values.length + extra)
+
+  let item: Item = { name: "box", sizes: [1, 2] }
+  const told = spawn item.describe()
+  item.sizes.push(3)
+  item.name = "bag"
+  print(await told)
+  print(await item.describe("?"))
+
+  let text = "a"
+  const tasks: Task<string>[] = []
+  let all = tasks
+  for (const n of 0..<3) {
+    all.push(spawn name(text, `${n}`, "x"))
+    text += "b"
+  }
+  print((await Task.all(all)).join(" "))
+}

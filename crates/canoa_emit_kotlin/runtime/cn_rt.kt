@@ -151,6 +151,14 @@ private var cnOut: ByteArray? = null
 private var cnOutLength = 0
 private var cnTerminal = false
 
+/** Queues a flush before the program waits (STR7, point 6); set while an async program runs. */
+var cnFlushHook: (() -> Unit)? = null
+
+/** A task ended with a trap that nothing waited for (execution, section 7.8). */
+var cnUnobserved = false
+
+fun cnUnderMain(): Boolean = cnOut != null
+
 /** `print`: the text that `f` writes, one line feed, in UTF-8 (STR7). */
 fun cnPrint(f: (StringBuilder) -> Unit) {
     val text = StringBuilder()
@@ -161,6 +169,7 @@ fun cnPrint(f: (StringBuilder) -> Unit) {
     if (out == null || cnTerminal || Thread.currentThread() !== cnIsolate.get()) return cnWriteOut(bytes, bytes.size)
     if (cnOutLength + bytes.size > CN_OUT_MAX) cnFlush()
     if (bytes.size > CN_OUT_MAX) return cnWriteOut(bytes, bytes.size)
+    if (cnOutLength == 0) cnFlushHook?.invoke()
     System.arraycopy(bytes, 0, out, cnOutLength, bytes.size)
     cnOutLength += bytes.size
 }
@@ -181,7 +190,7 @@ private fun cnWriteOut(bytes: ByteArray, length: Int) {
 }
 
 /** The native write of a trap line: the line and its line feed in one write (execution, section 3.7). */
-private fun cnWriteErr(line: String) {
+fun cnWriteErr(line: String) {
     val bytes = (line + "\n").toByteArray(Charsets.UTF_8)
     System.err.write(bytes, 0, bytes.size)
     System.err.flush()
@@ -222,19 +231,28 @@ fun cnWellFormed(v: String): String {
 /** A fresh owned list of the normalized program arguments. */
 fun cnArgs(): MutableList<String> = cnProgramArgs.toMutableList()
 
+/** Steps 1 to 4 of the start function. */
+fun cnMark(args: Array<String>) {
+    cnIsolate.set(Thread.currentThread())
+    cnTerminal = cnStdoutIsTerminal()
+    cnOut = ByteArray(CN_OUT_MAX)
+    cnProgramArgs = Array(args.size) { cnWellFormed(args[it]) }
+}
+
+/** The exit status that `main` gives (step 8). */
+fun cnStatus(result: Long): Int {
+    if (result < 0L || result > 255L) cnTrap("conversion out of range")
+    return result.toInt()
+}
+
 /**
  * The start function of MOD3 (execution, sections 3.6 and 5.5). It runs `main` inside the boundary of the main
  * task and gives the exit status; after a trap it flushes, writes the trap line and exits with 70.
  */
 fun cnStart(args: Array<String>, main: () -> Long): Int {
-    cnIsolate.set(Thread.currentThread())
-    cnTerminal = cnStdoutIsTerminal()
-    cnOut = ByteArray(CN_OUT_MAX)
-    cnProgramArgs = Array(args.size) { cnWellFormed(args[it]) }
+    cnMark(args)
     val status = try {
-        val result = main()
-        if (result < 0L || result > 255L) cnTrap("conversion out of range")
-        result.toInt()
+        cnStatus(main())
     } catch (e: Throwable) {
         cnStop(e)
     }
@@ -243,22 +261,22 @@ fun cnStart(args: Array<String>, main: () -> Long): Int {
 }
 
 /** A trap, a limit or a foreign exception that reaches the boundary of the main task (execution, section 5.6). */
-private fun cnStop(e: Throwable): Nothing {
+fun cnStop(e: Throwable): Nothing {
     if (e is CancellationException) throw e
     val test = cnCurrentTest
     if (test != null) {
-        val line = when (e) { is CnTrap -> e.line; is VirtualMachineError -> e.toString(); else -> "canoa: trap: foreign exception" }
-        cnPrint { out -> out.append("FAILED ").append(test.name).append(": ").append(line.removePrefix("canoa: ").replace("\n", "\\n")).append(" at ").append(test.file).append(':').append(test.line) }
+        cnPrint { out -> out.append("FAILED ").append(test.name).append(": ").append(cnTrapLine(e).removePrefix("canoa: ").replace("\n", "\\n")).append(" at ").append(test.file).append(':').append(test.line) }
     }
     cnFlush()
-    cnWriteErr(
-        when (e) {
-            is CnTrap -> e.line
-            is VirtualMachineError -> e.toString()
-            else -> "canoa: trap: foreign exception"
-        }
-    )
+    cnWriteErr(cnTrapLine(e))
     exitProcess(70)
+}
+
+/** The first line of a trap, a limit or a foreign exception (execution, section 5.5). */
+fun cnTrapLine(e: Throwable): String = when (e) {
+    is CnTrap -> e.line
+    is VirtualMachineError -> e.toString()
+    else -> "canoa: trap: foreign exception"
 }
 
 /** A local variable that function values share (VAL7). */
@@ -989,7 +1007,7 @@ class CnTuple5<A, B, C, D, E>(@JvmField val v0: A, @JvmField val v1: B, @JvmFiel
 class CnTuple6<A, B, C, D, E, F>(@JvmField val v0: A, @JvmField val v1: B, @JvmField val v2: C, @JvmField val v3: D, @JvmField val v4: E, @JvmField val v5: F)
 
 data class CnTest(val name: String, val file: String, val line: Int, val run: () -> Unit)
-private var cnCurrentTest: CnTest? = null
+var cnCurrentTest: CnTest? = null
 private var cnTestFailure: String? = null
 fun cnFailTest(message: String, line: Long) {
     val test = cnCurrentTest ?: return

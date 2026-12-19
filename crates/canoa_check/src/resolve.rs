@@ -8,7 +8,9 @@ pub use display::closed_error_type_name;
 pub(crate) use display::displayable;
 mod visibility;
 pub use generic_records::substitute_ty;
-pub(crate) use generic_records::{application_errors, argument_errors, invalid_void_type};
+pub(crate) use generic_records::{
+    application_errors, argument_errors, invalid_void_type, parameters,
+};
 
 use canoa_base::{CfgExpr, CfgSet, Configs, Diagnostic, FileId, FxHashMap, Span, Target};
 
@@ -83,6 +85,8 @@ pub struct Signatures {
     pub prelude_result: Option<DefId>,
     /// Trusted opaque core declaration carrying `@intrinsic("type.Error")`.
     pub prelude_error: Option<DefId>,
+    /// Trusted opaque core declaration carrying `@intrinsic("type.Task")`.
+    pub prelude_task: Option<DefId>,
     /// Syntax-only initializer classification from exported/public summaries (TYP9).
     pub initializers_run_no_code: canoa_base::FxHashSet<DefId>,
     /// Generic types with no end of different applications, such as a `Nest<T>` that holds a `Nest<T[]>`.
@@ -417,6 +421,7 @@ pub struct DefSig {
 pub enum DefKind {
     Opaque {
         intrinsic: Box<str>,
+        type_params: Vec<TypeParamTy>,
     },
     /// The type parameters of a member of an `impl` are those of the `impl`, then its own: `Ty::Param` counts them in that order.
     Fn {
@@ -576,10 +581,17 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
             }
 
             if input.file == FileId(0)
-                && matches!(declaration.kind, DeclKind::Opaque)
+                && matches!(declaration.kind, DeclKind::Opaque { .. })
                 && declaration.intrinsic.as_deref() == Some("type.Error")
             {
                 sigs.prelude_error = Some(DefId {
+                    file: input.file,
+                    decl: DeclIndex(index as u32),
+                });
+            }
+
+            if input.file == FileId(0) && declaration.intrinsic.as_deref() == Some("type.Task") {
+                sigs.prelude_task = Some(DefId {
                     file: input.file,
                     decl: DeclIndex(index as u32),
                 });
@@ -2023,7 +2035,8 @@ impl Types<'_> {
             .find_map(|binding| match binding {
                 Binding::Def(def) if def.file == self.file => {
                     match &self.summary.decls.get(def.decl.0 as usize)?.kind {
-                        DeclKind::Record { type_params, .. }
+                        DeclKind::Opaque { type_params }
+                        | DeclKind::Record { type_params, .. }
                         | DeclKind::Enum { type_params, .. } => Some(type_params.as_slice()),
                         _ => None,
                     }
@@ -2054,8 +2067,9 @@ impl Types<'_> {
             })
             .unwrap_or_default();
         match &decl.kind {
-            DeclKind::Opaque => DefKind::Opaque {
+            DeclKind::Opaque { type_params } => DefKind::Opaque {
                 intrinsic: decl.intrinsic.clone().expect("opaque intrinsic"),
+                type_params: type_params.iter().map(type_param).collect(),
             },
             DeclKind::Fn(sig) | DeclKind::ExternFn { sig, .. } => {
                 let names: Vec<&TypeParamText> =
@@ -2612,7 +2626,7 @@ impl Types<'_> {
                     let decl = summary.decls.get(def.decl.0 as usize)?;
                     matches!(
                         decl.kind,
-                        DeclKind::Opaque
+                        DeclKind::Opaque { .. }
                             | DeclKind::Record { .. }
                             | DeclKind::Enum { .. }
                             | DeclKind::Alias { .. }

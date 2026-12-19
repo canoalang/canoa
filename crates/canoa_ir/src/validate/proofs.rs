@@ -1429,6 +1429,7 @@ fn children(expr: &Expr) -> Vec<&Expr> {
         ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
         ExprKind::Tuple(parts) | ExprKind::Variant { payload: parts, .. } => parts.iter().collect(),
         ExprKind::Try(operand)
+        | ExprKind::Await(operand)
         | ExprKind::Unary { operand, .. }
         | ExprKind::Unwrap { operand, .. }
         | ExprKind::Is { operand, .. } => vec![operand],

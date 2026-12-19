@@ -23,6 +23,8 @@ declare const TextDecoder: new (
   options: { fatal: boolean; ignoreBOM: boolean },
 ) => { decode(bytes: Uint8Array): string };
 declare function queueMicrotask(callback: () => void): void;
+declare function setInterval(callback: () => void, ms: number): unknown;
+declare function clearInterval(timer: unknown): void;
 
 const cn_process: CnProcess | undefined = (globalThis as unknown as { process?: CnProcess }).process;
 let cn_fsModule: CnFs | undefined;
@@ -265,8 +267,24 @@ function cn_fail(e: unknown): never {
   return (cn_process as CnProcess).exit(70);
 }
 
-/** MOD3 startup for the synchronous M1 language. */
-export function cn_start(_keepAlive: boolean): void {
+let cn_mainDone = false;
+let cn_unobserved = false;
+let cn_live = 0;
+let cn_timer: unknown;
+
+function cn_noop(): void {}
+
+/** Keeps a server process alive while a task is live (section 3.8). */
+function cn_arm(): void {
+  if (cn_process !== undefined && cn_timer === undefined) cn_timer = setInterval(cn_noop, 2147483647);
+}
+function cn_disarm(): void {
+  if (cn_timer === undefined) return;
+  clearInterval(cn_timer);
+  cn_timer = undefined;
+}
+
+export function cn_start(keepAlive: boolean): void {
   cn_underMain = true;
   const p = cn_process;
   if (p !== undefined) {
@@ -274,6 +292,7 @@ export function cn_start(_keepAlive: boolean): void {
     p.on("exit", cn_flush);
     p.on("uncaughtException", cn_mainTrap);
     p.on("unhandledRejection", cn_mainTrap);
+    if (keepAlive) cn_arm();
   }
 }
 
@@ -283,7 +302,9 @@ export function cn_args(): string[] {
 
 export function cn_end(status: number): void {
   if (status < 0 || status > 255) cn_convTrap();
-  if (cn_process !== undefined) cn_process.exitCode = status;
+  cn_mainDone = true;
+  if (cn_process !== undefined) cn_process.exitCode = cn_unobserved ? 70 : status;
+  if (cn_live === 0) cn_disarm();
 }
 
 export function cn_mainTrap(e: unknown): void {
@@ -291,6 +312,51 @@ export function cn_mainTrap(e: unknown): void {
   if (cn_process !== undefined) cn_fail(e);
   if (cn_isLimit(e)) throw e;
   console.error(cn_line(e));
+}
+
+// ----- Tasks (ASY1, ASY2; `language/execution.md`, section 7.8) -----
+
+export type CnTask<T> = { readonly p: Promise<T>; waiters: number };
+let cn_idle: (() => void)[] = [];
+export function cn_spawn<T>(start: () => T | Promise<T>): CnTask<T> {
+  cn_live += 1;
+  if (cn_underMain) cn_arm();
+  const t: CnTask<T> = { p: Promise.resolve().then(start), waiters: 0 };
+  t.p.then(() => cn_finish(t, false, undefined), (e: unknown) => cn_finish(t, true, e));
+  return t;
+}
+function cn_finish(t: CnTask<unknown>, failed: boolean, e: unknown): void {
+  cn_live -= 1;
+  if (failed && t.waiters === 0) cn_lost(e);
+  if (cn_live !== 0) return;
+  const idle = cn_idle;
+  cn_idle = [];
+  for (const f of idle) f();
+  if (cn_mainDone) cn_disarm();
+}
+function cn_lost(e: unknown): void {
+  if (cn_process === undefined || cn_currentTest !== undefined || cn_isLimit(e)) return cn_mainTrap(e);
+  cn_flush();
+  cn_write(2, cn_utf8Encode(cn_line(e) + "\n"));
+  cn_unobserved = true;
+  if (cn_underMain) cn_process.exitCode = 70;
+}
+export function cn_await<T>(t: CnTask<T>): Promise<T> {
+  t.waiters += 1;
+  return t.p;
+}
+export async function cn_all<T>(ts: readonly CnTask<T>[]): Promise<T[]> {
+  for (const t of ts) t.waiters += 1;
+  const results = await Promise.allSettled(ts.map((t) => t.p));
+  const values: T[] = [];
+  for (const r of results) {
+    if (r.status === "rejected") throw r.reason;
+    values.push(r.value);
+  }
+  return values;
+}
+export function cn_waitAll(): Promise<void> {
+  return cn_live === 0 ? Promise.resolve() : new Promise<void>((resolve) => { cn_idle.push(() => resolve()); });
 }
 
 export function cn_unreachable(): never {

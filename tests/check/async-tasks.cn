@@ -1,0 +1,65 @@
+type Item = { name: string = await title() } //~ default-await
+type Work = { name: string, task: Task<int> }
+
+let count = 0
+let started = spawn load(1) //~ initializer-spawn
+let early = load(1) //~ ts-floating-call
+
+async fn title(): string { return "t" }
+async fn load(n: int): int { return n }
+async fn add(&n: int) { n += 1 }
+async fn risky(n: int): Result<int, string> { return Result.Ok(n) }
+fn plain(n: int): int { return n }
+
+impl Work {
+  async fn rename(&self, name: string) { self.name = name }
+}
+
+fn sync() {
+  const n = await load(1) //~ ts-await-sync
+  print(n)
+}
+
+async fn local(): int {
+  let own = 0
+  await add(&own)
+  let held = 0
+  spawn add(&held) //~ X4
+  let work: Work = { name: "w", task: spawn load(1) }
+  await work.rename("v")
+  spawn work.rename("u") //~ X4
+  print(work.name)
+  return own + held
+}
+
+async fn shared() {
+  await add(&count) //~ X4
+  let total = 0
+  const show = () => total
+  await add(&total) //~ X4
+  print(show())
+  print(count)
+}
+
+export async fn main() {
+  load(1) //~ ts-floating-call
+  const n = load(2).then((v) => v) //~ ts-then
+  print(await plain(3)) //~ await-operand
+  print(await 4) //~ await-operand
+  spawn plain(5) //~ spawn-operand
+  spawn risky(6) //~ dropped-result
+  _ = spawn risky(7)
+  await risky(8) //~ dropped-result
+  const tasks = [spawn load(9)]
+  print(Task.all(tasks)) //~ ts-floating-call
+  print(tasks[0] == tasks[0]) //~ not-equatable
+  print(tasks) //~ constraint-not-met
+  const wrong: string = await tasks[0] //~ type-mismatch
+  let items = [1, 2]
+  for (&x of items) { x += await load(1) }
+  print(items)
+  print(wrong)
+  print(await local())
+  await shared()
+  sync()
+}

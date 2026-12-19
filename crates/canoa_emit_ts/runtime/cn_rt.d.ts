@@ -37,11 +37,18 @@ export declare function cn_toFixed(x: number, d: number): string;
 export declare function cn_charFrom(n: number): number;
 /** `a ** b` on two `int`: exact; traps for a negative exponent and when the result leaves the range. */
 export declare function cn_intPow(a: number, b: number): number;
-/** MOD3 startup for the synchronous M1 language. */
-export declare function cn_start(_keepAlive: boolean): void;
+export declare function cn_start(keepAlive: boolean): void;
 export declare function cn_args(): string[];
 export declare function cn_end(status: number): void;
 export declare function cn_mainTrap(e: unknown): void;
+export type CnTask<T> = {
+    readonly p: Promise<T>;
+    waiters: number;
+};
+export declare function cn_spawn<T>(start: () => T | Promise<T>): CnTask<T>;
+export declare function cn_await<T>(t: CnTask<T>): Promise<T>;
+export declare function cn_all<T>(ts: readonly CnTask<T>[]): Promise<T[]>;
+export declare function cn_waitAll(): Promise<void>;
 export declare function cn_unreachable(): never;
 export declare function cn_strCount(s: string): number;
 export declare function cn_strChars(s: string): number[];

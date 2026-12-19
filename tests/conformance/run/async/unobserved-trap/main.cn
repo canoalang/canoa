@@ -1,0 +1,13 @@
+async fn fails(): int {
+  trap("bad input")
+}
+
+async fn pause() {}
+
+export async fn main(): int {
+  // Nobody waits for the task that traps: `main` goes on, and the status is still 70.
+  spawn fails()
+  await pause()
+  await spawn pause()
+  return 0
+}

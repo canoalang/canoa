@@ -251,6 +251,7 @@ impl FnB {
             is_async: false,
             isolation,
             kotlin_inline: false,
+            recursive: false,
             native: None,
             owner: None,
             method: false,
@@ -1079,15 +1080,13 @@ fn state() -> FileIr {
     let mut twice = f.build("twice", Vis::Private, Isolation::Nonisolated, INT, body);
     twice.is_async = true;
     let twice = m.func(twice);
+    let mut waited = call(twice, vec![int(21)], INT);
+    waited.kind = ExprKind::Await(Box::new(waited.clone()));
 
     let mut f = FnB::new();
     let r = f.var("r", INT);
     let mut body: Vec<Stmt> = (0..4).map(|_| print(call(hit, vec![], BOOL))).collect();
-    body.extend([
-        print(read(hits)),
-        let_(r, call(twice, vec![int(21)], INT)),
-        print(f.get(r)),
-    ]);
+    body.extend([print(read(hits)), let_(r, waited), print(f.get(r))]);
     let mut main = f.main(body);
     main.is_async = true;
     m.main(main)
@@ -1713,6 +1712,7 @@ fn module_state_and_isolation() {
             @MainActor public func cnMain(_ args: [String]) async -> Int32 {
                 cnStart(args)
                 await main()
+                await cnWaitAll()
                 return cnEnd(0)
             }
         "#]],
@@ -2390,6 +2390,7 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
             is_async: false,
             isolation: canoa_ir::Isolation::Nonisolated,
             kotlin_inline: false,
+            recursive: false,
             native: None,
             owner: None,
             method: false,

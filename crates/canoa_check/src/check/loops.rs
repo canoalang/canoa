@@ -12,6 +12,7 @@ pub(super) enum Accesses {
     Call {
         places: Vec<ExprId>,
         args: Vec<ExprId>,
+        callee: ExprId,
     },
     Loop {
         over: ExprId,
@@ -286,6 +287,7 @@ impl BodyCheck<'_, '_> {
             self.accesses.push(Accesses::Call {
                 places,
                 args: args.iter().map(arg_expr).collect(),
+                callee,
             });
         }
     }
@@ -293,8 +295,18 @@ impl BodyCheck<'_, '_> {
     pub(super) fn check_accesses(&mut self) {
         for accesses in std::mem::take(&mut self.accesses) {
             match accesses {
-                Accesses::Loop { over, pat, body } => self.check_loop_uses(over, pat, &body),
-                Accesses::Call { places, args } => self.check_call_uses(places, &args),
+                Accesses::Loop { over, pat, body } => {
+                    self.check_loop_waits(over, &body);
+                    self.check_loop_uses(over, pat, &body);
+                }
+                Accesses::Call {
+                    places,
+                    args,
+                    callee,
+                } => {
+                    self.check_call_waits(&places, callee);
+                    self.check_call_uses(places, &args);
+                }
             }
         }
     }
@@ -362,7 +374,7 @@ impl BodyCheck<'_, '_> {
         }
     }
 
-    fn place_name(&self, place: &LoopPlace) -> String {
+    pub(super) fn place_name(&self, place: &LoopPlace) -> String {
         match place.root {
             Res::Local(local) => self.name(self.body.locals[local].name).to_string(),
             Res::Def(def) => self.sigs.defs[&def].name.to_string(),

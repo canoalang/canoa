@@ -1,0 +1,6 @@
+a 1 1 first
+changed 2 2 second
+b 0 second
+named 0 second
+4
+1 2

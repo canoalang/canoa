@@ -1,0 +1,51 @@
+type Item = { name: string, tags: string[] }
+
+let items: Item[] = [{ name: "a", tags: ["x"] }]
+let label = "first"
+
+async fn pause() {}
+
+async fn change() {
+  items[0].name = "changed"
+  items[0].tags.push("y")
+  items.push({ name: "b", tags: [] })
+  label = "second"
+}
+
+async fn describe(item: Item, text: string): string {
+  await wait()
+  return `${item.name} ${item.tags.length} ${text}`
+}
+
+// Waits until the task that changes the state has run.
+async fn wait() {
+  await spawn change()
+}
+
+export async fn main() {
+  // A value read before a wait keeps its content, although a task changes the state.
+  const item = items[0]
+  const size = items.length
+  const text = label
+  await wait()
+  print(`${item.name} ${item.tags.length} ${size} ${text}`)
+  print(`${items[0].name} ${items[0].tags.length} ${items.length} ${label}`)
+
+  // An argument too.
+  print(await describe(items[1], label))
+  items[1].name = "named"
+  print(await describe(items[1], label))
+  print(items.length)
+
+  // A variable that a lambda shares.
+  let count = [1]
+  const add = () => { count.push(count.length) }
+  const before = count
+  await spawn run(add)
+  print(`${before.length} ${count.length}`)
+  await pause()
+}
+
+async fn run(f: () => void) {
+  f()
+}

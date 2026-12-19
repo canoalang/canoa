@@ -49,6 +49,7 @@ pub enum Name {
 pub enum MadeName {
     Result,
     Error,
+    Task,
     DerivedValue,
     EnumFrom(u32),
     /// The check of a type of a value from native code (interop, section 9.4, rule 6).
@@ -90,6 +91,7 @@ impl MadeName {
         match self {
             MadeName::Result => "CnResult".into(),
             MadeName::Error => "CnError".into(),
+            MadeName::Task => "CnTask".into(),
             MadeName::Inner(index) => format!("cn_inner_{index}"),
             MadeName::Test(index) => format!("cn_test_{index}"),
             MadeName::Import(index) => format!("cn_import_{index}"),
@@ -367,11 +369,12 @@ impl FileIr {
         self.holds(decl, |ty| matches!(ty, Type::Fn { .. } | Type::TextWriter))
             || self.holds_foreign(decl)
     }
-    /// Whether a value of the declaration can hold a value of an `extern type`.
+    /// Whether a value of the declaration can hold a value of an `extern type` or a task.
     pub fn holds_foreign(&self, decl: DeclId) -> bool {
         self.holds(decl, |ty| {
             matches!(ty, Type::Named { decl, .. }
-                if matches!(self.decls[*decl].kind, DeclKind::Foreign { .. }))
+                if matches!(self.decls[*decl].kind, DeclKind::Foreign { .. })
+                    || self.decls[*decl].name == Name::Made(MadeName::Task))
         })
     }
     fn holds(&self, decl: DeclId, wanted: impl Fn(&Type) -> bool) -> bool {
@@ -569,6 +572,10 @@ impl FileIr {
             }
             _ => {}
         }
+    }
+
+    pub fn is_task(&self, ty: TypeId) -> bool {
+        matches!(&self.types[ty], Type::Named { decl, .. } if self.decls[*decl].name == Name::Made(MadeName::Task))
     }
 
     pub fn is_error(&self, ty: TypeId) -> bool {
@@ -1046,6 +1053,8 @@ pub struct Func {
     pub isolation: Isolation,
     /// Kotlin `inline fun` (TGT5).
     pub kotlin_inline: bool,
+    /// The function lies on a cycle of the call graph (MOD7).
+    pub recursive: bool,
     /// An `extern fn`; the body holds only the checks of the values of the native code (FFI2).
     pub native: Option<Box<Native>>,
     pub owner: Option<DeclId>,
@@ -1489,6 +1498,10 @@ pub struct Expr {
 pub enum ExprKind {
     /// Unwrap canonical Result, returning Err from the enclosing function.
     Try(Box<Expr>),
+    /// Waits for the call of an `async` function (ASY1).
+    Await(Box<Expr>),
+    /// Starts the call of an `async` function as a task (ASY5). Each argument is a literal or a temporary.
+    Spawn(Box<Expr>),
     Lit(Lit),
     /// The only read of a place. `how` is the context and the store decision.
     Use {

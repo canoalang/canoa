@@ -1572,7 +1572,8 @@
       "accept": [
         "Check observable output and termination, including failure at await, unobserved traps and Task.all. All seed runs agree across eight executions.",
         "Verify Swift render loops have no unintended actor hop and report any remaining M2 dependency."
-      ]
+      ],
+      "progress": "The core is in place on the four targets. `async fn` and async methods, `await`, an async `main`, `spawn`, `Task<T>` (also in records, arrays and results) and `Task.all` are checked, lowered and printed. An async call is a statement of its own; a task holds each argument as a value of its own; the result of a task is copied at each `await` on TypeScript and Kotlin (run/async/await-order, main-status, trap-after-await, spawn-order, spawn-kept-argument, spawn-lambda, task-all, task-result-copy, task-trap-later, unobserved-trap, shared-state). CN2604, CN2622, CN2623, CN2701, CN2702, CN2703, CN3004 and CN3010 are live, and an `await` ends the narrowing of a shared variable (check/async-tasks.cn, check/async-narrowing.cn). The Swift runtime names the thread of the main actor again after each wait (the open question O17). Async lambdas, async function types and values, `await` in a `test` block, `public async fn`, `extern async fn`, `time.sleep`, the seeded generator cases 1–200 and the nightly replay remain outstanding."
     },
     {
       "id": "M5-05",

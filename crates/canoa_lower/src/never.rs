@@ -178,6 +178,8 @@ pub(crate) fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
         ExprKind::Array(parts) => parts.iter().map(ArrayPart::value).collect(),
         ExprKind::Use { place, .. } => place.indices().collect(),
         ExprKind::Try(operand)
+        | ExprKind::Await(operand)
+        | ExprKind::Spawn(operand)
         | ExprKind::Unary { operand, .. }
         | ExprKind::Unwrap { operand, .. }
         | ExprKind::Is { operand, .. } => vec![operand],
@@ -243,6 +245,8 @@ pub(crate) fn children_mut(value: &mut Expr) -> Vec<&mut Expr> {
         ExprKind::Array(parts) => parts.iter_mut().map(ArrayPart::value_mut).collect(),
         ExprKind::Use { place, .. } => place.indices_mut().collect(),
         ExprKind::Try(operand)
+        | ExprKind::Await(operand)
+        | ExprKind::Spawn(operand)
         | ExprKind::Unary { operand, .. }
         | ExprKind::Unwrap { operand, .. }
         | ExprKind::Is { operand, .. } => vec![operand],

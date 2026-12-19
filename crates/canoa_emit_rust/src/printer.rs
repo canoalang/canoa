@@ -23,8 +23,9 @@ pub(crate) fn print_module(
     ir: &FileIr,
     options: &EmitOptions,
     path: String,
-) -> (OutputFile, bool, bool) {
+) -> (OutputFile, u64, bool) {
     let uses_runtime = Cell::new(false);
+    let uses_tasks = Cell::new(false);
     let native_if = Cell::new(false);
     let keys = ir.key_parameters();
     let module = Module {
@@ -32,6 +33,7 @@ pub(crate) fn print_module(
         ir,
         options,
         uses_runtime: &uses_runtime,
+        uses_tasks: &uses_tasks,
         native_if: &native_if,
         cfg: None,
         type_params: &[],
@@ -51,7 +53,9 @@ pub(crate) fn print_module(
     module.write(&mut CodeWriter::new(UNIT));
     let mut w = CodeWriter::new(UNIT);
     module.write(&mut w);
-    (w.finish(path.into()), uses_runtime.get(), native_if.get())
+    let needs = if uses_runtime.get() { crate::USED } else { 0 }
+        | if uses_tasks.get() { crate::TASK } else { 0 };
+    (w.finish(path.into()), needs, native_if.get())
 }
 
 /// Exactly the head printed in a module, without its body.
@@ -64,6 +68,7 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
         ir,
         options: &options,
         uses_runtime: &used,
+        uses_tasks: &used,
         native_if: &used,
         cfg: None,
         type_params: &func.type_params,
@@ -303,6 +308,7 @@ struct Module<'a> {
     options: &'a EmitOptions,
     /// The module names `cn_rt`.
     uses_runtime: &'a Cell<bool>,
+    uses_tasks: &'a Cell<bool>,
     /// The module holds a native condition.
     native_if: &'a Cell<bool>,
     /// The native condition of the item that is printed: each native item of it carries the attribute.
@@ -431,7 +437,11 @@ impl Module<'_> {
                     let declaration = &self.ir.decls[id];
                     if matches!(
                         declaration.name,
-                        Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
+                        Name::Made(
+                            canoa_ir::MadeName::Result
+                                | canoa_ir::MadeName::Error
+                                | canoa_ir::MadeName::Task
+                        )
                     ) {
                         return None;
                     }
@@ -545,6 +555,7 @@ impl Module<'_> {
                     is_async: false,
                     isolation: canoa_ir::Isolation::Nonisolated,
                     kotlin_inline: false,
+                    recursive: false,
                     native: None,
                     owner: None,
                     method: false,
@@ -594,6 +605,7 @@ impl Module<'_> {
             is_async: false,
             isolation: canoa_ir::Isolation::MainActor,
             kotlin_inline: false,
+            recursive: false,
             native: None,
             owner: None,
             method: false,
@@ -752,6 +764,9 @@ impl Module<'_> {
                 let declaration = &self.ir.decls[*decl];
                 let mut name = if self.ir.is_error(ty) {
                     format!("::std::sync::Arc<{}>", self.rt("CnError"))
+                } else if self.ir.is_task(ty) {
+                    self.uses_tasks.set(true);
+                    self.rt("CnTask")
                 } else if is_result(self.ir, ty) {
                     "::std::result::Result".into()
                 } else {
@@ -873,6 +888,7 @@ impl Module<'_> {
                     is_async: false,
                     isolation: canoa_ir::Isolation::Nonisolated,
                     kotlin_inline: false,
+                    recursive: false,
                     native: None,
                     owner: None,
                     method: false,
@@ -903,6 +919,7 @@ impl Module<'_> {
                     is_async: false,
                     isolation: canoa_ir::Isolation::MainActor,
                     kotlin_inline: false,
+                    recursive: false,
                     native: None,
                     owner: None,
                     method: false,
@@ -940,7 +957,9 @@ impl Module<'_> {
         let declaration = &self.ir.decls[id];
         if matches!(
             declaration.name,
-            Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
+            Name::Made(
+                canoa_ir::MadeName::Result | canoa_ir::MadeName::Error | canoa_ir::MadeName::Task
+            )
         ) {
             return;
         }
@@ -1024,7 +1043,9 @@ impl Module<'_> {
         let declaration = &self.ir.decls[id];
         if matches!(
             declaration.name,
-            Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
+            Name::Made(
+                canoa_ir::MadeName::Result | canoa_ir::MadeName::Error | canoa_ir::MadeName::Task
+            )
         ) {
             return;
         }
@@ -1158,7 +1179,9 @@ impl Module<'_> {
     ) {
         if matches!(
             declaration.name,
-            Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
+            Name::Made(
+                canoa_ir::MadeName::Result | canoa_ir::MadeName::Error | canoa_ir::MadeName::Task
+            )
         ) {
             return;
         }
@@ -1388,10 +1411,6 @@ impl Module<'_> {
 
     /// The explicit MOD3 sequence of the native start function.
     fn start(&self, w: &mut CodeWriter, main: &MainFn) {
-        assert!(
-            !main.is_async && !self.options.uses_async,
-            "async entry is not supported yet"
-        );
         let ItemKind::Fn(func) = &self.ir.items[main.main.index()].kind else {
             panic!("Main names a function");
         };
@@ -1415,7 +1434,17 @@ impl Module<'_> {
             w.newline();
             w.text("cn_rt::cn_set_args(args);");
             w.newline();
-            if main.returns_int {
+            if main.is_async || self.options.uses_async {
+                self.uses_tasks.set(true);
+                let wait = if main.is_async { ".await" } else { "" };
+                w.text(&if main.returns_int {
+                    format!(
+                        "cn_rt::cn_main_async(async {{ cn_rt::cn_status({main_name}({args}){wait}) }})"
+                    )
+                } else {
+                    format!("cn_rt::cn_main_async(async {{ {main_name}({args}){wait}; 0 }})")
+                });
+            } else if main.returns_int {
                 w.text(&format!(
                     "let cn_v: i64 = cn_rt::cn_main_task(|| {main_name}({args}));"
                 ));
@@ -1759,14 +1788,13 @@ impl<'a> Body<'a> {
             w.text("#[allow(non_snake_case)]");
             w.newline();
         }
-        assert!(!func.is_async, "`async fn` comes after M1");
         // Public boundary wrappers belong to M4.
         w.text(match func.vis {
             Vis::Private => "",
             Vis::Export => "pub(crate) ",
             Vis::Public => "pub ",
         });
-        w.text("fn ");
+        w.text(if func.is_async { "async fn " } else { "fn " });
         w.text(&if func.vis == Vis::Public {
             public_name(&func.name)
         } else {
@@ -2746,6 +2774,8 @@ impl<'a> Body<'a> {
                     e.kind,
                     ExprKind::Use { .. }
                         | ExprKind::Try(_)
+                        | ExprKind::Await(_)
+                        | ExprKind::Spawn(_)
                         | ExprKind::Call(Call {
                             callee: Callee::Fn(_),
                             ..
@@ -2779,6 +2809,8 @@ impl<'a> Body<'a> {
             | ExprKind::Template(_)
             | ExprKind::Record { .. }
             | ExprKind::Try(_)
+            | ExprKind::Await(_)
+            | ExprKind::Spawn(_)
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Tuple(_) => true,
@@ -2913,7 +2945,9 @@ impl<'a> Body<'a> {
             | Intrinsic::TextwriterWrite
             | Intrinsic::TextwriterToString
             | Intrinsic::ResultOk
-            | Intrinsic::ResultErr => true,
+            | Intrinsic::ResultErr
+            | Intrinsic::TaskWait
+            | Intrinsic::TaskAll => true,
         }
     }
 
@@ -3091,6 +3125,24 @@ impl<'a> Body<'a> {
                     w.text(" { .. }");
                 }
                 w.text(")");
+            }
+            ExprKind::Await(value) => {
+                let boxed = matches!(value.kind, ExprKind::Call(Call { callee: Callee::Fn(callee), .. })
+                    if self.head(callee).recursive);
+                w.text(if boxed { "::std::boxed::Box::pin(" } else { "" });
+                self.form(w, value);
+                w.text(if boxed { ").await" } else { ".await" });
+            }
+            ExprKind::Spawn(value) => {
+                self.m.uses_tasks.set(true);
+                w.text(&format!("{}(async move {{ ", self.rt("cn_spawn")));
+                let call = Expr {
+                    kind: ExprKind::Await(value.clone()),
+                    ty: value.ty,
+                    origin: value.origin,
+                };
+                self.form(w, &call);
+                w.text(" })");
             }
             ExprKind::Try(value) => {
                 self.expr(w, value, At::Operand, Want::Owned);
@@ -4516,6 +4568,16 @@ impl<'a> Body<'a> {
                     w.text(", ");
                     self.expr(w, arg(call, 1), At::Any, Want::View);
                 }
+                w.text(")");
+            }
+            Intrinsic::TaskWait | Intrinsic::TaskAll => {
+                self.m.uses_tasks.set(true);
+                w.text(&self.rt(if key == Intrinsic::TaskWait {
+                    "cn_await("
+                } else {
+                    "cn_all("
+                }));
+                self.expr(w, arg(call, 0), At::Any, Want::View);
                 w.text(")");
             }
             Intrinsic::CellNew => {

@@ -174,7 +174,10 @@ impl Module<'_> {
             let reference = if let i::Type::Named { decl, .. } = kind {
                 let def = self.decl_order[decl.index()];
                 let template = self.nominal_type(def);
-                if self.sigs.prelude_error == Some(def) || !capable[template.index()] {
+                if self.sigs.prelude_error == Some(def)
+                    || self.sigs.prelude_task == Some(def)
+                    || !capable[template.index()]
+                {
                     continue;
                 }
                 if template == ty
@@ -280,6 +283,7 @@ impl Module<'_> {
             is_async: false,
             isolation: i::Isolation::Nonisolated,
             kotlin_inline: false,
+            recursive: false,
             native: None,
             owner: None,
             method: false,

@@ -388,6 +388,9 @@ edition = "2024"
 rust-version = "1.98"
 publish = false
 
+[dependencies]
+tokio = { version = "1.54.1", features = ["rt", "sync", "time"] }
+
 [workspace]
 "#;
 

@@ -34,6 +34,7 @@ pub fn substitute_ty(ty: &Ty, arguments: &[Ty]) -> Ty {
 pub(crate) fn parameters(kind: &DefKind) -> &[TypeParamTy] {
     match kind {
         DefKind::Fn { type_params, .. }
+        | DefKind::Opaque { type_params, .. }
         | DefKind::Record { type_params, .. }
         | DefKind::Enum { type_params, .. }
         | DefKind::Alias { type_params, .. } => type_params,

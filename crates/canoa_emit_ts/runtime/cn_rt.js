@@ -239,8 +239,23 @@ function cn_fail(e) {
     cn_write(2, cn_utf8Encode(cn_line(e) + "\n"));
     return cn_process.exit(70);
 }
-/** MOD3 startup for the synchronous M1 language. */
-export function cn_start(_keepAlive) {
+let cn_mainDone = false;
+let cn_unobserved = false;
+let cn_live = 0;
+let cn_timer;
+function cn_noop() { }
+/** Keeps a server process alive while a task is live (section 3.8). */
+function cn_arm() {
+    if (cn_process !== undefined && cn_timer === undefined)
+        cn_timer = setInterval(cn_noop, 2147483647);
+}
+function cn_disarm() {
+    if (cn_timer === undefined)
+        return;
+    clearInterval(cn_timer);
+    cn_timer = undefined;
+}
+export function cn_start(keepAlive) {
     cn_underMain = true;
     const p = cn_process;
     if (p !== undefined) {
@@ -248,6 +263,8 @@ export function cn_start(_keepAlive) {
         p.on("exit", cn_flush);
         p.on("uncaughtException", cn_mainTrap);
         p.on("unhandledRejection", cn_mainTrap);
+        if (keepAlive)
+            cn_arm();
     }
 }
 export function cn_args() {
@@ -256,8 +273,11 @@ export function cn_args() {
 export function cn_end(status) {
     if (status < 0 || status > 255)
         cn_convTrap();
+    cn_mainDone = true;
     if (cn_process !== undefined)
-        cn_process.exitCode = status;
+        cn_process.exitCode = cn_unobserved ? 70 : status;
+    if (cn_live === 0)
+        cn_disarm();
 }
 export function cn_mainTrap(e) {
     if (cn_currentTest !== undefined)
@@ -267,6 +287,56 @@ export function cn_mainTrap(e) {
     if (cn_isLimit(e))
         throw e;
     console.error(cn_line(e));
+}
+let cn_idle = [];
+export function cn_spawn(start) {
+    cn_live += 1;
+    if (cn_underMain)
+        cn_arm();
+    const t = { p: Promise.resolve().then(start), waiters: 0 };
+    t.p.then(() => cn_finish(t, false, undefined), (e) => cn_finish(t, true, e));
+    return t;
+}
+function cn_finish(t, failed, e) {
+    cn_live -= 1;
+    if (failed && t.waiters === 0)
+        cn_lost(e);
+    if (cn_live !== 0)
+        return;
+    const idle = cn_idle;
+    cn_idle = [];
+    for (const f of idle)
+        f();
+    if (cn_mainDone)
+        cn_disarm();
+}
+function cn_lost(e) {
+    if (cn_process === undefined || cn_currentTest !== undefined || cn_isLimit(e))
+        return cn_mainTrap(e);
+    cn_flush();
+    cn_write(2, cn_utf8Encode(cn_line(e) + "\n"));
+    cn_unobserved = true;
+    if (cn_underMain)
+        cn_process.exitCode = 70;
+}
+export function cn_await(t) {
+    t.waiters += 1;
+    return t.p;
+}
+export async function cn_all(ts) {
+    for (const t of ts)
+        t.waiters += 1;
+    const results = await Promise.allSettled(ts.map((t) => t.p));
+    const values = [];
+    for (const r of results) {
+        if (r.status === "rejected")
+            throw r.reason;
+        values.push(r.value);
+    }
+    return values;
+}
+export function cn_waitAll() {
+    return cn_live === 0 ? Promise.resolve() : new Promise((resolve) => { cn_idle.push(() => resolve()); });
 }
 export function cn_unreachable() {
     throw new Error("canoa: unreachable");

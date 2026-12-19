@@ -332,9 +332,24 @@ fn calls(ir: &mut FileIr, heads: &Heads, body: &mut Block, locals: &mut IdVec<Lo
                 kept.push(made);
                 continue;
             };
-            let ExprKind::Call(call) = &mut value.kind else {
-                kept.push(made);
-                continue;
+            let ty = value.ty;
+            let (call, awaited) = match &mut value.kind {
+                ExprKind::Call(call) => (call, None),
+                ExprKind::Await(operand) => {
+                    let Expr {
+                        kind: ExprKind::Call(call),
+                        ty,
+                        ..
+                    } = &mut **operand
+                    else {
+                        unreachable!("`await` waits for a call")
+                    };
+                    (call, Some(ty))
+                }
+                _ => {
+                    kept.push(made);
+                    continue;
+                }
             };
             let back = match call.callee {
                 Callee::Fn(ItemRef::Own(id)) => heads.items[id.0 as usize].clone(),
@@ -349,7 +364,7 @@ fn calls(ir: &mut FileIr, heads: &Heads, body: &mut Block, locals: &mut IdVec<Lo
             let mut places = Vec::new();
             let mut parts = Vec::new();
             if back.result {
-                parts.push(value.ty);
+                parts.push(ty);
             }
             for index in back.params {
                 let Arg::Mut(place, _) = &call.args[index] else {
@@ -366,8 +381,11 @@ fn calls(ir: &mut FileIr, heads: &Heads, body: &mut Block, locals: &mut IdVec<Lo
                 places.push((place, ty));
             }
             let single = parts.len() == 1;
+            let result = ty;
             let ty = holder(ir, parts);
-            let result = value.ty;
+            if let Some(awaited) = awaited {
+                *awaited = ty;
+            }
             value.ty = ty;
             let held = temporary(locals, ty, origin);
             let value = value.clone();

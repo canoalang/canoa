@@ -99,7 +99,8 @@ impl BodyCheck<'_, '_> {
                         .collect()
                 }
                 TypeData::Named(def, _)
-                    if !matches!(self.sigs.defs[&def].kind, DefKind::ExternType { .. }) =>
+                    if !matches!(self.sigs.defs[&def].kind, DefKind::ExternType { .. })
+                        && self.sigs.prelude_task != Some(def) =>
                 {
                     self.fields_of(ty)
                 }
@@ -108,6 +109,9 @@ impl BodyCheck<'_, '_> {
                     let mut reason = match kind {
                         TypeData::Fn { .. } => "it is a function".to_string(),
                         TypeData::Foreign => "it is a foreign value".to_string(),
+                        TypeData::Named(def, _) if self.sigs.prelude_task == Some(def) => {
+                            "it is a `Task`".to_string()
+                        }
                         TypeData::Named(..) => "it is an `extern type`".to_string(),
                         TypeData::Param(_) => {
                             format!("it is a type parameter without `{capability}`")

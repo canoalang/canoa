@@ -178,7 +178,7 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
         if declaration.module == ir.module
             || matches!(
                 declaration.name,
-                Name::Made(MadeName::Result | MadeName::Error)
+                Name::Made(MadeName::Result | MadeName::Error | MadeName::Task)
             )
         {
             continue;
@@ -347,6 +347,8 @@ fn printed_type_uses<'a>(
                 }
             }
             ExprKind::Try(operand)
+            | ExprKind::Await(operand)
+            | ExprKind::Spawn(operand)
             | ExprKind::Unary { operand, .. }
             | ExprKind::Unwrap { operand, .. } => value(ir, operand, locals, need, target),
             ExprKind::Is { operand, .. } => {
@@ -646,6 +648,8 @@ fn expr(
                         | Intrinsic::ArrayMax
                         | Intrinsic::ResultOk
                         | Intrinsic::ResultErr
+                        | Intrinsic::TaskWait
+                        | Intrinsic::TaskAll
                 )
             ) {
                 copy(value.ty);
@@ -696,6 +700,8 @@ fn expr(
             }
         }
         ExprKind::Try(operand)
+        | ExprKind::Await(operand)
+        | ExprKind::Spawn(operand)
         | ExprKind::Unary { operand, .. }
         | ExprKind::Unwrap { operand, .. }
         | ExprKind::Is { operand, .. } => expr(operand, visit, copy, printing),

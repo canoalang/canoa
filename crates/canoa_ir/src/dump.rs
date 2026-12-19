@@ -505,6 +505,8 @@ impl Dump<'_> {
     fn expr(&self, e: &Expr, parent: u8) -> String {
         let (text, prec) = match &e.kind {
             ExprKind::Try(operand) => (format!("try {}", self.expr(operand, 13)), 13),
+            ExprKind::Await(operand) => (format!("await {}", self.expr(operand, 13)), 13),
+            ExprKind::Spawn(operand) => (format!("spawn {}", self.expr(operand, 13)), 13),
             ExprKind::FnRef(item, captures) => {
                 let mut text = format!("fn {}", item_name(self.ir, *item));
                 if !captures.is_empty() {

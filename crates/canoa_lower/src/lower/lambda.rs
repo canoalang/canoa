@@ -389,6 +389,7 @@ impl Module<'_> {
                     i::Isolation::MainActor
                 },
                 kotlin_inline: false,
+                recursive: false,
                 native: None,
                 owner: None,
                 method: false,

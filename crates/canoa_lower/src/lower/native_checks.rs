@@ -171,6 +171,7 @@ fn head(
         is_async: false,
         isolation,
         kotlin_inline: false,
+        recursive: false,
         native: None,
         owner: None,
         method: false,

@@ -89,13 +89,17 @@ enum Rt {
     CharTrap,
     Flush,
     ErrorIn,
+    Spawn,
+    Await,
+    All,
 }
 
 const RESULT_TYPE: u128 = 1 << 126;
 const ERROR_TYPE: u128 = 1 << 127;
 const WRITER_TYPE: u128 = 1 << 125;
+const TASK_TYPE: u128 = 1 << 124;
 
-const RT_NAMES: [&str; 63] = [
+const RT_NAMES: [&str; 66] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -159,6 +163,9 @@ const RT_NAMES: [&str; 63] = [
     "cn_charTrap",
     "cn_flush",
     "cn_error",
+    "cn_spawn",
+    "cn_await",
+    "cn_all",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -379,6 +386,7 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
             let name = match declaration.name {
                 Name::Made(canoa_ir::MadeName::Result) => "CnResult".to_string(),
                 Name::Made(canoa_ir::MadeName::Error) => "CnError".to_string(),
+                Name::Made(canoa_ir::MadeName::Task) => "CnTask".to_string(),
                 _ => spell(declaration.local_name.as_ref().unwrap_or(&declaration.name)),
             };
             return if args.is_empty() {
@@ -765,7 +773,11 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                 if ir.decls[*id].vis != Vis::Private
                     && !matches!(
                         ir.decls[*id].name,
-                        Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
+                        Name::Made(
+                            canoa_ir::MadeName::Result
+                                | canoa_ir::MadeName::Error
+                                | canoa_ir::MadeName::Task
+                        )
                     ) =>
             {
                 let declaration = &ir.decls[*id];
@@ -812,13 +824,9 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                     Printer::export_mangled(&mut body, cell.vis, &eff_name);
                 }
             }
-            ItemKind::Main(main) => {
+            ItemKind::Main(_) => {
                 body.newline();
-                body.text(if main.is_async {
-                    "export declare function cn_main(): Promise<void>;"
-                } else {
-                    "export declare function cn_main(): void;"
-                });
+                body.text("export declare function cn_main(): void;");
             }
             _ => {}
         }
@@ -878,7 +886,11 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                     if needed.contains(id)
                         && !matches!(
                             ir.decls[*id].name,
-                            Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
+                            Name::Made(
+                                canoa_ir::MadeName::Result
+                                    | canoa_ir::MadeName::Error
+                                    | canoa_ir::MadeName::Task
+                            )
                         ) =>
                 {
                     let name = &ir.decls[*id].name;
@@ -913,6 +925,7 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
             RESULT_TYPE,
         ),
         ("CnError", Name::Made(canoa_ir::MadeName::Error), ERROR_TYPE),
+        ("CnTask", Name::Made(canoa_ir::MadeName::Task), TASK_TYPE),
     ] {
         if used.get() & flag == 0 && !needed.iter().any(|id| ir.decls[*id].name == kind) {
             continue;
@@ -1025,6 +1038,7 @@ impl<'a> Printer<'a> {
         for (name, flag) in [
             (canoa_ir::MadeName::Result, RESULT_TYPE),
             (canoa_ir::MadeName::Error, ERROR_TYPE),
+            (canoa_ir::MadeName::Task, TASK_TYPE),
         ] {
             if contains_builtin(self.ir, ty, &Name::Made(name)) {
                 self.used.set(self.used.get() | flag);
@@ -1096,6 +1110,7 @@ impl<'a> Printer<'a> {
                 ("CnResult", RESULT_TYPE),
                 ("CnError", ERROR_TYPE),
                 ("CnTextWriter", WRITER_TYPE),
+                ("CnTask", TASK_TYPE),
             ] {
                 if used & flag != 0 {
                     w.newline();
@@ -1127,7 +1142,9 @@ impl<'a> Printer<'a> {
                                     && !matches!(
                                         self.ir.decls[*id].name,
                                         Name::Made(
-                                            canoa_ir::MadeName::Result | canoa_ir::MadeName::Error
+                                            canoa_ir::MadeName::Result
+                                                | canoa_ir::MadeName::Error
+                                                | canoa_ir::MadeName::Task
                                         )
                                     ) =>
                             {
@@ -1564,10 +1581,6 @@ impl<'a> Printer<'a> {
             self.func_scoped(w, &body);
             return;
         }
-        assert!(
-            !func.is_async,
-            "the TypeScript printer of M1 prints no `async` function"
-        );
         let native_mut = func.native_mut();
         let fx = Fx {
             locals: &func.locals,
@@ -1577,7 +1590,11 @@ impl<'a> Printer<'a> {
             state: None,
         };
         Self::export_keyword(w, func.vis, &eff_name);
-        w.text("function ");
+        w.text(if func.is_async {
+            "async function "
+        } else {
+            "function "
+        });
         w.text(&spell(&eff_name));
         if !func.type_params.is_empty() {
             w.type_text(|w| {
@@ -1633,7 +1650,12 @@ impl<'a> Printer<'a> {
             w.type_text(|w| w.text(&format!(": {signature}")));
         }
         w.text(")");
-        self.annotation(w, func.result);
+        if func.is_async {
+            let result = self.type_name(self.ty(func.result));
+            w.type_text(|w| w.text(&format!(": Promise<{result}>")));
+        } else {
+            self.annotation(w, func.result);
+        }
         w.text(" ");
         if func.calls_native() {
             self.native_body(w, fx, func);
@@ -1892,7 +1914,6 @@ impl<'a> Printer<'a> {
     /// The start function of MOD3 (`language/execution.md`, section 3.5): `export function cn_main(): void`, or the
     /// name that the caller chose (TEST1).
     fn main(&self, w: &mut CodeWriter, main: &MainFn) {
-        assert!(!main.is_async, "M1 has no async main");
         let ItemKind::Fn(func) = self.item(main.main) else {
             panic!("main names a function")
         };
@@ -1902,8 +1923,30 @@ impl<'a> Printer<'a> {
         w.indented(|w| {
             w.newline();
             self.rt(w, Rt::Start);
-            w.text("(false);");
+            w.text(&format!("({});", main.is_async));
             w.newline();
+            if main.is_async {
+                w.text(&spell(&func.name));
+                w.text("(");
+                if main.takes_args {
+                    self.rt(w, Rt::Args);
+                    w.text("()");
+                }
+                w.text(").then(");
+                if main.returns_int {
+                    self.rt(w, Rt::End);
+                } else {
+                    w.text("()");
+                    w.type_text(|w| w.text(": void"));
+                    w.text(" => ");
+                    self.rt(w, Rt::End);
+                    w.text("(0)");
+                }
+                w.text(").catch(");
+                self.rt(w, Rt::MainTrap);
+                w.text(");");
+                return;
+            }
             w.text("try {");
             w.indented(|w| {
                 w.newline();
@@ -2746,6 +2789,33 @@ impl<'a> Printer<'a> {
                 w.text(&enum_tag(&variants[*variant as usize]));
             }
             ExprKind::Try(_) => unreachable!("try must be legalized for TypeScript"),
+            ExprKind::Await(call) => {
+                let copied = matches!(
+                    &call.kind,
+                    ExprKind::Call(Call {
+                        callee: Callee::Intrinsic(Intrinsic::TaskWait | Intrinsic::TaskAll),
+                        ..
+                    })
+                ) && self.ir.needs_value_copy(call.ty);
+                // The task keeps its result, and another `await` can read it.
+                if copied {
+                    self.copy_start(w, call.ty);
+                }
+                w.text("await ");
+                self.expr(w, fx, call);
+                if copied {
+                    self.copy_end(w, call.ty);
+                }
+            }
+            ExprKind::Spawn(call) => {
+                self.rt(w, Rt::Spawn);
+                w.text("(()");
+                let result = self.type_name(self.ty(call.ty));
+                w.type_text(|w| w.text(&format!(": Promise<{result}>")));
+                w.text(" => ");
+                self.expr(w, fx, call);
+                w.text(")");
+            }
             ExprKind::Variant {
                 ty,
                 variant,
@@ -2875,9 +2945,12 @@ impl<'a> Printer<'a> {
             | ExprKind::FnRef(..)
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
+            | ExprKind::Spawn(_)
             | ExprKind::Tuple(_) => true,
             ExprKind::Unary { op, .. } => *op != UnOp::Not,
-            ExprKind::And(..) | ExprKind::Or(..) | ExprKind::Is { .. } => false,
+            ExprKind::Await(_) | ExprKind::And(..) | ExprKind::Or(..) | ExprKind::Is { .. } => {
+                false
+            }
             ExprKind::Binary {
                 op, lhs, scratch, ..
             } => {
@@ -2933,6 +3006,8 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ErrorShow
                     | Intrinsic::ResultOk
                     | Intrinsic::ResultErr
+                    | Intrinsic::TaskWait
+                    | Intrinsic::TaskAll
                     | Intrinsic::CoreTestCheck
                     | Intrinsic::CoreNativeIn
                     | Intrinsic::CellNew
@@ -3830,6 +3905,17 @@ impl<'a> Printer<'a> {
                 if copied {
                     self.copy_end(w, result);
                 }
+            }
+            Intrinsic::TaskWait | Intrinsic::TaskAll => {
+                self.rt(
+                    w,
+                    if key == Intrinsic::TaskWait {
+                        Rt::Await
+                    } else {
+                        Rt::All
+                    },
+                );
+                self.args(w, fx, call);
             }
             Intrinsic::IntMIN => w.text(&format!("-{MAX}")),
             Intrinsic::IntMAX => w.text(MAX),

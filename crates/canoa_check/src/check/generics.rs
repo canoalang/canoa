@@ -641,9 +641,9 @@ impl BodyCheck<'_, '_> {
                     is_async,
                     intrinsic,
                     ..
-                } if intrinsic
-                    .as_deref()
-                    .is_none_or(|key| matches!(key, "core.assertEqual" | "string.construct")) =>
+                } if intrinsic.as_deref().is_none_or(|key| {
+                    matches!(key, "core.assertEqual" | "string.construct" | "task.all")
+                }) =>
                 {
                     Some((
                         type_params.clone(),

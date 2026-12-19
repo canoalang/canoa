@@ -371,7 +371,9 @@ pub fn validate(ir: &FileIr) {
         if matches!(declaration.kind, DeclKind::Opaque) {
             require(
                 declaration.name == Name::Made(MadeName::Error)
-                    && declaration.type_params.is_empty(),
+                    && declaration.type_params.is_empty()
+                    || declaration.name == Name::Made(MadeName::Task)
+                        && declaration.type_params.len() == 1,
                 "V3",
                 origin,
             );
@@ -1090,6 +1092,34 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     self.expr(value);
                 }
                 self.same(f.result, result, e.origin);
+            }
+            ExprKind::Await(operand) => {
+                require(matches!(operand.kind, ExprKind::Call(_)), "V3", e.origin);
+                self.expr(operand);
+                self.same(operand.ty, e.ty, e.origin);
+            }
+            ExprKind::Spawn(operand) => {
+                let ExprKind::Call(call) = &operand.kind else {
+                    require(false, "V3", e.origin);
+                    return;
+                };
+                for value in &call.args {
+                    require(
+                        matches!(
+                            value.as_value().map(|value| &value.kind),
+                            Some(ExprKind::Lit(_) | ExprKind::Use { .. })
+                        ),
+                        "V3",
+                        e.origin,
+                    );
+                }
+                self.expr(operand);
+                require(
+                    self.ir.is_task(e.ty)
+                        && matches!(&self.ir.types[e.ty], Type::Named { args, .. } if args[..] == [operand.ty]),
+                    "V3",
+                    e.origin,
+                );
             }
             ExprKind::Try(operand) => {
                 let statement = std::mem::replace(&mut self.void_try_statement, false);
@@ -2346,6 +2376,27 @@ impl<'a, 'b> Visitor<'a, 'b> {
             );
             return;
         }
+        if matches!(key, Intrinsic::TaskWait | Intrinsic::TaskAll) {
+            require(args.len() == 1 && c.type_args.is_empty(), "V3", e.origin);
+            let (task, result) = if key == Intrinsic::TaskAll {
+                let (Type::Array(task), Type::Array(result)) =
+                    (&self.ir.types[args[0].ty], &self.ir.types[e.ty])
+                else {
+                    require(false, "V3", e.origin);
+                    return;
+                };
+                (*task, *result)
+            } else {
+                (args[0].ty, e.ty)
+            };
+            require(
+                self.ir.is_task(task)
+                    && matches!(&self.ir.types[task], Type::Named { args, .. } if args[..] == [result]),
+                "V3",
+                e.origin,
+            );
+            return;
+        }
         if matches!(key, Intrinsic::ResultOk | Intrinsic::ResultErr) {
             require(args.len() == 1 && c.type_args.is_empty(), "V3", e.origin);
             let Type::Named {
@@ -2437,7 +2488,11 @@ impl<'a, 'b> Visitor<'a, 'b> {
             crate::text_intrinsics!() | crate::number_intrinsics!() => {
                 unreachable!("signature handled above")
             }
-            Intrinsic::IntParse | Intrinsic::ResultOk | Intrinsic::ResultErr => {
+            Intrinsic::IntParse
+            | Intrinsic::ResultOk
+            | Intrinsic::ResultErr
+            | Intrinsic::TaskWait
+            | Intrinsic::TaskAll => {
                 unreachable!("optional result handled above")
             }
             Intrinsic::IntConstruct

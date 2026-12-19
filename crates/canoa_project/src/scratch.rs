@@ -185,8 +185,7 @@ impl ScratchPlan {
     /// Fixed compiler-owned files, relative to `.canoa/test/<target>/`.
     pub fn fixed_files(&self, built: &Built) -> Vec<OutputFile> {
         let header = header_line("canoa.json");
-        let dependencies =
-            native_manifest::dependencies(self.target, built.runtime_needs, self.testing);
+        let dependencies = native_manifest::dependencies(self.target, built.runtime_needs);
         let ts_entry = if self.testing {
             "cn_test.ts".to_owned()
         } else {
@@ -504,7 +503,7 @@ mod tests {
             if matches!(target, Target::Ts | Target::Rust) {
                 assert_ne!(built.runtime_needs.0, 0, "{target:?}");
             }
-            assert!(native_manifest::dependencies(target, built.runtime_needs, false).is_empty());
+            assert!(native_manifest::dependencies(target, built.runtime_needs).is_empty());
             let files = plan.fixed_files(&built);
             let text = |path: &str| {
                 files

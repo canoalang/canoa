@@ -416,6 +416,7 @@ pub(crate) fn lower(
                             i::Isolation::MainActor
                         },
                         kotlin_inline: false,
+                        recursive: false,
                         native: None,
                         owner: None,
                         method: false,
@@ -507,6 +508,7 @@ pub(crate) fn lower(
                     is_async: false,
                     isolation: i::Isolation::MainActor,
                     kotlin_inline: false,
+                    recursive: false,
                     native: None,
                     owner: None,
                     method: false,
@@ -552,6 +554,7 @@ pub(crate) fn lower(
                         i::Isolation::MainActor
                     },
                     kotlin_inline: false,
+                    recursive: is_recursive(facts, def),
                     native,
                     owner,
                     method: sig.receiver.is_some() && owner.is_some(),
@@ -667,6 +670,7 @@ pub(crate) fn lower(
                             i::Isolation::MainActor
                         },
                         kotlin_inline: false,
+                        recursive: false,
                         native: None,
                         owner: None,
                         method: false,
@@ -756,6 +760,13 @@ pub(crate) fn lower(
     crate::cleanup::order_others(&mut ctx.out);
     ctx.out
 }
+fn is_recursive(facts: &h::FactsView, def: h::DefId) -> bool {
+    facts
+        .fns
+        .binary_search_by_key(&h::FnKey::Def(def), |(key, _)| *key)
+        .is_ok_and(|at| facts.fns[at].1.recursive)
+}
+
 fn generic_parameters(parameters: &[h::TypeParamTy]) -> Vec<i::TypeParam> {
     parameters
         .iter()
@@ -1922,9 +1933,9 @@ impl Module<'_> {
 
     fn nominal_arguments(&self, def: h::DefId) -> Box<[h::Ty]> {
         let count = match &self.sigs.defs[&def].kind {
-            h::DefKind::Record { type_params, .. } | h::DefKind::Enum { type_params, .. } => {
-                type_params.len()
-            }
+            h::DefKind::Record { type_params, .. }
+            | h::DefKind::Enum { type_params, .. }
+            | h::DefKind::Opaque { type_params, .. } => type_params.len(),
             _ => 0,
         };
         (0..count).map(|index| h::Ty::Param(index as u32)).collect()
@@ -1948,14 +1959,14 @@ impl Module<'_> {
             local_name: None,
 cfg: None,
             type_params: match &signature.kind {
-                h::DefKind::Record { type_params, .. } | h::DefKind::Enum { type_params, .. } => generic_parameters(type_params),
+                h::DefKind::Record { type_params, .. } | h::DefKind::Enum { type_params, .. } | h::DefKind::Opaque { type_params, .. } => generic_parameters(type_params),
                 _ => Vec::new(),
             },
-            name: if self.sigs.prelude_result == Some(def) { i::Name::Made(i::MadeName::Result) } else if self.sigs.prelude_error == Some(def) {i::Name::Made(i::MadeName::Error)} else { i::Name::User(signature.name.clone()) },
+            name: if self.sigs.prelude_result == Some(def) { i::Name::Made(i::MadeName::Result) } else if self.sigs.prelude_error == Some(def) {i::Name::Made(i::MadeName::Error)} else if self.sigs.prelude_task == Some(def) { i::Name::Made(i::MadeName::Task) } else { i::Name::User(signature.name.clone()) },
             module,
             source,
             vis: visibility(signature.vis),
-            kind: if self.sigs.prelude_error == Some(def) { i::DeclKind::Opaque } else if matches!(signature.kind, h::DefKind::ExternType { .. }) { i::DeclKind::Foreign { entries: Vec::new() } } else if matches!(signature.kind, h::DefKind::Enum { .. }) {
+            kind: if matches!(signature.kind, h::DefKind::Opaque { .. }) { i::DeclKind::Opaque } else if matches!(signature.kind, h::DefKind::ExternType { .. }) { i::DeclKind::Foreign { entries: Vec::new() } } else if matches!(signature.kind, h::DefKind::Enum { .. }) {
                 i::DeclKind::Enum {
                     variants: Vec::new(),
                     raw: None,
@@ -1978,9 +1989,10 @@ cfg: None,
         let mut index = 0;
         while index < self.decl_order.len() {
             let def = self.decl_order[index];
-            if self.sigs.prelude_error == Some(def)
-                || matches!(self.sigs.defs[&def].kind, h::DefKind::ExternType { .. })
-            {
+            if matches!(
+                self.sigs.defs[&def].kind,
+                h::DefKind::Opaque { .. } | h::DefKind::ExternType { .. }
+            ) {
                 index += 1;
                 continue;
             }
@@ -2159,6 +2171,7 @@ cfg: None,
                     i::Isolation::MainActor
                 },
                 kotlin_inline: false,
+                recursive: false,
                 native: None,
                 owner: None,
                 method: false,
@@ -2214,6 +2227,7 @@ cfg: None,
                     i::Isolation::MainActor
                 },
                 kotlin_inline: false,
+                recursive: false,
                 native: None,
                 owner: None,
                 method: false,
@@ -2356,6 +2370,7 @@ cfg: None,
             is_async: false,
             isolation: i::Isolation::Nonisolated,
             kotlin_inline: false,
+            recursive: false,
             native: None,
             owner: None,
             method: false,
@@ -2520,6 +2535,7 @@ cfg: None,
                         i::Isolation::MainActor
                     },
                     kotlin_inline: false,
+                    recursive: is_recursive(self.facts, def),
                     native: native.as_deref().map(native_head),
                     owner: owner_decl,
                     method,
@@ -2610,6 +2626,7 @@ fn copy_head(ty: i::TypeId, name: &str, vis: i::Vis, origin: i::Origin) -> i::Fu
         is_async: false,
         isolation: i::Isolation::Nonisolated,
         kotlin_inline: false,
+        recursive: false,
         native: None,
         owner: None,
         method: false,
@@ -2651,6 +2668,8 @@ struct Function<'a, 'b> {
     entries: Vec<Entry>,
     /// Where the map entries of the optional chain around a change begin in `entries`.
     chain_entries: Option<usize>,
+    /// The calls that a `spawn` starts.
+    spawned: canoa_base::FxHashSet<h::ExprId>,
     cells: canoa_base::FxHashSet<h::LocalId>,
     ctx: &'b mut Module<'a>,
     body: &'a h::Body,
@@ -2737,6 +2756,7 @@ impl<'a, 'b> Function<'a, 'b> {
             chain_places: FxHashMap::default(),
             entries: Vec::new(),
             chain_entries: None,
+            spawned: canoa_base::FxHashSet::default(),
             cells: lambda::cells(hir, typed, spans),
             ctx,
             body: hir,
@@ -3614,7 +3634,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let sig = &self.ctx.sigs.defs[&def];
         let key = match &sig.kind {
             h::DefKind::Fn { intrinsic, .. } => intrinsic.as_deref(),
-            h::DefKind::Opaque { intrinsic } => Some(intrinsic.as_ref()),
+            h::DefKind::Opaque { intrinsic, .. } => Some(intrinsic.as_ref()),
             _ => None,
         };
         if matches!(key, Some("type.Map" | "type.Set" | "type.TextWriter")) {
@@ -3911,7 +3931,10 @@ impl<'a, 'b> Function<'a, 'b> {
             invocation.type_args = call_type_args;
             invocation.hidden = call_hidden;
         }
-        if operation == Some(i::Intrinsic::StringConstruct) {
+        if matches!(
+            operation,
+            Some(i::Intrinsic::StringConstruct | i::Intrinsic::TaskAll)
+        ) {
             invocation.type_args.clear();
             invocation.hidden.clear();
         }
@@ -3921,7 +3944,7 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         let actual = if matches!(
             operation,
-            Some(i::Intrinsic::ResultOk | i::Intrinsic::ResultErr)
+            Some(i::Intrinsic::ResultOk | i::Intrinsic::ResultErr | i::Intrinsic::TaskAll)
         ) || !invocation.type_args.is_empty()
         {
             original
@@ -3932,12 +3955,21 @@ impl<'a, 'b> Function<'a, 'b> {
             .args
             .iter()
             .any(|argument| matches!(argument, i::Arg::Mut(..)));
-        let value = i::Expr {
+        let mut value = i::Expr {
             kind: i::ExprKind::Call(invocation),
             ty: actual,
             origin,
         };
-        if !changes {
+        // The wait is a statement of its own, so it never stands in a closure that a printer writes.
+        let waits = matches!(sig.kind, h::DefKind::Fn { is_async: true, .. });
+        if self.spawned.contains(&id) {
+            self.spawned_call(&mut value, out);
+            return value;
+        }
+        if waits {
+            value.kind = i::ExprKind::Await(Box::new(value.clone()));
+        }
+        if !changes && !waits {
             return self.convert_and_store(value, ty, store);
         }
         out.extend(access.before);
@@ -4320,6 +4352,65 @@ impl<'a, 'b> Function<'a, 'b> {
                         variant,
                     }
                 }
+            }
+            h::Expr::Await(operand)
+                if self.typed.exprs[operand] != self.typed.uncoerced[id]
+                    && self
+                        .ctx
+                        .out
+                        .is_task(self.ctx.type_ids[self.typed.exprs[operand].index()]) =>
+            {
+                let task = self.expr(operand, out, false);
+                let task = if simple(&task) {
+                    task
+                } else {
+                    self.temp(task, out)
+                };
+                let wait = i::Expr {
+                    kind: i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::TaskWait),
+                        vec![i::Arg::Value(task)],
+                        false,
+                        false,
+                    )),
+                    ty: original,
+                    origin,
+                };
+                let value = i::Expr {
+                    kind: i::ExprKind::Await(Box::new(wait)),
+                    ty: original,
+                    origin,
+                };
+                return match self.ctx.out.types[original] {
+                    i::Type::Void => {
+                        out.push(stmt(i::StmtKind::Expr(value), origin));
+                        self.void_marker(ty, origin)
+                    }
+                    i::Type::Never => value,
+                    _ => {
+                        let value = self.field_value(value, out);
+                        if value.ty == ty && store {
+                            value
+                        } else {
+                            self.convert_and_store(value, ty, store)
+                        }
+                    }
+                };
+            }
+            h::Expr::Await(operand) => return self.expr(operand, out, store),
+            h::Expr::Spawn(operand) => {
+                self.spawned.insert(operand);
+                let value = self.expr(operand, out, false);
+                if !matches!(value.kind, i::ExprKind::Call(_)) {
+                    return value;
+                }
+                self.ctx.out.spawns = true;
+                let value = i::Expr {
+                    kind: i::ExprKind::Spawn(Box::new(value)),
+                    ty: original,
+                    origin,
+                };
+                return self.convert_and_store(value, ty, store);
             }
             h::Expr::Try(operand) => {
                 let value = self.expr(operand, out, true);
@@ -6656,6 +6747,22 @@ impl<'a, 'b> Function<'a, 'b> {
         }
     }
 
+    /// The call that a task runs: each argument is a value of its own, because the body starts later (ASY5).
+    fn spawned_call(&mut self, value: &mut i::Expr, out: &mut Vec<i::Stmt>) {
+        let i::ExprKind::Call(invocation) = &mut value.kind else {
+            unreachable!("a task runs a call")
+        };
+        for argument in &mut invocation.args {
+            let i::Arg::Value(argument) = argument else {
+                unreachable!("a task holds no `&`")
+            };
+            if !matches!(argument.kind, i::ExprKind::Lit(_)) {
+                let owned = self.store(argument.clone());
+                *argument = self.temp(owned, out);
+            }
+        }
+    }
+
     fn field_value(&mut self, value: i::Expr, out: &mut Vec<i::Stmt>) -> i::Expr {
         let mut value = self.temp(value, out);
         let i::ExprKind::Use { how, .. } = &mut value.kind else {
@@ -8029,6 +8136,7 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "textwriter.toString" => i::Intrinsic::TextwriterToString,
         "set.values" => i::Intrinsic::SetValues,
         "result.ok" => i::Intrinsic::ResultOk,
+        "task.all" => i::Intrinsic::TaskAll,
         "result.err" => i::Intrinsic::ResultErr,
         _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),
     }

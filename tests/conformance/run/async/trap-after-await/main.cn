@@ -1,0 +1,11 @@
+async fn at(xs: int[], i: int): int {
+  print(`at ${i}`)
+  return xs[i]
+}
+
+export async fn main() {
+  const xs = [4, 5]
+  print(await at(xs, 1))
+  print(await at(xs, 2))
+  print("not reached")
+}

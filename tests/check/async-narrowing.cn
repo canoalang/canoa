@@ -1,0 +1,32 @@
+type Item = { name: string }
+
+// An `await` lets other tasks run, so it ends what a test said about a shared variable.
+let current: Item? = { name: "a" }
+
+async fn pause() {}
+fn find(): Item? { return current }
+
+async fn top() {
+  if (current != null) {
+    print(current.name)
+    await pause()
+    print(current.name) //~ optional-member
+  }
+}
+
+export async fn main() {
+  let item: Item? = { name: "a" }
+  const clear = () => { item = null }
+  if (item != null) {
+    print(item.name)
+    await pause()
+    print(item.name) //~ optional-member
+  }
+  clear()
+  const kept = find()
+  if (kept != null) {
+    await pause()
+    print(kept.name)
+  }
+  await top()
+}
