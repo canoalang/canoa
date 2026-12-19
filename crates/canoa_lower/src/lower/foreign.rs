@@ -65,7 +65,9 @@ impl Function<'_, '_> {
             _ if self.foreign_receiver(id).is_some() => return Some(self.foreign_chain(id, out)),
             h::Expr::New { class, args, .. } => {
                 let parts = std::iter::once(class).chain(values(&args)).collect();
-                let mut parts = self.foreign_operands(parts, out).into_iter();
+                let mut parts = self.foreign_operands(parts, out);
+                self.spread_last(&args, &mut parts);
+                let mut parts = parts.into_iter();
                 i::ForeignOp::New {
                     class: Box::new(parts.next().expect("a class")),
                     type_args: self.foreign_type_args(id),
@@ -206,6 +208,15 @@ impl Function<'_, '_> {
         values
     }
 
+    /// Writes `...` before the last argument of a call when the source has it.
+    fn spread_last(&mut self, args: &[h::Arg], parts: &mut Vec<i::Expr>) {
+        if let Some(h::Arg::Spread(_)) = args.last() {
+            let value = parts.pop().expect("the last argument");
+            let origin = value.origin;
+            parts.push(self.foreign(i::ForeignOp::Spread(Box::new(value)), origin));
+        }
+    }
+
     /// Keeps the present value of an operand; a literal keeps its parts, so it stays in place.
     fn hold_foreign(&mut self, value: &mut i::Expr, out: &mut Vec<i::Stmt>) {
         match &mut value.kind {
@@ -216,6 +227,7 @@ impl Function<'_, '_> {
             i::ExprKind::Foreign(
                 op @ (i::ForeignOp::Object(_)
                 | i::ForeignOp::Array(_)
+                | i::ForeignOp::Spread(_)
                 | i::ForeignOp::Group(_)
                 | i::ForeignOp::Function(_)),
             ) => {
@@ -289,11 +301,11 @@ impl Function<'_, '_> {
                 h::Expr::Index {
                     index, optional, ..
                 } => Step::Index(self.foreign_operand(index, &mut added), optional),
-                h::Expr::Call { args, optional, .. } => Step::Call(
-                    self.foreign_type_args(id),
-                    self.foreign_operands(values(&args).collect(), &mut added),
-                    optional,
-                ),
+                h::Expr::Call { args, optional, .. } => {
+                    let mut parts = self.foreign_operands(values(&args).collect(), &mut added);
+                    self.spread_last(&args, &mut parts);
+                    Step::Call(self.foreign_type_args(id), parts, optional)
+                }
                 h::Expr::Force(_) => Step::Unwrap,
                 _ => unreachable!("a postfix operation"),
             };
@@ -426,8 +438,8 @@ impl Function<'_, '_> {
 
 fn values(args: &[h::Arg]) -> impl Iterator<Item = h::ExprId> {
     args.iter().map(|arg| match arg {
-        h::Arg::Value(value) => *value,
-        _ => unreachable!("a checked argument of a foreign call"),
+        h::Arg::Value(value) | h::Arg::Spread(value) => *value,
+        h::Arg::Mut(_) => unreachable!("a checked argument of a foreign call"),
     })
 }
 

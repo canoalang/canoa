@@ -2,6 +2,8 @@ one
 three
 13
 typed
+four
+9 3
 ["set 5", "add 3 5", "get", "add 2 3", "add 1 0"]
 true
 b

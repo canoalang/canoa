@@ -17,6 +17,11 @@ export type Shape = { kind: "Circle"; r: number } | { kind: "Dot" };
 export const kindOf = (shape: Shape): string => shape.kind;
 export type Tree = { label: string; kids: Tree[] };
 export const numbers: readonly number[] = [1, 2];
+export const largest = (...values: number[]): number => Math.max(...values);
+export class Sum {
+  readonly total: number;
+  constructor(...values: number[]) { this.total = values.reduce((a, b) => a + b, 0); }
+}
 export const data: {
   id: number; name: string | null; when: number; shape: Shape; pairs: Map<string, number>; tree: Tree;
   pos: [number, string]; ids: Set<number>; raw: Uint8Array; failure: Error;

@@ -85,3 +85,20 @@ test("opaque errors are frozen nominal values with scalar equality and display",
   assert.equal(runtime.cn_errorEq(runtime.cn_errorFrom("é", "same"), runtime.cn_errorFrom("e\u0301", "same")), false);
   assert.equal(runtime.cn_errorEq(runtime.cn_errorFrom("same", "é"), runtime.cn_errorFrom("same", "e\u0301")), false);
 });
+
+test("a relative address uses the document, also when the host has a process", async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    asked.push(String(url));
+    return new Response("ok");
+  });
+  const { cn_httpFetch } = await import("../cn_rt.ts?document");
+  assert.equal((await cn_httpFetch({ url: "/api" })).kind, "Err");
+  globalThis.document = { baseURI: "http://127.0.0.1:3030/app/" };
+  try {
+    assert.equal((await cn_httpFetch({ url: "/api" })).kind, "Ok");
+  } finally {
+    delete globalThis.document;
+  }
+  assert.deepEqual(asked, ["http://127.0.0.1:3030/api"]);
+});

@@ -107,20 +107,34 @@ impl BodyCheck<'_, '_> {
     /// The arguments of a foreign call or `new`: each one is a foreign argument position.
     pub(super) fn foreign_arguments(&mut self, args: &[Arg]) {
         let foreign = self.foreign();
-        for arg in args {
+        for (index, arg) in args.iter().enumerate() {
             let (error, value) = match arg {
                 Arg::Value(value) => (None, *value),
                 Arg::Mut(value) => (
                     Some(("amp-not-expected", "This argument is a value, without `&`.")),
                     *value,
                 ),
-                Arg::Spread(value) => (
-                    Some((
-                        "spread-argument",
-                        "This parameter takes one value, without a spread.",
-                    )),
-                    *value,
-                ),
+                Arg::Spread(value) => {
+                    let ty = self.value(*value, None);
+                    let last = index + 1 == args.len();
+                    if !last
+                        || !matches!(
+                            self.table.values[ty],
+                            TypeData::Array(_) | TypeData::Foreign | TypeData::Error
+                        )
+                    {
+                        self.error(
+                            "spread-argument",
+                            self.spans.exprs[*value],
+                            if last {
+                                "A spread argument is an array."
+                            } else {
+                                "A spread argument stands last, for a rest parameter."
+                            },
+                        );
+                    }
+                    continue;
+                }
             };
             self.value(value, Some(foreign));
             if let Some((key, message)) = error {

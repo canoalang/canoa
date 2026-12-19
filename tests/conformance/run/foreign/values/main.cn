@@ -46,6 +46,10 @@ fn operations() {
   box.add(box.v == null ? 1 : 2, find(3) ?? 4)["add"](1)
   const same: string = box.self<string>("typed")
   print(same)
+  const most: int = lib.largest(1, ...[say("four"), 9])
+  const sum = new lib.Sum(...lib.numbers)
+  const total: int = sum.total
+  print(`${most} ${total}`)
   const all: string[] = seen
   print(all)
 }

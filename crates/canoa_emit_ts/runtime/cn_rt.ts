@@ -1024,7 +1024,7 @@ export async function cn_httpFetch(options: CnFetchOptions): Promise<CnResult<Cn
     ({ kind: "Err", error: { kind, message } });
   let url: CnUrl;
   try {
-    url = new host.URL(options.url, cn_process === undefined ? host.document?.baseURI ?? host.location?.href : undefined);
+    url = new host.URL(options.url, host.document?.baseURI ?? host.location?.href);
   } catch {
     return failed("InvalidUrl", "invalid URL");
   }

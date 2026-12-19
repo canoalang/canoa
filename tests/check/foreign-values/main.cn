@@ -78,7 +78,9 @@ fn given(pager: Pager) {
   const t: Task<int> = later(1) //~ foreign-task
   log(pager) //~ foreign-unwrapped-function
   log([pager.onPage == pager.onPage]) //~ not-equatable
-  log(...box.tags) //~ spread-argument
+  log(...box.tags)
+  log(...box.tags, 1) //~ spread-argument
+  log(...1) //~ spread-argument
 }
 
 fn makePager(): Pager { return { onPage: (n) => print(n) } }

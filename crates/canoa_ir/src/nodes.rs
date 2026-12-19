@@ -1826,6 +1826,8 @@ pub enum ForeignOp {
     /// A part with no name is a spread.
     Object(Vec<(Option<Box<str>>, Expr)>),
     Array(Vec<ArrayPart>),
+    /// `...xs`, the last argument of a call.
+    Spread(Box<Expr>),
     /// Parentheses that end an optional chain.
     Group(Box<Expr>),
     /// A Canoa function whose arguments get a conversion when TypeScript code calls it (interop, section 6.5, rule 4).
@@ -1855,6 +1857,7 @@ impl ForeignOp {
             | Self::Unwrap(operand)
             | Self::Test { operand, .. }
             | Self::Absent { operand, .. }
+            | Self::Spread(operand)
             | Self::Group(operand)
             | Self::Function(operand) => vec![operand],
             Self::Index {
@@ -1889,6 +1892,7 @@ impl ForeignOp {
             | Self::Unwrap(operand)
             | Self::Test { operand, .. }
             | Self::Absent { operand, .. }
+            | Self::Spread(operand)
             | Self::Group(operand)
             | Self::Function(operand) => vec![operand],
             Self::Index {
@@ -2037,6 +2041,7 @@ impl ForeignOp {
                 out
             }
             Self::Assign { target, value } => vec![Operand(target), text(" = "), Operand(value)],
+            Self::Spread(operand) => vec![text("..."), Operand(operand)],
             Self::Object(parts) if parts.is_empty() => vec![text("{}")],
             Self::Object(parts) => {
                 let mut out = Vec::new();

@@ -147,3 +147,9 @@ Lab L3, the first task of M5 (A3), confirms it or moves the server to the templa
 **Question.** Does the budget of 1 second for the TypeScript stage (ROAD, L4) hold on every supported `tsc` version? `canoa check` on one page with the `dom` library takes 0.25 s with 7.0.2 and 1.01 s with 6.0.3 (`labs/typescript-check`). On 6.0.3 an empty project takes 0.35 s with no `dom` library and 1.16 s with it, so the generated code is almost none of the time.
 
 **Proposal.** The budget holds from 7.0. Version 6.0 stays in the table of TOOL9 with no budget, because a project can move to 7.0 and the check gives the same errors on both.
+
+## O20 — A spread argument of a TypeScript call
+
+**Question.** Does a call of a foreign value take a spread argument, as in `div({ className: "bar" }, ...children)`? The table of `language/interop.md`, section 6.2 does not list it, and CD-types-35 allows a spread argument only last, for a rest parameter. Libraries such as Nuclo take their children as a rest parameter, so a list of children has no other direct form.
+
+**Proposal.** Yes, as the last argument of a call or of `new`, with an array or a foreign value. It is printed as written, and `tsc` checks it against the rest parameter. The compiler does this today, because the CRM needs it (CRM-03).

@@ -1026,8 +1026,8 @@ Verification · rust, feature, init
 
 **Acceptance**
 
-- [ ] One fixture per wire row and decode rule passes. Include exact output where required and reject invalid values according to the spec.
-- [ ] A valid CRM response round-trips without a custom generated validator.
+- [x] One fixture per wire row and decode rule passes. Include exact output where required and reject invalid values according to the spec.
+- [x] A valid CRM response round-trips without a custom generated validator.
 
 Progress · `std:json` runs on the four targets: `json.encode`, `json.decode`, `json.JsonError` and `json.Value`, with every wire row and decode rule of prelude §17 in run/std/json, json-errors, json-generic, json-value and json-deals, and the capability messages in check/std-json.cn. All targets write the same text and read the same texts. The codecs are private functions that the lowering makes in each module that encodes or decodes a type; only the reader of the text, the quoting and Base64 are in the runtimes. So Rust and Swift do not have the trait or protocol codec in the declaring module that §17.2 describes, TypeScript has no `JSON.stringify` fast path (§17.8), and on Rust, Swift and Kotlin `decode` reads the whole text into a list of nodes before the walk, where §17.8 describes one pass. On TypeScript and Kotlin a decoded aggregate is copied once for each level that holds it, because `try` copies its value. A function with `T extends Json` (run/std/json-bound) takes two more parameters for each such `T`, a function that encodes a value and one that reads one, on every target; so Swift runs it on the main actor, and inside a codec of a type with `T` the part of type `T` is encoded into a string of its own before the writer gets it. `T extends Json` on an `extern fn` stays CN2699.
 
@@ -1047,8 +1047,8 @@ Verification · rust, feature
 
 **Acceptance**
 
-- [ ] Supported configurations work and unsupported calls fail with the intended diagnostic. A trapping route returns 500 without stopping the server.
-- [ ] No new cross-platform API is implied beyond STD4.
+- [x] Supported configurations work and unsupported calls fail with the intended diagnostic. A trapping route returns 500 without stopping the server.
+- [x] No new cross-platform API is implied beyond STD4.
 
 Progress · `std:time`, `std:env`, `std:process` and `std:html` run on the four targets (run/std/time, env, process-exit, process-exit-range, html). A use of `std:env` or `std:process` in a browser build is CN4402, and an initializer that calls a clock, the environment or the arguments gets CN3104 (check/std-platform, check/std-time.cn, check/std-initializer.cn). `html.escape` makes a string also in an append position, where STD4 asks for a write into the buffer of the caller. `std:http` has its shared types on the four targets (run/std/http), `http.fetch` on `ts` and `http.serve` on `rust`; another target is CN4402 (check/std-http.cn). ci/test_http.py runs both against a loopback peer: methods, header order and repeated headers, bodies, the time limit, the error kinds, a port in use, and a trap in a handler that answers 500 while the server goes on. `http.Headers` is opaque and has no order. Known differences from the runtime text: `get` and `set` of `Headers` are linear, and the Rust runtime names are flat (`cn_rt::CnHeaders`). CI has the test in its Linux and macOS jobs, not on Windows, and no hosted run is recorded yet.
 
@@ -1131,8 +1131,10 @@ Verification · crmBase
 
 **Acceptance**
 
-- [ ] Identical fixtures pass in TS and Rust. Invalid or incomplete responses fail deterministically.
-- [ ] Document the generated public names and expected wire shape for both integration agents. Keep the working application available until CRM-05.
+- [x] Identical fixtures pass in TS and Rust. Invalid or incomplete responses fail deterministically.
+- [x] Document the generated public names and expected wire shape for both integration agents. Keep the working application available until CRM-05.
+
+Progress · `app/model.cn` holds `Deal` and its JSON, and `validate(deal)` in `app/pipeline.cn` takes the record and now checks the date too, which only the server did before. `app/pipeline_test.cn` runs the same fixtures in TypeScript and Rust: the exact wire text, incomplete and wrong responses with their paths, limits, required fields and dates. The README of the CRM lists the generated names and the wire shape.
 
 Verification · crmBuild
 
@@ -1150,8 +1152,10 @@ Verification · crmBuild
 
 **Acceptance**
 
-- [ ] In a clean isolated TS build the bundle, strict checks and UI tests pass without fabricated externs or reads from previous gen output.
-- [ ] No database credentials or Rust implementation appears in the client.
+- [x] In a clean isolated TS build the bundle, strict checks and UI tests pass without fabricated externs or reads from previous gen output.
+- [x] No database credentials or Rust implementation appears in the client.
+
+Progress · `app/client.cn` is the whole interface, typed against the real types of Nuclo 0.3.39 and of the DOM, with three small `extern fn`. It needs two things that the compiler did not do: a spread argument of a TypeScript call (O20) and a relative address of `http.fetch` in a host that has a document and a process. The UI test covers create, edit, search, stage changes, agenda, conflict, a lost connection, an invalid response and the recovery. The bundle holds no SQL and no credentials. `tsc` 6.0.3 replaces 5.9.3, which the compiler does not support.
 
 Verification · crmBuild
 
@@ -1169,8 +1173,10 @@ Verification · crmBuild
 
 **Acceptance**
 
-- [ ] A fresh Rust build has no dependency on generated TS glue. Rust unit and disposable DB tests pass.
-- [ ] Reject stale update and delete without mutating the row. Confirm secrets remain server-side.
+- [x] A fresh Rust build has no dependency on generated TS glue. Rust unit and disposable DB tests pass.
+- [x] Reject stale update and delete without mutating the row. Confirm secrets remain server-side.
+
+Progress · `app/server.cn` serves the page and the API on `std:http`, and `app/store.cn` holds the statements, the revision rule and the reading of the answers, with their tests. `src/host.rs` has the authenticated call of SurrealDB and the files of the page; axum, serde and chrono are gone. The HTTP test runs with SurrealDB in memory and with a SurrealKV store in a temporary folder: statuses, headers, a wrong host, a missing `x-crm`, an injection text, and stale updates and deletes that leave the row as it is.
 
 Verification · crmBuild
 
@@ -1188,8 +1194,10 @@ Verification · crmBuild
 
 **Acceptance**
 
-- [ ] No source preprocessing, regex extraction, concatenation, post-build patching or stale output is required. Searches find no dependency on the deleted adapter.
-- [ ] Verify deterministic builds, UI, real local HTTP, transient SurrealDB and conflict handling, including the CRM-01 fixture set.
+- [x] No source preprocessing, regex extraction, concatenation, post-build patching or stale output is required. Searches find no dependency on the deleted adapter.
+- [x] Verify deterministic builds, UI, real local HTTP, transient SurrealDB and conflict handling, including the CRM-01 fixture set.
+
+Progress · The generator and the folder `platform/` are gone. In a fresh checkout with no `gen/`, `canoa build` writes the committed files byte for byte, separate builds of the two targets give the same files as a combined one, and the four suites pass. The page also ran in a real browser against a disposable store: create, move, finish an activity, a conflict of two windows, delete. `bun install` with the new lock entry of TypeScript 6.0.3 was not run, because it needs the network.
 
 Verification · crmFinal
 
