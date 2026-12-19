@@ -10,6 +10,7 @@ pub(crate) use generic_records::{application_errors, argument_errors, invalid_vo
 
 use canoa_base::{CfgSet, Configs, Diagnostic, FileId, FxHashMap, Span, Target};
 
+use crate::PatStep;
 use crate::diag::{diag, fix};
 use crate::{
     DeclIndex, DeclKind, DeclSig, DefId, FileHir, ImportNames, ItemKind, Lit, Marks, Role, Summary,
@@ -661,6 +662,9 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 });
             }
             let at = SigPlace::Decl(def, DeclPart::Name);
+            if crate::diag::pattern_cell(&decl.name) {
+                continue;
+            }
             if let Some(first) = names.insert(&decl.name, at) {
                 sigs.errors.push(duplicate_name(&decl.name, at, first));
             }
@@ -2093,10 +2097,10 @@ impl Types<'_> {
             },
             DeclKind::Const(binding) | DeclKind::Let(binding) => {
                 let names: Vec<&TypeParamText> = owner_params.iter().collect();
-                let ty = binding
-                    .ty
-                    .as_ref()
-                    .map(|ty| self.ty(ty, &names, (def, DeclPart::Type), errors));
+                let ty = binding.ty.as_ref().map(|ty| match &binding.path[..] {
+                    [] => self.ty(ty, &names, (def, DeclPart::Type), errors),
+                    path => self.part(ty, path, (def, DeclPart::Type)),
+                });
                 if matches!(decl.kind, DeclKind::Let(_)) {
                     DefKind::Let(ty)
                 } else {
@@ -2449,6 +2453,53 @@ impl Types<'_> {
                 }
             }
         }
+    }
+
+    /// The type at `path` in a written type; the cell of the pattern has the errors of the type.
+    fn part(&self, ty: &TypeText, path: &[PatStep], at: (DefId, DeclPart)) -> Ty {
+        let uses = self.aliases.borrow().len();
+        let mut ty = self.ty(ty, &[], at, &mut Vec::new());
+        for step in path {
+            let part = match (&ty, step) {
+                (Ty::Tuple(parts), PatStep::Index(index)) => parts.get(*index as usize).cloned(),
+                (Ty::Shape(fields), PatStep::Field(name)) => fields
+                    .iter()
+                    .find(|(field, _)| field == name)
+                    .map(|(_, ty)| ty.clone()),
+                (Ty::Named(def, arguments), PatStep::Field(name)) => {
+                    let summary = self.by_file[&def.file].summary;
+                    match &summary.decls[def.decl.0 as usize].kind {
+                        DeclKind::Record {
+                            type_params,
+                            fields,
+                        } => fields
+                            .iter()
+                            .find(|field| field.name == *name)
+                            .map(|field| {
+                                let types = Types {
+                                    file: def.file,
+                                    summary,
+                                    scope: &self.scopes[&def.file],
+                                    ..*self
+                                };
+                                let params: Vec<_> = type_params.iter().collect();
+                                let ty = types.ty(&field.ty, &params, at, &mut Vec::new());
+                                let ty = substitute_ty(&ty, arguments);
+                                if field.optional {
+                                    Ty::Optional(Box::new(ty))
+                                } else {
+                                    ty
+                                }
+                            }),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            ty = part.unwrap_or(Ty::Error);
+        }
+        self.aliases.borrow_mut().truncate(uses);
+        ty
     }
 
     /// The type parameters and the written target of an alias, with the summary that holds them.

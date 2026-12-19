@@ -991,7 +991,7 @@ impl Printer<'_> {
                 let name = raw(&cell.name);
                 w.text(&format!(
                     "private val cn_cell_{name} = CnCell<{ty}>({}, {}) {{",
-                    string_literal(&name),
+                    string_literal(if cell.is_pattern() { "" } else { &name }),
                     self.options.debug
                 ));
                 w.indented(|w| self.stmts(w, fx, block));

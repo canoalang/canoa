@@ -61,6 +61,7 @@ pub(crate) fn module(
                 ItemKind::Fn { .. } | ItemKind::Const { .. } | ItemKind::Let { .. }
             )
             || used.contains(&def)
+            || crate::diag::pattern_cell(hir.names.name(item.name))
         {
             continue;
         }

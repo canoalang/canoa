@@ -213,6 +213,9 @@ pub fn fact_warnings(
                 file,
                 decl: value.decl?,
             });
+            if hir.is_pattern_part(value) {
+                return None;
+            }
             if facts.reach_error.contains(&key) {
                 return None;
             }
@@ -229,7 +232,7 @@ pub fn fact_warnings(
                     .iter()
                     .any(|(callee, span)| facts.effects.contains(callee) && text.holds(*span));
             effect.then(|| {
-                let name = hir.names.name(value.name);
+                let name = hir.names.name(value.name).trim_matches(['[', ']']);
                 crate::diag::diag(
                     "initializer-effect",
                     hir.index.items[item],

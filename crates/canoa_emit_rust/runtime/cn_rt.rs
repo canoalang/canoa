@@ -526,12 +526,14 @@ struct CnState {
     args: RefCell<Vec<String>>,
     test: RefCell<Option<CnTestContext>>,
     test_failure: RefCell<Option<String>>,
+    starting: Cell<&'static str>,
 }
 thread_local! {
     static CN: CnState = const { CnState {
         under_main: Cell::new(false), terminal: Cell::new(false), isolate: Cell::new(false),
         unobserved: Cell::new(false), out: RefCell::new(Vec::new()), args: RefCell::new(Vec::new()),
         test: RefCell::new(None), test_failure: RefCell::new(None),
+        starting: Cell::new(""),
     } };
 }
 static ISOLATE: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
@@ -956,7 +958,8 @@ pub fn var_get<T: Clone>(var: &std::cell::RefCell<T>) -> T {
     var.borrow().clone()
 }
 
-/// Four-state module storage; no borrow crosses user code.
+/// Four-state module storage; no borrow crosses user code. The cell of a binding with a pattern has no name:
+/// the name that started last reads it.
 pub struct CnCell<T> {
     name: &'static str,
     state: Cell<u8>,
@@ -974,16 +977,18 @@ impl<T: Clone> CnCell<T> {
     }
     fn ensure(&self) {
         check_thread();
+        let name = || match self.name {
+            "" => CN.with(|s| s.starting.get()),
+            name => name,
+        };
         match self.state.get() {
             2 => return,
-            1 => trap(&format!(
-                "{} is used while it is being initialized",
-                self.name
-            )),
-            3 => trap(&format!("initializer of {} failed", self.name)),
+            1 => trap(&format!("{} is used while it is being initialized", name())),
+            3 => trap(&format!("initializer of {} failed", name())),
             _ => {}
         }
         self.state.set(1);
+        CN.with(|s| s.starting.set(name()));
         match panic::catch_unwind(AssertUnwindSafe(self.init)) {
             Ok(value) => {
                 *self.value.borrow_mut() = Some(value);

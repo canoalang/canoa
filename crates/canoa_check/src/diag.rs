@@ -18,6 +18,10 @@ pub(crate) fn row(name: &str) -> (Code, Severity) {
         .map_or((Code(1), Severity::Error), |row| (Code(row.1), row.2))
 }
 
+/// Whether the name is that of the hidden cell of a top-level binding with a pattern, `[first]`.
+pub(crate) fn pattern_cell(name: &str) -> bool {
+    name.starts_with('[')
+}
 pub(crate) fn reserved_prefix(name: &str) -> bool {
     name.starts_with("cn_")
         || name.starts_with("Cn")

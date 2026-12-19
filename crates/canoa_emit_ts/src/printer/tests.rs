@@ -2283,6 +2283,7 @@ fn projection_fragments_preserve_casts_assertions_and_index_maps_when_reused() {
         labels: None,
         element_places: &[],
         native_mut: &[],
+        state: None,
     };
     let fragment = printer.read_place(fx, &place);
     assert!(fragment.text.contains(" as unknown as Extract<"));

@@ -1,0 +1,11 @@
+export type Size = { width: int, height: int }
+type Box<T> = { corner: T, size?: Size }
+
+fn measure(): Size {
+  print("measure")
+  return { width: 3, height: 4 }
+}
+
+export const { width, height }: Size = measure()
+export let [moves, first]: [int, string] = [2, "one"]
+export const { corner }: Box<int[]> = { corner: [5] }

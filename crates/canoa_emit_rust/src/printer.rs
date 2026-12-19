@@ -491,7 +491,11 @@ impl Module<'_> {
             unreachable!()
         };
         let raw = rust_state_raw(self.ir, cell);
-        let label = raw_name(&cell.name);
+        let label = if cell.is_pattern() {
+            String::new()
+        } else {
+            raw_name(&cell.name)
+        };
         let function = Func {
             type_params: Vec::new(),
             name: cell.name.clone(),
@@ -1923,7 +1927,8 @@ impl<'a> Body<'a> {
     fn views_state(&self, place: &Place) -> bool {
         (matches!(place.steps[..], [canoa_ir::Step::Cell, _, ..])
             || !place.steps.is_empty()
-                && matches!(place.root, Root::State(item) if self.state_cell(item)))
+                && matches!(place.root, Root::State(item) if self.state_cell(item))
+                && self.m.ir.classes[self.root_type(place.root)] != canoa_ir::TypeClass::Plain)
             && self.m.ir.classes[self
                 .m
                 .ir

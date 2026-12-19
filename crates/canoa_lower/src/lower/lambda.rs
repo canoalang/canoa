@@ -177,6 +177,13 @@ pub(super) fn local_scope(
         .iter()
         .map(|(id, _)| id)
         .filter(|id| {
+            // The names of a top-level pattern are bindings of the module.
+            if body
+                .pattern
+                .is_some_and(|pat| within(spans.pats[pat], spans.locals[*id]))
+            {
+                return false;
+            }
             let owner = lambdas
                 .iter()
                 .filter(|lambda| within(spans.exprs[**lambda], spans.locals[*id]))

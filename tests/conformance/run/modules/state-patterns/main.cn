@@ -1,0 +1,34 @@
+// A top-level pattern is one binding: the first use of any name runs the initializer (execution 4.1).
+import { corner, first, height, moves, width } from "./sizes"
+
+type Item = { id: int, tags: string[], size: [int, float] }
+
+fn load(): Item {
+  print("load")
+  return { id: 7, tags: ["a"], size: [2, 1.5] }
+}
+
+const { id, tags: labels, size: [count, ratio] } = load()
+const [low, high]: [int, int] = [1, 9]
+let [left, right]: [int, string[]] = [1, ["x"]]
+const [same, [_, deep]] = [id, [true, 'c']]
+
+export fn main() {
+  print("start")
+  print(ratio)
+  print(id + count)
+  print(labels)
+  print(low + high)
+  left += 4
+  right.push("y")
+  right = [...right, "z"]
+  print(left)
+  print(right)
+  print(same)
+  print(deep)
+  print(width * height)
+  print(first)
+  moves += 1
+  print(moves)
+  print(corner)
+}

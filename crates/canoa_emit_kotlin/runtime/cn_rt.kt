@@ -939,11 +939,17 @@ class CnVar<T>(@JvmField var v: T)
 // endregion
 // region cell
 
-/** A lazy cell of module state with its four states (VAL8; execution, section 4.2). `name` is the binding. */
-class CnCell<T>(private val name: String, private val debug: Boolean = true, private val init: () -> T) {
+private var cnStarting = ""
+
+/**
+ * A lazy cell of module state with its four states (VAL8; execution, section 4.2). `label` is the binding; the
+ * cell of a binding with a pattern has none: the name that started last reads it.
+ */
+class CnCell<T>(private val label: String, private val debug: Boolean = true, private val init: () -> T) {
     /** 0: not initialized, 1: running, 2: done, 3: failed. */
     private var state = 0
     private var stored: Any? = null
+    private val name get() = label.ifEmpty { cnStarting }
 
     /** One use: runs the initializer at the first use, or traps in the states "running" and "failed". */
     fun use(): CnCell<T> {
@@ -956,6 +962,7 @@ class CnCell<T>(private val name: String, private val debug: Boolean = true, pri
             3 -> cnTrap("initializer of $name failed")
         }
         state = 1
+        cnStarting = name
         try {
             stored = init()
             state = 2

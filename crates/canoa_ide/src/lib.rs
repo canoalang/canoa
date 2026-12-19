@@ -914,7 +914,7 @@ pub fn completion(
             out.insert((*keyword).into(), item(keyword, 14, String::new()));
         }
         if let Some(scope) = sigs.scopes.get(&file.file) {
-            for (name, bindings) in scope.iter().filter(|(name, _)| !name.contains('.')) {
+            for (name, bindings) in scope.iter().filter(|(name, _)| !name.contains(['.', '['])) {
                 if let Some(Binding::Module(module)) = bindings.first() {
                     let path = sigs
                         .modules

@@ -7,6 +7,7 @@
 use canoa_base::{CfgExpr, Diagnostic, FileId, IdVec, Interner, LineIndex, Span, Symbol};
 use canoa_syntax::{NodeId, Parse, SyntaxKind as K};
 
+use crate::PatStep;
 use crate::diag::{diag, fix, unsupported};
 use crate::syntax::{El, Syntax};
 use crate::{
@@ -939,7 +940,7 @@ impl<'a> Builder<'a> {
             if vis == Vis::Public {
                 self.report(pattern, crate::diag::public_binding(self.span(pattern)));
             } else {
-                self.later(pattern, "A pattern in a top-level binding");
+                self.pattern_decl(node, pattern, vis, is_let);
             }
             return None;
         }
@@ -1016,6 +1017,137 @@ impl<'a> Builder<'a> {
             },
             span,
         ))
+    }
+
+    /// A top-level binding with a pattern: one hidden cell for the value, named `[first]` after the first name of
+    /// the pattern, then one binding for each name, which reads its part of the cell (CD-execution-62).
+    fn pattern_decl(&mut self, node: NodeId, pattern: NodeId, vis: Vis, is_let: bool) {
+        let span = self.span(node);
+        let ty = self.child(node, is_type_kind).map(|ty| self.ty(ty));
+        let text = ty.map(|ty| self.text(ty));
+        let mut body = BodyB::default();
+        let root = self
+            .node_after(node, K::Eq)
+            .map(|init| self.expr(&mut body, init))
+            .unwrap_or_else(|| body.expr(Expr::Missing, span));
+        let kind = if is_let {
+            LocalKind::Let
+        } else {
+            LocalKind::Const
+        };
+        let pat = self.local_pattern(&mut body, pattern, kind, None);
+        let mut names = Vec::new();
+        let mut pending = vec![(pat, Vec::new())];
+        while let Some((pat, path)) = pending.pop() {
+            let step = |step| path.iter().cloned().chain([step]).collect();
+            match &body.pats[pat] {
+                Pat::Bind(local) => {
+                    names.push((body.locals[*local].name, body.local_spans[*local], path));
+                }
+                Pat::Tuple(parts) => pending.extend(
+                    parts
+                        .iter()
+                        .enumerate()
+                        .map(|(index, part)| (*part, step(PatStep::Index(index as u32))))
+                        .rev(),
+                ),
+                Pat::Record(fields) => pending.extend(
+                    fields
+                        .iter()
+                        .map(|(name, part)| {
+                            (*part, step(PatStep::Field(self.names.name(*name).into())))
+                        })
+                        .rev(),
+                ),
+                _ => {}
+            }
+        }
+        let first = names
+            .first()
+            .map_or("", |(name, ..)| self.names.name(*name));
+        let cell_name: Box<str> = format!("[{first}]").into();
+        let cell = self.names.intern(&cell_name);
+        let init = self.finish(body, root);
+        self.bodies[init].pattern = Some(pat);
+        self.pattern_item(
+            (cell, cell_name),
+            (vis, false),
+            (ty, text.clone()),
+            Vec::new(),
+            init,
+            span,
+        );
+        for (name, at, path) in names {
+            let mut body = BodyB::default();
+            let mut root = body.expr(Expr::Name(cell), at);
+            for step in &path {
+                let part = match step {
+                    PatStep::Index(index) => Expr::Index {
+                        receiver: root,
+                        index: body.expr(Expr::Lit(Lit::Int(index.to_string().into())), at),
+                        optional: false,
+                    },
+                    PatStep::Field(name) => Expr::Member {
+                        receiver: root,
+                        name: self.names.intern(name),
+                        optional: false,
+                    },
+                };
+                root = body.expr(part, at);
+            }
+            let init = self.finish(body, root);
+            let text_name = self.names.name(name).into();
+            self.pattern_item(
+                (name, text_name),
+                (vis, is_let),
+                (None, text.clone()),
+                path,
+                init,
+                at,
+            );
+        }
+    }
+
+    fn pattern_item(
+        &mut self,
+        (name, text): (Symbol, Box<str>),
+        (vis, is_let): (Vis, bool),
+        (ty, ty_text): (Option<TypeExprId>, Option<TypeText>),
+        path: Vec<PatStep>,
+        init: BodyId,
+        span: Span,
+    ) {
+        let binding = BindingText {
+            ty: ty_text,
+            literal: false,
+            path,
+        };
+        let (kind, item) = if is_let {
+            (DeclKind::Let(binding), ItemKind::Let { ty, init })
+        } else {
+            (DeclKind::Const(binding), ItemKind::Const { ty, init })
+        };
+        let hidden = crate::diag::pattern_cell(&text);
+        let decl = self.push_decl(DeclSig {
+            name: text,
+            vis: if hidden { Vis::Private } else { vis },
+            cfg: CfgExpr::True,
+            owner: None,
+            intrinsic: None,
+            kind,
+        });
+        self.push_item(
+            Item {
+                name,
+                vis,
+                cfg: CfgExpr::True,
+                decl: Some(decl),
+                parent: None,
+                attrs: Vec::new(),
+                kind: item,
+            },
+            span,
+        );
     }
 
     /// TYP9's syntax-only predicate. A named value or a record literal may
@@ -2142,6 +2274,7 @@ impl<'a> Builder<'a> {
         let mut body = Body {
             initializer_runs_no_code: false,
             self_local: b.self_local,
+            pattern: None,
             parenthesized: b.parenthesized,
             params: b.params,
             exprs: b.exprs,

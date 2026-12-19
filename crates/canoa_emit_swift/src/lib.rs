@@ -1541,9 +1541,14 @@ impl<'a> File<'a> {
                 let name = plain_name(cell_name);
                 let storage = self.top(&format!("cn_cell_{name}"));
                 let ty = self.type_name(cell.ty);
+                let label = if cell.is_pattern() {
+                    String::new()
+                } else {
+                    plain_name(&cell.name)
+                };
                 w.text(&format!(
                     "@MainActor private let {storage}: CnCell<{ty}> = CnCell({}, ",
-                    string_literal(&plain_name(&cell.name))
+                    string_literal(&label)
                 ));
                 let body = Body {
                     file: *self,

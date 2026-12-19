@@ -1,0 +1,12 @@
+// The trap names the name whose use found the state (execution 4.2 and 4.7).
+fn load(): [int, int] {
+  print("load")
+  return [1, high]
+}
+
+const [low, high] = load()
+
+export fn main() {
+  print("start")
+  print(low)
+}

@@ -180,6 +180,9 @@ pub struct Body {
     pub initializer_runs_no_code: bool,
     pub self_local: Option<LocalId>,
     pub params: Vec<PatId>,
+    /// The pattern of a top-level binding, in the body of its initializer. The module has one binding for each
+    /// of its names, so the locals of the pattern only have their types.
+    pub pattern: Option<PatId>,
     pub exprs: IdVec<ExprId, Expr>,
     pub stmts: IdVec<StmtId, Stmt>,
     pub pats: IdVec<PatId, Pat>,
@@ -187,6 +190,17 @@ pub struct Body {
     pub root: ExprId,
     /// Parentheses end an optional chain while keeping ordinary expression ids unchanged.
     pub parenthesized: FxHashSet<ExprId>,
+}
+
+impl FileHir {
+    /// Whether the item is one name of a top-level binding with a pattern.
+    pub(crate) fn is_pattern_part(&self, item: &Item) -> bool {
+        item.decl.is_some_and(|decl| {
+            matches!(&self.summary.decls[decl.0 as usize].kind,
+                crate::DeclKind::Const(binding) | crate::DeclKind::Let(binding)
+                    if !binding.path.is_empty())
+        })
+    }
 }
 
 impl Body {

@@ -582,9 +582,14 @@ impl<'a> Checker<'a> {
         }
         let expected = written.map(|ty| written_type(self.hir, ty, &mut self.table, self.sigs));
         let error = self.table.put(TypeData::Error);
+        let errors = self.diagnostics.len();
         let result = self.body(body, Some(id), expected.unwrap_or(error), true);
+        if self.hir.is_pattern_part(item) {
+            // The cell of the pattern reports what its parts repeat.
+            self.diagnostics.truncate(errors);
+        }
         self.item_types[id] = result;
-        let mut needs_type = item.vis != crate::Vis::Private;
+        let mut needs_type = item.vis != crate::Vis::Private && !self.hir.is_pattern_part(item);
         if item.vis == crate::Vis::Public && !self.file.is_declaration() {
             let decl = self.hir.index.items[id];
             let initializer = &self.hir.bodies[body];
@@ -610,9 +615,12 @@ impl<'a> Checker<'a> {
             }
         }
         if needs_type && written.is_none() && item.decl.is_some_and(|decl| matches!(&self.hir.summary.decls[decl.index()].kind, crate::DeclKind::Const(binding) | crate::DeclKind::Let(binding) if binding.ty.is_none())) && !matches!(self.table.values[result], TypeData::Error) {
-            let name = self.hir.names.name(item.name);
             let ty = self.table.text(result, self.sigs);
-            let span = crate::resolve::decl_span(self.hir, item.decl.expect("a binding declaration"), crate::DeclPart::Name);
+            let span = match self.hir.bodies[body].pattern {
+                Some(pattern) => self.hir.index.bodies[body].pats[pattern],
+                None => crate::resolve::decl_span(self.hir, item.decl.expect("a binding declaration"), crate::DeclPart::Name),
+            };
+            let name = &self.hir.text[span.start as usize..span.end as usize];
             // The missing annotation is known from the summary; its useful fix needs the checked initializer.
             let mut diagnostic = diag("export-needs-type", span, format!("`{name}` is exported. Write its type: `export const {name}: {ty} = ...`."));
             diagnostic.fixes.push(fix(self.file, format!("Write `{ty}`"), true, vec![(Span::new(span.end, span.end), format!(": {ty}"))]));
@@ -640,7 +648,10 @@ impl<'a> Checker<'a> {
         }) {
             return;
         }
-        let name = |item: ItemId| self.hir.names.name(self.hir.items[item].name);
+        let name = |item: ItemId| {
+            let name = self.hir.names.name(self.hir.items[item].name);
+            name.trim_matches(['[', ']'])
+        };
         let (first, last) = (cycle[0], cycle[cycle.len() - 1]);
         let span = crate::resolve::decl_span(
             self.hir,
@@ -777,6 +788,10 @@ impl<'a> Checker<'a> {
         } else {
             check.expr(body.root, expected)
         };
+        if let Some(pattern) = body.pattern {
+            check.bind(pattern, check.out.exprs[body.root], None);
+            check.declared.fill(false);
+        }
         check.settle_types();
         check.mark_called_on_optionals();
         check.find_lambda_values();

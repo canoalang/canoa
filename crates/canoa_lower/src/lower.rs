@@ -481,8 +481,17 @@ pub(crate) fn lower(
                 };
                 let vis = visibility(def.map_or(item.vis, |d| body_ctx.ctx.sigs.defs[&d].vis));
                 let owner = def.and_then(|d| body_ctx.ctx.owner_decl(d));
+                let name = hir.names.name(item.name);
+                let cell = name
+                    .strip_prefix('[')
+                    .and_then(|name| name.strip_suffix(']'));
                 i::ItemKind::State(i::StateCell {
-                    name: i::Name::User(hir.names.name(item.name).into()),
+                    name: match cell {
+                        Some(first) => i::Name::Made(i::MadeName::StatePattern {
+                            first: first.into(),
+                        }),
+                        None => i::Name::User(name.into()),
+                    },
                     vis,
                     ty: result,
                     is_let: matches!(item.kind, h::ItemKind::Let { .. }),

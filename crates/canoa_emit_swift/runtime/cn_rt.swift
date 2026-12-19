@@ -1303,13 +1303,17 @@ nonisolated public final class CnVar<T>: @unchecked Sendable {
 }
 
 // Four-state module storage, confined to the isolate's main actor (VAL8).
+// The cell of a binding with a pattern has no name: the name that started last reads it.
+@MainActor private var cnStarting = ""
+
 @MainActor public final class CnCell<T> {
-    private let name: String
+    private let label: String
+    private var name: String { label.isEmpty ? cnStarting : label }
     private let initialize: @MainActor () -> T
     private var state: Int = 0
     private var stored: T?
     public init(_ name: String, _ initialize: @escaping @MainActor () -> T) {
-        self.name = name
+        self.label = name
         self.initialize = initialize
     }
     public func use() -> CnCell<T> {
@@ -1317,6 +1321,7 @@ nonisolated public final class CnVar<T>: @unchecked Sendable {
         if state == 1 { cnTrap("\(name) is used while it is being initialized") }
         if state == 3 { cnTrap("initializer of \(name) failed") }
         state = 1
+        cnStarting = name
         defer { if state == 1 { state = 3 } }
         stored = initialize()
         state = 2

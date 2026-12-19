@@ -1,0 +1,26 @@
+fn pair(): [int, string] { return [1, "a"] }
+type Item = { id: int }
+
+const [a, b, c] = pair() //~ pattern-type
+const { id, name }: Item = { id: 1 } //~ unknown-member
+const { id: other } = 3 //~ pattern-type
+export const [x, y] = pair() //~ export-needs-type
+export let { id: z }: Item = { id: 1 }
+const [p, q]: [int, Missing] = [1, 2] //~ unknown-type
+const [m, n] = [n, 1] //~ inference-cycle
+const [unused, _] = pair() //~ unused-declaration
+const [b, d] = pair() //~ duplicate-name
+public const [k, l]: [int, int] = [1, 2] //~ public-binding
+
+export fn main() {
+  print(a)
+  print(b)
+  print(c)
+  print(id)
+  print(name)
+  print(other)
+  print(p + q)
+  print(m + n)
+  print(d)
+  p = 2 //~ assign-to-read-only
+}

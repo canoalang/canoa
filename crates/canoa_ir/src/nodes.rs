@@ -51,15 +51,33 @@ pub enum MadeName {
     Error,
     DerivedValue,
     EnumFrom(u32),
-    Lambda { body: u32, expr: u32 },
+    Lambda {
+        body: u32,
+        expr: u32,
+    },
     Import(u32),
     Test(u32),
     Inner(u32),
     DerivedArg(u8),
-    PatternParam { index: u32 },
-    DefaultField { ty: Box<str>, field: Box<str> },
-    DefaultParam { name: Box<str>, index: u32 },
-    Derived { kind: DerivedKind, of: DerivedOf },
+    PatternParam {
+        index: u32,
+    },
+    /// The cell of a top-level binding with a pattern, named after the first name of the pattern.
+    StatePattern {
+        first: Box<str>,
+    },
+    DefaultField {
+        ty: Box<str>,
+        field: Box<str>,
+    },
+    DefaultParam {
+        name: Box<str>,
+        index: u32,
+    },
+    Derived {
+        kind: DerivedKind,
+        of: DerivedOf,
+    },
 }
 
 impl MadeName {
@@ -76,6 +94,7 @@ impl MadeName {
             MadeName::Lambda { body, expr } => format!("cn_lambda_{body}_{expr}"),
             MadeName::DerivedArg(index) => format!("cn_a{index}"),
             MadeName::PatternParam { index } => format!("cn_arg{index}"),
+            MadeName::StatePattern { first } => format!("cn_state_{first}"),
             MadeName::DefaultField { ty, field } => format!("cn_default_{ty}_{field}"),
             MadeName::DefaultParam { name, index } => format!("cn_default_{name}_{index}"),
             MadeName::Derived { kind, of } => format!(
@@ -843,6 +862,13 @@ pub struct StateCell {
     pub locals: IdVec<LocalId, Local>,
     pub labels: IdVec<LabelId, Name>,
     pub owner: Option<DeclId>,
+}
+
+impl StateCell {
+    /// The cell of a binding with a pattern: a trap names the name whose use found its state.
+    pub fn is_pattern(&self) -> bool {
+        matches!(self.name, Name::Made(MadeName::StatePattern { .. }))
+    }
 }
 
 #[derive(Clone, Debug)]

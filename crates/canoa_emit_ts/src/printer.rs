@@ -801,6 +801,8 @@ struct Fx<'a> {
     labels: Option<&'a IdVec<LabelId, Name>>,
     element_places: &'a [(LocalId, OutputFile)],
     native_mut: &'a [LocalId],
+    /// The binding of module state whose initializer is printed.
+    state: Option<&'a StateCell>,
 }
 
 impl Fx<'_> {
@@ -1226,6 +1228,7 @@ impl<'a> Printer<'a> {
             labels: Some(&func.labels),
             element_places: &[],
             native_mut: &native_mut,
+            state: None,
         };
         Self::export_keyword(w, func.vis, &eff_name);
         w.text("function ");
@@ -1414,6 +1417,7 @@ impl<'a> Printer<'a> {
             labels: Some(&cell.labels),
             element_places: &[],
             native_mut: &[],
+            state: Some(cell),
         };
         let eff_name = member_name(self.ir, cell.owner, &cell.name, false);
         match &cell.init {
@@ -1448,21 +1452,34 @@ impl<'a> Printer<'a> {
         } else {
             "export function "
         });
-        w.text(&format!("cn_get_{x}()"));
+        w.text(&format!("cn_get_{x}("));
+        if cell.is_pattern() {
+            w.text("cn_n");
+            w.type_text(|w| w.text(": string"));
+        }
+        w.text(")");
         self.annotation(w, cell.ty);
         w.text(" {");
         w.indented(|w| {
             w.newline();
             w.text(&format!("if ({state} !== 2) {{"));
             w.indented(|w| {
-                for (code, line) in [
-                    (1, format!("{x} is used while it is being initialized")),
-                    (3, format!("initializer of {x} failed")),
-                ] {
+                let lines = if cell.is_pattern() {
+                    [
+                        "cn_n + \" is used while it is being initialized\"".to_owned(),
+                        "\"initializer of \" + cn_n + \" failed\"".to_owned(),
+                    ]
+                } else {
+                    [
+                        string_literal(&format!("{x} is used while it is being initialized")),
+                        string_literal(&format!("initializer of {x} failed")),
+                    ]
+                };
+                for (code, line) in [1, 3].into_iter().zip(lines) {
                     w.newline();
                     w.text(&format!("if ({state} === {code}) "));
                     self.rt(w, Rt::Trap);
-                    w.text(&format!("({});", string_literal(&line)));
+                    w.text(&format!("({line});"));
                 }
                 w.newline();
                 w.text(&format!("{state} = 1;"));
@@ -2022,7 +2039,13 @@ impl<'a> Printer<'a> {
                     let eff_name = member_name(self.ir, cell.owner, &cell.name, false);
                     w.text(&match cell.init {
                         StateInit::Constant(_) => spell(&eff_name),
-                        StateInit::Lazy(_) => format!("cn_get_{}()", canonical(&eff_name)),
+                        StateInit::Lazy(_) => {
+                            let reader = fx.state.filter(|_| cell.is_pattern());
+                            let reader =
+                                reader.map(|reader| string_literal(&canonical(&reader.name)));
+                            let name = canonical(&eff_name);
+                            format!("cn_get_{name}({})", reader.unwrap_or_default())
+                        }
                     });
                 }
                 _ => panic!("a state place names a `State` item"),
