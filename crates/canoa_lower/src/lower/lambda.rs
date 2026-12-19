@@ -359,7 +359,7 @@ impl Module<'_> {
                 })
                 .collect();
             locals.extend(captured.into_iter().map(|local| function.local(local)));
-            let params = locals
+            let mut params: Vec<_> = locals
                 .into_iter()
                 .map(|local| {
                     function.locals[local].kind = i::LocalKind::Param;
@@ -369,6 +369,7 @@ impl Module<'_> {
                     }
                 })
                 .collect();
+            params.extend(function.codec_params(&type_params));
             function.result = Some(result);
             let mut stmts = Vec::new();
             for (pat, local) in patterns {
@@ -520,6 +521,7 @@ impl Function<'_, '_> {
                 self.temp(value, out)
             });
         }
+        values.extend(self.scope.codecs(origin));
         let item = self.ctx.lambda_items[&(self.body_id, lambda)];
         self.function_value(i::ItemRef::Own(item), values, ty, origin)
     }

@@ -477,7 +477,14 @@ pub fn validate(ir: &FileIr) {
                 match default {
                     FieldDefault::Hidden(reference) => match visitor.item(*reference, origin) {
                         ItemType::Fn(func) => require(
-                            func.params.is_empty() && func.result == field.ty,
+                            // Two codecs for each type parameter with `Json`.
+                            func.params.len()
+                                == 2 * func
+                                    .type_params
+                                    .iter()
+                                    .filter(|p| p.constraints.json)
+                                    .count()
+                                && func.result == field.ty,
                             "V3",
                             origin,
                         ),

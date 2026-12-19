@@ -128,6 +128,7 @@ impl Snapshot {
             canoa_check::FreeCauseKind::Spawn => "contains `spawn`".into(),
             canoa_check::FreeCauseKind::Unknown => "calls a native or unknown function".into(),
             canoa_check::FreeCauseKind::FunctionParameter => "takes a function parameter".into(),
+            canoa_check::FreeCauseKind::Codecs => "has a `Json` constraint".into(),
             canoa_check::FreeCauseKind::Error => return None,
         };
         notes.push(format!("`{function}` {reason}"));

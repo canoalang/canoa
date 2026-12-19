@@ -44,6 +44,8 @@ pub struct FnLocalFacts {
     /// The condition `unknownLocal`.
     pub unknown: GateId,
     pub spawns: bool,
+    /// The body takes the codecs of a type parameter with `Json` (prelude 17.2), which are function values.
+    pub codecs: bool,
     /// The condition `copy(T)` for each type parameter `T` (TYP13).
     pub copies: Vec<GateId>,
     /// The body is a `public fn`: its modes and function parameters are declared (C-2), so the solver keeps

@@ -278,6 +278,46 @@ pub(crate) fn comparable(
     }
 }
 
+/// Whether a type has a codec; a type without a finite value is found where a value is encoded or decoded.
+fn json(ty: &Ty, owner: &[TypeParamTy], sigs: &Signatures, seen: &mut FxHashSet<Ty>) -> bool {
+    if matches!(ty, Ty::Named(def, _) if sigs.growing.contains(def)) {
+        return false;
+    }
+    if !seen.insert(ty.clone()) {
+        return true;
+    }
+    match ty {
+        Ty::Error
+        | Ty::Bool
+        | Ty::Int
+        | Ty::Float
+        | Ty::Fixed(_)
+        | Ty::Char
+        | Ty::String
+        | Ty::Bytes => true,
+        Ty::Param(i) => owner
+            .get(*i as usize)
+            .is_some_and(|p| p.bounds.0 & (1 << 4) != 0),
+        Ty::Optional(_) | Ty::Array(_) | Ty::Map(..) | Ty::Set(_) | Ty::Tuple(_) | Ty::Shape(_) => {
+            parts(ty)
+                .into_iter()
+                .all(|part| json(part, owner, sigs, seen))
+        }
+        Ty::Named(def, args) => {
+            sigs.prelude_error == Some(*def)
+                || sigs.defs.get(def).is_some_and(|declaration| {
+                    matches!(
+                        declaration.kind,
+                        DefKind::Record { .. } | DefKind::Enum { .. }
+                    ) && signature(&declaration.kind)
+                        .into_iter()
+                        .all(|(_, part)| json(&substitute_ty(part, args), owner, sigs, seen))
+                })
+        }
+        _ => false,
+    }
+}
+
 /// `void` is a return type or the success argument of the core Task/Result types.
 pub(crate) fn invalid_void_type(ty: &Ty, allow_void: bool, sigs: &Signatures) -> bool {
     let mut pending = vec![(ty, allow_void)];
@@ -360,6 +400,17 @@ pub(crate) fn application_errors(
                         "constraint-not-met",
                         format!(
                             "Type argument for `{}` of `{}` needs `Display`.",
+                            parameter.name, decl.name
+                        ),
+                    ));
+                }
+                if parameter.bounds.0 & (1 << 4) != 0
+                    && !json(argument, owner, sigs, &mut FxHashSet::default())
+                {
+                    errors.push((
+                        "constraint-not-met",
+                        format!(
+                            "Type argument for `{}` of `{}` needs `Json`.",
                             parameter.name, decl.name
                         ),
                     ));

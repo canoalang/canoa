@@ -8,6 +8,7 @@ pub enum FreeCauseKind {
     Spawn,
     Unknown,
     FunctionParameter,
+    Codecs,
     Error,
 }
 #[derive(Clone, Debug)]
@@ -68,6 +69,12 @@ fn direct(body: &FnLocalFacts, facts: &Facts) -> Option<FreeCause> {
         causes.push(FreeCause {
             span: Span::default(),
             kind: FreeCauseKind::FunctionParameter,
+        });
+    }
+    if body.codecs {
+        causes.push(FreeCause {
+            span: Span::default(),
+            kind: FreeCauseKind::Codecs,
         });
     }
     if unknown(body) {
@@ -253,6 +260,7 @@ mod tests {
             w1_pairs: Vec::new(),
             unknown: GateId(0),
             spawns: false,
+            codecs: false,
             copies: Vec::new(),
             public: true,
             constant: false,

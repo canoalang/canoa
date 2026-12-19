@@ -112,10 +112,6 @@ mod tests {
                 "public enum Public<T> { Value(value: T) }",
                 "public generic native enum",
             ),
-            (
-                "enum Ordered<T extends Json> { Value(value: T) }",
-                "constraint",
-            ),
         ] {
             let (hir, sigs, _) = checked(source);
             assert!(

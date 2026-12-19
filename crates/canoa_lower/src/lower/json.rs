@@ -66,18 +66,259 @@ fn spelled(name: &i::Name) -> &str {
     }
 }
 
+/// The type parameters of a function, and its parameters that hold the codecs of those with `Json`: for each
+/// one a function that encodes a value and a function that reads one.
+#[derive(Clone, PartialEq, Default)]
+pub(super) struct Scope {
+    type_params: Vec<i::TypeParam>,
+    codecs: Vec<Codecs>,
+}
+
+/// The codecs of the type parameter `param`, each with its type.
+#[derive(Clone, Copy, PartialEq)]
+struct Codecs {
+    param: u32,
+    encode: (i::LocalId, i::TypeId),
+    read: (i::LocalId, i::TypeId),
+}
+
+impl Scope {
+    /// The codecs in the order of the parameters.
+    pub(super) fn codecs(&self, origin: i::Origin) -> impl Iterator<Item = i::Expr> {
+        let all = self.codecs.iter().flat_map(|held| [held.encode, held.read]);
+        all.map(move |(local, ty)| read(local, ty, origin))
+    }
+
+    /// The codec of a type parameter.
+    fn codec(&self, ty: &i::Type, kind: i::JsonFn) -> Option<(i::LocalId, i::TypeId)> {
+        let i::Type::Param(param) = *ty else {
+            return None;
+        };
+        let held = self.codecs.iter().find(|held| held.param == param)?;
+        match kind {
+            i::JsonFn::Encode => Some(held.encode),
+            i::JsonFn::Read => Some(held.read),
+            _ => None,
+        }
+    }
+}
+
+impl Function<'_, '_> {
+    /// Adds the parameters that hold the codecs of the type parameters.
+    pub(super) fn codec_params(&mut self, type_params: &[i::TypeParam]) -> Vec<i::Param> {
+        let scope = self
+            .ctx
+            .codec_scope(type_params, &mut self.locals, &mut self.temps);
+        self.scope = scope;
+        self.scope.params()
+    }
+
+    /// The codecs that a call with these type arguments passes.
+    pub(super) fn codec_args(
+        &mut self,
+        type_params: &[i::TypeParam],
+        type_args: &[i::TypeId],
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> Vec<i::Arg> {
+        let scope = self.scope.clone();
+        let codecs = self
+            .ctx
+            .codec_values(&scope, type_params, type_args, origin);
+        codecs
+            .into_iter()
+            .map(|codec| i::Arg::Value(self.temp(codec, out)))
+            .collect()
+    }
+}
+
+impl Scope {
+    fn params(&self) -> Vec<i::Param> {
+        let all = self.codecs.iter().flat_map(|held| [held.encode, held.read]);
+        all.map(|(local, _)| i::Param {
+            local,
+            mode: i::ParamMode::Read,
+        })
+        .collect()
+    }
+}
+
 impl Module<'_> {
-    /// The made function of `kind` for a type.
-    pub(super) fn json_function(&mut self, kind: i::JsonFn, ty: i::TypeId) -> i::ItemRef {
+    fn codec_type(&mut self, kind: i::JsonFn, ty: i::TypeId) -> i::TypeId {
+        let (params, result) = match kind {
+            i::JsonFn::Encode => (vec![ty], STRING),
+            _ => (
+                vec![self.json_type("JsonReader"), INT],
+                self.json_result(ty),
+            ),
+        };
+        intern(
+            &mut self.out,
+            i::Type::Fn {
+                params,
+                result,
+                is_async: false,
+            },
+        )
+    }
+
+    fn codec_scope(
+        &mut self,
+        type_params: &[i::TypeParam],
+        locals: &mut IdVec<i::LocalId, i::Local>,
+        temps: &mut u32,
+    ) -> Scope {
+        let mut codecs = Vec::new();
+        for (param, declared) in type_params.iter().enumerate() {
+            if !declared.constraints.json {
+                continue;
+            }
+            let of = intern(&mut self.out, i::Type::Param(param as u32));
+            let [encode, read] = [i::JsonFn::Encode, i::JsonFn::Read].map(|kind| {
+                let ty = self.codec_type(kind, of);
+                *temps += 1;
+                let local = locals.push(i::Local {
+                    name: i::Name::Temp {
+                        prefix: i::TempPrefix::T,
+                        n: *temps,
+                    },
+                    ty,
+                    kind: i::LocalKind::Param,
+                    repr: i::LocalRepr::Plain,
+                    changed: false,
+                    unused: false,
+                    counter: None,
+                    origin: origin(),
+                });
+                (local, ty)
+            });
+            codecs.push(Codecs {
+                param: param as u32,
+                encode,
+                read,
+            });
+        }
+        Scope {
+            type_params: type_params.to_vec(),
+            codecs,
+        }
+    }
+
+    /// The codec parameters of a function of another module.
+    pub(super) fn codec_params(
+        &mut self,
+        type_params: &[i::TypeParam],
+        locals: &mut IdVec<i::LocalId, i::Local>,
+        temps: &mut u32,
+    ) -> Vec<i::Param> {
+        self.codec_scope(type_params, locals, temps).params()
+    }
+
+    fn codec_values(
+        &mut self,
+        scope: &Scope,
+        type_params: &[i::TypeParam],
+        type_args: &[i::TypeId],
+        origin: i::Origin,
+    ) -> Vec<i::Expr> {
+        let mut values = Vec::new();
+        for (declared, &of) in type_params.iter().zip(type_args) {
+            if !declared.constraints.json {
+                continue;
+            }
+            for kind in [i::JsonFn::Encode, i::JsonFn::Read] {
+                if let Some((local, ty)) = scope.codec(&self.out.types[of], kind) {
+                    values.push(read(local, ty, origin));
+                    continue;
+                }
+                let ty = self.codec_type(kind, of);
+                let (item, scope) = self.json_function(kind, of, scope);
+                let held = scope.codecs(origin).collect();
+                values.push(expr(i::ExprKind::FnRef(item, held), ty, origin));
+            }
+        }
+        values
+    }
+
+    /// The made function of `kind` for a type, and the scope that it takes: none for a type without type parameters.
+    fn json_function(
+        &mut self,
+        kind: i::JsonFn,
+        ty: i::TypeId,
+        scope: &Scope,
+    ) -> (i::ItemRef, Scope) {
+        let scope = if self.holds_param(ty) {
+            scope.clone()
+        } else {
+            Scope::default()
+        };
         let index = self
             .json_fns
             .iter()
-            .position(|&found| found == (kind, ty))
+            .position(|(had, of, held)| {
+                (*had, *of) == (kind, ty) && held.type_params == scope.type_params
+            })
             .unwrap_or_else(|| {
-                self.json_fns.push((kind, ty));
+                self.json_fns.push((kind, ty, scope.clone()));
                 self.json_fns.len() - 1
             });
-        i::ItemRef::Own(i::ItemId(FIRST + index as u32))
+        (i::ItemRef::Own(i::ItemId(FIRST + index as u32)), scope)
+    }
+
+    fn holds_param(&self, ty: i::TypeId) -> bool {
+        match &self.out.types[ty] {
+            i::Type::Param(_) => true,
+            i::Type::Optional(inner) | i::Type::Array(inner) | i::Type::Set(inner) => {
+                self.holds_param(*inner)
+            }
+            i::Type::Map(key, held) => self.holds_param(*key) || self.holds_param(*held),
+            i::Type::Tuple(parts) | i::Type::Named { args: parts, .. } => {
+                parts.iter().any(|&part| self.holds_param(part))
+            }
+            _ => false,
+        }
+    }
+
+    /// The call of the made function of `kind` for a type, or of the codec that the scope holds.
+    pub(super) fn json_call(
+        &mut self,
+        scope: &Scope,
+        kind: i::JsonFn,
+        ty: i::TypeId,
+        mut args: Vec<i::Arg>,
+        result: i::TypeId,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let invocation = if let Some((local, _)) = scope.codec(&self.out.types[ty], kind) {
+            call(i::Callee::Local(local), args, false, false)
+        } else {
+            let (item, scope) = self.json_function(kind, ty, scope);
+            args.extend(scope.codecs(origin).map(i::Arg::Value));
+            let mut invocation = call(i::Callee::Fn(item), args, false, false);
+            invocation.type_args = (0..scope.type_params.len())
+                .map(|index| intern(&mut self.out, i::Type::Param(index as u32)))
+                .collect();
+            invocation.hidden = self.hidden_arguments(&scope.type_params, &invocation.type_args);
+            invocation
+        };
+        expr(i::ExprKind::Call(invocation), result, origin)
+    }
+
+    /// `Result<T, JsonError>`.
+    fn json_result(&mut self, ty: i::TypeId) -> i::TypeId {
+        let error = self.json_type("JsonError");
+        let def = self
+            .sigs
+            .prelude_result
+            .expect("the prelude declares `Result`");
+        let decl = self.declaration(def);
+        intern(
+            &mut self.out,
+            i::Type::Named {
+                decl,
+                args: vec![ty, error],
+            },
+        )
     }
 
     pub(super) fn finish_json(&mut self) {
@@ -86,7 +327,8 @@ impl Module<'_> {
         // The functions that need the main actor, and the calls between the functions.
         let mut main = Vec::new();
         let mut calls = Vec::new();
-        while let Some(&(kind, ty)) = self.json_fns.get(index) {
+        while let Some((kind, ty, held)) = self.json_fns.get(index) {
+            let (kind, ty, type_params) = (*kind, *ty, held.type_params.clone());
             let name = i::Name::Made(i::MadeName::Json {
                 kind,
                 number: index as u32 + 1,
@@ -95,10 +337,11 @@ impl Module<'_> {
                 ctx: self,
                 locals: IdVec::new(),
                 temps: 0,
+                scope: Scope::default(),
                 main: false,
                 calls: Vec::new(),
             };
-            let (func, needs_main, called) = codec.function(kind, ty, name);
+            let (func, needs_main, called) = codec.function(kind, ty, name, &type_params);
             main.push(needs_main);
             calls.push(called);
             self.out.items.push(i::Item {
@@ -150,6 +393,7 @@ struct Codec<'m, 'a> {
     ctx: &'m mut Module<'a>,
     locals: IdVec<i::LocalId, i::Local>,
     temps: u32,
+    scope: Scope,
     /// Whether the function calls a default that needs the main actor.
     main: bool,
     /// The places in `json_fns` of the readers that the function calls.
@@ -218,20 +462,7 @@ impl Codec<'_, '_> {
 
     /// `Result<T, JsonError>`.
     fn result(&mut self, ty: i::TypeId) -> i::TypeId {
-        let error = self.ctx.json_type("JsonError");
-        let def = self
-            .ctx
-            .sigs
-            .prelude_result
-            .expect("the prelude declares `Result`");
-        let decl = self.ctx.declaration(def);
-        intern(
-            &mut self.ctx.out,
-            i::Type::Named {
-                decl,
-                args: vec![ty, error],
-            },
-        )
+        self.ctx.json_result(ty)
     }
 
     fn function(
@@ -239,9 +470,15 @@ impl Codec<'_, '_> {
         kind: i::JsonFn,
         ty: i::TypeId,
         name: i::Name,
+        type_params: &[i::TypeParam],
     ) -> (i::Func, bool, Vec<usize>) {
         let param = |index| i::Name::Made(i::MadeName::DerivedArg(index));
         let mut stmts = Vec::new();
+        self.scope = self
+            .ctx
+            .codec_scope(type_params, &mut self.locals, &mut self.temps);
+        // A function value needs the main actor.
+        self.main = !self.scope.codecs.is_empty();
         let (params, result) = match kind {
             i::JsonFn::Encode => {
                 let value = self.local(param(0), ty, i::LocalKind::Param);
@@ -295,14 +532,16 @@ impl Codec<'_, '_> {
                 )
             }
         };
+        let params = params
+            .into_iter()
+            .map(|(local, mode)| i::Param { local, mode })
+            .chain(self.scope.params())
+            .collect();
         let func = i::Func {
-            type_params: Vec::new(),
+            type_params: type_params.to_vec(),
             name,
             vis: i::Vis::Private,
-            params: params
-                .into_iter()
-                .map(|(local, mode)| i::Param { local, mode })
-                .collect(),
+            params,
             result,
             is_async: false,
             isolation: i::Isolation::Nonisolated,
@@ -409,22 +648,21 @@ impl Codec<'_, '_> {
             i::Type::String => quote(value),
             i::Type::Char => quote(string(value)),
             i::Type::Bytes => made_call(i::Intrinsic::JsonBase64, vec![value], STRING),
+            i::Type::Param(_) => {
+                let args = vec![i::Arg::Value(value)];
+                self.ctx
+                    .json_call(&self.scope, i::JsonFn::Encode, ty, args, STRING, origin())
+            }
             _ => {
                 self.flush(writer, parts, out);
-                let item = self.ctx.json_function(i::JsonFn::Write, ty);
-                let call = call(
-                    i::Callee::Fn(item),
-                    vec![
-                        i::Arg::Mut(place(writer), i::MutPass::InPlace),
-                        i::Arg::Value(value),
-                    ],
-                    false,
-                    false,
-                );
-                out.push(stmt(
-                    i::StmtKind::Expr(expr(i::ExprKind::Call(call), VOID, origin())),
-                    origin(),
-                ));
+                let args = vec![
+                    i::Arg::Mut(place(writer), i::MutPass::InPlace),
+                    i::Arg::Value(value),
+                ];
+                let call =
+                    self.ctx
+                        .json_call(&self.scope, i::JsonFn::Write, ty, args, VOID, origin());
+                out.push(stmt(i::StmtKind::Expr(call), origin()));
                 return;
             }
         };
@@ -752,7 +990,10 @@ impl Codec<'_, '_> {
             i::Step::Index {
                 index: Box::new(self.read(counter)),
                 check: i::IndexCheck {
-                    elem_may_be_null: self.is_optional(element),
+                    elem_may_be_null: matches!(
+                        self.ctx.out.types[element],
+                        i::Type::Optional(_) | i::Type::Param(_)
+                    ),
                 },
             },
             element,
@@ -876,16 +1117,18 @@ impl Codec<'_, '_> {
         at: i::Expr,
         result: i::TypeId,
     ) -> i::Expr {
-        let item = self.ctx.json_function(i::JsonFn::Read, ty);
-        if let i::ItemRef::Own(id) = item {
+        let args = vec![i::Arg::Value(self.read(reader)), i::Arg::Value(at)];
+        let call = self
+            .ctx
+            .json_call(&self.scope, i::JsonFn::Read, ty, args, result, origin());
+        if let i::ExprKind::Call(i::Call {
+            callee: i::Callee::Fn(i::ItemRef::Own(id)),
+            ..
+        }) = &call.kind
+        {
             self.calls.push((id.0 - FIRST) as usize);
         }
-        let args = vec![i::Arg::Value(self.read(reader)), i::Arg::Value(at)];
-        expr(
-            i::ExprKind::Call(call(i::Callee::Fn(item), args, false, false)),
-            result,
-            origin(),
-        )
+        call
     }
 
     fn leaf(&self, ty: i::TypeId) -> bool {
@@ -1109,7 +1352,9 @@ impl Codec<'_, '_> {
                 let key = h::FnKey::Default(def, index);
                 self.main |= !self.ctx.facts.free.contains(&key);
                 let params = self.ctx.out.decls[decl].type_params.clone();
-                let mut invocation = call(i::Callee::Fn(reference), Vec::new(), false, false);
+                let codecs = self.ctx.codec_values(&self.scope, &params, &args, origin());
+                let codecs = codecs.into_iter().map(i::Arg::Value).collect();
+                let mut invocation = call(i::Callee::Fn(reference), codecs, false, false);
                 invocation.hidden = self.ctx.hidden_arguments(&params, &args);
                 invocation.type_args = args;
                 expr(i::ExprKind::Call(invocation), ty, origin())

@@ -1236,7 +1236,7 @@ impl Func {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct TypeParam {
     pub name: Name,
     pub constraints: CapSet,
@@ -1258,13 +1258,13 @@ pub fn hidden_params(params: &[TypeParam]) -> impl Iterator<Item = (usize, Hidde
     group(true).chain(group(false))
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct HiddenParam {
     pub kind: HiddenKind,
     pub unused: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct CapSet {
     pub equatable: bool,
     pub hashable: bool,

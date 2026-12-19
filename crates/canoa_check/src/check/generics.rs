@@ -1324,7 +1324,7 @@ mod tests {
             valid.diagnostics
         );
         let (hir, _, gated) =
-            checked("fn wire<T extends Json>(value: T): T { return value }; export fn main() {}");
+            checked("extern fn wire<T extends Json>(value: T): T; export fn main() {}");
         assert!(
             hir.diagnostics
                 .iter()

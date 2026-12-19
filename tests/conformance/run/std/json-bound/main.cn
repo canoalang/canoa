@@ -1,0 +1,96 @@
+import * as json from "std:json"
+import { Page, load, pack } from "./store"
+
+type User = { name: string, age: int = 7 }
+
+enum Shape<T extends Json> {
+  One(value: T),
+  Many(values: T[]),
+}
+
+type Cache<T extends Json & Display> = { texts: string[], last: T[] }
+
+impl Cache<T> {
+  fn add(&self, value: T) {
+    self.texts.push(json.encode(value))
+    self.last = [value]
+  }
+  fn read(self, at: int): T? {
+    return match (json.decode<T>(self.texts[at])) {
+      .Ok(value) => value,
+      .Err(_) => null,
+    }
+  }
+}
+
+// The codec of `T` goes on to another function.
+fn both<T extends Json, U extends Json>(first: T, second: U): string {
+  return `${pack(first)} ${pack([second])} ${pack<[T, U]>([first, second], "pair")}`
+}
+
+fn clone<T extends Json>(value: T): T? {
+  return match (json.decode<T>(json.encode(value))) {
+    .Ok(copy) => copy,
+    .Err(_) => null,
+  }
+}
+
+fn writer<T extends Json>(value: T): () => string {
+  return () => json.encode([value])
+}
+
+fn report<T extends Json & Display>(text: string) {
+  match (json.decode<Page<T>>(text)) {
+    .Ok(page) => {
+      print(json.encode(page))
+      print(`${page.items.length} ${page.empty}`)
+    },
+    .Err(error) => print(`${error.path}: ${error.message}`),
+  }
+}
+
+enum Tree<T extends Json> { Leaf, Branch(left: Tree<T>, value: T, right: Tree<T>) }
+
+fn joined<T extends Json>(values: T[]): string {
+  let text = ""
+  values.forEach((value) => { text += json.encode(value) })
+  return `${text} ${values.map((value) => json.encode([value])).join(";")}`
+}
+
+export async fn main() {
+  const ana: User = { name: "Ana" }
+  print(both(1, ana))
+  print(both("a\"b", 0.5))
+  print(`${clone(ana)}`)
+  print(`${clone(2.5) ?? 0.0} ${clone([1, 2])}`)
+  print(writer(ana)())
+
+  report<User>("{\"items\":[{\"name\":\"Bo\"}],\"by\":{\"x\":{\"name\":\"Cy\",\"age\":3}}}")
+  report<int>("{\"items\":[1,\"2\"],\"by\":{}}")
+
+  const page: Page<int> = { items: [1], next: [2], by: Map([["k", 3]]) }
+  print(json.encode(page))
+
+  let cache: Cache<User> = { texts: [], last: [] }
+  cache.add(ana)
+  print(`${cache.read(0)}`)
+
+  const shape: Shape<User> = .Many([ana])
+  print(pack(shape, "shape"))
+
+  match (await load<User[]>("[{\"age\":1}]")) {
+    .Ok(users) => print(`${users}`),
+    .Err(error) => print(`${error.path}: ${error.message}`),
+  }
+
+  const tree: Tree<int> = .Branch(.Leaf, 5, .Branch(.Leaf, 6, .Leaf))
+  print(json.encode(tree))
+  print(`${clone(tree)}`)
+  print(joined<User>([ana, { name: "Di", age: 1 }]))
+
+  const later = spawn load<User>("{\"name\":\"Ed\"}")
+  match (await later) {
+    .Ok(user) => print(user.name),
+    .Err(error) => print(error.message),
+  }
+}

@@ -1,0 +1,16 @@
+[] 1 [] [{"name":"Ana","age":7}] pair [1,{"name":"Ana","age":7}]
+[] "a\"b" [] [0.5] pair ["a\"b",0.5]
+{ name: "Ana", age: 7 }
+2.5 [1, 2]
+[{"name":"Ana","age":7}]
+{"items":[{"name":"Bo","age":7}],"by":{"x":{"name":"Cy","age":3}},"empty":"[]"}
+1 []
+$.items[1]: expected a number, found a string
+{"items":[1],"next":[2],"by":{"k":3},"empty":"[]"}
+{ name: "Ana", age: 7 }
+shape {"kind":"Many","values":[{"name":"Ana","age":7}]}
+$[0].name: missing field
+{"kind":"Branch","left":{"kind":"Leaf"},"value":5,"right":{"kind":"Branch","left":{"kind":"Leaf"},"value":6,"right":{"kind":"Leaf"}}}
+Branch(Leaf, 5, Branch(Leaf, 6, Leaf))
+{"name":"Ana","age":7}{"name":"Di","age":1} [{"name":"Ana","age":7}];[{"name":"Di","age":1}]
+Ed

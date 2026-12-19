@@ -129,7 +129,6 @@ mod tests {
                 "public type Box<T> = { value: T }",
                 "public generic native record",
             ),
-            ("type Box<T extends Json> = { value: T }", "constraint"),
         ] {
             let (hir, sigs, _) = checked(source);
             assert!(

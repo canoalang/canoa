@@ -1,0 +1,23 @@
+import * as json from "std:json"
+
+export type Page<T extends Json> = {
+  items: T[],
+  next: T[]?,
+  by: Map<string, T>,
+  empty: string = none<T>(),
+}
+
+fn none<T extends Json>(): string {
+  return match (json.decode<T[]>("[]")) {
+    .Ok(found) => json.encode(found),
+    .Err(_) => "error",
+  }
+}
+
+export fn pack<T extends Json>(value: T, label: string = none<T>()): string {
+  return `${label} ${json.encode(value)}`
+}
+
+export async fn load<T extends Json>(text: string): Result<T, json.JsonError> {
+  return json.decode<T>(text)
+}

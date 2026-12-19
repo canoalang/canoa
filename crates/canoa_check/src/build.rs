@@ -529,7 +529,18 @@ impl<'a> Builder<'a> {
             None => Vec::new(),
         };
         if user {
-            self.check_generic_bounds(&type_params, "A generic");
+            self.check_generic_bounds(&type_params);
+        }
+        if user && is_extern {
+            for bound in type_params.iter().flat_map(|param| &param.bounds) {
+                if matches!(self.text(*bound), TypeText::Named { path, .. } if path.len() == 1 && &*path[0] == "Json")
+                {
+                    self.diagnostics.push(unsupported(
+                        self.type_spans[*bound],
+                        "A `Json` constraint of an `extern fn`",
+                    ));
+                }
+            }
         }
         if user && vis == Vis::Public && !type_params.is_empty() {
             self.diagnostics
@@ -835,7 +846,7 @@ impl<'a> Builder<'a> {
         out
     }
 
-    fn check_generic_bounds(&mut self, type_params: &[TypeParam], scope: &str) {
+    fn check_generic_bounds(&mut self, type_params: &[TypeParam]) {
         for parameter in type_params {
             for &bound in &parameter.bounds {
                 let text = self.text(bound);
@@ -849,11 +860,7 @@ impl<'a> Builder<'a> {
                     _ => None,
                 };
                 match name {
-                    Some("Equatable" | "Hashable" | "Comparable" | "Display") => {}
-                    Some("Json") => self.diagnostics.push(unsupported(
-                        self.type_spans[bound],
-                        &format!("{scope} `Json` constraint"),
-                    )),
+                    Some("Equatable" | "Hashable" | "Comparable" | "Display" | "Json") => {}
                     _ => self.diagnostics.push(diag(
                         "constraint-not-met",
                         self.type_spans[bound],
@@ -1506,7 +1513,7 @@ impl<'a> Builder<'a> {
                 .child(node, |kind| kind == K::TypeParamList)
                 .map(|list| self.type_params(list))
                 .unwrap_or_default();
-            self.check_generic_bounds(&type_params, "A generic alias");
+            self.check_generic_bounds(&type_params);
             let ty = self.ty(target);
             let decl = self.push_decl(DeclSig {
                 name: name_text,
@@ -1548,7 +1555,7 @@ impl<'a> Builder<'a> {
             if vis == Vis::Public {
                 self.later(node, "A public generic native record");
             }
-            self.check_generic_bounds(&type_params, "A generic record");
+            self.check_generic_bounds(&type_params);
         }
         let texts = fields
             .iter()
@@ -1603,7 +1610,7 @@ impl<'a> Builder<'a> {
             if vis == Vis::Public {
                 self.later(node, "A public generic native enum");
             }
-            self.check_generic_bounds(&type_params, "A generic enum");
+            self.check_generic_bounds(&type_params);
         }
         let raw = self.child(node, is_type_kind).map(|ty| self.ty(ty));
         let mut variants = Vec::new();

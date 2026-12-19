@@ -5,6 +5,20 @@ type Panel = { buttons: Button[] }
 type Chain = { next: Chain }
 type Plain = { name: string }
 
+type Box<T extends Json> = { value: T }
+
+fn plain<T>(value: T): string {
+  return json.encode(value) //~ constraint-not-met
+}
+fn bound<T extends Json>(value: T, action: () => T): string {
+  const pair: [T, () => T] = [value, action]
+  print(json.encode(pair)) //~ constraint-not-met
+  return json.encode([value])
+}
+fn boxed(value: Box<Button>) { //~ constraint-not-met
+  print(value.value.label)
+}
+
 export fn main() {
   const button: Button = { label: "ok", onClick: () => print("hi") }
   print(json.encode(button)) //~ constraint-not-met
@@ -23,4 +37,6 @@ export fn main() {
   print(json.encode(f)) //~ constraint-not-met
   const value: json.Value = .Null
   print(json.encode(value))
+  print(bound(button, () => button)) //~ constraint-not-met
+  print(plain(1))
 }

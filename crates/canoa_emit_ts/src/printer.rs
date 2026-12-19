@@ -1023,18 +1023,13 @@ impl Fx<'_> {
     /// (`toolchain/ir.md`, section 12.4).
     fn local(self, id: LocalId) -> String {
         let local = &self.locals[id];
+        if !local.unused || !matches!(local.kind, LocalKind::Param | LocalKind::LoopVar) {
+            return spell(&local.name);
+        }
         match &local.name {
-            Name::User(text)
-                if local.unused && matches!(local.kind, LocalKind::Param | LocalKind::LoopVar) =>
-            {
-                format!("_{text}")
-            }
-            Name::Made(name)
-                if local.unused && matches!(local.kind, LocalKind::Param | LocalKind::LoopVar) =>
-            {
-                format!("_{}", name.canonical())
-            }
-            name => spell(name),
+            Name::User(text) => format!("_{text}"),
+            Name::Made(name) => format!("_{}", name.canonical()),
+            name => format!("_{}", spell(name)),
         }
     }
 

@@ -974,6 +974,8 @@ impl<'a> Checker<'a> {
                     no
                 },
                 spawns: check.spawned,
+                codecs: (0..check.type_parameters().len())
+                    .any(|index| check.parameter_bound(index as u32, 4)),
                 copies: Vec::new(),
                 public: false,
                 constant,

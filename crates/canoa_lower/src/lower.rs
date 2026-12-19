@@ -400,21 +400,23 @@ pub(crate) fn lower(
                     let mut body_ctx = Function::new(&mut ctx, body);
                     let root = body_ctx.body.root;
                     let origin = i::Origin::Made(body_ctx.spans.exprs[root]);
-                    let mut stmts = Vec::new();
-                    let value = body_ctx.expr(root, &mut stmts, true);
-                    stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
                     let h::DefKind::Record { type_params, .. } = &sigs.defs[&def].kind else {
                         unreachable!("only records have defaults")
                     };
+                    let type_params = generic_parameters(type_params);
+                    let params = body_ctx.codec_params(&type_params);
+                    let mut stmts = Vec::new();
+                    let value = body_ctx.expr(root, &mut stmts, true);
+                    stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
                     let func = i::Func {
-                        type_params: generic_parameters(type_params),
+                        type_params,
                         name: default_name(hir.names.name(item.name), hir.names.name(field.name)),
                         vis: if item.vis == h::Vis::Private {
                             i::Vis::Private
                         } else {
                             i::Vis::Export
                         },
-                        params: Vec::new(),
+                        params,
                         result,
                         is_async: false,
                         isolation: if facts.free.contains(&h::FnKey::Default(def, index as u32)) {
@@ -536,17 +538,18 @@ pub(crate) fn lower(
             }
             h::ItemKind::Fn { sig, .. } => {
                 let native = sig.native.as_deref().map(native_texts);
-                let mut stmts = Vec::new();
-                let params = body_ctx.parameters(&mut stmts);
-                if native.is_none() {
-                    body_ctx.root(&mut stmts);
-                }
                 let def = def.expect("function definition");
                 let h::DefKind::Fn { type_params, .. } = &sigs.defs[&def].kind else {
                     unreachable!()
                 };
                 let vis = visibility(sigs.defs[&def].vis);
                 let type_params = generic_parameters(type_params);
+                let mut stmts = Vec::new();
+                let mut params = body_ctx.parameters(&mut stmts);
+                params.extend(body_ctx.codec_params(&type_params));
+                if native.is_none() {
+                    body_ctx.root(&mut stmts);
+                }
                 let owner = body_ctx.ctx.owner_decl(def);
                 i::ItemKind::Fn(i::Func {
                     type_params,
@@ -654,6 +657,7 @@ pub(crate) fn lower(
                     let mut d_ctx = Function::new(&mut ctx, default_body);
                     let root = d_ctx.body.root;
                     let origin = i::Origin::Made(d_ctx.spans.exprs[root]);
+                    let params = d_ctx.codec_params(&fn_type_params);
                     let mut stmts = Vec::new();
                     let value = d_ctx.expr(root, &mut stmts, true);
                     stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
@@ -665,7 +669,7 @@ pub(crate) fn lower(
                             param_index as u32,
                         ),
                         vis,
-                        params: Vec::new(),
+                        params,
                         result,
                         is_async: false,
                         isolation: if facts
@@ -811,7 +815,7 @@ fn generic_parameters(parameters: &[h::TypeParamTy]) -> Vec<i::TypeParam> {
                     hashable,
                     comparable,
                     display,
-                    ..i::CapSet::default()
+                    json: parameter.bounds.0 & (1 << 4) != 0,
                 },
                 needs,
             }
@@ -1038,7 +1042,7 @@ struct Module<'a> {
     cmp_types: Vec<i::TypeId>,
     copy_other: FxHashMap<h::DefId, i::OtherId>,
     /// The made functions of `json.encode` and `json.decode`, in the order of their items.
-    json_fns: Vec<(i::JsonFn, i::TypeId)>,
+    json_fns: Vec<(i::JsonFn, i::TypeId, json::Scope)>,
     default_other: FxHashMap<(h::DefId, u32), i::OtherId>,
     record_items: FxHashMap<h::DefId, h::ItemId>,
     decl_ids: FxHashMap<h::DefId, i::DeclId>,
@@ -2196,6 +2200,8 @@ cfg: None,
         let declaration = &self.out.decls[declaration];
         let module = declaration.module.clone();
         let source = declaration.source.clone();
+        let mut locals = IdVec::new();
+        let params = self.codec_params(&fn_type_params, &mut locals, &mut 0);
         let id = self.out.others.push(i::OtherItem {
             local_name: None,
             cfg: self.branches.native(def),
@@ -2205,7 +2211,7 @@ cfg: None,
                 type_params: fn_type_params,
                 name,
                 vis: i::Vis::Export,
-                params: Vec::new(),
+                params,
                 result,
                 is_async: false,
                 isolation: if self.facts.free.contains(&h::FnKey::Default(def, field)) {
@@ -2218,7 +2224,7 @@ cfg: None,
                 native: None,
                 owner: None,
                 method: false,
-                locals: IdVec::new(),
+                locals,
                 labels: IdVec::new(),
                 body: i::Block::default(),
             }),
@@ -2252,6 +2258,8 @@ cfg: None,
         let result = self.type_of(&result);
         let fn_type_params = generic_parameters(type_params);
         let (module, source) = self.sigs.modules[&def.file].clone();
+        let mut locals = IdVec::new();
+        let params = self.codec_params(&fn_type_params, &mut locals, &mut 0);
         let id = self.out.others.push(i::OtherItem {
             local_name: None,
             cfg: self.branches.native(def),
@@ -2261,7 +2269,7 @@ cfg: None,
                 type_params: fn_type_params,
                 name,
                 vis: i::Vis::Export,
-                params: Vec::new(),
+                params,
                 result,
                 is_async: false,
                 isolation: if self.facts.free.contains(&h::FnKey::Default(def, param)) {
@@ -2274,7 +2282,7 @@ cfg: None,
                 native: None,
                 owner: None,
                 method: false,
-                locals: IdVec::new(),
+                locals,
                 labels: IdVec::new(),
                 body: i::Block::default(),
             }),
@@ -2570,8 +2578,10 @@ cfg: None,
                     });
                 }
                 let result = self.type_of(result);
+                let type_params = generic_parameters(type_params);
+                lowered_params.extend(self.codec_params(&type_params, &mut locals, &mut 0));
                 i::OtherKind::Fn(i::Func {
-                    type_params: generic_parameters(type_params),
+                    type_params,
                     name: i::Name::User(sig.name.clone()),
                     vis: visibility(sig.vis),
                     params: lowered_params,
@@ -2737,6 +2747,8 @@ struct Function<'a, 'b> {
     lambda_captures: FxHashMap<h::ExprId, Vec<i::Expr>>,
     /// Where `return` goes in the body of an inlined lambda.
     inline: Option<lambda::InlineExit>,
+    /// The type parameters in scope, with the codecs of those with `Json`.
+    scope: json::Scope,
 }
 // Keep branch-local work attached to the condition that establishes its facts.
 struct Condition {
@@ -2822,6 +2834,7 @@ impl<'a, 'b> Function<'a, 'b> {
             direct_test: false,
             lambda_captures: FxHashMap::default(),
             inline: None,
+            scope: json::Scope::default(),
         };
         function.declare_locals(&included);
         function
@@ -3762,9 +3775,9 @@ impl<'a, 'b> Function<'a, 'b> {
                 return value;
             }
             let value = self.temp(value, out);
-            let callee = i::Callee::Fn(self.ctx.json_function(kind, of));
-            let call = call(callee, vec![i::Arg::Value(value)], false, false);
-            let call = equality::expr(i::ExprKind::Call(call), original, origin);
+            let args = vec![i::Arg::Value(value)];
+            let scope = self.scope.clone();
+            let call = self.ctx.json_call(&scope, kind, of, args, original, origin);
             return self.convert_and_store(call, ty, store);
         }
         if matches!(
@@ -3856,15 +3869,15 @@ impl<'a, 'b> Function<'a, 'b> {
                     .collect()
             })
             .unwrap_or_default();
-        let call_hidden = if call_type_args.is_empty() {
-            Vec::new()
-        } else {
-            let h::DefKind::Fn { type_params, .. } = &sig.kind else {
-                unreachable!()
-            };
-            self.ctx
-                .hidden_arguments(&generic_parameters(type_params), &call_type_args)
+        let call_type_params = match &sig.kind {
+            h::DefKind::Fn { type_params, .. } if !call_type_args.is_empty() => {
+                generic_parameters(type_params)
+            }
+            _ => Vec::new(),
         };
+        let call_hidden = self
+            .ctx
+            .hidden_arguments(&call_type_params, &call_type_args);
         let provided_fixed = args.len().min(fixed_len);
         for arg in &args[..provided_fixed] {
             let id = match *arg {
@@ -3917,7 +3930,8 @@ impl<'a, 'b> Function<'a, 'b> {
                     }));
                 } else {
                     let default_item = self.ctx.param_default(def, p_idx as u32);
-                    let mut d_call = call(i::Callee::Fn(default_item), Vec::new(), false, false);
+                    let codecs = self.codec_args(&call_type_params, &call_type_args, out, origin);
+                    let mut d_call = call(i::Callee::Fn(default_item), codecs, false, false);
                     d_call.type_args = call_type_args.clone();
                     d_call.hidden = call_hidden.clone();
                     let expr = i::Expr {
@@ -3975,6 +3989,9 @@ impl<'a, 'b> Function<'a, 'b> {
                 self.temp(expr, out)
             };
             values.push(i::Arg::Value(expr));
+        }
+        if operation.is_none() {
+            values.extend(self.codec_args(&call_type_params, &call_type_args, out, origin));
         }
         if operation == Some(i::Intrinsic::CoreAssert) {
             values.truncate(1);
@@ -6995,7 +7012,8 @@ impl<'a, 'b> Function<'a, 'b> {
                     value
                 }
                 Some(i::FieldDefault::Hidden(reference)) => {
-                    let mut invocation = call(i::Callee::Fn(reference), Vec::new(), false, false);
+                    let codecs = self.codec_args(&type_params, &type_args, out, origin);
+                    let mut invocation = call(i::Callee::Fn(reference), codecs, false, false);
                     invocation.type_args = type_args.clone();
                     invocation.hidden = self.ctx.hidden_arguments(&type_params, &type_args);
                     i::Expr {
