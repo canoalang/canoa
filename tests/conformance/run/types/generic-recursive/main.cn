@@ -1,0 +1,91 @@
+// A generic record or enum can contain itself (values 10; types 10.2).
+enum List<T> {
+  Nil,
+  Cons(head: T, tail: List<T>),
+}
+
+type Tree<T> = {
+  value: T,
+  left: Tree<T>?,
+  right: Tree<T>?,
+}
+
+type Node<K, V> = {
+  key: K,
+  items: V[],
+  children: Node<K, V>[],
+}
+
+type Question<T> = { text: T, answers: Answer<T>[] }
+type Answer<T> = { text: T, next: Question<T>? }
+
+fn push<T>(list: List<T>, value: T): List<T> {
+  return .Cons(value, list)
+}
+
+fn length<T>(list: List<T>): int {
+  return match (list) {
+    .Nil => 0,
+    .Cons(_, tail) => 1 + length(tail),
+  }
+}
+
+fn insert<T extends Comparable>(tree: Tree<T>?, value: T): Tree<T> {
+  if (tree == null) {
+    return { value: value, left: null, right: null }
+  }
+  if (value < tree.value) {
+    return { ...tree, left: insert(tree.left, value) }
+  }
+  return { ...tree, right: insert(tree.right, value) }
+}
+
+fn walk<T>(tree: Tree<T>?, &out: T[]) {
+  if (tree == null) {
+    return
+  }
+  walk(tree.left, &out)
+  out.push(tree.value)
+  walk(tree.right, &out)
+}
+
+fn total<K, V>(node: Node<K, V>): int {
+  let sum = node.items.length
+  for (const child of node.children) {
+    sum += total(child)
+  }
+  return sum
+}
+
+export fn main() {
+  let list: List<string> = .Nil
+  list = push(list, "a")
+  list = push(list, "b")
+  print(length(list))
+  print(list)
+  const same: List<string> = .Cons("b", .Cons("a", .Nil))
+  print(list == same)
+
+  let tree: Tree<int>? = null
+  for (const value of [5, 2, 8, 1]) {
+    tree = insert(tree, value)
+  }
+  let values: int[] = []
+  walk(tree, &values)
+  print(values)
+
+  let root: Node<string, int[]> = { key: "r", items: [[1], [2]], children: [] }
+  const before = root
+  root.children.push({ key: "c", items: [[3]], children: [] })
+  root.children[0].items[0].push(4)
+  print(total(root) * 10 + total(before))
+  print(root)
+  print(root == before)
+
+  const last: Question<string> = { text: "where?", answers: [] }
+  const first: Question<string> = {
+    text: "who?",
+    answers: [{ text: "me", next: last }, { text: "you", next: null }],
+  }
+  print(first)
+}

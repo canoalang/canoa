@@ -106,7 +106,7 @@ mod tests {
             ("enum Phantom<T> { Empty }", "unused type parameter"),
             (
                 "enum Spiral<T> { Next(value: T, next: Spiral<T[]>?) }; fn read(value: Spiral<int>): int { return match (value) { .Next(_, _) => 1 } }",
-                "recursive generic enum",
+                "type arguments that grow",
             ),
             (
                 "public enum Public<T> { Value(value: T) }",

@@ -33,8 +33,7 @@ impl BodyCheck<'_, '_> {
                 continue;
             }
             if let TypeData::Named(def, _) = self.table.values[ty]
-                && matches!(&self.sigs.defs[&def].kind, DefKind::Record { type_params, .. } if !type_params.is_empty())
-                && crate::resolve::recursive_record(def, self.sigs)
+                && self.sigs.growing.contains(&def)
             {
                 return Some("a recursive generic record is not supported in this version".into());
             }

@@ -1,0 +1,8 @@
+2
+Cons("b", Cons("a", Nil))
+true
+[1, 2, 5, 8]
+32
+{ key: "r", items: [[1], [2]], children: [{ key: "c", items: [[3, 4]], children: [] }] }
+false
+{ text: "who?", answers: [{ text: "me", next: { text: "where?", answers: [] } }, { text: "you", next: null }] }

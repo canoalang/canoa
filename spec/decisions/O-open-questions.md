@@ -117,3 +117,9 @@ Lab L3, the first task of M5 (A3), confirms it or moves the server to the templa
 **Question.** Are the runtime floors right for the first users: Node 24 and Bun 1.4 (TGT2); Rust 1.98 (TGT3); Swift 6.2, with macOS 15, iOS 18, tvOS 18 and visionOS 2 and no watchOS (TGT4); JDK 21 and Android API 34 (TGT5)?
 
 **Proposal.** Yes. A lower floor makes the Unicode version of G10, point 4, older, and the chapters then name the new version. A Node older than 24 lacks parts of ES2025 (TGT2). watchOS stays out, because its `arm64_32` code has a 32-bit `Int` (TGT4).
+
+## O15 — A generic type that grows inside itself
+
+**Question.** What does a type such as `type Nest<T> = { value: T, next: Nest<T[]>? }` mean? Each step holds a new type, so the list of types has no end. Rust and the Swift and Kotlin copy functions need that list.
+
+**Proposal.** Make it an error with its own code. A generic type may hold itself with its own type parameters (`Tree<T>?`) or with types that name no type parameter. Until the answer, the compiler says `not-supported-yet`.

@@ -147,12 +147,7 @@ impl BodyCheck<'_, '_> {
             TypeData::Shape(fields) => fields
                 .iter()
                 .all(|(_, ty)| self.executable_match_type(*ty, seen)),
-            TypeData::Named(def, _)
-                if matches!(&self.sigs.defs[&def].kind, DefKind::Record { type_params, .. } | DefKind::Enum { type_params, .. } if !type_params.is_empty())
-                    && crate::resolve::recursive_record(def, self.sigs) =>
-            {
-                false
-            }
+            TypeData::Named(def, _) if self.sigs.growing.contains(&def) => false,
             TypeData::Named(def, arguments) => {
                 arguments
                     .iter()

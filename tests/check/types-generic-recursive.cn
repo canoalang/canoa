@@ -1,0 +1,16 @@
+// A generic type may hold itself; what it holds decides its capabilities.
+type Tree<T> = { value: T, next: Tree<T>? }
+enum List<T> { Nil, Cons(head: T, tail: List<T>) }
+type Item = { run: () => int, name: string }
+
+fn same<T extends Equatable>(a: T, b: T): bool { return a == b }
+
+export fn main() {
+  const tree: Tree<int> = { value: 1, next: null }
+  print(same(tree, tree))
+  const items: List<Item> = .Nil
+  print(items == items) //~ not-equatable
+  print(same(items, items)) //~ constraint-not-met
+  const wrong: Tree<int> = { value: 1, next: { value: "a", next: null } } //~ type-mismatch
+  print(wrong.value)
+}

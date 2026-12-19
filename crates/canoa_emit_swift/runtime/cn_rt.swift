@@ -34,7 +34,7 @@ extension Optional {
 }
 
 // A recursive record field stays a value. Swift's indirect enum supplies the box.
-nonisolated indirect enum CnIndirect<Value: Sendable>: Sendable {
+nonisolated indirect enum CnIndirect<Value> {
     case value(Value)
 
     var value: Value {
@@ -46,6 +46,8 @@ nonisolated indirect enum CnIndirect<Value: Sendable>: Sendable {
         set { self = .value(newValue) }
     }
 }
+
+extension CnIndirect: Sendable where Value: Sendable {}
 
 #if canImport(Darwin)
 @inline(__always) nonisolated private func cnCPow(_ a: Double, _ b: Double) -> Double { Darwin.pow(a, b) }

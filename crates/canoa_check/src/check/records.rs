@@ -123,11 +123,11 @@ mod tests {
             ),
             (
                 "type Spiral<T> = { value: T, next: Spiral<T[]>? }",
-                "recursive generic record",
+                "type arguments that grow",
             ),
             (
-                "type Left<T> = { value: T, next: Right<T>? }; type Right<T> = { value: T, next: Left<T>? }",
-                "recursive generic record",
+                "type Left<T> = { value: T, next: Right<T[]>? }; type Right<T> = { value: T, next: Left<T>? }",
+                "type arguments that grow",
             ),
             (
                 "public type Box<T> = { value: T }",

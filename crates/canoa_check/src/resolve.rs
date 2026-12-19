@@ -6,9 +6,7 @@ pub use display::closed_error_type_name;
 pub(crate) use display::displayable;
 mod visibility;
 pub use generic_records::substitute_ty;
-pub(crate) use generic_records::{
-    application_errors, argument_errors, invalid_void_type, recursive_record,
-};
+pub(crate) use generic_records::{application_errors, argument_errors, invalid_void_type};
 
 use canoa_base::{CfgSet, Configs, Diagnostic, FileId, FxHashMap, Span, Target};
 
@@ -84,6 +82,8 @@ pub struct Signatures {
     pub prelude_error: Option<DefId>,
     /// Syntax-only initializer classification from exported/public summaries (TYP9).
     pub initializers_run_no_code: canoa_base::FxHashSet<DefId>,
+    /// Generic types with no end of different applications, such as a `Nest<T>` that holds a `Nest<T[]>`.
+    pub growing: canoa_base::FxHashSet<DefId>,
     pub defs: FxHashMap<DefId, DefSig>,
     /// The top-level names that each file sees: its own declarations, its imports, the prelude.
     pub scopes: FxHashMap<FileId, FxHashMap<Box<str>, Vec<Binding>>>,
