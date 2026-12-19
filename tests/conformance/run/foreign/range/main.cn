@@ -1,0 +1,11 @@
+// A number that is no `int` traps at the conversion, at every depth (interop, section 6.4).
+import { page } from "ts:./lib.ts"
+
+type Page = { items: { count: int }[] }
+
+export fn main() {
+  const first: int = page.items[0]!.count
+  print(first)
+  const all: Page = page
+  print(all.items.length)
+}

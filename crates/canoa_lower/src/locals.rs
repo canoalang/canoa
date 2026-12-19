@@ -189,6 +189,8 @@ impl<'a> Quiet<'a> {
                 self.expr(cond) && self.expr(then) && self.expr(els)
             }
             ExprKind::Try(_)
+            | ExprKind::Foreign(_)
+            | ExprKind::ToCanoa(_)
             | ExprKind::Await(_)
             | ExprKind::Spawn(_)
             | ExprKind::Template(_)
@@ -847,7 +849,13 @@ fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
                 }
             }
         }
+        ExprKind::Foreign(op) => {
+            for operand in op.operands() {
+                read_expr(operand, read);
+            }
+        }
         ExprKind::Try(operand)
+        | ExprKind::ToCanoa(operand)
         | ExprKind::Await(operand)
         | ExprKind::Spawn(operand)
         | ExprKind::Unary { operand, .. }

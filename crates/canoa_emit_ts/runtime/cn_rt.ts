@@ -155,6 +155,17 @@ export function cn_unwrap<T>(value: T | undefined): T {
   return value;
 }
 
+/** The test of `f!` on a foreign value (FFI5a). */
+export function cn_trapNull(): never {
+  return cn_trap("null value");
+}
+
+/** Refuses a TypeScript `any` where a Canoa type is written (FFI5a, point 4). */
+export type CnKnown<V> = 0 extends 1 & V ? never : unknown;
+export function cn_known<CnV>(cn_v: CnV & CnKnown<CnV>): CnV {
+  return cn_v;
+}
+
 /** Raises the trap with the line `canoa: trap: <text>`: an `Error` marked with `Symbol.for("canoa.trap")`. */
 export function cn_trap(text: string): never {
   throw Object.assign(new Error("canoa: trap: " + text), { [CN_MARK]: true });

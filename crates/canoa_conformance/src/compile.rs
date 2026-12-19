@@ -36,6 +36,13 @@ fn snapshot(files: &[(String, Arc<str>)]) -> Arc<Snapshot> {
     workspace.snapshot()
 }
 
+/// The targets that the `canoa.json` of a case configures (testing, section 5.5, rule 3).
+pub fn configured(case: &RunCase) -> Vec<Target> {
+    let snapshot = snapshot(&case.files);
+    let targets = snapshot.project().targets.iter();
+    targets.map(|config| config.target).collect()
+}
+
 /// A diagnostic about `file` as the place that a mark names, and its message.
 fn place(snapshot: &Snapshot, file: FileId, diagnostic: &Diagnostic) -> (Place, String) {
     let place = Place {

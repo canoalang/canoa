@@ -208,6 +208,7 @@ fn ty(ir: &FileIr, id: TypeId) -> String {
         Type::Char => "char",
         Type::Bytes => "Bytes",
         Type::TextWriter => "TextWriter",
+        Type::Foreign => "foreign",
         Type::Optional(inner) => return format!("{}?", ty(ir, inner)),
         Type::Array(element) => return format!("{}[]", ty(ir, element)),
         Type::Map(key, value) => return format!("Map<{}, {}>", ty(ir, key), ty(ir, value)),
@@ -514,6 +515,26 @@ impl Dump<'_> {
     fn expr(&self, e: &Expr, parent: u8) -> String {
         let (text, prec) = match &e.kind {
             ExprKind::Try(operand) => (format!("try {}", self.expr(operand, 13)), 13),
+            ExprKind::ToCanoa(operand) => (
+                format!("to_canoa<{}>({})", ty(self.ir, e.ty), self.expr(operand, 0)),
+                12,
+            ),
+            ExprKind::Foreign(op) => {
+                let text: String = (op.pieces().into_iter())
+                    .map(|piece| match piece {
+                        ForeignPiece::Text(text) => text,
+                        ForeignPiece::Assertion(name) => format!(" as {name}"),
+                        ForeignPiece::TypeArgs([]) => String::new(),
+                        ForeignPiece::TypeArgs(args) => {
+                            let args: Vec<_> = args.iter().map(|arg| ty(self.ir, *arg)).collect();
+                            format!("<{}>", args.join(", "))
+                        }
+                        ForeignPiece::TrapNull => "cn_trapNull".into(),
+                        ForeignPiece::Operand(operand) => self.expr(operand, 0),
+                    })
+                    .collect();
+                (format!("foreign({text})"), 12)
+            }
             ExprKind::Await(operand) => (format!("await {}", self.expr(operand, 13)), 13),
             ExprKind::Spawn(operand) => (format!("spawn {}", self.expr(operand, 13)), 13),
             ExprKind::FnRef(item, captures) => {

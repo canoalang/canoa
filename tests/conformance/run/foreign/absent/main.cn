@@ -1,0 +1,11 @@
+// `f!` traps on `null` and on `undefined`, and on no other value (interop, section 6.2, rule 5).
+import { root } from "ts:./lib.ts"
+
+export fn main() {
+  const leaf: string = root.child!.label
+  print(leaf)
+  const none = root.child?.child?.child!.label
+  print(none == null)
+  const past: string = root.child!.child!.label
+  print(past)
+}

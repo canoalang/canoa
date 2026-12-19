@@ -641,7 +641,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
             return;
         }
         require(
-            self.ty(actual, o) == self.ty(want, o) || self.ty(actual, o) == &Type::Never,
+            self.ty(actual, o) == self.ty(want, o)
+                || self.ty(actual, o) == &Type::Never
+                || self.ty(want, o) == &Type::Foreign,
             "V3",
             o,
         );
@@ -1111,7 +1113,12 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 self.same(f.result, result, e.origin);
             }
             ExprKind::Await(operand) => {
-                require(matches!(operand.kind, ExprKind::Call(_)), "V3", e.origin);
+                let foreign = self.ir.types[operand.ty] == Type::Foreign;
+                require(
+                    foreign || matches!(operand.kind, ExprKind::Call(_)),
+                    "V3",
+                    e.origin,
+                );
                 self.expr(operand);
                 self.same(operand.ty, e.ty, e.origin);
             }
@@ -1178,7 +1185,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 self.expr(operand);
             }
             ExprKind::Lit(Lit::Null) => require(
-                matches!(self.ty(e.ty, e.origin), Type::Optional(_)),
+                matches!(self.ty(e.ty, e.origin), Type::Optional(_) | Type::Foreign),
                 "V3",
                 e.origin,
             ),
@@ -1715,6 +1722,24 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 self.available = outside;
                 self.initialized = joined.unwrap_or(before);
             }
+            ExprKind::ToCanoa(value) => {
+                self.foreign_code(e.origin);
+                self.expr(value);
+                self.is(value.ty, Type::Foreign, value.origin);
+                require(self.ir.types[e.ty] != Type::Foreign, "V3", e.origin);
+            }
+            ExprKind::Foreign(op) => {
+                self.foreign_code(e.origin);
+                for operand in op.operands() {
+                    self.expr(operand);
+                }
+                let result = match op {
+                    ForeignOp::Test { .. } | ForeignOp::Absent { .. } => Type::Bool,
+                    ForeignOp::Assign { .. } => Type::Void,
+                    _ => Type::Foreign,
+                };
+                self.is(e.ty, result, e.origin);
+            }
             ExprKind::Template(t) => {
                 self.scratch(t.scratch, e.origin);
                 for part in &t.parts {
@@ -1765,6 +1790,15 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 }
             }
         }
+    }
+    /// A foreign value exists only on TypeScript.
+    fn foreign_code(&self, origin: Origin) {
+        let target = self.ir.legal_for;
+        require(
+            target.is_none_or(|target| target == canoa_base::Target::Ts),
+            "V9",
+            origin,
+        );
     }
     fn intrinsic(&mut self, key: Intrinsic, c: &Call, e: &Expr) {
         if let Some(target) = self.ir.legal_for {

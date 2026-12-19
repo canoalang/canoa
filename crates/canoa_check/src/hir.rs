@@ -315,6 +315,7 @@ pub enum Expr {
     /// `new C(args)` and `x as T`: legal only on a foreign value (SYN14).
     New {
         class: ExprId,
+        type_args: Vec<TypeExprId>,
         args: Vec<Arg>,
     },
     As {

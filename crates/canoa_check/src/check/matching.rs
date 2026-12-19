@@ -314,13 +314,8 @@ impl BodyCheck<'_, '_> {
         } else {
             self.matched_type(on)
         };
-        let ty = if matches!(self.table.values[ty], TypeData::Foreign) {
-            self.error(
-                "foreign-needs-type",
-                self.spans.exprs[on],
-                "Give the foreign match subject a Canoa type first.",
-            );
-            self.table.put(TypeData::Error)
+        let ty = if self.is_foreign(ty) {
+            self.needs_type(on)
         } else {
             ty
         };
@@ -403,7 +398,11 @@ impl BodyCheck<'_, '_> {
                             .iter()
                             .any(|body| matches!(self.body.exprs[*body], Expr::Lit(Lit::Null)))
                         {
-                            common = self.table.optional(common);
+                            common = if self.is_foreign(common) {
+                                self.foreign_beside(id, "null")
+                            } else {
+                                self.table.optional(common)
+                            };
                         }
                         if !matches!(self.table.values[common], TypeData::Error)
                             && contexts

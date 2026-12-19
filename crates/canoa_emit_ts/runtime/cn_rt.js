@@ -111,6 +111,13 @@ export function cn_unwrap(value) {
         cn_trap("null value");
     return value;
 }
+/** The test of `f!` on a foreign value (FFI5a). */
+export function cn_trapNull() {
+    return cn_trap("null value");
+}
+export function cn_known(cn_v) {
+    return cn_v;
+}
 /** Raises the trap with the line `canoa: trap: <text>`: an `Error` marked with `Symbol.for("canoa.trap")`. */
 export function cn_trap(text) {
     throw Object.assign(new Error("canoa: trap: " + text), { [CN_MARK]: true });

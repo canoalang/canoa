@@ -828,7 +828,7 @@ impl BodyCheck<'_, '_> {
                 {
                     continue;
                 }
-                let actual = self.value(value, None);
+                let actual = self.typed(value, None);
                 let actual = if matches!(self.table.values[actual], TypeData::Error) {
                     actual
                 } else {

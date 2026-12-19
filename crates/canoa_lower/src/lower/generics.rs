@@ -517,7 +517,13 @@ fn walk_expr(value: &mut i::Expr, visit: &mut impl FnMut(&mut i::Expr)) {
                 walk_expr(part.value_mut(), visit)
             }
         }
+        i::ExprKind::Foreign(op) => {
+            for operand in op.operands_mut() {
+                walk_expr(operand, visit)
+            }
+        }
         i::ExprKind::Try(operand)
+        | i::ExprKind::ToCanoa(operand)
         | i::ExprKind::Await(operand)
         | i::ExprKind::Spawn(operand)
         | i::ExprKind::Unary { operand, .. }

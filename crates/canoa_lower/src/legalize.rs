@@ -1402,6 +1402,10 @@ impl Pass<'_> {
                     call.scratch.t = Some(self.scratch(ty, TempPrefix::T, expr.origin));
                 }
             }
+            ExprKind::Foreign(op) => self.ordered(op.operands_mut(), prefix),
+            ExprKind::ToCanoa(operand) | ExprKind::Await(operand) | ExprKind::Spawn(operand) => {
+                self.expr(operand, prefix)
+            }
             ExprKind::Unary { operand, .. } => self.expr(operand, prefix),
             ExprKind::Is { operand, .. } => self.expr(operand, prefix),
             ExprKind::Unwrap { operand, proved } => {

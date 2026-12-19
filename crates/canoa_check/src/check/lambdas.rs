@@ -617,7 +617,7 @@ impl BodyCheck<'_, '_> {
     }
 
     /// The first function type that a value of this type can hold.
-    fn function_part(&mut self, ty: TypeId) -> Option<TypeId> {
+    pub(super) fn function_part(&mut self, ty: TypeId) -> Option<TypeId> {
         let mut seen = canoa_base::FxHashSet::default();
         let mut pending = vec![ty];
         while let Some(ty) = pending.pop() {

@@ -12,6 +12,11 @@ export declare function cn_print(text: string): void;
 export declare function cn_flush(): void;
 /** Checked unwrap of an optional (ERR2). */
 export declare function cn_unwrap<T>(value: T | undefined): T;
+/** The test of `f!` on a foreign value (FFI5a). */
+export declare function cn_trapNull(): never;
+/** Refuses a TypeScript `any` where a Canoa type is written (FFI5a, point 4). */
+export type CnKnown<V> = 0 extends 1 & V ? never : unknown;
+export declare function cn_known<CnV>(cn_v: CnV & CnKnown<CnV>): CnV;
 /** Raises the trap with the line `canoa: trap: <text>`: an `Error` marked with `Symbol.for("canoa.trap")`. */
 export declare function cn_trap(text: string): never;
 /** Whether `e` is a trap (section 5.8). */

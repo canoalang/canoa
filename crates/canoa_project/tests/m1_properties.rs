@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use canoa_base::Target;
 use canoa_ir::validate;
-use canoa_lower::{caps, legalize};
+use canoa_lower::{LowerConfig, caps, legalize};
 use canoa_project::{
     BuildOptions, Built, EmitOptions, FactsMode, Files, Goal, Request, Workspace, diagnostics_json,
 };
@@ -249,8 +249,13 @@ fn build(
             let native = configs
                 .iter()
                 .all(|config| matches!(config.target, Target::Rust | Target::Swift));
-            for target in Target::ALL {
-                if native && !configs.iter().any(|config| config.target == target) {
+            let has = |configs: &[LowerConfig], target| {
+                configs.iter().any(|config| config.target == target)
+            };
+            for target in snapshot.project().targets.iter().map(|c| c.target) {
+                let another = (plain.irs.iter())
+                    .any(|(other, configs, _)| other == file && has(configs, target));
+                if !has(configs, target) && (native || another) {
                     continue;
                 }
                 let result = std::panic::catch_unwind(|| validate(&legalize(ir, caps(target))));

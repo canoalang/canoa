@@ -220,7 +220,7 @@ impl BodyCheck<'_, '_> {
     pub(super) fn mut_argument(&mut self, argument: &Arg, parameter: &str, want: TypeId) {
         let value = arg_expr(argument);
         let span = self.spans.exprs[value];
-        let got = self.value(value, None);
+        let got = self.typed(value, None);
         if !matches!(argument, Arg::Mut(_)) {
             let mut diagnostic = diag(
                 "amp-missing",

@@ -3602,6 +3602,28 @@ impl<'a> Builder<'a> {
                 let value = self.syn.children(node).first().map(|&c| self.expr(b, c));
                 Expr::Return(value)
             }
+            K::AsExpr => {
+                // The shape `<T>x` has an error of its own.
+                if self.token(node, K::Lt).is_some() {
+                    if let Some(value) = (self.syn.children(node).into_iter())
+                        .find(|child| !is_type_kind(self.kind(*child)))
+                    {
+                        self.expr(b, value);
+                    }
+                    Expr::Missing
+                } else {
+                    let value = self.expr_child(b, node);
+                    let parts = self.syn.children(node);
+                    match parts.last().filter(|_| parts.len() == 2) {
+                        Some(ty) => Expr::As {
+                            value,
+                            ty: self.ty(*ty),
+                        },
+                        None => Expr::Missing,
+                    }
+                }
+            }
+            K::NewExpr => return self.new_expr(b, node),
             K::BreakExpr => Expr::Break(self.label_ref(node)),
             K::ContinueExpr => Expr::Continue(self.label_ref(node)),
             K::ErrorNode | K::TsForm => Expr::Missing,
@@ -3614,8 +3636,6 @@ impl<'a> Builder<'a> {
                     K::CondExpr => "`? :`",
                     K::NonNullExpr => "`!` after a value",
                     K::IsExpr => "`is`",
-                    K::AsExpr => "`as`",
-                    K::NewExpr => "`new`",
                     K::TryExpr => "`try`",
                     K::IndexExpr => "An index `[]`",
                     K::VariantExpr => "A variant `.V`",
@@ -3876,32 +3896,82 @@ impl<'a> Builder<'a> {
         b.expr(Expr::Binary(op, lhs, rhs), span)
     }
 
+    fn type_args(&mut self, node: NodeId) -> Vec<TypeExprId> {
+        let Some(list) = self.child(node, |k| k == K::TypeArgList) else {
+            return Vec::new();
+        };
+        let types: Vec<_> = self
+            .syn
+            .children(list)
+            .into_iter()
+            .filter(|child| is_type_kind(self.kind(*child)))
+            .collect();
+        types.into_iter().map(|ty| self.ty(ty)).collect()
+    }
+
+    fn args(&mut self, b: &mut BodyB, node: NodeId) -> Vec<Arg> {
+        let Some(list) = self.child(node, |k| k == K::ArgList) else {
+            return Vec::new();
+        };
+        let mut args = Vec::new();
+        for arg in self.syn.children(list) {
+            args.push(match self.kind(arg) {
+                K::AmpExpr => Arg::Mut(self.expr_child(b, arg)),
+                K::SpreadExpr => Arg::Spread(self.expr_child(b, arg)),
+                _ => Arg::Value(self.expr(b, arg)),
+            });
+        }
+        args
+    }
+
+    /// `new a.B<T>(args)`: the type path is an expression.
+    fn new_expr(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
+        let span = self.span(node);
+        let Some(path) = self.child(node, |k| k == K::PathType) else {
+            return b.expr(Expr::Missing, span);
+        };
+        let words: Vec<_> = self
+            .syn
+            .elems(path)
+            .into_iter()
+            .filter_map(|element| match element {
+                El::Token(token) if self.syn.tok(token) != K::Dot => Some(token),
+                _ => None,
+            })
+            .collect();
+        let first = self.syn.tok_span(words[0]);
+        self.occ(first, Role::Ref);
+        let mut class = b.expr(Expr::Name(self.sym(words[0])), first);
+        for &word in &words[1..] {
+            let at = self.syn.tok_span(word);
+            self.occ(at, Role::Member);
+            class = b.expr(
+                Expr::Member {
+                    receiver: class,
+                    name: self.sym(word),
+                    optional: false,
+                },
+                Span::new(first.start, at.end),
+            );
+        }
+        let type_args = self.type_args(path);
+        let args = self.args(b, node);
+        b.expr(
+            Expr::New {
+                class,
+                type_args,
+                args,
+            },
+            span,
+        )
+    }
+
     fn call(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
         let span = self.span(node);
         let optional = self.token(node, K::QuestionDot).is_some();
-        let type_args = self
-            .child(node, |k| k == K::TypeArgList)
-            .map(|list| {
-                let types: Vec<_> = self
-                    .syn
-                    .children(list)
-                    .into_iter()
-                    .filter(|child| is_type_kind(self.kind(*child)))
-                    .collect();
-                types.into_iter().map(|ty| self.ty(ty)).collect()
-            })
-            .unwrap_or_default();
+        let type_args = self.type_args(node);
         let callee = self.expr_child(b, node);
-        let mut args = Vec::new();
-        if let Some(list) = self.child(node, |k| k == K::ArgList) {
-            for arg in self.syn.children(list) {
-                args.push(match self.kind(arg) {
-                    K::AmpExpr => Arg::Mut(self.expr_child(b, arg)),
-                    K::SpreadExpr => Arg::Spread(self.expr_child(b, arg)),
-                    _ => Arg::Value(self.expr(b, arg)),
-                });
-            }
-        }
+        let args = self.args(b, node);
         b.expr(
             Expr::Call {
                 callee,

@@ -1,0 +1,23 @@
+// A private top-level binding can hold a foreign value: it is a cell, made one time at its first use (VAL8).
+import { Counter, find } from "ts:./lib.ts"
+
+const counter = new Counter()
+let found = find(0)
+
+fn step(): int { return counter.next() }
+
+fn twice(read: () => int): int { return read() + read() }
+
+export fn main() {
+  print(step() + step())
+  print(found == null)
+  found = find(1)
+  print(found != null)
+  const n: int = found!.next()
+  print(n)
+  print(twice(() => step()))
+  print(twice(() => {
+    const value: int = counter.next()
+    return value
+  }))
+}

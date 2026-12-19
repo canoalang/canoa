@@ -673,6 +673,7 @@ impl Module<'_> {
                 | i::Type::Bytes
                 | i::Type::TextWriter
                 | i::Type::Fn { .. }
+                | i::Type::Foreign
                 | i::Type::Cell(_) => {
                     unreachable!(
                         "type parameters use hidden comparison and optionals have no order"

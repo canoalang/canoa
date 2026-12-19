@@ -94,6 +94,18 @@ impl FileIr {
         }
         self.classes = self.type_classes();
     }
+
+    /// Adds every type that a conversion from a foreign value to `ty` builds.
+    pub fn materialize_conversion(&mut self, ty: TypeId) {
+        let mut seen = canoa_base::FxHashSet::default();
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
+            if seen.insert(ty) {
+                self.materialize_record_fields(ty);
+                pending.extend(self.type_parts(ty));
+            }
+        }
+    }
 }
 
 #[cfg(test)]

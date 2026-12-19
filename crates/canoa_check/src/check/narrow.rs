@@ -1363,6 +1363,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         ) {
             return true;
         }
+        if self.check.runs_foreign(expression) {
+            return true;
+        }
         if self
             .hidden_calls
             .contains(&self.check.spans.exprs[expression])
@@ -1820,7 +1823,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 for child in expression_children(&self.check.body.exprs[expression]) {
                     self.expr(child);
                 }
-                if matches!(self.check.body.exprs[expression], Expr::New { .. }) {
+                if matches!(self.check.body.exprs[expression], Expr::New { class, .. }
+                    if !self.check.is_foreign(self.check.out.exprs[class]))
+                {
                     self.call_effects(expression);
                 } else if self.is_call(expression) {
                     let exempt = self.expression_paths[expression.index()]
@@ -2123,6 +2128,10 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     });
                     let joined = self.merge(&[parts.yes, missing]);
                     self.apply(&joined);
+                } else if self.check.runs_foreign(place) {
+                    self.expr(value);
+                    self.mark_write(place);
+                    self.call(None, place);
                 } else {
                     self.expr(value);
                     self.mark_store(place);
@@ -2275,6 +2284,7 @@ pub(super) fn expression_children(expression: &Expr) -> Vec<ExprId> {
         | Expr::New {
             class: callee,
             args,
+            ..
         } => std::iter::once(*callee)
             .chain(args.iter().map(arg_expr))
             .collect(),
@@ -2585,6 +2595,7 @@ mod tests {
                             }
                             source.exprs[id] = if constructor {
                                 Expr::New {
+                                    type_args: Vec::new(),
                                     class: callee,
                                     args,
                                 }

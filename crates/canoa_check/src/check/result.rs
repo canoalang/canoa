@@ -122,6 +122,9 @@ impl BodyCheck<'_, '_> {
         };
         self.expect_result_error(operand, expected_error);
         let found = self.expr(operand, None);
+        if self.is_foreign(found) {
+            return self.needs_type(operand);
+        }
         if matches!(self.table.values[found], TypeData::Optional(_)) {
             self.error(
                 "try-on-optional",

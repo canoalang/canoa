@@ -1,0 +1,22 @@
+// A foreign value stands only where the configuration is the one of its target (interop, section 5.3, rule 2).
+import { half } from "ts:./lib.ts"
+
+#if (ts) {
+  fn halve(n: int): float { return half(n) }
+} #else {
+  fn halve(n: int): float { return float(n) / 2 }
+}
+
+fn describe(n: int): string {
+  let text = "1.5"
+  #if (ts) {
+    const own: string = half(n).toFixed(1)
+    text = own
+  }
+  return text
+}
+
+export fn main() {
+  print(halve(3))
+  print(describe(3))
+}

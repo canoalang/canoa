@@ -16,6 +16,7 @@ use canoa_ir::{
 
 use crate::float_text::float_literal;
 
+mod foreign;
 #[cfg(test)]
 mod tests;
 
@@ -123,9 +124,12 @@ enum Rt {
     HttpHeaders,
     HttpSet,
     HttpShow,
+    Known,
+    TrapNull,
 }
 
 const WRITER_TYPE: u128 = 1 << 121;
+const KNOWN_TYPE: u128 = 1 << 113;
 /// The types of the runtime, each with its bit of `used`.
 const RUNTIME_TYPES: [(canoa_ir::MadeName, &str, u128); 13] = [
     (canoa_ir::MadeName::Result, "CnResult", 1 << 126),
@@ -171,7 +175,7 @@ const RUNTIME_TYPES: [(canoa_ir::MadeName, &str, u128); 13] = [
     ),
 ];
 
-const RT_NAMES: [&str; 97] = [
+const RT_NAMES: [&str; 99] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -269,6 +273,8 @@ const RT_NAMES: [&str; 97] = [
     "cn_httpHeaders",
     "cn_httpSet",
     "cn_httpShow",
+    "cn_known",
+    "cn_trapNull",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -500,7 +506,7 @@ pub(crate) fn type_entry(ir: &FileIr, id: canoa_ir::DeclId) -> (String, &'static
         ir,
         options: &options,
         used: &Cell::default(),
-        sets: &std::cell::RefCell::default(),
+        seen: &std::cell::RefCell::default(),
         type_params: &[],
     };
     let mut writer = CodeWriter::new(INDENT);
@@ -566,6 +572,7 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
         Type::String => "string",
         Type::Bytes => "Uint8Array",
         Type::TextWriter => "CnTextWriter",
+        Type::Foreign => unreachable!("a foreign value has no written type"),
         Type::Optional(inner) if matches!(ir.types[*inner], Type::Fn { .. }) => {
             return format!(
                 "({}) | undefined",
@@ -822,21 +829,23 @@ fn binary_op(op: AssignOp) -> BinOp {
 /// those functions, so the import of the runtime holds exactly them (`noUnusedLocals` of TEST3).
 pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u128) {
     let first_used = Cell::new(0);
-    let sets = Default::default();
+    let seen = Default::default();
     let first = Printer {
         ir,
         options,
         used: &first_used,
-        sets: &sets,
+        seen: &seen,
         type_params: &[],
     };
-    first.items(&mut CodeWriter::new(INDENT));
+    let mut body = CodeWriter::new(INDENT);
+    first.items(&mut body);
+    first.conversions(&mut body);
     let used = Cell::new(0);
     let printer = Printer {
         ir,
         options,
         used: &used,
-        sets: &sets,
+        seen: &seen,
         type_params: &[],
     };
     let mut w = CodeWriter::new(INDENT);
@@ -890,6 +899,7 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
         }
     }
     printer.items(&mut w);
+    printer.conversions(&mut w);
     w.newline();
     (
         w.finish(module_file(&ir.source.file, options).into()),
@@ -900,12 +910,12 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
 /// Declaration forms reuse the legalized IR's type and native-name printers.
 pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
     let used = Cell::new(0);
-    let sets = Default::default();
+    let seen = Default::default();
     let printer = Printer {
         ir,
         options,
         used: &used,
-        sets: &sets,
+        seen: &seen,
         type_params: &[],
     };
     let mut body = CodeWriter::new(INDENT);
@@ -1200,13 +1210,21 @@ enum P<'s> {
 }
 use P::{A, ArgA, ArgB, B, R, T};
 
+/// What the printed text needs beside the runtime.
+#[derive(Default)]
+struct Seen {
+    /// The bindings of other modules that the text writes: each needs its `cn_set_<x>`.
+    sets: std::collections::BTreeSet<u32>,
+    /// The types of the conversion functions `cn_from<n>`, by `n - 1`.
+    conversions: Vec<TypeId>,
+}
+
 struct Printer<'a> {
     ir: &'a FileIr,
     options: &'a EmitOptions,
     /// One bit for each entry of `RT_NAMES` that the text names.
     used: &'a Cell<u128>,
-    /// The bindings of other modules that the text writes: each needs its `cn_set_<x>`.
-    sets: &'a std::cell::RefCell<std::collections::BTreeSet<u32>>,
+    seen: &'a std::cell::RefCell<Seen>,
     type_params: &'a [canoa_ir::TypeParam],
 }
 
@@ -1280,7 +1298,9 @@ impl<'a> Printer<'a> {
                 ));
             }
             let types = RUNTIME_TYPES.iter().map(|(_, name, flag)| (*name, *flag));
-            for (name, flag) in types.chain([("CnTextWriter", WRITER_TYPE)]) {
+            for (name, flag) in
+                types.chain([("CnTextWriter", WRITER_TYPE), ("CnKnown", KNOWN_TYPE)])
+            {
                 if used & flag != 0 {
                     w.newline();
                     w.type_text(|w| w.text(&format!(r#"import type {{ {name} }} from "{from}";"#)));
@@ -1295,7 +1315,7 @@ impl<'a> Printer<'a> {
                     .flat_map(|name| {
                         let write = match name {
                             ImportName::Item(id)
-                                if !type_only && self.sets.borrow().contains(&id.0) =>
+                                if !type_only && self.seen.borrow().sets.contains(&id.0) =>
                             {
                                 let (exported, local) = self.other_names(&self.ir.others[*id]);
                                 Some((setter(&exported), setter(&local)))
@@ -1701,7 +1721,7 @@ impl<'a> Printer<'a> {
             ir: self.ir,
             options: self.options,
             used: self.used,
-            sets: self.sets,
+            seen: self.seen,
             type_params: &func.type_params,
         };
         scope.func_scoped(w, func);
@@ -1944,7 +1964,7 @@ impl<'a> Printer<'a> {
             ir: self.ir,
             options: self.options,
             used: self.used,
-            sets: self.sets,
+            seen: self.seen,
             type_params: &declaration.type_params,
         };
         scope.type_declaration_scoped(w, declaration);
@@ -2084,6 +2104,10 @@ impl<'a> Printer<'a> {
 
     /// `: <type>`, as type-only text (TGT2).
     fn annotation(&self, w: &mut CodeWriter, ty: TypeId) {
+        // TypeScript gives a foreign value its type.
+        if *self.ty(ty) == Type::Foreign {
+            return;
+        }
         w.type_text(|w| w.text(&format!(": {}", self.type_name(self.ty(ty)))));
     }
 
@@ -2125,10 +2149,24 @@ impl<'a> Printer<'a> {
         let eff_name = member_name(self.ir, cell.owner, &cell.name, false);
         let x = canonical(&eff_name);
         let (state, value) = (format!("cn_cell_{x}"), format!("cn_value_{x}"));
+        // A foreign value has no Canoa type: TypeScript names it by the function that makes it.
+        let foreign = *self.ty(cell.ty) == Type::Foreign;
+        let annotation = |w: &mut CodeWriter| {
+            if foreign {
+                w.type_text(|w| w.text(&format!(": ReturnType<typeof cn_init_{x}>")));
+            } else {
+                self.annotation(w, cell.ty);
+            }
+        };
+        if foreign {
+            w.text(&format!("function cn_init_{x}() "));
+            self.block(w, fx, block);
+            w.newline();
+        }
         w.text(&format!("let {state} = 0;"));
         w.newline();
         w.text(&format!("let {value}"));
-        self.annotation(w, cell.ty);
+        annotation(w);
         w.text(";");
         w.newline();
         w.text(if cell.vis == Vis::Private {
@@ -2142,7 +2180,7 @@ impl<'a> Printer<'a> {
             w.type_text(|w| w.text(": string"));
         }
         w.text(")");
-        self.annotation(w, cell.ty);
+        annotation(w);
         w.text(" {");
         w.indented(|w| {
             w.newline();
@@ -2171,11 +2209,15 @@ impl<'a> Printer<'a> {
                 w.text("try {");
                 w.indented(|w| {
                     w.newline();
-                    w.text(&format!("{value} = (()"));
-                    self.annotation(w, cell.ty);
-                    w.text(" => ");
-                    self.block(w, fx, block);
-                    w.text(")();");
+                    if foreign {
+                        w.text(&format!("{value} = cn_init_{x}();"));
+                    } else {
+                        w.text(&format!("{value} = (()"));
+                        annotation(w);
+                        w.text(" => ");
+                        self.block(w, fx, block);
+                        w.text(")();");
+                    }
                     w.newline();
                     w.text(&format!("{state} = 2;"));
                 });
@@ -2198,7 +2240,7 @@ impl<'a> Printer<'a> {
         if cell.is_let && cell.vis != Vis::Private {
             w.newline();
             w.text(&format!("export function cn_set_{x}(cn_v"));
-            self.annotation(w, cell.ty);
+            annotation(w);
             w.text(")");
             w.type_text(|w| w.text(": void"));
             w.text(&format!(" {{ cn_get_{x}(); {value} = cn_v; }}"));
@@ -2674,7 +2716,7 @@ impl<'a> Printer<'a> {
         if let Root::State(ItemRef::Other(id)) = place.root
             && place.steps.is_empty()
         {
-            self.sets.borrow_mut().insert(id.0);
+            self.seen.borrow_mut().sets.insert(id.0);
             let (_, local) = self.other_names(&self.ir.others[id]);
             w.text(&format!("{}(", setter(&local)));
             if let Some(op) = op {
@@ -2974,7 +3016,10 @@ impl<'a> Printer<'a> {
     fn expr_text(&self, w: &mut CodeWriter, fx: Fx, expr: &Expr) {
         match &expr.kind {
             ExprKind::Exit(_) => unreachable!("legalize splits expression exits for TypeScript"),
+            ExprKind::Lit(Lit::Null) if *self.ty(expr.ty) == Type::Foreign => w.text("null"),
             ExprKind::Lit(lit) => w.text(&typed_literal(lit, self.base(expr.ty))),
+            ExprKind::Foreign(op) => self.foreign_op(w, fx, op),
+            ExprKind::ToCanoa(value) => self.to_canoa(w, fx, value, expr.ty),
             ExprKind::FnRef(item, captures) => {
                 let name = self.callee_name(*item);
                 let func = self.function(*item);
@@ -3240,7 +3285,14 @@ impl<'a> Printer<'a> {
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Spawn(_)
+            | ExprKind::ToCanoa(_)
             | ExprKind::Tuple(_) => true,
+            ExprKind::Foreign(op) => !matches!(
+                op,
+                canoa_ir::ForeignOp::Test { .. }
+                    | canoa_ir::ForeignOp::Absent { .. }
+                    | canoa_ir::ForeignOp::As { .. }
+            ),
             ExprKind::Unary { op, .. } => *op != UnOp::Not,
             ExprKind::Await(_) | ExprKind::And(..) | ExprKind::Or(..) | ExprKind::Is { .. } => {
                 false
@@ -3259,6 +3311,7 @@ impl<'a> Printer<'a> {
                         Type::String => *op != BinOp::Add,
                         Type::Bytes
                         | Type::TextWriter
+                        | Type::Foreign
                         | Type::Param(_)
                         | Type::Fn { .. }
                         | Type::Cell(_)
@@ -4851,6 +4904,7 @@ impl<'a> Printer<'a> {
             }
             ty @ (Type::Param(_)
             | Type::Fn { .. }
+            | Type::Foreign
             | Type::Cell(_)
             | Type::Void
             | Type::Never

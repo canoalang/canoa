@@ -748,6 +748,7 @@ impl Module<'_> {
 
     fn type_text(&self, ty: TypeId, view: bool) -> String {
         match &self.ir.types[ty] {
+            Type::Foreign => unreachable!("V9: a foreign value is only on TypeScript"),
             Type::Param(index) => {
                 let name = spell(&self.type_params[*index as usize].name);
                 return if view { format!("&{name}") } else { name };
@@ -2974,6 +2975,9 @@ impl<'a> Body<'a> {
     /// parentheses as an operand (rule 1). A negative literal is a prefix form in Rust.
     fn atomic(&self, e: &Expr) -> bool {
         match &e.kind {
+            ExprKind::Foreign(_) | ExprKind::ToCanoa(_) => {
+                unreachable!("V9: a foreign value is only on TypeScript")
+            }
             ExprKind::Exit(_) | ExprKind::FnRef(..) => false,
             ExprKind::Coalesce(..) | ExprKind::Unwrap { .. } | ExprKind::Is { .. } => true,
             ExprKind::Lit(Lit::Int(value)) => *value >= 0,
@@ -3137,6 +3141,9 @@ impl<'a> Body<'a> {
 
     fn form(&self, w: &mut CodeWriter, e: &Expr) {
         match &e.kind {
+            ExprKind::Foreign(_) | ExprKind::ToCanoa(_) => {
+                unreachable!("V9: a foreign value is only on TypeScript")
+            }
             ExprKind::Exit(exit) => match exit {
                 canoa_ir::Exit::Return(value) => {
                     w.text("return");
@@ -5117,6 +5124,7 @@ impl<'a> Body<'a> {
     /// One hole, by the type of its value (section 11.1).
     fn hole(&self, w: &mut CodeWriter, out: &Out, e: &Expr) {
         match self.ty(e.ty) {
+            Type::Foreign => unreachable!("V9: a foreign value is only on TypeScript"),
             Type::Char => {
                 w.text(&format!("{}.push(", out.name));
                 self.expr(w, e, At::Any, Want::Natural);

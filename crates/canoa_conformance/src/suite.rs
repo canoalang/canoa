@@ -206,9 +206,11 @@ fn run_mode(
     // Each case printed for each target that runs it.
     let watch = Stopwatch::start();
     let printed: Vec<Vec<(Target, Result<Printed, String>)>> = par_map(threads, cases, |case| {
+        let configured = compile::configured(case);
         let on: Vec<Target> = targets
             .iter()
             .copied()
+            .filter(|target| configured.contains(target))
             .filter(|&target| !matches!(skip(case, target), Some(SkipKind::Unsupported { .. })))
             .collect();
         on.iter()
@@ -406,6 +408,7 @@ fn run_cases(
         .run
         .iter()
         .filter(|case| selected(options, &format!("conformance/run/{}", case.name)))
+        .filter(|case| (compile::configured(case).iter()).any(|target| targets.contains(target)))
         .cloned()
         .enumerate()
         .map(|(i, mut case)| {

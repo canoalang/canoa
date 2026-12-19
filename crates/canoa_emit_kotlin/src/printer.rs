@@ -341,6 +341,7 @@ fn own_type_parameters(ir: &FileIr, func: &Func) -> String {
 
 fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
     match ty {
+        Type::Foreign => unreachable!("V9: a foreign value is only on TypeScript"),
         Type::Param(index) => return spell(&parameters[*index as usize].name),
         Type::Cell(inner) => {
             return format!(
@@ -2097,6 +2098,9 @@ impl Printer<'_> {
 
     fn expr(&self, w: &mut CodeWriter, fx: Fx<'_>, expr: &Expr) {
         w.mapped(expr.origin, |w| match &expr.kind {
+            ExprKind::Foreign(_) | ExprKind::ToCanoa(_) => {
+                unreachable!("V9: a foreign value is only on TypeScript")
+            }
             ExprKind::Exit(exit) => match exit {
                 canoa_ir::Exit::Return(value) => {
                     w.text(if fx.lazy { "return@CnCell" } else { "return" });
@@ -2464,6 +2468,9 @@ impl Printer<'_> {
 
     fn shape(&self, fx: Fx<'_>, expr: &Expr) -> Shape {
         match &expr.kind {
+            ExprKind::Foreign(_) | ExprKind::ToCanoa(_) => {
+                unreachable!("V9: a foreign value is only on TypeScript")
+            }
             ExprKind::Exit(_) | ExprKind::FnRef(..) => Shape::Atom,
             ExprKind::Lit(lit @ (Lit::Int(_) | Lit::Float(_)))
                 if typed_literal(lit, self.base(expr.ty)).starts_with('-') =>
@@ -3780,6 +3787,7 @@ impl Printer<'_> {
                 // (numbers-and-text, section 7).
                 let value = arg(call, 0);
                 match self.ty(value.ty) {
+                    Type::Foreign => unreachable!("V9: a foreign value is only on TypeScript"),
                     Type::Char => {
                         w.text("String(Character.toChars(");
                         self.expr(w, fx, value);

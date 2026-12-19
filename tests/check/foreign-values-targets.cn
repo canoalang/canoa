@@ -1,0 +1,19 @@
+// A name of a `ts:` import exists only for the target `ts` (interop, section 5.3, rule 2).
+import { box, Box } from "ts:./lib.ts"
+import * as lib from "ts:./lib.ts"
+
+fn everywhere() {
+  box.add(1) //~ missing-in-configuration
+  lib.box.add(1) //~ missing-in-configuration
+  #if (ts || swift) { box.add(1) } //~ missing-in-configuration
+  #if (ts) { box.add(1) }
+}
+
+#if (ts) {
+  fn web(): bool { return box == null }
+}
+
+export fn main() {
+  everywhere()
+  #if (ts) { print(web()) }
+}

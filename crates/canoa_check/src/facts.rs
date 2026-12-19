@@ -417,11 +417,13 @@ impl<'a> InitializerText<'a> {
             .iter()
             .any(|value| value.start <= span.start && span.end <= value.end)
     }
-    /// Calls `print`, or a function of `std` that reads or changes the world outside.
+    /// Calls `print`, or a function of `std` that reads or changes the world outside, or runs TypeScript code.
     fn acts(&self) -> bool {
+        let body = &self.types.bodies[self.init];
         self.hir.bodies[self.init].exprs.iter().any(|(id, expr)| {
             let Expr::Name(name) = expr else {
-                return false;
+                return body.res[id] == Some(Res::Foreign)
+                    && self.holds(self.hir.index.bodies[self.init].exprs[id]);
             };
             // `time.now` is one name, with the alias of the import.
             let name = self.hir.names.name(*name);

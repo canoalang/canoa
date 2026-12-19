@@ -212,12 +212,13 @@ fn foreign_imports(ir: &mut FileIr, target: Target) {
         ItemKind::Fn(func) => func.inline_text(target),
         _ => None,
     });
-    let values: FxHashSet<_> = blocks
+    let mut values: FxHashSet<String> = blocks
         .map(|block| &block.text)
         .chain(texts)
         .flat_map(|text| raw_names(&text.text))
+        .map(Into::into)
         .collect();
-    let types: FxHashSet<_> = ir
+    let mut types: FxHashSet<String> = ir
         .items
         .iter()
         .filter_map(|item| match item.kind {
@@ -226,7 +227,13 @@ fn foreign_imports(ir: &mut FileIr, target: Target) {
         })
         .flatten()
         .flat_map(|entry| raw_names(&entry.text.text))
+        .map(Into::into)
         .collect();
+    if !imports.is_empty() {
+        for item in &ir.items {
+            foreign_names(item, &mut values, &mut types);
+        }
+    }
     imports.retain_mut(|import| {
         let written = import.names.is_empty();
         import.names.retain_mut(|name| {
@@ -236,6 +243,43 @@ fn foreign_imports(ir: &mut FileIr, target: Target) {
         written || !import.names.is_empty()
     });
     ir.foreign_imports = imports;
+}
+
+/// The names of the operations on foreign values: values, and the types of `as`.
+fn foreign_names(item: &Item, values: &mut FxHashSet<String>, types: &mut FxHashSet<String>) {
+    let mut blocks = Vec::new();
+    let mut pending = Vec::new();
+    match &item.kind {
+        ItemKind::Fn(func) | ItemKind::Derived(Derived { func, .. }) => blocks.push(&func.body),
+        ItemKind::State(state) => match &state.init {
+            StateInit::Constant(value) => pending.push(value),
+            StateInit::Lazy(block) => blocks.push(block),
+        },
+        ItemKind::Main(_) | ItemKind::Type(_) => {}
+    }
+    loop {
+        while let Some(value) = pending.pop() {
+            match &value.kind {
+                ExprKind::Foreign(ForeignOp::Name(name)) => {
+                    values.insert(name.to_string());
+                }
+                ExprKind::Foreign(ForeignOp::As { name, .. }) => {
+                    let first = name.split('.').next().expect("a name");
+                    types.insert(first.to_owned());
+                }
+                _ => {}
+            }
+            blocks.extend(crate::never::expr_blocks(value));
+            pending.extend(crate::never::children(value, true));
+        }
+        let Some(block) = blocks.pop() else {
+            return;
+        };
+        for statement in &block.stmts {
+            pending.extend(crate::never::statement_values(statement));
+            blocks.extend(crate::never::child_blocks(statement));
+        }
+    }
 }
 
 /// First occurrences in bodies precede copy tables and declaration metadata (IR rule 6).
@@ -346,6 +390,27 @@ fn printed_type_uses<'a>(
             | ExprKind::Spawn(operand)
             | ExprKind::Unary { operand, .. }
             | ExprKind::Unwrap { operand, .. } => value(ir, operand, locals, need, target),
+            ExprKind::ToCanoa(operand) => {
+                let mut seen = FxHashSet::default();
+                let mut pending = vec![expr.ty];
+                while let Some(ty) = pending.pop() {
+                    if seen.insert(ty) {
+                        need(ty, true);
+                        pending.extend(ir.type_parts(ty));
+                    }
+                }
+                value(ir, operand, locals, need, target);
+            }
+            ExprKind::Foreign(op) => {
+                if let ForeignOp::Call { type_args, .. } | ForeignOp::New { type_args, .. } = op {
+                    for argument in type_args {
+                        need(*argument, true);
+                    }
+                }
+                for operand in op.operands() {
+                    value(ir, operand, locals, need, target);
+                }
+            }
             ExprKind::Is { operand, .. } => {
                 need(operand.ty, false);
                 value(ir, operand, locals, need, target);
@@ -705,11 +770,17 @@ fn expr(
             }
         }
         ExprKind::Try(operand)
+        | ExprKind::ToCanoa(operand)
         | ExprKind::Await(operand)
         | ExprKind::Spawn(operand)
         | ExprKind::Unary { operand, .. }
         | ExprKind::Unwrap { operand, .. }
         | ExprKind::Is { operand, .. } => expr(operand, visit, copy, printing),
+        ExprKind::Foreign(op) => {
+            for operand in op.operands_mut() {
+                expr(operand, visit, copy, printing);
+            }
+        }
         ExprKind::Binary { lhs, rhs, .. }
         | ExprKind::And(lhs, rhs)
         | ExprKind::Or(lhs, rhs)

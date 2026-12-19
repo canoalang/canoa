@@ -39,6 +39,10 @@ impl BodyCheck<'_, '_> {
         match scope.get(self.name(name))?.first()? {
             Binding::Def(def) => Some(Res::Def(*def)),
             Binding::Module(file) => Some(Res::Module(*file)),
+            Binding::Foreign {
+                target: canoa_base::Target::Ts,
+                ..
+            } => Some(Res::Foreign),
             _ => None,
         }
     }

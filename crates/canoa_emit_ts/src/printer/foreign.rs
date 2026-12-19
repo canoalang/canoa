@@ -1,0 +1,352 @@
+//! Foreign values (interop, section 6): the operations, and the conversions to Canoa types.
+use super::*;
+use canoa_ir::{ForeignOp, ForeignPiece};
+
+/// Where a conversion function reads, and the locals that it makes (interop, section 6.4).
+struct Reads<'a> {
+    count: &'a mut u32,
+    stmts: Vec<String>,
+    /// The types that the function builds at this point; a type inside itself has a function of its own.
+    open: Vec<TypeId>,
+}
+
+impl Reads<'_> {
+    fn inner(&mut self) -> Reads<'_> {
+        Reads {
+            count: self.count,
+            stmts: Vec::new(),
+            open: self.open.clone(),
+        }
+    }
+
+    /// A name that holds the value, so a getter runs one time.
+    fn held(&mut self, value: &str) -> String {
+        if value
+            .bytes()
+            .all(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
+        {
+            return value.into();
+        }
+        *self.count += 1;
+        let name = format!("cn_f{}", self.count);
+        self.stmts.push(format!("const {name} = {value};"));
+        name
+    }
+}
+
+impl Printer<'_> {
+    pub(super) fn foreign_op(&self, w: &mut CodeWriter, fx: Fx, op: &ForeignOp) {
+        for piece in op.pieces() {
+            match piece {
+                ForeignPiece::Text(text) => w.text(&text),
+                ForeignPiece::Assertion(name) => w.type_text(|w| w.text(&format!(" as {name}"))),
+                ForeignPiece::TypeArgs([]) => {}
+                ForeignPiece::TypeArgs(args) => {
+                    let args: Vec<_> = args.iter().map(|arg| self.type_argument(*arg)).collect();
+                    w.type_text(|w| w.text(&format!("<{}>", args.join(", "))));
+                }
+                ForeignPiece::TrapNull => self.rt(w, Rt::TrapNull),
+                ForeignPiece::Operand(operand) => self.expr(w, fx, operand),
+            }
+        }
+    }
+
+    pub(super) fn to_canoa(&self, w: &mut CodeWriter, fx: Fx, value: &Expr, ty: TypeId) {
+        let optional = match self.ty(ty) {
+            Type::Optional(inner) => Some(*inner),
+            _ => None,
+        };
+        let known = self.kept_as_is(optional.unwrap_or(ty));
+        if optional.is_some() && known {
+            w.text("(");
+        }
+        if known {
+            self.rt(w, Rt::Known);
+        } else {
+            w.text(&format!("cn_from{}", self.conversion_index(ty)));
+        }
+        w.text("(");
+        self.expr(w, fx, value);
+        w.text(")");
+        if optional.is_some() && known {
+            w.text(" ?? undefined)");
+        }
+    }
+
+    /// The number of the conversion function to a type, in the order of the first need.
+    fn conversion_index(&self, ty: TypeId) -> usize {
+        let conversions = &mut self.seen.borrow_mut().conversions;
+        let index = conversions.iter().position(|made| *made == ty);
+        1 + index.unwrap_or_else(|| {
+            conversions.push(ty);
+            conversions.len() - 1
+        })
+    }
+
+    /// The first row of the printed conversions: a value with no copy and no check.
+    fn kept_as_is(&self, ty: TypeId) -> bool {
+        match self.ty(ty) {
+            Type::Bool | Type::Float | Type::String => true,
+            Type::Named { decl, .. } => {
+                self.ir.is_plain_enum(ty)
+                    || !self.ir.is_error(ty)
+                        && matches!(
+                            self.ir.decls[*decl].kind,
+                            canoa_ir::DeclKind::Foreign { .. } | canoa_ir::DeclKind::Opaque
+                        )
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn conversions(&self, w: &mut CodeWriter) {
+        let mut index = 0;
+        loop {
+            let Some(ty) = self.seen.borrow().conversions.get(index).copied() else {
+                return;
+            };
+            index += 1;
+            self.conversion_function(w, index, ty);
+        }
+    }
+
+    fn conversion_function(&self, w: &mut CodeWriter, index: usize, ty: TypeId) {
+        self.used.set(self.used.get() | KNOWN_TYPE);
+        let mut reads = Reads {
+            count: &mut 0,
+            stmts: Vec::new(),
+            open: Vec::new(),
+        };
+        let head = format!("<CnV extends {}>", self.loose(ty, &mut Vec::new()));
+        let result = format!(": {}", self.type_name(self.ty(ty)));
+        w.newline();
+        w.newline();
+        w.text(&format!("function cn_from{index}"));
+        w.type_text(|w| w.text(&head));
+        w.text("(cn_v");
+        w.type_text(|w| w.text(": CnV & CnKnown<CnV>"));
+        w.text(")");
+        w.type_text(|w| w.text(&result));
+        w.text(" {");
+        w.indented(|w| {
+            if let Type::Named { decl, .. } = self.ty(ty)
+                && matches!(self.ir.decls[*decl].kind, canoa_ir::DeclKind::Enum { .. })
+            {
+                return self.converted_enum(w, ty, &mut reads);
+            }
+            let value = self.converted(ty, "cn_v", &mut reads);
+            for stmt in &reads.stmts {
+                w.newline();
+                w.text(stmt);
+            }
+            w.newline();
+            w.text(&format!("return {value};"));
+        });
+        w.newline();
+        w.text("}");
+    }
+
+    fn converted_enum(&self, w: &mut CodeWriter, ty: TypeId, reads: &mut Reads) {
+        // The declared type gives the test of every tag its meaning.
+        w.newline();
+        w.text("const cn_u");
+        w.type_text(|w| w.text(&format!(": {}", self.type_name(self.ty(ty)))));
+        w.text(" = cn_v;");
+        w.newline();
+        w.text("switch (cn_u.kind) {");
+        reads.open.push(ty);
+        w.indented(|w| {
+            for (index, variant) in self
+                .ir
+                .enum_variants(ty)
+                .expect("an enum")
+                .iter()
+                .enumerate()
+            {
+                let tag = enum_tag(variant);
+                let mut inner = reads.inner();
+                let mut fields = vec![format!("kind: {tag}")];
+                for (field, declared) in variant.fields.iter().enumerate() {
+                    let part = self
+                        .ir
+                        .enum_variant_field(ty, index, field)
+                        .expect("a payload field");
+                    let name = canonical(&declared.name);
+                    fields.push(if *self.ty(part) == Type::Void {
+                        format!("{name}: undefined")
+                    } else {
+                        let value = self.converted(part, &format!("cn_u.{name}"), &mut inner);
+                        format!("{name}: {value}")
+                    });
+                }
+                w.newline();
+                w.text(&format!("case {tag}: {{"));
+                w.indented(|w| {
+                    for stmt in &inner.stmts {
+                        w.newline();
+                        w.text(stmt);
+                    }
+                    w.newline();
+                    w.text(&format!("return {{ {} }};", fields.join(", ")));
+                });
+                w.newline();
+                w.text("}");
+            }
+        });
+        w.newline();
+        w.text("}");
+    }
+
+    /// The TypeScript type that a library value may have when it fits the Canoa type.
+    fn loose(&self, ty: TypeId, open: &mut Vec<TypeId>) -> String {
+        let list = |element, open: &mut _| {
+            let element = self.loose(element, open);
+            if element.contains(" | ") {
+                format!("({element})")
+            } else {
+                element
+            }
+        };
+        match self.ty(ty) {
+            Type::Optional(inner) => format!("{} | null | undefined", self.loose(*inner, open)),
+            Type::Array(element) => format!("readonly {}[]", list(*element, open)),
+            Type::Set(element) => format!("ReadonlySet<{}>", self.loose(*element, open)),
+            Type::Map(key, value) => format!(
+                "ReadonlyMap<{}, {}>",
+                self.loose(*key, open),
+                self.loose(*value, open)
+            ),
+            Type::Tuple(parts) => {
+                let parts: Vec<_> = parts.iter().map(|part| self.loose(*part, open)).collect();
+                format!("readonly [{}]", parts.join(", "))
+            }
+            _ if self.ir.is_error(ty) => {
+                "{ readonly name: string; readonly message: string }".into()
+            }
+            _ if !open.contains(&ty)
+                && let Some(fields) = self.ir.record_fields(ty) =>
+            {
+                open.push(ty);
+                let fields: Vec<_> = fields
+                    .iter()
+                    .map(|field| {
+                        let mark = match self.ty(field.ty) {
+                            Type::Optional(_) => "?",
+                            _ => "",
+                        };
+                        format!(
+                            "readonly {}{mark}: {}",
+                            canonical(field.name),
+                            self.loose(field.ty, open)
+                        )
+                    })
+                    .collect();
+                open.pop();
+                format!("{{ {} }}", fields.join("; "))
+            }
+            ty => self.type_name(ty),
+        }
+    }
+
+    /// The expression that builds the Canoa value from the TypeScript expression `from`.
+    fn converted(&self, ty: TypeId, from: &str, reads: &mut Reads) -> String {
+        if self.kept_as_is(ty) {
+            return from.into();
+        }
+        // The function of a type that stands in itself, and of an enum, whose form is a statement.
+        let named = reads.open.contains(&ty)
+            || matches!(self.ty(ty), Type::Named { decl, .. }
+                if matches!(self.ir.decls[*decl].kind, canoa_ir::DeclKind::Enum { .. }));
+        if named {
+            return format!("cn_from{}({from})", self.conversion_index(ty));
+        }
+        match self.ty(ty) {
+            Type::Optional(inner) => {
+                if self.kept_as_is(*inner) {
+                    return format!("{from} ?? undefined");
+                }
+                let from = reads.held(from);
+                let mut part = reads.inner();
+                let mut value = self.converted(*inner, &from, &mut part);
+                if !part.stmts.is_empty() {
+                    value = format!("cn_from{}({from})", self.conversion_index(*inner));
+                }
+                format!("{from} == null ? undefined : {value}")
+            }
+            Type::Array(element) => {
+                format!("Array.from({from}, {})", self.each(*element, reads))
+            }
+            Type::Set(element) => {
+                format!(
+                    "new Set(Array.from({from}, {}))",
+                    self.each(*element, reads)
+                )
+            }
+            Type::Map(key, value) => {
+                let mut part = reads.inner();
+                let key = self.converted(*key, "cn_k", &mut part);
+                let value = self.converted(*value, "cn_e", &mut part);
+                let body = arrow(&format!("[{key}, {value}]"), &part.stmts);
+                format!("new Map(Array.from({from}, ([cn_k, cn_e]) => {body}))")
+            }
+            Type::Tuple(parts) => {
+                let from = reads.held(from);
+                let parts: Vec<_> = (parts.iter().enumerate())
+                    .map(|(index, part)| self.converted(*part, &format!("{from}[{index}]"), reads))
+                    .collect();
+                format!("[{}]", parts.join(", "))
+            }
+            Type::Bytes => format!("{from}.slice()"),
+            _ if self.ir.is_error(ty) => {
+                let from = reads.held(from);
+                self.used.set(self.used.get() | 1 << Rt::ErrorFrom as u32);
+                format!("cn_errorFrom({from}.name, {from}.message)")
+            }
+            number @ (Type::Int | Type::Char | Type::Fixed(_)) => {
+                let Some((_, trap)) = refused(number, "") else {
+                    return accepted(number, from);
+                };
+                let from = reads.held(from);
+                let (test, _) = refused(number, &from).expect("the same type");
+                self.used.set(self.used.get() | 1 << trap as u32);
+                let trap = RT_NAMES[trap as usize];
+                format!("{test} ? {trap}() : {}", accepted(number, &from))
+            }
+            _ => {
+                let from = reads.held(from);
+                reads.open.push(ty);
+                let fields = self.ir.record_fields(ty).expect("a convertible type");
+                let fields: Vec<_> = fields
+                    .iter()
+                    .map(|field| {
+                        let name = canonical(field.name);
+                        let value = self.converted(field.ty, &format!("{from}.{name}"), reads);
+                        if name == "__proto__" {
+                            format!("[\"__proto__\"]: {value}")
+                        } else {
+                            format!("{name}: {value}")
+                        }
+                    })
+                    .collect();
+                reads.open.pop();
+                format!("{{ {} }}", fields.join(", "))
+            }
+        }
+    }
+
+    fn each(&self, element: TypeId, reads: &mut Reads) -> String {
+        let mut part = reads.inner();
+        let value = self.converted(element, "cn_e", &mut part);
+        format!("(cn_e) => {}", arrow(&value, &part.stmts))
+    }
+}
+
+fn arrow(value: &str, stmts: &[String]) -> String {
+    if !stmts.is_empty() {
+        format!("{{ {} return {value}; }}", stmts.join(" "))
+    } else if value.starts_with('{') {
+        format!("({value})")
+    } else {
+        value.into()
+    }
+}

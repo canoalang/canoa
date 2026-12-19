@@ -9,6 +9,7 @@ mod display;
 mod enums;
 mod equality;
 mod error;
+mod foreign;
 mod generics;
 mod inhabited;
 mod json;
@@ -457,6 +458,9 @@ impl Table {
             TypeData::Optional(inner) => (inner, true),
             _ => (b, false),
         };
+        if optional_a != optional_b && matches!(self.values[a], TypeData::Foreign) {
+            return None;
+        }
         let base = if a == b {
             a
         } else if matches!(self.values[a], TypeData::Int | TypeData::Float)
@@ -962,6 +966,11 @@ impl<'a> Checker<'a> {
                 // A closure runs on the main actor, and a value of a type parameter cannot be sent there.
                 unknown: if unknown
                     || native
+                    || check
+                        .out
+                        .res
+                        .iter()
+                        .any(|(_, res)| *res == Some(Res::Foreign))
                     || !check.type_parameters().is_empty() && !check.out.lambda_values.is_empty()
                 {
                     yes
@@ -1808,6 +1817,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let span = self.spans.exprs[id];
         self.out.chains[id] = None;
         let expr = self.body.exprs[id].clone();
+        let wanted = expected;
+        // A foreign place gives its type only to the literals that TypeScript types.
+        let expected = expected.filter(|ty| {
+            !self.is_foreign(*ty)
+                || matches!(
+                    expr,
+                    Expr::Record(_)
+                        | Expr::Array(_)
+                        | Expr::Lambda { .. }
+                        | Expr::Cond { .. }
+                        | Expr::Lit(Lit::Null)
+                )
+        });
         if let Some(partial) = self.typing.contexts[id.index()].partial_result {
             match &expr {
                 Expr::Cond {
@@ -1841,6 +1863,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Expr::Lit(lit) => self.literal(lit, id, expected),
             Expr::Name(name) => self.lookup(name, id, expected),
             Expr::Variant(name) => self.contextual_variant(name, id, expected),
+            Expr::Record(parts) if self.foreign_place(expected) => self.foreign_object(&parts),
+            Expr::Array(parts) if self.foreign_place(expected) => self.foreign_array(&parts),
+            Expr::New {
+                class,
+                type_args,
+                args,
+            } => self.new_type(id, class, &args, &type_args),
+            Expr::As { value, ty } => self.as_type(id, value, ty),
             Expr::Record(parts) => self.record(parts, id, expected),
             Expr::Array(parts) => self.collection_literal(parts, id, expected),
             Expr::Lambda {
@@ -1858,14 +1888,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Expr::Template(parts) => {
                 for part in parts {
                     if let TemplatePart::Value(value) = part {
-                        let ty = self.value(value, None);
+                        let ty = self.typed(value, None);
                         self.require_display(value, ty);
                     }
                 }
                 self.table.put(TypeData::String)
             }
             Expr::Unary(op, value) => {
-                let t = self.value(value, expected.filter(|t| self.is_number(*t)));
+                let number = expected.filter(|t| self.is_number(*t));
+                let t = if op == UnOp::Not {
+                    self.value(value, number)
+                } else {
+                    self.typed(value, number)
+                };
                 match op {
                     UnOp::Not => {
                         self.bool(value, t);
@@ -2063,7 +2098,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             Expr::Is { value, variant } => {
                 self.out.variant_tests.remove(&id);
-                let ty = self.value(value, None);
+                let ty = self.typed(value, None);
                 let base = if let TypeData::Optional(inner) = self.table.values[ty] {
                     inner
                 } else {
@@ -2084,12 +2119,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             format!("This enum has no variant `{}`.", self.name(variant)),
                         );
                     }
-                } else if matches!(self.table.values[base], TypeData::Foreign) {
-                    self.error(
-                        "foreign-needs-type",
-                        span,
-                        "Give this foreign value an enum type before testing its variant.",
-                    );
                 } else if !matches!(self.table.values[base], TypeData::Error) {
                     self.error(
                         "pattern-type",
@@ -2106,17 +2135,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 } else {
                     self.block(&stmts, false)
                 }
-            }
-            _ => {
-                if !self
-                    .hir
-                    .diagnostics
-                    .iter()
-                    .any(|d| d.span.start <= span.start && span.end <= d.span.end)
-                {
-                    self.diagnostics.push(unsupported(span, "This construct"));
-                }
-                self.table.put(TypeData::Error)
             }
         };
         // Whoever gets a function as a value can call it.
@@ -2205,12 +2223,22 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             ty
         };
+        let ty = if self.foreign_inside(ty) {
+            self.error(
+                "foreign-needs-type",
+                span,
+                "This value would hold a TypeScript value with no Canoa type. Give that value a Canoa type first.",
+            );
+            self.table.put(TypeData::Error)
+        } else {
+            ty
+        };
         let ty = self.narrowed_type(id, ty);
         self.observe_partial_result(id, ty);
         self.out.uncoerced[id] = ty;
         let result = if matches!(self.table.values[ty], TypeData::Void) {
             ty
-        } else if let Some(want) = expected {
+        } else if let Some(want) = wanted {
             self.coerce(id, ty, want)
         } else {
             ty
@@ -2250,6 +2278,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 || matches!(self.table.values[*wanted_result], TypeData::Error))
     }
     fn coerce(&mut self, id: ExprId, ty: TypeId, want: TypeId) -> TypeId {
+        if let Some(found) = self.foreign_coercion(id, ty, want) {
+            return found;
+        }
         let span = self.spans.exprs[id];
         if !self.table.fits(ty, want) && !self.shorter_function_value(id, ty, want) {
             // A failed inference has its own error.
@@ -2307,7 +2338,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 Some(ty)
                     if matches!(
                         self.table.values[ty],
-                        TypeData::Optional(_) | TypeData::Error
+                        TypeData::Optional(_) | TypeData::Error | TypeData::Foreign
                     ) =>
                 {
                     ty
@@ -2484,6 +2515,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
             }
             Some(Binding::Error) => self.table.put(TypeData::Error),
+            None | Some(Binding::Foreign { .. }) if self.foreign_binding(&spelling).is_some() => {
+                self.out.res[id] = Some(Res::Foreign);
+                self.foreign()
+            }
             Some(Binding::Module(file)) => {
                 self.out.res[id] = Some(Res::Module(file));
                 self.error(
@@ -2496,7 +2531,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             binding
                 if spelling.contains('.') || matches!(binding, Some(Binding::Foreign { .. })) =>
             {
-                self.missing_name(&spelling, self.spans.exprs[id], || {
+                self.missing_name(&spelling, self.spans.exprs[id], false, || {
                     unreachable!("a qualified or a foreign name")
                 });
                 self.table.put(TypeData::Error)
@@ -3077,6 +3112,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
 
     fn chain_input(&mut self, id: ExprId, input: ExprId, ty: TypeId, optional: bool) -> TypeId {
+        if self.is_foreign(ty) {
+            return ty;
+        }
         let previous = (!self.body.parenthesized.contains(&input))
             .then_some(self.out.chains[input])
             .flatten();
@@ -3478,6 +3516,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let ty = self.value(receiver, None);
         let ty = self.chain_input(id, receiver, ty, optional);
+        if self.is_foreign(ty) {
+            self.foreign_effect(id);
+            return ty;
+        }
         if matches!(self.table.values[ty], TypeData::Error) {
             return ty;
         }
@@ -4777,6 +4819,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let ty = self.value(callee, context);
         let ty = self.chain_input(id, callee, ty, optional);
         self.callee = outer_callee;
+        if self.is_foreign(ty) {
+            return self.foreign_call(id, &args, type_args);
+        }
         let (ty, checked_arguments) = if matches!(self.table.values[ty], TypeData::Error) {
             (ty, FxHashMap::default())
         } else {
@@ -5376,7 +5421,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             } else {
                 self.value(value, expected)
             };
-            if intrinsic == Some("core.print") && self.display_argument_problem(ty).is_some() {
+            if self.is_foreign(ty) {
+                self.needs_type(value);
+            } else if intrinsic == Some("core.print") && self.display_argument_problem(ty).is_some()
+            {
                 let mut diagnostic = diag(
                     "constraint-not-met",
                     self.spans.exprs[value],
@@ -5515,12 +5563,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
         } else if matches!(self.body.exprs[left], Expr::Lit(Lit::Null)) {
             let b = self.value(right, None);
-            let context = self.table.optional(b);
-            (self.value(left, Some(context)), b)
+            (self.null_beside(left, b), b)
         } else if matches!(self.body.exprs[right], Expr::Lit(Lit::Null)) {
             let a = self.value(left, None);
-            let context = self.table.optional(a);
-            (a, self.value(right, Some(context)))
+            (a, self.null_beside(right, a))
         } else if number(&self.body.exprs[left]) && number(&self.body.exprs[right]) {
             let common = self.table.put(
                 if matches!(self.body.exprs[left], Expr::Lit(Lit::Float(_)))
@@ -5559,6 +5605,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             return common;
         }
+        if self.is_foreign(a) || self.is_foreign(b) {
+            return self.foreign_branches(id, left, right);
+        }
         self.error(
             "branch-types",
             self.spans.exprs[id],
@@ -5581,6 +5630,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             .filter(|ty| !matches!(self.table.values[*ty], TypeData::Error))
             .map(|ty| self.table.optional(ty));
         let left_ty = self.value(left, left_expected);
+        if self.is_foreign(self.out.uncoerced[left]) {
+            let error = self.needs_type(left);
+            self.value(right, Some(error));
+            return error;
+        }
         let original = self.out.uncoerced[left];
         if self.optional_parameter(original) {
             self.error("optional-of-type-parameter", self.spans.exprs[id], "This type parameter may be optional; write its optional form in the function signature before using `??`.");
@@ -5703,6 +5757,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let left_number = collections::numeric_literal(self.body, left).is_some();
         let right_number = collections::numeric_literal(self.body, right).is_some();
         let equality = matches!(op, BinOp::Eq | BinOp::Ne);
+        let logic = matches!(op, BinOp::And | BinOp::Or);
         let left_context = left_number
             || self.empty_array(left)
             || self.needs_variant_context(left)
@@ -5711,10 +5766,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             || self.empty_array(right)
             || self.needs_variant_context(right)
             || equality && matches!(self.body.exprs[right], Expr::Lit(Lit::Str(_)));
+        let operand = |this: &mut Self, id, expected| {
+            if logic {
+                this.value(id, expected)
+            } else {
+                this.typed(id, expected)
+            }
+        };
         let (left_ty, right_ty) = if matches!(op, BinOp::Shl | BinOp::Shr) {
-            (self.value(left, None), self.value(right, None))
+            (operand(self, left, None), operand(self, right, None))
         } else if left_context && !right_context {
-            let right_ty = self.value(right, None);
+            let right_ty = operand(self, right, None);
             let expected = if equality && self.raw_enum_def(right_ty).is_some() {
                 Some(right_ty)
             } else if left_number {
@@ -5724,9 +5786,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             } else {
                 Some(right_ty)
             };
-            (self.value(left, expected), right_ty)
+            (operand(self, left, expected), right_ty)
         } else if right_context && !left_context {
-            let left_ty = self.value(left, None);
+            let left_ty = operand(self, left, None);
             let expected = if equality && self.raw_enum_def(left_ty).is_some() {
                 Some(left_ty)
             } else if right_number {
@@ -5736,9 +5798,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             } else {
                 Some(left_ty)
             };
-            (left_ty, self.value(right, expected))
+            (left_ty, operand(self, right, expected))
         } else {
-            (self.value(left, None), self.value(right, None))
+            (operand(self, left, None), operand(self, right, None))
         };
         if matches!(self.table.values[left_ty], TypeData::Error)
             || matches!(self.table.values[right_ty], TypeData::Error)
@@ -6128,7 +6190,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     fn bool(&mut self, id: ExprId, ty: TypeId) {
         if !matches!(
             self.table.values[ty],
-            TypeData::Bool | TypeData::Error | TypeData::Never
+            TypeData::Bool | TypeData::Error | TypeData::Never | TypeData::Foreign
         ) {
             let text = self.text(id);
             let name = self.table.text(ty, self.sigs);
@@ -6323,9 +6385,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Void
         })
     }
-    fn missing_name(&mut self, name: &str, span: Span, other: impl FnOnce() -> Diagnostic) {
+    fn missing_name(
+        &mut self,
+        name: &str,
+        span: Span,
+        type_name: bool,
+        other: impl FnOnce() -> Diagnostic,
+    ) {
         let scope = self.sigs.scopes.get(&self.file);
-        if let Some(mut error) = crate::resolve::missing_name(scope, name, false, other) {
+        if let Some(mut error) = crate::resolve::missing_name(scope, name, type_name, other) {
             error.span = span;
             self.diagnostics.push(error);
         }
@@ -6471,7 +6539,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             .collect::<Vec<_>>()
                             .join(".");
                         let span = self.hir.index.types[id];
-                        self.missing_name(&name, span, || {
+                        self.missing_name(&name, span, true, || {
                             diag("unknown-type", span, format!("Unknown type `{name}`."))
                         });
                     }
@@ -6536,12 +6604,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         match self.body.stmts[id].clone() {
             Stmt::Bind { pat, ty, init, .. } => {
                 let expected = ty.map(|t| self.local_type(t));
-                let got = self.value(init, expected);
+                let got = match self.body.pats[pat] {
+                    Pat::Tuple(_) | Pat::Record(_) if expected.is_none() => self.typed(init, None),
+                    _ => self.value(init, expected),
+                };
                 self.bind(pat, got, None);
                 false
             }
             Stmt::Assign { place, op, value } => {
                 let ty = self.value(place, None);
+                if self.is_foreign(ty) {
+                    self.foreign_assignment(place, op, value);
+                    return false;
+                }
                 self.write(place);
                 if op == Some(BinOp::Coalesce) {
                     if self.optional_parameter(ty) {
@@ -6637,7 +6712,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 false
             }
             Stmt::Step { place, .. } => {
-                let ty = self.value(place, None);
+                let ty = self.typed(place, None);
                 if !self.is_number(ty) && !matches!(self.table.values[ty], TypeData::Error) {
                     self.error(
                         "operator-types",
@@ -6665,6 +6740,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 if !matches!(
                     self.body.exprs[expr],
                     Expr::Call { .. }
+                        | Expr::New { .. }
                         | Expr::Return(_)
                         | Expr::Try(_)
                         | Expr::Await(_)
@@ -6718,7 +6794,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 in_place,
             } => {
                 self.label_name(label, id);
-                let over_ty = self.value(over, None);
+                let over_ty = self.typed(over, None);
                 if in_place {
                     if matches!(self.table.values[over_ty], TypeData::Array(_)) {
                         self.write_place(over, true);

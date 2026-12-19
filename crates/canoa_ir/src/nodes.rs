@@ -330,6 +330,7 @@ impl FileIr {
                 | Type::Map(_, _)
                 | Type::Set(_)
                 | Type::Fn { .. }
+                | Type::Foreign
                 | Type::Cell(_) => false,
                 Type::Named { decl, args } => {
                     let arg_caps: Vec<bool> = args
@@ -600,6 +601,24 @@ impl FileIr {
                 .map(|index| self.record_field(ty, index).expect("record field"))
                 .collect(),
         )
+    }
+
+    /// The types that stand directly in `ty`: those of its elements, fields and payload fields.
+    pub fn type_parts(&self, ty: TypeId) -> Vec<TypeId> {
+        match &self.types[ty] {
+            Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) => vec![*inner],
+            Type::Map(key, value) => vec![*key, *value],
+            Type::Tuple(parts) | Type::Shape { args: parts, .. } => parts.clone(),
+            Type::Named { decl, args } => self.decls[*decl]
+                .kind
+                .fields()
+                .map(|field| {
+                    self.substitute_type(field.ty, args)
+                        .expect("a materialized field type")
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// The type parameters of each declaration that are the key of a `Map` or the element of a `Set` in it. Rust
@@ -1714,6 +1733,300 @@ pub enum ExprKind {
     },
     Template(Template),
     Exit(Exit),
+    /// An operation on a foreign value (FFI5a). Only in an IR for TypeScript.
+    Foreign(ForeignOp),
+    /// A foreign value where a Canoa type is written (FFI5a, point 3).
+    ToCanoa(Box<Expr>),
+}
+
+/// The type of each operation is `foreign`, except `Test` and `Absent` (`bool`) and `Assign` (`void`).
+#[derive(Clone, Debug)]
+pub enum ForeignOp {
+    /// A name of a `ts:` import, by its name in Canoa, or `undefined`.
+    Name(Box<str>),
+    Member {
+        object: Box<Expr>,
+        name: Box<str>,
+        optional: bool,
+    },
+    Index {
+        object: Box<Expr>,
+        index: Box<Expr>,
+        optional: bool,
+    },
+    Call {
+        callee: Box<Expr>,
+        type_args: Vec<TypeId>,
+        args: Vec<Expr>,
+        optional: bool,
+    },
+    New {
+        class: Box<Expr>,
+        type_args: Vec<TypeId>,
+        args: Vec<Expr>,
+    },
+    As {
+        operand: Box<Expr>,
+        name: Box<str>,
+    },
+    /// `f!`, which traps on `null` and `undefined`.
+    Unwrap(Box<Expr>),
+    /// A condition, or with `negated` the operator `!`.
+    Test {
+        operand: Box<Expr>,
+        negated: bool,
+    },
+    /// `f == null`, or with `negated` `f != null`.
+    Absent {
+        operand: Box<Expr>,
+        negated: bool,
+    },
+    Assign {
+        target: Box<Expr>,
+        value: Box<Expr>,
+    },
+    /// A part with no name is a spread.
+    Object(Vec<(Option<Box<str>>, Expr)>),
+    Array(Vec<ArrayPart>),
+    /// Parentheses that end an optional chain.
+    Group(Box<Expr>),
+}
+
+/// A part of the TypeScript text of a `ForeignOp`.
+pub enum ForeignPiece<'a> {
+    Text(String),
+    /// ` as Name`
+    Assertion(&'a str),
+    TypeArgs(&'a [TypeId]),
+    /// `cn_trapNull`
+    TrapNull,
+    Operand(&'a Expr),
+}
+
+impl ForeignOp {
+    /// The operands in evaluation order.
+    pub fn operands(&self) -> Vec<&Expr> {
+        match self {
+            Self::Name(_) => Vec::new(),
+            Self::Member {
+                object: operand, ..
+            }
+            | Self::As { operand, .. }
+            | Self::Unwrap(operand)
+            | Self::Test { operand, .. }
+            | Self::Absent { operand, .. }
+            | Self::Group(operand) => vec![operand],
+            Self::Index {
+                object: first,
+                index: second,
+                ..
+            }
+            | Self::Assign {
+                target: first,
+                value: second,
+            } => vec![first, second],
+            Self::Call {
+                callee: first,
+                args,
+                ..
+            }
+            | Self::New {
+                class: first, args, ..
+            } => std::iter::once(&**first).chain(args).collect(),
+            Self::Object(parts) => parts.iter().map(|(_, value)| value).collect(),
+            Self::Array(parts) => parts.iter().map(ArrayPart::value).collect(),
+        }
+    }
+
+    pub fn operands_mut(&mut self) -> Vec<&mut Expr> {
+        match self {
+            Self::Name(_) => Vec::new(),
+            Self::Member {
+                object: operand, ..
+            }
+            | Self::As { operand, .. }
+            | Self::Unwrap(operand)
+            | Self::Test { operand, .. }
+            | Self::Absent { operand, .. }
+            | Self::Group(operand) => vec![operand],
+            Self::Index {
+                object: first,
+                index: second,
+                ..
+            }
+            | Self::Assign {
+                target: first,
+                value: second,
+            } => vec![first, second],
+            Self::Call {
+                callee: first,
+                args,
+                ..
+            }
+            | Self::New {
+                class: first, args, ..
+            } => std::iter::once(&mut **first).chain(args).collect(),
+            Self::Object(parts) => parts.iter_mut().map(|(_, value)| value).collect(),
+            Self::Array(parts) => parts.iter_mut().map(ArrayPart::value_mut).collect(),
+        }
+    }
+
+    /// The printed form (interop, section 6.2).
+    pub fn pieces(&self) -> Vec<ForeignPiece<'_>> {
+        use ForeignPiece::{Assertion, Operand, Text, TrapNull, TypeArgs};
+        fn text<'a>(text: impl Into<String>) -> ForeignPiece<'a> {
+            Text(text.into())
+        }
+        /// An operand before a postfix or an operator.
+        fn tight(value: &Expr) -> Vec<ForeignPiece<'_>> {
+            let bare = match &value.kind {
+                ExprKind::Use { .. } => true,
+                ExprKind::Foreign(op) => !matches!(
+                    op,
+                    ForeignOp::As { .. } | ForeignOp::Absent { .. } | ForeignOp::Test { .. }
+                ),
+                _ => false,
+            };
+            if bare {
+                vec![Operand(value)]
+            } else {
+                vec![text("("), Operand(value), text(")")]
+            }
+        }
+        fn list<'a>(args: &'a [Expr], out: &mut Vec<ForeignPiece<'a>>) {
+            for (index, arg) in args.iter().enumerate() {
+                if index > 0 {
+                    out.push(text(", "));
+                }
+                out.push(Operand(arg));
+            }
+            out.push(text(")"));
+        }
+        match self {
+            Self::Name(name) => vec![text(&**name)],
+            Self::Member {
+                object,
+                name,
+                optional,
+            } => {
+                let mut out = tight(object);
+                out.push(text(format!(
+                    "{}{name}",
+                    if *optional { "?." } else { "." }
+                )));
+                out
+            }
+            Self::Index {
+                object,
+                index,
+                optional,
+            } => {
+                let mut out = tight(object);
+                out.extend([
+                    text(if *optional { "?.[" } else { "[" }),
+                    Operand(index),
+                    text("]"),
+                ]);
+                out
+            }
+            Self::Call {
+                callee,
+                type_args,
+                args,
+                optional,
+            } => {
+                let mut out = tight(callee);
+                if *optional {
+                    out.push(text("?."));
+                }
+                out.extend([TypeArgs(type_args), text("(")]);
+                list(args, &mut out);
+                out
+            }
+            Self::New {
+                class,
+                type_args,
+                args,
+            } => {
+                fn path(value: &Expr) -> bool {
+                    match &value.kind {
+                        ExprKind::Use { .. } | ExprKind::Foreign(ForeignOp::Name(_)) => true,
+                        ExprKind::Foreign(ForeignOp::Member {
+                            object,
+                            optional: false,
+                            ..
+                        }) => path(object),
+                        _ => false,
+                    }
+                }
+                let bare = path(class);
+                let mut out = vec![
+                    text(if bare { "new " } else { "new (" }),
+                    Operand(class),
+                    text(if bare { "" } else { ")" }),
+                    TypeArgs(type_args),
+                    text("("),
+                ];
+                list(args, &mut out);
+                out
+            }
+            Self::As { operand, name } => {
+                let mut out = tight(operand);
+                out.push(Assertion(name));
+                out
+            }
+            Self::Unwrap(operand) => {
+                let mut out = vec![text("(")];
+                out.extend(tight(operand));
+                out.extend([text(" ?? "), TrapNull, text("())")]);
+                out
+            }
+            Self::Test { operand, negated } => {
+                let mut out = tight(operand);
+                out.push(text(format!(
+                    " {}== true",
+                    if *negated { '!' } else { '=' }
+                )));
+                out
+            }
+            Self::Absent { operand, negated } => {
+                let mut out = tight(operand);
+                out.push(text(format!(" {}= null", if *negated { '!' } else { '=' })));
+                out
+            }
+            Self::Assign { target, value } => vec![Operand(target), text(" = "), Operand(value)],
+            Self::Object(parts) if parts.is_empty() => vec![text("{}")],
+            Self::Object(parts) => {
+                let mut out = Vec::new();
+                for (index, (name, value)) in parts.iter().enumerate() {
+                    let separator = if index == 0 { "{ " } else { ", " };
+                    out.push(text(match name.as_deref() {
+                        Some("__proto__") => format!("{separator}[\"__proto__\"]: "),
+                        Some(name) => format!("{separator}{name}: "),
+                        None => format!("{separator}..."),
+                    }));
+                    out.push(Operand(value));
+                }
+                out.push(text(" }"));
+                out
+            }
+            Self::Array(parts) => {
+                let mut out = vec![text("[")];
+                for (index, part) in parts.iter().enumerate() {
+                    if index > 0 {
+                        out.push(text(", "));
+                    }
+                    if matches!(part, ArrayPart::Spread(_)) {
+                        out.push(text("..."));
+                    }
+                    out.push(Operand(part.value()));
+                }
+                out.push(text("]"));
+                out
+            }
+            Self::Group(operand) => vec![text("("), Operand(operand), text(")")],
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -2087,6 +2400,8 @@ pub enum Type {
         params: Vec<TypeId>,
         result: TypeId,
     },
+    /// The type of a foreign value (FFI5a). Only in an IR for TypeScript.
+    Foreign,
 }
 
 #[cfg(test)]

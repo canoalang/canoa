@@ -132,7 +132,11 @@ impl BodyCheck<'_, '_> {
             {
                 continue;
             }
-            let mut ty = self.value(value, None);
+            let mut ty = if is_spread {
+                self.typed(value, None)
+            } else {
+                self.value(value, None)
+            };
             spread |= is_spread;
             if is_spread {
                 ty = match self.table.values[ty] {
@@ -323,6 +327,11 @@ impl BodyCheck<'_, '_> {
     ) -> TypeId {
         let receiver_ty = self.value(receiver, None);
         let receiver_ty = self.chain_input(id, receiver, receiver_ty, optional);
+        if self.is_foreign(receiver_ty) {
+            self.value(index, Some(receiver_ty));
+            self.foreign_effect(id);
+            return receiver_ty;
+        }
         let index_context = match self.table.values[receiver_ty] {
             TypeData::Array(_) | TypeData::Bytes => Some(self.table.put(TypeData::Int)),
             _ => None,

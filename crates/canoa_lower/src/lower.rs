@@ -2,6 +2,7 @@ mod comparison;
 mod display;
 mod equality;
 mod error;
+mod foreign;
 mod generic_records;
 pub(crate) mod generics;
 mod http;
@@ -297,6 +298,7 @@ pub(crate) fn lower(
             h::TypeData::Char => i::Type::Char,
             h::TypeData::Bytes => i::Type::Bytes,
             h::TypeData::TextWriter => i::Type::TextWriter,
+            h::TypeData::Foreign => i::Type::Foreign,
             h::TypeData::Optional(inner) => i::Type::Optional(ctx.type_ids[inner.index()]),
             h::TypeData::Array(element) => i::Type::Array(ctx.type_ids[element.index()]),
             h::TypeData::Map(key, value) => {
@@ -2487,6 +2489,7 @@ cfg: None,
             h::Ty::Char => i::Type::Char,
             h::Ty::Bytes => i::Type::Bytes,
             h::Ty::TextWriter => i::Type::TextWriter,
+            h::Ty::Foreign => i::Type::Foreign,
             h::Ty::Optional(inner) => i::Type::Optional(self.type_of(inner)),
             h::Ty::Array(element) => i::Type::Array(self.type_of(element)),
             h::Ty::Map(key, value) => i::Type::Map(self.type_of(key), self.type_of(value)),
@@ -4251,20 +4254,28 @@ impl<'a, 'b> Function<'a, 'b> {
         } else {
             None
         };
+        if let Some(tested) = tested.filter(|tested| self.is_foreign(*tested)) {
+            let value = self.expr(tested, out, false);
+            return self.absent(value, op == h::BinOp::Ne, origin);
+        }
         if let Some(tested) = tested
             && let Some(value) =
                 self.optional_path_test(tested, op == h::BinOp::Ne, None, out, origin)
         {
             return self.convert_and_store(value, ty, store);
         }
-        let lhs = self.expr(left, out, false);
+        let logical = matches!(op, h::BinOp::And | h::BinOp::Or);
+        let lhs = if logical {
+            self.condition_value(left, out)
+        } else {
+            self.expr(left, out, false)
+        };
         if self.ctx.out.types[lhs.ty] == i::Type::Never {
             return lhs;
         }
         // A stable test must keep the identity of its source place (V5).
         // Lazy operands are evaluated once by their branch form itself.
-        let keep = matches!(op, h::BinOp::And | h::BinOp::Or)
-            || (tested.is_some() || op == h::BinOp::Coalesce) && stable_read(&lhs);
+        let keep = logical || (tested.is_some() || op == h::BinOp::Coalesce) && stable_read(&lhs);
         let lhs = if simple(&lhs) || keep {
             lhs
         } else {
@@ -4276,7 +4287,11 @@ impl<'a, 'b> Function<'a, 'b> {
             return self.convert_and_store(lhs, ty, store);
         }
         let mut right_prefix = Vec::new();
-        let rhs = self.expr(right, &mut right_prefix, op == h::BinOp::Coalesce);
+        let rhs = if logical {
+            self.condition_value(right, &mut right_prefix)
+        } else {
+            self.expr(right, &mut right_prefix, op == h::BinOp::Coalesce)
+        };
         let kind = if op == h::BinOp::Coalesce {
             let i::Type::Optional(inner) = self.ctx.out.types[lhs.ty] else {
                 return self.convert_and_store(lhs, ty, store);
@@ -4467,6 +4482,48 @@ impl<'a, 'b> Function<'a, 'b> {
             origin,
             store,
         };
+        let foreign = |ty: i::TypeId| self.ctx.out.types[ty] == i::Type::Foreign;
+        match (foreign(original), foreign(ty)) {
+            (false, false) => self.target_expr(id, target, out),
+            // A Canoa value given to TypeScript code is a store (interop, section 6.5).
+            (false, true) => self.target_expr(
+                id,
+                ExprTarget {
+                    ty: original,
+                    store: true,
+                    ..target
+                },
+                out,
+            ),
+            (true, converted) => {
+                let value = self.foreign_value(id, out).unwrap_or_else(|| {
+                    let ty = original;
+                    self.target_expr(id, ExprTarget { ty, ..target }, out)
+                });
+                if converted {
+                    return value;
+                }
+                self.ctx.out.materialize_conversion(ty);
+                i::Expr {
+                    kind: i::ExprKind::ToCanoa(Box::new(value)),
+                    ty,
+                    origin,
+                }
+            }
+        }
+    }
+    fn target_expr(
+        &mut self,
+        id: h::ExprId,
+        target: ExprTarget,
+        out: &mut Vec<i::Stmt>,
+    ) -> i::Expr {
+        let ExprTarget {
+            original,
+            ty,
+            origin,
+            store,
+        } = target;
         if let Some(res @ (h::Res::EnumRaw(_) | h::Res::EnumFrom(_) | h::Res::EnumAll(_))) =
             self.typed.res[id]
         {
@@ -4662,6 +4719,10 @@ impl<'a, 'b> Function<'a, 'b> {
                     operand: Box::new(operand),
                     proved: false,
                 }
+            }
+            h::Expr::Unary(h::UnOp::Not, value) if self.is_foreign(value) => {
+                let operand = self.expr(value, out, false);
+                return self.truth(operand, true);
             }
             h::Expr::Unary(op, value) => {
                 let operand = self.expr(value, out, false);
@@ -6022,6 +6083,14 @@ impl<'a, 'b> Function<'a, 'b> {
             i::Block { stmts: b },
         )
     }
+    fn condition_value(&mut self, id: h::ExprId, out: &mut Vec<i::Stmt>) -> i::Expr {
+        let value = self.expr(id, out, false);
+        if self.is_foreign(id) {
+            self.truth(value, false)
+        } else {
+            value
+        }
+    }
     fn source_condition(&mut self, id: h::ExprId) -> Condition {
         let kind = match self.body.exprs[id] {
             h::Expr::Binary(h::BinOp::And, a, b) => ConditionKind::And(
@@ -6032,12 +6101,12 @@ impl<'a, 'b> Function<'a, 'b> {
                 Box::new(self.source_condition(a)),
                 Box::new(self.source_condition(b)),
             ),
-            h::Expr::Unary(h::UnOp::Not, value) => {
+            h::Expr::Unary(h::UnOp::Not, value) if !self.is_foreign(value) => {
                 ConditionKind::Not(Box::new(self.source_condition(value)))
             }
             _ => {
                 let mut prefix = Vec::new();
-                let value = self.expr(id, &mut prefix, false);
+                let value = self.condition_value(id, &mut prefix);
                 ConditionKind::Value(value, prefix)
             }
         };
@@ -7688,6 +7757,14 @@ impl<'a, 'b> Function<'a, 'b> {
                 }
                 let value = self.expr(init, out, true);
                 self.bind_pattern(pat, value, out, origin);
+            }
+            h::Stmt::Assign { place, value, .. }
+                if matches!(
+                    self.body.exprs[place],
+                    h::Expr::Member { .. } | h::Expr::Index { .. }
+                ) && self.is_foreign(place) =>
+            {
+                self.foreign_assignment(place, value, out, origin);
             }
             h::Stmt::Assign { place, op, value } => {
                 let entries = self.entries.len();

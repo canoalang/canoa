@@ -1,0 +1,87 @@
+// The operations that a foreign TypeScript value accepts, and those that need a Canoa type (interop, section 6).
+import { box, maybe, log, later, Box } from "ts:./lib.ts"
+import * as lib from "ts:./lib.ts"
+
+type P = { x: int }
+type Pager = { onPage: (page: int) => void }
+enum E { A(x: int), B }
+
+const schema = new lib.Box() //~ initializer-effect
+const name = box
+
+fn top() { log(schema, name) }
+export const shown = box //~ export-needs-type
+export fn made() { return box } //~ missing-result-type
+
+fn bump(&n: int) { n += 1 }
+fn same<T>(x: T): T { return x }
+
+fn types(): Result<int, string> {
+  print(box.v + 1) //~ foreign-needs-type
+  const sum: int = box.v + 1 //~ foreign-needs-type
+  const less: int = -box.v //~ foreign-needs-type
+  const text: string = box.v + "x" //~ foreign-needs-type
+  print(box.v) //~ foreign-needs-type
+  print(`${box.v}`) //~ foreign-needs-type
+  if (box.v == 1) { print("x") } //~ foreign-needs-type
+  if (box.v < 1) { print("x") } //~ foreign-needs-type
+  box.v += 1 //~ foreign-needs-type
+  box.v++ //~ foreign-needs-type
+  for (const z of box.tags) { print("k") } //~ foreign-needs-type
+  match (box.v) { 1 => {}, _ => {} } //~ foreign-needs-type
+  print(box.v is .A) //~ foreign-needs-type
+  const { x, y } = box //~ foreign-needs-type
+  const first = box.v ?? 2 //~ foreign-needs-type
+  const t = spawn later(1) //~ foreign-needs-type
+  _ = same(box.v) //~ foreign-needs-type
+  assertEqual(box.v, 1) //~ foreign-needs-type
+  bump(&box.v) //~ foreign-needs-type
+  const all = [box] //~ foreign-needs-type
+  const more = [...box.tags] //~ foreign-needs-type
+  try later(1) //~ foreign-needs-type
+  return .Ok(1)
+}
+
+fn names(p: P) {
+  const a = p as Box //~ as-on-canoa-value
+  const b = new P(1) //~ new-on-canoa-value
+  const c = box as string //~ as-operand
+  const d: Box = box //~ foreign-name-as-type
+  log(box as lib.Box, box as Box)
+}
+
+fn places() {
+  let el = maybe(true)
+  el = 3 //~ foreign-let-assignment
+  el = maybe(false)
+  log(el)
+  box = 3 //~ assign-to-read-only
+  box.next = { x: 1 }
+  box["next"] = null
+  maybe(true)?.v = 3 //~ assign-through-optional-chain
+  box.v //~ dropped-value
+  box.add(1)
+  new lib.Box()
+}
+
+fn branches(flag: bool) {
+  const a = flag ? box : 3 //~ branch-types
+  const b = flag ? null : box //~ branch-types
+  log(flag ? box : maybe(true))
+  const d: int = flag ? box.v : 2
+  const e: int = maybe(flag) == null ? 1 : 2
+  print(d + e)
+}
+
+fn given(pager: Pager) {
+  const t: Task<int> = later(1) //~ foreign-task
+  log(pager) //~ foreign-unwrapped-function
+  log([pager.onPage == pager.onPage]) //~ not-equatable
+  log(...box.tags) //~ spread-argument
+}
+
+export async fn main() {
+  top()
+  const n: int = await later(1)
+  print(n)
+}

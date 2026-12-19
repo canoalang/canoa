@@ -97,7 +97,9 @@ impl Checker<'_> {
             .imports
             .iter()
             .any(|import| import.cfg != CfgExpr::True);
-        if self.sigs.conditions.is_empty() && !conditional_imports {
+        let foreign = (self.bodies.iter().flatten())
+            .any(|types| types.res.iter().any(|(_, res)| *res == Some(Res::Foreign)));
+        if self.sigs.conditions.is_empty() && !conditional_imports && !foreign {
             return;
         }
         let mut found = Vec::new();
@@ -108,7 +110,8 @@ impl Checker<'_> {
             let spans = &self.hir.index.bodies[id];
             for (expr, res) in types.res.iter() {
                 let def = match res {
-                    Some(Res::Def(def) | Res::Variant(def, _)) => *def,
+                    Some(Res::Def(def) | Res::Variant(def, _)) => Some(*def),
+                    Some(Res::Foreign) if matches!(body.exprs[expr], Expr::Name(_)) => None,
                     _ => continue,
                 };
                 let name = match body.exprs[expr] {
@@ -128,7 +131,15 @@ impl Checker<'_> {
                     .min_by_key(|(_, at)| at.end - at.start)
                     .filter(|(stmt, _)| !matches!(stmt, Stmt::Bind { .. }))
                     .map(|(_, at)| at);
-                found.extend(self.missing_name(configs, def, name, span, statement));
+                found.extend(match def {
+                    Some(def) => self.missing_name(configs, def, name, span, statement),
+                    None => self.missing_foreign(
+                        configs,
+                        name.expect("a foreign name"),
+                        span,
+                        statement,
+                    ),
+                });
             }
         }
         for (id, ty) in self.hir.types.iter() {
@@ -209,15 +220,7 @@ impl Checker<'_> {
         let cond = rest.iter().fold((*first).clone(), |all, next| {
             CfgExpr::And(Box::new(all), Box::new((*next).clone()))
         });
-        let needs = self
-            .hir
-            .index
-            .region(span)
-            .map_or(configs.all(), |region| configs.eval(region));
-        let has = configs.eval(&cond);
-        if needs.is_subset(has) {
-            return None;
-        }
+        let (needs, has) = self.missing_in(configs, span, &cond)?;
         let text = self.sigs.defs[&def].name.to_string();
         let text = name.map_or(text, |name| self.hir.names.name(name).to_owned());
         let mut diagnostic = diag(
@@ -228,20 +231,65 @@ impl Checker<'_> {
                 missing(configs, needs, has)
             ),
         );
-        if let Some(statement) = statement {
-            diagnostic.fixes.push(fix(
-                self.file,
-                format!("Put the statement inside `#if ({cond})`"),
-                false,
-                vec![
-                    (
-                        Span::new(statement.start, statement.start),
-                        format!("#if ({cond}) {{ "),
-                    ),
-                    (Span::new(statement.end, statement.end), " }".into()),
-                ],
-            ));
-        }
+        diagnostic
+            .fixes
+            .extend(statement.map(|at| self.inside_if(&cond, at)));
         Some(diagnostic)
+    }
+
+    /// The configurations that use the code, and those that have the condition, when the first are not all there.
+    fn missing_in(
+        &self,
+        configs: &Configs,
+        span: Span,
+        cond: &CfgExpr,
+    ) -> Option<(canoa_base::CfgSet, canoa_base::CfgSet)> {
+        let needs = self
+            .hir
+            .index
+            .region(span)
+            .map_or(configs.all(), |region| configs.eval(region));
+        let has = configs.eval(cond);
+        (!needs.is_subset(has)).then_some((needs, has))
+    }
+
+    /// A name of a `ts:` import where the code also exists on another target (interop, section 5.3, rule 2).
+    fn missing_foreign(
+        &self,
+        configs: &Configs,
+        name: canoa_base::Symbol,
+        span: Span,
+        statement: Option<Span>,
+    ) -> Option<Diagnostic> {
+        let cond = CfgExpr::Name(canoa_base::CfgName::Target(canoa_base::Target::Ts));
+        let (needs, has) = self.missing_in(configs, span, &cond)?;
+        let mut diagnostic = diag(
+            "missing-in-configuration",
+            span,
+            format!(
+                "`{}` is a TypeScript name; it does not exist {}. Put this code inside `#if (ts)`.",
+                self.hir.names.name(name),
+                missing(configs, needs, has)
+            ),
+        );
+        diagnostic
+            .fixes
+            .extend(statement.map(|at| self.inside_if(&cond, at)));
+        Some(diagnostic)
+    }
+
+    fn inside_if(&self, cond: &CfgExpr, statement: Span) -> canoa_base::Fix {
+        fix(
+            self.file,
+            format!("Put the statement inside `#if ({cond})`"),
+            false,
+            vec![
+                (
+                    Span::new(statement.start, statement.start),
+                    format!("#if ({cond}) {{ "),
+                ),
+                (Span::new(statement.end, statement.end), " }".into()),
+            ],
+        )
     }
 }

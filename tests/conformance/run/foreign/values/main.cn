@@ -1,0 +1,98 @@
+// Foreign TypeScript values: their operations (interop, section 6.2) and their conversions (section 6.4).
+import { box, maybe, note, later, data, kindOf, seen, Box } from "ts:./lib.ts"
+import * as lib from "ts:./lib.ts"
+import { Date, URLSearchParams, JSON } from "ts:global"
+
+enum Shape { Circle(r: int), Dot }
+type Tree = { label: string, kids: Tree[] }
+type Data = {
+  id: int, name?: string, when: float, shape: Shape, pairs: Map<string, int>, tree: Tree,
+  pos: [int, string], ids: Set<int>, raw: Bytes, failure: Error
+}
+
+const fresh = new lib.Box()
+let current = maybe(true)
+
+fn say(text: string): int {
+  print(text)
+  return text.bytes().length
+}
+
+fn find(n: int): int? {
+  if (n > 0) { return n }
+  return null
+}
+
+fn early(n: int?): string {
+  const text: string = note(n ?? return "early")
+  return `late ${text}`
+}
+
+async fn wait(): int {
+  const n: int = await later(4)
+  await later(1)
+  return n
+}
+
+fn name(flag: bool): string? {
+  return flag ? lib.data.name : "mine"
+}
+
+fn operations() {
+  box.logged = 5
+  box.add(say("one"), say("three"))
+  const v: int = box.logged
+  print(v)
+  box.add(box.v == null ? 1 : 2, find(3) ?? 4)["add"](1)
+  const same: string = box.self<string>("typed")
+  print(same)
+  const all: string[] = seen
+  print(all)
+}
+
+fn chains() {
+  print(maybe(false)?.next!.v == null)
+  const tag = maybe(true)?.tags![1]
+  const text: string? = tag
+  print(text ?? "no tag")
+  print(maybe(false)?.add(say("skipped") + (find(0) ?? 2)) == null)
+  fresh.next = box as Box
+  const up: int = fresh.next!.v
+  print(up)
+  current = fresh
+}
+
+fn conversions() {
+  const d: Data = data
+  print(`${d.id} ${d.name ?? "-"} ${d.when} ${d.shape} ${d.pairs.get("b") ?? 0} ${d.tree.kids[0].label}`)
+  print(`${d.pos[1]} ${d.ids.size} ${d.raw.length} ${d.failure}`)
+  const shape: string = kindOf(Shape.Circle(2))
+  print(shape)
+  const copy: int[] = lib.numbers
+  print(copy)
+}
+
+fn literals() {
+  const text: string = JSON.stringify({ a: 1, list: [1, null, ...box.tags], ...data.pos, inner: { on: true } })
+  print(text)
+  const query = new URLSearchParams({ q: "x y" })
+  const has: bool = query.has("q")
+  print(has)
+  if (query.has("z")) { print("z") } else { print("no z") }
+  if (!query.has("z") && has) { print("both") }
+  print(query.get("z") == null)
+  const day: string = new Date(0).toISOString()
+  print(day)
+}
+
+export async fn main() {
+  operations()
+  chains()
+  conversions()
+  literals()
+  print(early(null))
+  print(early(3))
+  print(await wait())
+  print(name(true) ?? "none")
+  print(name(false) ?? "none")
+}

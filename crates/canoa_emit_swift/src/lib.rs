@@ -472,6 +472,7 @@ impl<'a> File<'a> {
 
     fn type_name(&self, ty: TypeId) -> String {
         match self.ty(ty) {
+            Type::Foreign => unreachable!("V9: a foreign value is only on TypeScript"),
             Type::Param(index) => {
                 return parameter_name(&self.type_params[*index as usize]);
             }
@@ -2481,6 +2482,9 @@ impl<'a> Body<'a> {
 
     fn expr_text(&self, w: &mut CodeWriter, e: &Expr) {
         match &e.kind {
+            ExprKind::Foreign(_) | ExprKind::ToCanoa(_) => {
+                unreachable!("V9: a foreign value is only on TypeScript")
+            }
             ExprKind::Exit(_) => unreachable!("legalize splits expression exits for Swift"),
             ExprKind::Lit(lit) => w.text(&typed_literal(lit, self.base(e.ty))),
             ExprKind::FnRef(item, captures) => {
@@ -3623,6 +3627,7 @@ impl<'a> Body<'a> {
             }
             // spec gap: lowering makes `string(x)` the template `${x}` (section 11.1); these forms give its text.
             Intrinsic::StringConstruct => match self.ty(arg(call, 0).ty) {
+                Type::Foreign => unreachable!("V9: a foreign value is only on TypeScript"),
                 Type::String => self.expr(w, arg(call, 0)),
                 Type::Int | Type::Char => self.call_form(w, "String", args),
                 Type::Fixed(fixed) if fixed.is_whole() => self.call_form(w, "String", args),
@@ -3828,6 +3833,7 @@ impl<'a> Body<'a> {
         match part {
             Part::Text(text) => w.text(&format!("{out}.write({})", string_literal(text))),
             Part::Hole(e) => match self.ty(e.ty) {
+                Type::Foreign => unreachable!("V9: a foreign value is only on TypeScript"),
                 Type::String | Type::Int | Type::Char => {
                     w.text(&format!("{out}.write("));
                     self.expr(w, e);

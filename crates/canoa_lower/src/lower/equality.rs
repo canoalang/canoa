@@ -121,7 +121,7 @@ impl Module<'_> {
     /// Function values and writers have no equality; types that hold one get no helper.
     fn contains_fn(&self, ty: i::TypeId) -> bool {
         match &self.out.types[ty] {
-            i::Type::Fn { .. } | i::Type::TextWriter => true,
+            i::Type::Fn { .. } | i::Type::TextWriter | i::Type::Foreign => true,
             i::Type::Optional(inner) | i::Type::Array(inner) | i::Type::Set(inner) => {
                 self.contains_fn(*inner)
             }

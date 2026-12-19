@@ -1881,12 +1881,7 @@ pub(crate) fn missing_name(
                     format!("`{name}` is a TypeScript type; declare an `extern type` for it."),
                 ));
             }
-            Target::Ts => {
-                return Some(crate::diag::unsupported(
-                    Span::default(),
-                    "A TypeScript value in Canoa code",
-                ));
-            }
+            Target::Ts => unreachable!("a TypeScript name is a value"),
             Target::Rust => "Rust",
             Target::Swift => "Swift",
             Target::Kotlin => "Kotlin",

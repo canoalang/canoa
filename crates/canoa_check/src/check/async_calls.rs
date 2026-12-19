@@ -108,7 +108,7 @@ impl BodyCheck<'_, '_> {
             {
                 return arguments[0];
             }
-            TypeData::Error => return ty,
+            TypeData::Error | TypeData::Foreign => return ty,
             _ if self.is_async_call(operand) => return ty,
             _ => {}
         }
@@ -145,6 +145,9 @@ impl BodyCheck<'_, '_> {
         let ty = self.expr(operand, expected);
         if matches!(self.table.values[ty], TypeData::Error) {
             return ty;
+        }
+        if self.is_foreign(ty) {
+            return self.needs_type(operand);
         }
         if !self.is_async_call(operand) {
             let name = match self.body.exprs[operand] {
