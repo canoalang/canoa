@@ -53,6 +53,7 @@ enum Rt {
     Index,
     ArrayExtreme,
     Entry,
+    EntryAsync,
     TestFail,
     TestFailEqual,
     TestQuote,
@@ -92,6 +93,8 @@ enum Rt {
     Spawn,
     Await,
     All,
+    Monotonic,
+    Sleep,
 }
 
 const RESULT_TYPE: u128 = 1 << 126;
@@ -99,7 +102,7 @@ const ERROR_TYPE: u128 = 1 << 127;
 const WRITER_TYPE: u128 = 1 << 125;
 const TASK_TYPE: u128 = 1 << 124;
 
-const RT_NAMES: [&str; 66] = [
+const RT_NAMES: [&str; 69] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -127,6 +130,7 @@ const RT_NAMES: [&str; 66] = [
     "cn_index",
     "cn_arrExtreme",
     "cn_entry",
+    "cn_entryAsync",
     "cn_failTest",
     "cn_failTestEqual",
     "cn_testQuote",
@@ -166,6 +170,8 @@ const RT_NAMES: [&str; 66] = [
     "cn_spawn",
     "cn_await",
     "cn_all",
+    "cn_monotonic",
+    "cn_sleep",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -289,7 +295,8 @@ fn write_entry_head(writer: &mut CodeWriter, ir: &FileIr, func: &Func) {
     } else {
         public_name(&func.name)
     };
-    writer.text(&format!("export function {entry}("));
+    let waits = if func.is_async { "async " } else { "" };
+    writer.text(&format!("export {waits}function {entry}("));
     for (index, parameter) in func.params.iter().enumerate() {
         if index > 0 {
             writer.text(", ");
@@ -305,10 +312,12 @@ fn write_entry_head(writer: &mut CodeWriter, ir: &FileIr, func: &Func) {
     }
     writer.text(")");
     writer.type_text(|writer| {
-        writer.text(&format!(
-            ": {}",
-            ts_type_in(ir, &ir.types[func.result], &func.type_params)
-        ))
+        let result = ts_type_in(ir, &ir.types[func.result], &func.type_params);
+        writer.text(&if func.is_async {
+            format!(": Promise<{result}>")
+        } else {
+            format!(": {result}")
+        })
     });
 }
 pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
@@ -1334,9 +1343,10 @@ impl<'a> Printer<'a> {
     /// function, then the entry conversion of the result (interop, sections 3.3 and 9.4).
     fn native_body(&self, w: &mut CodeWriter, fx: Fx, func: &Func) {
         let (result, fails) = self.ir.native_result(func);
+        let wait = if func.is_async { "await " } else { "" };
         let raw = |w: &mut CodeWriter| match func.inline_text(Target::Ts) {
             Some(text) => {
-                w.text("(");
+                w.text(&format!("{wait}("));
                 w.mapped(text.origin, |w| w.text(&text.text));
                 w.text(")");
             }
@@ -1347,7 +1357,7 @@ impl<'a> Printer<'a> {
                     .map(|param| spell(&func.locals[param.local].name))
                     .chain(func.own_dictionaries())
                     .collect();
-                w.text(&format!("{}({})", host_name(func), args.join(", ")));
+                w.text(&format!("{wait}{}({})", host_name(func), args.join(", ")));
             }
         };
         let back: Vec<_> = func
@@ -1554,8 +1564,13 @@ impl<'a> Printer<'a> {
         if func.vis == Vis::Public {
             write_entry_head(w, self.ir, func);
             w.text(" { return ");
-            self.rt(w, Rt::Entry);
-            w.text("(() => { ");
+            if func.is_async {
+                self.rt(w, Rt::EntryAsync);
+                w.text("(async () => { ");
+            } else {
+                self.rt(w, Rt::Entry);
+                w.text("(() => { ");
+            }
             for parameter in &func.params {
                 let local = &func.locals[parameter.local];
                 let name = spell(&local.name);
@@ -3013,6 +3028,9 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ResultErr
                     | Intrinsic::TaskWait
                     | Intrinsic::TaskAll
+                    | Intrinsic::TimeNow
+                    | Intrinsic::TimeMonotonic
+                    | Intrinsic::TimeSleep
                     | Intrinsic::CoreTestCheck
                     | Intrinsic::CoreNativeIn
                     | Intrinsic::CellNew
@@ -3918,6 +3936,18 @@ impl<'a> Printer<'a> {
                         Rt::Await
                     } else {
                         Rt::All
+                    },
+                );
+                self.args(w, fx, call);
+            }
+            Intrinsic::TimeNow => w.text("Date.now()"),
+            Intrinsic::TimeMonotonic | Intrinsic::TimeSleep => {
+                self.rt(
+                    w,
+                    if key == Intrinsic::TimeSleep {
+                        Rt::Sleep
+                    } else {
+                        Rt::Monotonic
                     },
                 );
                 self.args(w, fx, call);

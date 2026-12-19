@@ -2,14 +2,20 @@
 // `kotlinx.coroutines`. `project_files` writes it when a module needs it.
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainCoroutineDispatcher
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.cancellation.CancellationException
 
 class CnTask<T> {
@@ -121,6 +127,19 @@ fun cnStartAsync(args: Array<String>, body: suspend () -> Long): Int {
     }
     cnFlush()
     return if (cnUnobserved) 70 else status
+}
+
+/** `time.sleep`; a wait of 0 or less is still an await (CD-prelude-32). */
+suspend fun cnSleep(ms: Long) {
+    if (ms <= 0L) yield() else delay(ms)
+}
+
+/** The scope of the tasks in a library: the dispatcher of the first caller (execution, section 7.8). */
+suspend fun cnLibEnter() {
+    if (CnSup.scope != null) return
+    val d = currentCoroutineContext()[ContinuationInterceptor]
+    val main = d == null || d is MainCoroutineDispatcher || d !is CoroutineDispatcher
+    CnSup.scope = CoroutineScope(SupervisorJob() + (if (main) Dispatchers.Main else d as CoroutineDispatcher))
 }
 
 class CnTestAsync(name: String, file: String, line: Int, @JvmField val run: suspend () -> Unit) {

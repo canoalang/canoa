@@ -2374,6 +2374,27 @@ impl<'a, 'b> Visitor<'a, 'b> {
             self.is(e.ty, Type::Bytes, e.origin);
             return;
         }
+        if matches!(
+            key,
+            Intrinsic::TimeNow | Intrinsic::TimeMonotonic | Intrinsic::TimeSleep
+        ) {
+            let sleep = key == Intrinsic::TimeSleep;
+            require(
+                args.len() == usize::from(sleep) && c.type_args.is_empty(),
+                "V3",
+                e.origin,
+            );
+            for arg in &args {
+                self.is(arg.ty, Type::Int, arg.origin);
+            }
+            let result = match key {
+                Intrinsic::TimeNow => Type::Int,
+                Intrinsic::TimeMonotonic => Type::Float,
+                _ => Type::Void,
+            };
+            self.is(e.ty, result, e.origin);
+            return;
+        }
         if key == Intrinsic::IntParse {
             require(args.len() == 1 && c.type_args.is_empty(), "V3", e.origin);
             self.is(args[0].ty, Type::String, args[0].origin);
@@ -2500,7 +2521,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ResultOk
             | Intrinsic::ResultErr
             | Intrinsic::TaskWait
-            | Intrinsic::TaskAll => {
+            | Intrinsic::TaskAll
+            | Intrinsic::TimeNow
+            | Intrinsic::TimeMonotonic
+            | Intrinsic::TimeSleep => {
                 unreachable!("optional result handled above")
             }
             Intrinsic::IntConstruct

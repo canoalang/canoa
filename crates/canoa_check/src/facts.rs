@@ -299,7 +299,7 @@ pub fn fact_warnings(
             }
             let local = types.local_facts.fns.iter().find(|body| body.key == key)?;
             let text = InitializerText::new(hir, types, init);
-            let effect = text.prints()
+            let effect = text.acts()
                 || local
                     .reads
                     .iter()
@@ -367,11 +367,16 @@ impl<'a> InitializerText<'a> {
             .iter()
             .any(|value| value.start <= span.start && span.end <= value.end)
     }
-    fn prints(&self) -> bool {
+    /// Calls `print` or a clock of `std:time`.
+    fn acts(&self) -> bool {
         self.hir.bodies[self.init].exprs.iter().any(|(id, expr)| {
-            matches!(expr, Expr::Name(name) if self.hir.names.name(*name) == "print")
-                && self.built_in(id)
-                && self.holds(self.hir.index.bodies[self.init].exprs[id])
+            let Expr::Name(name) = expr else {
+                return false;
+            };
+            // `time.now` is one name, with the alias of the import.
+            let name = self.hir.names.name(*name);
+            let acts = name == "print" || name.ends_with(".now") || name.ends_with(".monotonic");
+            acts && self.built_in(id) && self.holds(self.hir.index.bodies[self.init].exprs[id])
         })
     }
 }

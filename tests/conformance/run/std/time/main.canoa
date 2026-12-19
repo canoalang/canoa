@@ -1,0 +1,34 @@
+// The clocks and the sleep of `std:time` (prelude-and-std, section 18.1). No value of a clock is printed.
+import * as time from "std:time"
+
+async fn say(text: string, ms: int): string {
+  await time.sleep(ms)
+  print(text)
+  return text
+}
+
+async fn run(wait: async (ms: int) => void) {
+  await wait(1)
+}
+
+export async fn main() {
+  const start = time.monotonic()
+  const before = time.now()
+  await time.sleep(20)
+  print(time.monotonic() - start >= 20.0)
+  print(time.now() >= before)
+  print(before > 1_700_000_000_000)
+
+  // The order follows the waits, not the order of the tasks.
+  const slow = spawn say("slow", 250)
+  const fast = spawn say("fast", 5)
+  print(await slow + await fast)
+
+  // A wait of 0 or less is still an `await`.
+  await time.sleep(0)
+  await time.sleep(-5)
+  const timer = spawn time.sleep(1)
+  await timer
+  await run(async (ms) => { await time.sleep(ms) })
+  print("end")
+}

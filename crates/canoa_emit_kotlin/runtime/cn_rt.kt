@@ -279,6 +279,11 @@ fun cnTrapLine(e: Throwable): String = when (e) {
     else -> "canoa: trap: foreign exception"
 }
 
+private val cnTimeStart: Long = System.nanoTime()
+
+/** `time.monotonic()`: milliseconds with a fraction since the start of the runtime. */
+fun cnTimeMonotonic(): Double = (System.nanoTime() - cnTimeStart) / 1_000_000.0
+
 /** A local variable that function values share (VAL7). */
 class CnVar<T>(@JvmField var v: T)
 // endregion

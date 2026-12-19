@@ -20,6 +20,8 @@ export declare function cn_isTrap(e: unknown): boolean;
 export declare function cn_isLimit(e: unknown): boolean;
 /** Converts a foreign exception at a native entry, preserving traps and limits. */
 export declare function cn_entry<T>(run: () => T): T;
+/** `cn_entry` for a `public async fn`. */
+export declare function cn_entryAsync<T>(run: () => Promise<T>): Promise<T>;
 export declare function cn_overflowTrap(): never;
 export declare function cn_divTrap(): never;
 export declare function cn_convTrap(): never;
@@ -49,6 +51,9 @@ export declare function cn_spawn<T>(start: () => T | Promise<T>): CnTask<T>;
 export declare function cn_await<T>(t: CnTask<T>): Promise<T>;
 export declare function cn_all<T>(ts: readonly CnTask<T>[]): Promise<T[]>;
 export declare function cn_waitAll(): Promise<void>;
+/** `time.sleep`: `ms <= 0` still waits for one timer turn, and a long wait runs in steps (CD-prelude-32). */
+export declare function cn_sleep(ms: number): Promise<void>;
+export declare function cn_monotonic(): number;
 export declare function cn_unreachable(): never;
 export declare function cn_strCount(s: string): number;
 export declare function cn_strChars(s: string): number[];

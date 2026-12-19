@@ -524,9 +524,6 @@ impl<'a> Builder<'a> {
             self.later(node, "An `extern fn` of an `impl`");
         }
         let is_async = self.token(node, K::AsyncKw).is_some();
-        if user && is_async && (is_extern || vis == Vis::Public) {
-            self.later(node, "An `async` function at the native boundary");
-        }
         let type_params = match self.child(node, |k| k == K::TypeParamList) {
             Some(list) => self.type_params(list),
             None => Vec::new(),
@@ -2038,7 +2035,8 @@ impl<'a> Builder<'a> {
         let names = if self.token(node, K::LBrace).is_some() {
             ImportNames::Names(self.import_specs(node))
         } else if self.token(node, K::Star).is_some() {
-            if spec.starts_with("std:") {
+            // `std:time` is the first `std` module with declarations.
+            if spec.starts_with("std:") && spec != "std:time" {
                 self.later(node, "A `std` module");
             }
             ImportNames::All(self.alias(node))

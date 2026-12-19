@@ -27,7 +27,8 @@ pub(crate) const USED: u64 = 1;
 pub const TASK: u64 = 1 << 1;
 
 #[cfg(test)]
-#[allow(dead_code)]
+// The runtime of a program reads the clock; the compiler does not.
+#[allow(dead_code, clippy::disallowed_types)]
 #[path = "../runtime/cn_rt.rs"]
 mod cn_rt;
 

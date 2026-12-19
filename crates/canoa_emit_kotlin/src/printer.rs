@@ -99,7 +99,8 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
 /// `print_api` print it with this one function (`toolchain/ir.md`, section 12.7).
 pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
     format!(
-        "fun {}{}{}",
+        "{}fun {}{}{}",
+        if func.is_async { "suspend " } else { "" },
         camel(&raw(&func.name)),
         params(ir, func),
         result(ir, &ir.types[func.result])
@@ -1109,7 +1110,13 @@ impl Printer<'_> {
             self.need(ENTRY);
             w.text(&entry_head(self.ir, func));
             w.text(&format!(
-                " = cnEntry {{ {}cn_b_{}(",
+                " = cnEntry {{ {}{}cn_b_{}(",
+                if func.is_async {
+                    self.need(ASYNC);
+                    "cnLibEnter(); "
+                } else {
+                    ""
+                },
                 if func.method { "this." } else { "" },
                 raw(&func.name)
             ));
@@ -2586,7 +2593,10 @@ impl Printer<'_> {
             | Intrinsic::ResultOk
             | Intrinsic::ResultErr
             | Intrinsic::TaskWait
-            | Intrinsic::TaskAll => Shape::Call,
+            | Intrinsic::TaskAll
+            | Intrinsic::TimeNow
+            | Intrinsic::TimeMonotonic
+            | Intrinsic::TimeSleep => Shape::Call,
         }
     }
 
@@ -3341,6 +3351,14 @@ impl Printer<'_> {
                 } else {
                     "cnAll("
                 });
+                self.expr(w, fx, arg(call, 0));
+                w.text(")");
+            }
+            Intrinsic::TimeNow => w.text("System.currentTimeMillis()"),
+            Intrinsic::TimeMonotonic => w.text("cnTimeMonotonic()"),
+            Intrinsic::TimeSleep => {
+                self.need(ASYNC);
+                w.text("cnSleep(");
                 self.expr(w, fx, arg(call, 0));
                 w.text(")");
             }

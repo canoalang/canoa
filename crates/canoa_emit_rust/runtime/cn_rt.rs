@@ -63,6 +63,30 @@ pub fn cn_entry<T>(run: impl FnOnce() -> T) -> T {
     }
 }
 
+/// `cn_entry` around each poll of a `public async fn`.
+pub async fn cn_entry_async<F: std::future::Future>(body: F) -> F::Output {
+    let mut body = std::pin::pin!(body);
+    std::future::poll_fn(move |cx| cn_entry(|| body.as_mut().poll(cx))).await
+}
+
+/// `time.now()`: whole milliseconds since 1970, rounded down.
+pub fn now() -> i64 {
+    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(after) => after.as_millis() as i64,
+        Err(before) => -(before.duration().as_nanos().div_ceil(1_000_000) as i64),
+    }
+}
+
+/// `time.monotonic()`: milliseconds since the first call.
+pub fn monotonic() -> f64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f64()
+        * 1000.0
+}
+
 /// `assert(condition, message)` outside a `test` block: the trap `assertion failed`. The message
 /// is never written (ERR2).
 pub fn assert(condition: bool, _message: &str) {

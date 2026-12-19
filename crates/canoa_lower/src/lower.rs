@@ -8168,6 +8168,9 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "set.values" => i::Intrinsic::SetValues,
         "result.ok" => i::Intrinsic::ResultOk,
         "task.all" => i::Intrinsic::TaskAll,
+        "time.now" => i::Intrinsic::TimeNow,
+        "time.monotonic" => i::Intrinsic::TimeMonotonic,
+        "time.sleep" => i::Intrinsic::TimeSleep,
         "result.err" => i::Intrinsic::ResultErr,
         _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),
     }

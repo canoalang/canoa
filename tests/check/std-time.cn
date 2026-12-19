@@ -1,0 +1,15 @@
+// The module `std:time`: its names and its await rules (STD4).
+import * as time from "std:time"
+import { now } from "std:time" //~ std-named-import
+
+fn wrong() {
+  time.sleep(1) //~ ts-floating-call
+  print(time.today()) //~ name-not-exported
+}
+
+export async fn main() {
+  await time.now() //~ await-operand
+  time.sleep(5) //~ ts-floating-call
+  await time.sleep(1.5) //~ type-mismatch
+  wrong()
+}

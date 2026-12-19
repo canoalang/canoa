@@ -1619,8 +1619,12 @@ impl<'a> Body<'a> {
     fn native_entry(&self, w: &mut CodeWriter) {
         self.function_head(w);
         w.text(" { ");
-        w.text(&self.rt("cn_entry"));
-        w.text("(|| { ");
+        let (entry, end) = if self.func.is_async {
+            ("cn_entry_async(async { ", ".await }).await }")
+        } else {
+            ("cn_entry(|| { ", " }) }")
+        };
+        w.text(&self.rt(entry));
         for (index, parameter) in self.func.params.iter().enumerate() {
             if index == 0 && self.func.method {
                 continue;
@@ -1666,7 +1670,8 @@ impl<'a> Body<'a> {
                 w.text(".to_owned()");
             }
         }
-        w.text(") }) }");
+        w.text(")");
+        w.text(end);
         w.newline();
     }
 
@@ -1718,7 +1723,8 @@ impl<'a> Body<'a> {
                         .map(|param| public_name(&self.local(param.local).name))
                         .collect();
                     let name = ident(&canoa_base::native_snake_name(self.func.host_name()));
-                    w.text(&format!("crate::host::{name}({})", args.join(", ")));
+                    let wait = if self.func.is_async { ".await" } else { "" };
+                    w.text(&format!("crate::host::{name}({}){wait}", args.join(", ")));
                 }
             }
             if !held {
@@ -2978,6 +2984,9 @@ impl<'a> Body<'a> {
             | Intrinsic::ResultOk
             | Intrinsic::ResultErr
             | Intrinsic::TaskWait
+            | Intrinsic::TimeNow
+            | Intrinsic::TimeMonotonic
+            | Intrinsic::TimeSleep
             | Intrinsic::TaskAll => true,
         }
     }
@@ -4622,6 +4631,14 @@ impl<'a> Body<'a> {
                 } else {
                     "cn_all("
                 }));
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(")");
+            }
+            Intrinsic::TimeNow => w.text(&self.rt("now()")),
+            Intrinsic::TimeMonotonic => w.text(&self.rt("monotonic()")),
+            Intrinsic::TimeSleep => {
+                self.m.uses_tasks.set(true);
+                w.text(&self.rt("sleep("));
                 self.expr(w, arg(call, 0), At::Any, Want::View);
                 w.text(")");
             }

@@ -1,0 +1,55 @@
+// Async native functions: each result kind, a callback, a native failure and a task.
+extern async fn same(value: int): int {
+  ts`Promise.resolve(value)`
+  rust`async { value }.await`
+  swift`value`
+  kotlin`value`
+}
+
+extern async fn title(name: string?): string? {
+  ts`name === undefined ? null : name + "!"`
+  rust`name.map(|text| format!("{text}!"))`
+  swift`name.map { $0 + "!" }`
+  kotlin`name?.let { it + "!" }`
+}
+
+extern async fn tick() {
+  ts`await Promise.resolve()`
+  rust`()`
+  swift`await Task.yield()`
+  kotlin`Unit`
+}
+
+extern async fn twice(n: u8, change: async (n: u8) => u8): u8 {
+  ts`await change(await change(n))`
+  rust`change(change(n).await).await`
+  swift`await change(await change(n))`
+  kotlin`change(change(n))`
+}
+
+extern async fn parse(text: string): Result<int, Error> {
+  ts`(() => { if (text === "") throw new Error("empty"); return Promise.reject(new Error("rejected " + text)); })()`
+  rust`if text.is_empty() { Err("empty") } else { Err("rejected") }`
+  swift`{ () throws -> Int in throw CancellationError() }()`
+  kotlin`throw IllegalStateException(text)`
+}
+
+async fn failed(text: string): bool {
+  const result = await parse(text)
+  return match (result) {
+    .Ok(_) => false,
+    .Err(_) => true,
+  }
+}
+
+export async fn main() {
+  print(await same(4))
+  print(await title("a"))
+  print(await title(null))
+  await tick()
+  const task = spawn same(7)
+  print(await task)
+  print(await twice(1, async (n) => n + 1))
+  print(await failed(""))
+  print(await failed("x"))
+}

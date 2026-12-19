@@ -1,0 +1,12 @@
+// A clock read by an initializer runs at the first use of the name (VAL8).
+import * as time from "std:time"
+
+const started = time.now() //~ initializer-effect
+const origin = time.monotonic() //~ initializer-effect
+const read = () => time.now()
+
+export fn main() {
+  print(started > 0)
+  print(origin >= 0.0)
+  print(read() > 0)
+}

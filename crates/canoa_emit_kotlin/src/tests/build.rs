@@ -192,6 +192,9 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         Intrinsic::FixedConstruct | Intrinsic::FixedWrap | Intrinsic::FixedDiv => {
             panic!("the call names its fixed width")
         }
+        Intrinsic::TimeNow => INT,
+        Intrinsic::TimeMonotonic => FLOAT,
+        Intrinsic::TimeSleep => VOID,
         Intrinsic::ResultOk | Intrinsic::ResultErr | Intrinsic::TaskWait | Intrinsic::TaskAll => {
             panic!("an argument gives the result type")
         }

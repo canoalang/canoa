@@ -1874,6 +1874,39 @@ extension CnSet: CnShow where T: CnShow {
     return out
 }
 
+// `time.sleep`; a wait of 0 or less is still an await, and a long wait runs in steps (CD-prelude-32).
+@MainActor public func cnSleep(_ ms: Int) async {
+    if ms <= 0 {
+        await _Concurrency.Task.yield()
+        return cnResumed()
+    }
+    var left = ms
+    while left > 0 {
+        let step = Swift.min(left, 1_000_000_000)
+        try? await _Concurrency.Task.sleep(nanoseconds: UInt64(step) * 1_000_000)
+        left -= step
+    }
+    cnResumed()
+}
+
+nonisolated private func cnClock(_ clock: clockid_t) -> timespec {
+    var time = timespec()
+    clock_gettime(clock, &time)
+    return time
+}
+
+// `time.now()`: whole milliseconds since 1970, rounded down.
+nonisolated public func cnNow() -> Int {
+    let time = cnClock(CLOCK_REALTIME)
+    return Int(time.tv_sec) * 1000 + Int(time.tv_nsec) / 1_000_000
+}
+
+// `time.monotonic()`: milliseconds with a fraction.
+nonisolated public func cnMonotonic() -> Double {
+    let time = cnClock(CLOCK_MONOTONIC)
+    return Double(time.tv_sec) * 1000 + Double(time.tv_nsec) / 1_000_000
+}
+
 @MainActor public func cnWaitAll() async {
     while let h = cnLive.values.first {
         await h.value

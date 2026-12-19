@@ -486,7 +486,10 @@ impl Checks<'_> {
             })
             .collect();
         let called = self.call(inner, args);
-        let called = expr(i::ExprKind::Call(called), func.result, origin);
+        let mut called = expr(i::ExprKind::Call(called), func.result, origin);
+        if func.is_async {
+            called = expr(i::ExprKind::Await(Box::new(called)), func.result, origin);
+        }
         if self.wraps(func.result, Way::In) {
             self.give(called, Way::In, &mut func.locals, &mut stmts, origin);
         } else if func.result == VOID {

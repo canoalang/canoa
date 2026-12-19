@@ -1,3 +1,10 @@
 // std/time.canoa: the module std:time
-// M1 declares nothing here (architecture, section 20.1, point 5). The full text is appendix B.2 of
-// `language/prelude-and-std.md`.
+
+@intrinsic("time.now")
+export fn now(): int
+
+@intrinsic("time.monotonic")
+export fn monotonic(): float
+
+@intrinsic("time.sleep")
+export async fn sleep(ms: int)

@@ -6,7 +6,7 @@
 const cn_process = globalThis.process;
 let cn_fsModule;
 /** The server retry buffer; a non-isolated browser does not expose `SharedArrayBuffer`. */
-let cn_sleep;
+let cn_sleeper;
 /** Writes every byte to the file descriptor; waits 1 ms after `EAGAIN`; ignores any other error (STR7). */
 function cn_write(fd, bytes) {
     const fs = (cn_fsModule ??= cn_process.getBuiltinModule("node:fs"));
@@ -17,7 +17,7 @@ function cn_write(fd, bytes) {
         catch (e) {
             if (e?.code !== "EAGAIN")
                 return;
-            Atomics.wait((cn_sleep ??= new Int32Array(new SharedArrayBuffer(4))), 0, 0, 1);
+            Atomics.wait((cn_sleeper ??= new Int32Array(new SharedArrayBuffer(4))), 0, 0, 1);
         }
     }
 }
@@ -144,6 +144,15 @@ export function cn_entry(run) {
         if (cn_isTrap(error) || cn_isLimit(error))
             throw error;
         return cn_trap("foreign exception");
+    }
+}
+/** `cn_entry` for a `public async fn`. */
+export async function cn_entryAsync(run) {
+    try {
+        return await run();
+    }
+    catch (error) {
+        return cn_entry(() => { throw error; });
     }
 }
 export function cn_overflowTrap() {
@@ -337,6 +346,18 @@ export async function cn_all(ts) {
 }
 export function cn_waitAll() {
     return cn_live === 0 ? Promise.resolve() : new Promise((resolve) => { cn_idle.push(() => resolve()); });
+}
+/** `time.sleep`: `ms <= 0` still waits for one timer turn, and a long wait runs in steps (CD-prelude-32). */
+export function cn_sleep(ms) {
+    return new Promise((resolve) => { cn_timeout(resolve, cn_monotonic() + ms); });
+}
+/** A timer can end a fraction of a millisecond early on the clock of `monotonic`, so the end is tested. */
+function cn_timeout(done, end) {
+    const left = Math.min(Math.max(Math.ceil(end - cn_monotonic()), 0), 2147483647);
+    setTimeout(() => (cn_monotonic() < end ? cn_timeout(done, end) : done()), left);
+}
+export function cn_monotonic() {
+    return performance.now();
 }
 export function cn_unreachable() {
     throw new Error("canoa: unreachable");

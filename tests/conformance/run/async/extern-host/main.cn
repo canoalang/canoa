@@ -1,0 +1,22 @@
+// Async functions of the host project, and the isolate that goes on after each wait.
+extern async fn loadNote(id: int): string?
+extern async fn storeNote(text: string): Result<int, Error>
+
+let loads = 0
+
+async fn load(id: int): string {
+  const note = await loadNote(id)
+  loads += 1
+  return note ?? "none"
+}
+
+export async fn main() {
+  const first = spawn load(1)
+  const second = spawn load(2)
+  print(await first)
+  print(await second)
+  print(loads)
+  print(await storeNote("text"))
+  const failed = await storeNote("")
+  print(failed.err() != null)
+}

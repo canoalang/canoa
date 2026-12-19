@@ -21,8 +21,11 @@ public fn next_char(value: char): char { return char(value.code + 1) }
 public fn summary(data: Bytes): Bytes { return Bytes.from([u8(data.length), data[0]]) }
 public fn same_bytes(data: Bytes): Bytes { return data }
 public fn ping() { print("ready") }
+public async fn fetch_note(id: int): string { return await note(id) }
+public async fn fetch_first(data: Bytes): u8 { return data[0] }
+async fn note(id: int): string { return `note ${id}` }
 '''
-EXPECTED = 'ready\nHello, Ada\n42\n1.5\ntrue\n255 -3 4000000000 -5 18446744073709551615\n0\n0.05000000074505806\n98\n2 7 9\n'
+EXPECTED = 'ready\nHello, Ada\n42\n1.5\ntrue\n255 -3 4000000000 -5 18446744073709551615\n0\n0.05000000074505806\n98\n2 7 9\nnote 7\n'
 
 
 def check(binary, node, rustc, swiftc, java, kotlin_lib, targets):
@@ -40,7 +43,7 @@ def check(binary, node, rustc, swiftc, java, kotlin_lib, targets):
             if target == 'ts':
                 entry = output / 'Entry.mjs'
                 entry.write_text(r'''import assert from "node:assert/strict";
-import { greetPerson, identityString, sum, ratio, choose, ping, mix, grow, half, nextChar, summary, sameBytes } from "./src/api.cn.ts";
+import { greetPerson, identityString, sum, ratio, choose, ping, mix, grow, half, nextChar, summary, sameBytes, fetchNote, fetchFirst } from "./src/api.cn.ts";
 for (const value of [1.5, NaN, Infinity, 9007199254740992]) {
   assert.throws(() => sum(value, 0), error => error[Symbol.for("canoa.trap")] === true && error.message.includes("conversion out of range"));
 }
@@ -53,6 +56,8 @@ for (const bad of [[256,0,0,0n,0n],[1.5,0,0,0n,0n],[0,-32769,0,0n,0n],[0,0,-1,0n
 assert.ok(Object.is(sum(-0, -0), 0)); assert.equal(mix(-0, -0, -0, 0n, 0n), "0 0 0 0 0");
 console.log(mix(255, -3, 4000000000, -5n, 18446744073709551615n)); console.log(String(grow(18446744073709551615n))); console.log(half(0.1)); console.log(nextChar(97)); console.log([...summary(new Uint8Array([7, 8])), sameBytes(new Uint8Array([9]))[0]].join(" "));
 for (const bad of [0xD800, 0x110000, -1, 97.5, "a"]) assert.throws(() => nextChar(bad), error => error.message.includes("invalid char"));
+console.log(await fetchNote(7));
+for (const call of [() => fetchNote(1.5), () => fetchFirst(new Uint8Array([]))]) await assert.rejects(call, error => error[Symbol.for("canoa.trap")] === true);
 ''', encoding='utf-8')
                 actual = run([node, entry], output)
             elif target == 'rust':
@@ -66,6 +71,18 @@ fn main() {
     canoa::api::ping(); println!("{}", canoa::api::greet_person("Ada")); println!("{}", canoa::api::sum(20,22)); println!("{}", canoa::api::ratio(3.0)); println!("{}", canoa::api::choose(false));
     println!("{}", canoa::api::mix(255, -3, 4000000000, -5, u64::MAX)); println!("{}", canoa::api::grow(u64::MAX)); println!("{}", canoa::api::half(0.1) as f64); println!("{}", canoa::api::next_char('a') as u32);
     let data = canoa::api::summary(&[7, 8]); println!("{} {} {}", data[0], data[1], canoa::api::same_bytes(&[9])[0]);
+    println!("{}", now(canoa::api::fetch_note(7)));
+    for call in [|| { now(canoa::api::fetch_note(i64::MAX)); }, || { now(canoa::api::fetch_first(&[])); }] {
+        let trap = std::panic::catch_unwind(call).unwrap_err();
+        assert!(trap.is::<canoa::cn_rt::CnTrap>());
+    }
+}
+fn now<T>(body: impl std::future::Future<Output = T>) -> T {
+    let mut body = std::pin::pin!(body);
+    match body.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+        std::task::Poll::Ready(value) => value,
+        std::task::Poll::Pending => panic!("no wait was expected"),
+    }
 }
 ''', encoding='utf-8')
                 program = output / ('entry.exe' if os.name == 'nt' else 'entry')
@@ -74,11 +91,12 @@ fn main() {
             elif target == 'swift':
                 entry = output / 'entry.swift'
                 entry.write_text('''import Foundation
-@main struct Entry { @MainActor static func main() {
+@main struct Entry { @MainActor static func main() async {
     if CommandLine.arguments.contains("--invalid-int") { _ = sum(Int.max, 0); fatalError("invalid integer was accepted") }
     precondition(identityString("Ada") == "Ada");
     ping(); print(greetPerson("Ada")); print(sum(20,22)); print(ratio(3)); print(choose(false))
     print(mix(255, -3, 4000000000, -5, UInt64.max)); print(grow(UInt64.max)); print(Double(half(0.1))); print(nextChar("a").value); print(summary([7, 8])[0], summary([7, 8])[1], sameBytes([9])[0])
+    print(await fetchNote(7))
 } }
 ''', encoding='utf-8')
                 program = output / 'entry'
@@ -108,6 +126,11 @@ fn main() {
     println(example.api.mix(255u, -3, 4000000000u, -5L, ULong.MAX_VALUE)); println(example.api.grow(ULong.MAX_VALUE)); println(example.api.half(0.1f).toDouble()); println(example.api.nextChar(97))
     val data = example.api.summary(byteArrayOf(7, 8)); println("${data[0]} ${data[1]} ${example.api.sameBytes(byteArrayOf(9))[0]}")
     check(runCatching { example.api.nextChar(0xD800) }.exceptionOrNull()?.message == "canoa: trap: invalid char")
+    kotlinx.coroutines.runBlocking {
+        println(example.api.fetchNote(7L))
+        check(runCatching { example.api.fetchNote(Long.MAX_VALUE) }.exceptionOrNull()?.message == "canoa: trap: conversion out of range")
+        check(runCatching { example.api.fetchFirst(byteArrayOf()) }.exceptionOrNull()?.message == "canoa: trap: index out of range")
+    }
 }
 ''', encoding='utf-8')
                 classes = output / 'classes'

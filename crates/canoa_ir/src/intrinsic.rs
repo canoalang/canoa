@@ -151,6 +151,9 @@ pub enum Intrinsic {
     /// `await t` of a `Task`.
     TaskWait,
     TaskAll,
+    TimeNow,
+    TimeMonotonic,
+    TimeSleep,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -224,6 +227,9 @@ const fn global(key: &'static str, params: &'static [ParamInfo], effect: Effect)
 
 static TASK_WAIT: IntrinsicInfo = global("task.wait", &[PLAIN], Effect::Effect);
 static TASK_ALL: IntrinsicInfo = global("task.all", &[PLAIN], Effect::Effect);
+static TIME_NOW: IntrinsicInfo = global("time.now", &[], Effect::Effect);
+static TIME_MONOTONIC: IntrinsicInfo = global("time.monotonic", &[], Effect::Effect);
+static TIME_SLEEP: IntrinsicInfo = global("time.sleep", &[PLAIN], Effect::Effect);
 static CORE_PRINT: IntrinsicInfo = global("core.print", &[PLAIN], Effect::Effect);
 static CORE_ASSERT: IntrinsicInfo = global("core.assert", &[PLAIN, PLAIN], Effect::MayTrap);
 static CORE_NATIVE_IN: IntrinsicInfo = global("core.nativeIn", &[PLAIN], Effect::MayTrap);
@@ -959,6 +965,9 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::ResultErr => &RESULT_ERR,
         Intrinsic::TaskWait => &TASK_WAIT,
         Intrinsic::TaskAll => &TASK_ALL,
+        Intrinsic::TimeNow => &TIME_NOW,
+        Intrinsic::TimeMonotonic => &TIME_MONOTONIC,
+        Intrinsic::TimeSleep => &TIME_SLEEP,
     }
 }
 
@@ -967,7 +976,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 139] = [
+    const ALL: [Intrinsic; 142] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -1107,6 +1116,9 @@ mod tests {
         I::ResultErr,
         I::TaskWait,
         I::TaskAll,
+        I::TimeNow,
+        I::TimeMonotonic,
+        I::TimeSleep,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.

@@ -327,14 +327,15 @@ mod tests {
         );
         ws.set_text(
             "src/host.cn",
-            r#"extern async fn hosted():int;test "host" {assert(true)}"#.into(),
+            r#"import * as json from "std:json";extern fn hosted():int;test "host" {assert(true)}"#
+                .into(),
         );
         let built = emit(&ws.snapshot());
         assert!(
             built
                 .diagnostics
                 .iter()
-                .any(|(_, d)| d.code.0 == 2699 && d.message.contains("async")),
+                .any(|(_, d)| d.code.0 == 2699 && d.message.contains("`std` module")),
             "{:?}",
             built.diagnostics
         );
