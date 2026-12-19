@@ -1,0 +1,31 @@
+// A value of an `extern type` is a handle: a second binding names the same native object (interop, section 3.10).
+export extern type Counter {
+  ts`{ count: number }`
+  rust`std::rc::Rc<std::cell::Cell<i64>>`
+  swift`CounterBox`
+  kotlin`java.util.concurrent.atomic.AtomicLong`
+}
+
+swift`
+final class CounterBox {
+    var count = 0
+}`
+
+export extern fn create(): Counter {
+  ts`{ count: 0 }`
+  rust`std::rc::Rc::new(std::cell::Cell::new(0))`
+  swift`CounterBox()`
+  kotlin`java.util.concurrent.atomic.AtomicLong()`
+}
+export extern fn add(counter: Counter, amount: int): int {
+  ts`counter.count += amount`
+  rust`{ counter.set(counter.get() + amount); counter.get() }`
+  swift`{ counter.count += amount; return counter.count }()`
+  kotlin`counter.addAndGet(amount)`
+}
+export extern fn find(counters: Counter[], at: int): Counter? {
+  ts`counters[at]`
+  rust`counters.get(at as usize).cloned()`
+  swift`at < counters.count ? counters[at] : nil`
+  kotlin`counters.getOrNull(at.toInt())`
+}

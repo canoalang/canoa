@@ -14,6 +14,13 @@ impl BodyCheck<'_, '_> {
     pub(super) fn ordering_problem(&mut self, ty: TypeId) -> Option<String> {
         self.capability_problem(ty, true)
     }
+    fn fields_of(&mut self, ty: TypeId) -> Vec<(TypeId, Option<Part>)> {
+        self.record_fields(ty)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(name, ty, _)| (ty, Some(Part::Field(name))))
+            .collect()
+    }
     fn capability_problem(&mut self, ty: TypeId, ordered: bool) -> Option<String> {
         let capability = if ordered { "Comparable" } else { "Equatable" };
         let operation = if ordered { "order" } else { "equality" };
@@ -91,16 +98,17 @@ impl BodyCheck<'_, '_> {
                         })
                         .collect()
                 }
-                TypeData::Named(..) | TypeData::Shape(_) => self
-                    .record_fields(ty)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|(name, ty, _)| (ty, Some(Part::Field(name))))
-                    .collect(),
+                TypeData::Named(def, _)
+                    if !matches!(self.sigs.defs[&def].kind, DefKind::ExternType { .. }) =>
+                {
+                    self.fields_of(ty)
+                }
+                TypeData::Shape(_) => self.fields_of(ty),
                 kind => {
                     let mut reason = match kind {
                         TypeData::Fn { .. } => "it is a function".to_string(),
                         TypeData::Foreign => "it is a foreign value".to_string(),
+                        TypeData::Named(..) => "it is an `extern type`".to_string(),
                         TypeData::Param(_) => {
                             format!("it is a type parameter without `{capability}`")
                         }

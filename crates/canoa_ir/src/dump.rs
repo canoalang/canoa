@@ -37,6 +37,18 @@ pub fn dump(ir: &FileIr) -> String {
                 ));
                 continue;
             }
+            if let DeclKind::Foreign { entries } = &declaration.kind {
+                out.push_str(&format!(
+                    "{}extern type {} {{",
+                    vis(declaration.vis),
+                    name(&declaration.name)
+                ));
+                for entry in entries {
+                    out.push_str(&format!(" {}`{}`", entry.target.word(), entry.text.text));
+                }
+                out.push_str(" }\n");
+                continue;
+            }
             let DeclKind::Record { fields } = &declaration.kind else {
                 unreachable!()
             };

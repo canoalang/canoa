@@ -90,11 +90,13 @@ impl Model<'_> {
             )
         };
         let mut result = match &self.ir.decls[decl].kind {
-            DeclKind::Opaque => Formula::Known(if self.mode == Analysis::Class {
-                TypeClass::SharedHeap as u8
-            } else {
-                1
-            }),
+            DeclKind::Opaque | DeclKind::Foreign { .. } => {
+                Formula::Known(if self.mode == Analysis::Class {
+                    TypeClass::SharedHeap as u8
+                } else {
+                    1
+                })
+            }
             DeclKind::Record { fields: parts } => fields(parts),
             DeclKind::Enum { variants, .. } if self.mode == Analysis::Values => {
                 Formula::Any(variants.iter().map(|v| fields(&v.fields)).collect())

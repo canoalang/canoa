@@ -1155,6 +1155,7 @@ fn written_type_in(
                                         DefKind::Opaque { .. }
                                             | DefKind::Record { .. }
                                             | DefKind::Enum { .. }
+                                            | DefKind::ExternType { .. }
                                     )
                                 ) =>
                             {

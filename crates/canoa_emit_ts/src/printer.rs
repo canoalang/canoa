@@ -685,7 +685,7 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                 body.newline();
                 printer.type_declaration(&mut body, declaration);
                 match &declaration.kind {
-                    canoa_ir::DeclKind::Opaque => {}
+                    canoa_ir::DeclKind::Opaque | canoa_ir::DeclKind::Foreign { .. } => {}
                     canoa_ir::DeclKind::Record { fields } => {
                         types.extend(fields.iter().map(|field| field.ty))
                     }
@@ -1424,6 +1424,21 @@ impl<'a> Printer<'a> {
         if matches!(declaration.kind, canoa_ir::DeclKind::Opaque)
             || matches!(declaration.name, Name::Made(canoa_ir::MadeName::Result))
         {
+            return;
+        }
+        if matches!(declaration.kind, canoa_ir::DeclKind::Foreign { .. }) {
+            let export = if declaration.vis == Vis::Private {
+                ""
+            } else {
+                "export "
+            };
+            for entry in declaration.kind.foreign(Target::Ts) {
+                w.type_text(|w| {
+                    w.text(&format!("{export}type {} = ", spell(&declaration.name)));
+                    w.mapped(entry.text.origin, |w| w.text(&entry.text.text));
+                    w.text(";");
+                });
+            }
             return;
         }
         if let canoa_ir::DeclKind::Enum { variants, .. } = &declaration.kind {

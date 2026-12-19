@@ -382,7 +382,7 @@ impl<'a> Builder<'a> {
             }
             K::TypeDecl => self.type_decl(node),
             K::EnumDecl => self.enum_decl(node),
-            K::ExternTypeDecl => self.other_decl(node, "An `extern type` declaration"),
+            K::ExternTypeDecl => self.extern_type(node),
             K::TestDecl if self.cfg != CfgExpr::True => self.later(node, "A `test` under `#if`"),
             K::TestDecl => self.test_decl(node),
             K::RawBlock => self.raw_block(node),
@@ -1806,31 +1806,64 @@ impl<'a> Builder<'a> {
         );
     }
 
-    /// An alias or extern type outside the implemented forms. The summary keeps its name.
+    /// An `extern type` exists in the configurations of its `#if` branches whose target has an entry
+    /// (interop, section 3.10).
+    fn extern_type(&mut self, node: NodeId) {
+        let span = self.span(node);
+        let vis = self.vis(node);
+        let (name, name_text) = self.decl_name(node);
+        let entries = self.raw_entries(node, "type", &name_text).into_vec();
+        let targets = entries
+            .iter()
+            .map(|entry| CfgExpr::Name(canoa_base::CfgName::Target(entry.target)))
+            .reduce(|any, target| CfgExpr::Or(Box::new(any), Box::new(target)));
+        let cfg = match targets {
+            // A body with no entry of a known target has its own error.
+            None => self.cfg.clone(),
+            Some(_) if entries.len() == canoa_base::Target::ALL.len() => self.cfg.clone(),
+            Some(targets) if self.cfg == CfgExpr::True => targets,
+            Some(targets) => CfgExpr::And(Box::new(self.cfg.clone()), Box::new(targets)),
+        };
+        let decl = self.push_decl(DeclSig {
+            name: name_text,
+            vis,
+            cfg: cfg.clone(),
+            owner: None,
+            intrinsic: None,
+            kind: DeclKind::ExternType {
+                entries: entries
+                    .iter()
+                    .map(|entry| (entry.target, entry.text.clone()))
+                    .collect(),
+            },
+        });
+        self.push_item(
+            Item {
+                name,
+                vis,
+                cfg,
+                decl: Some(decl),
+                parent: None,
+                attrs: Vec::new(),
+                kind: ItemKind::ExternType { entries },
+            },
+            span,
+        );
+    }
+
+    /// An alias outside the implemented forms. The summary keeps its name.
     fn other_decl(&mut self, node: NodeId, what: &str) {
         let span = self.span(node);
         self.later(node, what);
         let vis = self.vis(node);
         let (name, name_text) = self.decl_name(node);
-        let (kind, decl_kind) = match self.kind(node) {
-            K::ExternTypeDecl => (
-                ItemKind::ExternType {
-                    entries: Vec::new(),
-                },
-                DeclKind::ExternType {
-                    entries: Vec::new(),
-                },
-            ),
-            _ => (
-                ItemKind::Record {
-                    type_params: Vec::new(),
-                    fields: Vec::new(),
-                },
-                DeclKind::Record {
-                    type_params: Vec::new(),
-                    fields: Vec::new(),
-                },
-            ),
+        let kind = ItemKind::Record {
+            type_params: Vec::new(),
+            fields: Vec::new(),
+        };
+        let decl_kind = DeclKind::Record {
+            type_params: Vec::new(),
+            fields: Vec::new(),
         };
         let decl = self.push_decl(DeclSig {
             name: name_text,

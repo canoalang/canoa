@@ -84,7 +84,9 @@ pub(crate) fn lower(
             continue;
         }
         let kind = match &sigs.defs[def].kind {
-            h::DefKind::Record { .. } | h::DefKind::Enum { .. } => i::ReExportKind::Type,
+            h::DefKind::Record { .. } | h::DefKind::Enum { .. } | h::DefKind::ExternType { .. } => {
+                i::ReExportKind::Type
+            }
             // Every use of an alias has its target; the module prints no alias.
             h::DefKind::Alias { .. } => continue,
             h::DefKind::Const(_) if facts.constants.contains(def) => i::ReExportKind::Value,
@@ -130,6 +132,10 @@ pub(crate) fn lower(
             if options.tests {
                 index += 1;
             }
+        }
+        if matches!(item.kind, h::ItemKind::ExternType { .. }) {
+            index += u32::from(!kept.again);
+            continue;
         }
         let fields = match &item.kind {
             h::ItemKind::Record { fields, .. } => Some(fields.as_slice()),
@@ -238,7 +244,7 @@ pub(crate) fn lower(
     for (id, kept) in &kept {
         if matches!(
             hir.items[*id].kind,
-            h::ItemKind::Record { .. } | h::ItemKind::Enum { .. }
+            h::ItemKind::Record { .. } | h::ItemKind::Enum { .. } | h::ItemKind::ExternType { .. }
         ) {
             ctx.declaration(kept.def.expect("record declaration"));
         }
@@ -309,6 +315,25 @@ pub(crate) fn lower(
     for (id, kept) in &kept {
         let id = *id;
         let item = &hir.items[id];
+        if let h::ItemKind::ExternType { entries } = &item.kind {
+            let declaration = ctx.decl_ids[&kept.def.expect("type declaration")];
+            if !kept.again {
+                ctx.out.items.push(i::Item {
+                    cfg: None,
+                    kind: i::ItemKind::Type(declaration),
+                    origin: i::Origin::Source(hir.index.items[id]),
+                });
+            }
+            if let i::DeclKind::Foreign { entries: lowered } = &mut ctx.out.decls[declaration].kind
+            {
+                lowered.extend(entries.iter().map(|entry| i::ForeignEntry {
+                    cfg: kept.cfg.clone(),
+                    target: entry.target,
+                    text: raw_text(entry),
+                }));
+            }
+            continue;
+        }
         let fields = match &item.kind {
             h::ItemKind::Record { fields, .. } => Some(fields.as_slice()),
             h::ItemKind::Enum { .. } => Some(&[][..]),
@@ -872,7 +897,9 @@ impl BranchMap {
             });
             let again = matches!(
                 item.kind,
-                h::ItemKind::Record { .. } | h::ItemKind::Enum { .. }
+                h::ItemKind::Record { .. }
+                    | h::ItemKind::Enum { .. }
+                    | h::ItemKind::ExternType { .. }
             ) && def.is_some_and(|def| !types.insert(def));
             kept.push((id, Kept { def, cfg, again }));
         }
@@ -1872,7 +1899,7 @@ cfg: None,
             module,
             source,
             vis: visibility(signature.vis),
-            kind: if self.sigs.prelude_error == Some(def) { i::DeclKind::Opaque } else if matches!(signature.kind, h::DefKind::Enum { .. }) {
+            kind: if self.sigs.prelude_error == Some(def) { i::DeclKind::Opaque } else if matches!(signature.kind, h::DefKind::ExternType { .. }) { i::DeclKind::Foreign { entries: Vec::new() } } else if matches!(signature.kind, h::DefKind::Enum { .. }) {
                 i::DeclKind::Enum {
                     variants: Vec::new(),
                     raw: None,
@@ -1895,7 +1922,9 @@ cfg: None,
         let mut index = 0;
         while index < self.decl_order.len() {
             let def = self.decl_order[index];
-            if self.sigs.prelude_error == Some(def) {
+            if self.sigs.prelude_error == Some(def)
+                || matches!(self.sigs.defs[&def].kind, h::DefKind::ExternType { .. })
+            {
                 index += 1;
                 continue;
             }

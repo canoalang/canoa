@@ -643,6 +643,17 @@ impl Printer<'_> {
         {
             return;
         }
+        if matches!(declaration.kind, canoa_ir::DeclKind::Foreign { .. }) {
+            for entry in declaration.kind.foreign(Target::Kotlin) {
+                w.text(&format!(
+                    "{}typealias {} = ",
+                    visibility(declaration.vis),
+                    spell(&declaration.name)
+                ));
+                w.mapped(entry.text.origin, |w| w.text(&entry.text.text));
+            }
+            return;
+        }
         let has_methods = self.ir.items.iter().any(|item| {
             matches!(&item.kind, ItemKind::Fn(func) if func.owner == Some(id) && func.method)
         });

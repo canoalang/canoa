@@ -163,6 +163,7 @@ impl BodyCheck<'_, '_> {
                             let ty = self.table.ty(&field.ty);
                             self.executable_match_type(ty, seen)
                         }),
+                        DefKind::ExternType { .. } => true,
                         _ => false,
                     }
             }

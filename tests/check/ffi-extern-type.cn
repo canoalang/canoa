@@ -1,0 +1,40 @@
+// A value of an `extern type` has no member, no literal, no equality, no order, no text and no hash (TYP7, TYP12).
+extern type View { ts`object` rust`std::rc::Rc<()>` swift`AnyObject` kotlin`Any` }
+extern type Twice { ts`object` ts`string` rust`i64` swift`Int` kotlin`Long` } //~ extern-duplicate-entry
+export extern type Web { ts`object` }
+extern fn make(): View {
+  ts`{}`
+  rust`std::rc::Rc::new(())`
+  swift`Box()`
+  kotlin`Any()`
+}
+
+type Panel = { view: View }
+
+impl View { //~ impl-foreign-type
+  fn show() {}
+}
+
+fn web(value: Web) {} //~ missing-in-configuration
+
+export fn main() {
+  const a = make()
+  const b = make()
+  print(a == b) //~ not-equatable
+  print(a < b) //~ not-comparable
+  print(`${a}`) //~ not-display
+  print(a.name) //~ unknown-member
+  const p: Panel = { view: a }
+  const q: Panel = { view: b }
+  print(p == q) //~ not-equatable
+  print(p) //~ constraint-not-met
+  _ = Set<View>() //~ constraint-not-met
+  const d: View = {} //~ type-mismatch
+  _ = View() //~ type-as-value
+  web(d)
+}
+#if (ts) {
+  export fn show(value: Web) {
+    web(value)
+  }
+}

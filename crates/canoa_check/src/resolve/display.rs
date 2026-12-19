@@ -167,8 +167,10 @@ pub fn closed_error_type_name(ty: &Ty, sigs: &Signatures) -> Option<String> {
             }
             Ty::Named(def, args) => {
                 let sig = sigs.defs.get(def)?;
-                if !matches!(sig.kind, DefKind::Record { .. } | DefKind::Enum { .. })
-                    && sigs.prelude_error != Some(*def)
+                if !matches!(
+                    sig.kind,
+                    DefKind::Record { .. } | DefKind::Enum { .. } | DefKind::ExternType { .. }
+                ) && sigs.prelude_error != Some(*def)
                 {
                     return None;
                 }

@@ -1134,6 +1134,28 @@ impl Module<'_> {
         ) {
             return;
         }
+        if matches!(declaration.kind, canoa_ir::DeclKind::Foreign { .. }) {
+            let vis = match declaration.vis {
+                Vis::Private => "",
+                Vis::Export => "pub(crate) ",
+                Vis::Public => "pub ",
+            };
+            for (index, entry) in declaration.kind.foreign(Target::Rust).enumerate() {
+                if index > 0 {
+                    w.newline();
+                }
+                let scope = Module {
+                    shadowed_types: self.shadowed_types.clone(),
+                    cfg: entry.cfg.as_ref(),
+                    ..*self
+                };
+                scope.guard(w);
+                w.text(&format!("{vis}type {} = ", spell(&declaration.name)));
+                w.mapped(entry.text.origin, |w| w.text(&entry.text.text));
+                w.text(";");
+            }
+            return;
+        }
         if let canoa_ir::DeclKind::Enum { variants, raw, .. } = &declaration.kind {
             let native = declaration.native;
             let derives = [

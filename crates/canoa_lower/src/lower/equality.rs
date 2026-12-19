@@ -71,7 +71,7 @@ pub(super) fn variant_test(operand: i::Expr, variant: u32, origin: i::Origin) ->
     )
 }
 
-/// The records and enums with a function value or a writer in a field, which have no equality and no `Display`.
+/// The native types, and the records and enums with one, a function value or a writer in a field, which have no equality and no `Display`.
 /// With `bytes`, also those with a `Bytes`, which has no text (TYP7).
 pub(super) fn types_without(sigs: &h::Signatures, bytes: bool) -> canoa_base::FxHashSet<h::DefId> {
     fn holds(ty: &h::Ty, found: &canoa_base::FxHashSet<h::DefId>, bytes: bool) -> bool {
@@ -103,6 +103,7 @@ pub(super) fn types_without(sigs: &h::Signatures, bytes: bool) -> canoa_base::Fx
                     .iter()
                     .flat_map(|variant| &variant.fields)
                     .any(|field| holds(&field.ty, &found, bytes)),
+                h::DefKind::ExternType { .. } => true,
                 _ => false,
             };
             if held {

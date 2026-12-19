@@ -1,0 +1,111 @@
+import { Counter, create, add, find } from "./lib/counter"
+
+type Named = { name: string, counter: Counter }
+type Box<T> = { value: T }
+type Holder<T> = { value: T, counter: Counter }
+enum Source {
+  Empty,
+  Live(counter: Counter),
+}
+
+extern type Text { ts`string` rust`std::rc::Rc<str>` swift`String` kotlin`String` }
+extern fn text(value: string): Text {
+  ts`value`
+  rust`std::rc::Rc::from(value)`
+  swift`value`
+  kotlin`value`
+}
+extern fn size(value: Text): int {
+  ts`value.length`
+  rust`value.len() as i64`
+  swift`value.utf8.count`
+  kotlin`value.length.toLong()`
+}
+
+const shared: Counter = create()
+let last: Counter? = null
+
+fn keep(counter: Counter) {
+  last = counter
+}
+
+fn twice(counter: Counter): Counter {
+  add(counter, 1)
+  add(counter, 1)
+  return counter
+}
+
+fn first<T>(values: T[]): T? {
+  for (const value of values) {
+    return value
+  }
+  return null
+}
+
+export fn main() {
+  const a = create()
+  const b = a
+  add(a, 2)
+  print(add(b, 3))
+  print(add(twice(a), 0))
+
+  const named: Named = { name: "x", counter: a }
+  let copy = named
+  copy.name = "y"
+  add(copy.counter, 10)
+  print(`${named.name} ${copy.name} ${add(named.counter, 0)}`)
+
+  let list: Counter[] = [a, create()]
+  list.push(b)
+  add(list[1], 5)
+  for (const counter of list) {
+    print(add(counter, 0))
+  }
+  const found = find(list, 1)
+  if (found != null) {
+    print(add(found, 1))
+  }
+  print(find(list, 9) == null)
+  const one = first(list)
+  if (one != null) {
+    print(add(one, 0))
+  }
+
+  const box: Box<Counter> = { value: a }
+  print(add(box.value, 0))
+  const sources: Source[] = [.Empty, .Live(a)]
+  for (const source of sources) {
+    match (source) {
+      .Empty => print("empty"),
+      .Live(counter) => print(add(counter, 1)),
+    }
+  }
+
+  add(shared, 7)
+  print(add(shared, 0))
+  let table = Map<string, Counter>()
+  table.set("a", a)
+  const read = table.get("a")
+  if (read != null) {
+    print(add(read, 0))
+  }
+  const bump = () => add(a, 100)
+  bump()
+  print(add(b, 0))
+  print(size(text("abc")))
+
+  keep(a)
+  const kept = last
+  if (kept != null) {
+    print(add(kept, 1))
+  }
+  const holder: Holder<string> = { value: "a", counter: a }
+  let other = holder
+  other.value = "b"
+  print(`${holder.value}${other.value} ${add(other.counter, 1)}`)
+  const pair: [Counter, int] = [a, 2]
+  const [counter, amount] = pair
+  print(add(counter, amount))
+  const mapped = list.map((each) => add(each, 0))
+  print(mapped)
+}

@@ -261,7 +261,7 @@ impl FileIr {
             }
             let mut sub_cycled = false;
             let result = match &ir.decls[decl].kind {
-                DeclKind::Opaque => false,
+                DeclKind::Opaque | DeclKind::Foreign { .. } => false,
                 DeclKind::Record { fields } => fields
                     .iter()
                     .all(|field| eval_ty(ir, field.ty, &key.1, active, memo, &mut sub_cycled)),
@@ -343,7 +343,7 @@ impl FileIr {
             | Type::Shape { .. }
             | Type::Param(_) => true,
             Type::Named { decl, .. } => match &self.decls[*decl].kind {
-                DeclKind::Opaque => false,
+                DeclKind::Opaque | DeclKind::Foreign { .. } => false,
                 DeclKind::Record { .. } => true,
                 DeclKind::Enum { variants, .. } => {
                     variants.iter().any(|variant| !variant.fields.is_empty())
@@ -352,8 +352,20 @@ impl FileIr {
             _ => false,
         }
     }
-    /// Whether a value of the declaration can hold a function value or a writer, which have no equality.
+    /// Whether a value of the declaration can hold a function value, a writer or a native type, which have no
+    /// equality.
     pub fn holds_function(&self, decl: DeclId) -> bool {
+        self.holds(decl, |ty| matches!(ty, Type::Fn { .. } | Type::TextWriter))
+            || self.holds_foreign(decl)
+    }
+    /// Whether a value of the declaration can hold a value of an `extern type`.
+    pub fn holds_foreign(&self, decl: DeclId) -> bool {
+        self.holds(decl, |ty| {
+            matches!(ty, Type::Named { decl, .. }
+                if matches!(self.decls[*decl].kind, DeclKind::Foreign { .. }))
+        })
+    }
+    fn holds(&self, decl: DeclId, wanted: impl Fn(&Type) -> bool) -> bool {
         let mut seen = canoa_base::FxHashSet::default();
         let mut decls = vec![decl];
         let mut types = Vec::new();
@@ -369,11 +381,13 @@ impl FileIr {
                         .flat_map(|variant| &variant.fields)
                         .map(|field| field.ty),
                 ),
-                DeclKind::Opaque => {}
+                DeclKind::Opaque | DeclKind::Foreign { .. } => {}
             }
             while let Some(ty) = types.pop() {
+                if wanted(&self.types[ty]) {
+                    return true;
+                }
                 match &self.types[ty] {
-                    Type::Fn { .. } | Type::TextWriter => return true,
                     Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) => {
                         types.push(*inner)
                     }
@@ -807,6 +821,10 @@ pub struct TypeDecl {
 pub enum DeclKind {
     /// Canonical immutable runtime Error, with properties rather than fields.
     Opaque,
+    /// An `extern type` (FFI2): a handle of a native type.
+    Foreign {
+        entries: Vec<ForeignEntry>,
+    },
     Record {
         fields: Vec<FieldDecl>,
     },
@@ -818,6 +836,14 @@ pub enum DeclKind {
 }
 
 impl DeclKind {
+    /// The native types of an `extern type` for one target.
+    pub fn foreign(&self, target: Target) -> impl Iterator<Item = &ForeignEntry> {
+        let entries = match self {
+            Self::Foreign { entries } => entries.as_slice(),
+            _ => &[],
+        };
+        entries.iter().filter(move |entry| entry.target == target)
+    }
     pub fn fields(&self) -> impl Iterator<Item = &FieldDecl> {
         let record = match self {
             Self::Record { fields } => Some(fields.as_slice()),
@@ -836,13 +862,21 @@ impl DeclKind {
         let (record, variants) = match self {
             Self::Record { fields } => (Some(fields.as_mut_slice()), &mut [][..]),
             Self::Enum { variants, .. } => (None, variants.as_mut_slice()),
-            Self::Opaque => (None, &mut [][..]),
+            Self::Opaque | Self::Foreign { .. } => (None, &mut [][..]),
         };
         record
             .into_iter()
             .flatten()
             .chain(variants.iter_mut().flat_map(|variant| &mut variant.fields))
     }
+}
+
+/// The native type of an `extern type` on one target, for the native configurations of its `#if` branch.
+#[derive(Clone, Debug)]
+pub struct ForeignEntry {
+    pub cfg: Option<NativeCond>,
+    pub target: Target,
+    pub text: RawText,
 }
 
 #[derive(Clone, Debug)]

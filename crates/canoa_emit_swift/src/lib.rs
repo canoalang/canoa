@@ -532,10 +532,37 @@ impl<'a> File<'a> {
         ) {
             return;
         }
+        let declaration = &self.ir.decls[id];
+        if matches!(declaration.kind, canoa_ir::DeclKind::Foreign { .. }) {
+            let access = match declaration.vis {
+                Vis::Private => "private ",
+                Vis::Export => "",
+                Vis::Public => "public ",
+            };
+            self.position(w, origin);
+            for (index, entry) in declaration.kind.foreign(Target::Swift).enumerate() {
+                if index > 0 {
+                    w.newline();
+                }
+                if let Some(cond) = &entry.cfg {
+                    w.text(&format!("#if {}", cond.spell(&condition_name)));
+                    w.newline();
+                }
+                let name = self.top(&plain_name(&declaration.name));
+                w.text(&format!("{access}typealias {name} = "));
+                w.mapped(entry.text.origin, |w| w.text(&entry.text.text));
+                if entry.cfg.is_some() {
+                    w.newline();
+                    w.text("#endif");
+                }
+            }
+            return;
+        }
         self.type_declaration_scoped(w, id, origin);
         let declaration = &self.ir.decls[id];
         let name = self.top(&plain_name(&declaration.name));
-        if !declaration.type_params.is_empty() {
+        // Canoa cannot see whether a native type is `Sendable`, so a type that holds one does not say that it is.
+        if !declaration.type_params.is_empty() && !self.ir.holds_foreign(id) {
             let bounds = declaration
                 .type_params
                 .iter()
@@ -808,7 +835,7 @@ impl<'a> File<'a> {
             } else {
                 format!("<{}>", parameters.join(", "))
             };
-            let conformance = if !declaration.type_params.is_empty() {
+            let conformance = if !declaration.type_params.is_empty() || self.ir.holds_foreign(id) {
                 ""
             } else if declaration.native.swift_hashable {
                 "Hashable, Sendable"
@@ -1033,7 +1060,8 @@ impl<'a> File<'a> {
             .map(|(index, p)| self.declared_parameter(id, index, p))
             .collect::<Vec<_>>();
         let (parameters, conformance) = if parameters.is_empty() {
-            (String::new(), ": Sendable")
+            let sendable = !self.ir.holds_foreign(id);
+            (String::new(), if sendable { ": Sendable" } else { "" })
         } else {
             (format!("<{}>", parameters.join(", ")), "")
         };
