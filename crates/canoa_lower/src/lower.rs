@@ -114,8 +114,9 @@ pub(crate) fn lower(
             origin: i::Origin::Source(site.whole),
         });
     }
-    for def in sigs.reexports.get(&file).into_iter().flatten() {
-        if branches.drops(*def) {
+    let reexports = sigs.reexports.get(&file).into_iter().flatten();
+    for ((def, _), branch) in reexports.zip(&branches.reexports) {
+        if branches.drops(*def) || *branch == Branch::Second {
             continue;
         }
         let kind = match &sigs.defs[def].kind {
@@ -966,6 +967,8 @@ struct BranchMap {
     /// One entry for each region of the source index.
     regions: Vec<Branch>,
     names: FxHashMap<h::DefId, Branch>,
+    /// One entry for each re-export of the file.
+    reexports: Vec<Branch>,
 }
 
 impl BranchMap {
@@ -984,8 +987,9 @@ impl BranchMap {
             regions: list.by_ref().take(hir.index.regions.len()).collect(),
             names: h::conditional_names(hir, types, sigs)
                 .into_iter()
-                .zip(list)
+                .zip(list.by_ref())
                 .collect(),
+            reexports: list.collect(),
         }
     }
 

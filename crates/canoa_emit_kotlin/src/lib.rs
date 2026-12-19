@@ -10,7 +10,7 @@ mod printer;
 #[cfg(test)]
 mod tests;
 
-use canoa_base::{Idx, Target};
+use canoa_base::Target;
 use canoa_ir::{
     CodeWriter, EmitOptions, FileIr, ItemKind, ModuleMeta, Output, OutputFile, RuntimeNeeds, Vis,
     header_line,
@@ -61,24 +61,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             .items
             .iter()
             .any(|item| matches!(item.kind, ItemKind::Main(_))),
-        tests: ir
-            .tests
-            .iter()
-            .map(|test| {
-                let ItemKind::Fn(func) = &ir.items[test.item.index()].kind else {
-                    unreachable!("test function")
-                };
-                let canoa_ir::Name::Made(canoa_ir::MadeName::Test(index)) = func.name else {
-                    unreachable!("test name")
-                };
-                canoa_ir::TestMeta {
-                    index,
-                    name: test.name.clone(),
-                    line: test.line,
-                    is_async: func.is_async,
-                }
-            })
-            .collect(),
+        tests: ir.test_metas(),
         native_if: false,
         mirror: Box::default(),
     };

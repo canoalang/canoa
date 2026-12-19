@@ -1,0 +1,17 @@
+// A re-export under `#if` gives the name only where the branch exists (interop 7.3).
+import { browserKey, Entry, label } from "./store"
+import * as store from "./store"
+
+export fn main() {
+  const entry: Entry = { key: "a", count: 2 }
+  print(label(entry))
+  #if (ts) {
+    print(browserKey(entry))
+    print(store.webOnly)
+  } #else {
+    print(store.nativeKey(entry))
+    #if (linux || jvm) {
+      print(store.systemName)
+    }
+  }
+}

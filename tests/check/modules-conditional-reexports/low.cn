@@ -1,0 +1,4 @@
+#if (debug) {
+  export { deep } from "./save"
+}
+export { both } from "./save"

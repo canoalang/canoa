@@ -1,0 +1,13 @@
+export type Entry = { key: string, count: int }
+
+export fn label(entry: Entry): string {
+  return `${entry.key}: ${entry.count}`
+}
+
+export fn nativeKey(entry: Entry): string {
+  return `key.${entry.key}`
+}
+
+#if (!ts) {
+  export const systemName = "one build"
+}

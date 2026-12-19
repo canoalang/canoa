@@ -166,6 +166,22 @@ test "unobserved trap" {
 test "fresh state" { assertEqual(await note("f"), 1) }
 '''
 
+CONDITIONAL = '''#if (ts) {
+  test "ts build" { assert(true) }
+} #else {
+  fn two(): int { return 2 }
+  #if (linux || macos || windows || jvm) {
+    test "native build" { assertEqual(two(), 2) }
+  } #else {
+    test "no build" { assert(false) }
+  }
+}
+#if (debug) {
+  test "debug only" { assertEqual(1, 2) }
+}
+test "every build" { assert(true) }
+'''
+
 
 def invoke(binary, root, *flags, command='test', environment=None):
     return subprocess.run([str(binary), command, *flags], cwd=root,
@@ -251,6 +267,15 @@ def check(binary, targets):
             assert [test['message'] for test in waited if test['result'] == 'failed'] == [
                 'expected 9, got 3', 'trap: index out of range', 'trap: index out of range'], waited
             assert waited[4]['targets'][0]['output'] == 'before\n', waited[4]
+
+        path.write_text(CONDITIONAL, encoding='utf-8')
+        for flag, status, results in [('--debug', 1, {'debug only': 'failed', 'every build': 'ok'}),
+                                      ('--release', 0, {'every build': 'ok'})]:
+            kept = messages(invoke(binary, root, '--message-format', 'json', flag), status)
+            ran = {test['name']: [entry['target'] for entry in test['targets']] for test in kept}
+            builds = {'ts build': [t for t in targets if t == 'ts'], 'native build': [t for t in targets if t != 'ts']}
+            assert ran == {name: on for name, on in builds.items() if on} | {name: targets for name in results}, kept
+            assert {test['name']: test['result'] for test in kept} == dict.fromkeys(ran, 'ok') | results, kept
 
         path.write_text('let count: int = 0\n'
                         'test "é" { count = 1 }\n'

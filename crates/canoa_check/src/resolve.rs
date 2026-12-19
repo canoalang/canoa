@@ -91,8 +91,11 @@ pub struct Signatures {
     pub initializers_run_no_code: canoa_base::FxHashSet<DefId>,
     /// Generic types with no end of different applications, such as a `Nest<T>` that holds a `Nest<T[]>`.
     pub growing: canoa_base::FxHashSet<DefId>,
-    /// The declarations behind the names that each file re-exports, in source order.
-    pub reexports: FxHashMap<FileId, Vec<DefId>>,
+    /// The declarations behind the names that each file re-exports, in source order, with the condition of the
+    /// re-exports on the way.
+    pub reexports: FxHashMap<FileId, Vec<(DefId, CfgExpr)>>,
+    /// The names of a file's scope that reach their declaration through a re-export under `#if`.
+    pub reexported_under: FxHashMap<(FileId, Box<str>), CfgExpr>,
     pub defs: FxHashMap<DefId, DefSig>,
     /// Each later declaration of one name in disjoint `#if` branches, with the first one: every use resolves to
     /// the first (`language/interop.md`, section 7.3, rule 2).
@@ -747,7 +750,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 }
             }
         }
-        let scope = scope(input, &by_file, &sigs.twins, &mut sigs.errors);
+        let scope = scope(input, &by_file, &mut sigs);
         sigs.scopes.insert(input.file, scope);
     }
     let found = reexports(files, &by_file);
@@ -764,7 +767,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
         let found: Vec<_> = names
             .flatten()
             .filter_map(|name| match exported(&by_file, input.file, name) {
-                Exported::Def(def) => Some(def),
+                Exported::Def(def, cfg) => Some((def, cfg)),
                 _ => None,
             })
             .collect();
@@ -1685,9 +1688,21 @@ fn duplicate_name(name: &str, at: SigPlace, first: SigPlace) -> SigError {
 fn scope(
     input: &ResolveInput<'_>,
     by_file: &FxHashMap<FileId, &ResolveInput<'_>>,
-    twins: &FxHashMap<DefId, DefId>,
-    errors: &mut Vec<SigError>,
+    sigs: &mut Signatures,
 ) -> FxHashMap<Box<str>, Vec<Binding>> {
+    let Signatures {
+        twins,
+        errors,
+        reexported_under,
+        ..
+    } = sigs;
+    let mut under = |name: &str, cfg: CfgExpr| {
+        if cfg != CfgExpr::True {
+            reexported_under
+                .entry((input.file, name.into()))
+                .or_insert(cfg);
+        }
+    };
     let mut scope: FxHashMap<Box<str>, Vec<Binding>> = FxHashMap::default();
     let mut add =
         |name: &str, binding: Binding| scope.entry(name.into()).or_default().push(binding);
@@ -1775,11 +1790,15 @@ fn scope(
                 if let ImportNames::All(alias) = &import.names {
                     add(alias, Binding::Module(other.file));
                     for name in exports(other.summary) {
+                        let local = format!("{alias}.{name}");
                         let binding = match exported(by_file, other.file, name) {
-                            Exported::Def(def) => Binding::Def(def),
+                            Exported::Def(def, cfg) => {
+                                under(&local, cfg);
+                                Binding::Def(def)
+                            }
                             _ => Binding::Error,
                         };
-                        add(&format!("{alias}.{name}"), binding);
+                        add(&local, binding);
                     }
                 }
                 let ImportNames::Names(names) = &import.names else {
@@ -1787,7 +1806,10 @@ fn scope(
                 };
                 for (n, (name, local)) in names.iter().enumerate() {
                     match exported(by_file, other.file, name) {
-                        Exported::Def(def) => add(local, Binding::Def(def)),
+                        Exported::Def(def, cfg) => {
+                            under(local, cfg);
+                            add(local, Binding::Def(def));
+                        }
                         Exported::Broken => add(local, Binding::Error),
                         Exported::Missing(private) => {
                             errors.push(not_exported(
@@ -1838,7 +1860,8 @@ fn scope(
 
 /// What a module exports with a name; a re-export leads to the module that declares it (CD-types-10).
 enum Exported {
-    Def(DefId),
+    /// The declaration, with the condition of the re-exports on the way.
+    Def(DefId, CfgExpr),
     /// No export; the private declaration of that name, when there is one.
     Missing(Option<DefId>),
     /// The error of an import or a re-export on the way is the one diagnostic of the mistake.
@@ -1904,18 +1927,18 @@ pub(crate) fn missing_name(
     }
 }
 
-/// The module after `from` of the first re-export of `name` in a file, with its place.
-fn reexport<'a>(input: &'a ResolveInput<'_>, name: &str) -> Option<(&'a ImportTarget, SigPlace)> {
-    let imports = input.summary.imports.iter().zip(input.imports).enumerate();
-    for (index, (import, target)) in imports {
-        if let ImportNames::ReExport(names) = &import.names
-            && let Some(position) = names.iter().position(|found| **found == *name)
-        {
-            let at = SigPlace::ImportName(input.file, index as u32, position as u32);
-            return Some((target, at));
+/// The module after `from` of the first re-export of `name` in a file, with its condition.
+fn reexport<'a>(
+    input: &'a ResolveInput<'_>,
+    name: &str,
+) -> Option<(&'a ImportTarget, &'a CfgExpr)> {
+    let mut imports = input.summary.imports.iter().zip(input.imports);
+    imports.find_map(|(import, target)| match &import.names {
+        ImportNames::ReExport(names) if names.iter().any(|found| **found == *name) => {
+            Some((target, &import.cfg))
         }
-    }
-    None
+        _ => None,
+    })
 }
 
 fn exported(
@@ -1924,6 +1947,7 @@ fn exported(
     name: &str,
 ) -> Exported {
     let mut seen = canoa_base::FxHashSet::default();
+    let mut under = CfgExpr::True;
     loop {
         let Some(input) = by_file.get(&file).filter(|_| seen.insert(file)) else {
             return Exported::Broken;
@@ -1945,11 +1969,12 @@ fn exported(
         if let Some((def, vis)) = found
             && vis != Vis::Private
         {
-            return Exported::Def(def);
+            return Exported::Def(def, under);
         }
         match reexport(input, name) {
             None => return Exported::Missing(found.map(|(def, _)| def)),
-            Some((ImportTarget::Module(next), _)) => {
+            Some((ImportTarget::Module(next), cfg)) => {
+                under = under.and(cfg);
                 if matches!(exported_here(by_file, *next, name), Some(false)) {
                     return Exported::Broken;
                 }

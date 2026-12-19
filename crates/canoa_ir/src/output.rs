@@ -1,6 +1,6 @@
 //! What a printer gives back and the options of printing (architecture, section 11.3).
 
-use crate::OutputFile;
+use crate::{FileIr, ItemKind, MadeName, Name, NativeCond, OutputFile, Test};
 use canoa_base::Platform;
 
 /// One bit for each part of the runtime that a module uses (TGT6). The printer sets the bits.
@@ -66,6 +66,31 @@ pub struct TestMeta {
     pub name: Box<str>,
     pub line: u32,
     pub is_async: bool,
+    /// The part of the `#if` around the test that the native build resolves.
+    pub cfg: Option<NativeCond>,
+}
+
+impl FileIr {
+    /// The `test` blocks of the module, in source order.
+    pub fn test_metas(&self) -> Vec<TestMeta> {
+        let meta = |test: &Test| {
+            let item = &self.items[test.item.0 as usize];
+            let ItemKind::Fn(func) = &item.kind else {
+                unreachable!("test function")
+            };
+            let Name::Made(MadeName::Test(index)) = func.name else {
+                unreachable!("test name")
+            };
+            TestMeta {
+                index,
+                name: test.name.clone(),
+                line: test.line,
+                is_async: func.is_async,
+                cfg: item.cfg.clone(),
+            }
+        };
+        self.tests.iter().map(meta).collect()
+    }
 }
 
 /// PRJ7 declarations, deduplicated across modules and sorted by their generated names.

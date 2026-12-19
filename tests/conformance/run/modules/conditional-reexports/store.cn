@@ -1,0 +1,9 @@
+export { Entry, label } from "./entry"
+#if (ts) {
+  export { browserKey, webOnly } from "./web"
+} #else {
+  export { nativeKey } from "./middle"
+  #if (linux || jvm) {
+    export { systemName } from "./middle"
+  }
+}

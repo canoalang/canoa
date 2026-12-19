@@ -370,9 +370,6 @@ impl<'a> Builder<'a> {
     fn top(&mut self, node: NodeId) {
         match self.kind(node) {
             K::ImportDecl => self.import(node),
-            K::ExportFromDecl if self.cfg != CfgExpr::True => {
-                self.later(node, "A re-export under `#if`")
-            }
             K::ExportFromDecl => self.export_from(node),
             K::FnDecl => {
                 self.fn_decl(node, None);
@@ -384,7 +381,6 @@ impl<'a> Builder<'a> {
             K::TypeDecl => self.type_decl(node),
             K::EnumDecl => self.enum_decl(node),
             K::ExternTypeDecl => self.extern_type(node),
-            K::TestDecl if self.cfg != CfgExpr::True => self.later(node, "A `test` under `#if`"),
             K::TestDecl => self.test_decl(node),
             K::RawBlock => self.raw_block(node),
             K::IfDirective => {

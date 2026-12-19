@@ -1,0 +1,3 @@
+#if (!ts) {
+  export { nativeKey, systemName } from "./entry"
+}

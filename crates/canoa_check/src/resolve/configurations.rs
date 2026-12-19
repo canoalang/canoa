@@ -291,7 +291,12 @@ pub fn conditional_names(hir: &FileHir, types: &FileTypes, sigs: &Signatures) ->
             _ => None,
         })
     });
-    let exported = sigs.reexports.get(&hir.file).into_iter().flatten().copied();
+    let exported = sigs
+        .reexports
+        .get(&hir.file)
+        .into_iter()
+        .flatten()
+        .map(|(def, _)| *def);
     let mut pending: Vec<_> = own.chain(typed).chain(used).chain(exported).collect();
     let mut seen = canoa_base::FxHashSet::default();
     while let Some(def) = pending.pop() {

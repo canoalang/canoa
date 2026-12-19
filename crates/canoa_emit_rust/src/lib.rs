@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use canoa_base::{Idx, Target};
+use canoa_base::Target;
 use canoa_ir::{
     CodeWriter, EmitOptions, FileIr, ItemKind, ModuleMeta, Output, OutputFile, RuntimeNeeds,
     header_line,
@@ -63,24 +63,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             .items
             .iter()
             .any(|item| matches!(item.kind, ItemKind::Main(_))),
-        tests: ir
-            .tests
-            .iter()
-            .map(|test| {
-                let ItemKind::Fn(func) = &ir.items[test.item.index()].kind else {
-                    unreachable!("test function")
-                };
-                let canoa_ir::Name::Made(canoa_ir::MadeName::Test(index)) = func.name else {
-                    unreachable!("test name")
-                };
-                canoa_ir::TestMeta {
-                    index,
-                    name: test.name.clone(),
-                    line: test.line,
-                    is_async: func.is_async,
-                }
-            })
-            .collect(),
+        tests: ir.test_metas(),
         native_if,
         mirror: "".into(),
     };
@@ -380,6 +363,9 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
                 body = format!("|| Box::pin({body}())");
             } else if uses_async {
                 body = format!("|| Box::pin(async {{ {body}() }})");
+            }
+            if let Some(cond) = &test.cfg {
+                text.push_str(&format!("#[cfg({})] ", printer::condition(cond)));
             }
             text.push_str(&format!(
                 "super::cn_rt::{entry} {{ name: {:?}, file: {:?}, line: {}, run: {body} }},\n",

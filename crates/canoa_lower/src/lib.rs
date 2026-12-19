@@ -72,7 +72,13 @@ pub fn branches(
     let regions = hir.index.regions.iter().map(|(_, cond)| branch(cond));
     let names = canoa_check::conditional_names(hir, types, signatures);
     let names = names.iter().map(|def| branch(&signatures.conditions[def]));
-    statements.chain(regions).chain(names).collect()
+    let reexports = signatures.reexports.get(&hir.file).into_iter().flatten();
+    let reexports = reexports.map(|(_, cond)| branch(cond));
+    statements
+        .chain(regions)
+        .chain(names)
+        .chain(reexports)
+        .collect()
 }
 
 /// The value that a condition over the systems and `debug` has in every native build, as `a || !a` has.

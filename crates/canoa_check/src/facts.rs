@@ -94,12 +94,16 @@ impl Facts {
             .unwrap_or_else(|| conservative(0))
     }
     /// The facts that a file reads; `reexports` are the declarations that it exports from other modules.
-    pub fn view(&self, local: &LocalFacts, reexports: &[DefId]) -> FactsView {
+    pub fn view(
+        &self,
+        local: &LocalFacts,
+        reexports: &[(DefId, canoa_base::CfgExpr)],
+    ) -> FactsView {
         let mut keys: Vec<_> = local
             .fns
             .iter()
             .flat_map(|f| std::iter::once(f.key).chain(f.calls.iter().map(|c| c.0)))
-            .chain(reexports.iter().map(|def| FnKey::Def(*def)))
+            .chain(reexports.iter().map(|(def, _)| FnKey::Def(*def)))
             .collect();
         keys.sort_unstable();
         keys.dedup();

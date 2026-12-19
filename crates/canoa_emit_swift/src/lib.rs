@@ -158,24 +158,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
                 .items
                 .iter()
                 .any(|item| matches!(item.kind, ItemKind::Main(_))),
-            tests: ir
-                .tests
-                .iter()
-                .map(|test| {
-                    let ItemKind::Fn(func) = &ir.items[test.item.index()].kind else {
-                        unreachable!("test function")
-                    };
-                    let canoa_ir::Name::Made(canoa_ir::MadeName::Test(index)) = func.name else {
-                        unreachable!("test name")
-                    };
-                    canoa_ir::TestMeta {
-                        index,
-                        name: test.name.clone(),
-                        line: test.line,
-                        is_async: func.is_async,
-                    }
-                })
-                .collect(),
+            tests: ir.test_metas(),
             native_if: false,
             mirror: Box::default(),
         },
@@ -4000,7 +3983,9 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line("canoa.json"));
     w.newline();
-    w.text("@MainActor public func cnTestMain(_ args: [String]) async -> Int32 { await cnTestRun(args, [\n");
+    w.text("@MainActor public func cnTestMain(_ args: [String]) async -> Int32 {\nvar cnTests: [CnTestCase] = []\n");
+    let count: usize = modules.iter().map(|module| module.tests.len()).sum();
+    w.text(&format!("cnTests.reserveCapacity({count})\n"));
     for module in modules {
         for test in &module.tests {
             let extension = if module.source.ends_with(".canoa") {
@@ -4008,17 +3993,23 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
             } else {
                 "cn"
             };
+            if let Some(cond) = &test.cfg {
+                w.text(&format!("#if {}\n", cond.spell(&condition_name)));
+            }
             w.text(&format!(
-                "CnTestCase(file: {:?}, name: {:?}, line: {}, run: {{ {}{}() }}),\n",
+                "cnTests.append(CnTestCase(file: {:?}, name: {:?}, line: {}, run: {{ {}{}() }}))\n",
                 format!("{}.{}", module.module, extension),
                 test.name,
                 test.line,
                 if test.is_async { "await " } else { "" },
                 test_function(&module.module, test.index)
             ));
+            if test.cfg.is_some() {
+                w.text("#endif\n");
+            }
         }
     }
-    w.text("]) }\n");
+    w.text("return await cnTestRun(args, cnTests)\n}\n");
     w.finish("cn_test.swift".into())
 }
 

@@ -4,7 +4,7 @@
 // Recorded public APIs and foreign declaration mirrors come after M1.
 #![allow(clippy::todo)]
 
-use canoa_base::{Idx, Target};
+use canoa_base::Target;
 use canoa_ir::{
     EmitOptions, FileIr, ItemKind, ModuleMeta, Output, OutputFile, RuntimeNeeds, SpanMap,
     header_line,
@@ -44,24 +44,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             .items
             .iter()
             .any(|item| matches!(item.kind, ItemKind::Main(_))),
-        tests: ir
-            .tests
-            .iter()
-            .map(|test| {
-                let ItemKind::Fn(func) = &ir.items[test.item.index()].kind else {
-                    unreachable!("test function")
-                };
-                let canoa_ir::Name::Made(canoa_ir::MadeName::Test(index)) = func.name else {
-                    unreachable!("test name")
-                };
-                canoa_ir::TestMeta {
-                    index,
-                    name: test.name.clone(),
-                    line: test.line,
-                    is_async: func.is_async,
-                }
-            })
-            .collect(),
+        tests: ir.test_metas(),
         native_if: false,
         mirror: printer::print_mirror(ir, options).into(),
     };

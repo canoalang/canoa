@@ -1,0 +1,7 @@
+import { Entry } from "./entry"
+
+export const webOnly = "one build"
+
+export fn browserKey(entry: Entry): string {
+  return `key.${entry.key}`
+}

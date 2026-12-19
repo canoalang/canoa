@@ -99,7 +99,11 @@ impl Checker<'_> {
             .any(|import| import.cfg != CfgExpr::True);
         let foreign = (self.bodies.iter().flatten())
             .any(|types| types.res.iter().any(|(_, res)| *res == Some(Res::Foreign)));
-        if self.sigs.conditions.is_empty() && !conditional_imports && !foreign {
+        if self.sigs.conditions.is_empty()
+            && self.sigs.reexported_under.is_empty()
+            && !conditional_imports
+            && !foreign
+        {
             return;
         }
         let mut found = Vec::new();
@@ -191,7 +195,8 @@ impl Checker<'_> {
         span: Span,
         statement: Option<Span>,
     ) -> Option<Diagnostic> {
-        let import = name.map(|name| self.hir.names.name(name)).and_then(|name| {
+        let name = name.map(|name| self.hir.names.name(name));
+        let import = name.and_then(|name| {
             self.hir
                 .summary
                 .imports
@@ -213,16 +218,18 @@ impl Checker<'_> {
                     .map(|import| &import.cfg)
                     .filter(|cfg| **cfg != CfgExpr::True),
             )
+            .chain(name.and_then(|name| {
+                let key = (self.file, name.into());
+                self.sigs.reexported_under.get(&key)
+            }))
             .collect();
         let [first, rest @ ..] = conditions.as_slice() else {
             return None;
         };
-        let cond = rest.iter().fold((*first).clone(), |all, next| {
-            CfgExpr::And(Box::new(all), Box::new((*next).clone()))
-        });
+        let cond = (rest.iter()).fold((*first).clone(), |all, next| all.and(next));
         let (needs, has) = self.missing_in(configs, span, &cond)?;
         let text = self.sigs.defs[&def].name.to_string();
-        let text = name.map_or(text, |name| self.hir.names.name(name).to_owned());
+        let text = name.map_or(text, str::to_owned);
         let mut diagnostic = diag(
             "missing-in-configuration",
             span,

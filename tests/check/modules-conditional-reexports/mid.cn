@@ -1,0 +1,8 @@
+#if (ts) {
+  export { save } from "./save"
+  export { deep } from "./low"
+}
+export { both } from "./save"
+#if (rust) {
+  export { both } from "./low" //~ duplicate-name
+}

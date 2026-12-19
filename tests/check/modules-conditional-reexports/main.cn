@@ -1,0 +1,20 @@
+// A use of a name needs every `#if` around the re-exports on its way (interop 7.3, rule 1).
+import { both, deep, save } from "./mid"
+import * as mid from "./mid"
+
+export fn main() {
+  print(both())
+  save() //~ missing-in-configuration
+  mid.save() //~ missing-in-configuration
+  #if (ts) {
+    save()
+    mid.save()
+    deep() //~ missing-in-configuration
+  }
+  #if (ts && debug) {
+    deep()
+  }
+  #if (rust) {
+    save() //~ missing-in-configuration
+  }
+}

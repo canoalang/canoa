@@ -118,6 +118,15 @@ impl CfgExpr {
         }
     }
 
+    /// Both conditions together; `true` and a repeated condition add nothing.
+    pub fn and(&self, other: &CfgExpr) -> CfgExpr {
+        match (self, other) {
+            (CfgExpr::True, only) | (only, CfgExpr::True) => only.clone(),
+            (a, b) if a == b => a.clone(),
+            (a, b) => CfgExpr::And(Box::new(a.clone()), Box::new(b.clone())),
+        }
+    }
+
     pub fn negated(&self) -> CfgExpr {
         match self {
             CfgExpr::Not(a) => (**a).clone(),
