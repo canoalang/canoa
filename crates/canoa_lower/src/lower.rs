@@ -2845,23 +2845,14 @@ impl<'a, 'b> Function<'a, 'b> {
         store: bool,
     ) -> i::Expr {
         if let Some(lambda) = self.lambda_callee(id) {
-            return i::Expr {
-                kind: i::ExprKind::FnRef(
-                    i::ItemRef::Own(self.ctx.lambda_items[&(self.body_id, lambda)]),
-                    Vec::new(),
-                ),
-                ty,
-                origin,
-            };
+            let item = i::ItemRef::Own(self.ctx.lambda_items[&(self.body_id, lambda)]);
+            return self.function_value(item, Vec::new(), ty, origin);
         }
         if let Some(h::Res::Def(def)) = self.typed.res[id]
             && matches!(self.ctx.sigs.defs[&def].kind, h::DefKind::Fn { .. })
         {
-            return i::Expr {
-                kind: i::ExprKind::FnRef(self.ctx.item(def), Vec::new()),
-                ty,
-                origin,
-            };
+            let item = self.ctx.item(def);
+            return self.function_value(item, Vec::new(), ty, origin);
         }
         let root = match self.typed.res[id].expect("a checked name resolves") {
             h::Res::Local(local) => i::Root::Local(self.local(local)),

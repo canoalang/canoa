@@ -659,6 +659,21 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     self.same_bound(*a, *b, bindings, origin);
                 }
             }
+            (
+                Type::Fn {
+                    params: a,
+                    result: ar,
+                },
+                Type::Fn {
+                    params: b,
+                    result: br,
+                },
+            ) => {
+                require(a.len() == b.len(), "V3", origin);
+                for (a, b) in a.iter().zip(b).chain([(ar, br)]) {
+                    self.same_bound(*a, *b, bindings, origin);
+                }
+            }
             _ => self.same(actual, want, origin),
         }
     }

@@ -1387,6 +1387,10 @@ impl<'a> File<'a> {
             | Type::Shape { args: parts, .. } => parts
                 .iter()
                 .any(|part| self.contains_parameter(*part, index)),
+            Type::Fn { params, result } => {
+                self.contains_parameter(*result, index)
+                    || params.iter().any(|ty| self.contains_parameter(*ty, index))
+            }
             _ => false,
         }
     }

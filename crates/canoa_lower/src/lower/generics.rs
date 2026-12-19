@@ -27,6 +27,12 @@ pub(super) fn collect_parameters(
                 collect_parameters(types, *part, out)
             }
         }
+        i::Type::Fn { params, result } => {
+            for param in params {
+                collect_parameters(types, *param, out)
+            }
+            collect_parameters(types, *result, out);
+        }
         _ => {}
     }
 }

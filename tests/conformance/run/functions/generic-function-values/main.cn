@@ -1,0 +1,66 @@
+type User = { name: string, age: int }
+
+fn transform<T, U>(items: T[], f: (item: T) => U): U[] {
+  let out: U[] = []
+  for (const item of items) { out.push(f(item)) }
+  return out
+}
+
+fn keep<T>(items: T[], test: (item: T) => bool): T[] {
+  let out: T[] = []
+  for (const item of items) {
+    if (test(item)) { out.push(item) }
+  }
+  return out
+}
+
+fn fold<T, U>(items: T[], start: U, f: (total: U, item: T) => U): U {
+  let total = start
+  for (const item of items) { total = f(total, item) }
+  return total
+}
+
+fn both<A, B, C>(f: (a: A) => B, g: (b: B) => C, value: A): C { return g(f(value)) }
+
+fn make<T>(f: () => T): T { return f() }
+
+fn each<T>(items: T[], f: (item: T, index: int) => void) {
+  let i = 0
+  for (const item of items) {
+    f(item, i)
+    i += 1
+  }
+}
+
+fn orElse<T>(value: T?, f: (() => T)?): T? {
+  if (value != null) { return value }
+  if (f != null) { return f() }
+  return null
+}
+
+fn double(x: int): int { return x * 2 }
+
+export fn main() {
+  const users: User[] = [{ name: "Ada", age: 36 }, { name: "Alan", age: 41 }]
+  print(transform(users, (u) => u.name))
+  print(transform(users, (u) => u.age + 1))
+  print(transform([1, 2, 3], double))
+  print(transform([1, 2, 3], (x: int) => x / 2))
+  print(keep(users, (u) => u.age > 40))
+  print(keep(["a", "", "c"], (s) => !s.isEmpty))
+  print(fold([1, 2, 3], "", (text, x) => `${text}${x}`))
+  print(fold([0.5, 1.5], 0.0, (a, b) => a + b))
+  print(both((n: int) => `${n}`, (s) => s.count(), 1234))
+  print(make(() => "made"))
+  let seen = 0
+  each(["x", "y"], (s, i) => {
+    seen += i + 1
+    print(`${i}${s}`)
+  })
+  each(["z"], (s) => print(s))
+  print(seen)
+  print(orElse(null, () => 7) ?? 0)
+  print(orElse<string>(null, null) ?? "none")
+  const limit = 2
+  print(keep([1, 2, 3], (x) => x >= limit))
+}

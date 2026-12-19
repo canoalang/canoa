@@ -202,7 +202,7 @@ impl BodyCheck<'_, '_> {
             _ => Vec::new(),
         });
         self.out.called_values = used
-            .filter(|&id| matches!(self.table.values[self.out.exprs[id]], TypeData::Fn { .. }))
+            .filter(|&id| self.function_type(self.out.exprs[id]))
             .filter_map(|id| match (&exprs[id], self.out.res[id]) {
                 (Expr::Lambda { .. }, _) => None,
                 (Expr::Name(_), Some(Res::Local(local))) => match self.local_lambdas.get(&local) {
@@ -220,6 +220,15 @@ impl BodyCheck<'_, '_> {
                 _ => Some((id, None)),
             })
             .collect();
+    }
+
+    /// A function type or an optional one, which a test for `null` narrows only later.
+    pub(super) fn function_type(&self, ty: TypeId) -> bool {
+        let ty = match self.table.values[ty] {
+            TypeData::Optional(inner) => inner,
+            _ => ty,
+        };
+        matches!(self.table.values[ty], TypeData::Fn { .. })
     }
 
     pub(super) fn pure_local_lambda(&self, callee: ExprId) -> bool {

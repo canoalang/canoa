@@ -1,0 +1,56 @@
+enum Level { Low, High }
+type Point = { x: int, y: int }
+type Box<T> = { value: T }
+
+impl Box<T> {
+  fn then<U>(self, f: (value: T) => U): Box<U> { return { value: f(self.value) } }
+}
+
+fn apply<T, U>(value: T, f: (value: T) => U): U { return f(value) }
+fn forward<A, B>(value: A, f: (value: A) => B): B { return apply(value, f) }
+fn maybe<T, U>(value: T?, f: (value: T?) => U): U { return f(value) }
+fn pairs<T, U>(value: T, f: (pair: [T, int], all: T[], name: string) => U): U {
+  return f([value, 1], [value, value], "n")
+}
+fn lookup<T>(value: T, f: (found: Map<string, T>) => int): int {
+  return f(Map<string, T>([["k", value]]))
+}
+fn boxed<T, U>(value: T, f: (box: Box<T>) => U): U { return f({ value: value }) }
+fn twice<T>(value: T, f: (value: T) => T): T { return f(f(value)) }
+fn pass<T>(value: T, f: ((value: T) => T)?): T { return f == null ? value : twice(value, f) }
+
+export fn main() {
+  print(apply("text", (s) => s.count()))
+  print(apply('c', (c) => `${c}!`))
+  print(apply([1, 2], (xs) => xs.length))
+  print(apply(["a", "b"], (xs) => xs[1]))
+  print(apply([1, "two"], ([n, s]) => `${n}${s}`))
+  print(apply<[int, float], float>([1, 2.5], (p) => p[1]))
+  print(apply<Point, int>({ x: 3, y: 4 }, ({ x, y }) => x * y))
+  print(apply(Level.High, (l) => l == .High))
+  const none: string? = null
+  const some: string? = "some"
+  print(apply(none, (s) => s == null))
+  print(apply(some, (s) => s ?? "none"))
+  const number: int? = 5
+  print(apply(number, (n) => (n ?? 0) + 1))
+  print(maybe("given", (s) => s ?? "none"))
+  print(maybe(number, (n) => n ?? 0))
+  print(maybe([1, 2, 3], (xs) => xs?.length ?? 0))
+  print(maybe<Point, int>(null, (p) => p?.x ?? -1))
+  print(forward("go", (s) => `${s}${s}`))
+  print(forward(some, (s) => s ?? "none"))
+  print(pairs("p", ([s, n], all, name) => `${s}${n}${all.length}${name}`))
+  print(pairs(2, (pair, all) => pair[0] + pair[1] + all[0]))
+  print(lookup("v", (m) => m.get("k")?.count() ?? 0))
+  print(lookup(9, (m) => m.get("k") ?? 0))
+  print(boxed(7, (b) => b.value + 1))
+  print(boxed("in", (b) => b.value))
+  const start: Box<int> = { value: 20 }
+  print(start.then((n) => n + 1).then((n) => `<${n}>`).value)
+  print(twice([1], (xs) => [...xs, xs.length]))
+  print(pass(3, (n) => n * n))
+  print(pass("kept", null))
+  const shown = (n: int) => `#${n}`
+  print(apply(8, shown))
+}

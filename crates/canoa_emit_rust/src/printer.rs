@@ -1371,16 +1371,27 @@ impl<'a> Body<'a> {
                     self.ty(self.local(param.local).ty),
                     Type::Map(_, _) | Type::Set(_)
                 )
-            }) && p.needs.iter().any(|n| {
-                matches!(
-                    n.kind,
-                    canoa_ir::HiddenKind::Derived(
-                        canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
+            }) && (p.constraints.equatable
+                || p.needs.iter().any(|n| {
+                    matches!(
+                        n.kind,
+                        canoa_ir::HiddenKind::Derived(
+                            canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
+                        )
                     )
-                )
-            }))
+                })))
         {
             bounds.push("::std::clone::Clone".to_string());
+        }
+        // A function value owns what it captures, so its type holds no borrowed type.
+        if self.func.locals.iter().any(|(_, local)| {
+            let ty = match self.ty(local.ty) {
+                Type::Optional(inner) => *inner,
+                _ => local.ty,
+            };
+            matches!(self.ty(ty), Type::Fn { .. })
+        }) {
+            bounds.push("'static".to_string());
         }
         if p.constraints.hashable {
             bounds.extend(["::std::cmp::PartialEq".into(), self.rt("CnHashKey")]);
@@ -3061,6 +3072,20 @@ impl<'a> Body<'a> {
                 }
                 self.expected(w, value, At::Any, Want::Owned, bindings[*index as usize]);
             }
+            Type::Optional(inner)
+                if let Type::Optional(actual_ty) = self.ty(value.ty)
+                    && let Type::Fn { params: actual, .. } = self.ty(*actual_ty)
+                    && let Type::Fn { params, .. } = self.ty(*inner)
+                    && self.other_views(params, actual) =>
+            {
+                self.expr(w, value, At::Operand, Want::Owned);
+                w.text(&format!(
+                    ".map(|cn_f: {}| {}){}",
+                    self.type_text(*actual_ty, false),
+                    self.generic_function(params, actual, *actual_ty),
+                    if want == Want::View { ".as_ref()" } else { "" }
+                ));
+            }
             Type::Optional(inner) if contains_parameter(self.m.ir, *inner) => {
                 if want == Want::View
                     && self.is_view(value)
@@ -3085,6 +3110,20 @@ impl<'a> Body<'a> {
                     w.text(")");
                 }
             }
+            Type::Fn { params, .. }
+                if let Type::Fn { params: actual, .. } = self.ty(value.ty)
+                    && self.other_views(params, actual) =>
+            {
+                if want == Want::View {
+                    w.text("&");
+                }
+                w.text("{ let cn_f = ");
+                self.expr(w, value, At::Any, Want::Owned);
+                w.text(&format!(
+                    "; {} }}",
+                    self.generic_function(params, actual, value.ty)
+                ));
+            }
             Type::Named { .. }
             | Type::Tuple(_)
             | Type::Shape { .. }
@@ -3099,6 +3138,75 @@ impl<'a> Body<'a> {
             }
             _ => self.expected(w, value, At::Any, want, formal),
         }
+    }
+
+    /// Whether a generic function passes another view than the function type takes.
+    fn other_views(&self, formal: &[TypeId], actual: &[TypeId]) -> bool {
+        formal.iter().zip(actual).any(|(&formal, &actual)| {
+            contains_parameter(self.m.ir, formal) && !matches!(self.ty(actual), Type::Param(_))
+        })
+    }
+
+    /// The function value `cn_f` with the views that a generic function passes: a `T` is always
+    /// a `&T` there, and a function with the concrete type takes the view of that type.
+    fn generic_function(&self, formal: &[TypeId], actual: &[TypeId], ty: TypeId) -> String {
+        let plain = |ty: TypeId| self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain;
+        let text_or_array = |ty: TypeId| matches!(self.ty(ty), Type::String | Type::Array(_));
+        let mut types = Vec::new();
+        let mut args = Vec::new();
+        for (index, (&formal, &actual)) in formal.iter().zip(actual).enumerate() {
+            let name = format!("cn_a{index}");
+            let (ty, arg) = match (self.ty(formal), self.ty(actual)) {
+                (Type::Param(_), _) => (
+                    format!("&{}", self.type_text(actual, false)),
+                    match self.ty(actual) {
+                        _ if plain(actual) => format!("*{name}"),
+                        Type::Optional(inner) if text_or_array(*inner) => {
+                            format!("{name}.as_deref()")
+                        }
+                        Type::Optional(_) => format!("{name}.as_ref()"),
+                        _ => name.clone(),
+                    },
+                ),
+                _ if !contains_parameter(self.m.ir, formal)
+                    || !plain(actual) && !matches!(self.ty(formal), Type::Optional(_)) =>
+                {
+                    (self.type_text(actual, true), name.clone())
+                }
+                (Type::Optional(_), Type::Optional(inner)) => (
+                    format!("::std::option::Option<&{}>", self.type_text(*inner, false)),
+                    if plain(actual) {
+                        format!("{name}.copied()")
+                    } else if text_or_array(*inner) {
+                        format!("{name}.map(|cn_v| &**cn_v)")
+                    } else {
+                        name.clone()
+                    },
+                ),
+                _ => (
+                    format!("&{}", self.type_text(actual, false)),
+                    format!("*{name}"),
+                ),
+            };
+            types.push(ty);
+            args.push((name, arg));
+        }
+        let Type::Fn { result, .. } = self.ty(ty) else {
+            unreachable!("a function argument")
+        };
+        let list: Vec<_> = args
+            .iter()
+            .zip(&types)
+            .map(|((name, _), ty)| format!("{name}: {ty}"))
+            .collect();
+        let args: Vec<_> = args.into_iter().map(|(_, arg)| arg).collect();
+        format!(
+            "::std::rc::Rc::new(move |{}| cn_f({})) as ::std::rc::Rc<dyn ::std::ops::Fn({}) -> {}>",
+            list.join(", "),
+            args.join(", "),
+            types.join(", "),
+            self.type_text(*result, false)
+        )
     }
 
     fn call(&self, w: &mut CodeWriter, call: &Call) {
@@ -4079,6 +4187,9 @@ fn contains_parameter(ir: &FileIr, ty: TypeId) -> bool {
         Type::Map(key, value) => contains_parameter(ir, *key) || contains_parameter(ir, *value),
         Type::Tuple(parts) | Type::Shape { args: parts, .. } | Type::Named { args: parts, .. } => {
             parts.iter().any(|part| contains_parameter(ir, *part))
+        }
+        Type::Fn { params, result } => {
+            contains_parameter(ir, *result) || params.iter().any(|ty| contains_parameter(ir, *ty))
         }
         _ => false,
     }

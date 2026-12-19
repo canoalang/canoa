@@ -302,7 +302,7 @@ impl Module<'_> {
                 unreachable!()
             };
             let typed = &self.types.bodies[body_id];
-            let h::TypeData::Fn { result, .. } = self.types.types[typed.exprs[expr]] else {
+            let h::TypeData::Fn { result, .. } = self.types.types[typed.uncoerced[expr]] else {
                 unreachable!("typed scalar lambda")
             };
             let result = self.type_ids[result.index()];
@@ -475,11 +475,23 @@ impl Function<'_, '_> {
             });
         }
         let item = self.ctx.lambda_items[&(self.body_id, lambda)];
-        equality::expr(
-            i::ExprKind::FnRef(i::ItemRef::Own(item), values),
-            ty,
-            origin,
-        )
+        self.function_value(i::ItemRef::Own(item), values, ty, origin)
+    }
+
+    /// A function as a value of `ty`, a function type or an optional one.
+    pub(super) fn function_value(
+        &mut self,
+        item: i::ItemRef,
+        captures: Vec<i::Expr>,
+        ty: i::TypeId,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let function = match self.ctx.out.types[ty] {
+            i::Type::Optional(inner) => inner,
+            _ => ty,
+        };
+        let value = equality::expr(i::ExprKind::FnRef(item, captures), function, origin);
+        self.convert_and_store(value, ty, false)
     }
 
     /// The target of a `@called` argument (VAL7). Its value and the captures of a lambda
@@ -757,6 +769,9 @@ impl Function<'_, '_> {
             };
             values.push(i::Arg::Value(value));
         }
+        let i::Type::Fn { result, .. } = self.ctx.out.types[function.ty] else {
+            unreachable!("a function value")
+        };
         let value = i::Expr {
             kind: i::ExprKind::Call(call(
                 i::Callee::Local(temp_local(&function)),
@@ -764,7 +779,7 @@ impl Function<'_, '_> {
                 false,
                 false,
             )),
-            ty,
+            ty: result,
             origin,
         };
         self.convert_and_store(value, ty, store)

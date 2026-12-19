@@ -220,6 +220,32 @@ impl BodyCheck<'_, '_> {
         false
     }
 
+    /// Whether a type that is not itself a function or an optional one holds a function type.
+    fn nested_function(&self, ty: TypeId) -> bool {
+        match &self.table.values[ty] {
+            TypeData::Fn { params, result, .. } => {
+                params.iter().any(|&ty| self.holds_function(ty)) || self.holds_function(*result)
+            }
+            TypeData::Optional(inner) => self.nested_function(*inner),
+            _ => self.holds_function(ty),
+        }
+    }
+
+    fn holds_function(&self, ty: TypeId) -> bool {
+        match &self.table.values[ty] {
+            TypeData::Fn { .. } => true,
+            TypeData::Optional(inner) | TypeData::Array(inner) | TypeData::Set(inner) => {
+                self.holds_function(*inner)
+            }
+            TypeData::Map(key, value) => self.holds_function(*key) || self.holds_function(*value),
+            TypeData::Tuple(parts) | TypeData::Named(_, parts) => {
+                parts.iter().any(|&ty| self.holds_function(ty))
+            }
+            TypeData::Shape(fields) => fields.iter().any(|(_, ty)| self.holds_function(*ty)),
+            _ => false,
+        }
+    }
+
     fn infer_argument(
         &mut self,
         pattern: TypeId,
@@ -379,6 +405,133 @@ impl BodyCheck<'_, '_> {
             .collect()
     }
 
+    /// Types the lambda arguments in rounds: a round types each lambda whose parameter types are
+    /// known, and its result type may bind a variable that another lambda needs (types 6.4, step 7).
+    /// Returns whether a lambda has an error of its own.
+    fn infer_lambdas(
+        &mut self,
+        args: &[Arg],
+        params: &[TypeId],
+        owner_args: &[TypeId],
+        candidates: &mut [Vec<Candidate>],
+    ) -> bool {
+        let mut failed = false;
+        let mut pending: Vec<_> = args
+            .iter()
+            .zip(params)
+            .filter_map(|(arg, &pattern)| {
+                let value = arg_expr(arg);
+                let pattern = match self.table.values[pattern] {
+                    TypeData::Optional(inner) => inner,
+                    _ => pattern,
+                };
+                (matches!(self.body.exprs[value], Expr::Lambda { .. })
+                    && matches!(self.table.values[pattern], TypeData::Fn { .. }))
+                .then_some((value, pattern))
+            })
+            .collect();
+        loop {
+            let mut bindings = self.bind_candidates(candidates, false);
+            for (slot, &arg) in bindings.iter_mut().zip(owner_args) {
+                *slot = Some(arg);
+            }
+            let before = pending.len();
+            let mut waiting = Vec::new();
+            for (value, pattern) in std::mem::take(&mut pending) {
+                let (
+                    TypeData::Fn {
+                        params,
+                        result,
+                        is_async,
+                    },
+                    Expr::Lambda { param_types, .. },
+                ) = (
+                    self.table.values[pattern].clone(),
+                    self.body.exprs[value].clone(),
+                )
+                else {
+                    unreachable!("a lambda for a function type")
+                };
+                let known = params.iter().enumerate().all(|(index, &param)| {
+                    param_types.get(index).is_none_or(Option::is_some)
+                        || !self.unbound_type(param, &bindings)
+                });
+                if !known {
+                    waiting.push((value, pattern));
+                    continue;
+                }
+                let error = self.table.put(TypeData::Error);
+                let arguments: Vec<_> = bindings
+                    .iter()
+                    .map(|binding| binding.unwrap_or(error))
+                    .collect();
+                let expected_result = if self.unbound_type(result, &bindings) {
+                    error
+                } else {
+                    self.substitute_type(result, &arguments)
+                };
+                let expected_params = params
+                    .iter()
+                    .map(|&param| self.substitute_type(param, &arguments))
+                    .collect();
+                let context = self.table.put(TypeData::Fn {
+                    params: expected_params,
+                    result: expected_result,
+                    is_async,
+                });
+                let actual = self.value(value, Some(context));
+                let span = self.spans.exprs[value];
+                if let TypeData::Fn {
+                    params: own,
+                    result: found,
+                    ..
+                } = self.table.values[self.out.uncoerced[value]].clone()
+                {
+                    for ((&param, &own), written) in params.iter().zip(own.iter()).zip(&param_types)
+                    {
+                        if written.is_some() {
+                            self.infer_argument(param, own, candidates, span, true, false);
+                        }
+                    }
+                    self.infer_argument(result, found, candidates, span, false, false);
+                    failed |= matches!(self.table.values[found], TypeData::Error);
+                } else {
+                    debug_assert!(matches!(self.table.values[actual], TypeData::Error));
+                    failed = true;
+                }
+            }
+            pending = waiting;
+            if pending.is_empty() || pending.len() == before {
+                break;
+            }
+        }
+        for (value, _) in pending {
+            failed = true;
+            let Expr::Lambda {
+                ref params,
+                ref param_types,
+                ..
+            } = self.body.exprs[value]
+            else {
+                unreachable!("a lambda argument")
+            };
+            if let Some((&param, _)) = params
+                .iter()
+                .zip(param_types)
+                .find(|(_, written)| written.is_none())
+            {
+                let span = self.spans.pats[param];
+                let name = self.source(span).to_owned();
+                self.error(
+                    "cannot-infer-lambda-parameter",
+                    span,
+                    format!("Cannot tell the type of `{name}`. Write it: `({name}: int) => ...`."),
+                );
+            }
+        }
+        failed
+    }
+
     fn generic_context_form(&self, expression: ExprId) -> bool {
         if self.empty_array(expression)
             || self.needs_variant_context(expression)
@@ -536,6 +689,7 @@ impl BodyCheck<'_, '_> {
             *slot = Some(arg);
         }
         let explicit = !written.is_empty();
+        let mut untyped_lambda = false;
         if explicit {
             let expected_count = bindings.len().saturating_sub(owner_k);
             if expected_count == 0 {
@@ -671,6 +825,7 @@ impl BodyCheck<'_, '_> {
                     }
                 }
             }
+            untyped_lambda = self.infer_lambdas(args, &params, &owner_args, &mut candidates);
             bindings = self.bind_candidates(&candidates, true);
             for (slot, &arg) in bindings.iter_mut().zip(&owner_args) {
                 *slot = Some(arg);
@@ -722,6 +877,7 @@ impl BodyCheck<'_, '_> {
             .map(|(index, binding)| {
                 binding.unwrap_or_else(|| {
                     if !explicit
+                        && !untyped_lambda
                         && !checked_arguments
                             .values()
                             .any(|ty| matches!(self.table.values[*ty], TypeData::Error))
@@ -830,14 +986,21 @@ impl BodyCheck<'_, '_> {
         {
             let unbound = vec![None; type_params.len()];
             for (argument, &pattern) in args.iter().zip(params.iter()) {
-                if matches!(self.table.values[pattern], TypeData::Fn { .. })
-                    && self.unbound_type(pattern, &unbound)
-                {
+                if self.nested_function(pattern) && self.unbound_type(pattern, &unbound) {
                     self.diagnostics.push(crate::diag::unsupported(
                         self.spans.exprs[arg_expr(argument)],
-                        "A function value for a parameter whose type has a type parameter",
+                        "A function value inside a type that has a type parameter",
                     ));
                 }
+            }
+            if !matches!(self.table.values[result], TypeData::Param(_))
+                && self.holds_function(result)
+                && self.unbound_type(result, &unbound)
+            {
+                self.diagnostics.push(crate::diag::unsupported(
+                    self.spans.exprs[call],
+                    "A function result whose type has a type parameter",
+                ));
             }
         }
         self.out.type_args.insert(call, arguments.clone());

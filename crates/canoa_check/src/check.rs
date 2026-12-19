@@ -838,10 +838,7 @@ impl<'a> Checker<'a> {
                 .iter()
                 .map(|param| {
                     if let Pat::Bind(local) = body.pats[*param]
-                        && matches!(
-                            check.table.values[check.out.locals[local]],
-                            TypeData::Fn { .. }
-                        )
+                        && check.function_type(check.out.locals[local])
                     {
                         ParamLocal::Function {
                             kept: yes,
@@ -1608,6 +1605,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             _ => "this expression".into(),
         }
     }
+    /// The text as written, for a fix.
+    fn source(&self, span: Span) -> &str {
+        &self.hir.text[span.start as usize..span.end as usize]
+    }
+    /// The receiver of a member as written, with its parentheses.
+    fn receiver_source(&self, member: ExprId) -> &str {
+        let text = self.source(self.spans.exprs[member]);
+        let end = text.rfind('.').unwrap_or(text.len());
+        text[..end].trim_end()
+    }
     fn read_fact(&mut self, (def, span): (DefId, Span)) {
         self.facts
             .push(self.diagnostics.current, BodyFact::Read(def, span));
@@ -2117,6 +2124,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     fn coerce(&mut self, id: ExprId, ty: TypeId, want: TypeId) -> TypeId {
         let span = self.spans.exprs[id];
         if !self.table.fits(ty, want) && !self.shorter_function_value(id, ty, want) {
+            // A failed inference has its own error.
+            if matches!(self.table.values[ty], TypeData::Fn { .. })
+                && matches!(&self.table.values[want], TypeData::Fn { params, result, .. }
+                if params.iter().chain([result]).any(|ty| matches!(self.table.values[*ty], TypeData::Error)))
+            {
+                return self.table.put(TypeData::Error);
+            }
             if self.char_string_mismatch(id, ty, want) || self.array_is_tuple(id, ty, want) {
                 return self.table.put(TypeData::Error);
             }
@@ -2506,7 +2520,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             ("== null", "!")
         };
-        let includes = format!("{not}{}.includes({})", self.text(receiver), self.text(item));
+        let includes = format!(
+            "{not}{}.includes({})",
+            self.receiver_source(callee),
+            self.source(self.spans.exprs[item])
+        );
         vec![
             fix(
                 self.file,
@@ -2530,15 +2548,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         else {
             unreachable!("a call with fixes")
         };
-        let Expr::Member { receiver, name, .. } = self.body.exprs[callee] else {
+        let Expr::Member { name, .. } = self.body.exprs[callee] else {
             unreachable!("a call with fixes")
         };
         format!(
             "`{}` gives `null` when nothing is found: write `{} == null`, or `{}.includes({})`.",
             self.name(name),
-            self.text(left),
-            self.text(receiver),
-            self.text(arg_expr(&args[0]))
+            self.source(self.spans.exprs[left]),
+            self.receiver_source(callee),
+            self.source(self.spans.exprs[arg_expr(&args[0])])
         )
     }
 
@@ -3939,11 +3957,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         args: &[Arg],
     ) -> Option<Diagnostic> {
         let word = key.strip_prefix("string.")?;
-        let Expr::Member { receiver, .. } = self.body.exprs[callee] else {
+        if !matches!(self.body.exprs[callee], Expr::Member { .. }) {
             return None;
-        };
-        let text = |arg: &Arg| self.text(arg_expr(arg));
-        let s = self.text(receiver);
+        }
+        let text = |arg: &Arg| self.source(self.spans.exprs[arg_expr(arg)]);
+        let s = self.receiver_source(callee);
         let (code, message, write) = match (word, args) {
             ("split", [Arg::Value(t)])
                 if matches!(&self.body.exprs[*t], Expr::Lit(Lit::Str(value)) if value.is_empty())

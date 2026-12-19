@@ -1,0 +1,14 @@
+fn apply<T>(f: (x: T) => int): int { return 1 }
+fn chain<A, B, C>(g: (b: B) => C, f: (a: A) => B, value: A): C { return g(f(value)) }
+fn both<T>(a: (x: T) => T, b: (x: T) => T) { }
+
+export fn main() {
+  print(apply((x) => 1)) //~ cannot-infer-lambda-parameter
+
+  print(apply((x: int) => x))
+  print(chain((b) => b.count(), (a) => `${a}`, 12))
+  both((x: int) => x, (x) => x + 1)
+  both((x: int) => x, (x: string) => x) //~ conflicting-type-arguments
+  print(chain((b) => b.missing(), (a) => `${a}`, 12)) //~ unknown-member
+  print(apply((x: int, y: int) => x)) //~ lambda-parameter-count
+}
