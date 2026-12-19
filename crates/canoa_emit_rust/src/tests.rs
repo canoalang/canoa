@@ -2416,8 +2416,8 @@ fn aligned_forms_use_scalar_count_scope_and_constant_paths() {
     assert!(text.contains("cn_rt::str_count(\"e"));
     assert!(text.contains("let _ = cn_rt::str_count"));
     assert!(text.contains("if true { 7i64 } else { 9i64 }"));
-    assert!(text.contains("crate::canoa::shared::constants::answer"));
-    assert!(text.contains("pub(crate) const answer: i64 = 42i64;"));
+    assert!(text.contains("crate::canoa::shared::constants::ANSWER"));
+    assert!(text.contains("pub(crate) const ANSWER: i64 = 42i64;"));
     assert!(!text.contains("use crate::canoa::shared::constants"));
 }
 

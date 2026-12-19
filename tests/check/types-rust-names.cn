@@ -1,0 +1,16 @@
+const maxSize = 3
+const MAX_SIZE = 4 //~ rust-name-collision
+const limit = 1
+let hits = 0
+fn LIMIT(): int { return 2 } //~ rust-name-collision
+
+fn cap(HITS: int): int { return HITS } //~ rust-local-name
+
+fn size(): int { return maxSize }
+
+export fn main() {
+  const LIMIT = 5 //~ rust-local-name
+  const maxSize = 6
+  hits += cap(LIMIT) + maxSize + limit + size()
+  print(hits + MAX_SIZE)
+}

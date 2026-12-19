@@ -172,8 +172,15 @@ pub fn check(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Con
             .then_some(id)
         })
         .collect();
-    for item in bindings {
+    for &item in &bindings {
         checker.binding(item);
+    }
+    if configs
+        .list
+        .iter()
+        .any(|config| config.target == canoa_base::Target::Rust)
+    {
+        checker.rust_local_names(&bindings);
     }
     for (id, item) in hir.items.iter() {
         if let crate::ItemKind::Fn { sig, body } = &item.kind {
@@ -507,6 +514,35 @@ impl<'a> Checker<'a> {
             visiting: Vec::new(),
             diagnostics: Vec::new(),
             facts: Vec::new(),
+        }
+    }
+    /// Rust reads a local with the name of a constant in scope as a constant pattern (rust.md 3.6).
+    fn rust_local_names(&mut self, bindings: &[ItemId]) {
+        let hir = self.hir;
+        let state: FxHashMap<String, &str> = bindings
+            .iter()
+            .filter(|id| hir.items[**id].parent.is_none())
+            .map(|id| {
+                let name = hir.names.name(hir.items[*id].name);
+                (canoa_base::rust_state_name(name), name)
+            })
+            .collect();
+        if state.is_empty() {
+            return;
+        }
+        for (body, content) in hir.bodies.iter() {
+            for (id, local) in content.locals.iter() {
+                let name = hir.names.name(local.name);
+                if let Some(binding) = state.get(name) {
+                    self.diagnostics.push(crate::diag::diag(
+                        "rust-local-name",
+                        hir.index.bodies[body].locals[id],
+                        format!(
+                            "`{name}` has the Rust name of the top-level binding `{binding}`; rename one of them."
+                        ),
+                    ));
+                }
+            }
         }
     }
     fn binding(&mut self, id: ItemId) {

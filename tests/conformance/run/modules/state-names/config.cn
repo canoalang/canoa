@@ -1,0 +1,3 @@
+export const maxSize = 4
+export const names: string[] = ["a", "b"]
+export let hits = 0

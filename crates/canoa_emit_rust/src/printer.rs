@@ -1979,7 +1979,7 @@ impl<'a> Body<'a> {
                         let member_raw = raw_name(name).replace('_', "_0");
                         format!("{prefix}cn_impl_{owner_raw}_{member_raw}")
                     } else {
-                        format!("{prefix}{}", spell(name))
+                        format!("{prefix}{}", state_name(name))
                     }
                 }
             },
@@ -4615,7 +4615,16 @@ fn rust_state_ident(ir: &FileIr, cell: &canoa_ir::StateCell) -> String {
     {
         return rust_state_raw(ir, cell);
     }
-    spell(&cell.name)
+    if cell.owner.is_some() {
+        spell(&cell.name)
+    } else {
+        state_name(&cell.name)
+    }
+}
+
+/// A top-level binding is `UPPER_SNAKE`, so that a local may have its Canoa name (MOD5, CD-rust-3).
+fn state_name(name: &Name) -> String {
+    canoa_base::rust_state_name(&raw_name(name))
 }
 
 /// A move out of an optional local takes the value itself, not a view of it.

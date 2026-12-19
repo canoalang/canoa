@@ -156,6 +156,35 @@ pub fn native_snake_name(name: &str) -> String {
     out
 }
 
+/// The Rust name of a top-level `const` or `let`, in every visibility (CD-rust-3).
+pub fn rust_state_name(name: &str) -> String {
+    native_snake_name(name).to_uppercase()
+}
+
+/// The type and trait names of the Rust prelude that the generated code uses (MOD5).
+pub const RUST_PRELUDE_TYPES: [&str; 20] = [
+    "Option",
+    "Result",
+    "String",
+    "Vec",
+    "Box",
+    "Clone",
+    "Copy",
+    "PartialEq",
+    "Eq",
+    "Fn",
+    "FnMut",
+    "FnOnce",
+    "Drop",
+    "Default",
+    "Iterator",
+    "IntoIterator",
+    "ToString",
+    "Send",
+    "Sync",
+    "Sized",
+];
+
 #[cfg(test)]
 mod native_names_tests {
     use super::*;

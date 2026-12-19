@@ -830,6 +830,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
     public_names(files, configs, &mut sigs);
     visibility::exports(files, configs, &mut sigs);
     visibility::swift_names(files, configs, &mut sigs);
+    visibility::rust_names(files, configs, &mut sigs);
     mark_indirect(&mut sigs, &order);
     sigs
 }

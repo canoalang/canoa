@@ -1,0 +1,46 @@
+// A parameter, a local and a pattern may have the name of a module binding (types 3.2).
+import { hits, maxSize, names } from "./config"
+
+const limit = 3
+const word = "top"
+let count = 1
+
+enum Size {
+  Small(limit: int),
+  Named(word: string),
+}
+
+fn double(limit: int): int {
+  let count = limit
+  count += limit
+  return count
+}
+
+fn text(size: Size): string {
+  return match (size) {
+    .Small(limit) => `small ${limit}`,
+    .Named(word) => `named ${word}`,
+  }
+}
+
+fn sum(values: int[]): int {
+  let total = 0
+  for (const limit of values) {
+    total += limit
+  }
+  return total
+}
+
+export fn main() {
+  count += 1
+  hits += maxSize
+  print(double(limit) + count)
+  print(text(.Small(7)))
+  print(text(.Named("w")))
+  print(sum([1, 2, limit]))
+  const add = (count: int) => count + limit
+  print(add(10))
+  print(word)
+  print(hits)
+  print(names)
+}

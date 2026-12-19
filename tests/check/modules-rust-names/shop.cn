@@ -1,0 +1,7 @@
+import { cart } from "./other"
+
+export type item = { name: string } //~ rust-child-module-name
+
+export fn order(): int {
+  return cart()
+}
