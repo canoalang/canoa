@@ -1,0 +1,25 @@
+// The forms and the uses of a foreign import (interop, sections 5.1 to 5.3).
+import { join } from "ts:node:path"
+import { join as joinPath } from "ts:global" //~ global-rename
+import { File } from "kotlin:java.io"
+import { File as NodeFile } from "ts:node:buffer"
+import { HashMap } from "rust:std::collections"
+import { Table } from "rust:std::collections"
+import { Table } from "kotlin:java.util"
+import { Data } from "swift:Foundation" //~ foreign-import-form
+import "ts:zod" //~ foreign-import-form
+import * as io from "kotlin:java.io" //~ foreign-import-form
+import rand from "rust:rand" //~ foreign-import-form
+import * as all from "ts:global" //~ foreign-import-form
+
+type Holder = { table: HashMap } //~ foreign-name-use
+type Other = { file: NodeFile } //~ foreign-name-as-type
+
+extern fn one(): int { ts`join.length - 1` rust`1` swift`1` kotlin`1L` }
+
+export fn main() {
+  print(one())
+  const file = File //~ foreign-name-use
+  const other = File.open("x") //~ foreign-name-use
+  const size = HashMap() //~ foreign-name-use
+}

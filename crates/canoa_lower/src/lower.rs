@@ -64,6 +64,7 @@ pub(crate) fn lower(
         items: Vec::new(),
         copies: Vec::new(),
         copy_fns: Vec::new(),
+        foreign_imports: Vec::new(),
         raw: Vec::new(),
         warnings: Vec::new(),
         legal_for: None,
@@ -78,6 +79,36 @@ pub(crate) fn lower(
             cfg,
             target: block.target,
             text: raw_text(block),
+        });
+    }
+    for (import, site) in hir.summary.imports.iter().zip(&hir.index.imports) {
+        let Some((target, spec)) = h::foreign_specifier(&import.spec) else {
+            continue;
+        };
+        let cfg = match branches.at(hir, site.whole) {
+            Branch::First => None,
+            Branch::Second => continue,
+            Branch::Native(cond) => Some(cond),
+        };
+        let name = |form, local: &str| i::ForeignName {
+            form,
+            local: local.into(),
+            type_only: false,
+        };
+        out.foreign_imports.push(i::ForeignImport {
+            cfg,
+            target,
+            spec: spec.into(),
+            names: match &import.names {
+                h::ImportNames::Names(names) => names
+                    .iter()
+                    .map(|(native, local)| name(i::ForeignForm::Named(native.clone()), local))
+                    .collect(),
+                h::ImportNames::Default(local) => vec![name(i::ForeignForm::Default, local)],
+                h::ImportNames::All(local) => vec![name(i::ForeignForm::Star, local)],
+                _ => Vec::new(),
+            },
+            origin: i::Origin::Source(site.whole),
         });
     }
     for def in sigs.reexports.get(&file).into_iter().flatten() {

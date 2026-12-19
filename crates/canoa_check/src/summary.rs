@@ -20,6 +20,12 @@ pub struct ImportSig {
     pub cfg: CfgExpr,
 }
 
+/// The target and the native specifier of a foreign import: `ts:zod` is `zod` of TypeScript (FFI4).
+pub fn foreign_specifier(spec: &str) -> Option<(canoa_base::Target, &str)> {
+    let (tag, rest) = spec.split_once(':')?;
+    Some((canoa_base::Target::from_word(tag)?, rest))
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ImportNames {
     /// `import { a, b as c } from "m"`: (name, local name).
@@ -41,7 +47,7 @@ impl ImportNames {
     pub(crate) fn locals(&self) -> impl Iterator<Item = &str> {
         let (names, alias) = match self {
             Self::Names(names) => (names.as_slice(), None),
-            Self::All(alias) => (&[][..], Some(&**alias)),
+            Self::All(alias) | Self::Default(alias) => (&[][..], Some(&**alias)),
             _ => (&[][..], None),
         };
         names.iter().map(|(_, local)| &**local).chain(alias)

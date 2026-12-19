@@ -1,0 +1,56 @@
+// Foreign imports for the native texts of a target (interop, sections 5.1 to 5.3).
+import { sep as slash, basename } from "ts:node:path"
+import * as os from "ts:node:os"
+import fs from "ts:node:fs"
+import { Counter, unusedName } from "ts:./counter.ts"
+import { globalThis } from "ts:global"
+import { HashMap as Table, HashSet } from "rust:std::collections"
+import { Cell } from "rust:std::cell"
+import "swift:Foundation"
+import { File as JFile } from "kotlin:java.io"
+import { ArrayDeque, TreeSet } from "kotlin:java.util"
+
+#if (swift || rust) {
+  import "swift:Dispatch"
+  import { Duration } from "rust:std::time"
+  extern fn wait(): int { rust`Duration::from_millis(5).as_millis() as i64` swift`Int(DispatchTimeInterval.milliseconds(5) == .milliseconds(5) ? 5 : 0)` }
+} #else {
+  extern fn wait(): int { ts`5` kotlin`5L` }
+}
+
+extern type Counts {
+  ts`Counter`
+  rust`std::rc::Rc<Cell<i64>>`
+  swift`NSCountedSet`
+  kotlin`ArrayDeque<Long>`
+}
+
+ts```
+function start(): Counts { return new (class { n = 0; add(): number { return ++this.n; } })(); }
+```
+
+extern fn counts(): Counts {
+  ts`start()`
+  rust`std::rc::Rc::new(Cell::new(0))`
+  swift`NSCountedSet()`
+  kotlin`ArrayDeque()`
+}
+extern fn add(c: Counts): int {
+  ts`c.add()`
+  rust`{ c.set(c.get() + 1); c.get() }`
+  swift`{ c.add(1); return c.count(for: 1) }()`
+  kotlin`c.run { add(1L); size.toLong() }`
+}
+extern fn name(path: string): string {
+  ts`basename(path) + (slash === "/" || fs.existsSync(os.tmpdir()) ? "" : "!")`
+  rust`Table::from([(1, path)])[&1].rsplit('/').next().unwrap().to_string()`
+  swift`(path as NSString).lastPathComponent`
+  kotlin`JFile(path).name`
+}
+
+export fn main() {
+  print(name("a/b.txt"))
+  const c = counts()
+  print(add(c) + add(c))
+  print(wait())
+}

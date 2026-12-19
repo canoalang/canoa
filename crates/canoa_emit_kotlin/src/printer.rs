@@ -49,6 +49,20 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
         w.text(&format!("import {}.{namespace}.*", base(options)));
     }
     printer.imports(&mut w);
+    for import in &ir.foreign_imports {
+        for name in &import.names {
+            let canoa_ir::ForeignForm::Named(native) = &name.form else {
+                continue;
+            };
+            w.newline();
+            w.mapped(import.origin, |w| {
+                w.text(&format!("import {}.{native}", import.spec));
+                if *native != name.local {
+                    w.text(&format!(" as {}", name.local));
+                }
+            });
+        }
+    }
     for block in &ir.raw {
         if block.target == Target::Kotlin {
             w.newline();

@@ -634,6 +634,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
             });
         }
         let mut names: FxHashMap<&str, SigPlace> = FxHashMap::default();
+        let mut foreign: FxHashMap<(&str, Target), SigPlace> = FxHashMap::default();
         for (index, import) in input.summary.imports.iter().enumerate() {
             for (n, local) in import.names.locals().enumerate() {
                 let at = SigPlace::ImportLocal(input.file, index as u32, n as u32);
@@ -645,10 +646,42 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                         edit_at: Vec::new(),
                     });
                 }
-                if let Some(first) = names.insert(local, at) {
+                // A foreign name exists only for its target (types, section 2.4).
+                let first = match input.imports.get(index) {
+                    Some(ImportTarget::Foreign { target, spec }) => {
+                        if *target == Target::Ts
+                            && **spec == *"global"
+                            && let ImportNames::Names(names) = &import.names
+                            && *names[n].0 != *local
+                        {
+                            sigs.errors.push(SigError {
+                                diagnostic: diag(
+                                    "global-rename",
+                                    Span::default(),
+                                    "A global cannot be renamed. Import it under its own name, or read it as a member of `globalThis`.",
+                                ),
+                                at,
+                                label_at: Vec::new(),
+                                edit_at: Vec::new(),
+                            });
+                        }
+                        foreign
+                            .insert((local, *target), at)
+                            .or_else(|| names.get(local).copied())
+                    }
+                    _ => names.insert(local, at).or_else(|| {
+                        Target::ALL
+                            .into_iter()
+                            .find_map(|target| foreign.get(&(local, target)).copied())
+                    }),
+                };
+                if let Some(first) = first {
                     sigs.errors.push(duplicate_name(local, at, first));
                 }
             }
+        }
+        for ((local, _), at) in foreign {
+            names.entry(local).or_insert(at);
         }
         for (n, decl) in input.summary.decls.iter().enumerate() {
             if !names_a_decl(decl) {
@@ -1642,11 +1675,11 @@ fn scope(
                 }
             }
             ImportTarget::Foreign { target, spec } => {
-                for (name, local) in names {
+                for (n, local) in import.names.locals().enumerate() {
                     let binding = Binding::Foreign {
                         target: *target,
                         spec: spec.clone(),
-                        name: name.clone(),
+                        name: names.get(n).map_or(local, |(name, _)| name).into(),
                     };
                     add(local, binding);
                 }
@@ -1705,9 +1738,36 @@ fn exports(summary: &Summary) -> impl Iterator<Item = &str> {
 pub(crate) fn missing_name(
     scope: Option<&FxHashMap<Box<str>, Vec<Binding>>>,
     name: &str,
+    type_name: bool,
     other: impl FnOnce() -> Diagnostic,
 ) -> Option<Diagnostic> {
     let binding = |name: &str| scope?.get(name)?.first();
+    let first = name.split_once('.').map_or(name, |(first, _)| first);
+    if let Some(Binding::Foreign { target, .. }) = binding(first) {
+        let language = match target {
+            Target::Ts if type_name => {
+                return Some(diag(
+                    "foreign-name-as-type",
+                    Span::default(),
+                    format!("`{name}` is a TypeScript type; declare an `extern type` for it."),
+                ));
+            }
+            Target::Ts => {
+                return Some(crate::diag::unsupported(
+                    Span::default(),
+                    "A TypeScript value in Canoa code",
+                ));
+            }
+            Target::Rust => "Rust",
+            Target::Swift => "Swift",
+            Target::Kotlin => "Kotlin",
+        };
+        return Some(diag(
+            "foreign-name-use",
+            Span::default(),
+            format!("`{first}` is a {language} name; use it in raw text or through `extern`."),
+        ));
+    }
     if matches!(binding(name), Some(Binding::Error)) {
         return None;
     }
@@ -2471,7 +2531,9 @@ impl Types<'_> {
                     None => {
                         let mut error = unknown_type(name, at);
                         let diagnostic = error.diagnostic.clone();
-                        if let Some(found) = missing_name(Some(self.scope), name, || diagnostic) {
+                        if let Some(found) =
+                            missing_name(Some(self.scope), name, true, || diagnostic)
+                        {
                             error.diagnostic = found;
                             errors.push(error);
                         }

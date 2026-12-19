@@ -201,8 +201,46 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
             });
         }
     }
+    foreign_imports(ir, target);
     // An unused lazy state is never first-used, so dropping its initializer executes no effects.
     // A kept state retains every item/import that its initializer names.
+}
+
+/// Keeps the foreign names that the native texts of the target name (interop, section 5.3, rule 4).
+fn foreign_imports(ir: &mut FileIr, target: Target) {
+    let mut imports = std::mem::take(&mut ir.foreign_imports);
+    imports.retain(|import| {
+        import.target == target && (target != Target::Ts || &*import.spec != "global")
+    });
+    let blocks = ir.raw.iter().filter(|block| block.target == target);
+    let texts = ir.items.iter().filter_map(|item| match &item.kind {
+        ItemKind::Fn(func) => func.inline_text(target),
+        _ => None,
+    });
+    let values: FxHashSet<_> = blocks
+        .map(|block| &block.text)
+        .chain(texts)
+        .flat_map(|text| raw_names(&text.text))
+        .collect();
+    let types: FxHashSet<_> = ir
+        .items
+        .iter()
+        .filter_map(|item| match item.kind {
+            ItemKind::Type(id) => Some(ir.decls[id].kind.foreign(target)),
+            _ => None,
+        })
+        .flatten()
+        .flat_map(|entry| raw_names(&entry.text.text))
+        .collect();
+    imports.retain_mut(|import| {
+        let written = import.names.is_empty();
+        import.names.retain_mut(|name| {
+            name.type_only = !values.contains(&*name.local);
+            !name.type_only || types.contains(&*name.local)
+        });
+        written || !import.names.is_empty()
+    });
+    ir.foreign_imports = imports;
 }
 
 /// First occurrences in bodies precede copy tables and declaration metadata (IR rule 6).

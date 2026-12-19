@@ -77,6 +77,20 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
     };
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
+    for import in &ir.foreign_imports {
+        w.newline();
+        if let Some(cond) = &import.cfg {
+            w.text(&format!("#if {}", cond.spell(&condition_name)));
+            w.newline();
+        }
+        w.mapped(import.origin, |w| {
+            w.text(&format!("import {}", import.spec))
+        });
+        if import.cfg.is_some() {
+            w.newline();
+            w.text("#endif");
+        }
+    }
     for block in ir.raw.iter().filter(|block| block.target == Target::Swift) {
         w.newline();
         w.newline();

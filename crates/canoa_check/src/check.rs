@@ -2469,9 +2469,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 );
                 self.table.put(TypeData::Error)
             }
-            None if spelling.contains('.') => {
+            binding
+                if spelling.contains('.') || matches!(binding, Some(Binding::Foreign { .. })) =>
+            {
                 self.missing_name(&spelling, self.spans.exprs[id], || {
-                    unreachable!("a qualified name")
+                    unreachable!("a qualified or a foreign name")
                 });
                 self.table.put(TypeData::Error)
             }
@@ -6287,7 +6289,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
     fn missing_name(&mut self, name: &str, span: Span, other: impl FnOnce() -> Diagnostic) {
         let scope = self.sigs.scopes.get(&self.file);
-        if let Some(mut error) = crate::resolve::missing_name(scope, name, other) {
+        if let Some(mut error) = crate::resolve::missing_name(scope, name, false, other) {
             error.span = span;
             self.diagnostics.push(error);
         }

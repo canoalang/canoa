@@ -159,6 +159,8 @@ pub struct FileIr {
     pub reexports: Vec<ReExport>,
     /// Whether this module starts a task (ASY6).
     pub spawns: bool,
+    /// The foreign imports in source order (FFI4).
+    pub foreign_imports: Vec<ForeignImport>,
     /// The top-level raw blocks in source order (FFI3).
     pub raw: Vec<RawBlock>,
     /// Items in source order; a made item follows the item that caused it.
@@ -1083,6 +1085,39 @@ pub struct RawText {
 pub struct TargetAttr {
     pub target: Target,
     pub text: RawText,
+}
+
+/// An import of native names for the native texts of one target (FFI4).
+#[derive(Clone, Debug)]
+pub struct ForeignImport {
+    pub cfg: Option<NativeCond>,
+    pub target: Target,
+    /// The specifier after the prefix: `zod`, `node:fs`, `./host.ts`, `Foundation`.
+    pub spec: Box<str>,
+    /// `legalize` keeps the names that the file uses. An import that is written without names has none.
+    pub names: Vec<ForeignName>,
+    pub origin: Origin,
+}
+
+#[derive(Clone, Debug)]
+pub struct ForeignName {
+    pub form: ForeignForm,
+    pub local: Box<str>,
+    /// Only `extern type` entries name it, so TypeScript imports a type. `legalize` sets it.
+    pub type_only: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ForeignForm {
+    /// `import { a as b }`: the native name.
+    Named(Box<str>),
+    Default,
+    Star,
+}
+
+/// The names in a native text: its maximal runs of `[A-Za-z0-9_$]` (interop, section 5.3, rule 4).
+pub fn raw_names(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '$'))
 }
 
 /// A top-level raw block (FFI3).

@@ -23,12 +23,6 @@ use crate::{
 /// The type names of the prelude that are not in the language of M1.
 const LATER_TYPES: [&str; 3] = ["Array", "Task", "Range"];
 
-fn target(tag: &str) -> Option<canoa_base::Target> {
-    canoa_base::Target::ALL
-        .into_iter()
-        .find(|target| target.word() == tag)
-}
-
 fn unsigned_shift(span: Span, op: &str) -> canoa_base::Diagnostic {
     diag(
         "unsigned-shift",
@@ -478,7 +472,7 @@ impl<'a> Builder<'a> {
             let start = self.syn.tok_span(token).start + tag.len() as u32 + 2;
             let text = text.strip_suffix(')')?;
             Some(crate::RawText {
-                target: target(tag)?,
+                target: canoa_base::Target::from_word(tag)?,
                 text: text.into(),
                 span: Span::new(start, start + text.len() as u32),
             })
@@ -764,7 +758,7 @@ impl<'a> Builder<'a> {
     fn raw_entry(&self, token: u32) -> Option<crate::RawText> {
         let text = self.syn.tok_text(token);
         let fence = text.find('`')?;
-        let target = target(text[..fence].trim_end())?;
+        let target = canoa_base::Target::from_word(text[..fence].trim_end())?;
         let width = text[fence..]
             .bytes()
             .take_while(|&byte| byte == b'`')
@@ -2031,29 +2025,25 @@ impl<'a> Builder<'a> {
             .token(node, K::StringLit)
             .map(|t| string_value(self.syn.tok_text(t)))
             .unwrap_or_default();
-        let foreign = spec.contains(':') && !spec.starts_with("std:");
         let names = if self.token(node, K::LBrace).is_some() {
-            let names = self.import_specs(node);
-            if foreign {
-                self.later(node, "A foreign import");
-            }
-            ImportNames::Names(names)
+            ImportNames::Names(self.import_specs(node))
         } else if self.token(node, K::Star).is_some() {
-            if foreign {
-                self.later(node, "`import * as` of a foreign module");
-            } else if spec.starts_with("std:") {
+            if spec.starts_with("std:") {
                 self.later(node, "A `std` module");
             }
             ImportNames::All(self.alias(node))
         } else if self.token(node, K::Ident).is_some() {
-            if foreign {
-                self.later(node, "A default import");
-            }
             ImportNames::Default(self.alias(node))
         } else {
-            self.later(node, "An import with no names");
             ImportNames::Bare
         };
+        match crate::summary::foreign_specifier(&spec) {
+            Some((target, path)) => self.foreign_form(node, target, path, &names),
+            None if matches!(names, ImportNames::Bare) => {
+                self.later(node, "An import with no names");
+            }
+            None => {}
+        }
         self.import_sites.push(crate::ImportSite {
             whole: self.span(node),
             entries: self.import_entries(node),
@@ -2072,6 +2062,48 @@ impl<'a> Builder<'a> {
             names,
             cfg: self.cfg.clone(),
         });
+    }
+
+    /// `foreign-import-form`: each prefix has its own forms (interop, section 5.1).
+    fn foreign_form(
+        &mut self,
+        node: NodeId,
+        target: canoa_base::Target,
+        path: &str,
+        names: &ImportNames,
+    ) {
+        use canoa_base::Target;
+        let legal = match (target, names) {
+            (Target::Ts, ImportNames::Names(_)) => true,
+            (Target::Ts, ImportNames::All(_) | ImportNames::Default(_)) => path != "global",
+            (Target::Swift, names) => matches!(names, ImportNames::Bare),
+            (_, names) => matches!(names, ImportNames::Names(_)),
+        };
+        if legal {
+            return;
+        }
+        let locals: Vec<_> = names.locals().collect();
+        let locals = if locals.is_empty() {
+            "name".into()
+        } else {
+            locals.join(", ")
+        };
+        let message = match target {
+            Target::Ts => format!(
+                "A `ts:` import binds names: `import {{ name }} from \"ts:{path}\"`, `import name from \"ts:{path}\"` or `import * as name from \"ts:{path}\"`."
+            ),
+            Target::Swift => {
+                format!("A `swift:` import names a module: `import \"swift:{path}\"`.")
+            }
+            Target::Kotlin => format!(
+                "A `kotlin:` import names its classes and functions: `import {{ {locals} }} from \"kotlin:{path}\"`."
+            ),
+            Target::Rust => format!(
+                "A `rust:` import names its items: `import {{ {locals} }} from \"rust:{path}\"`."
+            ),
+        };
+        let error = diag("foreign-import-form", self.span(node), message);
+        self.report(node, error);
     }
 
     fn export_from(&mut self, node: NodeId) {

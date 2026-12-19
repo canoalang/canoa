@@ -351,6 +351,26 @@ impl Module<'_> {
                 .iter()
                 .flat_map(|import| self.import(import)),
         );
+        for import in &self.ir.foreign_imports {
+            let names: Vec<_> = import
+                .names
+                .iter()
+                .filter_map(|name| match &name.form {
+                    canoa_ir::ForeignForm::Named(native) if *native == name.local => {
+                        Some(native.to_string())
+                    }
+                    canoa_ir::ForeignForm::Named(native) => {
+                        Some(format!("{native} as {}", name.local))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let attribute = self.cfg_attribute(import.cfg.as_ref());
+            uses.push(match names.as_slice() {
+                [name] => format!("{attribute}use {}::{name};", import.spec),
+                _ => format!("{attribute}use {}::{{{}}};", import.spec, names.join(", ")),
+            });
+        }
         if !uses.is_empty() {
             w.newline();
             for line in uses {
@@ -449,16 +469,20 @@ impl Module<'_> {
         groups
             .into_iter()
             .map(|(cfg, names)| {
-                let attribute = cfg.map_or(String::new(), |cond| {
-                    self.native_if.set(true);
-                    format!("#[cfg({})]\n", condition(cond))
-                });
+                let attribute = self.cfg_attribute(cfg);
                 match names.as_slice() {
                     [name] => format!("{attribute}use {path}::{name};"),
                     _ => format!("{attribute}use {path}::{{{}}};", names.join(", ")),
                 }
             })
             .collect()
+    }
+
+    fn cfg_attribute(&self, cfg: Option<&CfgExpr>) -> String {
+        cfg.map_or(String::new(), |cond| {
+            self.native_if.set(true);
+            format!("#[cfg({})]\n", condition(cond))
+        })
     }
 
     /// The position comment of TOOL11 (CD-architecture-45), then the attributes of the item.

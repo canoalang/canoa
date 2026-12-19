@@ -20,6 +20,9 @@ impl Target {
             Target::Kotlin => "kotlin",
         }
     }
+    pub fn from_word(word: &str) -> Option<Target> {
+        Self::ALL.into_iter().find(|target| target.word() == word)
+    }
 }
 
 /// The platform names of SYN13. On Swift and Rust the platform is the system.

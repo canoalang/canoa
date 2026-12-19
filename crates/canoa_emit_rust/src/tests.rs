@@ -77,6 +77,7 @@ impl Module {
         let off = false;
         Module {
             ir: FileIr {
+                foreign_imports: Vec::new(),
                 raw: Vec::new(),
                 spawns: false,
                 tests: Vec::new(),

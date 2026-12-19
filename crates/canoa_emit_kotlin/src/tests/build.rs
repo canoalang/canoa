@@ -631,6 +631,7 @@ pub(crate) fn module_with(path: &str, others: Vec<OtherItem>, items: Vec<ItemKin
         })
         .collect();
     FileIr {
+        foreign_imports: Vec::new(),
         raw: Vec::new(),
         spawns: false,
         tests: Vec::new(),

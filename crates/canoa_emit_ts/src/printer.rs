@@ -469,10 +469,88 @@ fn below(path: &str, dir: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// The lines of the foreign imports, each with whether it imports only types (typescript, section 3.5).
+/// `file` is the path of the file that holds them.
+fn foreign_imports(
+    imports: &[canoa_ir::ForeignImport],
+    source: &str,
+    file: &str,
+) -> Vec<(bool, String)> {
+    let mut lines = Vec::new();
+    for import in imports {
+        let specifier = if import.spec.starts_with("./") || import.spec.starts_with("../") {
+            let mut path: Vec<_> = source.split('/').collect();
+            path.pop();
+            for part in import.spec.split('/') {
+                match part {
+                    "." => {}
+                    ".." if path.last().is_some_and(|last| *last != "..") => {
+                        path.pop();
+                    }
+                    part => path.push(part),
+                }
+            }
+            relative(file, &path.join("/"))
+        } else {
+            import.spec.to_string()
+        };
+        for type_only in [false, true] {
+            let word = if type_only { "type " } else { "" };
+            let mut named: Vec<(&str, &str)> = Vec::new();
+            for name in &import.names {
+                if name.type_only != type_only {
+                    continue;
+                }
+                let local = &name.local;
+                match &name.form {
+                    canoa_ir::ForeignForm::Named(native) => named.push((native, local)),
+                    canoa_ir::ForeignForm::Default => {
+                        lines.push((
+                            type_only,
+                            format!("import {word}{local} from \"{specifier}\";"),
+                        ));
+                    }
+                    canoa_ir::ForeignForm::Star => lines.push((
+                        type_only,
+                        format!("import {word}* as {local} from \"{specifier}\";"),
+                    )),
+                }
+            }
+            if named.is_empty() {
+                continue;
+            }
+            named.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+            let names: Vec<_> = named
+                .into_iter()
+                .map(|(native, local)| {
+                    if native == local {
+                        native.to_string()
+                    } else {
+                        format!("{native} as {local}")
+                    }
+                })
+                .collect();
+            lines.push((
+                type_only,
+                format!(
+                    "import {word}{{ {} }} from \"{specifier}\";",
+                    names.join(", ")
+                ),
+            ));
+        }
+    }
+    lines
+}
+
 /// A relative import of a source path, keeping `.cn` or `.canoa` in every layout.
 fn module_specifier(from: &str, to: &str, options: &EmitOptions) -> String {
-    let from = output_source(from, options);
-    let to = output_source(to, options);
+    let specifier = relative(&output_source(from, options), &output_source(to, options));
+    let end = if options.vite { "" } else { ".ts" };
+    format!("{specifier}{end}")
+}
+
+/// The relative path from the folder of a file to another file.
+fn relative(from: &str, to: &str) -> String {
     let from: Vec<&str> = from.split('/').collect();
     let to: Vec<&str> = to.split('/').collect();
     let common = from[..from.len() - 1]
@@ -486,8 +564,7 @@ fn module_specifier(from: &str, to: &str, options: &EmitOptions) -> String {
     } else {
         "../".repeat(up)
     };
-    let end = if options.vite { "" } else { ".ts" };
-    format!("{start}{}{end}", to[common..].join("/"))
+    format!("{start}{}", to[common..].join("/"))
 }
 
 /// The write function next to the access function `cn_get_<x>`, or next to its local name.
@@ -532,6 +609,18 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
     printer.imports(&mut w, first.used.get());
+    for (type_only, text) in foreign_imports(
+        &ir.foreign_imports,
+        &ir.source.file,
+        &output_source(&ir.source.file, options),
+    ) {
+        w.newline();
+        if type_only {
+            w.type_text(|w| w.text(&text));
+        } else {
+            w.text(&text);
+        }
+    }
     for (type_only, text) in printer.reexports(options) {
         w.newline();
         if type_only {
@@ -755,6 +844,31 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
         }
     }
     let mut imports = String::new();
+    // The exported aliases of `extern type`s name foreign types; the other texts do not stand in the mirror.
+    let aliases: std::collections::BTreeSet<_> = ir
+        .items
+        .iter()
+        .filter_map(|item| match item.kind {
+            ItemKind::Type(id) if ir.decls[id].vis != Vis::Private => {
+                Some(ir.decls[id].kind.foreign(Target::Ts))
+            }
+            _ => None,
+        })
+        .flatten()
+        .flat_map(|entry| canoa_ir::raw_names(&entry.text.text))
+        .collect();
+    let mut foreign = ir.foreign_imports.clone();
+    for import in &mut foreign {
+        import.names.retain_mut(|name| {
+            name.type_only = true;
+            aliases.contains(&*name.local)
+        });
+    }
+    let file = format!(".canoa/types/{}", output_source(&ir.source.file, options));
+    for (_, line) in foreign_imports(&foreign, &ir.source.file, &file) {
+        imports.push_str(&line);
+        imports.push('\n');
+    }
     for import in &ir.imports {
         let names: Vec<_> = import
             .names

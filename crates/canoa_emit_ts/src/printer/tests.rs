@@ -50,6 +50,7 @@ fn file(module: &str, others: Vec<OtherItem>, imports: Vec<Import>, items: Vec<I
         other_items.push(other);
     }
     FileIr {
+        foreign_imports: Vec::new(),
         raw: Vec::new(),
         spawns: false,
         tests: Vec::new(),
@@ -2879,4 +2880,53 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
         .text;
     assert!(ordinary.contains("type Result<T, E> ="));
     assert!(!ordinary.contains("import type { CnResult }"));
+}
+
+#[test]
+fn foreign_imports_follow_the_place_of_the_generated_file() {
+    let name = |form, local: &str, type_only| canoa_ir::ForeignName {
+        form,
+        local: local.into(),
+        type_only,
+    };
+    let import = |spec: &str, names| canoa_ir::ForeignImport {
+        cfg: None,
+        target: Target::Ts,
+        spec: spec.into(),
+        names,
+        origin: canoa_ir::Origin::Source(canoa_base::Span::default()),
+    };
+    let named = |native: &str| canoa_ir::ForeignForm::Named(native.into());
+    let imports = [
+        import(
+            "../lib/x.ts",
+            vec![
+                name(named("b"), "b", false),
+                name(named("a"), "z", false),
+                name(named("T"), "T", true),
+            ],
+        ),
+        import(
+            "lit",
+            vec![name(canoa_ir::ForeignForm::Default, "lit", true)],
+        ),
+    ];
+    let lines = |file| {
+        super::foreign_imports(&imports, "src/app/main.cn", file)
+            .into_iter()
+            .map(|(_, line)| line)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        lines("src/app/main.cn"),
+        [
+            "import { a as z, b } from \"../lib/x.ts\";",
+            "import type { T } from \"../lib/x.ts\";",
+            "import type lit from \"lit\";",
+        ]
+    );
+    assert_eq!(
+        lines(".canoa/types/src/app/main.cn")[1],
+        "import type { T } from \"../../../../src/lib/x.ts\";"
+    );
 }

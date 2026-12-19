@@ -763,16 +763,11 @@ fn import_target(
                 ImportTarget::Module(FileId(i as u32))
             });
     }
-    for target in Target::ALL {
-        if let Some(rest) = spec
-            .strip_prefix(crate::target_name(target))
-            .and_then(|rest| rest.strip_prefix(':'))
-        {
-            return ImportTarget::Foreign {
-                target,
-                spec: rest.into(),
-            };
-        }
+    if let Some((target, rest)) = canoa_check::foreign_specifier(spec) {
+        return ImportTarget::Foreign {
+            target,
+            spec: rest.into(),
+        };
     }
     // Relative imports stay inside the importing package source folder.
     if !(spec == "." || spec == ".." || spec.starts_with("./") || spec.starts_with("../")) {
