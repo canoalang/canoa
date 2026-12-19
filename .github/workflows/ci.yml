@@ -73,6 +73,8 @@ jobs:
       - run: python3 ci/record.py npm-plugins -- python3 npm/test_plugins.py target/debug/canoa
       - run: python3 ci/record.py tooling-examples -- python3 npm/test_tool_examples.py target/debug/canoa
       - run: python3 ci/record.py typescript-cli -- python3 ci/test_typescript_cli.py target/debug/canoa
+      - run: PATH="${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin:$PATH" python3 ci/record.py native-errors -- python3 ci/test_native_errors.py target/debug/canoa
+      - run: python3 ci/record.py foreign-library -- python3 ci/test_foreign.py target/debug/canoa
       - run: python3 ci/record.py compiler-service -- python3 ci/test_service.py target/debug/canoa
       - run: python3 ci/record.py generic-service -- python3 ci/test_generic_service.py target/debug/canoa
       - run: python3 ci/record.py declaration-mirror -- python3 ci/test_mirror.py target/debug/canoa
