@@ -78,6 +78,7 @@ jobs:
       - run: python3 ci/record.py declaration-mirror -- python3 ci/test_mirror.py target/debug/canoa
       - run: python3 ci/record.py examples -- python3 ci/test_examples.py target/debug/canoa --native rust --native ts --native swift --native kotlin --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
       - run: python3 ci/record.py raw-enum-native -- python3 ci/test_raw_enums.py target/debug/canoa --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
+      - run: python3 ci/record.py http -- python3 ci/test_http.py target/debug/canoa
       - run: python3 ci/record.py watch -- python3 ci/test_watch.py target/debug/canoa
       - run: python3 ci/record.py init -- python3 ci/test_init.py target/debug/canoa
       - name: Test offline npm packages
@@ -173,6 +174,7 @@ jobs:
       - run: python3 ci/record.py declaration-mirror -- python3 ci/test_mirror.py target/debug/canoa
       - run: python3 ci/record.py examples -- python3 ci/test_examples.py target/debug/canoa --native rust --native ts --native swift --native kotlin --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
       - run: python3 ci/record.py raw-enum-native -- python3 ci/test_raw_enums.py target/debug/canoa --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
+      - run: python3 ci/record.py http -- python3 ci/test_http.py target/debug/canoa
       - run: python3 ci/record.py gate --report target/ci-evidence/gate-result.json -- ./ci/gate.sh m1 --fail-on-test-error
       - run: python3 ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance --list tests/gates/records.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/records --json target/ci-evidence/records.report.json
       - run: python3 ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance --list tests/gates/optionals.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json

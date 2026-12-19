@@ -377,13 +377,21 @@ impl Module<'_> {
         }
     }
 
-    fn json_type(&mut self, name: &str) -> i::TypeId {
+    pub(super) fn json_type(&mut self, name: &str) -> i::TypeId {
+        self.std_type(h::JSON_FILE, name)
+    }
+
+    /// A type of a `std` module without type parameters.
+    pub(super) fn std_type(&mut self, file: canoa_base::FileId, name: &str) -> i::TypeId {
         let def = *self
             .sigs
             .defs
             .iter()
-            .find(|(def, sig)| def.file == h::JSON_FILE && &*sig.name == name)
-            .expect("a type of `std:json`")
+            .find(|(def, sig)| {
+                let opaque = matches!(sig.kind, h::DefKind::Opaque { .. });
+                def.file == file && &*sig.name == name && (opaque || self.runtime_data(**def))
+            })
+            .expect("a type of a `std` module")
             .0;
         self.type_of(&h::Ty::Named(def, Box::new([])))
     }
@@ -515,6 +523,45 @@ impl Codec<'_, '_> {
                 let call = self.read_call(ty, reader, literal(0), result);
                 stmts.push(returned(call, origin()));
                 (vec![(text, i::ParamMode::Read)], result)
+            }
+            i::JsonFn::Body => {
+                let bytes = intern(&mut self.ctx.out, i::Type::Bytes);
+                let body = self.local(param(0), bytes, i::LocalKind::Param);
+                let result = self.result(ty);
+                let found = self.optional(STRING);
+                let decoded = made_call(i::Intrinsic::StringFromUtf8, vec![self.read(body)], found);
+                let decoded = self.temp(found, Some(decoded), &mut stmts);
+                let error = self.ctx.json_type("JsonError");
+                let fields = [text("invalid UTF-8"), text("$")];
+                let fields = fields.into_iter().enumerate();
+                let error = i::ExprKind::Record {
+                    ty: error,
+                    fields: fields
+                        .map(|(index, value)| i::FieldInit {
+                            field: index as u32,
+                            value,
+                            from: i::FieldFrom::Written,
+                        })
+                        .collect(),
+                };
+                let failed = i::ExprKind::Variant {
+                    ty: result,
+                    variant: 1,
+                    payload: vec![expr(error, self.ctx.json_type("JsonError"), origin())],
+                };
+                stmts.push(conditional(
+                    binary(i::BinOp::Eq, self.read(decoded), null(found), origin()),
+                    expr(failed, result, origin()),
+                    origin(),
+                ));
+                let decoded = project(self.read(decoded), i::Step::Unwrap { proved: true }, STRING);
+                let args = vec![i::Arg::Value(decoded)];
+                let call =
+                    self.ctx
+                        .json_call(&self.scope, i::JsonFn::Decode, ty, args, result, origin());
+                self.called(&call);
+                stmts.push(returned(call, origin()));
+                (vec![(body, i::ParamMode::Read)], result)
             }
             i::JsonFn::Read => {
                 let reader = self.ctx.json_type("JsonReader");
@@ -781,20 +828,7 @@ impl Codec<'_, '_> {
                 let entries = self.temp(list, Some(entries), out);
                 let entries = self.read(entries);
                 if key == STRING {
-                    self.write_each(
-                        writer,
-                        entries,
-                        pair,
-                        ["{", "}"],
-                        out,
-                        |this, pair, parts, out| {
-                            let name = project(pair.clone(), i::Step::Elem(0), key);
-                            this.write(writer, name, parts, out);
-                            push_text(parts, ":");
-                            let held = project(pair, i::Step::Elem(1), held);
-                            this.write(writer, held, parts, out);
-                        },
-                    );
+                    self.write_members(writer, entries, pair, held, out);
                 } else {
                     self.write_list(writer, entries, pair, out);
                 }
@@ -825,6 +859,11 @@ impl Codec<'_, '_> {
                 .collect();
                 let parts = vec![i::TemplatePart::Text("{".into())];
                 self.write_fields(writer, fields, parts, true, out);
+            }
+            _ if self.ctx.out.is_headers(ty) => {
+                let pair = intern(&mut self.ctx.out, i::Type::Tuple(vec![STRING, STRING]));
+                let entries = project(value, i::Step::Field(0), self.array(pair));
+                self.write_members(writer, entries, pair, STRING, out);
             }
             i::Type::Named { decl, .. }
                 if matches!(self.ctx.out.decls[decl].kind, i::DeclKind::Enum { .. }) =>
@@ -920,6 +959,31 @@ impl Codec<'_, '_> {
         ) {
             out.pop();
         }
+    }
+
+    /// The entries of an object.
+    fn write_members(
+        &mut self,
+        writer: i::LocalId,
+        entries: i::Expr,
+        pair: i::TypeId,
+        held: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+    ) {
+        self.write_each(
+            writer,
+            entries,
+            pair,
+            ["{", "}"],
+            out,
+            |this, pair, parts, out| {
+                let name = project(pair.clone(), i::Step::Elem(0), STRING);
+                this.write(writer, name, parts, out);
+                push_text(parts, ":");
+                let held = project(pair, i::Step::Elem(1), held);
+                this.write(writer, held, parts, out);
+            },
+        );
     }
 
     fn write_list(
@@ -1121,6 +1185,12 @@ impl Codec<'_, '_> {
         let call = self
             .ctx
             .json_call(&self.scope, i::JsonFn::Read, ty, args, result, origin());
+        self.called(&call);
+        call
+    }
+
+    /// The function needs the main actor when the reader that it calls does.
+    fn called(&mut self, call: &i::Expr) {
         if let i::ExprKind::Call(i::Call {
             callee: i::Callee::Fn(i::ItemRef::Own(id)),
             ..
@@ -1128,7 +1198,6 @@ impl Codec<'_, '_> {
         {
             self.calls.push((id.0 - FIRST) as usize);
         }
-        call
     }
 
     fn leaf(&self, ty: i::TypeId) -> bool {
@@ -1290,6 +1359,28 @@ impl Codec<'_, '_> {
                     .map(|name| self.take_field(at, name, STRING, None, out))
                     .to_vec();
                 made_call(i::Intrinsic::ErrorFrom, args, ty)
+            }
+            _ if self.ctx.out.is_headers(ty) => {
+                let count = self.open(at, here, MAP, out);
+                let pair = intern(&mut self.ctx.out, i::Type::Tuple(vec![STRING, STRING]));
+                let none = expr(i::ExprKind::Array(Vec::new()), self.array(pair), origin());
+                let none = self.temp(none.ty, Some(none), out);
+                let none = self.read(none);
+                let headers = made_call(i::Intrinsic::HttpHeadersConstruct, vec![none], ty);
+                let headers = self.temp(ty, Some(headers), out);
+                let here = at.at;
+                self.read_each(at, count, out, |this, part, out| {
+                    let part = this.temp(INT, Some(part), out);
+                    let value = this.take(at, this.read(part), STRING, out);
+                    let value = this.temp(STRING, Some(value), out);
+                    let value = this.read(value);
+                    let args = vec![this.read(here), this.read(part)];
+                    let name = this.reader(at, i::Intrinsic::JsonKey, args, STRING);
+                    let name = this.temp(STRING, Some(name), out);
+                    let name = this.read(name);
+                    this.change(i::Intrinsic::HttpHeadersSet, headers, vec![name, value])
+                });
+                self.moved(self.read(headers))
             }
             i::Type::Named { decl, .. }
                 if matches!(self.ctx.out.decls[decl].kind, i::DeclKind::Enum { .. }) =>

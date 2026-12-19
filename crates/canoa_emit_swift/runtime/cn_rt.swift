@@ -2463,3 +2463,123 @@ extension Array: CnJsonLeaf where Element == UInt8 {
         return bytes
     }
 }
+
+// ----- std:http -----
+
+/// `http.Headers`: the entries in the order of their first `set`; names compare without ASCII case (prelude 19.2).
+nonisolated public struct CnHeaders: Sendable, CnEq, CnShow {
+    public var cn_entries: [CnTuple2<String, String>] = []
+    nonisolated public func cnEq(_ other: CnHeaders) -> Bool { cnHttpEq(self, other) }
+    nonisolated public func cnShow(_ out: inout CnWriter) { out.write(cnHttpShow(self)) }
+}
+nonisolated private func cnHttpSame(_ left: String, _ right: String) -> Bool {
+    func lower(_ unit: UInt8) -> UInt8 { unit >= 65 && unit <= 90 ? unit + 32 : unit }
+    return left.utf8.elementsEqual(right.utf8) { lower($0) == lower($1) }
+}
+nonisolated public func cnHttpHeaders(_ entries: [CnTuple2<String, String>]) -> CnHeaders {
+    var headers = CnHeaders()
+    for entry in entries { cnHttpSet(&headers, entry.p0, entry.p1) }
+    return headers
+}
+nonisolated public func cnHttpGet(_ headers: CnHeaders, _ name: String) -> String? {
+    headers.cn_entries.first { cnHttpSame($0.p0, name) }?.p1
+}
+nonisolated public func cnHttpSet(_ headers: inout CnHeaders, _ name: String, _ value: String) {
+    if let at = headers.cn_entries.firstIndex(where: { cnHttpSame($0.p0, name) }) {
+        headers.cn_entries[at] = CnTuple2(headers.cn_entries[at].p0, value)
+    } else {
+        headers.cn_entries.append(CnTuple2(name, value))
+    }
+}
+nonisolated public func cnHttpEq(_ left: CnHeaders, _ right: CnHeaders) -> Bool {
+    left.cn_entries.count == right.cn_entries.count
+        && left.cn_entries.allSatisfy { entry in
+            right.cn_entries.contains { cnHttpSame($0.p0, entry.p0) && cnStrEq($0.p1, entry.p1) }
+        }
+}
+nonisolated public func cnHttpShow(_ headers: CnHeaders) -> String {
+    let parts = headers.cn_entries.map { cnTestQuote($0.p0) + ": " + cnTestQuote($0.p1) }
+    return parts.isEmpty ? "Headers {}" : "Headers { " + parts.joined(separator: ", ") + " }"
+}
+/// `http.Request`.
+nonisolated public struct CnHttpRequest: Sendable, CnEq {
+    public var method: String
+    public var path: String
+    public var query: String
+    public var headers: CnHeaders
+    public var body: [UInt8]
+    public init(method: String, path: String, query: String, headers: CnHeaders, body: [UInt8]) {
+        self.method = method; self.path = path; self.query = query; self.headers = headers; self.body = body
+    }
+    nonisolated public func cnEq(_ other: CnHttpRequest) -> Bool {
+        cnStrEq(method, other.method) && cnStrEq(path, other.path) && cnStrEq(query, other.query)
+            && headers.cnEq(other.headers) && body == other.body
+    }
+}
+/// `http.Response`.
+nonisolated public struct CnHttpResponse: Sendable, CnEq {
+    public var status: Int
+    public var headers: CnHeaders
+    public var body: [UInt8]
+    public init(status: Int, headers: CnHeaders, body: [UInt8]) {
+        self.status = status; self.headers = headers; self.body = body
+    }
+    nonisolated public func cnEq(_ other: CnHttpResponse) -> Bool {
+        status == other.status && headers.cnEq(other.headers) && body == other.body
+    }
+}
+/// `http.HttpErrorKind`.
+nonisolated public enum CnHttpErrorKind: Int, Sendable, CnKey, CnCompare, CnShow {
+    case network, timeout, invalidUrl
+    nonisolated public func cnCmp(_ other: CnHttpErrorKind) -> Int {
+        rawValue < other.rawValue ? -1 : rawValue > other.rawValue ? 1 : 0
+    }
+    nonisolated public func cnShow(_ out: inout CnWriter) {
+        out.write(self == .network ? "Network" : self == .timeout ? "Timeout" : "InvalidUrl")
+    }
+}
+/// `http.HttpError`.
+nonisolated public struct CnHttpError: Sendable, CnEq, CnCompare, CnShow {
+    public var kind: CnHttpErrorKind
+    public var message: String
+    public init(kind: CnHttpErrorKind, message: String) { self.kind = kind; self.message = message }
+    nonisolated public func cnEq(_ other: CnHttpError) -> Bool { kind == other.kind && cnStrEq(message, other.message) }
+    nonisolated public func cnCmp(_ other: CnHttpError) -> Int {
+        let order = kind.cnCmp(other.kind)
+        return order != 0 ? order : cnStrCompare(message, other.message)
+    }
+    nonisolated public func cnShow(_ out: inout CnWriter) {
+        out.write("{ kind: "); kind.cnShow(&out); out.write(", message: "); out.write(cnTestQuote(message)); out.write(" }")
+    }
+}
+/// `http.FetchOptions`.
+nonisolated public struct CnFetchOptions: Sendable, CnEq {
+    public var url: String
+    public var method: String?
+    public var headers: CnHeaders?
+    public var body: [UInt8]?
+    public var timeoutMs: Int?
+    public init(url: String, method: String?, headers: CnHeaders?, body: [UInt8]?, timeoutMs: Int?) {
+        self.url = url; self.method = method; self.headers = headers; self.body = body; self.timeoutMs = timeoutMs
+    }
+    nonisolated public func cnEq(_ other: CnFetchOptions) -> Bool {
+        let same = headers == nil || other.headers == nil
+            ? headers == nil && other.headers == nil : cnHttpEq(headers!, other.headers!)
+        return cnStrEq(url, other.url) && cnHttpText(method, other.method) && same && body == other.body
+            && timeoutMs == other.timeoutMs
+    }
+}
+nonisolated private func cnHttpText(_ left: String?, _ right: String?) -> Bool {
+    guard let left, let right else { return left == nil && right == nil }
+    return cnStrEq(left, right)
+}
+/// `http.ServeOptions`.
+nonisolated public struct CnServeOptions: Sendable, CnEq, CnShow {
+    public var port: Int
+    public var host: String?
+    public init(port: Int, host: String?) { self.port = port; self.host = host }
+    nonisolated public func cnEq(_ other: CnServeOptions) -> Bool { port == other.port && cnHttpText(host, other.host) }
+    nonisolated public func cnShow(_ out: inout CnWriter) {
+        out.write("{ port: \(port), host: \(host.map(cnTestQuote) ?? "null") }")
+    }
+}

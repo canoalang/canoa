@@ -2042,10 +2042,6 @@ impl<'a> Builder<'a> {
         let names = if self.token(node, K::LBrace).is_some() {
             ImportNames::Names(self.import_specs(node))
         } else if self.token(node, K::Star).is_some() {
-            // This one has no declarations yet.
-            if spec == "std:http" {
-                self.later(node, "A `std` module");
-            }
             ImportNames::All(self.alias(node))
         } else if self.token(node, K::Ident).is_some() {
             ImportNames::Default(self.alias(node))
@@ -4718,9 +4714,9 @@ mod tests {
     #[test]
     fn forms_outside_m1_get_one_diagnostic_each() {
         check(
-            "import * as m from \"std:http\"\ntype P = { x: int }\nexport fn f(xs: int[], c: char) {\n  const g = (x: int) => x\n  print(null)\n}\n",
+            "extern fn e<T extends Json>(value: T): int\ntype P = { x: int }\nexport fn f(xs: int[], c: char) {\n  const g = (x: int) => x\n  print(null)\n}\n",
             expect![[r#"
-                CN2699 not-supported-yet `import * as m from "std:http"`: A `std` module is not supported yet in this version.
+                CN2699 not-supported-yet `Json`: A `Json` constraint of an `extern fn` is not supported yet in this version.
             "#]],
         );
     }

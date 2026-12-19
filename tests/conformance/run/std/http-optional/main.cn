@@ -1,0 +1,39 @@
+// Members of `std:http` after `?.`, and a lambda as the handler.
+import * as http from "std:http"
+
+type Reply = { body: string }
+
+fn read(request: http.Request?): string? {
+  return request?.text()
+}
+fn first(headers: http.Headers?, name: string): string? {
+  return headers?.get(name)
+}
+fn mark(&options: http.FetchOptions) {
+  options.headers?.set("B", "2")
+}
+
+export async fn main() {
+  let options: http.FetchOptions = { url: "/" }
+  mark(&options)
+  print(options.headers == null)
+  options.headers = http.Headers([["a", "1"]])
+  mark(&options)
+  print(first(options.headers, "b"))
+  print(first(null, "b"))
+  const request: http.Request = {
+    method: "GET",
+    path: "/",
+    query: "",
+    headers: http.Headers(),
+    body: "hey".bytes(),
+  }
+  print(read(request))
+  print(read(null))
+  const handler: async (request: http.Request) => http.Response = async (request) => {
+    const reply: Reply = { body: request.text() ?? "-" }
+    return http.Response.json(200, reply)
+  }
+  const response = await handler(request)
+  print(response.json<Reply>())
+}

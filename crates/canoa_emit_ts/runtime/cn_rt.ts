@@ -27,7 +27,22 @@ declare function queueMicrotask(callback: () => void): void;
 declare function setInterval(callback: () => void, ms: number): unknown;
 declare function clearInterval(timer: unknown): void;
 declare function setTimeout(callback: () => void, ms: number): unknown;
+declare function clearTimeout(timer: unknown): void;
 declare const performance: { now(): number };
+type CnUrl = { protocol: string; href: string };
+/** What `http.fetch` uses of the platform. */
+type CnFetchHost = {
+  URL: new (url: string, base?: string) => CnUrl;
+  AbortController: new () => { signal: unknown; abort(): void };
+  document?: { baseURI: string };
+  location?: { href: string };
+  fetch(url: string, options: {
+    method: string;
+    headers: (readonly [string, string])[];
+    body: Uint8Array | null;
+    signal: unknown;
+  }): Promise<{ status: number; headers: Iterable<[string, string]>; arrayBuffer(): Promise<ArrayBuffer> }>;
+};
 
 const cn_process: CnProcess | undefined = (globalThis as unknown as { process?: CnProcess }).process;
 let cn_fsModule: CnFs | undefined;
@@ -946,4 +961,99 @@ export function cn_jsonBytesOf(r: CnJsonReader, at: number): Uint8Array | undefi
   const text = cn_jsonString(r, at);
   if (text === undefined) return undefined;
   return cn_jsonBytes(text) ?? cn_jsonFail(r, at, "invalid Base64");
+}
+
+// ----- std:http -----
+
+/** `http.Headers`: the entries in the order of their first `set`; names compare without ASCII case (prelude 19.2). */
+export type CnHeaders = { cn_entries: (readonly [string, string])[] };
+export type CnRequest = { method: string; path: string; query: string; headers: CnHeaders; body: Uint8Array };
+export type CnResponse = { status: number; headers: CnHeaders; body: Uint8Array };
+export type CnHttpErrorKind = "Network" | "Timeout" | "InvalidUrl";
+export type CnHttpError = { kind: CnHttpErrorKind; message: string };
+export type CnFetchOptions = {
+  url: string;
+  method: string | undefined;
+  headers: CnHeaders | undefined;
+  body: Uint8Array | undefined;
+  timeoutMs: number | undefined;
+};
+export type CnServeOptions = { port: number; host: string | undefined };
+function cn_httpLower(name: string): string { return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase()); }
+function cn_httpAt(headers: CnHeaders, name: string): number {
+  const lower = cn_httpLower(name);
+  return headers.cn_entries.findIndex(([had]) => cn_httpLower(had) === lower);
+}
+export function cn_httpHeaders(entries: readonly (readonly [string, string])[]): CnHeaders {
+  const headers: CnHeaders = { cn_entries: [] };
+  for (const [name, value] of entries) cn_httpSet(headers, name, value);
+  return headers;
+}
+export function cn_httpGet(headers: CnHeaders, name: string): string | undefined {
+  return headers.cn_entries[cn_httpAt(headers, name)]?.[1];
+}
+export function cn_httpSet(headers: CnHeaders, name: string, value: string): void {
+  const at = cn_httpAt(headers, name);
+  const had = headers.cn_entries[at];
+  if (had === undefined) headers.cn_entries.push([name, value]);
+  else headers.cn_entries[at] = [had[0], value];
+}
+export function cn_httpEq(left: CnHeaders, right: CnHeaders): boolean {
+  return left.cn_entries.length === right.cn_entries.length
+    && left.cn_entries.every(([name, value]) => cn_httpGet(right, name) === value);
+}
+export function cn_httpShow(headers: CnHeaders): string {
+  const parts = headers.cn_entries.map(([name, value]) => `${cn_testQuote(name)}: ${cn_testQuote(value)}`);
+  return parts.length === 0 ? "Headers {}" : `Headers { ${parts.join(", ")} }`;
+}
+/** `http.fetch` (prelude 19.4): the platform `fetch`, with one limit for the whole response. */
+export async function cn_httpFetch(options: CnFetchOptions): Promise<CnResult<CnResponse, CnHttpError>> {
+  const host = globalThis as unknown as CnFetchHost;
+  const failed = (kind: CnHttpErrorKind, message: string): CnResult<CnResponse, CnHttpError> =>
+    ({ kind: "Err", error: { kind, message } });
+  let url: CnUrl;
+  try {
+    url = new host.URL(options.url, cn_process === undefined ? host.document?.baseURI ?? host.location?.href : undefined);
+  } catch {
+    return failed("InvalidUrl", "invalid URL");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return failed("InvalidUrl", "invalid URL");
+  const limit = options.timeoutMs;
+  if (limit !== undefined && limit <= 0) return failed("Timeout", "timeout");
+  const abort = new host.AbortController();
+  let late = false;
+  let timer: unknown;
+  if (limit !== undefined) {
+    const end = cn_monotonic() + limit;
+    const wait = (): void => {
+      const left = Math.ceil(end - cn_monotonic());
+      if (left > 0) {
+        timer = setTimeout(wait, Math.min(left, 2147483647));
+      } else {
+        late = true;
+        abort.abort();
+      }
+    };
+    wait();
+  }
+  try {
+    const response = await host.fetch(url.href, {
+      method: options.method ?? "GET",
+      headers: options.headers?.cn_entries ?? [],
+      body: options.body ?? null,
+      signal: abort.signal,
+    });
+    const body = new Uint8Array(await response.arrayBuffer());
+    // The platform gives each `set-cookie` alone.
+    const headers = new Map<string, string>();
+    for (const [name, value] of response.headers) {
+      const had = headers.get(name);
+      headers.set(name, had === undefined ? value : `${had}, ${value}`);
+    }
+    return { kind: "Ok", value: { status: response.status, headers: { cn_entries: [...headers] }, body } };
+  } catch (error) {
+    return late ? failed("Timeout", "timeout") : failed("Network", error instanceof Error ? error.message : String(error));
+  } finally {
+    clearTimeout(timer);
+  }
 }

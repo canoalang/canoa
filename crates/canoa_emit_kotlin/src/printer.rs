@@ -14,7 +14,7 @@ use canoa_ir::{
 
 use crate::float_text::float_literal;
 use crate::names::{base, camel, file_path, package, raw, spell, string_literal};
-use crate::{ASYNC, CELL, ENTRY, FLOAT, INT, JSON, STR};
+use crate::{ASYNC, CELL, ENTRY, FLOAT, HTTP, INT, JSON, STR};
 
 /// One level of indentation.
 pub(crate) const INDENT: &str = "    ";
@@ -96,6 +96,13 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
         )
     }) {
         printer.need(JSON | FLOAT);
+    }
+    if ir
+        .decls
+        .iter()
+        .any(|(_, declaration)| matches!(declaration.name, Name::Made(canoa_ir::MadeName::Http(_))))
+    {
+        printer.need(HTTP);
     }
     (
         w.finish(file_path(&ir.module, options).into()),
@@ -2602,7 +2609,8 @@ impl Printer<'_> {
             | Intrinsic::ProcessExit
             | Intrinsic::ProcessArgs
             | Intrinsic::HtmlEscape
-            | canoa_ir::json_intrinsics!() => Shape::Call,
+            | canoa_ir::json_intrinsics!()
+            | canoa_ir::http_intrinsics!() => Shape::Call,
         }
     }
 
@@ -3363,6 +3371,26 @@ impl Printer<'_> {
             Intrinsic::TimeNow => w.text("System.currentTimeMillis()"),
             Intrinsic::TimeMonotonic => w.text("cnTimeMonotonic()"),
             Intrinsic::ProcessArgs => w.text("cnArgs()"),
+            canoa_ir::http_intrinsics!() => {
+                w.text(match key {
+                    Intrinsic::HttpHeadersConstruct => "cnHttpHeaders(",
+                    Intrinsic::HttpHeadersGet => "cnHttpGet(",
+                    Intrinsic::HttpHeadersSet => "cnHttpSet(",
+                    Intrinsic::HttpHeadersEq => "cnHttpEq(",
+                    Intrinsic::HttpHeadersShow => "cnHttpShow(",
+                    _ => unreachable!("a function of another target"),
+                });
+                for (index, argument) in call.args.iter().enumerate() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    match argument {
+                        Arg::Value(value) => self.expr(w, fx, value),
+                        Arg::Mut(place, _) => w.text(&self.access(fx, place, false)),
+                    }
+                }
+                w.text(")");
+            }
             canoa_ir::json_intrinsics!() => {
                 self.need(JSON | FLOAT);
                 w.text(match key {

@@ -1,0 +1,35 @@
+import * as http from "std:http"
+
+fn smaller<T extends Comparable>(a: T, b: T): bool {
+  return a < b
+}
+async fn handle(request: http.Request): http.Response {
+  return http.Response.text(200, request.path)
+}
+
+export async fn main() {
+  const headers = http.Headers([["a", "1"]])
+  print(headers)
+  print(smaller(headers, headers)) //~ constraint-not-met
+  print(headers < headers) //~ not-comparable
+  print([headers].toSorted()) //~ constraint-not-met
+  const counts: Map<http.Headers, int> = Map() //~ constraint-not-met
+  print(counts.size)
+  print(headers.cn_entries) //~ unknown-member
+  const copy = { ...headers } //~ spread-not-record
+  print(copy)
+  const { cn_entries: entries } = headers //~ pattern-type
+  print(entries)
+  print(http.Response.text(200, "a")) //~ constraint-not-met
+  const response = http.Response.html(200, "a")
+  print(response.html) //~ unknown-member
+  const sent = await http.fetch({ url: "/" }) //~ missing-in-configuration
+  print(sent.err())
+  print(await http.serve({ port: 80 }, handle)) //~ missing-in-configuration
+  #if (ts) {
+    print((await http.fetch({ url: "/" })).err())
+  }
+  #if (rust) {
+    print(await http.serve({ port: 80 }, handle))
+  }
+}

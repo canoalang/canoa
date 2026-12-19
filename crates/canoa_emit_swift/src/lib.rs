@@ -3366,6 +3366,23 @@ impl<'a> Body<'a> {
             Intrinsic::JsonUnknown => self.call_form(w, "cnJsonUnknown", args),
             Intrinsic::JsonQuote => self.call_form(w, "cnJsonQuote", args),
             Intrinsic::JsonBase64 => self.call_form(w, "cnJsonBase64", args),
+            Intrinsic::HttpHeadersConstruct => self.call_form(w, "cnHttpHeaders", args),
+            Intrinsic::HttpHeadersGet => self.call_form(w, "cnHttpGet", args),
+            Intrinsic::HttpHeadersSet => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text(&format!("cnHttpSet(&{}, ", self.place(place).0));
+                self.expr(w, arg(call, 1));
+                w.text(", ");
+                self.expr(w, arg(call, 2));
+                w.text(")");
+            }
+            Intrinsic::HttpHeadersEq => self.call_form(w, "cnHttpEq", args),
+            Intrinsic::HttpHeadersShow => self.call_form(w, "cnHttpShow", args),
+            Intrinsic::HttpFetch | Intrinsic::HttpServe => {
+                unreachable!("a function of another target")
+            }
             Intrinsic::CellNew => self.call_form(w, "CnVar", args),
             Intrinsic::CoreNativeIn => {
                 if matches!(self.ty(arg(call, 0).ty), Type::Optional(_)) {

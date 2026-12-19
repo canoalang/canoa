@@ -39,6 +39,12 @@ impl BodyCheck<'_, '_> {
                 }
                 continue;
             }
+            if ordered
+                && let TypeData::Named(def, _) = self.table.values[ty]
+                && self.sigs.is_headers(def)
+            {
+                return Some("Headers is not Comparable".into());
+            }
             if let TypeData::Named(def, _) = self.table.values[ty]
                 && self.sigs.growing.contains(&def)
             {

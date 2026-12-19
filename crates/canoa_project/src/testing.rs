@@ -327,7 +327,7 @@ mod tests {
         );
         ws.set_text(
             "src/host.cn",
-            r#"import * as http from "std:http";extern fn hosted():int;test "host" {assert(true)}"#
+            r#"extern fn bad<T extends Json>(value:T):int;extern fn hosted():int;test "host" {assert(true)}"#
                 .into(),
         );
         let built = emit(&ws.snapshot());
@@ -335,7 +335,7 @@ mod tests {
             built
                 .diagnostics
                 .iter()
-                .any(|(_, d)| d.code.0 == 2699 && d.message.contains("`std` module")),
+                .any(|(_, d)| d.code.0 == 2699 && d.message.contains("`Json` constraint")),
             "{:?}",
             built.diagnostics
         );

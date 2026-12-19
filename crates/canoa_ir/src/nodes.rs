@@ -56,6 +56,8 @@ pub enum MadeName {
     JsonValue,
     /// The parsed text that a made JSON reader walks.
     JsonReader,
+    /// A type of `std:http`.
+    Http(HttpType),
     /// The made functions of one type for `json.encode` and `json.decode`.
     Json {
         kind: JsonFn,
@@ -97,9 +99,34 @@ pub enum MadeName {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum HttpType {
+    Request,
+    Response,
+    HttpErrorKind,
+    HttpError,
+    FetchOptions,
+    ServeOptions,
+    Headers,
+}
+
+impl HttpType {
+    pub const ALL: [HttpType; 7] = [
+        HttpType::Request,
+        HttpType::Response,
+        HttpType::HttpErrorKind,
+        HttpType::HttpError,
+        HttpType::FetchOptions,
+        HttpType::ServeOptions,
+        HttpType::Headers,
+    ];
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum JsonFn {
     Encode,
     Decode,
+    /// Decodes a body of `std:http`.
+    Body,
     Write,
     Read,
 }
@@ -116,6 +143,7 @@ impl Name {
                     | MadeName::JsonError
                     | MadeName::JsonValue
                     | MadeName::JsonReader
+                    | MadeName::Http(_)
             )
         )
     }
@@ -140,11 +168,13 @@ impl MadeName {
             MadeName::JsonError => "CnJsonError".into(),
             MadeName::JsonValue => "CnJsonValue".into(),
             MadeName::JsonReader => "CnJsonReader".into(),
+            MadeName::Http(ty) => format!("Cn{ty:?}"),
             MadeName::Json { kind, number } => format!(
                 "cn_json{}{number}",
                 match kind {
                     JsonFn::Encode => "e",
                     JsonFn::Decode => "d",
+                    JsonFn::Body => "b",
                     JsonFn::Write => "w",
                     JsonFn::Read => "r",
                 }
@@ -639,6 +669,12 @@ impl FileIr {
         matches!(&self.types[ty], Type::Named { decl, args } if args.is_empty()
             && self.decls[*decl].name == Name::Made(MadeName::Error)
             && matches!(self.decls[*decl].kind, DeclKind::Opaque))
+    }
+
+    /// Whether a type is `http.Headers`.
+    pub fn is_headers(&self, ty: TypeId) -> bool {
+        matches!(self.types[ty], Type::Named { decl, .. }
+            if self.decls[decl].name == Name::Made(MadeName::Http(HttpType::Headers)))
     }
 
     /// The sole source constructor whose native generic payload is an implicit unit.

@@ -2635,3 +2635,158 @@ impl CnJsonLeaf for Vec<u8> {
         json_bytes(r.string(at)?).or_else(|| r.fail(at, "invalid Base64"))
     }
 }
+
+// ----- std:http -----
+
+/// `http.Headers`: the entries in the order of their first `set`; names compare without ASCII case (prelude 19.2).
+#[derive(Clone)]
+pub struct CnHeaders {
+    pub cn_entries: Vec<(String, String)>,
+}
+pub fn http_headers(entries: &[(String, String)]) -> CnHeaders {
+    let mut headers = CnHeaders {
+        cn_entries: Vec::with_capacity(entries.len()),
+    };
+    for (name, value) in entries {
+        headers.http_set(name, value);
+    }
+    headers
+}
+pub fn http_get(headers: &CnHeaders, name: &str) -> Option<String> {
+    let mut entries = headers.cn_entries.iter();
+    let found = entries.find(|(had, _)| had.eq_ignore_ascii_case(name));
+    found.map(|(_, value)| value.clone())
+}
+impl CnHeaders {
+    pub fn http_set(&mut self, name: &str, value: &str) {
+        let mut entries = self.cn_entries.iter_mut();
+        match entries.find(|(had, _)| had.eq_ignore_ascii_case(name)) {
+            Some((_, had)) => *had = value.to_string(),
+            None => self.cn_entries.push((name.into(), value.into())),
+        }
+    }
+}
+pub fn http_eq(left: &CnHeaders, right: &CnHeaders) -> bool {
+    left == right
+}
+pub fn http_show(headers: &CnHeaders) -> String {
+    let mut out = String::from("Headers {");
+    for (index, (name, value)) in headers.cn_entries.iter().enumerate() {
+        out.push_str(if index == 0 { " " } else { ", " });
+        name.cn_inner(&mut out);
+        out.push_str(": ");
+        value.cn_inner(&mut out);
+    }
+    out.push_str(if headers.cn_entries.is_empty() {
+        "}"
+    } else {
+        " }"
+    });
+    out
+}
+impl PartialEq for CnHeaders {
+    fn eq(&self, other: &Self) -> bool {
+        self.cn_entries.len() == other.cn_entries.len()
+            && self.cn_entries.iter().all(|(name, value)| {
+                let mut entries = other.cn_entries.iter();
+                entries.any(|(had, held)| had.eq_ignore_ascii_case(name) && held == value)
+            })
+    }
+}
+impl CnShow for CnHeaders {
+    fn cn_show(&self, out: &mut String) {
+        out.push_str(&http_show(self));
+    }
+}
+/// `http.Request`.
+#[derive(Clone, PartialEq)]
+pub struct CnRequest {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    pub headers: CnHeaders,
+    pub body: Vec<u8>,
+}
+/// `http.Response`.
+#[derive(Clone, PartialEq)]
+pub struct CnResponse {
+    pub status: i64,
+    pub headers: CnHeaders,
+    pub body: Vec<u8>,
+}
+/// `http.HttpErrorKind`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum CnHttpErrorKind {
+    Network,
+    Timeout,
+    InvalidUrl,
+}
+impl CnHashKey for CnHttpErrorKind {
+    fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(self, state);
+    }
+    fn cn_key_eq(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+impl CnShow for CnHttpErrorKind {
+    fn cn_show(&self, out: &mut String) {
+        out.push_str(match self {
+            CnHttpErrorKind::Network => "Network",
+            CnHttpErrorKind::Timeout => "Timeout",
+            CnHttpErrorKind::InvalidUrl => "InvalidUrl",
+        });
+    }
+}
+impl CnCompare for CnHttpErrorKind {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        self.cmp(other) as i64
+    }
+}
+/// `http.HttpError`.
+#[derive(Clone, PartialEq)]
+pub struct CnHttpError {
+    pub kind: CnHttpErrorKind,
+    pub message: String,
+}
+impl CnShow for CnHttpError {
+    fn cn_show(&self, out: &mut String) {
+        out.push_str("{ kind: ");
+        self.kind.cn_show(out);
+        out.push_str(", message: ");
+        self.message.cn_inner(out);
+        out.push_str(" }");
+    }
+}
+impl CnCompare for CnHttpError {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        let order = self.kind.cmp(&other.kind);
+        order.then_with(|| self.message.cmp(&other.message)) as i64
+    }
+}
+/// `http.FetchOptions`.
+#[derive(Clone, PartialEq)]
+#[allow(non_snake_case)]
+pub struct CnFetchOptions {
+    pub url: String,
+    pub method: Option<String>,
+    pub headers: Option<CnHeaders>,
+    pub body: Option<Vec<u8>>,
+    pub timeoutMs: Option<i64>,
+}
+/// `http.ServeOptions`.
+#[derive(Clone, PartialEq)]
+pub struct CnServeOptions {
+    pub port: i64,
+    pub host: Option<String>,
+}
+impl CnShow for CnServeOptions {
+    fn cn_show(&self, out: &mut String) {
+        out.push_str(&format!("{{ port: {}, host: ", self.port));
+        match &self.host {
+            Some(host) => host.cn_inner(out),
+            None => out.push_str("null"),
+        }
+        out.push_str(" }");
+    }
+}

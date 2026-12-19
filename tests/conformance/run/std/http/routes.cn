@@ -1,0 +1,17 @@
+import * as http from "std:http"
+
+export type Todo = { id: int, title: string, done: bool }
+
+export fn echo<T extends Json>(value: T): http.Response {
+  return http.Response.json(200, value)
+}
+
+export fn handle(request: http.Request): http.Response {
+  if (request.path != "/todos") {
+    return http.Response.text(404, "not found")
+  }
+  match (request.json<Todo>()) {
+    .Ok(todo) => { return echo(todo) }
+    .Err(error) => { return http.Response.text(400, error.message) }
+  }
+}

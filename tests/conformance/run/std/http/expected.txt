@@ -1,0 +1,46 @@
+Headers {}
+Headers { "Accept": "b", "X-Id": "1" }
+b
+1
+null
+Accept=b
+X-Id=2
+Última="fim"
+2
+Headers { "Accept": "b", "X-Id": "1" }
+false
+true
+false
+false
+{ headers: Headers { "Accept": "c", "X-Id": "2", "Última": "\"fim\"" }, more: [Headers { "Accept": "b", "X-Id": "1" }, Headers { "new": "n" }] }
+b
+Headers {}
+{"headers":{"Accept":"c","X-Id":"2","Última":"\"fim\""},"more":[{"Accept":"b","X-Id":"1"},{"new":"n"}]}
+true
+Ok(Headers { "A": "2" })
+Err({ message: "expected a string, found a number", path: "$[\"a\"]" })
+Err({ message: "expected an object, found an array", path: "$" })
+200 Headers { "content-type": "text/plain; charset=utf-8" } 4
+olá
+404 Headers { "content-type": "text/html; charset=utf-8" }
+201 Headers { "content-type": "application/json" } {"id":7,"title":"wash","done":false}
+Ok({ id: 7, title: "wash", done: false })
+Err({ message: "expected an array, found an object", path: "$" })
+null
+Err({ message: "invalid UTF-8", path: "$" })
+{"status":204,"headers":{"content-type":"text/plain; charset=utf-8"},"body":""}
+true
+false
+[1,2]
+{"id":1,"title":"read","done":true}
+{"id":1,"title":"read","done":true}
+400 invalid JSON
+404
+{ kind: Timeout, message: "timeout" }
+{"kind":"Timeout","message":"timeout"}
+true
+Map {Network: "n"}
+{"url":"/a","timeoutMs":5}
+true
+{ port: 80, host: null }
+[{ port: 80, host: null }, { port: 81, host: "::1" }]

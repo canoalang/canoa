@@ -348,6 +348,10 @@ impl Module<'_> {
             && !matches!(self.out.types[ty],i::Type::Named{decl,..} if matches!(self.out.decls[decl].kind,i::DeclKind::Enum{raw:Some(_),..}))
         {
             stmts.push(returned(self.inner_text(v, o), o));
+        } else if self.out.is_headers(ty) {
+            let key = i::Callee::Intrinsic(i::Intrinsic::HttpHeadersShow);
+            let shown = i::ExprKind::Call(call(key, vec![i::Arg::Value(v)], false, false));
+            stmts.push(returned(expr(shown, STRING, o), o));
         } else {
             match self.out.types[ty].clone() {
                 i::Type::Optional(inner) if !finite[inner.index()] => {

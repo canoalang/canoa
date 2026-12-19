@@ -927,3 +927,89 @@ export function cn_jsonBytesOf(r, at) {
         return undefined;
     return cn_jsonBytes(text) ?? cn_jsonFail(r, at, "invalid Base64");
 }
+function cn_httpLower(name) { return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase()); }
+function cn_httpAt(headers, name) {
+    const lower = cn_httpLower(name);
+    return headers.cn_entries.findIndex(([had]) => cn_httpLower(had) === lower);
+}
+export function cn_httpHeaders(entries) {
+    const headers = { cn_entries: [] };
+    for (const [name, value] of entries)
+        cn_httpSet(headers, name, value);
+    return headers;
+}
+export function cn_httpGet(headers, name) {
+    return headers.cn_entries[cn_httpAt(headers, name)]?.[1];
+}
+export function cn_httpSet(headers, name, value) {
+    const at = cn_httpAt(headers, name);
+    const had = headers.cn_entries[at];
+    if (had === undefined)
+        headers.cn_entries.push([name, value]);
+    else
+        headers.cn_entries[at] = [had[0], value];
+}
+export function cn_httpEq(left, right) {
+    return left.cn_entries.length === right.cn_entries.length
+        && left.cn_entries.every(([name, value]) => cn_httpGet(right, name) === value);
+}
+export function cn_httpShow(headers) {
+    const parts = headers.cn_entries.map(([name, value]) => `${cn_testQuote(name)}: ${cn_testQuote(value)}`);
+    return parts.length === 0 ? "Headers {}" : `Headers { ${parts.join(", ")} }`;
+}
+/** `http.fetch` (prelude 19.4): the platform `fetch`, with one limit for the whole response. */
+export async function cn_httpFetch(options) {
+    const host = globalThis;
+    const failed = (kind, message) => ({ kind: "Err", error: { kind, message } });
+    let url;
+    try {
+        url = new host.URL(options.url, cn_process === undefined ? host.document?.baseURI ?? host.location?.href : undefined);
+    }
+    catch {
+        return failed("InvalidUrl", "invalid URL");
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:")
+        return failed("InvalidUrl", "invalid URL");
+    const limit = options.timeoutMs;
+    if (limit !== undefined && limit <= 0)
+        return failed("Timeout", "timeout");
+    const abort = new host.AbortController();
+    let late = false;
+    let timer;
+    if (limit !== undefined) {
+        const end = cn_monotonic() + limit;
+        const wait = () => {
+            const left = Math.ceil(end - cn_monotonic());
+            if (left > 0) {
+                timer = setTimeout(wait, Math.min(left, 2147483647));
+            }
+            else {
+                late = true;
+                abort.abort();
+            }
+        };
+        wait();
+    }
+    try {
+        const response = await host.fetch(url.href, {
+            method: options.method ?? "GET",
+            headers: options.headers?.cn_entries ?? [],
+            body: options.body ?? null,
+            signal: abort.signal,
+        });
+        const body = new Uint8Array(await response.arrayBuffer());
+        // The platform gives each `set-cookie` alone.
+        const headers = new Map();
+        for (const [name, value] of response.headers) {
+            const had = headers.get(name);
+            headers.set(name, had === undefined ? value : `${had}, ${value}`);
+        }
+        return { kind: "Ok", value: { status: response.status, headers: { cn_entries: [...headers] }, body } };
+    }
+    catch (error) {
+        return late ? failed("Timeout", "timeout") : failed("Network", error instanceof Error ? error.message : String(error));
+    }
+    finally {
+        clearTimeout(timer);
+    }
+}

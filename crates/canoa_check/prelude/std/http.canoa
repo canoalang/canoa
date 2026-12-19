@@ -1,3 +1,69 @@
 // std/http.canoa: the module std:http
-// M1 declares nothing here (architecture, section 20.1, point 5). The full text is appendix B.6 of
-// `language/prelude-and-std.md`.
+
+import * as json from "std:json"
+
+export type Request = { method: string, path: string, query: string, headers: Headers, body: Bytes }
+
+export type Response = { status: int, headers: Headers, body: Bytes }
+
+export enum HttpErrorKind { Network, Timeout, InvalidUrl }
+
+export type HttpError = { kind: HttpErrorKind, message: string }
+
+export type FetchOptions = { url: string, method?: string, headers?: Headers, body?: Bytes, timeoutMs?: int }
+
+export type ServeOptions = { port: int, host?: string }
+
+// The checker hides the field, so the type is opaque to a program.
+@intrinsic("type.Headers")
+export type Headers = { cn_entries: [string, string][] }
+
+impl Headers {
+  @intrinsic("http.headers.construct")
+  fn construct(entries: [string, string][] = []): Headers
+
+  @intrinsic("http.headers.get")
+  fn get(self, name: string): string?
+
+  @intrinsic("http.headers.set")
+  fn set(&self, name: string, value: string)
+
+  @intrinsic("http.headers.entries")
+  fn entries(self): [string, string][]
+}
+
+impl Request {
+  @intrinsic("http.request.text")
+  fn text(self): string?
+
+  @intrinsic("http.request.json")
+  fn json<T extends Json>(self): Result<T, json.JsonError>
+}
+
+impl Response {
+  @intrinsic("http.response.text")
+  fn text(status: int, text: string): Response
+
+  @intrinsic("http.response.html")
+  fn html(status: int, text: string): Response
+
+  @intrinsic("http.response.json")
+  fn json<T extends Json>(status: int, value: T): Response
+
+  @intrinsic("http.response.text.read")
+  fn text(self): string?
+
+  @intrinsic("http.response.json.read")
+  fn json<T extends Json>(self): Result<T, json.JsonError>
+}
+
+#if (ts) {
+  @intrinsic("http.fetch")
+  export async fn fetch(options: FetchOptions): Result<Response, HttpError>
+}
+
+#if (rust) {
+  // handler has no @called: serve keeps it (VAL7).
+  @intrinsic("http.serve")
+  export async fn serve(options: ServeOptions, handler: async (request: Request) => Response): Result<void, HttpError>
+}

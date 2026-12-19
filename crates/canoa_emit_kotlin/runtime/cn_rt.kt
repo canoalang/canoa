@@ -1507,3 +1507,62 @@ fun cnJsonChar(r: CnJsonReader, at: Long): Int? = r.char(at)
 fun cnJsonBytes(r: CnJsonReader, at: Long): ByteArray? = r.bytes(at)
 
 // endregion
+
+// region http
+
+/** `http.Headers`: the entries in the order of their first `set`; names compare without ASCII case (prelude 19.2). */
+class CnHeaders(@JvmField var cn_entries: MutableList<CnTuple2<String, String>>)
+
+private fun cnHttpLower(c: Char): Char = if (c in 'A'..'Z') c + 32 else c
+private fun cnHttpSame(a: String, b: String): Boolean =
+    a.length == b.length && a.indices.all { cnHttpLower(a[it]) == cnHttpLower(b[it]) }
+
+fun cnHttpHeaders(entries: MutableList<CnTuple2<String, String>>): CnHeaders {
+    val headers = CnHeaders(mutableListOf())
+    for (entry in entries) cnHttpSet(headers, entry.v0, entry.v1)
+    return headers
+}
+fun cnHttpGet(headers: CnHeaders, name: String): String? = headers.cn_entries.find { cnHttpSame(it.v0, name) }?.v1
+fun cnHttpSet(headers: CnHeaders, name: String, value: String) {
+    val entries = headers.cn_entries
+    val at = entries.indexOfFirst { cnHttpSame(it.v0, name) }
+    if (at < 0) entries.add(CnTuple2(name, value)) else entries[at] = CnTuple2(entries[at].v0, value)
+}
+fun cnHttpEq(a: CnHeaders, b: CnHeaders): Boolean =
+    a.cn_entries.size == b.cn_entries.size &&
+        a.cn_entries.all { x -> b.cn_entries.any { cnHttpSame(it.v0, x.v0) && it.v1 == x.v1 } }
+fun cnHttpShow(headers: CnHeaders): String =
+    if (headers.cn_entries.isEmpty()) "Headers {}"
+    else headers.cn_entries.joinToString(", ", "Headers { ", " }") { cnTestQuote(it.v0) + ": " + cnTestQuote(it.v1) }
+
+/** `http.Request`. */
+class CnRequest(
+    @JvmField var method: String,
+    @JvmField var path: String,
+    @JvmField var query: String,
+    @JvmField var headers: CnHeaders,
+    @JvmField var body: ByteArray,
+)
+
+/** `http.Response`. */
+class CnResponse(@JvmField var status: Long, @JvmField var headers: CnHeaders, @JvmField var body: ByteArray)
+
+/** `http.HttpErrorKind`. */
+enum class CnHttpErrorKind { Network, Timeout, InvalidUrl }
+
+/** `http.HttpError`. */
+class CnHttpError(@JvmField var kind: CnHttpErrorKind, @JvmField var message: String)
+
+/** `http.FetchOptions`. */
+class CnFetchOptions(
+    @JvmField var url: String,
+    @JvmField var method: String?,
+    @JvmField var headers: CnHeaders?,
+    @JvmField var body: ByteArray?,
+    @JvmField var timeoutMs: Long?,
+)
+
+/** `http.ServeOptions`. */
+class CnServeOptions(@JvmField var port: Long, @JvmField var host: String?)
+
+// endregion

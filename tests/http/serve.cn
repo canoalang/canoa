@@ -1,0 +1,55 @@
+// The server of `ci/test_http.py`: each route shows one rule of `http.serve` (prelude 19.5).
+import * as http from "std:http"
+import * as process from "std:process"
+import * as time from "std:time"
+
+type Seen = { method: string, path: string, query: string, headers: http.Headers, body: string? }
+
+let count = 0
+
+async fn handle(request: http.Request): http.Response {
+  count += 1
+  if (request.path == "/trap") {
+    const none: int[] = []
+    print("before the trap")
+    return http.Response.text(none[count], "never")
+  }
+  if (request.path == "/status") {
+    return http.Response.text(600, "never")
+  }
+  if (request.path == "/name") {
+    return { status: 200, headers: http.Headers([["a b", "c"]]), body: "".bytes() }
+  }
+  if (request.path == "/value") {
+    return { status: 200, headers: http.Headers([["a", "b\nc"]]), body: "".bytes() }
+  }
+  if (request.path == "/slow") {
+    await time.sleep(300)
+    return http.Response.text(200, "slow")
+  }
+  if (request.path == "/count") {
+    return http.Response.json(200, count)
+  }
+  const seen: Seen = {
+    method: request.method,
+    path: request.path,
+    query: request.query,
+    headers: request.headers,
+    body: request.text(),
+  }
+  let response = http.Response.json(201, seen)
+  response.headers.set("X-Second", "2")
+  response.headers.set("content-length", "999")
+  return response
+}
+
+export async fn main(): int {
+  const port = int.parse(process.args()[0]) ?? 0
+  match (await http.serve({ port: port, host: "127.0.0.1" }, handle)) {
+    .Ok(_) => { return 0 }
+    .Err(error) => {
+      print(error.kind)
+      return 1
+    }
+  }
+}

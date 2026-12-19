@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use canoa_ir::{Name, TempPrefix};
+use canoa_ir::{HttpType, MadeName, Name, TempPrefix};
 
 /// The words that Swift reserves, in byte order. A name that is one of them is written in backticks (MOD5).
 /// swiftc 6.4.2 rejects each of them as the name of a local; every other word of Swift (`open`, `async`, `Type`)
@@ -101,6 +101,9 @@ pub(crate) fn plain_name(name: &Name) -> String {
             format!("cn_{prefix}{n}")
         }
         Name::Label(n) => format!("cn_l{n}"),
+        // The names `CnRequest` and `CnResponse` stay free for the project (`targets/swift.md`, section 3).
+        Name::Made(MadeName::Http(HttpType::Request)) => "CnHttpRequest".into(),
+        Name::Made(MadeName::Http(HttpType::Response)) => "CnHttpResponse".into(),
         Name::Made(name) => name.canonical(),
     }
 }

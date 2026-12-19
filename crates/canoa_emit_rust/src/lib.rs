@@ -21,10 +21,12 @@ mod tests;
 /// The M1 runtime of TGT6.
 const RUNTIME: &str = include_str!("../runtime/cn_rt.rs");
 const TASK_RUNTIME: &str = include_str!("../runtime/cn_rt_task.rs");
+const HTTP_RUNTIME: &str = include_str!("../runtime/cn_rt_http.rs");
 
-/// The bits of `RuntimeNeeds`: a use of the runtime, and a use of its part `task`.
+/// The bits of `RuntimeNeeds`: a use of the runtime, of its part `task`, and of its part `http`, which needs `task`.
 pub(crate) const USED: u64 = 1;
 pub const TASK: u64 = 1 << 1;
+pub const HTTP: u64 = 1 << 2;
 
 #[cfg(test)]
 // The runtime of a program reads the clock and the environment; the compiler does not.
@@ -111,9 +113,13 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
     files
 }
 
-/// The runtime, with the part `task` only where a module needs it: the part needs `tokio` (TGT6).
+/// The runtime, with the parts `task` and `http` only where a module needs them: `task` needs `tokio`, and `http`
+/// also needs hyper (TGT6).
 fn runtime(modules: &[ModuleMeta], options: &EmitOptions) -> String {
-    if options.namespace.is_some() || modules.iter().any(|meta| meta.needs.0 & TASK != 0) {
+    let needs = |part| modules.iter().any(|meta| meta.needs.0 & part != 0);
+    if needs(HTTP) {
+        format!("{RUNTIME}\n{TASK_RUNTIME}\n{HTTP_RUNTIME}")
+    } else if options.namespace.is_some() || needs(TASK) {
         format!("{RUNTIME}\n{TASK_RUNTIME}")
     } else {
         RUNTIME.to_string()

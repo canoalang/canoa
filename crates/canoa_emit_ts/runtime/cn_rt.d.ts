@@ -200,4 +200,43 @@ export declare function cn_jsonWide(r: CnJsonReader, at: number, name: "i64" | "
 export declare function cn_jsonBool(r: CnJsonReader, at: number): boolean | undefined;
 export declare function cn_jsonChar(r: CnJsonReader, at: number): number | undefined;
 export declare function cn_jsonBytesOf(r: CnJsonReader, at: number): Uint8Array | undefined;
+/** `http.Headers`: the entries in the order of their first `set`; names compare without ASCII case (prelude 19.2). */
+export type CnHeaders = {
+    cn_entries: (readonly [string, string])[];
+};
+export type CnRequest = {
+    method: string;
+    path: string;
+    query: string;
+    headers: CnHeaders;
+    body: Uint8Array;
+};
+export type CnResponse = {
+    status: number;
+    headers: CnHeaders;
+    body: Uint8Array;
+};
+export type CnHttpErrorKind = "Network" | "Timeout" | "InvalidUrl";
+export type CnHttpError = {
+    kind: CnHttpErrorKind;
+    message: string;
+};
+export type CnFetchOptions = {
+    url: string;
+    method: string | undefined;
+    headers: CnHeaders | undefined;
+    body: Uint8Array | undefined;
+    timeoutMs: number | undefined;
+};
+export type CnServeOptions = {
+    port: number;
+    host: string | undefined;
+};
+export declare function cn_httpHeaders(entries: readonly (readonly [string, string])[]): CnHeaders;
+export declare function cn_httpGet(headers: CnHeaders, name: string): string | undefined;
+export declare function cn_httpSet(headers: CnHeaders, name: string, value: string): void;
+export declare function cn_httpEq(left: CnHeaders, right: CnHeaders): boolean;
+export declare function cn_httpShow(headers: CnHeaders): string;
+/** `http.fetch` (prelude 19.4): the platform `fetch`, with one limit for the whole response. */
+export declare function cn_httpFetch(options: CnFetchOptions): Promise<CnResult<CnResponse, CnHttpError>>;
 export {};

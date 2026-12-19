@@ -2320,6 +2320,53 @@ impl<'a, 'b> Visitor<'a, 'b> {
             }
             return;
         }
+        if matches!(key, crate::http_intrinsics!()) {
+            let http = |ty: TypeId, name: HttpType| matches!(self.ir.types[ty], Type::Named { decl, .. } if self.ir.decls[decl].name == Name::Made(MadeName::Http(name)));
+            let string = |ty: TypeId| self.ir.types[ty] == Type::String;
+            let types: Vec<TypeId> = c
+                .args
+                .iter()
+                .map(|arg| match arg {
+                    Arg::Value(value) => value.ty,
+                    Arg::Mut(place, _) => {
+                        let root = match place.root {
+                            Root::Local(local) => self.local(local, e.origin).ty,
+                            Root::State(reference) => self.ir.state_type(reference),
+                        };
+                        self.ir.projected_type(root, &place.steps)
+                    }
+                })
+                .collect();
+            let headers = |ty: TypeId| self.ir.is_headers(ty);
+            let valid = match (key, types.as_slice()) {
+                (Intrinsic::HttpHeadersConstruct, [entries]) => {
+                    matches!(self.ir.types[*entries], Type::Array(_)) && headers(e.ty)
+                }
+                (Intrinsic::HttpHeadersGet, [of, name]) => {
+                    headers(*of)
+                        && string(*name)
+                        && matches!(self.ir.types[e.ty], Type::Optional(inner) if string(inner))
+                }
+                (Intrinsic::HttpHeadersSet, [of, name, value]) => {
+                    headers(*of)
+                        && string(*name)
+                        && string(*value)
+                        && self.ir.types[e.ty] == Type::Void
+                }
+                (Intrinsic::HttpHeadersEq, [left, right]) => {
+                    headers(*left) && headers(*right) && self.ir.types[e.ty] == Type::Bool
+                }
+                (Intrinsic::HttpHeadersShow, [of]) => headers(*of) && string(e.ty),
+                (Intrinsic::HttpFetch, [options]) => http(*options, HttpType::FetchOptions),
+                (Intrinsic::HttpServe, [options, handler]) => {
+                    http(*options, HttpType::ServeOptions)
+                        && matches!(self.ir.types[*handler], Type::Fn { is_async: true, .. })
+                }
+                _ => false,
+            };
+            require(valid && c.type_args.is_empty(), "V3", e.origin);
+            return;
+        }
         let args = c
             .args
             .iter()
@@ -2593,7 +2640,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ProcessExit
             | Intrinsic::ProcessArgs
             | Intrinsic::HtmlEscape
-            | crate::json_intrinsics!() => {
+            | crate::json_intrinsics!()
+            | crate::http_intrinsics!() => {
                 unreachable!("optional result handled above")
             }
             Intrinsic::IntConstruct

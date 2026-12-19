@@ -1,0 +1,36 @@
+// The client of `ci/test_http.py`: each line shows one rule of `http.fetch` (prelude 19.4).
+import * as http from "std:http"
+import * as process from "std:process"
+
+async fn show(options: http.FetchOptions) {
+  match (await http.fetch(options)) {
+    .Ok(response) => print(`${response.status} ${response.headers} ${response.text()}`),
+    .Err(error) => {
+      // The text of a network error belongs to the platform.
+      const message = error.kind == http.HttpErrorKind.Network ? "" : error.message
+      print(`${error.kind} ${message}`)
+    }
+  }
+}
+
+export async fn main() {
+  const base = process.args()[0]
+  await show({ url: base + "/echo?a=%20b" })
+  await show({
+    url: base + "/echo",
+    method: "POST",
+    headers: http.Headers([["X-Name", "ada"]]),
+    body: "olá".bytes(),
+    timeoutMs: 5000,
+  })
+  await show({ url: base + "/missing" })
+  await show({ url: base + "/cookies" })
+  await show({ url: base + "/slow", timeoutMs: 100 })
+  await show({ url: base + "/echo", timeoutMs: 0 })
+  await show({ url: "/echo" })
+  await show({ url: "ftp://127.0.0.1/a" })
+  await show({ url: "http://[" })
+  await show({ url: base + "/drop" })
+  await show({ url: base + "/echo", headers: http.Headers([["a b", "c"]]) })
+  await show({ url: base + "/echo", body: "x".bytes() })
+}

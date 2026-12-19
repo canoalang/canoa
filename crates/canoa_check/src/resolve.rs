@@ -108,6 +108,12 @@ pub struct Signatures {
     /// File id to (module path, source path), filled by the project driver.
     pub modules: FxHashMap<FileId, (Box<str>, Box<str>)>,
 }
+impl Signatures {
+    /// `http.Headers` is opaque to a program, and it has no order (prelude 19.2).
+    pub(crate) fn is_headers(&self, def: DefId) -> bool {
+        def.file == HTTP_FILE && &*self.defs[&def].name == "Headers"
+    }
+}
 
 /// An error of step 2. The summary holds no span, so the spans of `diagnostic` are empty and its files unset:
 /// `at` names the place of the primary span, `label_at` the place of each label, and `edit_at` the place
@@ -520,6 +526,8 @@ const PRELUDE_FILES: u32 = 4;
 
 /// The declaration file of `std:json`.
 pub const JSON_FILE: FileId = FileId(4);
+/// The declaration file of `std:http`.
+pub const HTTP_FILE: FileId = FileId(9);
 
 /// Validate names together for exactly one package, including modules not emitted on a target.
 pub fn check_test_names(files: &[(FileId, &Summary)]) -> Vec<SigError> {

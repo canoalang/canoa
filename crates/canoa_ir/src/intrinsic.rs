@@ -1,5 +1,7 @@
 //! The prelude and `std` functions as intrinsics (`toolchain/ir.md`, section 7).
 
+use canoa_base::Target;
+
 use crate::{TargetSet, Type};
 
 /// One variant for each key of `language/prelude-and-std.md`, in the order of its appendices. M1 has
@@ -170,6 +172,13 @@ pub enum Intrinsic {
     JsonUnknown,
     JsonQuote,
     JsonBase64,
+    HttpHeadersConstruct,
+    HttpHeadersGet,
+    HttpHeadersSet,
+    HttpHeadersEq,
+    HttpHeadersShow,
+    HttpFetch,
+    HttpServe,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -262,6 +271,27 @@ static JSON_MISSING: IntrinsicInfo = global("json.missing", &[PLAIN, PLAIN, PLAI
 static JSON_UNKNOWN: IntrinsicInfo = global("json.unknown", &[PLAIN, PLAIN], Effect::Effect);
 static JSON_QUOTE: IntrinsicInfo = global("json.quote", &[PLAIN], Effect::Pure);
 static JSON_BASE64: IntrinsicInfo = global("json.base64", &[PLAIN], Effect::Pure);
+static HTTP_HEADERS_CONSTRUCT: IntrinsicInfo =
+    global("http.headers.construct", &[PLAIN], Effect::Pure);
+static HTTP_HEADERS_GET: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("http.headers.get", &[PLAIN], Effect::Pure)
+};
+static HTTP_HEADERS_SET: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("http.headers.set", &[PLAIN, PLAIN], Effect::Effect)
+};
+static HTTP_HEADERS_EQ: IntrinsicInfo = global("http.headers.eq", &[PLAIN, PLAIN], Effect::Pure);
+static HTTP_HEADERS_SHOW: IntrinsicInfo = global("http.headers.show", &[PLAIN], Effect::Pure);
+static HTTP_FETCH: IntrinsicInfo = IntrinsicInfo {
+    targets: TargetSet(1 << Target::Ts as u8),
+    ..global("http.fetch", &[PLAIN], Effect::Effect)
+};
+static HTTP_SERVE: IntrinsicInfo = IntrinsicInfo {
+    targets: TargetSet(1 << Target::Rust as u8),
+    ..global("http.serve", &[PLAIN, PLAIN], Effect::Effect)
+};
 static CORE_PRINT: IntrinsicInfo = global("core.print", &[PLAIN], Effect::Effect);
 static CORE_ASSERT: IntrinsicInfo = global("core.assert", &[PLAIN, PLAIN], Effect::MayTrap);
 static CORE_NATIVE_IN: IntrinsicInfo = global("core.nativeIn", &[PLAIN], Effect::MayTrap);
@@ -1013,6 +1043,13 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::JsonUnknown => &JSON_UNKNOWN,
         Intrinsic::JsonQuote => &JSON_QUOTE,
         Intrinsic::JsonBase64 => &JSON_BASE64,
+        Intrinsic::HttpHeadersConstruct => &HTTP_HEADERS_CONSTRUCT,
+        Intrinsic::HttpHeadersGet => &HTTP_HEADERS_GET,
+        Intrinsic::HttpHeadersSet => &HTTP_HEADERS_SET,
+        Intrinsic::HttpHeadersEq => &HTTP_HEADERS_EQ,
+        Intrinsic::HttpHeadersShow => &HTTP_HEADERS_SHOW,
+        Intrinsic::HttpFetch => &HTTP_FETCH,
+        Intrinsic::HttpServe => &HTTP_SERVE,
         Intrinsic::ProcessExit => &PROCESS_EXIT,
         Intrinsic::ProcessArgs => &PROCESS_ARGS,
         Intrinsic::HtmlEscape => &HTML_ESCAPE,
@@ -1038,12 +1075,26 @@ macro_rules! json_intrinsics {
     };
 }
 
+/// The operations of `std:http`.
+#[macro_export]
+macro_rules! http_intrinsics {
+    () => {
+        $crate::Intrinsic::HttpHeadersConstruct
+            | $crate::Intrinsic::HttpHeadersGet
+            | $crate::Intrinsic::HttpHeadersSet
+            | $crate::Intrinsic::HttpHeadersEq
+            | $crate::Intrinsic::HttpHeadersShow
+            | $crate::Intrinsic::HttpFetch
+            | $crate::Intrinsic::HttpServe
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 158] = [
+    const ALL: [Intrinsic; 165] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -1202,6 +1253,13 @@ mod tests {
         I::JsonUnknown,
         I::JsonQuote,
         I::JsonBase64,
+        I::HttpHeadersConstruct,
+        I::HttpHeadersGet,
+        I::HttpHeadersSet,
+        I::HttpHeadersEq,
+        I::HttpHeadersShow,
+        I::HttpFetch,
+        I::HttpServe,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.
@@ -1311,7 +1369,9 @@ mod tests {
                 I::TextwriterWrite,
                 I::TextwriterToString,
                 I::ResultOk,
-                I::ResultErr
+                I::ResultErr,
+                I::HttpHeadersGet,
+                I::HttpHeadersSet,
             ]
         );
         let mutating: Vec<_> = ALL
@@ -1337,6 +1397,7 @@ mod tests {
                 I::SetDelete,
                 I::SetClear,
                 I::TextwriterWrite,
+                I::HttpHeadersSet,
             ]
         );
         assert!(info(I::ArrayPush).params[0].stored);

@@ -4,6 +4,7 @@ mod equality;
 mod error;
 mod generic_records;
 pub(crate) mod generics;
+mod http;
 mod imports;
 mod json;
 mod lambda;
@@ -2018,6 +2019,10 @@ cfg: None,
                 "Value" => i::MadeName::JsonValue,
                 _ => i::MadeName::JsonReader,
             }
+        } else if def.file == h::HTTP_FILE {
+            let mut all = i::HttpType::ALL.into_iter();
+            let ty = all.find(|ty| format!("{ty:?}") == **name);
+            i::MadeName::Http(ty.expect("a type of `std:http`"))
         } else {
             return i::Name::User(name.clone());
         })
@@ -3761,6 +3766,27 @@ impl<'a, 'b> Function<'a, 'b> {
                 .map(|ty| self.ctx.type_ids[ty.index()]);
             return self.test_assertion(args, key == Some("core.assertEqual"), common, out, origin);
         }
+        if let Some(
+            key @ ("http.headers.entries"
+            | "http.request.text"
+            | "http.request.json"
+            | "http.response.text"
+            | "http.response.html"
+            | "http.response.json"
+            | "http.response.text.read"
+            | "http.response.json.read"),
+        ) = key
+        {
+            let of = self.typed.type_args.get(&id);
+            let of = of.map(|args| self.ctx.type_ids[args[0].index()]);
+            let target = http::Target {
+                original,
+                ty,
+                origin,
+                store,
+            };
+            return self.http_call(callee, &args, key, of, target, out);
+        }
         if let Some(kind) = match key {
             Some("json.encode") => Some(i::JsonFn::Encode),
             Some("json.decode") => Some(i::JsonFn::Decode),
@@ -3928,6 +3954,9 @@ impl<'a, 'b> Function<'a, 'b> {
                         ty: param_ty,
                         origin,
                     }));
+                } else if operation == Some(i::Intrinsic::HttpHeadersConstruct) {
+                    let none = equality::expr(i::ExprKind::Array(Vec::new()), param_ty, origin);
+                    values.push(i::Arg::Value(self.temp(none, out)));
                 } else {
                     let default_item = self.ctx.param_default(def, p_idx as u32);
                     let codecs = self.codec_args(&call_type_params, &call_type_args, out, origin);
@@ -8250,6 +8279,11 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "process.exit" => i::Intrinsic::ProcessExit,
         "process.args" => i::Intrinsic::ProcessArgs,
         "html.escape" => i::Intrinsic::HtmlEscape,
+        "http.headers.construct" => i::Intrinsic::HttpHeadersConstruct,
+        "http.headers.get" => i::Intrinsic::HttpHeadersGet,
+        "http.headers.set" => i::Intrinsic::HttpHeadersSet,
+        "http.fetch" => i::Intrinsic::HttpFetch,
+        "http.serve" => i::Intrinsic::HttpServe,
         "result.err" => i::Intrinsic::ResultErr,
         _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),
     }

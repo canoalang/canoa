@@ -642,14 +642,9 @@ impl BodyCheck<'_, '_> {
                     intrinsic,
                     ..
                 } if intrinsic.as_deref().is_none_or(|key| {
-                    matches!(
-                        key,
-                        "core.assertEqual"
-                            | "string.construct"
-                            | "task.all"
-                            | "json.encode"
-                            | "json.decode"
-                    )
+                    matches!(key, "core.assertEqual" | "string.construct" | "task.all")
+                        || key.starts_with("json.")
+                        || key.starts_with("http.")
                 }) =>
                 {
                     Some((
@@ -943,9 +938,20 @@ impl BodyCheck<'_, '_> {
         {
             bindings[0] = Some(self.table.put(TypeData::Void));
         }
-        let decodes = matches!(self.out.res[callee], Some(Res::Def(def))
-            if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: Some(key), .. }
-                if key.as_ref() == "json.decode"));
+        let key = match self.out.res[callee] {
+            Some(Res::Def(def)) => match &self.sigs.defs[&def].kind {
+                DefKind::Fn { intrinsic, .. } => intrinsic.as_deref(),
+                _ => None,
+            },
+            _ => None,
+        };
+        let decode = match key {
+            Some("json.decode") => Some("json.decode<T>(text)"),
+            Some("http.request.json") => Some("request.json<T>()"),
+            Some("http.response.json.read") => Some("response.json<T>()"),
+            _ => None,
+        };
+        let only_encodes = matches!(key, Some("json.encode" | "http.response.json"));
         let error = self.table.put(TypeData::Error);
         let arguments: Vec<_> = bindings
             .into_iter()
@@ -961,9 +967,8 @@ impl BodyCheck<'_, '_> {
                         self.error(
                             "cannot-infer",
                             self.spans.exprs[call],
-                            if decodes {
-                                "Cannot infer the type to decode. Write it: `json.decode<T>(text)`."
-                                    .into()
+                            if let Some(write) = decode {
+                                format!("Cannot infer the type to decode. Write it: `{write}`.")
                             } else {
                                 format!(
                                     "Cannot infer `{}`. Write the type arguments explicitly.",
@@ -1040,7 +1045,7 @@ impl BodyCheck<'_, '_> {
             if parameter.bounds.0 & (1 << 4) != 0 {
                 match self.json_types(argument) {
                     Err(reason) => self.error("constraint-not-met", self.spans.exprs[call], reason),
-                    Ok(types) if decodes => {
+                    Ok(types) if !only_encodes => {
                         self.json_defaults(types, self.spans.exprs[call]);
                     }
                     Ok(_) => {}

@@ -26,6 +26,7 @@ pub(crate) fn print_module(
 ) -> (OutputFile, u64, bool) {
     let uses_runtime = Cell::new(false);
     let uses_tasks = Cell::new(false);
+    let uses_http = Cell::new(false);
     let native_if = Cell::new(false);
     let keys = ir.key_parameters();
     let module = Module {
@@ -34,6 +35,7 @@ pub(crate) fn print_module(
         options,
         uses_runtime: &uses_runtime,
         uses_tasks: &uses_tasks,
+        uses_http: &uses_http,
         native_if: &native_if,
         cfg: None,
         type_params: &[],
@@ -54,7 +56,8 @@ pub(crate) fn print_module(
     let mut w = CodeWriter::new(UNIT);
     module.write(&mut w);
     let needs = if uses_runtime.get() { crate::USED } else { 0 }
-        | if uses_tasks.get() { crate::TASK } else { 0 };
+        | if uses_tasks.get() { crate::TASK } else { 0 }
+        | if uses_http.get() { crate::HTTP } else { 0 };
     (w.finish(path.into()), needs, native_if.get())
 }
 
@@ -69,6 +72,7 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
         options: &options,
         uses_runtime: &used,
         uses_tasks: &used,
+        uses_http: &used,
         native_if: &used,
         cfg: None,
         type_params: &func.type_params,
@@ -309,6 +313,7 @@ struct Module<'a> {
     /// The module names `cn_rt`.
     uses_runtime: &'a Cell<bool>,
     uses_tasks: &'a Cell<bool>,
+    uses_http: &'a Cell<bool>,
     /// The module holds a native condition.
     native_if: &'a Cell<bool>,
     /// The native condition of the item that is printed: each native item of it carries the attribute.
@@ -2980,6 +2985,7 @@ impl<'a> Body<'a> {
             | Intrinsic::ProcessArgs
             | Intrinsic::HtmlEscape
             | canoa_ir::json_intrinsics!()
+            | canoa_ir::http_intrinsics!()
             | Intrinsic::TaskAll => true,
         }
     }
@@ -4629,6 +4635,38 @@ impl<'a> Body<'a> {
             Intrinsic::TimeNow => w.text(&self.rt("now()")),
             Intrinsic::TimeMonotonic => w.text(&self.rt("monotonic()")),
             Intrinsic::ProcessArgs => w.text(&self.rt("args()")),
+            Intrinsic::HttpHeadersSet => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text(&self.place_mode(place, true));
+                w.text(".http_set(");
+                self.expr(w, arg(call, 1), At::Any, Want::View);
+                w.text(", ");
+                self.expr(w, arg(call, 2), At::Any, Want::View);
+                w.text(")");
+            }
+            canoa_ir::http_intrinsics!() => {
+                w.text(&self.rt(match key {
+                    Intrinsic::HttpHeadersConstruct => "http_headers(",
+                    Intrinsic::HttpHeadersGet => "http_get(",
+                    Intrinsic::HttpHeadersEq => "http_eq(",
+                    Intrinsic::HttpHeadersShow => "http_show(",
+                    Intrinsic::HttpServe => {
+                        self.m.uses_tasks.set(true);
+                        self.m.uses_http.set(true);
+                        "http_serve("
+                    }
+                    _ => unreachable!("`http.fetch` is for TypeScript"),
+                }));
+                for index in 0..call.args.len() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, arg(call, index), At::Any, Want::View);
+                }
+                w.text(")");
+            }
             canoa_ir::json_intrinsics!() => {
                 w.text(&self.rt(&match key {
                     Intrinsic::JsonParse => "json_parse(".into(),

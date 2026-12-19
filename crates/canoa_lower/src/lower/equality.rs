@@ -387,6 +387,14 @@ impl Module<'_> {
         let lhs = read(i::LocalId(0), ty, origin);
         let rhs = read(i::LocalId(1), ty, origin);
         match &self.out.types[ty] {
+            // The order and the case of the names do not count (prelude 19.2).
+            _ if self.out.is_headers(ty) => {
+                let args = vec![i::Arg::Value(lhs), i::Arg::Value(rhs)];
+                let key = i::Callee::Intrinsic(i::Intrinsic::HttpHeadersEq);
+                let equal = i::ExprKind::Call(call(key, args, false, false));
+                let equal = expr(equal, BOOL, origin);
+                func.body.stmts.push(returned(equal, origin));
+            }
             i::Type::Named { .. } if self.out.is_plain_enum(ty) => {
                 func.body
                     .stmts

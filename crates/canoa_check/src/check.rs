@@ -2447,7 +2447,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 if self.sigs.prelude_error == Some(def) && self.callee == Some(id) {
                     return self.core_error_constructor(id);
                 }
-                let sig = &self.sigs.defs[&def];
+                let mut sig = &self.sigs.defs[&def];
+                // `http.Headers(...)`.
+                if def.file == crate::HTTP_FILE
+                    && self.callee == Some(id)
+                    && let Some(construct) = self.user_type_member(def, "construct", false)
+                {
+                    self.out.res[id] = Some(Res::Def(construct));
+                    sig = &self.sigs.defs[&construct];
+                }
                 match &sig.kind {
                     DefKind::Fn {
                         params,
@@ -2875,7 +2883,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     fn record_fields(&mut self, ty: TypeId) -> Option<Vec<(Box<str>, TypeId, bool)>> {
         match self.table.values[ty].clone() {
             TypeData::Named(def, arguments) => match &self.sigs.defs[&def].kind {
-                DefKind::Record { fields, .. } => Some(
+                DefKind::Record { fields, .. } if !self.sigs.is_headers(def) => Some(
                     fields
                         .iter()
                         .map(|field| {
@@ -3336,7 +3344,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             {
                 return self.enum_variant(def, name, id, true, expected);
             }
-            if let Some(member_def) = self.user_type_member(def, &word) {
+            if let Some(member_def) = self.user_type_member(def, &word, false) {
                 match &self.sigs.defs[&member_def].kind {
                     DefKind::Fn {
                         receiver: None,
@@ -3778,7 +3786,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             let template = self.table.ty(&declaration.ty);
                             return self.substitute_type(template, &arguments);
                         }
-                        if self.user_type_member(def, &word).is_none() {
+                        if self.user_type_member(def, &word, true).is_none() {
                             self.error(
                                 "unknown-member",
                                 self.spans.exprs[id],
@@ -3802,6 +3810,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     }
                 }
                 if let DefKind::Record { fields, .. } = &self.sigs.defs[&def].kind
+                    && !self.sigs.is_headers(def)
                     && let Some((index, field)) = fields
                         .iter()
                         .enumerate()
@@ -3811,7 +3820,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     let template = self.table.ty(&field.ty);
                     return self.substitute_type(template, &arguments);
                 }
-                if let Some(member_def) = self.user_type_member(def, &word) {
+                if let Some(member_def) = self.user_type_member(def, &word, true) {
                     match &self.sigs.defs[&member_def].kind {
                         DefKind::Fn {
                             receiver: Some(_),
@@ -4284,8 +4293,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         Some(diagnostic)
     }
-    fn user_type_member(&self, def: DefId, word: &str) -> Option<DefId> {
-        if def.file.is_declaration() && self.sigs.prelude_task != Some(def) {
+    /// The member `word` of the `impl`s of a type. `std:http` has a static function and a method with one name
+    /// (prelude 19.3), and the form of the call chooses.
+    fn user_type_member(&self, def: DefId, word: &str, method: bool) -> Option<DefId> {
+        if def.file.is_declaration()
+            && def.file != crate::HTTP_FILE
+            && self.sigs.prelude_task != Some(def)
+        {
             return None;
         }
         let found = self.sigs.defs.iter().filter_map(|(id, sig)| {
@@ -4300,7 +4314,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 ))
             .then_some(*id)
         });
-        found.min()
+        found.min_by_key(|id| {
+            let receiver = matches!(
+                self.sigs.defs[id].kind,
+                DefKind::Fn {
+                    receiver: Some(_),
+                    ..
+                }
+            );
+            (receiver != method, *id)
+        })
     }
     fn user_function_for_value(&self, word: &str) -> Option<DefId> {
         if self

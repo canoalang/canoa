@@ -117,20 +117,61 @@ enum Rt {
     JsonUnknown,
     JsonWhole,
     JsonWide,
+    HttpEq,
+    HttpFetch,
+    HttpGet,
+    HttpHeaders,
+    HttpSet,
+    HttpShow,
 }
 
 const WRITER_TYPE: u128 = 1 << 121;
 /// The types of the runtime, each with its bit of `used`.
-const RUNTIME_TYPES: [(canoa_ir::MadeName, &str, u128); 6] = [
+const RUNTIME_TYPES: [(canoa_ir::MadeName, &str, u128); 13] = [
     (canoa_ir::MadeName::Result, "CnResult", 1 << 126),
     (canoa_ir::MadeName::Error, "CnError", 1 << 127),
     (canoa_ir::MadeName::Task, "CnTask", 1 << 125),
     (canoa_ir::MadeName::JsonError, "CnJsonError", 1 << 124),
     (canoa_ir::MadeName::JsonReader, "CnJsonReader", 1 << 123),
     (canoa_ir::MadeName::JsonValue, "CnJsonValue", 1 << 122),
+    (
+        canoa_ir::MadeName::Http(canoa_ir::HttpType::Request),
+        "CnRequest",
+        1 << 120,
+    ),
+    (
+        canoa_ir::MadeName::Http(canoa_ir::HttpType::Response),
+        "CnResponse",
+        1 << 119,
+    ),
+    (
+        canoa_ir::MadeName::Http(canoa_ir::HttpType::HttpErrorKind),
+        "CnHttpErrorKind",
+        1 << 118,
+    ),
+    (
+        canoa_ir::MadeName::Http(canoa_ir::HttpType::HttpError),
+        "CnHttpError",
+        1 << 117,
+    ),
+    (
+        canoa_ir::MadeName::Http(canoa_ir::HttpType::FetchOptions),
+        "CnFetchOptions",
+        1 << 116,
+    ),
+    (
+        canoa_ir::MadeName::Http(canoa_ir::HttpType::ServeOptions),
+        "CnServeOptions",
+        1 << 115,
+    ),
+    (
+        canoa_ir::MadeName::Http(canoa_ir::HttpType::Headers),
+        "CnHeaders",
+        1 << 114,
+    ),
 ];
 
-const RT_NAMES: [&str; 91] = [
+const RT_NAMES: [&str; 97] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -222,6 +263,12 @@ const RT_NAMES: [&str; 91] = [
     "cn_jsonUnknown",
     "cn_jsonWhole",
     "cn_jsonWide",
+    "cn_httpEq",
+    "cn_httpFetch",
+    "cn_httpGet",
+    "cn_httpHeaders",
+    "cn_httpSet",
+    "cn_httpShow",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -3041,6 +3088,7 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ProcessArgs
                     | Intrinsic::HtmlEscape
                     | canoa_ir::json_intrinsics!()
+                    | canoa_ir::http_intrinsics!()
                     | Intrinsic::CoreTestCheck
                     | Intrinsic::CoreNativeIn
                     | Intrinsic::CellNew
@@ -4000,6 +4048,21 @@ impl<'a> Printer<'a> {
                 w.text(", ");
                 self.expr(w, fx, arg(call, 1));
                 w.text(&format!("{more})"));
+            }
+            canoa_ir::http_intrinsics!() => {
+                self.rt(
+                    w,
+                    match key {
+                        Intrinsic::HttpHeadersConstruct => Rt::HttpHeaders,
+                        Intrinsic::HttpHeadersGet => Rt::HttpGet,
+                        Intrinsic::HttpHeadersSet => Rt::HttpSet,
+                        Intrinsic::HttpHeadersEq => Rt::HttpEq,
+                        Intrinsic::HttpHeadersShow => Rt::HttpShow,
+                        Intrinsic::HttpFetch => Rt::HttpFetch,
+                        _ => unreachable!("`http.serve` is for Rust"),
+                    },
+                );
+                self.args(w, fx, call);
             }
             canoa_ir::json_intrinsics!() => {
                 self.rt(

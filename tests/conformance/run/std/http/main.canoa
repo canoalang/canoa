@@ -1,0 +1,109 @@
+import * as http from "std:http"
+import * as json from "std:json"
+import { Todo, echo, handle } from "./routes"
+
+type Holder = { headers: http.Headers, more: http.Headers[] }
+
+fn headers() {
+  const none = http.Headers()
+  print(none)
+  let held = http.Headers([["Accept", "a"], ["X-Id", "1"], ["ACCEPT", "b"]])
+  print(held)
+  print(held.get("accept"))
+  print(held.get("x-ID"))
+  print(held.get("missing"))
+  const before = held
+  const list = held.entries()
+  held.set("x-id", "2")
+  held.set("Última", "\"fim\"")
+  for (const [name, value] of held.entries()) {
+    print(`${name}=${value}`)
+  }
+  print(list.length)
+  print(before)
+  print(held == before)
+  // The order and the case of the names do not count; the case of other letters does.
+  print(http.Headers([["a", "1"], ["B", "2"]]) == http.Headers([["b", "2"], ["A", "1"]]))
+  print(http.Headers([["a", "1"]]) == http.Headers([["a", "2"]]))
+  print(http.Headers([["é", "1"]]) == http.Headers([["É", "1"]]))
+  let holder: Holder = { headers: held, more: [before, none] }
+  holder.headers.set("accept", "c")
+  holder.more[1].set("new", "n")
+  print(holder)
+  print(held.get("accept"))
+  print(none)
+  const text = json.encode(holder)
+  print(text)
+  match (json.decode<Holder>(text)) {
+    .Ok(read) => print(read == holder),
+    .Err(error) => print(error),
+  }
+  print(json.decode<http.Headers>("{\"A\":\"1\",\"a\":\"2\"}"))
+  print(json.decode<http.Headers>("{\"a\":1}"))
+  print(json.decode<http.Headers>("[]"))
+}
+
+fn responses() {
+  const text = http.Response.text(200, "olá")
+  print(`${text.status} ${text.headers} ${text.body.length}`)
+  print(text.text())
+  const html = http.Response.html(404, "<p>")
+  print(`${html.status} ${html.headers}`)
+  const todo: Todo = { id: 7, title: "wash", done: false }
+  let sent = http.Response.json(201, todo)
+  print(`${sent.status} ${sent.headers} ${sent.text()}`)
+  print(sent.json<Todo>())
+  print(sent.json<int[]>())
+  sent.body = Bytes.from([255, 254])
+  print(sent.text())
+  print(sent.json<Todo>())
+  print(json.encode(http.Response.text(204, "")))
+  print(text == http.Response.text(200, "olá"))
+  print(text == html)
+  print(echo([1, 2]).text())
+}
+
+fn requests() {
+  let request: http.Request = {
+    method: "POST",
+    path: "/todos",
+    query: "",
+    headers: http.Headers([["content-type", "application/json"]]),
+    body: "{\"id\":1,\"title\":\"read\",\"done\":true}".bytes(),
+  }
+  print(request.text())
+  print(handle(request).text())
+  request.body = "{".bytes()
+  const refused = handle(request)
+  print(`${refused.status} ${refused.text()}`)
+  request.path = "/none"
+  print(handle(request).status)
+}
+
+fn smaller<T extends Comparable>(a: T, b: T): bool {
+  return a < b
+}
+
+fn records() {
+  const error: http.HttpError = { kind: .Timeout, message: "timeout" }
+  print(error)
+  print(json.encode(error))
+  print(smaller(error, { kind: http.HttpErrorKind.InvalidUrl, message: "" }))
+  const names: Map<http.HttpErrorKind, string> = Map([[http.HttpErrorKind.Network, "n"]])
+  print(names)
+  const options: http.FetchOptions = { url: "/a", timeoutMs: 5 }
+  print(json.encode(options))
+  const same: http.FetchOptions = { url: "/a", timeoutMs: 5 }
+  print(options == same)
+  const serve: http.ServeOptions = { port: 80 }
+  print(serve)
+  const all: http.ServeOptions[] = [serve, { port: 81, host: "::1" }]
+  print(all)
+}
+
+export fn main() {
+  headers()
+  responses()
+  requests()
+  records()
+}
