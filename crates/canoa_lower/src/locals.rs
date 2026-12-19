@@ -79,7 +79,7 @@ impl<'a> Quiet<'a> {
     }
     pub(crate) fn expr(&self, value: &Expr) -> bool {
         match &value.kind {
-            ExprKind::Lit(_) | ExprKind::FnRef(_) => true,
+            ExprKind::Lit(_) | ExprKind::FnRef(..) => true,
             ExprKind::Record { fields, .. } => fields.iter().all(|field| self.expr(&field.value)),
             ExprKind::Variant { payload, .. } => payload.iter().all(|value| self.expr(value)),
             ExprKind::Tuple(parts) => parts.iter().all(|part| self.expr(part)),
@@ -111,6 +111,7 @@ impl<'a> Quiet<'a> {
                             | Intrinsic::FloatInfinity
                             | Intrinsic::FloatConstruct
                             | Intrinsic::StringCount
+                            | Intrinsic::CellNew
                     )
                 ) && call
                     .args
@@ -319,12 +320,13 @@ impl Changes {
         if let ExprKind::Call(call) = &value.kind {
             for arg in &call.args {
                 if let Arg::Mut(
-                    Place {
+                    place @ Place {
                         root: Root::Local(local),
                         ..
                     },
                     _,
                 ) = arg
+                    && !in_cell(place)
                 {
                     locals[*local].changed = true;
                 }
@@ -351,12 +353,12 @@ impl Changes {
                 } => self.initialize(*local),
                 StmtKind::Assign {
                     place:
-                        Place {
+                        place @ Place {
                             root: Root::Local(local),
                             ..
                         },
                     ..
-                } => {
+                } if !in_cell(place) => {
                     if self.initialized[local.0 as usize] {
                         locals[*local].changed = true;
                     }
@@ -461,6 +463,7 @@ impl Changes {
             } = &statement.kind
                 && (!self.swift_indices || locals[*binding].changed)
                 && let Root::Local(local) = place.root
+                && !in_cell(place)
             {
                 locals[local].changed = true;
             }
@@ -746,7 +749,12 @@ fn read_place(place: &Place, read: &mut impl FnMut(LocalId)) {
 fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
     match &value.kind {
         ExprKind::Exit(Exit::Return(Some(value))) => read_expr(value, read),
-        ExprKind::Exit(_) | ExprKind::FnRef(_) => {}
+        ExprKind::Exit(_) => {}
+        ExprKind::FnRef(_, captures) => {
+            for capture in captures {
+                read_expr(capture, read);
+            }
+        }
         ExprKind::Array(parts) => {
             for part in parts {
                 read_expr(part.value(), read);
@@ -764,6 +772,9 @@ fn read_expr(value: &Expr, read: &mut impl FnMut(LocalId)) {
         }
         ExprKind::Use { place, .. } => read_place(place, read),
         ExprKind::Call(call) => {
+            if let Callee::Local(local) = call.callee {
+                read(local);
+            }
             for arg in &call.args {
                 match arg {
                     Arg::Value(value) => read_expr(value, read),
@@ -904,6 +915,9 @@ fn reads_value(
         counts[local.0 as usize] += 1;
     }
     if let ExprKind::Call(call) = &value.kind {
+        if let Callee::Local(local) = call.callee {
+            counts[local.0 as usize] += 1;
+        }
         for arg in &call.args {
             if let Arg::Mut(
                 Place {
@@ -1041,4 +1055,8 @@ fn prune(body: &mut Block, locals: &IdVec<LocalId, Local>, quiet: &Quiet<'_>) {
             Some(statement)
         })
         .collect();
+}
+/// A change through a cell leaves the local, which holds the cell, as it is.
+fn in_cell(place: &Place) -> bool {
+    matches!(place.steps.first(), Some(Step::Cell))
 }

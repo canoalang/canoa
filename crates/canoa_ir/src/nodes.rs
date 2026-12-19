@@ -179,7 +179,11 @@ impl FileIr {
                     .iter()
                     .all(|part| eval_ty(ir, *part, env, active, memo, cycled)),
                 Type::Param(index) => env.get(*index as usize).copied().unwrap_or(false),
-                Type::Optional(_) | Type::Map(_, _) | Type::Set(_) | Type::Fn { .. } => false,
+                Type::Optional(_)
+                | Type::Map(_, _)
+                | Type::Set(_)
+                | Type::Fn { .. }
+                | Type::Cell(_) => false,
                 Type::Named { decl, args } => {
                     let arg_caps: Vec<bool> = args
                         .iter()
@@ -298,6 +302,43 @@ impl FileIr {
             _ => false,
         }
     }
+    /// Whether a value of the declaration can hold a function value, which has no equality.
+    pub fn holds_function(&self, decl: DeclId) -> bool {
+        let mut seen = canoa_base::FxHashSet::default();
+        let mut decls = vec![decl];
+        let mut types = Vec::new();
+        while let Some(decl) = decls.pop() {
+            if !seen.insert(decl) {
+                continue;
+            }
+            match &self.decls[decl].kind {
+                DeclKind::Record { fields } => types.extend(fields.iter().map(|field| field.ty)),
+                DeclKind::Enum { variants, .. } => types.extend(
+                    variants
+                        .iter()
+                        .flat_map(|variant| &variant.fields)
+                        .map(|field| field.ty),
+                ),
+                DeclKind::Opaque => {}
+            }
+            while let Some(ty) = types.pop() {
+                match &self.types[ty] {
+                    Type::Fn { .. } => return true,
+                    Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) => {
+                        types.push(*inner)
+                    }
+                    Type::Map(key, value) => types.extend([*key, *value]),
+                    Type::Tuple(parts) | Type::Shape { args: parts, .. } => types.extend(parts),
+                    Type::Named { decl, args } => {
+                        decls.push(*decl);
+                        types.extend(args);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        false
+    }
     /// Whether deriving native Rust Copy is legal, conditionally on generic binders being Copy.
     pub fn rust_enum_copyable(&self, decl: DeclId) -> bool {
         fn value(
@@ -312,6 +353,8 @@ impl FileIr {
                 | Type::Array(_)
                 | Type::Map(_, _)
                 | Type::Set(_)
+                | Type::Fn { .. }
+                | Type::Cell(_)
                 | Type::Shape { .. } => false,
                 Type::Optional(inner) => value(ir, *inner, env, active),
                 Type::Tuple(parts) => parts.iter().all(|ty| value(ir, *ty, env, active)),
@@ -453,6 +496,10 @@ impl FileIr {
                 Step::Unwrap { .. } => match self.types[ty] {
                     Type::Optional(inner) => inner,
                     _ => panic!("unwrap place needs an optional"),
+                },
+                Step::Cell => match self.types[ty] {
+                    Type::Cell(inner) => inner,
+                    _ => panic!("a cell place needs a cell"),
                 },
             };
         }
@@ -1086,7 +1133,9 @@ pub enum ExprKind {
     },
     Call(Call),
     /// The value of a noncapturing function item.
-    FnRef(ItemRef),
+    /// A function as a value. The captures are the last parameters of the function, each a local that
+    /// does not change; the function may take fewer of the first parameters than its type passes.
+    FnRef(ItemRef, Vec<Expr>),
     Variant {
         ty: TypeId,
         variant: u32,
@@ -1369,6 +1418,8 @@ pub enum Step {
     Unwrap {
         proved: bool,
     },
+    /// The value in the cell of a shared variable (VAL7).
+    Cell,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1413,6 +1464,17 @@ pub enum StoreMark {
     /// A second reference to a handle (a function value, a `Task`, a foreign type): not a copy.
     Share,
     Copy(CopyReason),
+}
+
+impl StoreMark {
+    /// The mark that lowering writes for a second value of a place of this class.
+    pub fn copy(class: TypeClass) -> Self {
+        match class {
+            TypeClass::Plain => Self::Plain,
+            TypeClass::Handle => Self::Share,
+            TypeClass::SharedHeap | TypeClass::Owned => Self::Copy(CopyReason::Unproved),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1465,7 +1527,9 @@ pub enum Type {
         decl: DeclId,
         args: Vec<TypeId>,
     },
-    /// A first-class function: a noncapturing function passed or called by value.
+    /// The cell of a local variable that lambda values share (VAL7).
+    Cell(TypeId),
+    /// A first-class function.
     Fn {
         params: Vec<TypeId>,
         result: TypeId,

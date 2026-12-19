@@ -393,7 +393,7 @@ pub fn validate(ir: &FileIr) {
             require(
                 native.rust_clone == rust
                     && native.rust_copy == (rust && copy)
-                    && native.rust_partial_eq == rust
+                    && native.rust_partial_eq == (rust && !ir.holds_function(id))
                     && native.rust_eq_hash == (rust && unit)
                     && native.swift_equatable == (swift && unit)
                     && native.swift_hashable == (swift && unit),
@@ -788,6 +788,13 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         unreachable!()
                     }
                 },
+                Step::Cell => match self.ty(ty, o) {
+                    Type::Cell(inner) => *inner,
+                    _ => {
+                        require(false, "V3", o);
+                        unreachable!()
+                    }
+                },
             };
         }
         require(self.ir.types[ty] != Type::Void, "V3", o);
@@ -1022,7 +1029,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
         check_origin(e.origin);
         self.ty(e.ty, e.origin);
         match &e.kind {
-            ExprKind::FnRef(r) => {
+            ExprKind::FnRef(r, captures) => {
                 let ItemType::Fn(f) = self.item(*r, e.origin) else {
                     require(false, "V3", e.origin);
                     unreachable!()
@@ -1031,13 +1038,26 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     require(false, "V3", e.origin);
                     unreachable!()
                 };
+                let taken = f.params.len().checked_sub(captures.len());
                 require(
-                    f.type_params.is_empty() && f.params.len() == params.len(),
+                    f.type_params.is_empty() && taken.is_some_and(|taken| taken <= params.len()),
                     "V3",
                     e.origin,
                 );
-                for (param, want) in f.params.iter().zip(params) {
+                let wanted = params
+                    .into_iter()
+                    .take(taken.unwrap_or_default())
+                    .chain(captures.iter().map(|value| value.ty));
+                for (param, want) in f.params.iter().zip(wanted) {
                     self.same(f.locals[param.local].ty, want, e.origin);
+                }
+                for value in captures {
+                    require(
+                        matches!(&value.kind, ExprKind::Use { place, .. } if place.steps.is_empty() && matches!(place.root, Root::Local(_))),
+                        "V3",
+                        e.origin,
+                    );
+                    self.expr(value);
                 }
                 self.same(f.result, result, e.origin);
             }
@@ -1201,7 +1221,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             );
                             self.require_writable(place, e.origin);
                             self.place(place, e.origin, true);
-                            if let Root::Local(local) = place.root {
+                            // A change through a cell leaves the local, which holds the cell.
+                            if let Root::Local(local) = place.root
+                                && !matches!(place.steps.first(), Some(Step::Cell))
+                            {
                                 self.writes[local.0 as usize] += 1;
                             }
                         }
@@ -1296,6 +1319,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     }
                     Callee::Local(local) => {
                         require((local.0 as usize) < self.locals.len(), "V1", e.origin);
+                        self.reads[local.0 as usize] = true;
                         let Type::Fn { params, result } =
                             self.ty(self.locals[local].ty, e.origin).clone()
                         else {
@@ -2180,6 +2204,15 @@ impl<'a, 'b> Visitor<'a, 'b> {
             self.same(picked, inner, e.origin);
             return;
         }
+        if key == Intrinsic::CellNew {
+            require(
+                args.len() == 1
+                    && matches!(self.ty(e.ty, e.origin), Type::Cell(inner) if *inner == args[0].ty),
+                "V3",
+                e.origin,
+            );
+            return;
+        }
         let count = match key {
             Intrinsic::CorePrint
             | Intrinsic::IntConstruct
@@ -2222,6 +2255,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ErrorMessage
             | Intrinsic::ErrorEq
             | Intrinsic::ErrorShow => unreachable!("error intrinsic handled above"),
+            Intrinsic::CellNew => unreachable!("a cell is handled above"),
             Intrinsic::CoreTestCheck => Type::Bool,
             Intrinsic::CoreTrap => Type::Never,
             Intrinsic::IntParse | Intrinsic::ResultOk | Intrinsic::ResultErr => {
@@ -2421,7 +2455,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     self.require_writable(place, st.origin);
                     let t = self.place(place, st.origin, op.is_some());
                     self.same(value.ty, t, value.origin);
-                    if let Root::Local(l) = place.root {
+                    if let Root::Local(l) = place.root
+                        && !matches!(place.steps.first(), Some(Step::Cell))
+                    {
                         self.writes[l.0 as usize] += usize::from(self.initialized[l.0 as usize]);
                         self.initialized[l.0 as usize] = true;
                     }
@@ -2674,10 +2710,11 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             place:
                                 Place {
                                     root: Root::Local(root),
-                                    ..
+                                    steps,
                                 },
                             ..
                         } = &over.kind
+                        && !matches!(steps.first(), Some(Step::Cell))
                     {
                         self.writes[root.0 as usize] += 1;
                     }

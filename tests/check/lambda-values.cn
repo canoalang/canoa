@@ -1,0 +1,45 @@
+type Pair = { a: int, b: int, items: int[] }
+type Handlers = { list: (() => void)[] }
+fn run(f: () => void) { f() }
+fn swap(&a: int, &b: int) { const old = a; a = b; b = old }
+
+fn addThree(&total: int) {
+  run(() => { total += 1 }) //~ X5
+  const later = () => { total += 1 } //~ X5
+  later()
+}
+
+export fn handlers() {
+  let list: (() => void)[] = [] //~ shared-variable-type
+  const add = () => {
+    list.push(() => print("hi"))
+  }
+  add()
+  let held: Handlers? = null //~ shared-variable-type
+  run(() => { held = { list: [] } })
+  if (held != null) { print(held.list.length) }
+}
+
+export fn shared() {
+  let pair: Pair = { a: 1, b: 2, items: [1] }
+  const change = () => { pair.a += 1 }
+  swap(&pair.a, &pair.b) //~ X1
+  for (&item of pair.items) {
+    item += pair.a //~ X3
+  }
+  change()
+  let apart: Pair = { a: 1, b: 2, items: [1] }
+  swap(&apart.a, &apart.b)
+  for (&item of apart.items) { item += apart.a }
+  print(`${pair} ${apart}`)
+}
+
+export fn facts() {
+  let value: int? = 1
+  const clear = () => { value = null }
+  if (value != null) {
+    print(value)
+    clear()
+    print(value + 1) //~ optional-operand
+  }
+}

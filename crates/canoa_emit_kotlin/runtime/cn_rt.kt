@@ -546,6 +546,9 @@ fun cnStrCompare(a: String, b: String): Long {
 /** Counts Unicode scalar values, not UTF-16 units (STR2). */
 fun cnStrCount(s: String): Long = s.codePointCount(0, s.length).toLong()
 
+/** A local variable that function values share (VAL7). */
+class CnVar<T>(@JvmField var v: T)
+
 // endregion
 // region cell
 

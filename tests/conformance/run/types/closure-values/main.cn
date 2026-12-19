@@ -1,0 +1,106 @@
+type Counter = { next: () => int, reset: (n: int) => void }
+type Ops = { inc: (n: int) => int, label: (n: int) => string }
+type Row = { name: string, sizes: int[] }
+let hook: (n: int) => int = (n) => n
+
+fn one(): int { return 1 }
+fn show(n: int) { print(n) }
+fn pick(up: bool): (n: int) => int {
+  if (up) { return (n) => n + 1 }
+  return (n) => n - 1
+}
+fn find(name: string): ((n: int) => int)? {
+  if (name == "up") { return pick(true) }
+  return null
+}
+fn applyTwice(f: (n: int) => int, x: int): int { return f(f(x)) }
+fn repeat(times: int, f: () => void) {
+  let i = 0
+  while (i < times) {
+    f()
+    i += 1
+  }
+}
+fn addThree(&total: int) {
+  let t = total
+  repeat(3, () => {
+    t += 1
+  })
+  total = t
+}
+fn describe(row: Row, note: string?): (prefix: string) => string {
+  return (prefix) => `${prefix}${row.name} ${row.sizes.join("/")} ${note ?? "none"}`
+}
+fn compose(f: (n: int) => int, g: (n: int) => int): (n: int) => int {
+  return (n) => g(f(n))
+}
+fn half(n: int): Result<int, string> {
+  if (n % 2 != 0) { return .Err("odd") }
+  return .Ok(n.div(2))
+}
+fn reader(): (n: int) => Result<int, string> {
+  let calls = 0
+  return (n) => {
+    calls += 1
+    const value = try half(n)
+    return .Ok(value * 100 + calls)
+  }
+}
+
+export fn main() {
+  print(pick(true)(3))
+  const c: Counter = { next: one, reset: show }
+  print(c.next())
+  c.reset(4)
+  const ops: Ops = { inc: (n) => n + 2, label: (n) => `#${n}` }
+  print(ops.label(applyTwice(ops.inc, 1)))
+  const list: ((n: int) => int)[] = [pick(true), pick(false)]
+  print(list[0](5) + list[1](5))
+  for (const f of list) { print(f(1)) }
+  const maybe = find("up")
+  if (maybe != null) { print(maybe(1)) }
+  print(find("down") == null)
+  hook = pick(false)
+  print(hook(9))
+  let n = 0
+  addThree(&n)
+  print(n)
+
+  // Captures that own their memory, and a captured function.
+  const line = describe({ name: "a", sizes: [1, 2] }, null)
+  print(line("> ") + line("- "))
+  print(describe({ name: "b", sizes: [] }, "x")(""))
+  print(compose(pick(true), compose(ops.inc, (v) => v * 10))(1))
+
+  // Shared arrays, maps and text.
+  let words: string[] = []
+  let sizes = Map<string, int>()
+  let text = ""
+  const add: (word: string) => void = (word) => {
+    words.push(word)
+    sizes.set(word, word.count())
+    text += word
+  }
+  const use = add
+  use("one")
+  use("three")
+  words[0] = "two"
+  words.push("end")
+  print(`${words.join(",")} ${sizes.get("three") ?? 0} ${text} ${words.length}`)
+  for (const word of words) { use(word) }
+  print(`${words.length} ${text}`)
+
+  // One variable for each turn of the loop.
+  let makers: (() => int)[] = []
+  for (const i of [1, 2, 3]) {
+    let own = i * 10
+    makers.push(() => {
+      own += 1
+      return own
+    })
+  }
+  print(makers.map((make) => make() + make()).join(" "))
+
+  const next = reader()
+  print(`${next(4)} ${next(5)} ${next(6)}`)
+}

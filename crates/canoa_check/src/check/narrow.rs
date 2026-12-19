@@ -99,6 +99,7 @@ struct ControlShape {
 /// queues only the actual users of an input that changed.
 pub(super) struct Flow {
     paths: Vec<Path>,
+    shared_locals: FxHashSet<LocalId>,
     values: Vec<Value>,
     reads: Vec<Option<Version>>,
     store_reads: Vec<Option<Version>>,
@@ -474,6 +475,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             next_edge: 0,
             flow: Flow {
                 paths: Vec::new(),
+                shared_locals: FxHashSet::default(),
                 values: Vec::new(),
                 reads: vec![None; body.exprs.len()],
                 store_reads: vec![None; body.exprs.len()],
@@ -722,10 +724,14 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
     fn mark_shared_locals(&mut self) {
         let spans = self.check.spans;
         let inside = |outer: Span, span: Span| outer.start <= span.start && span.end <= outer.end;
-        let captured: Vec<_> = self
+        let lambdas: FxHashSet<_> = self
             .check
             .local_lambdas
             .values()
+            .chain(&self.check.out.lambda_values)
+            .collect();
+        let captured: Vec<_> = lambdas
+            .into_iter()
             .flat_map(|&lambda| {
                 self.check
                     .captured_names(lambda)
@@ -784,6 +790,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                         }))
             });
             if shared {
+                self.flow.shared_locals.insert(local);
                 for path in &mut self.flow.paths {
                     path.shared |= path.root == root;
                 }
@@ -2352,6 +2359,7 @@ impl BodyCheck<'_, '_> {
                 }
             }
         }
+        self.out.shared = std::mem::take(&mut flow.shared_locals);
         self.flow = Some(flow);
         // Initial optimistic typing precedes the first RHS-driven write facts.
         self.settle_types();

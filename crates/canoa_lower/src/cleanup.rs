@@ -257,7 +257,12 @@ fn printed_type_uses<'a>(
     ) {
         match &expr.kind {
             ExprKind::Exit(Exit::Return(Some(expr))) => value(ir, expr, locals, need, target),
-            ExprKind::Exit(_) | ExprKind::FnRef(_) => {}
+            ExprKind::Exit(_) => {}
+            ExprKind::FnRef(_, captures) => {
+                for capture in captures {
+                    value(ir, capture, locals, need, target);
+                }
+            }
             ExprKind::Array(parts) => {
                 need(expr.ty, true);
                 for part in parts {
@@ -558,7 +563,12 @@ fn expr(
     match &mut value.kind {
         ExprKind::Exit(Exit::Return(Some(value))) => expr(value, visit, copy, printing),
         ExprKind::Exit(_) => {}
-        ExprKind::FnRef(reference) => visit(reference),
+        ExprKind::FnRef(reference, captures) => {
+            visit(reference);
+            for capture in captures {
+                expr(capture, visit, copy, printing);
+            }
+        }
         ExprKind::Array(parts) => {
             for part in parts {
                 expr(part.value_mut(), visit, copy, printing);

@@ -145,6 +145,12 @@ fn kotlin_type(ir: &FileIr, ty: &Type) -> String {
 fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
     match ty {
         Type::Param(index) => return spell(&parameters[*index as usize].name),
+        Type::Cell(inner) => {
+            return format!(
+                "CnVar<{}>",
+                kotlin_type_in(ir, &ir.types[*inner], parameters)
+            );
+        }
         Type::Fn { params, result } => {
             let params: Vec<_> = params
                 .iter()
@@ -163,6 +169,9 @@ fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) ->
         Type::Float => "Double",
         Type::String => "String",
         Type::Char => "Int",
+        Type::Optional(inner) if matches!(ir.types[*inner], Type::Fn { .. }) => {
+            return format!("({})?", kotlin_type_in(ir, &ir.types[*inner], parameters));
+        }
         Type::Optional(inner) => {
             return format!("{}?", kotlin_type_in(ir, &ir.types[*inner], parameters));
         }
@@ -1418,6 +1427,10 @@ impl Printer<'_> {
         };
         for (position, step) in place.steps.iter().enumerate() {
             match step {
+                canoa_ir::Step::Cell => {
+                    text.push_str(".v");
+                    ty = self.ir.projected_type(ty, std::slice::from_ref(step));
+                }
                 canoa_ir::Step::Field(index) => {
                     let field = self
                         .ir
@@ -1499,7 +1512,44 @@ impl Printer<'_> {
                 canoa_ir::Exit::Continue(label) => self.jump(w, fx, "continue", *label),
             },
             ExprKind::Lit(lit) => w.text(&literal(lit)),
-            ExprKind::FnRef(item) => w.text(&format!("::{}", self.callee_name(*item))),
+            ExprKind::FnRef(item, captures) => {
+                let name = self.callee_name(*item);
+                let Type::Fn { params, .. } = self.ty(expr.ty) else {
+                    unreachable!("a function value")
+                };
+                let taken = self.func_of(*item).params.len() - captures.len();
+                if captures.is_empty() && taken == params.len() {
+                    w.text(&format!("::{name}"));
+                    return;
+                }
+                let list: Vec<_> = params
+                    .iter()
+                    .enumerate()
+                    .map(|(index, ty)| {
+                        let name = if index < taken {
+                            format!("cn_a{index}")
+                        } else {
+                            "_".into()
+                        };
+                        format!("{name}: {}", kotlin_type(self.ir, self.ty(*ty)))
+                    })
+                    .collect();
+                let arrow = if list.is_empty() { "" } else { " ->" };
+                w.text(&format!("{{ {}{arrow} {name}(", list.join(", ")));
+                for index in 0..taken {
+                    w.text(&format!(
+                        "{}cn_a{index}",
+                        if index == 0 { "" } else { ", " }
+                    ));
+                }
+                for (index, value) in captures.iter().enumerate() {
+                    if taken + index != 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, fx, value);
+                }
+                w.text(") }");
+            }
             ExprKind::Coalesce(left, right) => {
                 w.text("(");
                 self.expr(w, fx, left);
@@ -1752,7 +1802,7 @@ impl Printer<'_> {
 
     fn shape(&self, fx: Fx<'_>, expr: &Expr) -> Shape {
         match &expr.kind {
-            ExprKind::Exit(_) | ExprKind::FnRef(_) => Shape::Atom,
+            ExprKind::Exit(_) | ExprKind::FnRef(..) => Shape::Atom,
             ExprKind::Lit(Lit::Int(value)) if *value < 0 => Shape::Negative,
             ExprKind::Lit(Lit::Float(value)) if value.is_finite() && value.is_sign_negative() => {
                 Shape::Negative
@@ -1999,6 +2049,7 @@ impl Printer<'_> {
             | Intrinsic::ErrorEq
             | Intrinsic::ErrorShow
             | Intrinsic::CoreTestCheck
+            | Intrinsic::CellNew
             | Intrinsic::CoreTestFail
             | Intrinsic::CoreTestFailEqual
             | Intrinsic::CoreTestQuote
@@ -2653,6 +2704,11 @@ impl Printer<'_> {
                     ".message"
                 });
             }
+            Intrinsic::CellNew => {
+                w.text("CnVar(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(")");
+            }
             Intrinsic::CoreTestCheck => {
                 w.text("cnTestCheck(");
                 self.expr(w, fx, arg(call, 0));
@@ -2765,6 +2821,7 @@ impl Printer<'_> {
                     }
                     Type::Param(_)
                     | Type::Fn { .. }
+                    | Type::Cell(_)
                     | Type::Int
                     | Type::Bool
                     | Type::Void

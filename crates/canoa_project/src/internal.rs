@@ -119,6 +119,9 @@ pub(crate) fn error_types(hir: &FileHir, panic: Diagnostic) -> FileTypes {
             pattern_fields: Default::default(),
             locals: filled(body.locals.len(), error),
             type_args: Default::default(),
+            lambda_values: Default::default(),
+            shared: Default::default(),
+            called_values: Default::default(),
             res: filled(body.exprs.len(), None),
             cfg: Cfg { blocks, entry },
         }

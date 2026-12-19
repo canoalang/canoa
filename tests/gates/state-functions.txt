@@ -9,6 +9,9 @@ conformance/run/functions/lambda-blocks
 conformance/run/errors/result-map
 conformance/run/functions/lambda-shared
 conformance/run/functions/lambda-state
+conformance/run/types/closure-cells
+conformance/run/types/closure-nested
+conformance/run/types/closure-values
 conformance/run/modules/module-state
 conformance/run/modules/exported-state
 conformance/run/traps/state-cycle

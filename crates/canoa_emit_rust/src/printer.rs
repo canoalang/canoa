@@ -553,12 +553,18 @@ impl Module<'_> {
             Type::Fn { params, result } => {
                 let params: Vec<_> = params.iter().map(|ty| self.type_text(*ty, true)).collect();
                 let text = format!(
-                    "fn({}) -> {}",
+                    "::std::rc::Rc<dyn ::std::ops::Fn({}) -> {}>",
                     params.join(", "),
                     self.type_text(*result, false)
                 );
-                // A function pointer is `Copy`: a view of it is the value.
-                return text;
+                return if view { format!("&{text}") } else { text };
+            }
+            Type::Cell(inner) => {
+                let text = format!(
+                    "::std::rc::Rc<::std::cell::RefCell<{}>>",
+                    self.type_text(*inner, false)
+                );
+                return if view { format!("&{text}") } else { text };
             }
             Type::Void => "()",
             Type::Never => "::std::convert::Infallible",
@@ -1722,7 +1728,9 @@ impl<'a> Body<'a> {
             .ir
             .projected_type(self.root_type(place.root), &place.steps);
         // The new value is ready before the borrow of the cell starts (TGT3).
-        if matches!(place.root, Root::State(item) if self.state_cell(item)) {
+        if matches!(place.steps.first(), Some(canoa_ir::Step::Cell))
+            || matches!(place.root, Root::State(item) if self.state_cell(item))
+        {
             w.text("{ let cn_v = ");
             if let Some(op) = op {
                 let read = Expr {
@@ -1850,8 +1858,9 @@ impl<'a> Body<'a> {
 
     /// A plain part of a state value is read under a short borrow, without a copy of the value.
     fn views_state(&self, place: &Place) -> bool {
-        !place.steps.is_empty()
-            && matches!(place.root, Root::State(item) if self.state_cell(item))
+        (matches!(place.steps[..], [canoa_ir::Step::Cell, _, ..])
+            || !place.steps.is_empty()
+                && matches!(place.root, Root::State(item) if self.state_cell(item)))
             && self.m.ir.classes[self
                 .m
                 .ir
@@ -1926,6 +1935,17 @@ impl<'a> Body<'a> {
         };
         for (position, step) in place.steps.iter().enumerate() {
             match step {
+                canoa_ir::Step::Cell => {
+                    text = if mutable {
+                        format!("(*{text}.borrow_mut())")
+                    } else if self.views_state(place) {
+                        format!("(*{text}.borrow())")
+                    } else {
+                        format!("{}(&{text})", self.rt("var_get"))
+                    };
+                    ty = self.m.ir.projected_type(ty, std::slice::from_ref(step));
+                    view = false;
+                }
                 canoa_ir::Step::Field(index) => {
                     let field = self
                         .m
@@ -2167,7 +2187,7 @@ impl<'a> Body<'a> {
                     || matches!(
                         e.kind,
                         ExprKind::Use {
-                            how: Use::Store(StoreMark::Copy(_)),
+                            how: Use::Store(StoreMark::Copy(_) | StoreMark::Share),
                             ..
                         }
                     ))
@@ -2181,7 +2201,7 @@ impl<'a> Body<'a> {
             let copy = matches!(
                 e.kind,
                 ExprKind::Use {
-                    how: Use::Store(StoreMark::Copy(_)),
+                    how: Use::Store(StoreMark::Copy(_) | StoreMark::Share),
                     ..
                 }
             );
@@ -2220,7 +2240,7 @@ impl<'a> Body<'a> {
             let copy = matches!(
                 e.kind,
                 ExprKind::Use {
-                    how: Use::Store(StoreMark::Copy(_)),
+                    how: Use::Store(StoreMark::Copy(_) | StoreMark::Share),
                     ..
                 }
             );
@@ -2244,6 +2264,8 @@ impl<'a> Body<'a> {
             self.ty(e.ty),
             Type::Named { .. }
                 | Type::Shape { .. }
+                | Type::Fn { .. }
+                | Type::Cell(_)
                 | Type::Tuple(_)
                 | Type::Map(_, _)
                 | Type::Set(_)
@@ -2253,7 +2275,7 @@ impl<'a> Body<'a> {
             if matches!(
                 e.kind,
                 ExprKind::Use {
-                    how: Use::Store(StoreMark::Copy(_)),
+                    how: Use::Store(StoreMark::Copy(_) | StoreMark::Share),
                     ..
                 }
             ) {
@@ -2284,7 +2306,7 @@ impl<'a> Body<'a> {
             ExprKind::Use { how, .. } => Some(how),
             _ => None,
         };
-        let copy = if matches!(how, Some(Use::Store(StoreMark::Copy(_)))) {
+        let copy = if matches!(how, Some(Use::Store(StoreMark::Copy(_) | StoreMark::Share))) {
             ".clone()"
         } else {
             ""
@@ -2352,7 +2374,7 @@ impl<'a> Body<'a> {
     /// parentheses as an operand (rule 1). A negative literal is a prefix form in Rust.
     fn atomic(&self, e: &Expr) -> bool {
         match &e.kind {
-            ExprKind::Exit(_) => false,
+            ExprKind::Exit(_) | ExprKind::FnRef(..) => false,
             ExprKind::Coalesce(..) | ExprKind::Unwrap { .. } | ExprKind::Is { .. } => true,
             ExprKind::Lit(Lit::Int(value)) => *value >= 0,
             // NaN and the infinities are the constants of `f64`.
@@ -2362,7 +2384,6 @@ impl<'a> Body<'a> {
             | ExprKind::Template(_)
             | ExprKind::Record { .. }
             | ExprKind::Try(_)
-            | ExprKind::FnRef(_)
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Tuple(_) => true,
@@ -2405,6 +2426,7 @@ impl<'a> Body<'a> {
             | Intrinsic::ErrorEq
             | Intrinsic::ErrorShow
             | Intrinsic::CoreTestCheck
+            | Intrinsic::CellNew
             | Intrinsic::CoreTestFail
             | Intrinsic::CoreTestFailEqual
             | Intrinsic::CoreTestQuote
@@ -2484,7 +2506,63 @@ impl<'a> Body<'a> {
                 canoa_ir::Exit::Continue(label) => self.jump_text(w, "continue", *label),
             },
             ExprKind::Lit(lit) => w.text(&literal(lit)),
-            ExprKind::FnRef(item) => w.text(&self.callee_name(*item)),
+            ExprKind::FnRef(item, captures) => {
+                let name = self.callee_name(*item);
+                let Type::Fn { params, .. } = self.ty(e.ty) else {
+                    unreachable!("a function value")
+                };
+                let ty = self.type_text(e.ty, false);
+                let taken = self.head(*item).params.len() - captures.len();
+                if captures.is_empty() && taken == params.len() {
+                    return w.text(&format!("::std::rc::Rc::new({name}) as {ty}"));
+                }
+                // Each call lends the captures to the function.
+                w.text("{ ");
+                for (index, value) in captures.iter().enumerate() {
+                    let ExprKind::Use { place, .. } = &value.kind else {
+                        unreachable!("a capture is a local")
+                    };
+                    w.text(&format!(
+                        "let cn_c{index} = {}.clone(); ",
+                        self.place_mode(place, false)
+                    ));
+                }
+                let list: Vec<_> = params
+                    .iter()
+                    .enumerate()
+                    .map(|(index, ty)| {
+                        let name = if index < taken {
+                            format!("cn_a{index}")
+                        } else {
+                            "_".into()
+                        };
+                        format!("{name}: {}", self.type_text(*ty, true))
+                    })
+                    .collect();
+                let mut args: Vec<_> = (0..taken).map(|index| format!("cn_a{index}")).collect();
+                let func = self.head(*item);
+                for (index, param) in func.params[taken..].iter().enumerate() {
+                    let ty = func.locals[param.local].ty;
+                    let view = match self.ty(ty) {
+                        _ if self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain => "",
+                        Type::Optional(inner) => {
+                            if matches!(self.ty(*inner), Type::String | Type::Array(_)) {
+                                args.push(format!("cn_c{index}.as_deref()"));
+                            } else {
+                                args.push(format!("cn_c{index}.as_ref()"));
+                            }
+                            continue;
+                        }
+                        _ => "&",
+                    };
+                    args.push(format!("{view}cn_c{index}"));
+                }
+                w.text(&format!(
+                    "::std::rc::Rc::new(move |{}| {name}({})) as {ty} }}",
+                    list.join(", "),
+                    args.join(", ")
+                ));
+            }
             ExprKind::Coalesce(left, right) => {
                 w.text("match ");
                 self.expr(w, left, At::Any, Want::Owned);
@@ -3592,6 +3670,12 @@ impl<'a> Body<'a> {
                 }
                 w.text(")");
             }
+            Intrinsic::CellNew => {
+                let value = arg(call, 0);
+                w.text("::std::rc::Rc::new(::std::cell::RefCell::new(");
+                self.expected(w, value, At::Any, Want::Owned, value.ty);
+                w.text("))");
+            }
             Intrinsic::CoreTestCheck => {
                 w.text(&self.rt("test_check("));
                 self.expr(w, arg(call, 0), At::Any, Want::Natural);
@@ -3859,6 +3943,7 @@ impl<'a> Body<'a> {
             }
             other @ (Type::Param(_)
             | Type::Fn { .. }
+            | Type::Cell(_)
             | Type::Void
             | Type::Never
             | Type::Named { .. }

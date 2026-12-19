@@ -257,6 +257,9 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
 fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
     match ty {
         Type::Param(index) => return spell(&parameters[*index as usize].name),
+        Type::Cell(inner) => {
+            return format!("{{ v: {} }}", ts_type_in(ir, &ir.types[*inner], parameters));
+        }
         Type::Fn { params, result } => {
             let params: Vec<_> = params
                 .iter()
@@ -276,6 +279,12 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
         Type::Bool => "boolean",
         Type::Int | Type::Float => "number",
         Type::String | Type::Char => "string",
+        Type::Optional(inner) if matches!(ir.types[*inner], Type::Fn { .. }) => {
+            return format!(
+                "({}) | undefined",
+                ts_type_in(ir, &ir.types[*inner], parameters)
+            );
+        }
         Type::Optional(inner) => {
             return format!(
                 "{} | undefined",
@@ -1947,6 +1956,10 @@ impl<'a> Printer<'a> {
         let mut ty = self.root_type(fx, place.root);
         for (position, step) in place.steps.iter().enumerate() {
             match step {
+                canoa_ir::Step::Cell => {
+                    w.text(".v");
+                    ty = self.ir.projected_type(ty, std::slice::from_ref(step));
+                }
                 canoa_ir::Step::Field(index) => {
                     let field = self
                         .ir
@@ -2056,7 +2069,35 @@ impl<'a> Printer<'a> {
         match &expr.kind {
             ExprKind::Exit(_) => unreachable!("legalize splits expression exits for TypeScript"),
             ExprKind::Lit(lit) => w.text(&literal(lit)),
-            ExprKind::FnRef(item) => w.text(&self.callee_name(*item)),
+            ExprKind::FnRef(item, captures) => {
+                let name = self.callee_name(*item);
+                if captures.is_empty() {
+                    return w.text(&name);
+                }
+                let Type::Fn { params, .. } = self.ty(expr.ty) else {
+                    unreachable!("a function value")
+                };
+                let taken = self.param_count(*item) - captures.len();
+                w.text("(");
+                for (index, ty) in params.iter().take(taken).enumerate() {
+                    w.text(&format!(
+                        "{}cn_a{index}",
+                        if index == 0 { "" } else { ", " }
+                    ));
+                    w.type_text(|w| w.text(&format!(": {}", self.type_name(self.ty(*ty)))));
+                }
+                w.text(&format!(") => {name}("));
+                for index in 0..taken {
+                    w.text(&format!("cn_a{index}, "));
+                }
+                for (index, value) in captures.iter().enumerate() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, fx, value);
+                }
+                w.text(")");
+            }
             ExprKind::Coalesce(left, right) => {
                 w.text("(");
                 self.expr(w, fx, left);
@@ -2237,7 +2278,7 @@ impl<'a> Printer<'a> {
             | ExprKind::Template(_)
             | ExprKind::Record { .. }
             | ExprKind::Try(_)
-            | ExprKind::FnRef(_)
+            | ExprKind::FnRef(..)
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Tuple(_) => true,
@@ -2258,6 +2299,7 @@ impl<'a> Printer<'a> {
                         Type::Char => true,
                         Type::Param(_)
                         | Type::Fn { .. }
+                        | Type::Cell(_)
                         | Type::Bool
                         | Type::Optional(_)
                         | Type::Void
@@ -2290,6 +2332,7 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ResultOk
                     | Intrinsic::ResultErr
                     | Intrinsic::CoreTestCheck
+                    | Intrinsic::CellNew
                     | Intrinsic::CoreTestFail
                     | Intrinsic::CoreTestFailEqual
                     | Intrinsic::CoreTestQuote
@@ -2952,6 +2995,11 @@ impl<'a> Printer<'a> {
                     ".message"
                 });
             }
+            Intrinsic::CellNew => {
+                w.text("{ v: ");
+                self.expr(w, fx, arg(call, 0));
+                w.text(" }");
+            }
             Intrinsic::CoreTestCheck => {
                 self.rt(w, Rt::TestCheck);
                 self.args(w, fx, call);
@@ -3278,6 +3326,7 @@ impl<'a> Printer<'a> {
             }
             ty @ (Type::Param(_)
             | Type::Fn { .. }
+            | Type::Cell(_)
             | Type::Void
             | Type::Never
             | Type::Named { .. }
@@ -3288,6 +3337,19 @@ impl<'a> Printer<'a> {
             | Type::Tuple(_)) => {
                 panic!("a value of type {ty:?} has no text")
             }
+        }
+    }
+
+    fn param_count(&self, item: ItemRef) -> usize {
+        match item {
+            ItemRef::Own(id) => match self.item(id) {
+                ItemKind::Fn(func) => func.params.len(),
+                _ => panic!("a function value names a function"),
+            },
+            ItemRef::Other(id) => match &self.ir.others[id].kind {
+                OtherKind::Fn(func) => func.params.len(),
+                _ => panic!("a function value names a function"),
+            },
         }
     }
 

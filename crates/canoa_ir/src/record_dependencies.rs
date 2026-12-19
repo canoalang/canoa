@@ -43,6 +43,9 @@ impl Model<'_> {
                     yes
                 })
             }
+            Type::Fn { .. } | Type::Cell(_) if self.mode == Analysis::Class => {
+                Formula::Known(TypeClass::Handle as u8)
+            }
             Type::Optional(inner) => {
                 if self.mode == Analysis::Values {
                     Formula::Known(yes)

@@ -166,6 +166,7 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         | Intrinsic::CoreTestFail
         | Intrinsic::CoreTestFailEqual
         | Intrinsic::ArrayPush => VOID,
+        Intrinsic::CellNew => panic!("a cell has the type of its value"),
         Intrinsic::CoreTestQuote => STRING,
         Intrinsic::CoreTestCheck => BOOL,
         Intrinsic::CoreTrap => NEVER,

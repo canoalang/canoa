@@ -28,6 +28,11 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
             Some((ItemRef::Other(id), ty))
         }))
         .collect();
+    let equatable: Vec<_> = ir
+        .decls
+        .iter()
+        .map(|(decl, _)| !ir.holds_function(decl))
+        .collect();
     let rust_copy: Vec<_> = ir
         .decls
         .iter()
@@ -39,7 +44,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         let plain_enum = matches!(&declaration.kind, DeclKind::Enum { variants, .. } if variants.iter().all(|variant| variant.fields.is_empty()));
         let copy_enum = rust_copy[index];
         declaration.native.rust_copy = copy_enum && caps.target == Target::Rust;
-        declaration.native.rust_partial_eq = caps.target == Target::Rust;
+        declaration.native.rust_partial_eq = equatable[index] && caps.target == Target::Rust;
         declaration.native.rust_eq_hash = plain_enum && caps.target == Target::Rust;
         declaration.native.swift_equatable = plain_enum && caps.target == Target::Swift;
         declaration.native.swift_hashable = plain_enum && caps.target == Target::Swift;
@@ -1095,11 +1100,7 @@ impl Pass<'_> {
             field: 0,
         });
         error.ty = error_ty;
-        *how = Use::Store(if self.classes[error_ty] == TypeClass::Plain {
-            StoreMark::Plain
-        } else {
-            StoreMark::Copy(CopyReason::Unproved)
-        });
+        *how = Use::Store(StoreMark::copy(self.classes[error_ty]));
         self.copy_parameter(&mut error);
         let condition = Expr {
             kind: ExprKind::Is {
@@ -1150,11 +1151,7 @@ impl Pass<'_> {
             });
             expr.kind = ExprKind::Use {
                 place,
-                how: Use::Store(if self.classes[expr.ty] == TypeClass::Plain {
-                    StoreMark::Plain
-                } else {
-                    StoreMark::Copy(CopyReason::Unproved)
-                }),
+                how: Use::Store(StoreMark::copy(self.classes[expr.ty])),
             };
             self.copy_parameter(expr);
             return;

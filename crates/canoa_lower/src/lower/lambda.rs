@@ -106,13 +106,14 @@ fn inlined(
     spans: &h::BodySpans,
     lambda: h::ExprId,
 ) -> bool {
-    captures(body, typed, spans, lambda)
-        .into_iter()
-        .any(|local| {
-            changes(body, local)
-                || matches!(types.types[typed.locals[local]], h::TypeData::Fn { .. })
-                || bound_lambda(body, local).is_some()
-        })
+    !typed.lambda_values.contains(&lambda)
+        && captures(body, typed, spans, lambda)
+            .into_iter()
+            .any(|local| {
+                changes(body, local)
+                    || matches!(types.types[typed.locals[local]], h::TypeData::Fn { .. })
+                    || bound_lambda(body, local).is_some()
+            })
 }
 
 /// Whether a lambda that names the local sees, or makes, later changes of it.
@@ -138,6 +139,20 @@ fn bound_lambda(body: &h::Body, local: h::LocalId) -> Option<h::ExprId> {
             }
             _ => None,
         })
+}
+
+/// The shared variables that a lambda value captures: each lives in a cell (VAL7).
+pub(super) fn cells(
+    body: &h::Body,
+    typed: &h::BodyTypes,
+    spans: &h::BodySpans,
+) -> FxHashSet<h::LocalId> {
+    typed
+        .lambda_values
+        .iter()
+        .flat_map(|&lambda| captures(body, typed, spans, lambda))
+        .filter(|local| typed.shared.contains(local))
+        .collect()
 }
 
 fn within(range: canoa_base::Span, span: canoa_base::Span) -> bool {
@@ -176,6 +191,7 @@ pub(super) fn local_scope(
     for (_, statement) in body.stmts.iter() {
         if let h::Stmt::Bind { pat, init, .. } = statement
             && matches!(body.exprs[*init], h::Expr::Lambda { .. })
+            && !typed.lambda_values.contains(init)
             && let h::Pat::Bind(local) = body.pats[*pat]
         {
             included.remove(&local);
@@ -185,6 +201,16 @@ pub(super) fn local_scope(
         included.extend(captures(body, typed, spans, lambda));
     }
     included
+}
+
+fn temp_local(value: &i::Expr) -> i::LocalId {
+    let i::ExprKind::Use { place, .. } = &value.kind else {
+        unreachable!("a variable")
+    };
+    let i::Root::Local(local) = place.root else {
+        unreachable!("a local variable")
+    };
+    local
 }
 
 /// A function value that a prelude operation only calls.
@@ -232,23 +258,30 @@ impl Callback {
 }
 
 impl Module<'_> {
-    /// Whether the body touches no module state, itself or through a function that it names.
+    /// Whether the body touches no module state, itself or through a function that it names, and
+    /// calls no function value.
     fn lambda_free(&self, body: h::BodyId, lambda: h::ExprId) -> bool {
         let spans = &self.hir.index.bodies[body].exprs;
-        self.types.bodies[body].res.iter().all(|(id, found)| {
-            let Some(h::Res::Def(def)) = found else {
-                return true;
-            };
-            !within(spans[lambda], spans[id])
-                || match self.sigs.defs.get(def).map(|sig| &sig.kind) {
-                    Some(h::DefKind::Fn {
-                        intrinsic: None, ..
-                    }) => self.facts.free.contains(&h::FnKey::Def(*def)),
-                    Some(h::DefKind::Const(_)) => self.facts.constants.contains(def),
-                    Some(h::DefKind::Let(_)) => false,
-                    _ => true,
-                }
-        })
+        let typed = &self.types.bodies[body];
+        let calls_value = typed
+            .called_values
+            .iter()
+            .any(|(id, _)| within(spans[lambda], spans[*id]));
+        !calls_value
+            && typed.res.iter().all(|(id, found)| {
+                let Some(h::Res::Def(def)) = found else {
+                    return true;
+                };
+                !within(spans[lambda], spans[id])
+                    || match self.sigs.defs.get(def).map(|sig| &sig.kind) {
+                        Some(h::DefKind::Fn {
+                            intrinsic: None, ..
+                        }) => self.facts.free.contains(&h::FnKey::Def(*def)),
+                        Some(h::DefKind::Const(_)) => self.facts.constants.contains(def),
+                        Some(h::DefKind::Let(_)) => false,
+                        _ => true,
+                    }
+            })
     }
 
     pub(super) fn finish_lambdas(&mut self) {
@@ -387,7 +420,32 @@ impl Function<'_, '_> {
         let Some(h::Res::Local(local)) = self.typed.res[callee] else {
             return None;
         };
-        bound_lambda(self.body, local)
+        bound_lambda(self.body, local).filter(|lambda| !self.typed.lambda_values.contains(lambda))
+    }
+
+    /// A lambda as a value: its function with the captures (VAL7). A shared variable gives its cell.
+    pub(super) fn lambda_value(
+        &mut self,
+        lambda: h::ExprId,
+        ty: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let mut values = Vec::new();
+        for source in captures(self.body, self.typed, self.spans, lambda) {
+            let value = self.read(self.local(source), origin);
+            values.push(if self.cells.contains(&source) {
+                value
+            } else {
+                self.temp(value, out)
+            });
+        }
+        let item = self.ctx.lambda_items[&(self.body_id, lambda)];
+        equality::expr(
+            i::ExprKind::FnRef(i::ItemRef::Own(item), values),
+            ty,
+            origin,
+        )
     }
 
     /// The target of a `@called` argument (VAL7). Its value and the captures of a lambda
@@ -398,6 +456,15 @@ impl Function<'_, '_> {
             unreachable!("checked callback")
         };
         let arity = params.len();
+        if self.typed.lambda_values.contains(&expr) {
+            let value = self.expr(expr, out, true);
+            let value = self.temp(value, out);
+            return Callback {
+                target: Target::Call(i::Callee::Local(temp_local(&value))),
+                arity,
+                captured: Vec::new(),
+            };
+        }
         if let Some(lambda) = self.lambda_callee(expr) {
             if lambda == expr {
                 let origin = i::Origin::Source(self.spans.exprs[expr]);
@@ -618,13 +685,26 @@ impl Function<'_, '_> {
     /// A call of a local or parameter that holds a function value.
     pub(super) fn function_value_call(
         &mut self,
-        local: h::LocalId,
+        callee: h::ExprId,
         args: Vec<h::Arg>,
         ty: i::TypeId,
         out: &mut Vec<i::Stmt>,
         store: bool,
         origin: i::Origin,
     ) -> i::Expr {
+        let function = self.expr(callee, out, false);
+        if self.ctx.out.types[function.ty] == i::Type::Never {
+            return function;
+        }
+        let function = match &function.kind {
+            i::ExprKind::Use { place, .. }
+                if place.steps.is_empty()
+                    && matches!(place.root, i::Root::Local(local) if self.locals[local].kind != i::LocalKind::Let) =>
+            {
+                function
+            }
+            _ => self.temp(function, out),
+        };
         let mut values = Vec::new();
         for argument in args {
             let h::Arg::Value(id) = argument else {
@@ -643,7 +723,7 @@ impl Function<'_, '_> {
         }
         let value = i::Expr {
             kind: i::ExprKind::Call(call(
-                i::Callee::Local(self.local(local)),
+                i::Callee::Local(temp_local(&function)),
                 values,
                 false,
                 false,

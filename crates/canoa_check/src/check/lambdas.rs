@@ -154,10 +154,7 @@ impl BodyCheck<'_, '_> {
         }
         match self.out.res[id] {
             Some(Res::Local(local)) => match self.local_lambdas.get(&local) {
-                Some(&lambda) => {
-                    self.called.contains(&id)
-                        || self.type_parameters().is_empty() && self.noncapturing(lambda)
-                }
+                Some(_) => self.called.contains(&id) || self.type_parameters().is_empty(),
                 None => matches!(
                     self.table.values[self.out.locals[local]],
                     TypeData::Fn { .. }
@@ -184,10 +181,6 @@ impl BodyCheck<'_, '_> {
         }
     }
 
-    fn noncapturing(&self, lambda: ExprId) -> bool {
-        self.captured_names(lambda).is_empty()
-    }
-
     fn lambda_parameters(&self, params: &[PatId]) -> Option<canoa_base::FxHashSet<LocalId>> {
         params
             .iter()
@@ -199,6 +192,36 @@ impl BodyCheck<'_, '_> {
     }
 
     /// Available before typing: the control graph must not depend on inferred types.
+    /// The function values that the body calls or passes to a call, each with its variable if it has one.
+    pub(super) fn find_called_values(&mut self) {
+        let exprs = &self.body.exprs;
+        let used = exprs.iter().flat_map(|(_, expr)| match expr {
+            Expr::Call { callee, args, .. } => std::iter::once(*callee)
+                .chain(args.iter().map(arg_expr))
+                .collect(),
+            _ => Vec::new(),
+        });
+        self.out.called_values = used
+            .filter(|&id| matches!(self.table.values[self.out.exprs[id]], TypeData::Fn { .. }))
+            .filter_map(|id| match (&exprs[id], self.out.res[id]) {
+                (Expr::Lambda { .. }, _) => None,
+                (Expr::Name(_), Some(Res::Local(local))) => match self.local_lambdas.get(&local) {
+                    Some(lambda) if !self.out.lambda_values.contains(lambda) => None,
+                    _ => Some((id, Some(local))),
+                },
+                (Expr::Name(_) | Expr::Member { .. }, Some(Res::Def(def)))
+                    if !matches!(
+                        self.sigs.defs[&def].kind,
+                        DefKind::Let(_) | DefKind::Const(_)
+                    ) =>
+                {
+                    None
+                }
+                _ => Some((id, None)),
+            })
+            .collect();
+    }
+
     pub(super) fn pure_local_lambda(&self, callee: ExprId) -> bool {
         let Some(Res::Local(local)) = self.out.res[callee] else {
             return false;
@@ -268,12 +291,6 @@ impl BodyCheck<'_, '_> {
             && (!bound && !self.called.contains(&expression) || self.lambda_exits_early(expression))
         {
             Some("This lambda in a generic function")
-        } else if !bound
-            && self.body.stmts.iter().any(|(_, statement)| {
-                matches!(statement, Stmt::Bind { init, .. } if *init == expression)
-            })
-        {
-            Some("A lambda in a mutable or typed binding")
         } else if !self.lambda_body_supported(expression) {
             Some("This lambda body")
         } else {
@@ -421,9 +438,6 @@ impl BodyCheck<'_, '_> {
             ));
         }
         self.scopes.pop();
-        if !malformed {
-            self.lambda_names(expression, bound);
-        }
         // A lambda may leave out trailing parameters: its type is then the expected one
         // (types 6.5, point 3.6; the lowering passes only the arguments it takes).
         if let Some(wanted) = &expected_params
@@ -448,61 +462,186 @@ impl BodyCheck<'_, '_> {
         })
     }
 
-    /// The captures of a body that have no lowering yet. The lowering writes a lambda that
-    /// names a variable that can change, or another lambda, where it is called.
-    fn lambda_names(&mut self, lambda: ExprId, bound: bool) {
-        let captured = self.captured_names(lambda);
-        let called = bound || self.called.contains(&lambda);
-        let exits = self.lambda_exits_early(lambda);
-        for &(id, local) in &captured {
-            let inlined = called
-                && !exits
-                && match self.local_lambdas.get(&local) {
-                    Some(&named) => named != lambda,
-                    None => {
-                        let kind = self.body.locals[local].kind;
-                        kind == crate::LocalKind::Let
-                            || in_place(kind)
-                            || !self.lambda_value(self.out.locals[local]) && self.capturable(local)
+    /// The lambdas that the lowering keeps as a value. A lambda that only calls reach is written
+    /// where it is called, unless its `try` has to leave it.
+    pub(super) fn find_lambda_values(&mut self) {
+        let callees: canoa_base::FxHashSet<_> = self
+            .body
+            .exprs
+            .iter()
+            .filter_map(|(_, expr)| match expr {
+                Expr::Call { callee, .. } => Some(*callee),
+                _ => None,
+            })
+            .collect();
+        let bound: canoa_base::FxHashSet<_> = self.local_lambdas.values().copied().collect();
+        let mut values = Vec::new();
+        for (id, expr) in self.body.exprs.iter() {
+            let lambda = match (expr, self.out.res[id]) {
+                (Expr::Lambda { .. }, _) => {
+                    if self.lambda_exits_early(id)
+                        && self.captured_names(id).iter().any(|(_, local)| {
+                            !self.capturable(*local) && !in_place(self.body.locals[*local].kind)
+                        })
+                    {
+                        values.push(id);
                     }
-                };
-            if in_place(self.body.locals[local].kind) && !self.called.contains(&lambda) {
-                let name = self.name(self.body.locals[local].name).to_string();
-                let mut diagnostic = crate::diag::diag(
-                    "X5",
-                    self.spans.exprs[id],
-                    format!(
-                        "This lambda can outlive the call, and `{name}` belongs to the caller."
-                    ),
-                );
-                diagnostic.notes.push(format!(
-                    "Copy `{name}` to a local `let` and assign it back."
-                ));
-                self.diagnostics.push(diagnostic);
-                continue;
-            }
-            let what = if inlined && self.local_lambdas.contains_key(&local) {
-                continue;
-            } else if !inlined && !self.capturable(local) {
-                "A lambda capture of a variable that can change"
-            } else if !inlined && !self.lambda_value(self.out.locals[local]) {
-                "A lambda capture of a function value"
-            } else if !bound && !self.called.contains(&lambda) {
-                "A lambda value that captures a variable"
-            } else {
-                continue;
+                    (!bound.contains(&id)).then_some(id)
+                }
+                (Expr::Name(_), Some(Res::Local(local))) => self.local_lambdas.get(&local).copied(),
+                _ => None,
             };
-            self.diagnostics
-                .push(crate::diag::unsupported(self.spans.exprs[id], what));
+            if let Some(lambda) = lambda
+                && !callees.contains(&id)
+                && !self.called.contains(&id)
+            {
+                values.push(lambda);
+            }
+        }
+        while let Some(lambda) = values.pop() {
+            if self.out.lambda_values.insert(lambda) {
+                values.extend(
+                    self.captured_names(lambda)
+                        .iter()
+                        .filter_map(|(_, local)| self.local_lambdas.get(local)),
+                );
+            }
         }
     }
 
-    /// A function type inside a lambda signature or capture has no lowering yet.
+    /// The errors of VAL7 and VAL13 for captures, and the captures that have no lowering yet.
+    pub(super) fn check_lambda_names(&mut self) {
+        let lambdas: Vec<_> = self
+            .body
+            .exprs
+            .iter()
+            .filter(|(id, expr)| {
+                matches!(expr, Expr::Lambda { .. })
+                    && matches!(
+                        self.table.values[self.out.uncoerced[*id]],
+                        TypeData::Fn { .. }
+                    )
+                    && !self.malformed_mapped_lambda(*id)
+            })
+            .map(|(id, _)| id)
+            .collect();
+        let mut shared = Vec::new();
+        for lambda in lambdas {
+            let value = self.out.lambda_values.contains(&lambda);
+            if value && !self.type_parameters().is_empty() {
+                self.diagnostics.push(crate::diag::unsupported(
+                    self.spans.exprs[lambda],
+                    "This lambda in a generic function",
+                ));
+                continue;
+            }
+            for (id, local) in self.captured_names(lambda) {
+                let kind = self.body.locals[local].kind;
+                if in_place(kind) && (value || !self.called.contains(&lambda)) {
+                    let name = self.name(self.body.locals[local].name).to_string();
+                    let mut diagnostic = crate::diag::diag(
+                        "X5",
+                        self.spans.exprs[id],
+                        format!(
+                            "This lambda can outlive the call, and `{name}` belongs to the caller."
+                        ),
+                    );
+                    diagnostic.notes.push(format!(
+                        "Copy `{name}` to a local `let` and assign it back."
+                    ));
+                    self.diagnostics.push(diagnostic);
+                    continue;
+                }
+                let what = if in_place(kind) && self.lambda_exits_early(lambda) {
+                    "A `try` in a lambda that names a place of the caller"
+                } else if self.local_lambdas.get(&local) == Some(&lambda) {
+                    "A lambda that calls itself"
+                } else if matches!(self.table.values[self.out.locals[local]], TypeData::Foreign) {
+                    "A lambda capture of a foreign value"
+                } else {
+                    if (value || !self.called.contains(&lambda))
+                        && self.out.shared.contains(&local)
+                        && !shared.contains(&local)
+                    {
+                        shared.push(local);
+                        self.shared_type(local, lambda);
+                    }
+                    continue;
+                };
+                self.diagnostics
+                    .push(crate::diag::unsupported(self.spans.exprs[id], what));
+            }
+        }
+    }
+
+    /// The no-cycle rule (values-and-ownership 8.9): no lambda is reachable from a shared variable.
+    fn shared_type(&mut self, local: LocalId, lambda: ExprId) {
+        let Some(part) = self.function_part(self.out.locals[local]) else {
+            return;
+        };
+        let name = self.name(self.body.locals[local].name).to_string();
+        let mut diagnostic = crate::diag::diag(
+            "shared-variable-type",
+            self.spans.locals[local],
+            format!(
+                "`{name}` is shared by a lambda, so its type cannot hold a function type: `{}`.",
+                self.table.text(part, self.sigs)
+            ),
+        );
+        let line = self.hir.text[..self.spans.exprs[lambda].start as usize]
+            .matches('\n')
+            .count()
+            + 1;
+        diagnostic
+            .notes
+            .push(format!("The lambda on line {line} captures `{name}`."));
+        diagnostic.notes.push(
+            "Keep the functions out of the shared variable, or make it a top-level `let`.".into(),
+        );
+        self.diagnostics.push(diagnostic);
+    }
+
+    /// The first function type that a value of this type can hold.
+    fn function_part(&mut self, ty: TypeId) -> Option<TypeId> {
+        let mut seen = canoa_base::FxHashSet::default();
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
+            if !seen.insert(ty) {
+                continue;
+            }
+            match self.table.values[ty].clone() {
+                TypeData::Fn { .. } => return Some(ty),
+                TypeData::Optional(inner) | TypeData::Array(inner) | TypeData::Set(inner) => {
+                    pending.push(inner);
+                }
+                TypeData::Map(key, value) => pending.extend([value, key]),
+                TypeData::Tuple(parts) => pending.extend(parts.iter().rev()),
+                TypeData::Named(def, arguments)
+                    if matches!(self.sigs.defs[&def].kind, DefKind::Enum { .. }) =>
+                {
+                    let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind else {
+                        unreachable!()
+                    };
+                    for field in variants.iter().flat_map(|variant| &variant.fields) {
+                        let template = self.table.ty(&field.ty);
+                        pending.push(self.substitute_type(template, &arguments));
+                    }
+                }
+                TypeData::Shape(_) | TypeData::Named(..) => pending.extend(
+                    self.record_fields(ty)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|(_, ty, _)| ty),
+                ),
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// A foreign type inside a lambda signature has no lowering yet.
     fn lambda_value(&self, ty: TypeId) -> bool {
-        !matches!(
-            self.table.values[ty],
-            TypeData::Fn { .. } | TypeData::Foreign
-        )
+        !matches!(self.table.values[ty], TypeData::Foreign)
     }
 }
 
@@ -632,11 +771,9 @@ mod tests {
     }
 
     #[test]
-    fn lambda_captures_and_function_value_escape_stay_gated() {
+    fn lambda_values_without_a_lowering_stay_gated() {
         for source in [
-            "export fn run() { let value = 1; run2((x: int) => { value += x }); print(value) }; fn run2(f: (x: int) => void) { f(1) }",
-            "fn g(): Result<int, string> { return .Ok(1) }; export fn run(): Result<int, string> { let n = 0; const f = (x: int) => { n += try g(); return .Ok(n) }; return f(1) }",
-            "export fn run() { let f = (x: int) => x; print(f(1)) }",
+            "fn g(): Result<int, string> { return .Ok(1) }; fn run(&n: int): Result<int, string> { [1].forEach((x) => { n += try g() }); return .Ok(n) }",
             "fn use2(f: (x: int) => int) { print(f(1)) }; export fn run<T>(value: T) { use2((x: int) => x); _ = value }",
         ] {
             let (_, _, typed) = checked(source);
@@ -645,6 +782,85 @@ mod tests {
                 "{source}: {:?}",
                 typed.diagnostics
             );
+        }
+    }
+    #[test]
+    fn lambda_values_share_and_keep_their_captures() {
+        for (source, shared) in [
+            (
+                "export fn run() { let value = 1; run2((x: int) => { value += x }); print(value) }; fn run2(f: (x: int) => void) { f(1) }",
+                1,
+            ),
+            (
+                "fn g(): Result<int, string> { return .Ok(1) }; export fn run(): Result<int, string> { let n = 0; const f: (x: int) => Result<int, string> = (x) => { n += try g(); return .Ok(n) }; return f(1) }",
+                1,
+            ),
+            (
+                "export fn run() { let f = (x: int) => x; print(f(1)); f = (x: int) => x + 1; print(f(1)) }",
+                0,
+            ),
+            (
+                "fn make(n: int): () => int { return () => n }; export fn run() { print(make(2)()) }",
+                0,
+            ),
+        ] {
+            let (_, _, typed) = checked(source);
+            assert!(
+                typed.diagnostics.is_empty(),
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+            assert_eq!(
+                typed
+                    .bodies
+                    .iter()
+                    .map(|(_, body)| body.shared.len())
+                    .sum::<usize>(),
+                shared,
+                "{source}"
+            );
+        }
+    }
+    #[test]
+    fn a_function_that_calls_a_function_value_is_not_free() {
+        for (source, free) in [
+            (
+                "export fn run(f: (x: int) => int): int { return f(1) }",
+                false,
+            ),
+            (
+                "fn make(): (x: int) => int { return (x) => x }; export fn run(): int { return make()(1) }",
+                false,
+            ),
+            (
+                "fn make(): (x: int) => int { return (x) => x }; export fn run(xs: int[]): int[] { const f = make(); return xs.map(f) }",
+                false,
+            ),
+            (
+                "export fn run(): int { const f = (x: int) => x; return f(1) }",
+                true,
+            ),
+            (
+                "export fn run(): () => int { let n = 0; return () => { n += 1; return n } }",
+                true,
+            ),
+        ] {
+            let (hir, _, typed) = checked(source);
+            assert!(
+                typed.diagnostics.is_empty(),
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+            let facts = crate::solve_facts(
+                &[(canoa_base::FileId(10), &typed.local_facts)],
+                crate::FactsMode::Inferred,
+            );
+            let (_, item) = hir.items.iter().last().unwrap();
+            let key = crate::FnKey::Def(crate::DefId {
+                file: canoa_base::FileId(10),
+                decl: item.decl.unwrap(),
+            });
+            assert_eq!(facts.free.contains(&key), free, "{source}");
         }
     }
     #[test]

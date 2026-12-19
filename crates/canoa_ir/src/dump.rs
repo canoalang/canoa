@@ -181,6 +181,7 @@ fn ty(ir: &FileIr, id: TypeId) -> String {
             );
         }
         Type::Named { decl, .. } => return name(&ir.decls[decl].name),
+        Type::Cell(inner) => return format!("cell {}", ty(ir, inner)),
         Type::Fn { ref params, result } => {
             return format!(
                 "({}) => {}",
@@ -342,6 +343,7 @@ impl Dump<'_> {
                     };
                     ty = inner;
                 }
+                Step::Cell => ty = self.ir.projected_type(ty, std::slice::from_ref(step)),
             }
         }
         text
@@ -460,7 +462,15 @@ impl Dump<'_> {
     fn expr(&self, e: &Expr, parent: u8) -> String {
         let (text, prec) = match &e.kind {
             ExprKind::Try(operand) => (format!("try {}", self.expr(operand, 13)), 13),
-            ExprKind::FnRef(item) => (format!("fn {}", item_name(self.ir, *item)), 14),
+            ExprKind::FnRef(item, captures) => {
+                let mut text = format!("fn {}", item_name(self.ir, *item));
+                if !captures.is_empty() {
+                    let captures: Vec<_> =
+                        captures.iter().map(|value| self.expr(value, 0)).collect();
+                    text.push_str(&format!(" captures({})", captures.join(", ")));
+                }
+                (text, 14)
+            }
             ExprKind::Match {
                 subject,
                 arms,

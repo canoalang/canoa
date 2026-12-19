@@ -381,20 +381,30 @@ impl<'a> File<'a> {
         &self.ir.types[ty]
     }
 
+    /// The type of a parameter: a function value can outlive the call (section 4.4).
+    fn parameter_type(&self, ty: TypeId) -> String {
+        let name = self.type_name(ty);
+        match self.ty(ty) {
+            Type::Fn { .. } => format!("@escaping {name}"),
+            _ => name,
+        }
+    }
+
     fn type_name(&self, ty: TypeId) -> String {
         match self.ty(ty) {
             Type::Param(index) => {
                 return parameter_name(&self.type_params[*index as usize]);
             }
             Type::Fn { params, result } => {
-                let params: Vec<_> = params.iter().map(|ty| self.type_name(*ty)).collect();
+                let params: Vec<_> = params.iter().map(|ty| self.parameter_type(*ty)).collect();
                 // A function without a result gives `Void`, not the value form of `void`.
                 let result = match self.ty(*result) {
                     Type::Void => "Void".to_owned(),
                     _ => self.type_name(*result),
                 };
-                return format!("({}) -> {result}", params.join(", "));
+                return format!("@MainActor ({}) -> {result}", params.join(", "));
             }
+            Type::Cell(inner) => return format!("CnVar<{}>", self.type_name(*inner)),
             Type::Void => "CnVoid",
             Type::Never => "Never",
             Type::Bool => "Bool",
@@ -402,6 +412,9 @@ impl<'a> File<'a> {
             Type::Float => "Double",
             Type::String => "String",
             Type::Char => "Unicode.Scalar",
+            Type::Optional(inner) if matches!(self.ty(*inner), Type::Fn { .. }) => {
+                return format!("({})?", self.type_name(*inner));
+            }
             Type::Optional(inner) => return format!("{}?", self.type_name(*inner)),
             Type::Array(element) => {
                 let inner = self.type_name(*element);
@@ -637,7 +650,6 @@ impl<'a> File<'a> {
                     labels: Some(&cell.labels),
                     element_places: &[],
                     self_local: None,
-                    main_actor: false,
                 };
                 body.block(w, block);
                 w.text(")");
@@ -659,7 +671,6 @@ impl<'a> File<'a> {
                     labels: Some(&cell.labels),
                     element_places: &[],
                     self_local: None,
-                    main_actor: false,
                 };
                 body.expr(w, init);
             }
@@ -1289,7 +1300,7 @@ impl<'a> File<'a> {
                 format!(
                     "_ {}: {consuming}{}",
                     swift_name(&plain_name(&local.name)),
-                    self.type_name(local.ty)
+                    self.parameter_type(local.ty)
                 )
             })
             .collect();
@@ -1413,7 +1424,6 @@ impl<'a> File<'a> {
                 labels: Some(&f.labels),
                 element_places: &[],
                 self_local: f.method.then(|| f.params[0].local),
-                main_actor: f.isolation == Isolation::MainActor,
             };
             w.indented(|w| {
                 if f.params
@@ -1534,7 +1544,6 @@ impl<'a> File<'a> {
                     labels: Some(&cell.labels),
                     element_places: &[],
                     self_local: None,
-                    main_actor: false,
                 };
                 body.block(w, block);
                 w.text(")");
@@ -1577,7 +1586,6 @@ impl<'a> File<'a> {
                         labels: Some(&cell.labels),
                         element_places: &[],
                         self_local: None,
-                        main_actor: false,
                     };
                     body.expr(w, init);
                 }
@@ -1698,7 +1706,6 @@ struct Body<'a> {
     labels: Option<&'a IdVec<LabelId, Name>>,
     element_places: &'a [(LocalId, String)],
     self_local: Option<LocalId>,
-    main_actor: bool,
 }
 
 impl<'a> Body<'a> {
@@ -1737,6 +1744,10 @@ impl<'a> Body<'a> {
         };
         for step in &place.steps {
             match step {
+                canoa_ir::Step::Cell => {
+                    text.push_str(".v");
+                    ty = self.file.ir.projected_type(ty, std::slice::from_ref(step));
+                }
                 canoa_ir::Step::Field(index) => {
                     let field = self
                         .file
@@ -1956,12 +1967,7 @@ impl<'a> Body<'a> {
             return;
         }
         let binding = if local.changed { "var" } else { "let" };
-        let mut ty = self.file.type_name(local.ty);
-        // A stored function value belongs to the main actor, as the function around it does
-        // (section 4.4).
-        if self.main_actor && matches!(self.ty(local.ty), Type::Fn { .. }) {
-            ty.insert_str(0, "@MainActor ");
-        }
+        let ty = self.file.type_name(local.ty);
         match init {
             Some(init) if local.unused => {
                 w.text("_ = ");
@@ -2065,7 +2071,43 @@ impl<'a> Body<'a> {
         match &e.kind {
             ExprKind::Exit(_) => unreachable!("legalize splits expression exits for Swift"),
             ExprKind::Lit(lit) => w.text(&literal(lit)),
-            ExprKind::FnRef(item) => w.text(&self.file.fn_name(self.file.func_of(*item))),
+            ExprKind::FnRef(item, captures) => {
+                let func = self.file.func_of(*item);
+                let name = self.file.fn_name(func);
+                let Type::Fn { params, .. } = self.ty(e.ty) else {
+                    unreachable!("a function value")
+                };
+                let taken = func.params.len() - captures.len();
+                if captures.is_empty() && taken == params.len() {
+                    return w.text(&name);
+                }
+                let list: Vec<_> = params
+                    .iter()
+                    .enumerate()
+                    .map(|(index, ty)| {
+                        let name = if index < taken {
+                            format!("cn_a{index}")
+                        } else {
+                            "_".into()
+                        };
+                        format!("{name}: {}", self.file.parameter_type(*ty))
+                    })
+                    .collect();
+                w.text(&format!("{{ ({}) in {name}(", list.join(", ")));
+                for index in 0..taken {
+                    w.text(&format!(
+                        "{}cn_a{index}",
+                        if index == 0 { "" } else { ", " }
+                    ));
+                }
+                for (index, value) in captures.iter().enumerate() {
+                    if taken + index != 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, value);
+                }
+                w.text(") }");
+            }
             ExprKind::Coalesce(left, right) => {
                 w.text("(");
                 self.expr(w, left);
@@ -2952,6 +2994,7 @@ impl<'a> Body<'a> {
                     ".err()"
                 });
             }
+            Intrinsic::CellNew => self.call_form(w, "CnVar", args),
             Intrinsic::CoreTestCheck => self.call_form(w, "cnTestCheck", args),
             Intrinsic::CoreTestFail => self.call_form(w, "cnFailTest", args),
             Intrinsic::CoreTestFailEqual => self.call_form(w, "cnFailTestEqual", args),
@@ -2992,6 +3035,7 @@ impl<'a> Body<'a> {
                 Type::Bool => self.call_form(w, "String", args),
                 Type::Param(_)
                 | Type::Fn { .. }
+                | Type::Cell(_)
                 | Type::Void
                 | Type::Never
                 | Type::Array(_)
@@ -3081,6 +3125,7 @@ impl<'a> Body<'a> {
                 }
                 Type::Param(_)
                 | Type::Fn { .. }
+                | Type::Cell(_)
                 | Type::Void
                 | Type::Never
                 | Type::Named { .. }

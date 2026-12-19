@@ -73,6 +73,7 @@ pub(crate) fn lower(
     let mut default_own = FxHashMap::default();
     let mut copy_own = FxHashMap::default();
     let mut eq_own = FxHashMap::default();
+    let function_types = equality::function_types(sigs);
     let mut format_own = FxHashMap::default();
     let mut record_items = FxHashMap::default();
     let mut index = 0;
@@ -110,6 +111,9 @@ pub(crate) fn lower(
             {
                 copy_own.insert(def, i::ItemId(index));
                 index += 1;
+            }
+            if function_types.contains(&def) {
+                continue;
             }
             eq_own.insert(def, i::ItemId(index));
             index += 1;
@@ -161,6 +165,7 @@ pub(crate) fn lower(
         own,
         default_own,
         copy_own,
+        function_types,
         eq_own,
         eq_fns: FxHashMap::default(),
         eq_other: FxHashMap::default(),
@@ -316,6 +321,9 @@ pub(crate) fn lower(
                     kind: i::ItemKind::Derived(derived),
                     origin,
                 });
+            }
+            if ctx.function_types.contains(&def) {
+                continue;
             }
             let ty = ctx.nominal_type(def);
             let derived = ctx.equality_function(ty);
@@ -677,6 +685,7 @@ pub(crate) fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
         | i::Type::Set(_)
         | i::Type::Named { .. }
         | i::Type::Shape { .. } => i::TypeClass::Owned,
+        i::Type::Fn { .. } | i::Type::Cell(_) => i::TypeClass::Handle,
         _ => i::TypeClass::Plain,
     });
     ir.types.push(ty)
@@ -720,6 +729,7 @@ struct Module<'a> {
     other: FxHashMap<h::DefId, i::OtherId>,
     default_own: FxHashMap<(h::DefId, u32), i::ItemId>,
     copy_own: FxHashMap<h::DefId, i::ItemId>,
+    function_types: canoa_base::FxHashSet<h::DefId>,
     eq_own: FxHashMap<h::DefId, i::ItemId>,
     eq_fns: FxHashMap<i::TypeId, i::ItemRef>,
     eq_other: FxHashMap<h::DefId, i::OtherId>,
@@ -882,11 +892,7 @@ impl Module<'_> {
                             root: i::Root::Local(local),
                             steps: Vec::new(),
                         },
-                        how: i::Use::Store(if self.out.classes[inner] == i::TypeClass::Plain {
-                            i::StoreMark::Plain
-                        } else {
-                            i::StoreMark::Copy(i::CopyReason::Unproved)
-                        }),
+                        how: i::Use::Store(i::StoreMark::copy(self.out.classes[inner])),
                     },
                     ty: inner,
                     origin,
@@ -1022,13 +1028,8 @@ impl Module<'_> {
                 ty: entries_ty,
                 origin,
             };
-            let store_mark = |ty: i::TypeId| {
-                i::Use::Store(if self.out.classes[ty] == i::TypeClass::Plain {
-                    i::StoreMark::Plain
-                } else {
-                    i::StoreMark::Copy(i::CopyReason::Unproved)
-                })
-            };
+            let store_mark =
+                |ty: i::TypeId| i::Use::Store(i::StoreMark::copy(self.out.classes[ty]));
             let key_val = i::Expr {
                 kind: i::ExprKind::Use {
                     place: i::Place {
@@ -1254,11 +1255,7 @@ impl Module<'_> {
                             },
                         }],
                     },
-                    how: i::Use::Store(if self.out.classes[element] == i::TypeClass::Plain {
-                        i::StoreMark::Plain
-                    } else {
-                        i::StoreMark::Copy(i::CopyReason::Unproved)
-                    }),
+                    how: i::Use::Store(i::StoreMark::copy(self.out.classes[element])),
                 },
                 ty: element,
                 origin,
@@ -1339,11 +1336,7 @@ impl Module<'_> {
                             root: i::Root::Local(i::LocalId(0)),
                             steps: vec![i::Step::Elem(index as u32)],
                         },
-                        how: i::Use::Store(if self.out.classes[*part] == i::TypeClass::Plain {
-                            i::StoreMark::Plain
-                        } else {
-                            i::StoreMark::Copy(i::CopyReason::Unproved)
-                        }),
+                        how: i::Use::Store(i::StoreMark::copy(self.out.classes[*part])),
                     },
                     ty: *part,
                     origin,
@@ -1379,13 +1372,9 @@ impl Module<'_> {
                                     field: field as u32,
                                 }],
                             },
-                            how: i::Use::Store(
-                                if self.out.classes[declaration.ty] == i::TypeClass::Plain {
-                                    i::StoreMark::Plain
-                                } else {
-                                    i::StoreMark::Copy(i::CopyReason::Unproved)
-                                },
-                            ),
+                            how: i::Use::Store(i::StoreMark::copy(
+                                self.out.classes[declaration.ty],
+                            )),
                         },
                         ty: declaration.ty,
                         origin,
@@ -1432,11 +1421,7 @@ impl Module<'_> {
                             root: i::Root::Local(i::LocalId(0)),
                             steps: vec![i::Step::Field(index as u32)],
                         },
-                        how: i::Use::Store(if self.out.classes[field.ty] == i::TypeClass::Plain {
-                            i::StoreMark::Plain
-                        } else {
-                            i::StoreMark::Copy(i::CopyReason::Unproved)
-                        }),
+                        how: i::Use::Store(i::StoreMark::copy(self.out.classes[field.ty])),
                     },
                     ty: field.ty,
                     origin,
@@ -2260,6 +2245,7 @@ struct Function<'a, 'b> {
     chain_inputs: FxHashMap<h::ExprId, i::Expr>,
     chain_places: FxHashMap<h::ExprId, i::Place>,
     entries: Vec<Entry>,
+    cells: canoa_base::FxHashSet<h::LocalId>,
     ctx: &'b mut Module<'a>,
     body: &'a h::Body,
     spans: &'a h::BodySpans,
@@ -2336,6 +2322,7 @@ impl<'a, 'b> Function<'a, 'b> {
             chain_inputs: FxHashMap::default(),
             chain_places: FxHashMap::default(),
             entries: Vec::new(),
+            cells: lambda::cells(hir, typed, spans),
             ctx,
             body: hir,
             spans,
@@ -2360,8 +2347,12 @@ impl<'a, 'b> Function<'a, 'b> {
                 continue;
             }
             self.local_ids[id.index()] = Some(i::LocalId(self.locals.len() as u32));
+            let cell = self.cells.contains(&id);
+            let mut ty = self.ctx.type_ids[typed.locals[id].index()];
+            if cell {
+                ty = self.primitive(i::Type::Cell(ty));
+            }
             let ctx = &*self.ctx;
-            let ty = ctx.type_ids[typed.locals[id].index()];
             let unused = !typed.res.iter().any(|(_, r)| *r == Some(h::Res::Local(id)));
             let changed = hir.stmts.iter().any(|(_, stmt)| match stmt {
                 h::Stmt::Assign { place, .. } | h::Stmt::Step { place, .. } => {
@@ -2393,6 +2384,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 name: i::Name::User(ctx.hir.names.name(local.name).into()),
                 ty,
                 kind: match local.kind {
+                    _ if cell => i::LocalKind::Const,
                     h::LocalKind::Param(_) => i::LocalKind::Const,
                     h::LocalKind::Const | h::LocalKind::Bind => i::LocalKind::Const,
                     h::LocalKind::Let => i::LocalKind::Let,
@@ -2540,15 +2532,7 @@ impl<'a, 'b> Function<'a, 'b> {
             };
         }
         if let i::ExprKind::Use { how, .. } = &mut expr.kind {
-            let mark = if matches!(
-                self.ctx.out.classes[expr.ty],
-                i::TypeClass::SharedHeap | i::TypeClass::Owned
-            ) {
-                i::StoreMark::Copy(i::CopyReason::Unproved)
-            } else {
-                i::StoreMark::Plain
-            };
-            *how = i::Use::Store(mark);
+            *how = i::Use::Store(i::StoreMark::copy(self.ctx.out.classes[expr.ty]));
         }
         expr
     }
@@ -2833,9 +2817,10 @@ impl<'a, 'b> Function<'a, 'b> {
     ) -> i::Expr {
         if let Some(lambda) = self.lambda_callee(id) {
             return i::Expr {
-                kind: i::ExprKind::FnRef(i::ItemRef::Own(
-                    self.ctx.lambda_items[&(self.body_id, lambda)],
-                )),
+                kind: i::ExprKind::FnRef(
+                    i::ItemRef::Own(self.ctx.lambda_items[&(self.body_id, lambda)]),
+                    Vec::new(),
+                ),
                 ty,
                 origin,
             };
@@ -2844,7 +2829,7 @@ impl<'a, 'b> Function<'a, 'b> {
             && matches!(self.ctx.sigs.defs[&def].kind, h::DefKind::Fn { .. })
         {
             return i::Expr {
-                kind: i::ExprKind::FnRef(self.ctx.item(def)),
+                kind: i::ExprKind::FnRef(self.ctx.item(def), Vec::new()),
                 ty,
                 origin,
             };
@@ -2879,15 +2864,16 @@ impl<'a, 'b> Function<'a, 'b> {
                 _ => unreachable!("state reference"),
             },
         };
+        let steps = match root {
+            i::Root::Local(_) => self.cell_step(id),
+            i::Root::State(_) => Vec::new(),
+        };
         let raw = i::Expr {
+            ty: self.ctx.out.projected_type(actual, &steps),
             kind: i::ExprKind::Use {
-                place: i::Place {
-                    root,
-                    steps: Vec::new(),
-                },
+                place: i::Place { root, steps },
                 how: i::Use::Read,
             },
-            ty: actual,
             origin,
         };
         let raw = self.narrow_read(id, raw);
@@ -3140,13 +3126,20 @@ impl<'a, 'b> Function<'a, 'b> {
         if let Some(lambda) = self.lambda_callee(callee) {
             return self.lambda_call(lambda, args, ty, out, store, origin);
         }
-        if let Some(h::Res::Local(local)) = self.typed.res[callee]
+        let declared = match self.typed.res[callee] {
+            Some(h::Res::Def(def)) => matches!(
+                self.ctx.sigs.defs[&def].kind,
+                h::DefKind::Fn { .. } | h::DefKind::Opaque { .. }
+            ),
+            _ => false,
+        };
+        if !declared
             && matches!(
                 self.ctx.types.types[self.typed.exprs[callee]],
                 h::TypeData::Fn { .. }
             )
         {
-            return self.function_value_call(local, args, ty, out, store, origin);
+            return self.function_value_call(callee, args, ty, out, store, origin);
         }
         let def = match self.typed.res[callee] {
             Some(h::Res::Def(def)) => def,
@@ -3510,8 +3503,9 @@ impl<'a, 'b> Function<'a, 'b> {
         self.load_entries(entries, &mut access.before);
         let mut written = Vec::new();
         self.store_entries(entries, &mut written);
-        let shared = matches!(place.root, i::Root::State(_))
-            && !self.ctx.facts.free.contains(&h::FnKey::Def(callee));
+        let shared = matches!(place.steps.first(), Some(i::Step::Cell))
+            || matches!(place.root, i::Root::State(_))
+                && !self.ctx.facts.free.contains(&h::FnKey::Def(callee));
         if !shared && !matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
             access.after.extend(written);
             return i::Arg::Mut(place, i::MutPass::InPlace);
@@ -3868,15 +3862,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 }
             }),
             h::Expr::Name(_) => return self.expr_name(id, ty, origin, store),
-            h::Expr::Lambda { .. } => {
-                return i::Expr {
-                    kind: i::ExprKind::FnRef(i::ItemRef::Own(
-                        self.ctx.lambda_items[&(self.body_id, id)],
-                    )),
-                    ty,
-                    origin,
-                };
-            }
+            h::Expr::Lambda { .. } => return self.lambda_value(id, ty, out, origin),
             h::Expr::Array(parts) if matches!(self.ctx.out.types[original], i::Type::Tuple(_)) => {
                 let values = parts
                     .into_iter()
@@ -5766,8 +5752,12 @@ impl<'a, 'b> Function<'a, 'b> {
                 _ => unreachable!("a record place ends at storage"),
             }
         };
-        let steps: Vec<_> = steps
+        let cell = self
+            .cell_step(root_id)
             .into_iter()
+            .map(SourceStep::Projection);
+        let steps: Vec<_> = cell
+            .chain(steps)
             .map(|step| match step {
                 SourceStep::Projection(step) => step,
                 SourceStep::Index(index, elem_may_be_null) => {
@@ -5783,6 +5773,14 @@ impl<'a, 'b> Function<'a, 'b> {
         let mut place = i::Place { root, steps };
         check_indexed_unwraps(&mut place);
         place
+    }
+
+    /// The step from a shared variable to its value.
+    fn cell_step(&self, name: h::ExprId) -> Vec<i::Step> {
+        match self.typed.res[name] {
+            Some(h::Res::Local(local)) if self.cells.contains(&local) => vec![i::Step::Cell],
+            _ => Vec::new(),
+        }
     }
 
     fn map_entry(&self, callee: h::ExprId) -> bool {
@@ -6402,12 +6400,25 @@ impl<'a, 'b> Function<'a, 'b> {
     ) {
         match self.body.pats[pat].clone() {
             h::Pat::Bind(local) => {
+                let cell = self.cells.contains(&local);
                 let local = self.local(local);
                 if self.locals[local].kind == i::LocalKind::LoopVar {
                     self.locals[local].kind = i::LocalKind::Const;
                     self.locals[local].counter = None;
                 }
-                let value = self.store(value);
+                let mut value = self.store(value);
+                if cell {
+                    value = i::Expr {
+                        kind: i::ExprKind::Call(call(
+                            i::Callee::Intrinsic(i::Intrinsic::CellNew),
+                            vec![i::Arg::Value(value)],
+                            false,
+                            false,
+                        )),
+                        ty: self.locals[local].ty,
+                        origin,
+                    };
+                }
                 out.push(stmt(
                     i::StmtKind::Let {
                         local,
@@ -6510,7 +6521,10 @@ impl<'a, 'b> Function<'a, 'b> {
         let origin = i::Origin::Source(self.spans.stmts[id]);
         match self.body.stmts[id].clone() {
             h::Stmt::Bind { pat, init, .. } => {
-                if matches!(self.body.exprs[init], h::Expr::Lambda { .. }) {
+                if matches!(self.body.exprs[init], h::Expr::Lambda { .. })
+                    && !self.typed.lambda_values.contains(&init)
+                    && matches!(self.body.pats[pat], h::Pat::Bind(local) if self.local_ids[local.index()].is_none())
+                {
                     self.snapshot_captures(init, out, origin);
                     return;
                 }

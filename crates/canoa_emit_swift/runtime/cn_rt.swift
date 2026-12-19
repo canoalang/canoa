@@ -848,6 +848,13 @@ extension CnTuple6: CnEq where A: CnEq, B: CnEq, C: CnEq, D: CnEq, E: CnEq, F: C
     nonisolated public func cnEq(_ other: Self) -> Bool { p0.cnEq(other.p0) && p1.cnEq(other.p1) && p2.cnEq(other.p2) && p3.cnEq(other.p3) && p4.cnEq(other.p4) && p5.cnEq(other.p5) }
 }
 
+/// A local variable that function values share (VAL7). Only code of one thread reaches it: a function value
+/// runs on the main actor, and the function that made the variable runs where its caller does.
+nonisolated public final class CnVar<T>: @unchecked Sendable {
+    public var v: T
+    public init(_ v: T) { self.v = v }
+}
+
 // Four-state module storage, confined to the isolate's main actor (VAL8).
 @MainActor public final class CnCell<T> {
     private let name: String

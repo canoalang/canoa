@@ -7,6 +7,18 @@ pub(super) enum Step {
     Payload(u32, u32),
     Index,
 }
+/// The `&` places of one call or one loop, checked when the shared variables are known.
+pub(super) enum Accesses {
+    Call {
+        places: Vec<ExprId>,
+        args: Vec<ExprId>,
+    },
+    Loop {
+        over: ExprId,
+        pat: PatId,
+        body: Vec<StmtId>,
+    },
+}
 pub(super) struct LoopPlace {
     pub(super) root: Res,
     steps: Vec<Step>,
@@ -90,7 +102,7 @@ impl BodyCheck<'_, '_> {
             _ => None,
         }
     }
-    pub(super) fn check_loop_uses(&mut self, over: ExprId, pat: PatId, body: &[StmtId]) {
+    fn check_loop_uses(&mut self, over: ExprId, pat: PatId, body: &[StmtId]) {
         let Some(place) = self.loop_place(over) else {
             return;
         };
@@ -192,12 +204,15 @@ impl BodyCheck<'_, '_> {
         found
     }
 
-    /// `overlap` of values-and-ownership 4.3. The only shared roots are the top-level variables: a lambda
-    /// value that shares a local is not supported yet.
+    /// `overlap` of values-and-ownership 4.3: a shared variable overlaps itself at every part.
     fn overlap(&self, a: &LoopPlace, b: &LoopPlace) -> bool {
         a.overlaps(b)
             || a.root == b.root
-                && matches!(a.root, Res::Def(def) if matches!(self.sigs.defs[&def].kind, DefKind::Let(_)))
+                && match a.root {
+                    Res::Def(def) => matches!(self.sigs.defs[&def].kind, DefKind::Let(_)),
+                    Res::Local(local) => self.out.shared.contains(&local),
+                    _ => false,
+                }
     }
 
     /// The argument of an `&` parameter: a place of exactly the type of the parameter (types 6.4, 7.3).
@@ -244,8 +259,8 @@ impl BodyCheck<'_, '_> {
         self.write_place(value, true);
     }
 
-    /// X1 and X2: the `&` places of one call are apart, and no lambda of the call uses one.
-    pub(super) fn check_accesses(
+    /// Keeps the `&` places of a call for the checks that need the shared variables.
+    pub(super) fn call_accesses(
         &mut self,
         callee: ExprId,
         args: &[Arg],
@@ -256,8 +271,7 @@ impl BodyCheck<'_, '_> {
             Expr::Member { receiver, .. } if changes_receiver => Some(receiver),
             _ => None,
         };
-        let mut accesses: Vec<(ExprId, LoopPlace)> = Vec::new();
-        for id in receiver
+        let places: Vec<_> = receiver
             .into_iter()
             .chain(
                 args.iter()
@@ -267,7 +281,28 @@ impl BodyCheck<'_, '_> {
                         _ => None,
                     }),
             )
-        {
+            .collect();
+        if !places.is_empty() {
+            self.accesses.push(Accesses::Call {
+                places,
+                args: args.iter().map(arg_expr).collect(),
+            });
+        }
+    }
+
+    pub(super) fn check_accesses(&mut self) {
+        for accesses in std::mem::take(&mut self.accesses) {
+            match accesses {
+                Accesses::Loop { over, pat, body } => self.check_loop_uses(over, pat, &body),
+                Accesses::Call { places, args } => self.check_call_uses(places, &args),
+            }
+        }
+    }
+
+    /// X1 and X2: the `&` places of one call are apart, and no lambda of the call uses one.
+    fn check_call_uses(&mut self, places: Vec<ExprId>, args: &[ExprId]) {
+        let mut accesses: Vec<(ExprId, LoopPlace)> = Vec::new();
+        for id in places {
             let Some(place) = self.loop_place(id) else {
                 continue;
             };
@@ -299,8 +334,7 @@ impl BodyCheck<'_, '_> {
         if accesses.is_empty() {
             return;
         }
-        for argument in args {
-            let lambda = arg_expr(argument);
+        for &lambda in args {
             let Expr::Lambda { body, .. } = self.body.exprs[lambda] else {
                 continue;
             };

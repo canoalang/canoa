@@ -664,6 +664,11 @@ pub fn join<T: CnText>(values: &[T], separator: &str) -> String {
     out
 }
 
+/// The value of a variable that function values share (VAL7). The borrow ends before other code runs.
+pub fn var_get<T: Clone>(var: &std::cell::RefCell<T>) -> T {
+    var.borrow().clone()
+}
+
 /// Four-state module storage; no borrow crosses user code.
 pub struct CnCell<T> {
     name: &'static str,

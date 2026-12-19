@@ -13,6 +13,8 @@ pub enum Intrinsic {
     CoreTestFail,
     CoreTestQuote,
     CoreTestCheck,
+    /// The cell of a shared variable with its first value (VAL7).
+    CellNew,
     CoreTestFailEqual,
     CoreTrap,
     ErrorFrom,
@@ -353,6 +355,14 @@ static ARRAY_CONCAT: IntrinsicInfo = IntrinsicInfo {
     )
 };
 static CORE_TEST_CHECK: IntrinsicInfo = global("core.testCheck", &[PLAIN], Effect::MayTrap);
+static CELL_NEW: IntrinsicInfo = global(
+    "cell.new",
+    &[ParamInfo {
+        called: false,
+        stored: true,
+    }],
+    Effect::Pure,
+);
 static CORE_TEST_QUOTE: IntrinsicInfo = global("core.testQuote", &[PLAIN], Effect::Pure);
 static CORE_TEST_FAIL: IntrinsicInfo = global("core.testFail", &[PLAIN, PLAIN], Effect::Effect);
 static CORE_TEST_FAIL_EQUAL: IntrinsicInfo =
@@ -489,6 +499,7 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::CorePrint => &CORE_PRINT,
         Intrinsic::CoreAssert => &CORE_ASSERT,
         Intrinsic::CoreTestCheck => &CORE_TEST_CHECK,
+        Intrinsic::CellNew => &CELL_NEW,
         Intrinsic::CoreTestQuote => &CORE_TEST_QUOTE,
         Intrinsic::CoreTestFail => &CORE_TEST_FAIL,
         Intrinsic::CoreTestFailEqual => &CORE_TEST_FAIL_EQUAL,
@@ -562,12 +573,13 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 73] = [
+    const ALL: [Intrinsic; 74] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
         I::CoreTestQuote,
         I::CoreTestCheck,
+        I::CellNew,
         I::CoreTestFailEqual,
         I::CoreTrap,
         I::ErrorFrom,

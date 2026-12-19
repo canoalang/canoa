@@ -647,7 +647,8 @@ impl Module<'_> {
                 | i::Type::Optional(_)
                 | i::Type::Map(_, _)
                 | i::Type::Set(_)
-                | i::Type::Fn { .. } => {
+                | i::Type::Fn { .. }
+                | i::Type::Cell(_) => {
                     unreachable!(
                         "type parameters use hidden comparison and optionals have no order"
                     )

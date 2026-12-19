@@ -71,22 +71,64 @@ pub(super) fn variant_test(operand: i::Expr, variant: u32, origin: i::Origin) ->
     )
 }
 
-/// Function values have no equality; types that hold one get no helper.
-fn contains_fn(ir: &i::FileIr, ty: i::TypeId) -> bool {
-    match &ir.types[ty] {
-        i::Type::Fn { .. } => true,
-        i::Type::Optional(inner) | i::Type::Array(inner) | i::Type::Set(inner) => {
-            contains_fn(ir, *inner)
+/// The records and enums with a function value in a field: they have no equality and no `Display`.
+pub(super) fn function_types(sigs: &h::Signatures) -> canoa_base::FxHashSet<h::DefId> {
+    fn holds(ty: &h::Ty, found: &canoa_base::FxHashSet<h::DefId>) -> bool {
+        match ty {
+            h::Ty::Fn { .. } => true,
+            h::Ty::Optional(inner) | h::Ty::Array(inner) | h::Ty::Set(inner) => holds(inner, found),
+            h::Ty::Map(key, value) => holds(key, found) || holds(value, found),
+            h::Ty::Tuple(parts) => parts.iter().any(|part| holds(part, found)),
+            h::Ty::Shape(fields) => fields.iter().any(|(_, ty)| holds(ty, found)),
+            h::Ty::Named(def, args) => {
+                found.contains(def) || args.iter().any(|arg| holds(arg, found))
+            }
+            _ => false,
         }
-        i::Type::Map(key, value) => contains_fn(ir, *key) || contains_fn(ir, *value),
-        i::Type::Tuple(parts) | i::Type::Shape { args: parts, .. } => {
-            parts.iter().any(|part| contains_fn(ir, *part))
+    }
+    let mut found = canoa_base::FxHashSet::default();
+    loop {
+        let before = found.len();
+        for (&def, sig) in &sigs.defs {
+            let held = match &sig.kind {
+                h::DefKind::Record { fields, .. } => {
+                    fields.iter().any(|field| holds(&field.ty, &found))
+                }
+                h::DefKind::Enum { variants, .. } => variants
+                    .iter()
+                    .flat_map(|variant| &variant.fields)
+                    .any(|field| holds(&field.ty, &found)),
+                _ => false,
+            };
+            if held {
+                found.insert(def);
+            }
         }
-        _ => false,
+        if found.len() == before {
+            return found;
+        }
     }
 }
 
 impl Module<'_> {
+    /// Function values have no equality; types that hold one get no helper.
+    fn contains_fn(&self, ty: i::TypeId) -> bool {
+        match &self.out.types[ty] {
+            i::Type::Fn { .. } => true,
+            i::Type::Optional(inner) | i::Type::Array(inner) | i::Type::Set(inner) => {
+                self.contains_fn(*inner)
+            }
+            i::Type::Map(key, value) => self.contains_fn(*key) || self.contains_fn(*value),
+            i::Type::Tuple(parts) | i::Type::Shape { args: parts, .. } => {
+                parts.iter().any(|part| self.contains_fn(*part))
+            }
+            i::Type::Named { decl, args } => {
+                self.function_types.contains(&self.decl_order[decl.index()])
+                    || args.iter().any(|arg| self.contains_fn(*arg))
+            }
+            _ => false,
+        }
+    }
     pub(super) fn prepare_equality(&mut self, source_items: u32) {
         // Named helpers stand with their declaration, including types only used
         // by another field. Structural helpers follow all source items.
@@ -102,7 +144,7 @@ impl Module<'_> {
             .map(|(ty, kind)| (ty, kind.clone()))
             .collect();
         for (ty, kind) in types {
-            if contains_fn(&self.out, ty) {
+            if self.contains_fn(ty) {
                 continue;
             }
             let reference = match kind {

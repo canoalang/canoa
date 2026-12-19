@@ -95,6 +95,12 @@ pub struct BodyTypes {
     pub type_args: FxHashMap<ExprId, Vec<TypeId>>,
     /// What each name, member, variant and call resolves to.
     pub res: IdVec<ExprId, Option<Res>>,
+    /// The lambdas that are function values: something other than a call uses them (VAL7).
+    pub lambda_values: canoa_base::FxHashSet<ExprId>,
+    /// The function values that the body calls or passes to a call, each with its variable if it has one.
+    pub called_values: Vec<(ExprId, Option<LocalId>)>,
+    /// The local `let`s that a lambda shares with the code around it (VAL1).
+    pub shared: canoa_base::FxHashSet<LocalId>,
     pub cfg: Cfg,
 }
 
@@ -625,8 +631,12 @@ impl<'a> Checker<'a> {
             check.expr(body.root, expected)
         };
         check.settle_types();
+        check.find_lambda_values();
+        check.find_called_values();
         check.run_narrow();
         check.check_matches();
+        check.check_lambda_names();
+        check.check_accesses();
         let found = check.out.exprs[body.root];
         let incomplete_body = item.is_some_and(|item| {
             let span = self.hir.index.items[item];
@@ -732,14 +742,37 @@ impl<'a> Checker<'a> {
                         self.hir.index.items[item.expect("a declaration")].start <= span.start
                             && span.start < self.hir.index.items[item.expect("a declaration")].end
                     });
+            let yes = gates.push(Gate::True);
+            let called = &check.out.called_values;
             let mut fact_params: Vec<_> = body
                 .params
                 .iter()
-                .map(|_| ParamLocal::Data {
-                    every: no,
-                    some: no,
+                .map(|param| {
+                    if let Pat::Bind(local) = body.pats[*param]
+                        && matches!(
+                            check.table.values[check.out.locals[local]],
+                            TypeData::Fn { .. }
+                        )
+                    {
+                        ParamLocal::Function {
+                            kept: yes,
+                            called: called.iter().any(|(_, value)| *value == Some(local)),
+                        }
+                    } else {
+                        ParamLocal::Data {
+                            every: no,
+                            some: no,
+                        }
+                    }
                 })
                 .collect();
+            let unknown = called.iter().any(|(_, value)| {
+                !value.is_some_and(|callee| {
+                    body.params.iter().any(
+                        |param| matches!(body.pats[*param], Pat::Bind(local) if local == callee),
+                    )
+                })
+            });
             if body.self_local.is_some() {
                 fact_params.insert(
                     0,
@@ -758,7 +791,7 @@ impl<'a> Checker<'a> {
                 const_reads: check.const_reads.clone(),
                 calls: check.calls.clone(),
                 w1_pairs: Vec::new(),
-                unknown: no,
+                unknown: if unknown { yes } else { no },
                 spawns: false,
                 copies: Vec::new(),
                 public: false,
@@ -851,6 +884,9 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         narrowed_variants: FxHashMap::default(),
         pattern_fields: FxHashMap::default(),
         locals,
+        lambda_values: canoa_base::FxHashSet::default(),
+        shared: canoa_base::FxHashSet::default(),
+        called_values: Vec::new(),
         type_args: FxHashMap::default(),
         res,
         cfg: Cfg { blocks, entry },
@@ -1225,6 +1261,7 @@ struct BodyCheck<'a, 'b> {
     changed: Vec<bool>,
     inferred_initializers: Vec<Option<ExprId>>,
     local_lambdas: FxHashMap<LocalId, ExprId>,
+    accesses: Vec<loops::Accesses>,
     /// Arguments of the prelude parameters declared `@called` (VAL7).
     called: canoa_base::FxHashSet<ExprId>,
     /// The result type that each `return` and `try` of a lambda leaves with.
@@ -1336,6 +1373,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             changed: vec![false; n],
             inferred_initializers,
             local_lambdas,
+            accesses: Vec::new(),
             called: canoa_base::FxHashSet::default(),
             lambda_exits: FxHashMap::default(),
             lambda: None,
@@ -1871,7 +1909,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let ty = if matches!(self.table.values[ty], TypeData::Fn { .. })
             && self.callee != Some(id)
-            && !matches!(self.body.exprs[id], Expr::Lambda { .. })
+            && match self.out.res[id] {
+                Some(Res::Def(def)) => {
+                    matches!(self.sigs.defs[&def].kind, DefKind::Fn { .. })
+                }
+                Some(Res::EnumFrom(_)) => true,
+                _ => false,
+            }
             && !self.function_value_name(id)
         {
             if self.out.res[id].is_some_and(|res| matches!(res, Res::Def(def) if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { type_params, intrinsic: None, .. } if !type_params.is_empty()))) && expected.is_none() {
@@ -3860,6 +3904,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.event(id, EventKind::Call);
         result
     }
+    /// A call resolves to its function, but a function that the call gives is another one.
+    fn resolve_call(&mut self, id: ExprId, callee: ExprId, result: TypeId) {
+        if !matches!(self.table.values[result], TypeData::Fn { .. }) {
+            self.out.res[id] = self.out.res[callee];
+        }
+    }
     fn call(
         &mut self,
         callee: ExprId,
@@ -4229,7 +4279,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     }
                 }
             }
-            self.out.res[id] = self.out.res[callee];
+            self.resolve_call(id, callee, result);
             self.event(id, EventKind::Call);
             return result;
         }
@@ -4491,7 +4541,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
             )
         });
-        self.check_accesses(
+        self.call_accesses(
             callee,
             &args,
             param_sigs.unwrap_or_default(),
@@ -4508,7 +4558,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 "This always traps with `division by zero`.",
             );
         }
-        self.out.res[id] = self.out.res[callee];
+        self.resolve_call(id, callee, result);
         self.event(id, EventKind::Call);
         if invalid_result {
             self.table.put(TypeData::Error)
@@ -5584,9 +5634,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 };
                 if self.typing.replay.is_some() {
                     self.bind(pat, element, None);
-                    if in_place {
-                        self.check_loop_uses(over, pat, &body);
-                    }
                     return false;
                 }
                 self.loops.push(label);
@@ -5594,7 +5641,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.bind(pat, element, None);
                 self.block(&body, false);
                 if in_place {
-                    self.check_loop_uses(over, pat, &body);
+                    self.accesses
+                        .push(loops::Accesses::Loop { over, pat, body });
                     if self.entry_place(over) {
                         self.diagnostics.push(unsupported(
                             self.spans.exprs[over],

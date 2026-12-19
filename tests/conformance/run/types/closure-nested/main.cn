@@ -1,0 +1,84 @@
+type Point = { x: int, y: int }
+impl Point {
+  fn move(&self, by: int) { self.x += by; self.y -= by }
+}
+type Shape = { at: Point, marks: int[], label: string? }
+
+fn bump(&n: int, &marks: int[]) { n += 1; marks.push(n) }
+fn run(f: () => void) { f() }
+fn twice(f: () => void): () => void {
+  return () => {
+    f()
+    f()
+  }
+}
+
+export fn main() {
+  // A lambda in a lambda shares the same variable.
+  let count = 0
+  const outer = () => {
+    const inner = () => { count += 1 }
+    run(inner)
+    run(() => { count += 10 })
+    return inner
+  }
+  const again = outer()
+  again()
+  run(twice(again))
+  print(count)
+
+  // A direct lambda makes a value for each element, and shares the variable around it.
+  let total = 0
+  let adders: string[] = []
+  const makers = [1, 2, 3].map((n) => {
+    let uses = 0
+    return (by: int) => {
+      uses += 1
+      total += n * by
+      return uses
+    }
+  })
+  makers.forEach((add, i) => {
+    adders.push(`${add(i + 1)}${add(0)}`)
+  })
+  print(`${adders.join(" ")} ${total}`)
+
+  // Parts of a shared record: fields, methods, `&` arguments, elements and null.
+  let shape: Shape = { at: { x: 1, y: 2 }, marks: [5], label: null }
+  const before = shape
+  const change = () => {
+    shape.at.move(3)
+    let x = shape.at.x
+    bump(&x, &shape.marks)
+    shape.at.x = x
+    shape.marks[0] += 100
+    shape.label ??= "new"
+  }
+  run(change)
+  const middle = shape.at
+  run(change)
+  print(`${before} ${middle}`)
+  print(shape)
+  for (&mark of shape.marks) { mark *= 2 }
+  for (const [i, mark] of shape.marks.entries()) { print(`${i}:${mark}`) }
+
+  // An optional shared variable: a value read once keeps its fact.
+  let last: Point? = null
+  const set = (x: int) => { last = { x, y: -x } }
+  print(last == null)
+  set(4)
+  const now = last
+  if (now != null) { print(now.x + now.y) }
+  print(last?.x ?? 0)
+  run(() => { last = null })
+  print(last?.x ?? 0)
+
+  // A change after the lambda is made, and a lambda in a loop.
+  let step = 1
+  let log: int[] = []
+  for (const round of 0..<3) {
+    run(() => { log.push(step * 10 + round) })
+    step += 1
+  }
+  print(log)
+}

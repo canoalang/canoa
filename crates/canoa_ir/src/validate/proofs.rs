@@ -130,7 +130,10 @@ impl<'a> Proofs<'a> {
         if let Some(&path) = self.roots.get(&root) {
             return path;
         }
-        let shared = matches!(root, Root::State(reference) if self.state(reference).0);
+        let shared = match root {
+            Root::State(reference) => self.state(reference).0,
+            Root::Local(_) => matches!(self.ir.types[self.root_type(root)], Type::Cell(_)),
+        };
         let path = self.nodes.len();
         self.nodes.push(Node {
             root,
@@ -144,6 +147,7 @@ impl<'a> Proofs<'a> {
         path
     }
     fn copied_path(&mut self, value: &Expr) -> Option<Path> {
+        let value = in_cell(value);
         let ExprKind::Use { place, .. } = &value.kind else {
             return None;
         };
@@ -524,6 +528,7 @@ impl<'a> Proofs<'a> {
         }
     }
     fn stored_facts(&mut self, dest: Path, value: &Expr, facts: &mut Vec<(Path, Version)>) {
+        let value = in_cell(value);
         if let ExprKind::Use { place, .. } = &value.kind
             && !place
                 .steps
@@ -841,7 +846,7 @@ impl<'a> Proofs<'a> {
                 Step::Unwrap { proved: true } => {
                     self.require_present(tracked.then_some(path), origin)
                 }
-                Step::Unwrap { proved: false } => {}
+                Step::Unwrap { proved: false } | Step::Cell => {}
             }
             ty = self.ir.projected_type(ty, std::slice::from_ref(step));
         }
@@ -1459,6 +1464,16 @@ pub(super) fn validate(ir: &FileIr) {
             }
             _ => {}
         }
+    }
+}
+
+/// The value that a new cell holds: a place in the cell has the facts of the value.
+fn in_cell(value: &Expr) -> &Expr {
+    match &value.kind {
+        ExprKind::Call(call) if matches!(call.callee, Callee::Intrinsic(Intrinsic::CellNew)) => {
+            call.args[0].as_value().expect("the value of a cell")
+        }
+        _ => value,
     }
 }
 
