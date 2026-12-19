@@ -31,30 +31,40 @@ pub(crate) fn run(ir: &mut i::FileIr, target: Target) {
         if func.native.is_none() {
             continue;
         }
-        let (ty, _) = checks.ir.native_result(func.result);
-        let top = match checks.ir.types[ty] {
-            i::Type::Optional(inner) => inner,
-            _ => ty,
-        };
-        if checks.leaf(top) || !checks.needs(ty) {
-            continue;
-        }
+        let (ty, _) = checks.ir.native_result(func);
+        let params: Vec<_> = func
+            .params
+            .iter()
+            .filter(|param| param.mode == i::ParamMode::Mut)
+            .map(|param| (param.local, func.locals[param.local].ty))
+            .collect();
         let origin = checks.ir.items[index].origin;
-        let item = checks.function(ty);
+        // An `&` parameter holds a value of the native code after the call.
+        let mut stmts = Vec::new();
+        for (local, ty) in params {
+            if target_stores(target) || !checks.converted(ty) {
+                stmts.extend(checks.part(read(local, ty, origin), origin));
+            }
+        }
+        let result = !checks.converted(ty) && checks.needs(ty);
+        let item = result.then(|| checks.function(ty));
         let i::ItemKind::Fn(func) = &mut checks.ir.items[index].kind else {
             unreachable!()
         };
-        let value = func.locals.push(i::Local {
-            name: i::Name::Made(i::MadeName::DerivedValue),
-            ty,
-            kind: i::LocalKind::Temp,
-            repr: i::LocalRepr::Plain,
-            changed: false,
-            unused: false,
-            counter: None,
-            origin,
-        });
-        func.body.stmts = vec![invoke(item, read(value, ty, origin), origin)];
+        if let Some(item) = item {
+            let value = func.locals.push(i::Local {
+                name: i::Name::Made(i::MadeName::DerivedValue),
+                ty,
+                kind: i::LocalKind::Temp,
+                repr: i::LocalRepr::Plain,
+                changed: false,
+                unused: false,
+                counter: None,
+                origin,
+            });
+            stmts.push(invoke(item, read(value, ty, origin), origin));
+        }
+        func.body.stmts = stmts;
     }
     let origin = i::Origin::Made(Span::default());
     while let Some(ty) = checks.pending.pop() {
@@ -63,6 +73,12 @@ pub(crate) fn run(ir: &mut i::FileIr, target: Target) {
         func.body.stmts = checks.parts(&mut func.locals, ty, origin);
         checks.ir.items[item.index()].kind = i::ItemKind::Fn(func);
     }
+}
+
+/// Whether the native code stores the new value of every `&` parameter itself (VAL6). The printer of the other targets
+/// takes such a value back, and converts it as it converts a result.
+fn target_stores(target: Target) -> bool {
+    matches!(target, Target::Rust | Target::Swift)
 }
 
 fn head(ty: i::TypeId, index: u32, origin: i::Origin) -> i::Func {
@@ -120,6 +136,14 @@ impl Checks<'_> {
             i::Type::Char => matches!(self.target, Target::Ts | Target::Kotlin),
             _ => false,
         }
+    }
+
+    /// Whether the conversion at the top of a value checks all of it.
+    fn converted(&self, ty: i::TypeId) -> bool {
+        self.leaf(match self.ir.types[ty] {
+            i::Type::Optional(inner) => inner,
+            _ => ty,
+        })
     }
 
     /// Whether a part of the value has a check. A function value below the top has none.

@@ -188,7 +188,8 @@ pub fn byte_type(types: &IdVec<TypeId, Type>) -> TypeId {
 impl FileIr {
     /// The type of the value that native code returns for the result of an `extern fn`, and whether a failure of the
     /// native code becomes an `Err`: `T` and `true` for `Result<T, Error>` (ERR5).
-    pub fn native_result(&self, result: TypeId) -> (TypeId, bool) {
+    pub fn native_result(&self, func: &Func) -> (TypeId, bool) {
+        let result = func.native_back().map_or(func.result, |back| back.result);
         let made = |ty: TypeId, name| match &self.types[ty] {
             Type::Named { decl, args } if self.decls[*decl].name == Name::Made(name) => {
                 Some(&args[..])
@@ -468,7 +469,10 @@ impl FileIr {
 
     /// Whether TypeScript and Kotlin pass an `&` value of the type by itself (VAL6).
     pub fn passes_itself(&self, ty: TypeId) -> bool {
-        (matches!(self.types[ty], Type::Array(_)) || self.record_fields(ty).is_some())
+        (matches!(
+            self.types[ty],
+            Type::Array(_) | Type::Map(..) | Type::Set(_)
+        ) || self.record_fields(ty).is_some())
             && self.classes[ty] != TypeClass::Plain
     }
 
@@ -1011,14 +1015,30 @@ pub struct Func {
     pub isolation: Isolation,
     /// Kotlin `inline fun` (TGT5).
     pub kotlin_inline: bool,
-    /// An `extern fn` with its inline text for each target (index `Target as usize`); the body is empty (FFI2).
-    pub native: Option<Box<[Option<RawText>; 4]>>,
+    /// An `extern fn`; the body holds only the checks of the values of the native code (FFI2).
+    pub native: Option<Box<Native>>,
     pub owner: Option<DeclId>,
     pub method: bool,
     /// Parameters first, then the other locals of the item in IR order.
     pub locals: IdVec<LocalId, Local>,
     pub labels: IdVec<LabelId, Name>,
     pub body: Block,
+}
+
+/// The native side of an `extern fn` (FFI2).
+#[derive(Clone, Debug)]
+pub struct Native {
+    /// The inline text for each target (index `Target as usize`).
+    pub texts: [Option<RawText>; 4],
+    /// Set by `legalize` when the function returns the values of its `&` parameters (VAL6).
+    pub back: Option<NativeBack>,
+}
+
+/// The positions of the parameters that the function gives back, and its result without them.
+#[derive(Clone, Debug)]
+pub struct NativeBack {
+    pub params: Vec<usize>,
+    pub result: TypeId,
 }
 
 /// Target text, byte for byte (FFI3).
@@ -1044,7 +1064,12 @@ impl Func {
 
     /// The inline text of an `extern fn` for one target.
     pub fn inline_text(&self, target: Target) -> Option<&RawText> {
-        self.native.as_ref()?[target.index()].as_ref()
+        self.native.as_ref()?.texts[target.index()].as_ref()
+    }
+
+    /// What an `extern fn` gives back beside its result.
+    pub fn native_back(&self) -> Option<&NativeBack> {
+        self.native.as_ref()?.back.as_ref()
     }
 
     /// The names of its dictionaries in a body with the same type parameters, for TypeScript and

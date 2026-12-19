@@ -29,12 +29,6 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
                 let at = DeclPart::ParamType(i as u32);
                 if let Some(message) = no_native_form(&param.ty, sigs) {
                     refuse(at, "boundary-type", message);
-                } else if param.written == Written::Mut {
-                    refuse(
-                        at,
-                        "not-supported-yet",
-                        later("An `&` parameter of an `extern fn`"),
-                    );
                 } else if holds(&param.ty, sigs, &|ty| matches!(ty, Ty::Fn { .. })) {
                     refuse(
                         at,

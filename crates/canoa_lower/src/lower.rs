@@ -801,23 +801,22 @@ fn raw_text(text: &h::RawText) -> i::RawText {
     }
 }
 /// An `extern fn` of another module: its targets with an inline text.
-fn native_head(targets: &[canoa_base::Target]) -> Box<[Option<i::RawText>; 4]> {
-    canoa_base::Target::ALL
-        .map(|target| {
-            targets.contains(&target).then(|| i::RawText {
-                text: "".into(),
-                origin: i::Origin::Made(Span::default()),
-            })
+fn native_head(targets: &[canoa_base::Target]) -> Box<i::Native> {
+    let texts = canoa_base::Target::ALL.map(|target| {
+        targets.contains(&target).then(|| i::RawText {
+            text: "".into(),
+            origin: i::Origin::Made(Span::default()),
         })
-        .into()
+    });
+    Box::new(i::Native { texts, back: None })
 }
 /// The inline text of each target of an `extern fn`.
-fn native_texts(entries: &[h::RawText]) -> Box<[Option<i::RawText>; 4]> {
+fn native_texts(entries: &[h::RawText]) -> Box<i::Native> {
     let mut texts = [const { None }; 4];
     for entry in entries {
         texts[entry.target.index()] = Some(raw_text(entry));
     }
-    texts.into()
+    Box::new(i::Native { texts, back: None })
 }
 fn stmt(kind: i::StmtKind, origin: i::Origin) -> i::Stmt {
     i::Stmt {

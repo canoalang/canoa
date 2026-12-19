@@ -1,0 +1,18 @@
+// The host form of `&` parameters: the hand-written functions have the native signatures of interop, section 9.2.
+extern fn push(&xs: int[], value: int)
+extern fn bump(&n: int)
+extern fn take(&stock: int, count: int): bool
+extern fn append(&text: string, part: string)
+extern fn spoil(&ids: int[])
+
+export fn main() {
+  let xs = [1]
+  push(&xs, 2)
+  let n = 4
+  bump(&n)
+  let text = "a"
+  append(&text, "b")
+  print(`${xs} ${n} ${text} ${take(&n, 3)} ${n}`)
+  spoil(&xs)
+  print(xs)
+}

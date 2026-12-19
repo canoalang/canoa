@@ -1588,7 +1588,7 @@ impl<'a> Body<'a> {
     /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
     /// host function, in the entry conversion of the result (interop, sections 3.3 and 9.4).
     fn native_body(&self, w: &mut CodeWriter) {
-        let (value, fails) = self.m.ir.native_result(self.func.result);
+        let (value, fails) = self.m.ir.native_result(self.func);
         let int_in = self.m.rt("int_in");
         let converted = match self.ty(value) {
             Type::Int => format!("{int_in}(cn_v)"),

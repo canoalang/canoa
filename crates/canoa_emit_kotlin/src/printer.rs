@@ -885,23 +885,8 @@ impl Printer<'_> {
     /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
     /// host function, in the entry conversion of the result (interop, sections 3.3 and 9.4).
     fn native_body(&self, w: &mut CodeWriter, fx: Fx<'_>, func: &Func) {
-        let (value, fails) = self.ir.native_result(func.result);
-        let (optional, ty) = match self.ty(value) {
-            Type::Optional(inner) => (true, self.ty(*inner)),
-            ty => (false, ty),
-        };
-        let (head, tail) = match (ty, optional) {
-            (Type::Int, false) => ("cnIntIn", ""),
-            (Type::Int, true) => ("", "?.let { cnIntIn(it) }"),
-            (Type::Char, false) => ("cnCharFrom((", ").toLong())"),
-            (Type::Char, true) => ("", "?.let { cnCharFrom(it.toLong()) }"),
-            _ => ("", ""),
-        };
-        match ty {
-            Type::Int => self.need(ENTRY),
-            Type::Char => self.need(INT),
-            _ => {}
-        }
+        let (value, fails) = self.ir.native_result(func);
+        let void = self.is(value, &Type::Void);
         let text = |w: &mut CodeWriter| match func.inline_text(Target::Kotlin) {
             Some(text) => w.mapped(text.origin, |w| w.text(&text.text)),
             None => {
@@ -913,59 +898,164 @@ impl Printer<'_> {
                 w.text(&format!("cn_h_{}({})", raw(&func.name), args.join(", ")));
             }
         };
+        let back = self.native_back(func);
+        let built = |ty| self.is(ty, &Type::String);
+        // The values that the native code gives: the result, and the new values that stand in no builder (VAL6).
+        let fields = self.native_fields(func);
+        let field = |name: &str| match fields.len() {
+            1 => "cn_v".to_string(),
+            _ => format!("cn_r.{name}"),
+        };
+        let given = |value: Option<String>| {
+            let values: Vec<_> = value
+                .into_iter()
+                .chain(back.iter().map(|(_, name, ty)| {
+                    if built(*ty) {
+                        format!("{name}.toString()")
+                    } else {
+                        name.clone()
+                    }
+                }))
+                .collect();
+            match &values[..] {
+                [] => String::new(),
+                [value] => format!("return {value}"),
+                _ => format!("return CnTuple{}({})", values.len(), values.join(", ")),
+            }
+        };
+        let call = |w: &mut CodeWriter, done: &dyn Fn(String) -> String| {
+            match &fields[..] {
+                [] if !fails && back.is_empty() && func.body.stmts.is_empty() => {
+                    w.text("return ");
+                    return text(w);
+                }
+                [] => {}
+                [(_, ty)] => w.text(&format!("val cn_v: {ty} = ")),
+                _ => w.text(&format!("val cn_r: cn_holder_{} = ", raw(&func.name))),
+            }
+            text(w);
+            for (index, name, ty) in &back {
+                if !built(*ty) {
+                    w.newline();
+                    w.text(&format!(
+                        "val {name}: {} = {}",
+                        self.type_name(self.ty(*ty)),
+                        self.native_converted(*ty, &field(&format!("p{index}")))
+                    ));
+                }
+            }
+            if fields.len() > 1 && !void {
+                w.newline();
+                w.text("val cn_v = cn_r.result");
+            }
+            self.stmts(w, fx, &func.body);
+            let value = if void {
+                "Unit".into()
+            } else {
+                self.native_converted(value, "cn_v")
+            };
+            let done = done(value);
+            if !done.is_empty() {
+                w.newline();
+                w.text(&done);
+            }
+        };
         w.indented(|w| {
             w.newline();
             w.text("cnFlush()");
+            for (_, name, ty) in &back {
+                if built(*ty) {
+                    w.newline();
+                    w.text(&format!("val {name} = StringBuilder({name})"));
+                }
+            }
             w.newline();
-            let checks = !func.body.stmts.is_empty();
-            // The value stands in a local while its parts are checked.
-            let checked = |w: &mut CodeWriter| {
-                let ty = self.type_name(self.ty(value));
-                w.text(&format!("val cn_v: {ty} = "));
-                text(w);
-                self.stmts(w, fx, &func.body);
-                w.newline();
-            };
-            if checks && !fails {
-                checked(w);
-                return w.text("return cn_v");
-            }
             if !fails {
-                w.text(&format!("return {head}("));
-                text(w);
-                return w.text(&format!("){tail}"));
+                return call(w, &|value| given((!void).then_some(value)));
             }
-            let value_type = self.type_name(ty);
-            let optional = if optional { "?" } else { "" };
-            let types = format!("<{value_type}{optional}, CnError>");
+            let types = format!("<{}, CnError>", self.type_name(self.ty(value)));
             w.text("try {");
             w.indented(|w| {
                 w.newline();
-                if *ty == Type::Void {
-                    text(w);
-                    w.newline();
-                    return w.text(&format!("return Result.Ok{types}(Unit)"));
-                }
-                if checks {
-                    checked(w);
-                    return w.text(&format!("return Result.Ok{types}(cn_v)"));
-                }
-                w.text(&format!("return Result.Ok{types}({head}("));
-                text(w);
-                w.text(&format!("){tail})"));
+                call(w, &|value| {
+                    given(Some(format!("Result.Ok{types}({value})")))
+                });
             });
             w.newline();
             w.text("} catch (cn_e: Exception) {");
             w.indented(|w| {
                 w.newline();
-                w.text(&format!("return Result.Err{types}(cnError(cn_e))"));
+                w.text(&given(Some(format!("Result.Err{types}(cnError(cn_e))"))));
             });
             w.newline();
             w.text("}");
         });
         w.newline();
         w.text("}");
+        if fields.len() > 1 {
+            // A host function makes the holder; an inline text stands beside it.
+            let visibility = if func.is_hosted(Target::Kotlin) {
+                ""
+            } else {
+                visibility(func.vis)
+            };
+            let fields: Vec<_> = fields
+                .iter()
+                .map(|(name, ty)| format!("@JvmField val {name}: {ty}"))
+                .collect();
+            w.newline();
+            w.newline();
+            w.text(&format!(
+                "{visibility}class cn_holder_{}({})",
+                raw(&func.name),
+                fields.join(", ")
+            ));
+        }
     }
+
+    /// The position, the name and the type of each parameter that an `extern fn` gives back.
+    fn native_back(&self, func: &Func) -> Vec<(usize, String, TypeId)> {
+        let back = func.native_back().into_iter();
+        back.flat_map(|back| &back.params)
+            .map(|&index| {
+                let local = &func.locals[func.params[index].local];
+                (index, spell(&local.name), local.ty)
+            })
+            .collect()
+    }
+
+    /// The names and the types of the values that the native code of an `extern fn` gives.
+    fn native_fields(&self, func: &Func) -> Vec<(String, String)> {
+        let (value, _) = self.ir.native_result(func);
+        let name = |ty| self.type_name(self.ty(ty));
+        let result = (!self.is(value, &Type::Void)).then(|| ("result".into(), name(value)));
+        let back = self.native_back(func).into_iter();
+        let back = back.filter(|(_, _, ty)| !self.is(*ty, &Type::String));
+        let back = back.map(|(index, _, ty)| (format!("p{index}"), name(ty)));
+        result.into_iter().chain(back).collect()
+    }
+
+    /// The native value `from` with the check at its top (interop, section 9.4).
+    fn native_converted(&self, ty: TypeId, from: &str) -> String {
+        let (optional, ty) = match self.ty(ty) {
+            Type::Optional(inner) => (true, self.ty(*inner)),
+            ty => (false, ty),
+        };
+        let (part, checked) = match ty {
+            Type::Int => (ENTRY, "cnIntIn(it)"),
+            Type::Char => (INT, "cnCharFrom(it.toLong())"),
+            _ => return from.into(),
+        };
+        self.need(part);
+        if optional {
+            format!("{from}?.let {{ {checked} }}")
+        } else {
+            checked
+                .replace("it.", &format!("{from}."))
+                .replace("(it)", &format!("({from})"))
+        }
+    }
+
     fn func_scoped(&self, w: &mut CodeWriter, func: &Func) {
         if func.vis == Vis::Public && !func.is_hosted(Target::Kotlin) {
             // The native entry (CD-interop-37): the entry conversions, the catch of `cnEntry`, then the body.
@@ -1289,7 +1379,7 @@ impl Printer<'_> {
         let element = &fx.locals[local];
         let name = spell(&element.name);
         self.label(w, fx, label);
-        if self.native_mut(element.ty) {
+        if self.ir.passes_itself(element.ty) {
             w.text(&format!("for ({name} in "));
             self.expr(w, fx, over);
             w.text(") ");
@@ -1329,11 +1419,6 @@ impl Printer<'_> {
         });
         w.newline();
         w.text("}");
-    }
-
-    fn native_mut(&self, ty: TypeId) -> bool {
-        (matches!(self.ty(ty), Type::Array(_)) || self.ir.record_fields(ty).is_some())
-            && self.ir.classes[ty] != canoa_ir::TypeClass::Plain
     }
 
     fn if_stmt(&self, w: &mut CodeWriter, fx: Fx<'_>, cond: &Expr, then: &Block, els: &Block) {
@@ -1459,8 +1544,11 @@ impl Printer<'_> {
                 w.text(&format!(" {receiver}.{field} = cn_v.{field};"));
             }
         } else {
-            debug_assert!(matches!(self.ty(ty), Type::Array(_)));
-            w.text(&format!(" {receiver}.clear(); {receiver}.addAll(cn_v)"));
+            let add = match self.ty(ty) {
+                Type::Map(..) => "putAll",
+                _ => "addAll",
+            };
+            w.text(&format!(" {receiver}.clear(); {receiver}.{add}(cn_v)"));
         }
         w.text(" }");
     }

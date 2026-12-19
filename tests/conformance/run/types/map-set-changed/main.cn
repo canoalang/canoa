@@ -1,0 +1,44 @@
+// An `&` map or set is changed in place, also by an assignment of the whole value (VAL6).
+fn add(&names: Map<string, int>, &seen: Set<int>, value: int) {
+  names.set(`k${value}`, value)
+  seen.add(value)
+}
+
+fn replace(&names: Map<string, int>, &seen: Set<int>) {
+  let other = Map<string, int>()
+  other.set("new", 1)
+  names = other
+  names.set("more", 2)
+  seen = Set([7, 8])
+}
+
+fn take(&names: Map<string, int>): int {
+  const size = names.size
+  names.clear()
+  return size
+}
+
+export fn main() {
+  let names = Map<string, int>()
+  let seen = Set<int>()
+  add(&names, &seen, 1)
+  add(&names, &seen, 2)
+  print(`${names} ${seen}`)
+  replace(&names, &seen)
+  print(`${names} ${seen}`)
+  print(take(&names))
+  print(names.size)
+
+  let tables = [Map<string, int>(), Map<string, int>()]
+  let i = 0
+  for (&table of tables) {
+    table.set("i", i)
+    i += 1
+  }
+  print(tables)
+  for (&table of tables) {
+    table = Map<string, int>()
+    table.set("again", 3)
+  }
+  print(tables)
+}

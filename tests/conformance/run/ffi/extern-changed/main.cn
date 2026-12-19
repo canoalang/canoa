@@ -1,0 +1,99 @@
+// An `&` parameter of an `extern fn`: a record or a collection changes in place; another type has the form of VAL6.
+export type Point = { x: int, label: string }
+export enum Light {
+  Red,
+  Green,
+}
+
+extern fn fill(&xs: int[], &at: Point, &names: Map<string, int>): int {
+  ts`(xs.push(3), at.x += 1, names.set("z", 9), xs.length)`
+  rust`{ xs.push(3); at.x += 1; names.set("z".to_string(), 9); xs.len() as i64 }`
+  swift`fillAll(&xs, &at, &names)`
+  kotlin`run { xs.add(3L); at.x += 1L; names["z"] = 9L; xs.size.toLong() }`
+}
+extern fn bump(&n: int) {
+  ts`n + 1`
+  rust`*n += 1`
+  swift`n += 1`
+  kotlin`n + 1L`
+}
+extern fn take(&stock: int, count: int): bool {
+  ts`{ result: stock >= count, p0: stock >= count ? stock - count : stock }`
+  rust`{ let ok = *stock >= count; if ok { *stock -= count; } ok }`
+  swift`takeFrom(&stock, count)`
+  kotlin`cn_holder_take(stock >= count, if (stock >= count) stock - count else stock)`
+}
+extern fn swap(&left: string, &right: string) {
+  ts`{ p0: right, p1: left }`
+  rust`std::mem::swap(left, right)`
+  swift`Swift.swap(&left, &right)`
+  kotlin`run { val old = left.toString(); left.setLength(0); left.append(right); right.setLength(0); right.append(old) }`
+}
+extern fn append(&text: string, part: string): int {
+  ts`{ result: text.length, p0: text + part }`
+  rust`{ let old = text.len() as i64; text.push_str(part); old }`
+  swift`appendTo(&text, part)`
+  kotlin`run { val old = text.length.toLong(); text.append(part); old }`
+}
+extern fn change(&light: Light, &maybe: int?, &pair: [int, string]) {
+  ts`{ p0: "Green", p1: maybe === undefined ? 5 : null, p2: [pair[0] * 2, "new"] }`
+  rust`{ *light = Light::Green; *maybe = if maybe.is_none() { Some(5) } else { None }; *pair = (pair.0 * 2, "new".to_string()) }`
+  swift`changeAll(&light, &maybe, &pair)`
+  kotlin`cn_holder_change(Light.Green, if (maybe == null) 5L else null, CnTuple2(pair.v0 * 2L, "new"))`
+}
+extern fn parse(&count: int, text: string): Result<int, Error> {
+  ts`{ result: JSON.parse(text) as number, p0: count + 1 }`
+  rust`text.parse::<i64>().inspect(|_| *count += 1)`
+  swift`parseInt(&count, text)`
+  kotlin`cn_holder_parse(text.toLong(), count + 1L)`
+}
+
+let shared = 10
+
+export fn main() {
+  let xs = [1, 2]
+  let at: Point = { x: 4, label: "p" }
+  let names = Map<string, int>()
+  print(fill(&xs, &at, &names))
+  print(xs)
+  print(at)
+  print(names)
+
+  let n = 1
+  bump(&n)
+  bump(&xs[0])
+  bump(&at.x)
+  bump(&shared)
+  print(`${n} ${xs} ${at.x} ${shared}`)
+
+  let stock = 5
+  print(take(&stock, 3))
+  print(take(&stock, 3))
+  print(stock)
+
+  let left = "l"
+  let right = "r"
+  swap(&left, &right)
+  print(`${left} ${right}`)
+  print(append(&left, "é!"))
+  print(left)
+
+  let light: Light = .Red
+  let maybe: int? = null
+  let pair: [int, string] = [4, "old"]
+  change(&light, &maybe, &pair)
+  print(`${light} ${maybe} ${pair}`)
+  change(&light, &maybe, &pair)
+  print(`${light} ${maybe} ${pair}`)
+
+  let count = 0
+  match (parse(&count, "12")) {
+    .Ok(value) => print(value),
+    .Err(_) => print("failed"),
+  }
+  match (parse(&count, "x")) {
+    .Ok(value) => print(value),
+    .Err(_) => print("failed"),
+  }
+  print(count)
+}

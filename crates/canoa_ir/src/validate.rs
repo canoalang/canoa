@@ -212,7 +212,7 @@ pub fn validate(ir: &FileIr) {
                     );
                 }
                 // The value of the native text, which the checks of the body read (interop, section 9.4).
-                if f.native.is_some() && !f.body.stmts.is_empty() {
+                if f.native.is_some() && f.locals.len() > f.params.len() {
                     v.declare(LocalId(f.params.len() as u32), true, item.origin);
                 }
                 if let ItemKind::Derived(derived) = &item.kind

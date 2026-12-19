@@ -1195,7 +1195,7 @@ impl<'a> Printer<'a> {
     /// The body of an `extern fn`: the flush of `print` (STR7), the native expression or the call of the host
     /// function, then the entry conversion of the result (interop, sections 3.3 and 9.4).
     fn native_body(&self, w: &mut CodeWriter, fx: Fx, func: &Func) {
-        let (result, fails) = self.ir.native_result(func.result);
+        let (result, fails) = self.ir.native_result(func);
         let raw = |w: &mut CodeWriter| match func.inline_text(Target::Ts) {
             Some(text) => {
                 w.text("(");
@@ -1211,6 +1211,77 @@ impl<'a> Printer<'a> {
                 w.text(&format!("{}({})", host_name(func), args.join(", ")));
             }
         };
+        let back: Vec<_> = func
+            .native_back()
+            .into_iter()
+            .flat_map(|back| &back.params)
+            .map(|&index| {
+                let local = &func.locals[func.params[index].local];
+                (index, spell(&local.name), local.ty)
+            })
+            .collect();
+        // The result and the new values of the `&` parameters, as `store_back` gives them.
+        let given = |value: Option<&str>| {
+            let values = value.into_iter();
+            let values: Vec<_> = values
+                .chain(back.iter().map(|(_, name, _)| name.as_str()))
+                .collect();
+            match values[..] {
+                [value] => value.to_string(),
+                _ => format!("[{}]", values.join(", ")),
+            }
+        };
+        let void = *self.ty(result) == Type::Void;
+        let call = |w: &mut CodeWriter, done: &dyn Fn(&str) -> String| {
+            if back.is_empty() {
+                return self.native_value(w, fx, (result, &func.body), raw, done);
+            }
+            // One new value is the value of the native code; more, or a result, stand in a holder (VAL6).
+            let holder = !void || back.len() > 1;
+            let mut fields: Vec<_> = back
+                .iter()
+                .map(|(index, _, ty)| format!("p{index}: {}", self.native_name(*ty)))
+                .collect();
+            if !void {
+                fields.insert(0, format!("result: {}", self.native_name(result)));
+            }
+            w.text("const cn_r");
+            w.type_text(|w| {
+                w.text(&if holder {
+                    format!(": {{ {} }}", fields.join("; "))
+                } else {
+                    format!(": {}", self.native_name(back[0].2))
+                })
+            });
+            w.text(" = ");
+            raw(w);
+            w.text(";");
+            w.newline();
+            for (index, name, ty) in &back {
+                let from = if holder {
+                    format!("cn_r.p{index}")
+                } else {
+                    "cn_r".into()
+                };
+                let converted = self.native_converted(w, *ty, &from);
+                w.text(&format!("{name} = {converted};"));
+                w.newline();
+            }
+            if void {
+                for stmt in &func.body.stmts {
+                    self.stmt(w, fx, stmt);
+                    w.newline();
+                }
+                return w.text(&done("undefined"));
+            }
+            self.native_value(
+                w,
+                fx,
+                (result, &func.body),
+                |w: &mut CodeWriter| w.text("cn_r.result"),
+                done,
+            );
+        };
         w.text("{");
         w.indented(|w| {
             w.newline();
@@ -1218,30 +1289,70 @@ impl<'a> Printer<'a> {
             w.text("();");
             w.newline();
             if !fails {
-                return self.native_value(w, fx, (result, &func.body), raw, |value| {
-                    format!("return {value};")
+                return call(w, &|value| {
+                    format!(
+                        "return {};",
+                        given((!void || back.is_empty()).then_some(value))
+                    )
                 });
             }
             w.text("try {");
             w.indented(|w| {
                 w.newline();
-                self.native_value(w, fx, (result, &func.body), raw, |value| {
-                    format!("return {{ kind: \"Ok\", value: {value} }};")
+                call(w, &|value| {
+                    let value = format!("{{ kind: \"Ok\", value: {value} }}");
+                    format!("return {};", given(Some(&value)))
                 });
             });
             w.newline();
             w.text("} catch (cn_e) {");
             w.indented(|w| {
                 w.newline();
-                w.text("return { kind: \"Err\", error: ");
-                self.rt(w, Rt::ErrorIn);
-                w.text("(cn_e) };");
+                let mut error = CodeWriter::new(INDENT);
+                self.rt(&mut error, Rt::ErrorIn);
+                let error = error.finish("".into()).text;
+                let value = format!("{{ kind: \"Err\", error: {error}(cn_e) }}");
+                w.text(&format!("return {};", given(Some(&value))));
             });
             w.newline();
             w.text("}");
         });
         w.newline();
         w.text("}");
+    }
+
+    /// The type of a value that native code gives: an absent value can be `null` (TGT2).
+    fn native_name(&self, ty: TypeId) -> String {
+        match self.ty(ty) {
+            Type::Optional(inner) => {
+                format!("{} | null | undefined", self.type_name(self.ty(*inner)))
+            }
+            ty => self.type_name(ty),
+        }
+    }
+
+    /// The check at the top of the native value `from`, and the text of the converted value (interop, section 9.4).
+    fn native_converted(&self, w: &mut CodeWriter, ty: TypeId, from: &str) -> String {
+        let (optional, ty) = match self.ty(ty) {
+            Type::Optional(inner) => (true, self.ty(*inner)),
+            ty => (false, ty),
+        };
+        if let Some((refused, trap)) = refused(ty, from) {
+            w.text(&if optional {
+                format!("if ({from} != null && ({refused})) ")
+            } else {
+                format!("if ({refused}) ")
+            });
+            self.rt(w, trap);
+            w.text("();");
+            w.newline();
+        }
+        let kept = accepted(ty, from);
+        match (optional, kept == from) {
+            (true, true) => format!("{from} ?? undefined"),
+            (true, false) => format!("{from} == null ? undefined : {kept}"),
+            (false, _) => kept,
+        }
     }
 
     /// The statements that take the value of native code and give it, converted, to `done` (interop, section 9.4).
@@ -1253,59 +1364,36 @@ impl<'a> Printer<'a> {
         raw: impl Fn(&mut CodeWriter),
         done: impl Fn(&str) -> String,
     ) {
-        let (optional, ty) = match self.ty(result) {
-            Type::Optional(inner) => (true, self.ty(*inner)),
-            ty => (false, ty),
-        };
-        if matches!(ty, Type::Void) {
+        if *self.ty(result) == Type::Void {
             raw(w);
             w.text(";");
             w.newline();
-            return w.text(&done("undefined"));
-        }
-        if !checks.stmts.is_empty() {
-            let name = self.type_name(ty);
-            w.type_text(|w| {
-                w.text(&if optional {
-                    format!("const cn_n: {name} | null | undefined")
-                } else {
-                    format!("const cn_v: {name}")
-                });
-            });
-            w.text(" = ");
-            raw(w);
-            w.text(";");
-            w.newline();
-            if optional {
-                w.text("const cn_v = cn_n ?? undefined;");
-                w.newline();
-            }
             for stmt in &checks.stmts {
                 self.stmt(w, fx, stmt);
                 w.newline();
             }
-            return w.text(&done("cn_v"));
+            return w.text(&done("undefined"));
         }
-        w.text("const cn_v = ");
+        let checked = !checks.stmts.is_empty();
+        let optional = checked && matches!(self.ty(result), Type::Optional(_));
+        w.text(if optional { "const cn_n" } else { "const cn_v" });
+        if checked {
+            w.type_text(|w| w.text(&format!(": {}", self.native_name(result))));
+        }
+        w.text(" = ");
         raw(w);
         w.text(";");
         w.newline();
-        if let Some((refused, trap)) = refused(ty, "cn_v") {
-            w.text(&if optional {
-                format!("if (cn_v != null && ({refused})) ")
-            } else {
-                format!("if ({refused}) ")
-            });
-            self.rt(w, trap);
-            w.text("();");
+        if optional {
+            w.text("const cn_v = cn_n ?? undefined;");
             w.newline();
         }
-        let kept = accepted(ty, "cn_v");
-        w.text(&done(&match (optional, kept.as_str()) {
-            (true, "cn_v") => "cn_v ?? undefined".into(),
-            (true, kept) => format!("cn_v == null ? undefined : {kept}"),
-            (false, _) => kept,
-        }));
+        for stmt in &checks.stmts {
+            self.stmt(w, fx, stmt);
+            w.newline();
+        }
+        let value = self.native_converted(w, result, "cn_v");
+        w.text(&done(&value));
     }
 
     fn func(&self, w: &mut CodeWriter, func: &Func) {
@@ -2064,6 +2152,21 @@ impl<'a> Printer<'a> {
                 w.text("(");
                 w.append(&receiver);
                 w.text(", cn_v); }");
+            } else if matches!(ty, Type::Map(..) | Type::Set(_)) {
+                w.text("{ const cn_v");
+                self.annotation(w, value.ty);
+                w.text(" = ");
+                self.expr(w, fx, value);
+                w.text("; ");
+                w.append(&receiver);
+                w.text(".clear(); ");
+                let (entry, store) = match ty {
+                    Type::Map(..) => ("[cn_k, cn_e]", ".set(cn_k, cn_e); }"),
+                    _ => ("cn_e", ".add(cn_e); }"),
+                };
+                w.text(&format!("for (const {entry} of cn_v) "));
+                w.append(&receiver);
+                w.text(store);
             } else {
                 let fields = self
                     .ir

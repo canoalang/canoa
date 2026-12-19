@@ -1553,7 +1553,7 @@ impl<'a> File<'a> {
     /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
     /// host function, in the entry conversion of the result (interop, sections 3.3 and 9.4).
     fn native_body(&self, w: &mut CodeWriter, f: &Func, body: &Body<'_>) {
-        let (value, fails) = self.ir.native_result(f.result);
+        let (value, fails) = self.ir.native_result(f);
         let (head, tail) = match self.ty(value) {
             Type::Int => ("cnIntIn", ""),
             Type::Optional(inner) if *self.ty(*inner) == Type::Int => ("", ".map(cnIntIn)"),
@@ -1565,7 +1565,13 @@ impl<'a> File<'a> {
                 let args: Vec<_> = f
                     .params
                     .iter()
-                    .map(|p| swift_name(&plain_name(&f.locals[p.local].name)))
+                    .map(|p| {
+                        let name = swift_name(&plain_name(&f.locals[p.local].name));
+                        match p.mode {
+                            ParamMode::Mut => format!("&{name}"),
+                            _ => name,
+                        }
+                    })
                     .collect();
                 let name = swift_name(&public_name(&f.name));
                 w.text(&format!("{name}({})", args.join(", ")));
@@ -1575,12 +1581,16 @@ impl<'a> File<'a> {
             w.newline();
             w.text("cnFlushOut()");
             w.newline();
+            if !fails && *self.ty(value) == Type::Void {
+                text(w);
+                return body.stmts(w, &f.body);
+            }
             if !fails && !f.body.stmts.is_empty() {
                 w.text(&format!("let cn_v: {} = ", self.type_name(value)));
                 text(w);
                 body.stmts(w, &f.body);
                 w.newline();
-                return w.text("return cn_v");
+                return w.text(&format!("return {head}(cn_v){tail}"));
             }
             if !fails {
                 w.text(&format!("return {head}("));
@@ -1593,6 +1603,7 @@ impl<'a> File<'a> {
                 if *self.ty(value) == Type::Void {
                     w.text("try ");
                     text(w);
+                    body.stmts(w, &f.body);
                     w.newline();
                     return w.text("return .ok(CnVoid())");
                 }
