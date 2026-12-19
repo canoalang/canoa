@@ -1,0 +1,79 @@
+type Grid = { rows: int[][], name: string? }
+let xs: int[] = [1, 2, 3]
+let grid: Grid = { rows: [[1, 2], [3]], name: null }
+let words: string[] = ["a", "b", "c"]
+
+fn sum(): int {
+  let total = 0
+  for (const x of xs) { total += x }
+  return total
+}
+fn check(x: int): Result<int, Error> {
+  return x > 2 ? .Err(Error(`${x} of ${sum()}`)) : .Ok(x * 10)
+}
+
+// The body reads the old value: the loop changes a copy and stores it back.
+fn stop(at: int): int {
+  for (&x of xs) {
+    x += 1
+    if (x >= at) { return sum() }
+  }
+  return 0
+}
+fn fails(): Result<int, Error> {
+  let total = 0
+  for (&x of xs) {
+    x -= 5
+    total += try check(x)
+  }
+  return .Ok(total)
+}
+fn outer(): string {
+  let log = ""
+  rows: for (const round of 0..<3) {
+    for (&x of xs) {
+      x += 100
+      log += `${sum()} `
+      if (round == 1) { continue rows }
+      if (round == 2) { break rows }
+    }
+  }
+  return log
+}
+fn rename(): string {
+  for (&w of words) { w += words2() }
+  return words.join(" ")
+}
+fn words2(): string { return words.join("") }
+fn rowCount(): int { return grid.rows.length }
+
+export fn main() {
+  for (&x of xs) { x += sum() }
+  print(xs)
+  print(`${stop(9)} ${xs}`)
+  print(`${stop(99)} ${xs}`)
+  print(`${fails()} ${xs}`)
+  xs = [1, 5, 6]
+  print(`${fails()} ${xs}`)
+  print(`${outer()}${xs}`)
+  print(rename())
+  for (&row of grid.rows) {
+    for (&cell of row) { cell += rowCount() }
+    row.push(rowCount())
+  }
+  print(grid)
+
+  // A local that lambdas share, through a cell and through calls only.
+  let items: int[] = [1, 2]
+  const grow = () => { items.push(items.length) }
+  for (&item of items) { item *= 10; grow() }
+  print(items)
+  let held: int[] = [1, 2]
+  const read = () => held.length + held[0]
+  const readers = [read]
+  for (&item of held) { item += readers[0]() }
+  print(held)
+  // Nothing in the body reaches the variable, so the loop changes it in place.
+  for (&item of held) { item *= item }
+  print(held)
+}

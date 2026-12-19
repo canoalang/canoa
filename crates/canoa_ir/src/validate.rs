@@ -2663,7 +2663,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         self.require_writable(place, st.origin);
                         if let Root::Local(root) = place.root {
                             require(
-                                self.locals[root].kind == LocalKind::Let
+                                matches!(self.locals[root].kind, LocalKind::Let | LocalKind::Temp)
+                                    || matches!(place.steps.first(), Some(Step::Cell))
                                     || self.mutable_elements[root.0 as usize],
                                 "V8",
                                 st.origin,

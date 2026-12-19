@@ -155,7 +155,7 @@ pub(super) fn cells(
         .collect()
 }
 
-fn within(range: canoa_base::Span, span: canoa_base::Span) -> bool {
+pub(super) fn within(range: canoa_base::Span, span: canoa_base::Span) -> bool {
     range.start <= span.start && span.end <= range.end
 }
 
@@ -594,6 +594,7 @@ impl Function<'_, '_> {
             used: false,
         });
         let outer_loops = std::mem::take(&mut self.loop_labels);
+        let outer_copies = std::mem::take(&mut self.copied_loops);
         let mut stmts = Vec::new();
         for (&param, value) in params.iter().zip(values) {
             self.bind_pattern(param, value, &mut stmts, origin);
@@ -613,6 +614,7 @@ impl Function<'_, '_> {
             }
         }
         self.loop_labels = outer_loops;
+        self.copied_loops = outer_copies;
         self.local_ids = outer_ids;
         let exit = std::mem::replace(&mut self.inline, outer_exit).expect("the inline exit");
         let block = i::Block { stmts };

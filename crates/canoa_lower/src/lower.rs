@@ -2253,6 +2253,8 @@ struct Function<'a, 'b> {
     locals: IdVec<i::LocalId, i::Local>,
     labels: IdVec<i::LabelId, i::Name>,
     loop_labels: Vec<(Option<Symbol>, Option<i::LabelId>)>,
+    /// The `&` loops over a copy of a shared variable, each with its place in `loop_labels`.
+    copied_loops: Vec<(usize, i::Stmt)>,
     temps: u32,
     in_loop: bool,
     direct_test: bool,
@@ -2330,6 +2332,7 @@ impl<'a, 'b> Function<'a, 'b> {
             locals: IdVec::new(),
             labels: IdVec::new(),
             loop_labels: Vec::new(),
+            copied_loops: Vec::new(),
             temps: 0,
             in_loop: false,
             direct_test: false,
@@ -3520,38 +3523,18 @@ impl<'a, 'b> Function<'a, 'b> {
             origin,
         };
         let held = self.temp(value, &mut access.before);
-        let i::ExprKind::Use {
-            place: variable, ..
-        } = &held.kind
-        else {
-            unreachable!("a temporary")
-        };
-        let variable = variable.clone();
         while matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
             place.steps.pop();
         }
-        let mark = if self.ctx.out.classes[held.ty] == i::TypeClass::Plain {
-            i::StoreMark::Plain
-        } else {
-            i::StoreMark::Move
+        access
+            .after
+            .push(self.store_back(place, held.clone(), origin));
+        let i::ExprKind::Use {
+            place: variable, ..
+        } = held.kind
+        else {
+            unreachable!("a temporary")
         };
-        access.after.push(stmt(
-            i::StmtKind::Assign {
-                place,
-                op: None,
-                value: i::Expr {
-                    kind: i::ExprKind::Use {
-                        place: variable.clone(),
-                        how: i::Use::Store(mark),
-                    },
-                    ty: held.ty,
-                    origin,
-                },
-                mark: self::mark(false, false),
-                scratch: i::Scratch::default(),
-            },
-            origin,
-        ));
         access.after.extend(written);
         i::Arg::Mut(variable, i::MutPass::InPlace)
     }
@@ -3840,7 +3823,11 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             h::Expr::Try(operand) => {
                 let value = self.expr(operand, out, true);
-                i::ExprKind::Try(Box::new(self.convert_error(value, origin)))
+                let mut value = self.convert_error(value, origin);
+                if !self.copied_loops.is_empty() {
+                    value = self.return_error(value, out, origin);
+                }
+                i::ExprKind::Try(Box::new(value))
             }
             h::Expr::Lit(lit) => i::ExprKind::Lit(match lit {
                 h::Lit::Null => i::Lit::Null,
@@ -4016,6 +4003,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 {
                     return value.clone();
                 }
+                let value = self.leave_copied_loops(0, value, out);
                 if self.inline.is_some() {
                     i::ExprKind::Exit(i::Exit::Break(Some(self.inline_return(value, out, origin))))
                 } else {
@@ -4023,13 +4011,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 }
             }
             h::Expr::Break(name) | h::Expr::Continue(name) => {
-                let label = name.and_then(|name| {
-                    self.loop_labels
-                        .iter()
-                        .rev()
-                        .find(|(n, _)| *n == Some(name))
-                        .and_then(|(_, label)| *label)
-                });
+                let label = self.loop_exit(name, out);
                 i::ExprKind::Exit(if matches!(self.body.exprs[id], h::Expr::Break(_)) {
                     i::Exit::Break(label)
                 } else {
@@ -6354,12 +6336,23 @@ impl<'a, 'b> Function<'a, 'b> {
         let local = self.local(local);
         self.locals[local].kind = i::LocalKind::LoopVar;
         self.locals[local].counter = None;
+        let copied = self.copied_source(&source, body, out, origin);
+        let source = match &copied {
+            Some((held, _)) => held.clone(),
+            None => source,
+        };
         let label_id = self.label(label);
         self.loop_labels.push((label, label_id));
         let before = self.in_loop;
         self.in_loop = true;
         let mut stmts = Vec::new();
+        let copies = self.copied_loops.len();
+        if let Some((_, back)) = &copied {
+            self.copied_loops
+                .push((self.loop_labels.len() - 1, back.clone()));
+        }
         self.block(body, &mut stmts);
+        self.copied_loops.truncate(copies);
         self.in_loop = before;
         let label_id = self.loop_labels.pop().expect("loop frame").1;
         out.push(stmt(
@@ -6373,6 +6366,170 @@ impl<'a, 'b> Function<'a, 'b> {
             },
             origin,
         ));
+        out.extend(copied.map(|(_, back)| back));
+    }
+    /// The copy of a shared variable that an `&` loop walks, and the statement that stores it
+    /// back, when the body may reach the variable (values-and-ownership 9.8).
+    fn copied_source(
+        &mut self,
+        source: &i::Expr,
+        body: &[h::StmtId],
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> Option<(i::Expr, i::Stmt)> {
+        let i::ExprKind::Use { place, .. } = &source.kind else {
+            unreachable!("the place of an `&` loop")
+        };
+        let shared = match place.root {
+            i::Root::State(_) => true,
+            i::Root::Local(root) => {
+                matches!(place.steps.first(), Some(i::Step::Cell))
+                    || self
+                        .typed
+                        .shared
+                        .iter()
+                        .any(|local| self.local_ids[local.index()] == Some(root))
+            }
+        };
+        // No prelude call reaches a variable by itself, so only a call of another function counts.
+        let reaches = |id: h::ExprId| match self.typed.res[id] {
+            Some(h::Res::Def(def)) => {
+                matches!(
+                    self.ctx.sigs.defs[&def].kind,
+                    h::DefKind::Fn {
+                        intrinsic: None,
+                        ..
+                    }
+                ) && !self.ctx.facts.free.contains(&h::FnKey::Def(def))
+            }
+            _ => matches!(
+                self.ctx.types.types[self.typed.exprs[id]],
+                h::TypeData::Fn { .. }
+            ),
+        };
+        let reached = shared
+            && self.body.exprs.iter().any(|(id, _)| {
+                body.iter()
+                    .any(|stmt| lambda::within(self.spans.stmts[*stmt], self.spans.exprs[id]))
+                    && reaches(id)
+            });
+        if !reached {
+            return None;
+        }
+        let mut place = place.clone();
+        let held = self.temp(source.clone(), out);
+        while matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
+            place.steps.pop();
+        }
+        let back = self.store_back(place, held.clone(), i::Origin::Made(origin_span(origin)));
+        Some((held, back))
+    }
+    /// Moves the variable that holds a copy back to its place.
+    fn store_back(&self, place: i::Place, held: i::Expr, origin: i::Origin) -> i::Stmt {
+        let i::ExprKind::Use { place: from, .. } = held.kind else {
+            unreachable!("a temporary")
+        };
+        let mark = if self.ctx.out.classes[held.ty] == i::TypeClass::Plain {
+            i::StoreMark::Plain
+        } else {
+            i::StoreMark::Move
+        };
+        let value = equality::expr(
+            i::ExprKind::Use {
+                place: from,
+                how: i::Use::Store(mark),
+            },
+            held.ty,
+            origin,
+        );
+        stmt(
+            i::StmtKind::Assign {
+                place,
+                op: None,
+                value,
+                mark: self::mark(false, false),
+                scratch: i::Scratch::default(),
+            },
+            origin,
+        )
+    }
+    /// Stores back the copies of the loops from `depth` on that an exit leaves. The value of the
+    /// exit comes first.
+    fn leave_copied_loops(
+        &mut self,
+        depth: usize,
+        value: Option<i::Expr>,
+        out: &mut Vec<i::Stmt>,
+    ) -> Option<i::Expr> {
+        let back: Vec<_> = self
+            .copied_loops
+            .iter()
+            .rev()
+            .filter(|(at, _)| *at >= depth)
+            .map(|(_, back)| back.clone())
+            .collect();
+        if back.is_empty() {
+            return value;
+        }
+        let value = value.map(|value| {
+            let held = self.temp(value, out);
+            self.store(held)
+        });
+        out.extend(back);
+        value
+    }
+    /// The label of a `break` or a `continue`, after the copies of the loops that it leaves.
+    fn loop_exit(&mut self, name: Option<Symbol>, out: &mut Vec<i::Stmt>) -> Option<i::LabelId> {
+        let name = name?;
+        let at = self
+            .loop_labels
+            .iter()
+            .rposition(|(label, _)| *label == Some(name))?;
+        self.leave_copied_loops(at + 1, None, out);
+        self.loop_labels[at].1
+    }
+    /// Returns the error of a `try` in a loop over a copy, after the copy is stored back.
+    fn return_error(
+        &mut self,
+        value: i::Expr,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let held = self.temp(value, out);
+        let i::Type::Named { args, .. } = &self.ctx.out.types[held.ty] else {
+            unreachable!("checked try operand")
+        };
+        let error = equality::project(
+            held.clone(),
+            i::Step::Payload {
+                variant: 1,
+                field: 0,
+            },
+            args[1],
+        );
+        let error = self.store(error);
+        let result = self.result.expect("try inside function");
+        let returned = equality::expr(
+            i::ExprKind::Variant {
+                ty: result,
+                variant: 1,
+                payload: vec![error],
+            },
+            result,
+            origin,
+        );
+        let mut stmts = Vec::new();
+        let returned = self.leave_copied_loops(0, Some(returned), &mut stmts);
+        stmts.push(stmt(i::StmtKind::Return(returned), origin));
+        out.push(stmt(
+            i::StmtKind::If {
+                cond: equality::variant_test(held.clone(), 1, origin),
+                then: i::Block { stmts },
+                els: i::Block::default(),
+            },
+            origin,
+        ));
+        self.store(held)
     }
     fn iteration_counter(&mut self, origin: i::Origin) -> i::LocalId {
         self.temps += 1;
@@ -6471,6 +6628,7 @@ impl<'a, 'b> Function<'a, 'b> {
             h::Expr::Match { on, arms } => self.match_statement(expr, on, arms, out, origin),
             h::Expr::Return(value) => {
                 let value = value.map(|id| self.expr(id, out, true));
+                let value = self.leave_copied_loops(0, value, out);
                 let leave = if self.inline.is_some() {
                     i::StmtKind::Break(Some(self.inline_return(value, out, origin)))
                 } else {
@@ -6479,13 +6637,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 out.push(stmt(leave, origin));
             }
             h::Expr::Break(name) | h::Expr::Continue(name) => {
-                let label = name.and_then(|name| {
-                    self.loop_labels
-                        .iter()
-                        .rev()
-                        .find(|(n, _)| *n == Some(name))
-                        .and_then(|(_, label)| *label)
-                });
+                let label = self.loop_exit(name, out);
                 out.push(stmt(
                     if matches!(self.body.exprs[expr], h::Expr::Break(_)) {
                         i::StmtKind::Break(label)

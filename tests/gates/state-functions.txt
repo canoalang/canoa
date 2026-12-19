@@ -5,6 +5,7 @@ conformance/run/functions/function-values
 conformance/run/functions/for-each-callbacks
 conformance/run/functions/array-callbacks
 conformance/run/functions/lambda-values
+conformance/run/functions/mut-loop-shared
 conformance/run/functions/lambda-blocks
 conformance/run/errors/result-map
 conformance/run/functions/lambda-shared
