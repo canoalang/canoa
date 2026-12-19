@@ -154,6 +154,10 @@ pub enum Intrinsic {
     TimeNow,
     TimeMonotonic,
     TimeSleep,
+    EnvGet,
+    ProcessExit,
+    ProcessArgs,
+    HtmlEscape,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -230,6 +234,10 @@ static TASK_ALL: IntrinsicInfo = global("task.all", &[PLAIN], Effect::Effect);
 static TIME_NOW: IntrinsicInfo = global("time.now", &[], Effect::Effect);
 static TIME_MONOTONIC: IntrinsicInfo = global("time.monotonic", &[], Effect::Effect);
 static TIME_SLEEP: IntrinsicInfo = global("time.sleep", &[PLAIN], Effect::Effect);
+static ENV_GET: IntrinsicInfo = global("env.get", &[PLAIN], Effect::Effect);
+static PROCESS_EXIT: IntrinsicInfo = global("process.exit", &[PLAIN], Effect::Effect);
+static PROCESS_ARGS: IntrinsicInfo = global("process.args", &[], Effect::Effect);
+static HTML_ESCAPE: IntrinsicInfo = global("html.escape", &[PLAIN], Effect::Pure);
 static CORE_PRINT: IntrinsicInfo = global("core.print", &[PLAIN], Effect::Effect);
 static CORE_ASSERT: IntrinsicInfo = global("core.assert", &[PLAIN, PLAIN], Effect::MayTrap);
 static CORE_NATIVE_IN: IntrinsicInfo = global("core.nativeIn", &[PLAIN], Effect::MayTrap);
@@ -968,6 +976,10 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::TimeNow => &TIME_NOW,
         Intrinsic::TimeMonotonic => &TIME_MONOTONIC,
         Intrinsic::TimeSleep => &TIME_SLEEP,
+        Intrinsic::EnvGet => &ENV_GET,
+        Intrinsic::ProcessExit => &PROCESS_EXIT,
+        Intrinsic::ProcessArgs => &PROCESS_ARGS,
+        Intrinsic::HtmlEscape => &HTML_ESCAPE,
     }
 }
 
@@ -976,7 +988,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 142] = [
+    const ALL: [Intrinsic; 146] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -1119,6 +1131,10 @@ mod tests {
         I::TimeNow,
         I::TimeMonotonic,
         I::TimeSleep,
+        I::EnvGet,
+        I::ProcessExit,
+        I::ProcessArgs,
+        I::HtmlEscape,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.

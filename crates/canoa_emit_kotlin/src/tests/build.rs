@@ -195,6 +195,11 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         Intrinsic::TimeNow => INT,
         Intrinsic::TimeMonotonic => FLOAT,
         Intrinsic::TimeSleep => VOID,
+        Intrinsic::ProcessExit => NEVER,
+        Intrinsic::HtmlEscape => STRING,
+        Intrinsic::EnvGet | Intrinsic::ProcessArgs => {
+            panic!("the call names its result type")
+        }
         Intrinsic::ResultOk | Intrinsic::ResultErr | Intrinsic::TaskWait | Intrinsic::TaskAll => {
             panic!("an argument gives the result type")
         }

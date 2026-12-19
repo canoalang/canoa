@@ -2374,24 +2374,34 @@ impl<'a, 'b> Visitor<'a, 'b> {
             self.is(e.ty, Type::Bytes, e.origin);
             return;
         }
-        if matches!(
-            key,
-            Intrinsic::TimeNow | Intrinsic::TimeMonotonic | Intrinsic::TimeSleep
-        ) {
-            let sleep = key == Intrinsic::TimeSleep;
+        let function = match key {
+            Intrinsic::TimeNow => Some((None, Type::Int)),
+            Intrinsic::TimeMonotonic => Some((None, Type::Float)),
+            Intrinsic::TimeSleep => Some((Some(Type::Int), Type::Void)),
+            Intrinsic::ProcessExit => Some((Some(Type::Int), Type::Never)),
+            Intrinsic::HtmlEscape => Some((Some(Type::String), Type::String)),
+            Intrinsic::EnvGet | Intrinsic::ProcessArgs => {
+                let (param, inner) = match self.ty(e.ty, e.origin) {
+                    Type::Optional(inner) if key == Intrinsic::EnvGet => {
+                        (Some(Type::String), *inner)
+                    }
+                    Type::Array(inner) if key == Intrinsic::ProcessArgs => (None, *inner),
+                    _ => return require(false, "V3", e.origin),
+                };
+                self.is(inner, Type::String, e.origin);
+                Some((param, self.ir.types[e.ty].clone()))
+            }
+            _ => None,
+        };
+        if let Some((param, result)) = function {
             require(
-                args.len() == usize::from(sleep) && c.type_args.is_empty(),
+                args.len() == usize::from(param.is_some()) && c.type_args.is_empty(),
                 "V3",
                 e.origin,
             );
-            for arg in &args {
-                self.is(arg.ty, Type::Int, arg.origin);
+            if let Some(param) = param {
+                self.is(args[0].ty, param, args[0].origin);
             }
-            let result = match key {
-                Intrinsic::TimeNow => Type::Int,
-                Intrinsic::TimeMonotonic => Type::Float,
-                _ => Type::Void,
-            };
             self.is(e.ty, result, e.origin);
             return;
         }
@@ -2524,7 +2534,11 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::TaskAll
             | Intrinsic::TimeNow
             | Intrinsic::TimeMonotonic
-            | Intrinsic::TimeSleep => {
+            | Intrinsic::TimeSleep
+            | Intrinsic::EnvGet
+            | Intrinsic::ProcessExit
+            | Intrinsic::ProcessArgs
+            | Intrinsic::HtmlEscape => {
                 unreachable!("optional result handled above")
             }
             Intrinsic::IntConstruct

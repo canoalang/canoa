@@ -1,0 +1,11 @@
+// Only the names that have no value on every host: a value comes from outside the program (G10).
+import * as env from "std:env"
+
+export fn main() {
+  print(env.get(""))
+  print(env.get("A=B"))
+  print(env.get("A\0B"))
+  print(env.get("CANOA_CASE_NOT_SET") ?? "none")
+  print(env.get("toString"))
+  print((env.get("PATH") ?? "").isEmpty)
+}

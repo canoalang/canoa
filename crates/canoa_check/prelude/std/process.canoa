@@ -1,3 +1,9 @@
 // std/process.canoa: the module std:process
-// M1 declares nothing here (architecture, section 20.1, point 5). The full text is appendix B.4 of
-// `language/prelude-and-std.md`.
+
+#if (!ts || node || bun || deno) {
+  @intrinsic("process.exit")
+  export fn exit(code: int): never
+
+  @intrinsic("process.args")
+  export fn args(): string[]
+}

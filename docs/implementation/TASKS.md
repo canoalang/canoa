@@ -1042,7 +1042,7 @@ Verification · rust, feature
 - [ ] Supported configurations work and unsupported calls fail with the intended diagnostic. A trapping route returns 500 without stopping the server.
 - [ ] No new cross-platform API is implied beyond STD4.
 
-Progress · `std:time` is complete on the four targets: `now`, `monotonic` and `sleep` (run/std/time, check/std-time.cn, check/std-time-initializer.cn). `std:env`, `std:process`, `std:html` and `std:http` remain outstanding.
+Progress · `std:time`, `std:env`, `std:process` and `std:html` run on the four targets (run/std/time, env, process-exit, process-exit-range, html). A use of `std:env` or `std:process` in a browser build is CN4402, and an initializer that calls a clock, the environment or the arguments gets CN3104 (check/std-platform, check/std-time.cn, check/std-initializer.cn). `html.escape` makes a string also in an append position, where STD4 asks for a write into the buffer of the caller. `std:http` remains outstanding.
 
 Verification · rust, feature
 

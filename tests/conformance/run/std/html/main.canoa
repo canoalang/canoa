@@ -1,0 +1,16 @@
+// The five entities of `html.escape` (CD-prelude-35).
+import * as html from "std:html"
+
+fn item(title: string): string {
+  return `<li title="${html.escape(title)}">${html.escape("é")}</li>`
+}
+
+export fn main() {
+  print(html.escape("a & b < c > d \" e ' f"))
+  print(html.escape("&&"))
+  print(html.escape("plain 😀 text"))
+  print(html.escape("").count())
+  print(html.escape("😀<é>😀"))
+  print(html.escape(html.escape("<")))
+  print(item("<b>'s"))
+}

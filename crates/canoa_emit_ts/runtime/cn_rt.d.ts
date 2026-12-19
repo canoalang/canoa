@@ -42,6 +42,8 @@ export declare function cn_intPow(a: number, b: number): number;
 export declare function cn_start(keepAlive: boolean): void;
 export declare function cn_args(): string[];
 export declare function cn_end(status: number): void;
+/** `process.exit(code)`. */
+export declare function cn_exit(code: number): never;
 export declare function cn_mainTrap(e: unknown): void;
 export type CnTask<T> = {
     readonly p: Promise<T>;
@@ -54,6 +56,10 @@ export declare function cn_waitAll(): Promise<void>;
 /** `time.sleep`: `ms <= 0` still waits for one timer turn, and a long wait runs in steps (CD-prelude-32). */
 export declare function cn_sleep(ms: number): Promise<void>;
 export declare function cn_monotonic(): number;
+/** `env.get(name)`; Deno refuses a value that is not valid text (CD-prelude-33). */
+export declare function cn_envGet(name: string): string | undefined;
+/** `html.escape(text)`; the input itself when nothing changes (CD-prelude-35). */
+export declare function cn_htmlEscape(s: string): string;
 export declare function cn_unreachable(): never;
 export declare function cn_strCount(s: string): number;
 export declare function cn_strChars(s: string): number[];

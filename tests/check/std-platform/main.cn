@@ -1,0 +1,24 @@
+// A browser has no `std:env` and no `std:process` (STD4).
+import * as env from "std:env"
+import * as html from "std:html"
+import * as process from "std:process"
+
+fn port(): string {
+  #if (node || bun || deno) {
+    return env.get("PORT") ?? ""
+  }
+  return "8080"
+}
+
+fn stop() {
+  #if (browser) {
+    process.exit(1) //~ missing-in-configuration
+  }
+  print(process.args().length) //~ missing-in-configuration
+}
+
+export fn main() {
+  print(html.escape(port()))
+  print(env.get("HOME") ?? "") //~ missing-in-configuration
+  stop()
+}

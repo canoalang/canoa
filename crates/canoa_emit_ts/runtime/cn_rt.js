@@ -288,6 +288,13 @@ export function cn_end(status) {
     if (cn_live === 0)
         cn_disarm();
 }
+/** `process.exit(code)`. */
+export function cn_exit(code) {
+    if (code < 0 || code > 255)
+        cn_convTrap();
+    cn_flush();
+    return cn_process.exit(code);
+}
 export function cn_mainTrap(e) {
     if (cn_currentTest !== undefined)
         cn_testTrap(e);
@@ -358,6 +365,44 @@ function cn_timeout(done, end) {
 }
 export function cn_monotonic() {
     return performance.now();
+}
+/** `env.get(name)`; Deno refuses a value that is not valid text (CD-prelude-33). */
+export function cn_envGet(name) {
+    if (name === "" || name.includes("=") || name.includes("\u0000"))
+        return undefined;
+    let v;
+    try {
+        v = cn_process.env[name];
+    }
+    catch (e) {
+        if (e instanceof Error && e.name === "InvalidData")
+            return undefined;
+        throw e;
+    }
+    return typeof v === "string" ? v.toWellFormed() : undefined;
+}
+/** `html.escape(text)`; the input itself when nothing changes (CD-prelude-35). */
+export function cn_htmlEscape(s) {
+    let out = "";
+    let from = 0;
+    for (let at = 0; at < s.length; at += 1) {
+        const entity = cn_entity(s.charCodeAt(at));
+        if (entity === undefined)
+            continue;
+        out += s.slice(from, at) + entity;
+        from = at + 1;
+    }
+    return from === 0 ? s : out + s.slice(from);
+}
+function cn_entity(unit) {
+    switch (unit) {
+        case 34: return "&quot;";
+        case 38: return "&amp;";
+        case 39: return "&#39;";
+        case 60: return "&lt;";
+        case 62: return "&gt;";
+        default: return undefined;
+    }
 }
 export function cn_unreachable() {
     throw new Error("canoa: unreachable");

@@ -1,0 +1,7 @@
+a &amp; b &lt; c &gt; d &quot; e &#39; f
+&amp;&amp;
+plain 😀 text
+0
+😀&lt;é&gt;😀
+&amp;lt;
+<li title="&lt;b&gt;&#39;s">é</li>

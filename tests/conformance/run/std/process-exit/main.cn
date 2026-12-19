@@ -1,0 +1,25 @@
+// `process.exit` writes the output, gives the status and leaves the live tasks; `args` gives a new list each time.
+import * as process from "std:process"
+import * as time from "std:time"
+
+async fn never_ends() {
+  await time.sleep(600_000)
+  print("not reached")
+}
+
+fn code(name: string): int {
+  if (name == "two") { return 2 }
+  process.exit(9)
+}
+
+export async fn main(args: string[]) {
+  let list = process.args()
+  list.push("more")
+  print(list)
+  print(process.args() == args)
+  const task = spawn never_ends()
+  await time.sleep(1)
+  print(code("two"))
+  print(code("other"))
+  await task
+}

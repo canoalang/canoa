@@ -2035,8 +2035,8 @@ impl<'a> Builder<'a> {
         let names = if self.token(node, K::LBrace).is_some() {
             ImportNames::Names(self.import_specs(node))
         } else if self.token(node, K::Star).is_some() {
-            // `std:time` is the first `std` module with declarations.
-            if spec.starts_with("std:") && spec != "std:time" {
+            // These two have no declarations yet.
+            if matches!(spec.as_str(), "std:json" | "std:http") {
                 self.later(node, "A `std` module");
             }
             ImportNames::All(self.alias(node))

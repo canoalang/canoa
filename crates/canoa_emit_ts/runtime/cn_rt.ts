@@ -9,6 +9,7 @@
 type CnFs = { writeSync(fd: number, buffer: Uint8Array, offset: number): number };
 type CnProcess = {
   argv: string[];
+  env: Record<string, string | undefined>;
   exitCode?: number;
   stdout: { isTTY?: boolean };
   exit(code: number): never;
@@ -315,6 +316,13 @@ export function cn_end(status: number): void {
   if (cn_live === 0) cn_disarm();
 }
 
+/** `process.exit(code)`. */
+export function cn_exit(code: number): never {
+  if (code < 0 || code > 255) cn_convTrap();
+  cn_flush();
+  return (cn_process as CnProcess).exit(code);
+}
+
 export function cn_mainTrap(e: unknown): void {
   if (cn_currentTest !== undefined) cn_testTrap(e);
   if (cn_process !== undefined) cn_fail(e);
@@ -377,6 +385,40 @@ function cn_timeout(done: () => void, end: number): void {
 }
 export function cn_monotonic(): number {
   return performance.now();
+}
+/** `env.get(name)`; Deno refuses a value that is not valid text (CD-prelude-33). */
+export function cn_envGet(name: string): string | undefined {
+  if (name === "" || name.includes("=") || name.includes("\u0000")) return undefined;
+  let v: string | undefined;
+  try {
+    v = (cn_process as CnProcess).env[name];
+  } catch (e) {
+    if (e instanceof Error && e.name === "InvalidData") return undefined;
+    throw e;
+  }
+  return typeof v === "string" ? v.toWellFormed() : undefined;
+}
+/** `html.escape(text)`; the input itself when nothing changes (CD-prelude-35). */
+export function cn_htmlEscape(s: string): string {
+  let out = "";
+  let from = 0;
+  for (let at = 0; at < s.length; at += 1) {
+    const entity = cn_entity(s.charCodeAt(at));
+    if (entity === undefined) continue;
+    out += s.slice(from, at) + entity;
+    from = at + 1;
+  }
+  return from === 0 ? s : out + s.slice(from);
+}
+function cn_entity(unit: number): string | undefined {
+  switch (unit) {
+    case 34: return "&quot;";
+    case 38: return "&amp;";
+    case 39: return "&#39;";
+    case 60: return "&lt;";
+    case 62: return "&gt;";
+    default: return undefined;
+  }
 }
 
 export function cn_unreachable(): never {

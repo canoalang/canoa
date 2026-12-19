@@ -284,6 +284,39 @@ private val cnTimeStart: Long = System.nanoTime()
 /** `time.monotonic()`: milliseconds with a fraction since the start of the runtime. */
 fun cnTimeMonotonic(): Double = (System.nanoTime() - cnTimeStart) / 1_000_000.0
 
+/** `process.exit(code)`. */
+fun cnExit(code: Long): Nothing {
+    val status = cnStatus(code)
+    cnFlush()
+    exitProcess(status)
+}
+
+/** `env.get(name)` (CD-prelude-33). */
+fun cnEnvGet(name: String): String? {
+    if (name.isEmpty() || name.indexOf('=') >= 0 || name.indexOf('\u0000') >= 0) return null
+    return cnWellFormed(System.getenv(name) ?: return null)
+}
+
+/** `html.escape(text)`; the input itself when nothing changes (CD-prelude-35). */
+fun cnHtmlEscape(s: String): String {
+    var out: StringBuilder? = null
+    var from = 0
+    for (at in s.indices) {
+        val entity = when (s[at]) {
+            '&' -> "&amp;"
+            '<' -> "&lt;"
+            '>' -> "&gt;"
+            '"' -> "&quot;"
+            '\'' -> "&#39;"
+            else -> continue
+        }
+        val to = out ?: StringBuilder(s.length + 16).also { out = it }
+        to.append(s, from, at).append(entity)
+        from = at + 1
+    }
+    return out?.append(s, from, s.length)?.toString() ?: s
+}
+
 /** A local variable that function values share (VAL7). */
 class CnVar<T>(@JvmField var v: T)
 // endregion

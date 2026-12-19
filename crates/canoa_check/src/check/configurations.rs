@@ -113,6 +113,10 @@ impl Checker<'_> {
                 };
                 let name = match body.exprs[expr] {
                     Expr::Name(name) => Some(name),
+                    Expr::Call { callee, .. } => match body.exprs[callee] {
+                        Expr::Name(name) => Some(name),
+                        _ => None,
+                    },
                     _ => None,
                 };
                 let span = spans.exprs[expr];

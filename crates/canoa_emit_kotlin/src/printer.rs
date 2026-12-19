@@ -2596,7 +2596,11 @@ impl Printer<'_> {
             | Intrinsic::TaskAll
             | Intrinsic::TimeNow
             | Intrinsic::TimeMonotonic
-            | Intrinsic::TimeSleep => Shape::Call,
+            | Intrinsic::TimeSleep
+            | Intrinsic::EnvGet
+            | Intrinsic::ProcessExit
+            | Intrinsic::ProcessArgs
+            | Intrinsic::HtmlEscape => Shape::Call,
         }
     }
 
@@ -3356,6 +3360,16 @@ impl Printer<'_> {
             }
             Intrinsic::TimeNow => w.text("System.currentTimeMillis()"),
             Intrinsic::TimeMonotonic => w.text("cnTimeMonotonic()"),
+            Intrinsic::ProcessArgs => w.text("cnArgs()"),
+            Intrinsic::EnvGet | Intrinsic::ProcessExit | Intrinsic::HtmlEscape => {
+                w.text(match key {
+                    Intrinsic::EnvGet => "cnEnvGet(",
+                    Intrinsic::ProcessExit => "cnExit(",
+                    _ => "cnHtmlEscape(",
+                });
+                self.expr(w, fx, arg(call, 0));
+                w.text(")");
+            }
             Intrinsic::TimeSleep => {
                 self.need(ASYNC);
                 w.text("cnSleep(");

@@ -95,6 +95,9 @@ enum Rt {
     All,
     Monotonic,
     Sleep,
+    EnvGet,
+    Exit,
+    HtmlEscape,
 }
 
 const RESULT_TYPE: u128 = 1 << 126;
@@ -102,7 +105,7 @@ const ERROR_TYPE: u128 = 1 << 127;
 const WRITER_TYPE: u128 = 1 << 125;
 const TASK_TYPE: u128 = 1 << 124;
 
-const RT_NAMES: [&str; 69] = [
+const RT_NAMES: [&str; 72] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -172,6 +175,9 @@ const RT_NAMES: [&str; 69] = [
     "cn_all",
     "cn_monotonic",
     "cn_sleep",
+    "cn_envGet",
+    "cn_exit",
+    "cn_htmlEscape",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -3031,6 +3037,10 @@ impl<'a> Printer<'a> {
                     | Intrinsic::TimeNow
                     | Intrinsic::TimeMonotonic
                     | Intrinsic::TimeSleep
+                    | Intrinsic::EnvGet
+                    | Intrinsic::ProcessExit
+                    | Intrinsic::ProcessArgs
+                    | Intrinsic::HtmlEscape
                     | Intrinsic::CoreTestCheck
                     | Intrinsic::CoreNativeIn
                     | Intrinsic::CellNew
@@ -3941,13 +3951,21 @@ impl<'a> Printer<'a> {
                 self.args(w, fx, call);
             }
             Intrinsic::TimeNow => w.text("Date.now()"),
-            Intrinsic::TimeMonotonic | Intrinsic::TimeSleep => {
+            Intrinsic::TimeMonotonic
+            | Intrinsic::TimeSleep
+            | Intrinsic::EnvGet
+            | Intrinsic::ProcessExit
+            | Intrinsic::ProcessArgs
+            | Intrinsic::HtmlEscape => {
                 self.rt(
                     w,
-                    if key == Intrinsic::TimeSleep {
-                        Rt::Sleep
-                    } else {
-                        Rt::Monotonic
+                    match key {
+                        Intrinsic::TimeMonotonic => Rt::Monotonic,
+                        Intrinsic::TimeSleep => Rt::Sleep,
+                        Intrinsic::EnvGet => Rt::EnvGet,
+                        Intrinsic::ProcessExit => Rt::Exit,
+                        Intrinsic::ProcessArgs => Rt::Args,
+                        _ => Rt::HtmlEscape,
                     },
                 );
                 self.args(w, fx, call);

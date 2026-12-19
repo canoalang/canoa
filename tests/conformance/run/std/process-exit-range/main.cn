@@ -1,0 +1,6 @@
+import * as process from "std:process"
+
+export fn main() {
+  print("before")
+  process.exit(256)
+}

@@ -3353,6 +3353,10 @@ impl<'a> Body<'a> {
             Intrinsic::TimeNow => self.call_form(w, "cnNow", args),
             Intrinsic::TimeMonotonic => self.call_form(w, "cnMonotonic", args),
             Intrinsic::TimeSleep => self.call_form(w, "cnSleep", args),
+            Intrinsic::EnvGet => self.call_form(w, "cnEnvGet", args),
+            Intrinsic::ProcessExit => self.call_form(w, "cnExit", args),
+            Intrinsic::ProcessArgs => w.text("cnArgs"),
+            Intrinsic::HtmlEscape => self.call_form(w, "cnHtmlEscape", args),
             Intrinsic::CellNew => self.call_form(w, "CnVar", args),
             Intrinsic::CoreNativeIn => {
                 if matches!(self.ty(arg(call, 0).ty), Type::Optional(_)) {

@@ -1,0 +1,1 @@
+{"src":".","name":"std-platform","targets":{"ts":{"platform":"browser","serverPlatform":"node"},"rust":{},"swift":{"module":"StdPlatform"}}}

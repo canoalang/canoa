@@ -367,7 +367,7 @@ impl<'a> InitializerText<'a> {
             .iter()
             .any(|value| value.start <= span.start && span.end <= value.end)
     }
-    /// Calls `print` or a clock of `std:time`.
+    /// Calls `print`, or a function of `std` that reads or changes the world outside.
     fn acts(&self) -> bool {
         self.hir.bodies[self.init].exprs.iter().any(|(id, expr)| {
             let Expr::Name(name) = expr else {
@@ -375,7 +375,12 @@ impl<'a> InitializerText<'a> {
             };
             // `time.now` is one name, with the alias of the import.
             let name = self.hir.names.name(*name);
-            let acts = name == "print" || name.ends_with(".now") || name.ends_with(".monotonic");
+            let acts = match name.rsplit_once('.') {
+                Some((_, name)) => {
+                    matches!(name, "now" | "monotonic" | "get" | "args" | "exit")
+                }
+                None => name == "print",
+            };
             acts && self.built_in(id) && self.holds(self.hir.index.bodies[self.init].exprs[id])
         })
     }

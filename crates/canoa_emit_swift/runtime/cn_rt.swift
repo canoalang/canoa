@@ -320,6 +320,48 @@ nonisolated public func cnStatus(_ n: Int) -> Int32 {
 }
 
 
+/// `process.exit(code)`.
+nonisolated public func cnExit(_ code: Int) -> Never {
+    let status = cnStatus(code)
+    if cnOnMainThread() {
+        cnFlush()
+    }
+    cnCExit(status)
+}
+
+/// `env.get(name)`; each invalid sequence of the value becomes U+FFFD (CD-prelude-33).
+nonisolated public func cnEnvGet(_ name: String) -> String? {
+    if name.isEmpty || name.utf8.contains(where: { $0 == 0x3D || $0 == 0 }) { return nil }
+    return getenv(name).map { String(cString: $0) }
+}
+
+/// `html.escape(text)`; the input itself when nothing changes (CD-prelude-35).
+nonisolated public func cnHtmlEscape(_ text: String) -> String {
+    func entity(_ byte: UInt8) -> StaticString? {
+        switch byte {
+        case 0x22: return "&quot;"
+        case 0x26: return "&amp;"
+        case 0x27: return "&#39;"
+        case 0x3C: return "&lt;"
+        case 0x3E: return "&gt;"
+        default: return nil
+        }
+    }
+    let bytes = text.utf8
+    guard var at = bytes.firstIndex(where: { entity($0) != nil }) else { return text }
+    var out = ""
+    var from = bytes.startIndex
+    while true {
+        out += text[from..<at]
+        out += entity(bytes[at])!.description
+        from = bytes.index(after: at)
+        guard let next = bytes[from...].firstIndex(where: { entity($0) != nil }) else { break }
+        at = next
+    }
+    out += text[from...]
+    return out
+}
+
 /// `assert(condition, message)` outside a `test` block: the trap `assertion failed`. The caller evaluates the
 /// message, which is not written (ERR2).
 @inline(__always)

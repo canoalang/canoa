@@ -2987,6 +2987,10 @@ impl<'a> Body<'a> {
             | Intrinsic::TimeNow
             | Intrinsic::TimeMonotonic
             | Intrinsic::TimeSleep
+            | Intrinsic::EnvGet
+            | Intrinsic::ProcessExit
+            | Intrinsic::ProcessArgs
+            | Intrinsic::HtmlEscape
             | Intrinsic::TaskAll => true,
         }
     }
@@ -4636,6 +4640,16 @@ impl<'a> Body<'a> {
             }
             Intrinsic::TimeNow => w.text(&self.rt("now()")),
             Intrinsic::TimeMonotonic => w.text(&self.rt("monotonic()")),
+            Intrinsic::ProcessArgs => w.text(&self.rt("args()")),
+            Intrinsic::EnvGet | Intrinsic::ProcessExit | Intrinsic::HtmlEscape => {
+                w.text(&self.rt(match key {
+                    Intrinsic::EnvGet => "env_get(",
+                    Intrinsic::ProcessExit => "cn_exit(",
+                    _ => "html_escape(",
+                }));
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(")");
+            }
             Intrinsic::TimeSleep => {
                 self.m.uses_tasks.set(true);
                 w.text(&self.rt("sleep("));

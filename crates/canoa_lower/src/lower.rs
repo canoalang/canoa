@@ -8171,6 +8171,10 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "time.now" => i::Intrinsic::TimeNow,
         "time.monotonic" => i::Intrinsic::TimeMonotonic,
         "time.sleep" => i::Intrinsic::TimeSleep,
+        "env.get" => i::Intrinsic::EnvGet,
+        "process.exit" => i::Intrinsic::ProcessExit,
+        "process.args" => i::Intrinsic::ProcessArgs,
+        "html.escape" => i::Intrinsic::HtmlEscape,
         "result.err" => i::Intrinsic::ResultErr,
         _ => unreachable!("an intrinsic outside M1 is rejected by the checker"),
     }

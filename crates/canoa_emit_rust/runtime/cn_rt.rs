@@ -87,6 +87,44 @@ pub fn monotonic() -> f64 {
         * 1000.0
 }
 
+/// `env.get(name)`; each invalid sequence of the value becomes U+FFFD (CD-prelude-33).
+pub fn env_get(name: &str) -> Option<String> {
+    if name.is_empty() || name.contains(['=', '\0']) {
+        return None;
+    }
+    std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
+}
+
+/// `process.exit(code)`.
+pub fn cn_exit(code: i64) -> ! {
+    if !(0..=255).contains(&code) {
+        trap("conversion out of range");
+    }
+    cn_flush();
+    std::process::exit(code as i32)
+}
+
+/// `html.escape(text)` (CD-prelude-35).
+pub fn html_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for (at, byte) in text.bytes().enumerate() {
+        let entity = match byte {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            b'\'' => "&#39;",
+            _ => continue,
+        };
+        out.push_str(&text[from..at]);
+        out.push_str(entity);
+        from = at + 1;
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
 /// `assert(condition, message)` outside a `test` block: the trap `assertion failed`. The message
 /// is never written (ERR2).
 pub fn assert(condition: bool, _message: &str) {

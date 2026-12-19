@@ -1,0 +1,21 @@
+// A function of `std` that reads the world outside runs at the first use of the name (VAL8).
+import * as env from "std:env"
+import * as html from "std:html"
+import * as process from "std:process"
+import * as time from "std:time"
+
+const started = time.now() //~ initializer-effect
+const origin = time.monotonic() //~ initializer-effect
+const home = env.get("HOME") ?? "" //~ initializer-effect
+const count = process.args().length //~ initializer-effect
+const mark = html.escape("<")
+const read = () => time.now()
+
+export fn main() {
+  print(started > 0)
+  print(origin >= 0.0)
+  print(home.isEmpty)
+  print(count)
+  print(mark)
+  print(read() > 0)
+}
