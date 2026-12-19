@@ -87,14 +87,8 @@ impl Dictionaries<'_> {
             self.types[helper.of],
             self.types[of]
         );
-        let hidden = helper
-            .params
-            .iter()
-            .enumerate()
-            .flat_map(|(index, parameter)| {
-                parameter.needs.iter().map(move |need| (index, need.kind))
-            })
-            .map(|(index, kind)| self.dictionary(kind, args[index], None))
+        let hidden = i::hidden_params(&helper.params)
+            .map(|(index, need)| self.dictionary(need.kind, args[index], None))
             .collect();
         (args, hidden)
     }
@@ -639,10 +633,19 @@ pub(crate) fn mark_hidden_usage(ir: &mut i::FileIr) {
                 }
             }
         });
+        // A native text names the hidden parameters that it uses; a host function gets all of them.
+        let native = func.calls_native();
+        let text = ir.legal_for.and_then(|target| func.inline_text(target));
+        let text = text.map(|text| text.text.clone());
         for (index, param) in func.type_params.iter_mut().enumerate() {
             for need in &mut param.needs {
                 let i::HiddenKind::Derived(kind) = need.kind;
-                need.unused = !hands_over && !used.contains(&(index as u32, kind));
+                need.unused = if native {
+                    text.as_ref()
+                        .is_some_and(|text| !text.contains(&kind.parameter(index)))
+                } else {
+                    !hands_over && !used.contains(&(index as u32, kind))
+                };
             }
         }
     }

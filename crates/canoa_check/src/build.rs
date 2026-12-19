@@ -505,10 +505,6 @@ impl<'a> Builder<'a> {
             self.later(node, "An `async fn`");
         }
         let type_params = match self.child(node, |k| k == K::TypeParamList) {
-            Some(list) if user && is_extern => {
-                self.later(list, "A generic extern function");
-                Vec::new()
-            }
             Some(list) => self.type_params(list),
             None => Vec::new(),
         };

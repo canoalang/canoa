@@ -123,3 +123,9 @@ Lab L3, the first task of M5 (A3), confirms it or moves the server to the templa
 **Question.** What does a type such as `type Nest<T> = { value: T, next: Nest<T[]>? }` mean? Each step holds a new type, so the list of types has no end. Rust and the Swift and Kotlin copy functions need that list.
 
 **Proposal.** Make it an error with its own code. A generic type may hold itself with its own type parameters (`Tree<T>?`) or with types that name no type parameter. Until the answer, the compiler says `not-supported-yet`.
+
+## O16 — An `extern fn` inside an `impl`
+
+**Question.** May an `impl` hold an `extern fn`? The grammar accepts it (`FnDecl` is an `ImplItem`), but FFI2 describes only a top-level function: the host form names a top-level native function, and no rule gives the native name of a static function or the name of the receiver in a raw text.
+
+**Proposal.** No: a function of the `impl` calls a top-level `extern fn`. Make the form an error with its own code. Until the answer, the compiler says `not-supported-yet`.

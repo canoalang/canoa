@@ -1578,6 +1578,7 @@ mod display_tests {
         let mut owner = vec![TypeParamTy {
             name: "T".into(),
             bounds: Capabilities(0),
+            order: Box::default(),
             no_optional: false,
         }];
         assert!(!displayable(

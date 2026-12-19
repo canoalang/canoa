@@ -1,0 +1,49 @@
+// A generic `extern fn`: the native code gets the copy function and the functions of the constraints (TYP13).
+extern fn first<T>(xs: T[]): T? {
+  ts`xs.length === 0 ? undefined : cn_p0_copy(xs[0] as T)`
+  rust`xs.first().cloned()`
+  swift`xs.first`
+  kotlin`cn_p0_list().also { it.addAll(xs) }.firstOrNull()?.let(cn_p0_copy)`
+}
+extern fn swap<A, B>(pair: [A, B]): [B, A] {
+  ts`[cn_p1_copy(pair[1]), cn_p0_copy(pair[0])]`
+  rust`(pair.1.clone(), pair.0.clone())`
+  swift`CnTuple2(pair.p1, pair.p0)`
+  kotlin`CnTuple2(cn_p1_copy(pair.v1), cn_p0_copy(pair.v0))`
+}
+extern fn same<T extends Equatable>(a: T, b: T): bool {
+  ts`cn_p0_eq(a, b)`
+  rust`a == b`
+  swift`a.cnEq(b)`
+  kotlin`cn_p0_eq(a, b)`
+}
+extern fn apply<T>(value: T, change: (value: T, at: int) => T): T {
+  ts`change(value, 1)`
+  rust`change(value, 1)`
+  swift`change(value, 1)`
+  kotlin`change(value, 1L)`
+}
+extern fn numbered<T>(xs: T[], step: int): [T, int][] {
+  ts`xs.map((x, i): [T, number] => [cn_p0_copy(x), i * step])`
+  rust`xs.iter().cloned().zip((0..).map(|i| i * step)).collect()`
+  swift`xs.enumerated().map { CnTuple2($0.element, $0.offset * step) }`
+  kotlin`xs.mapIndexedTo(ArrayList()) { i, x -> CnTuple2(cn_p0_copy(x), i * step) }`
+}
+
+fn twice<T>(value: T, change: (value: T, at: int) => T): T {
+  return apply(apply(value, change), change)
+}
+
+export fn main() {
+  print(first([1, 2]))
+  const none: string[] = []
+  print(first(none))
+  print(first([{ x: 1 }]))
+  print(swap([1, "a"]))
+  print(`${same("a", "a")} ${same([1], [2])}`)
+  print(apply(4, (value, at) => value + at))
+  print(numbered(["a", "b"], 2))
+  const last: (xs: int[]) => int? = (xs) => first(xs)
+  print(last([7]))
+  print(twice("a", (value, at) => `${value}${at}`))
+}

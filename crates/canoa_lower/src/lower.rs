@@ -723,30 +723,27 @@ fn generic_parameters(parameters: &[h::TypeParamTy]) -> Vec<i::TypeParam> {
             let comparable = parameter.bounds.0 & (1 << 2) != 0;
             let equal = parameter.bounds.0 & 1 != 0 || hashable || comparable;
             let display = parameter.bounds.0 & (1 << 3) != 0;
-            let mut needs = vec![i::HiddenParam {
-                kind: i::HiddenKind::Derived(i::DerivedKind::Copy),
-                unused: false,
-            }];
-            if equal {
-                needs.push(i::HiddenParam {
-                    kind: i::HiddenKind::Derived(i::DerivedKind::Eq),
-                    unused: false,
-                });
-            }
-            if comparable {
-                needs.push(i::HiddenParam {
-                    kind: i::HiddenKind::Derived(i::DerivedKind::Cmp),
-                    unused: false,
-                });
-            }
-            if display {
-                for kind in [i::DerivedKind::Show, i::DerivedKind::Inner] {
-                    needs.push(i::HiddenParam {
-                        kind: i::HiddenKind::Derived(kind),
-                        unused: false,
-                    });
+            let mut kinds = vec![i::DerivedKind::Copy];
+            for bound in &parameter.order {
+                let named: &[_] = match bound {
+                    0 | 1 => &[i::DerivedKind::Eq],
+                    2 => &[i::DerivedKind::Eq, i::DerivedKind::Cmp],
+                    3 => &[i::DerivedKind::Show, i::DerivedKind::Inner],
+                    _ => &[],
+                };
+                for kind in named {
+                    if !kinds.contains(kind) {
+                        kinds.push(*kind);
+                    }
                 }
             }
+            let needs = kinds
+                .into_iter()
+                .map(|kind| i::HiddenParam {
+                    kind: i::HiddenKind::Derived(kind),
+                    unused: false,
+                })
+                .collect();
             i::TypeParam {
                 name: i::Name::User(parameter.name.clone()),
                 constraints: i::CapSet {
@@ -2051,22 +2048,21 @@ cfg: None,
         type_args: &[i::TypeId],
     ) -> Vec<i::HiddenArg> {
         let mut hidden = Vec::new();
-        for (parameter, &of) in parameters.iter().zip(type_args) {
-            for need in &parameter.needs {
-                let i::HiddenKind::Derived(kind) = need.kind;
-                let item = match kind {
-                    i::DerivedKind::Eq => self.eq_fns.get(&of).copied(),
-                    i::DerivedKind::Show | i::DerivedKind::Inner => self.format_reference(kind, of),
-                    _ => None,
-                };
-                hidden.push(i::HiddenArg {
-                    type_args: Vec::new(),
-                    kind: need.kind,
-                    of,
-                    item,
-                    hidden: Vec::new(),
-                });
-            }
+        for (index, need) in i::hidden_params(parameters) {
+            let of = type_args[index];
+            let i::HiddenKind::Derived(kind) = need.kind;
+            let item = match kind {
+                i::DerivedKind::Eq => self.eq_fns.get(&of).copied(),
+                i::DerivedKind::Show | i::DerivedKind::Inner => self.format_reference(kind, of),
+                _ => None,
+            };
+            hidden.push(i::HiddenArg {
+                type_args: Vec::new(),
+                kind: need.kind,
+                of,
+                item,
+                hidden: Vec::new(),
+            });
         }
         hidden
     }

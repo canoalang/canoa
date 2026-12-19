@@ -465,6 +465,8 @@ pub enum DefKind {
 pub struct TypeParamTy {
     pub name: Box<str>,
     pub bounds: Capabilities,
+    /// The bits of `bounds` in the order in which the constraints are written (FFI9).
+    pub order: Box<[u8]>,
     pub no_optional: bool,
 }
 
@@ -2584,24 +2586,26 @@ impl Types<'_> {
 }
 
 fn type_param(param: &TypeParamText) -> TypeParamTy {
+    let order = capabilities(&param.bounds);
     TypeParamTy {
         name: param.name.clone(),
-        bounds: capabilities(&param.bounds),
+        bounds: Capabilities(order.iter().fold(0, |bits, bit| bits | 1 << bit)),
+        order,
         no_optional: false,
     }
 }
 
-fn capabilities(bounds: &[TypeText]) -> Capabilities {
-    let mut bits = 0u8;
-    for bound in bounds {
-        if let TypeText::Named { path, .. } = bound
-            && let [name] = &path[..]
-            && let Some(i) = CAPABILITIES.iter().position(|c| c == &&**name)
-        {
-            bits |= 1 << i;
-        }
-    }
-    Capabilities(bits)
+fn capabilities(bounds: &[TypeText]) -> Box<[u8]> {
+    bounds
+        .iter()
+        .filter_map(|bound| match bound {
+            TypeText::Named { path, .. } if path.len() == 1 => {
+                CAPABILITIES.iter().position(|c| *c == &*path[0])
+            }
+            _ => None,
+        })
+        .map(|bit| bit as u8)
+        .collect()
 }
 
 /// A type name of the prelude (TYP1), with its type arguments.

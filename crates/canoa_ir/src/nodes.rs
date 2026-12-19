@@ -946,6 +946,20 @@ pub enum DerivedKind {
     Inner,
 }
 
+impl DerivedKind {
+    /// The name of the hidden parameter for the type parameter at `index` (section 12.5).
+    pub fn parameter(self, index: usize) -> String {
+        let suffix = match self {
+            DerivedKind::Copy => "copy",
+            DerivedKind::Eq => "eq",
+            DerivedKind::Cmp => "cmp",
+            DerivedKind::Show => "show",
+            DerivedKind::Inner => "inner",
+        };
+        format!("cn_p{index}_{suffix}")
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum DerivedOf {
     Named(Box<str>),
@@ -1096,22 +1110,10 @@ impl Func {
     /// The names of its dictionaries in a body with the same type parameters, for TypeScript and
     /// Kotlin: a lambda takes those of the function around it.
     pub fn own_dictionaries(&self) -> impl Iterator<Item = String> {
-        self.type_params
-            .iter()
-            .enumerate()
-            .flat_map(|(index, param)| {
-                param.needs.iter().map(move |need| {
-                    let HiddenKind::Derived(kind) = need.kind;
-                    let suffix = match kind {
-                        DerivedKind::Copy => "copy",
-                        DerivedKind::Eq => "eq",
-                        DerivedKind::Cmp => "cmp",
-                        DerivedKind::Show => "show",
-                        DerivedKind::Inner => "inner",
-                    };
-                    format!("cn_p{index}_{suffix}")
-                })
-            })
+        hidden_params(&self.type_params).map(|(index, need)| {
+            let HiddenKind::Derived(kind) = need.kind;
+            kind.parameter(index)
+        })
     }
 }
 
@@ -1120,6 +1122,21 @@ pub struct TypeParam {
     pub name: Name,
     pub constraints: CapSet,
     pub needs: Vec<HiddenParam>,
+}
+
+/// The hidden parameters of these type parameters, each with the position of its own (FFI9): the copy
+/// functions first, then the functions of the constraints.
+pub fn hidden_params(params: &[TypeParam]) -> impl Iterator<Item = (usize, HiddenParam)> {
+    let group = |copies: bool| {
+        params.iter().enumerate().flat_map(move |(index, param)| {
+            param
+                .needs
+                .iter()
+                .filter(move |need| (need.kind == HiddenKind::Derived(DerivedKind::Copy)) == copies)
+                .map(move |need| (index, *need))
+        })
+    };
+    group(true).chain(group(false))
 }
 
 #[derive(Clone, Copy, Debug)]

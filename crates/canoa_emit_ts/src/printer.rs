@@ -634,32 +634,30 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                         scope.type_name(scope.ty(local.ty))
                     ));
                 }
-                for (index, param) in func.type_params.iter().enumerate() {
-                    for need in &param.needs {
-                        let canoa_ir::HiddenKind::Derived(kind) = need.kind;
-                        let name = spell(&param.name);
-                        let (suffix, signature) = match kind {
-                            canoa_ir::DerivedKind::Show => {
-                                ("show", format!("(cn_v: {name}) => string"))
-                            }
-                            canoa_ir::DerivedKind::Inner => {
-                                ("inner", format!("(cn_v: {name}) => string"))
-                            }
-                            canoa_ir::DerivedKind::Copy => {
-                                ("copy", format!("(cn_v: {name}) => {name}"))
-                            }
-                            canoa_ir::DerivedKind::Eq => {
-                                ("eq", format!("(cn_a0: {name}, cn_a1: {name}) => boolean"))
-                            }
-                            canoa_ir::DerivedKind::Cmp => {
-                                ("cmp", format!("(cn_a0: {name}, cn_a1: {name}) => number"))
-                            }
-                        };
-                        params.push(format!(
-                            "{}cn_p{index}_{suffix}: {signature}",
-                            if need.unused { "_" } else { "" }
-                        ));
-                    }
+                for (index, need) in canoa_ir::hidden_params(&func.type_params) {
+                    let name = spell(&func.type_params[index].name);
+                    let canoa_ir::HiddenKind::Derived(kind) = need.kind;
+                    let (suffix, signature) = match kind {
+                        canoa_ir::DerivedKind::Show => {
+                            ("show", format!("(cn_v: {name}) => string"))
+                        }
+                        canoa_ir::DerivedKind::Inner => {
+                            ("inner", format!("(cn_v: {name}) => string"))
+                        }
+                        canoa_ir::DerivedKind::Copy => {
+                            ("copy", format!("(cn_v: {name}) => {name}"))
+                        }
+                        canoa_ir::DerivedKind::Eq => {
+                            ("eq", format!("(cn_a0: {name}, cn_a1: {name}) => boolean"))
+                        }
+                        canoa_ir::DerivedKind::Cmp => {
+                            ("cmp", format!("(cn_a0: {name}, cn_a1: {name}) => number"))
+                        }
+                    };
+                    params.push(format!(
+                        "{}cn_p{index}_{suffix}: {signature}",
+                        if need.unused { "_" } else { "" }
+                    ));
                 }
                 types.push(func.result);
                 let result = scope.type_name(scope.ty(func.result));
@@ -1207,6 +1205,7 @@ impl<'a> Printer<'a> {
                     .params
                     .iter()
                     .map(|param| spell(&func.locals[param.local].name))
+                    .chain(func.own_dictionaries())
                     .collect();
                 w.text(&format!("{}({})", host_name(func), args.join(", ")));
             }
@@ -1376,12 +1375,12 @@ impl<'a> Printer<'a> {
         let checked = !checks.stmts.is_empty();
         let optional = checked && matches!(self.ty(result), Type::Optional(_));
         w.text(if optional { "const cn_n" } else { "const cn_v" });
-        // A lambda in the text takes the types of its parameters from the annotation.
-        let function = match self.ty(result) {
+        // A lambda or a tuple in the text takes its type from the annotation; a number is checked in any case.
+        let part = match self.ty(result) {
             Type::Optional(inner) => self.ty(*inner),
             ty => ty,
         };
-        if checked || matches!(function, Type::Fn { .. }) {
+        if checked || accepted(part, "").is_empty() && refused(part, "").is_none() {
             w.type_text(|w| w.text(&format!(": {}", self.native_name(result))));
         }
         w.text(" = ");
@@ -1491,31 +1490,29 @@ impl<'a> Printer<'a> {
             });
         }
         let mut hidden_separator = !func.params.is_empty();
-        for (index, param) in func.type_params.iter().enumerate() {
-            for need in &param.needs {
-                if hidden_separator {
-                    w.text(", ");
-                }
-                hidden_separator = true;
-                let canoa_ir::HiddenKind::Derived(kind) = need.kind;
-                let name = spell(&param.name);
-                let (suffix, signature) = match kind {
-                    canoa_ir::DerivedKind::Show => ("show", format!("(cn_v: {name}) => string")),
-                    canoa_ir::DerivedKind::Inner => ("inner", format!("(cn_v: {name}) => string")),
-                    canoa_ir::DerivedKind::Copy => ("copy", format!("(cn_v: {name}) => {name}")),
-                    canoa_ir::DerivedKind::Eq => {
-                        ("eq", format!("(cn_a0: {name}, cn_a1: {name}) => boolean"))
-                    }
-                    canoa_ir::DerivedKind::Cmp => {
-                        ("cmp", format!("(cn_a0: {name}, cn_a1: {name}) => number"))
-                    }
-                };
-                w.text(&format!(
-                    "{}cn_p{index}_{suffix}",
-                    if need.unused { "_" } else { "" }
-                ));
-                w.type_text(|w| w.text(&format!(": {signature}")));
+        for (index, need) in canoa_ir::hidden_params(&func.type_params) {
+            let name = spell(&func.type_params[index].name);
+            if hidden_separator {
+                w.text(", ");
             }
+            hidden_separator = true;
+            let canoa_ir::HiddenKind::Derived(kind) = need.kind;
+            let (suffix, signature) = match kind {
+                canoa_ir::DerivedKind::Show => ("show", format!("(cn_v: {name}) => string")),
+                canoa_ir::DerivedKind::Inner => ("inner", format!("(cn_v: {name}) => string")),
+                canoa_ir::DerivedKind::Copy => ("copy", format!("(cn_v: {name}) => {name}")),
+                canoa_ir::DerivedKind::Eq => {
+                    ("eq", format!("(cn_a0: {name}, cn_a1: {name}) => boolean"))
+                }
+                canoa_ir::DerivedKind::Cmp => {
+                    ("cmp", format!("(cn_a0: {name}, cn_a1: {name}) => number"))
+                }
+            };
+            w.text(&format!(
+                "{}cn_p{index}_{suffix}",
+                if need.unused { "_" } else { "" }
+            ));
+            w.type_text(|w| w.text(&format!(": {signature}")));
         }
         w.text(")");
         self.annotation(w, func.result);

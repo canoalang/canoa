@@ -37,11 +37,16 @@ enum Made {
     Present(Way),
 }
 
+/// A made function: its type, its work, and the generic `extern fn` whose type parameters it has.
+type Key = (i::TypeId, Made, Option<usize>);
+
 struct Checks<'a> {
     ir: &'a mut i::FileIr,
     target: Target,
-    functions: FxHashMap<(i::TypeId, Made), i::ItemId>,
-    pending: Vec<(i::TypeId, Made)>,
+    functions: FxHashMap<Key, i::ItemId>,
+    pending: Vec<Key>,
+    /// The `extern fn` whose body, or whose made function, is written.
+    owner: Option<usize>,
 }
 
 /// Gives each `extern fn` the checks of its result as its body.
@@ -51,6 +56,7 @@ pub(crate) fn run(ir: &mut i::FileIr, target: Target) {
         target,
         functions: FxHashMap::default(),
         pending: Vec::new(),
+        owner: None,
     };
     let split = checks.split();
     let sources = checks.ir.items.len();
@@ -64,6 +70,7 @@ pub(crate) fn run(ir: &mut i::FileIr, target: Target) {
         if !func.calls_native() {
             continue;
         }
+        checks.owner = Some(index);
         let (ty, _) = checks.ir.native_result(func);
         let params: Vec<_> = func
             .params
@@ -91,13 +98,19 @@ pub(crate) fn run(ir: &mut i::FileIr, target: Target) {
                 i::LocalKind::Temp,
                 origin,
             ));
-            stmts.push(invoke(item, read(value, ty, origin), origin));
+            stmts.push(checks.invoke(item, read(value, ty, origin), origin));
         }
+        let i::ItemKind::Fn(func) = &mut checks.ir.items[index].kind else {
+            unreachable!()
+        };
         func.body.stmts = stmts;
     }
-    while let Some((ty, made)) = checks.pending.pop() {
-        let item = checks.functions[&(ty, made)];
+    while let Some(key) = checks.pending.pop() {
+        let (ty, made, owner) = key;
+        let item = checks.functions[&key];
+        checks.owner = owner;
         let mut func = checks.made(ty, made);
+        func.type_params = checks.type_params();
         let index = item.0 - sources as u32 + 1;
         func.name = i::Name::Made(match made {
             Made::Check => i::MadeName::NativeIn(index),
@@ -167,20 +180,50 @@ fn head(
     }
 }
 
-fn invoke(item: i::ItemId, value: i::Expr, origin: i::Origin) -> i::Stmt {
-    let call = call(
-        i::Callee::Fn(i::ItemRef::Own(item)),
-        vec![i::Arg::Value(value)],
-        false,
-        false,
-    );
-    stmt(
-        i::StmtKind::Expr(expr(i::ExprKind::Call(call), VOID, origin)),
-        origin,
-    )
-}
-
 impl Checks<'_> {
+    /// The type parameters that a made function shares with its `extern fn`.
+    fn type_params(&self) -> Vec<i::TypeParam> {
+        self.owner
+            .and_then(|index| match &self.ir.items[index].kind {
+                i::ItemKind::Fn(func) => Some(func.type_params.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    /// A call of a function with the type parameters of the function that is written.
+    fn call(&mut self, item: i::ItemId, args: Vec<i::Arg>) -> i::Call {
+        let i::ItemKind::Fn(func) = &self.ir.items[item.index()].kind else {
+            unreachable!()
+        };
+        let generic = !func.type_params.is_empty();
+        let mut made = call(i::Callee::Fn(i::ItemRef::Own(item)), args, false, false);
+        if generic {
+            let params = self.type_params();
+            made.type_args = (0..params.len() as u32)
+                .map(|index| intern(self.ir, i::Type::Param(index)))
+                .collect();
+            for (index, need) in i::hidden_params(&params) {
+                made.hidden.push(i::HiddenArg {
+                    type_args: Vec::new(),
+                    kind: need.kind,
+                    of: made.type_args[index],
+                    item: None,
+                    hidden: Vec::new(),
+                });
+            }
+        }
+        made
+    }
+
+    fn invoke(&mut self, item: i::ItemId, value: i::Expr, origin: i::Origin) -> i::Stmt {
+        let call = self.call(item, vec![i::Arg::Value(value)]);
+        stmt(
+            i::StmtKind::Expr(expr(i::ExprKind::Call(call), VOID, origin)),
+            origin,
+        )
+    }
+
     /// Whether the value itself has a check on the target.
     fn leaf(&self, ty: i::TypeId) -> bool {
         match self.ir.types[ty] {
@@ -201,13 +244,24 @@ impl Checks<'_> {
 
     /// Whether a part of the value has a check. A function value below the top has none.
     fn needs(&self, ty: i::TypeId) -> bool {
+        self.part_of(ty, false, &|ty| self.leaf(ty))
+    }
+
+    /// Whether the type names a type parameter of its function.
+    fn generic(&self, ty: i::TypeId) -> bool {
+        self.part_of(ty, true, &|ty| {
+            matches!(self.ir.types[ty], i::Type::Param(_))
+        })
+    }
+
+    fn part_of(&self, ty: i::TypeId, functions: bool, found: &dyn Fn(i::TypeId) -> bool) -> bool {
         let mut seen = canoa_base::FxHashSet::default();
         let mut pending = vec![ty];
         while let Some(ty) = pending.pop() {
             if !seen.insert(ty) {
                 continue;
             }
-            if self.leaf(ty) {
+            if found(ty) {
                 return true;
             }
             match &self.ir.types[ty] {
@@ -216,7 +270,14 @@ impl Checks<'_> {
                 }
                 i::Type::Map(key, value) => pending.extend([*key, *value]),
                 i::Type::Tuple(parts) => pending.extend(parts),
+                i::Type::Fn { params, result } if functions => {
+                    pending.extend(params);
+                    pending.push(*result);
+                }
                 _ => {
+                    if functions && let i::Type::Named { args, .. } = &self.ir.types[ty] {
+                        pending.extend(args);
+                    }
                     if let Some(fields) = self.ir.record_fields(ty) {
                         pending.extend(fields.iter().map(|field| field.ty));
                     }
@@ -235,12 +296,17 @@ impl Checks<'_> {
     }
 
     fn function(&mut self, ty: i::TypeId, made: Made) -> i::ItemId {
-        if let Some(item) = self.functions.get(&(ty, made)) {
+        let key = (ty, made, self.owner.filter(|_| self.generic(ty)));
+        if let Some(item) = self.functions.get(&key) {
             return *item;
         }
-        let item = self.item(head(&[], VOID, i::Isolation::Nonisolated), made_origin());
-        self.functions.insert((ty, made), item);
-        self.pending.push((ty, made));
+        let mut func = head(&[], VOID, i::Isolation::Nonisolated);
+        if key.2.is_some() {
+            func.type_params = self.type_params();
+        }
+        let item = self.item(func, made_origin());
+        self.functions.insert(key, item);
+        self.pending.push(key);
         item
     }
 
@@ -302,12 +368,7 @@ impl Checks<'_> {
                 i::ExprKind::FnRef(i::ItemRef::Own(item), vec![value])
             } else {
                 let item = self.function(ty, Made::Present(way));
-                i::ExprKind::Call(call(
-                    i::Callee::Fn(i::ItemRef::Own(item)),
-                    vec![i::Arg::Value(value)],
-                    false,
-                    false,
-                ))
+                i::ExprKind::Call(self.call(item, vec![i::Arg::Value(value)]))
             };
             return expr(kind, ty, origin);
         }
@@ -400,6 +461,7 @@ impl Checks<'_> {
             unreachable!()
         };
         let mut func = func.clone();
+        self.owner = Some(index);
         func.native.as_mut().expect("an `extern fn`").wrapper = true;
         let mut stmts = Vec::new();
         let params: Vec<_> = func
@@ -421,7 +483,7 @@ impl Checks<'_> {
                 }
             })
             .collect();
-        let called = call(i::Callee::Fn(i::ItemRef::Own(inner)), args, false, false);
+        let called = self.call(inner, args);
         let called = expr(i::ExprKind::Call(called), func.result, origin);
         if self.wraps(func.result, Way::In) {
             self.give(called, Way::In, &mut func.locals, &mut stmts, origin);
@@ -518,7 +580,7 @@ impl Checks<'_> {
         }
         self.needs(value.ty).then(|| {
             let item = self.function(value.ty, Made::Check);
-            invoke(item, value, origin)
+            self.invoke(item, value, origin)
         })
     }
 

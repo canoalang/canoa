@@ -118,22 +118,20 @@ fn params(ir: &FileIr, func: &Func) -> String {
             )
         })
         .collect();
-    for (index, param) in func.type_params.iter().enumerate() {
-        let name = spell(&param.name);
-        for need in &param.needs {
-            let canoa_ir::HiddenKind::Derived(kind) = need.kind;
-            let (suffix, signature) = match kind {
-                canoa_ir::DerivedKind::Show => ("show", format!("({name}) -> String")),
-                canoa_ir::DerivedKind::Inner => ("inner", format!("({name}) -> String")),
-                canoa_ir::DerivedKind::Copy => ("copy", format!("({name}) -> {name}")),
-                canoa_ir::DerivedKind::Eq => ("eq", format!("({name}, {name}) -> Boolean")),
-                canoa_ir::DerivedKind::Cmp => ("cmp", format!("({name}, {name}) -> Long")),
-            };
-            params.push(format!(
-                "{}cn_p{index}_{suffix}: {signature}",
-                if need.unused { "_" } else { "" }
-            ));
-        }
+    for (index, need) in canoa_ir::hidden_params(&func.type_params) {
+        let name = spell(&func.type_params[index].name);
+        let canoa_ir::HiddenKind::Derived(kind) = need.kind;
+        let (suffix, signature) = match kind {
+            canoa_ir::DerivedKind::Show => ("show", format!("({name}) -> String")),
+            canoa_ir::DerivedKind::Inner => ("inner", format!("({name}) -> String")),
+            canoa_ir::DerivedKind::Copy => ("copy", format!("({name}) -> {name}")),
+            canoa_ir::DerivedKind::Eq => ("eq", format!("({name}, {name}) -> Boolean")),
+            canoa_ir::DerivedKind::Cmp => ("cmp", format!("({name}, {name}) -> Long")),
+        };
+        params.push(format!(
+            "{}cn_p{index}_{suffix}: {signature}",
+            if need.unused { "_" } else { "" }
+        ));
     }
     format!("({})", params.join(", "))
 }
@@ -895,10 +893,28 @@ impl Printer<'_> {
                     .params
                     .iter()
                     .map(|param| spell(&func.locals[param.local].name))
+                    .chain(func.own_dictionaries())
+                    .chain(
+                        func.type_params
+                            .iter()
+                            .map(|_| "{ ArrayList() }".to_string()),
+                    )
                     .collect();
                 w.text(&format!("cn_h_{}({})", func.host_name(), args.join(", ")));
             }
         };
+        // No generated code makes a list of a type parameter another way, so the factory has one value (FFI9).
+        if let Some(text) = func.inline_text(Target::Kotlin) {
+            for (index, param) in func.type_params.iter().enumerate() {
+                if text.text.contains(&format!("cn_p{index}_list")) {
+                    let name = spell(&param.name);
+                    w.text(&format!(
+                        "val cn_p{index}_list: () -> MutableList<{name}> = {{ ArrayList() }}"
+                    ));
+                    w.newline();
+                }
+            }
+        }
         let back = self.native_back(func);
         let built = |ty| self.is(ty, &Type::String);
         // The values that the native code gives: the result, and the new values that stand in no builder (VAL6).

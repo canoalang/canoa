@@ -1,0 +1,17 @@
+// The host form of a generic `extern fn`, with its hidden parameters after the declared ones (interop, section 9.2).
+extern fn last<T>(xs: T[]): T?
+extern fn larger<T extends Comparable>(a: T, b: T): T
+extern fn keep<T extends Display>(value: T, &log: string): T
+extern fn pick<A extends Display & Equatable, B extends Equatable>(a: A, b: B, &seen: A[]): B
+
+export fn main() {
+  print(last(["a", "b"]))
+  print(larger(3, 2))
+  print(larger("a", "b"))
+  let log = ""
+  const kept = keep([1, 2], &log)
+  print(`${kept} ${log}`)
+  let seen = ["a"]
+  print(pick("b", 5, &seen))
+  print(seen)
+}

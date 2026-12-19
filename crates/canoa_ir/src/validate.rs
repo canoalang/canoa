@@ -354,11 +354,8 @@ pub fn validate(ir: &FileIr) {
             })
             .collect();
         visitor.type_params = &symbolic;
-        let needs: Vec<_> = func
-            .type_params
-            .iter()
-            .enumerate()
-            .flat_map(|(index, param)| param.needs.iter().map(move |need| (index, need.kind)))
+        let needs: Vec<_> = hidden_params(&func.type_params)
+            .map(|(index, need)| (index, need.kind))
             .collect();
         require(needs.len() == copy.hidden.len(), "V3", origin);
         for ((index, kind), argument) in needs.into_iter().zip(&copy.hidden) {
@@ -915,11 +912,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 "V3",
                 origin,
             );
-            let needs: Vec<_> = head
-                .type_params
-                .iter()
-                .enumerate()
-                .flat_map(|(index, param)| param.needs.iter().map(move |need| (index, need.kind)))
+            let needs: Vec<_> = hidden_params(&head.type_params)
+                .map(|(index, need)| (index, need.kind))
                 .collect();
             require(needs.len() == argument.hidden.len(), "V3", origin);
             for ((index, kind), nested) in needs.into_iter().zip(&argument.hidden) {
@@ -1291,13 +1285,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             "V3",
                             e.origin,
                         );
-                        let needs: Vec<_> = f
-                            .type_params
-                            .iter()
-                            .enumerate()
-                            .flat_map(|(index, param)| {
-                                param.needs.iter().map(move |need| (index, need.kind))
-                            })
+                        let needs: Vec<_> = hidden_params(&f.type_params)
+                            .map(|(index, need)| (index, need.kind))
                             .collect();
                         require(needs.len() == c.hidden.len(), "V3", e.origin);
                         for ((index, kind), argument) in needs.into_iter().zip(&c.hidden) {
