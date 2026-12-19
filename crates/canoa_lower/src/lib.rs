@@ -35,8 +35,14 @@ pub enum Branch {
     Native(CfgExpr),
 }
 
-/// One entry for each import, item and statement under `#if`, in source order (`language/interop.md`, section 7.2).
-pub fn branches(hir: &FileHir, config: &LowerConfig) -> Vec<Branch> {
+/// One entry for each statement `#if`, for each branch of every `#if` with its whole condition, and for each
+/// declaration under `#if` that the file has or uses (`language/interop.md`, section 7.2).
+pub fn branches(
+    hir: &FileHir,
+    types: &FileTypes,
+    signatures: &Signatures,
+    config: &LowerConfig,
+) -> Vec<Branch> {
     let known = |name: CfgName| match name {
         CfgName::Target(target) => Some(target == config.target),
         CfgName::Debug => config.debug,
@@ -53,13 +59,44 @@ pub fn branches(hir: &FileHir, config: &LowerConfig) -> Vec<Branch> {
             _ => Some(Some(platform) == config.platform),
         },
     };
-    conditional_statements(hir)
-        .map(|(_, _, cond)| match cond.resolve(&known) {
-            CfgExpr::True => Branch::First,
-            CfgExpr::False => Branch::Second,
-            cond => Branch::Native(cond),
+    let branch = |cond: &CfgExpr| match cond.resolve(&known) {
+        CfgExpr::True => Branch::First,
+        CfgExpr::False => Branch::Second,
+        cond => match native_value(&cond) {
+            Some(true) => Branch::First,
+            Some(false) => Branch::Second,
+            None => Branch::Native(cond),
+        },
+    };
+    let statements = conditional_statements(hir).map(|(_, _, cond)| branch(cond));
+    let regions = hir.index.regions.iter().map(|(_, cond)| branch(cond));
+    let names = canoa_check::conditional_names(hir, types, signatures);
+    let names = names.iter().map(|def| branch(&signatures.conditions[def]));
+    statements.chain(regions).chain(names).collect()
+}
+
+/// The value that a condition over the systems and `debug` has in every native build, as `a || !a` has.
+fn native_value(cond: &CfgExpr) -> Option<bool> {
+    let systems = [
+        Platform::Ios,
+        Platform::Macos,
+        Platform::Linux,
+        Platform::Windows,
+        Platform::OtherSystem,
+    ];
+    let mut values = systems.into_iter().flat_map(|platform| {
+        [false, true].map(|debug| {
+            let target = Target::Rust;
+            let config = canoa_base::Configuration {
+                target,
+                platform,
+                debug,
+            };
+            config.eval(cond)
         })
-        .collect()
+    });
+    let first = values.next()?;
+    values.all(|value| value == first).then_some(first)
 }
 
 /// The `#if` statements of a file, in the order of the branch list.

@@ -108,6 +108,7 @@ mod tests {
         let array = ir.types.push(Type::Array(optional));
         let decl = ir.decls.push(TypeDecl {
             local_name: None,
+            cfg: None,
             type_params: vec![TypeParam {
                 name: Name::User("T".into()),
                 constraints: Default::default(),

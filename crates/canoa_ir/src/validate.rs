@@ -147,6 +147,15 @@ pub fn validate(ir: &FileIr) {
     let mut copies = Vec::new();
     for item in &ir.items {
         check_origin(item.origin);
+        require(
+            item.cfg.is_none()
+                || !matches!(
+                    ir.legal_for,
+                    Some(canoa_base::Target::Ts | canoa_base::Target::Kotlin)
+                ),
+            "V10",
+            item.origin,
+        );
         match &item.kind {
             ItemKind::Type(decl) => {
                 require((decl.0 as usize) < ir.decls.len(), "V1", item.origin);

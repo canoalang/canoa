@@ -92,6 +92,10 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         }
         w.newline();
         w.newline();
+        if let Some(cond) = &item.cfg {
+            w.text(&format!("#if {}", cond.spell(&condition_name)));
+            w.newline();
+        }
         match &item.kind {
             ItemKind::Fn(f) | ItemKind::Derived(canoa_ir::Derived { func: f, .. }) => {
                 file.func(&mut w, f, item.origin)
@@ -99,6 +103,10 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             ItemKind::Type(id) => file.type_declaration(&mut w, *id, item.origin),
             ItemKind::State(cell) => file.state(&mut w, cell, item.origin),
             ItemKind::Main(main) => file.start(&mut w, main, item.origin),
+        }
+        if item.cfg.is_some() {
+            w.newline();
+            w.text("#endif");
         }
     }
     w.newline();
@@ -612,7 +620,15 @@ impl<'a> File<'a> {
                 match &item.kind {
                     ItemKind::Fn(f) if f.owner == Some(id) => {
                         w.newline();
+                        if let Some(cond) = &item.cfg {
+                            w.text(&format!("#if {}", cond.spell(&condition_name)));
+                            w.newline();
+                        }
                         self.func(w, f, item.origin);
+                        if item.cfg.is_some() {
+                            w.newline();
+                            w.text("#endif");
+                        }
                     }
                     ItemKind::State(cell)
                         if cell.owner == Some(id) && declaration.type_params.is_empty() =>

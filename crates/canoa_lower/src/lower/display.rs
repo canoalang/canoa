@@ -188,6 +188,7 @@ impl Module<'_> {
                     let declaration = self.out.decls[self.decl_ids[&def]].clone();
                     let id = self.out.others.push(i::OtherItem {
                         local_name: None,
+                        cfg: self.branches.native(def),
                         module: declaration.module,
                         source: declaration.source,
                         kind: i::OtherKind::Derived(i::Derived {
@@ -241,6 +242,7 @@ impl Module<'_> {
             remap.insert(old, id);
             let func = self.format_function(kind, of, Some(index as u32 + 1));
             self.out.items.push(i::Item {
+                cfg: self.native_type(of),
                 kind: i::ItemKind::Derived(i::Derived {
                     kind,
                     of,

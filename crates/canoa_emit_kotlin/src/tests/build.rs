@@ -551,6 +551,7 @@ pub(crate) fn other_fn(
     }
     OtherItem {
         local_name: None,
+        cfg: None,
         source: "".into(),
         module: module.into(),
         kind: OtherKind::Fn(body.func(name, vis, result, Vec::new())),
@@ -566,6 +567,7 @@ pub(crate) fn other_state(
 ) -> OtherItem {
     OtherItem {
         local_name: None,
+        cfg: None,
         source: "".into(),
         module: module.into(),
         kind: OtherKind::State {
@@ -619,6 +621,7 @@ pub(crate) fn module_with(path: &str, others: Vec<OtherItem>, items: Vec<ItemKin
         .map(|(k, kind)| {
             let start = LINE * (4 * u32::try_from(k).expect("a small item index") + 2);
             Item {
+                cfg: None,
                 kind,
                 origin: Origin::Source(Span::new(start, start + 1)),
             }

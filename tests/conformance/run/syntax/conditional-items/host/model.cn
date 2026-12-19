@@ -1,0 +1,14 @@
+export type Note = { text: string, stars: int = 1 }
+impl Note {
+  fn label(self): string { return `${self.kind()} ${self.text}` }
+  #if (ts) {
+    fn kind(self): string { return "note" }
+  } #else {
+    fn kind(self): string { return "note" }
+  }
+  #if (debug) {
+    fn check(self): bool { return self.text != "" }
+  } #else {
+    fn check(self): bool { return !self.text.isEmpty }
+  }
+}

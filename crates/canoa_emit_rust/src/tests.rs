@@ -115,6 +115,7 @@ impl Module {
     fn func(&mut self, f: Func) -> ItemId {
         let n = u32::try_from(self.ir.items.len()).expect("a small module");
         self.ir.items.push(Item {
+            cfg: None,
             kind: ItemKind::Fn(f),
             origin: Origin::Source(Span::new(n * 10, n * 10 + 5)),
         });
@@ -125,6 +126,7 @@ impl Module {
     fn import(&mut self, module: &str, head: Func) -> OtherId {
         let id = self.ir.others.push(OtherItem {
             local_name: None,
+            cfg: None,
             source: "".into(),
             module: module.into(),
             kind: OtherKind::Fn(head),
@@ -153,6 +155,7 @@ impl Module {
             unreachable!("`func` gives a source origin")
         };
         self.ir.items.push(Item {
+            cfg: None,
             kind: ItemKind::Main(MainFn {
                 main,
                 takes_args: false,
@@ -2332,6 +2335,7 @@ fn a_name_space_has_its_own_root_file() {
 fn aligned_forms() -> Vec<FileIr> {
     let mut constants = Module::new("shared/constants");
     constants.ir.items.push(Item {
+        cfg: None,
         origin: AT,
         kind: ItemKind::State(StateCell {
             name: user("answer"),
@@ -2347,6 +2351,7 @@ fn aligned_forms() -> Vec<FileIr> {
     let mut m = Module::new("aligned_forms");
     let other = m.ir.others.push(OtherItem {
         local_name: None,
+        cfg: None,
         module: "shared/constants".into(),
         source: "shared/constants.canoa".into(),
         kind: OtherKind::State {
@@ -2429,6 +2434,7 @@ fn generic_record_declarations_scope_their_own_binders() {
     ir.classes.push(canoa_ir::TypeClass::Owned);
     let declaration = ir.decls.push(canoa_ir::TypeDecl {
         local_name: None,
+        cfg: None,
         type_params: vec![canoa_ir::TypeParam {
             name: canoa_ir::Name::User("T".into()),
             constraints: Default::default(),
@@ -2450,6 +2456,7 @@ fn generic_record_declarations_scope_their_own_binders() {
         native: Default::default(),
     });
     ir.items.push(canoa_ir::Item {
+        cfg: None,
         origin: canoa_ir::Origin::Made(canoa_base::Span::default()),
         kind: canoa_ir::ItemKind::Type(declaration),
     });
@@ -2478,6 +2485,7 @@ fn imported_comparator_aliases_reach_every_ordering_callback() {
     let mut module = Module::new("main");
     let declaration = module.ir.decls.push(canoa_ir::TypeDecl {
         local_name: None,
+        cfg: None,
         type_params: Vec::new(),
         name: user("Ranked"),
         module: "model".into(),
@@ -2606,6 +2614,7 @@ fn generic_enum_declarations_keep_all_binders_on_partial_and_empty_variants() {
     };
     let declaration = ir.decls.push(canoa_ir::TypeDecl {
         local_name: None,
+        cfg: None,
         type_params: vec![binder("T"), binder("Other")],
         name: canoa_ir::Name::User("Choice".into()),
         module: "generic_enum".into(),
@@ -2623,6 +2632,7 @@ fn generic_enum_declarations_keep_all_binders_on_partial_and_empty_variants() {
         native: Default::default(),
     });
     ir.items.push(canoa_ir::Item {
+        cfg: None,
         origin: canoa_ir::Origin::Made(canoa_base::Span::default()),
         kind: canoa_ir::ItemKind::Type(declaration),
     });
@@ -2658,6 +2668,7 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
     };
     let decl = ir.decls.push(canoa_ir::TypeDecl {
         local_name: None,
+        cfg: None,
         type_params: vec![binder("T"), binder("E")],
         name: canoa_ir::Name::Made(canoa_ir::MadeName::Result),
         module: "canonical".into(),
@@ -2680,11 +2691,13 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
     ir.classes.push(canoa_ir::TypeClass::SharedHeap);
     let origin = canoa_ir::Origin::Made(canoa_base::Span::default());
     ir.items.push(canoa_ir::Item {
+        cfg: None,
         kind: canoa_ir::ItemKind::Type(decl),
         origin,
     });
     let make = ir.items.len();
     ir.items.push(canoa_ir::Item {
+        cfg: None,
         origin,
         kind: canoa_ir::ItemKind::Fn(canoa_ir::Func {
             type_params: vec![],

@@ -37,6 +37,7 @@ fn enumeration(
         !variants.is_empty() && variants.iter().all(|variant| !variant.fields.is_empty());
     let decl = ir.decls.push(i::TypeDecl {
         local_name: None,
+        cfg: None,
         type_params: Vec::new(),
         name: i::Name::User(name.into()),
         module: ir.module.clone(),
@@ -54,6 +55,7 @@ fn enumeration(
         args: Vec::new(),
     });
     ir.items.push(i::Item {
+        cfg: None,
         kind: i::ItemKind::Type(decl),
         origin: MADE,
     });
@@ -166,6 +168,7 @@ fn construct(ty: i::TypeId, variant: u32, payload: Vec<i::Expr>) -> i::Expr {
 }
 fn factory(ir: &mut i::FileIr, name: &str, value: i::Expr) {
     ir.items.push(i::Item {
+        cfg: None,
         kind: i::ItemKind::Fn(i::Func {
             type_params: Vec::new(),
             name: i::Name::User(name.into()),
@@ -266,6 +269,7 @@ fn reader(
         });
     }
     ir.items.push(i::Item {
+        cfg: None,
         kind: i::ItemKind::Fn(i::Func {
             type_params: Vec::new(),
             name: i::Name::User(name.into()),
@@ -971,6 +975,7 @@ fn calls_invalidate_variant_proofs_of_mutable_shared_state() {
         let ty = f.locals[i::LocalId(0)].ty;
         let state = i::ItemId(ir.items.len() as u32);
         ir.items.push(i::Item {
+            cfg: None,
             kind: i::ItemKind::State(i::StateCell {
                 name: i::Name::User("current_event".into()),
                 vis: i::Vis::Private,

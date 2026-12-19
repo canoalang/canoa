@@ -1,0 +1,4 @@
+// The program starts with `main` in every configuration (interop, section 7.3).
+#if (ts || swift && debug) {
+  export fn main() {} //~ missing-in-configuration
+}

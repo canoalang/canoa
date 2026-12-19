@@ -639,7 +639,9 @@ impl Snapshot {
         let check = self.check_key(file);
         let mut groups: Vec<(Vec<LowerConfig>, IrKey)> = Vec::new();
         for config in configs {
-            let branches = match catch("branches", || branches(&slot.hir, config)) {
+            let branches = match catch("branches", || {
+                branches(&slot.hir, types, &self.signatures, config)
+            }) {
                 Ok(branches) => branches,
                 Err(panic) => {
                     errors.push((file, panic));

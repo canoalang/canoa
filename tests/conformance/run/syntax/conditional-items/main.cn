@@ -1,0 +1,70 @@
+// A declaration in an `#if` branch exists in the builds of the branch only (interop, section 7.3).
+import { Note } from "./host/model"
+import { open, place, Store } from "./host/store"
+
+#if (ts) {
+  import { Page, render } from "./host/web"
+  fn show(note: Note): int {
+    const page: Page = { title: note.label(), sections: ["a", "b"] }
+    return render(page.title).count() - page.title.count() - 9 + page.sections.length
+  }
+} #else {
+  const start: Note = { text: "start" }
+  let opened = 0
+  fn fill(&store: Store, note: Note): int {
+    opened++
+    store.add(start)
+    store.add(note)
+    return opened
+  }
+  fn show(note: Note): int {
+    let store = open()
+    const times = fill(&store, note)
+    return store.size() * times
+  }
+}
+
+// The two bodies of one name, with its default, stay in one native file.
+#if (debug) {
+  fn double(value: int = 4): int { return value + value }
+  type Trace = { steps: int[], name: string }
+  impl Trace {
+    fn total(self): int { return self.steps.map((step) => traced(step)).length }
+  }
+  fn traced(step: int): int { return step + 1 }
+} #else {
+  fn double(value: int = 4): int { return value * 2 }
+}
+
+enum Level { Low, High(amount: int) }
+
+#if (debug || !debug) {
+  fn name(level: Level): string {
+    return match (level) {
+      .Low => "low",
+      .High(amount) => `high ${amount}`,
+    }
+  }
+}
+
+export fn main() {
+  const note: Note = { text: "hello" }
+  print(note.label())
+  print(note.check())
+  print(note.stars)
+  print(show(note))
+  print(double())
+  print(double(5))
+  print(name(.High(3)))
+  print(name(.Low))
+  print(place() == "computer" || place() == "phone")
+  #if (debug) {
+    const trace: Trace = { steps: [1, 2], name: "t" }
+    const again: Trace = { steps: [1, 2], name: "t" }
+    let bad = trace != again || trace.total() != 2
+    for (const step of trace.steps) {
+      if (traced(step) < 2) { bad = true }
+    }
+    if (bad || string(trace) == "") { print("bad") }
+  }
+}

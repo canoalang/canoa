@@ -1,0 +1,4 @@
+#if (ts) {
+  export fn render(title: string): string { return `<h1>${title}</h1>` }
+  export type Page = { title: string, sections: string[] }
+}

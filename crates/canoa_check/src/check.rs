@@ -3,6 +3,7 @@
 mod changes;
 mod chars;
 mod collections;
+mod configurations;
 mod display;
 mod enums;
 mod equality;
@@ -228,6 +229,9 @@ pub fn check(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Con
             }
         }
     }
+    checker.join_twins();
+    checker.twin_bindings();
+    checker.missing_names(configs);
     checker.finish()
 }
 
@@ -4266,17 +4270,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if def.file.is_declaration() {
             return None;
         }
-        self.sigs.defs.iter().find_map(|(id, sig)| {
+        let found = self.sigs.defs.iter().filter_map(|(id, sig)| {
             let owner = sig.owner?;
             (id.file == def.file
                 && sig.name.as_ref() == word
+                && !self.sigs.twins.contains_key(id)
                 && matches!(
                     &self.sigs.defs.get(&owner)?.kind,
                     DefKind::Impl { target: Some(Ty::Named(target, _)), .. }
                     if *target == def
                 ))
             .then_some(*id)
-        })
+        });
+        found.min()
     }
     fn user_function_for_value(&self, word: &str) -> Option<DefId> {
         if self

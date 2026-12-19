@@ -1,0 +1,85 @@
+// A declaration in an `#if` branch exists in the configurations of the branch (interop, section 7.3).
+#if (swift && ios) {
+  fn tap() { print("tap") }
+}
+
+#if (ts) {
+  fn storageKey(): string { return "web" }
+} #else {
+  fn storageKey(): string { return "native" }
+}
+
+#if (debug) {
+  const limit = 1
+  type Extra = { note: string }
+  impl Extra { fn short(self): bool { return self.note.count() < 9 } }
+} #else {
+  const limit = "many" //~ branch-signature-mismatch
+}
+
+#if (ts) {
+  fn width(value: int): int { return value }
+}
+#if (kotlin) {
+  export fn width(value: int): int { return value } //~ branch-signature-mismatch
+}
+#if (rust) {
+  fn width(value: float): int { _ = value; return 1 } //~ branch-signature-mismatch
+}
+
+#if (ts) {
+  fn twice() {}
+  #if (debug) {
+    fn twice() {} //~ duplicate-name
+  }
+}
+
+type Note = { text: string }
+impl Note {
+  fn length(self): int { return self.text.count() }
+  #if (rust) {
+    fn save(self): string { return "rust" }
+  } #else {
+    #if (!ts) {
+      fn save(self): string { return "app" }
+    }
+  }
+  #if (debug) {
+    fn length(self): int { return 0 } //~ duplicate-member
+  }
+}
+
+impl Extra { //~ missing-in-configuration
+  fn empty(self): bool { return self.note == "" }
+}
+
+export fn main() {
+  tap() //~ missing-in-configuration
+  #if (swift) {
+    tap() //~ missing-in-configuration
+    #if (ios) {
+      tap()
+    }
+  }
+  print(storageKey())
+  #if (debug) {
+    const extra: Extra = { note: "n" }
+    print(extra.note)
+    print(extra.short() || extra.empty())
+  }
+  const wrong: Extra = { note: "n" } //~ missing-in-configuration
+  print(wrong.note)
+  const note: Note = { text: "a" }
+  print(note.save()) //~ missing-in-configuration
+  #if (!ts) {
+    print(note.save())
+  }
+  print(note.length())
+  print(limit)
+  #if (ts || kotlin) {
+    print(width(1))
+  }
+  #if (ts) {
+    twice()
+  }
+}

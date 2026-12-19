@@ -1,5 +1,6 @@
 //! Step 2: the signatures of the build unit (architecture, section 8).
 
+pub(crate) mod configurations;
 mod display;
 mod generic_records;
 pub use display::closed_error_type_name;
@@ -8,7 +9,7 @@ mod visibility;
 pub use generic_records::substitute_ty;
 pub(crate) use generic_records::{application_errors, argument_errors, invalid_void_type};
 
-use canoa_base::{CfgSet, Configs, Diagnostic, FileId, FxHashMap, Span, Target};
+use canoa_base::{CfgExpr, CfgSet, Configs, Diagnostic, FileId, FxHashMap, Span, Target};
 
 use crate::PatStep;
 use crate::diag::{diag, fix};
@@ -88,6 +89,11 @@ pub struct Signatures {
     /// The declarations behind the names that each file re-exports, in source order.
     pub reexports: FxHashMap<FileId, Vec<DefId>>,
     pub defs: FxHashMap<DefId, DefSig>,
+    /// Each later declaration of one name in disjoint `#if` branches, with the first one: every use resolves to
+    /// the first (`language/interop.md`, section 7.3, rule 2).
+    pub twins: FxHashMap<DefId, DefId>,
+    /// Where a declaration under `#if` exists, its twins included. A name that is not here exists everywhere.
+    pub conditions: FxHashMap<DefId, canoa_base::CfgExpr>,
     /// The top-level names that each file sees: its own declarations, its imports, the prelude.
     pub scopes: FxHashMap<FileId, FxHashMap<Box<str>, Vec<Binding>>>,
     /// The errors of step 2, in input order (CD-types-1 of `language/types-and-checking.md`).
@@ -662,14 +668,31 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 });
             }
             let at = SigPlace::Decl(def, DeclPart::Name);
+            if decl.cfg != CfgExpr::True {
+                sigs.conditions.insert(def, decl.cfg.clone());
+            }
             if crate::diag::pattern_cell(&decl.name) {
                 continue;
             }
-            if let Some(first) = names.insert(&decl.name, at) {
-                sigs.errors.push(duplicate_name(&decl.name, at, first));
+            match names.get(&*decl.name).copied() {
+                Some(SigPlace::Decl(first, _)) if sigs.twin(configs, first, def, decl) => {}
+                Some(first) => {
+                    names.insert(&decl.name, at);
+                    let mut error = duplicate_name(&decl.name, at, first);
+                    if let SigPlace::Decl(first, _) = first
+                        && let Some(place) = sigs.overlap(configs, first, &decl.cfg)
+                    {
+                        error.diagnostic.message =
+                            format!("`{}` is declared twice on {place}.", decl.name);
+                    }
+                    sigs.errors.push(error);
+                }
+                None => {
+                    names.insert(&decl.name, at);
+                }
             }
         }
-        let scope = scope(input, &by_file, &mut sigs.errors);
+        let scope = scope(input, &by_file, &sigs.twins, &mut sigs.errors);
         sigs.scopes.insert(input.file, scope);
     }
     let found = reexports(files, &by_file);
@@ -729,6 +752,21 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 && decl.name.as_ref() == "main"
                 && decl.owner.is_none()
             {
+                // The start of the program uses `main` in every configuration.
+                let has = sigs.available(configs, def);
+                if !sigs.twins.contains_key(&def) && !configs.all().is_subset(has) {
+                    let missing = configurations::missing(configs, configs.all(), has);
+                    sigs.errors.push(SigError {
+                        diagnostic: diag(
+                            "missing-in-configuration",
+                            Span::default(),
+                            format!("`main` does not exist {missing}. Declare it there also."),
+                        ),
+                        at: SigPlace::Decl(def, DeclPart::Name),
+                        label_at: Vec::new(),
+                        edit_at: Vec::new(),
+                    });
+                }
                 let valid = match &sig.kind {
                     DefKind::Fn {
                         type_params,
@@ -828,8 +866,9 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 })
         })
         .collect();
+    configurations::signatures(files, &mut sigs);
     generic_records::validate(&mut sigs, &alias_uses.into_inner());
-    resolve_impls(files, &mut sigs);
+    resolve_impls(files, configs, &mut sigs);
     public_signatures(files, &mut sigs);
     public_names(files, configs, &mut sigs);
     visibility::exports(files, configs, &mut sigs);
@@ -839,7 +878,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
     sigs
 }
 
-fn resolve_impls(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
+fn resolve_impls(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signatures) {
     // Inherit owner visibility onto impl members across all files first.
     let mut impl_targets: FxHashMap<DefId, DefId> = FxHashMap::default();
     for input in files {
@@ -848,13 +887,10 @@ fn resolve_impls(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
             if names_a_decl(decl)
                 && matches!(decl.kind, DeclKind::Record { .. } | DeclKind::Enum { .. })
             {
-                decls_by_name.insert(
-                    &decl.name,
-                    DefId {
-                        file: input.file,
-                        decl: DeclIndex(index as u32),
-                    },
-                );
+                decls_by_name.entry(&decl.name).or_insert(DefId {
+                    file: input.file,
+                    decl: DeclIndex(index as u32),
+                });
             }
         }
         for (index, decl) in input.summary.decls.iter().enumerate() {
@@ -891,9 +927,8 @@ fn resolve_impls(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
     }
 
     // Validate user impl headers and member collisions.
-    type MemberEntries = Vec<(DefId, DeclPart, canoa_base::CfgSet, bool)>;
+    type MemberEntries = Vec<(DefId, DeclPart, bool)>;
     for input in files.iter().filter(|input| !input.file.is_declaration()) {
-        let scope = &sigs.scopes[&input.file];
         let mut type_members: FxHashMap<DefId, FxHashMap<String, MemberEntries>> =
             FxHashMap::default();
 
@@ -905,25 +940,21 @@ fn resolve_impls(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
             match &decl.kind {
                 DeclKind::Record { fields, .. } => {
                     let entries = type_members.entry(def).or_default();
-                    let cfg = sigs.defs[&def].cfg;
                     for (i, field) in fields.iter().enumerate() {
                         entries.entry(field.name.to_string()).or_default().push((
                             def,
                             DeclPart::Field(i as u32),
-                            cfg,
                             false,
                         ));
                     }
                 }
                 DeclKind::Enum { raw, variants, .. } => {
                     let entries = type_members.entry(def).or_default();
-                    let cfg = sigs.defs[&def].cfg;
                     if raw.is_some() {
                         for reserved in ["raw", "from", "all"] {
                             entries.entry(reserved.to_string()).or_default().push((
                                 def,
                                 DeclPart::Name,
-                                cfg,
                                 false,
                             ));
                         }
@@ -932,14 +963,12 @@ fn resolve_impls(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
                         entries.entry(variant.name.to_string()).or_default().push((
                             def,
                             DeclPart::Variant(vi as u32),
-                            cfg,
                             false,
                         ));
                         for (fi, field) in variant.fields.iter().enumerate() {
                             entries.entry(field.name.to_string()).or_default().push((
                                 def,
                                 DeclPart::VariantField(vi as u32, fi as u32),
-                                cfg,
                                 false,
                             ));
                         }
@@ -958,7 +987,7 @@ fn resolve_impls(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
                 if crate::build::is_prelude_impl_name(&decl.name) {
                     continue;
                 }
-                let binding = scope
+                let binding = sigs.scopes[&input.file]
                     .get(decl.name.as_ref())
                     .and_then(|list| list.first())
                     .cloned();
@@ -1093,25 +1122,26 @@ fn resolve_impls(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
                 };
                 if let Some(&target_def) = impl_targets.get(&owner_def) {
                     let target_name = sigs.defs[&target_def].name.clone();
-                    let cur_cfg = sigs.defs[&def].cfg;
+                    if decl.cfg != CfgExpr::True {
+                        sigs.conditions.insert(def, decl.cfg.clone());
+                    }
                     let is_fn = matches!(decl.kind, DeclKind::Fn(_));
                     let list = type_members
                         .entry(target_def)
                         .or_default()
                         .entry(decl.name.to_string())
                         .or_default();
-                    let mut conflict = None;
-                    for &(prev_def, prev_part, prev_cfg, prev_is_fn) in list.iter() {
-                        if is_fn
-                            && prev_is_fn
-                            && (prev_cfg.0 & cur_cfg.0 == 0)
-                            && sigs.defs[&prev_def].kind == sigs.defs[&def].kind
-                        {
-                            continue;
+                    let conflict = match list.first() {
+                        Some(&(first, part, first_is_fn)) => {
+                            if is_fn && first_is_fn && sigs.twin(configs, first, def, decl) {
+                                sigs.errors
+                                    .extend(configurations::mismatch(sigs, first, def));
+                                continue;
+                            }
+                            Some((first, part))
                         }
-                        conflict = Some((prev_def, prev_part));
-                        break;
-                    }
+                        None => None,
+                    };
                     if let Some((first_def, first_part)) = conflict {
                         let mut error = diag(
                             "duplicate-member",
@@ -1136,7 +1166,7 @@ fn resolve_impls(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
                             edit_at: Vec::new(),
                         });
                     }
-                    list.push((def, DeclPart::Name, cur_cfg, is_fn));
+                    list.push((def, DeclPart::Name, is_fn));
                 }
             }
         }
@@ -1493,6 +1523,7 @@ fn duplicate_name(name: &str, at: SigPlace, first: SigPlace) -> SigError {
 fn scope(
     input: &ResolveInput<'_>,
     by_file: &FxHashMap<FileId, &ResolveInput<'_>>,
+    twins: &FxHashMap<DefId, DefId>,
     errors: &mut Vec<SigError>,
 ) -> FxHashMap<Box<str>, Vec<Binding>> {
     let mut scope: FxHashMap<Box<str>, Vec<Binding>> = FxHashMap::default();
@@ -1511,7 +1542,7 @@ fn scope(
             .collect::<Vec<_>>()
     }
     for (def, decl) in defs(input.file, input.summary) {
-        if names_a_decl(decl) {
+        if names_a_decl(decl) && !twins.contains_key(&def) {
             add(&decl.name, Binding::Def(def));
         }
     }

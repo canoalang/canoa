@@ -82,6 +82,7 @@ pub(crate) fn sample() -> FileIr {
         tests: Vec::new(),
         items: vec![
             Item {
+                cfg: None,
                 origin: ORIGIN,
                 kind: ItemKind::Fn(Func {
                     type_params: Vec::new(),
@@ -108,6 +109,7 @@ pub(crate) fn sample() -> FileIr {
                 }),
             },
             Item {
+                cfg: None,
                 origin: ORIGIN,
                 kind: ItemKind::Main(MainFn {
                     main: ItemId(0),
@@ -462,6 +464,17 @@ fn native_condition(target: canoa_base::Target) {
 }
 #[test]
 #[should_panic(expected = "V10")]
+fn only_swift_and_rust_keep_an_item_under_a_native_condition() {
+    let mut ir = sample();
+    ir.items[0].cfg = Some(canoa_base::CfgExpr::Name(canoa_base::CfgName::Debug));
+    assert!(dump(&ir).contains("native_if debug\n"));
+    ir.legal_for = Some(canoa_base::Target::Rust);
+    validate(&ir);
+    ir.legal_for = Some(canoa_base::Target::Ts);
+    validate(&ir);
+}
+#[test]
+#[should_panic(expected = "V10")]
 fn only_swift_and_rust_keep_a_native_condition() {
     native_condition(canoa_base::Target::Kotlin);
 }
@@ -715,6 +728,7 @@ fn v5_calls_invalidate_shared_state_but_keep_read_only_roots() {
         let (mut ir, optional) = optional_proof_ir();
         let state = ItemRef::Own(ItemId(ir.items.len() as u32));
         ir.items.push(Item {
+            cfg: None,
             origin: ORIGIN,
             kind: ItemKind::State(StateCell {
                 name: Name::User("current".into()),
@@ -1214,6 +1228,7 @@ mod patterns {
     fn named(ir: &mut FileIr, name: &str, kind: DeclKind) -> TypeId {
         let decl = ir.decls.push(TypeDecl {
             local_name: None,
+            cfg: None,
             type_params: Vec::new(),
             name: Name::User(name.into()),
             module: "main".into(),
@@ -1880,6 +1895,7 @@ mod matches {
         ir.classes.push(TypeClass::Plain);
         let decl = ir.decls.push(TypeDecl {
             local_name: None,
+            cfg: None,
             type_params: Vec::new(),
             name: Name::User("R".into()),
             module: "main".into(),
@@ -1968,6 +1984,7 @@ mod matches {
             let (mut ir, optional) = optional_proof_ir();
             let state = ItemRef::Own(ItemId(ir.items.len() as u32));
             ir.items.push(Item {
+                cfg: None,
                 origin: ORIGIN,
                 kind: ItemKind::State(StateCell {
                     name: Name::User("current".into()),
@@ -1992,6 +2009,7 @@ mod matches {
             };
             let callee = ItemRef::Own(ItemId(ir.items.len() as u32));
             ir.items.push(Item {
+                cfg: None,
                 kind: ItemKind::Fn(gate),
                 origin: ORIGIN,
             });
@@ -2246,6 +2264,7 @@ fn canonical_error_is_opaque_shared_and_intrinsics_keep_exact_types() {
     let string = ir.types.push(Type::String);
     let decl = ir.decls.push(TypeDecl {
         local_name: None,
+        cfg: None,
         type_params: vec![],
         name: Name::Made(MadeName::Error),
         module: "main".into(),

@@ -27,7 +27,8 @@ pub(crate) fn lower(
     branches: &[Branch],
     options: &i::LowerOptions,
 ) -> i::FileIr {
-    let branches = BranchMap::new(hir, branches);
+    let branches = BranchMap::new(hir, types, sigs, branches);
+    let kept = branches.items(hir, sigs);
     let source = sigs
         .modules
         .get(&file)
@@ -66,6 +67,9 @@ pub(crate) fn lower(
         legal_for: None,
     };
     for def in sigs.reexports.get(&file).into_iter().flatten() {
+        if branches.drops(*def) {
+            continue;
+        }
         let kind = match &sigs.defs[def].kind {
             h::DefKind::Record { .. } | h::DefKind::Enum { .. } => i::ReExportKind::Type,
             // Every use of an alias has its target; the module prints no alias.
@@ -104,7 +108,9 @@ pub(crate) fn lower(
     let mut index = 0;
     let mut test_indices = FxHashMap::default();
     let mut next_test = 0;
-    for (hir_id, item) in hir.items.iter() {
+    for (hir_id, kept) in &kept {
+        let hir_id = *hir_id;
+        let item = &hir.items[hir_id];
         if matches!(item.kind, h::ItemKind::Test { .. }) {
             test_indices.insert(hir_id, next_test);
             next_test += 1;
@@ -118,18 +124,22 @@ pub(crate) fn lower(
             _ => None,
         };
         if let Some(fields) = fields {
-            let def = h::DefId {
-                file,
-                decl: item.decl.expect("record declaration"),
-            };
-            own.insert(def, i::ItemId(index));
-            record_items.insert(def, hir_id);
-            index += 1;
+            let def = kept.def.expect("record declaration");
+            if !kept.again {
+                own.insert(def, i::ItemId(index));
+                record_items.insert(def, hir_id);
+                index += 1;
+            }
             for (field_index, field) in fields.iter().enumerate() {
                 if field.default.is_some() {
-                    default_own.insert((def, field_index as u32), i::ItemId(index));
+                    default_own
+                        .entry((def, field_index as u32))
+                        .or_insert(i::ItemId(index));
                     index += 1;
                 }
+            }
+            if kept.again {
+                continue;
             }
             if matches!(item.kind, h::ItemKind::Record { .. })
                 || matches!(&item.kind, h::ItemKind::Enum { variants, .. } if variants.iter().any(|variant| !variant.fields.is_empty()))
@@ -150,13 +160,14 @@ pub(crate) fn lower(
                 index += 1;
             }
         } else if let h::ItemKind::Fn { sig, .. } = &item.kind {
-            if let Some(decl) = item.decl {
-                let def = h::DefId { file, decl };
-                own.insert(def, i::ItemId(index));
+            if let Some(def) = kept.def {
+                own.entry(def).or_insert(i::ItemId(index));
                 index += 1;
                 for (param_index, param) in sig.params.iter().enumerate() {
                     if param.default.is_some() {
-                        default_own.insert((def, param_index as u32), i::ItemId(index));
+                        default_own
+                            .entry((def, param_index as u32))
+                            .or_insert(i::ItemId(index));
                         index += 1;
                     }
                 }
@@ -167,8 +178,8 @@ pub(crate) fn lower(
             item.kind,
             h::ItemKind::Const { .. } | h::ItemKind::Let { .. }
         ) {
-            if let Some(decl) = item.decl {
-                own.insert(h::DefId { file, decl }, i::ItemId(index));
+            if let Some(def) = kept.def {
+                own.entry(def).or_insert(i::ItemId(index));
             }
             index += 1;
         }
@@ -211,15 +222,12 @@ pub(crate) fn lower(
         decl_order: Vec::new(),
         other: FxHashMap::default(),
     };
-    for (_, item) in hir.items.iter() {
+    for (id, kept) in &kept {
         if matches!(
-            item.kind,
+            hir.items[*id].kind,
             h::ItemKind::Record { .. } | h::ItemKind::Enum { .. }
         ) {
-            ctx.declaration(h::DefId {
-                file,
-                decl: item.decl.expect("record declaration"),
-            });
+            ctx.declaration(kept.def.expect("record declaration"));
         }
     }
     for (_, ty) in types.types.iter() {
@@ -254,6 +262,8 @@ pub(crate) fn lower(
                     .collect();
                 ctx.shape(fields)
             }
+            // Only a dropped branch can use a type that this build does not have.
+            h::TypeData::Named(def, _) if ctx.branches.drops(*def) => i::Type::Void,
             h::TypeData::Named(def, args) => {
                 if args.is_empty() && !ctx.nominal_arguments(*def).is_empty() {
                     // A type namespace in a constructor callee is not a closed application.
@@ -283,22 +293,25 @@ pub(crate) fn lower(
     ctx.prepare_equality(index);
     ctx.prepare_comparison(index + ctx.eq_structural.len() as u32);
     ctx.raw_from_base = index + ctx.eq_structural.len() as u32 + ctx.cmp_types.len() as u32;
-    for (id, item) in hir.items.iter() {
+    for (id, kept) in &kept {
+        let id = *id;
+        let item = &hir.items[id];
         let fields = match &item.kind {
             h::ItemKind::Record { fields, .. } => Some(fields.as_slice()),
             h::ItemKind::Enum { .. } => Some(&[][..]),
             _ => None,
         };
         if let Some(fields) = fields {
-            let def = h::DefId {
-                file,
-                decl: item.decl.expect("record declaration"),
-            };
+            let def = kept.def.expect("record declaration");
             let declaration = ctx.decl_ids[&def];
-            ctx.out.items.push(i::Item {
-                kind: i::ItemKind::Type(declaration),
-                origin: i::Origin::Source(hir.index.items[id]),
-            });
+            let cfg = ctx.branches.native(def);
+            if !kept.again {
+                ctx.out.items.push(i::Item {
+                    cfg: cfg.clone(),
+                    kind: i::ItemKind::Type(declaration),
+                    origin: i::Origin::Source(hir.index.items[id]),
+                });
+            }
             for (index, field) in fields.iter().enumerate() {
                 if let Some(body) = field.default {
                     let i::DeclKind::Record { fields } = &ctx.out.decls[declaration].kind else {
@@ -337,15 +350,16 @@ pub(crate) fn lower(
                         labels: body_ctx.labels,
                         body: i::Block { stmts },
                     };
-                    assert_eq!(
-                        ctx.default_own[&(def, index as u32)].index(),
-                        ctx.out.items.len()
-                    );
+                    assert!(ctx.default_own[&(def, index as u32)].index() <= ctx.out.items.len());
                     ctx.out.items.push(i::Item {
+                        cfg: kept.cfg.clone(),
                         kind: i::ItemKind::Fn(func),
                         origin,
                     });
                 }
+            }
+            if kept.again {
+                continue;
             }
             let origin = i::Origin::Made(hir.index.items[id]);
             if matches!(item.kind, h::ItemKind::Record { .. })
@@ -354,6 +368,7 @@ pub(crate) fn lower(
                 let derived = ctx.copy_function(def, origin);
                 assert_eq!(ctx.copy_own[&def].index(), ctx.out.items.len());
                 ctx.out.items.push(i::Item {
+                    cfg: cfg.clone(),
                     kind: i::ItemKind::Derived(derived),
                     origin,
                 });
@@ -365,6 +380,7 @@ pub(crate) fn lower(
             let derived = ctx.equality_function(ty);
             assert_eq!(ctx.eq_own[&def].index(), ctx.out.items.len());
             ctx.out.items.push(i::Item {
+                cfg: cfg.clone(),
                 kind: i::ItemKind::Derived(derived),
                 origin,
             });
@@ -376,6 +392,7 @@ pub(crate) fn lower(
                 let func = ctx.format_function(kind, ty, None);
                 assert_eq!(item.index(), ctx.out.items.len());
                 ctx.out.items.push(i::Item {
+                    cfg: cfg.clone(),
                     kind: i::ItemKind::Derived(i::Derived {
                         kind,
                         of: ty,
@@ -395,7 +412,7 @@ pub(crate) fn lower(
             }
             _ => continue,
         };
-        let def = item.decl.map(|decl| h::DefId { file, decl });
+        let def = kept.def;
         let mut body_ctx = Function::new(&mut ctx, body);
         body_ctx.result = Some(result);
         let kind = match &item.kind {
@@ -514,6 +531,7 @@ pub(crate) fn lower(
             _ => unreachable!("only M1 items are lowered"),
         };
         ctx.out.items.push(i::Item {
+            cfg: kept.cfg.clone(),
             kind,
             origin: i::Origin::Source(hir.index.items[id]),
         });
@@ -572,11 +590,11 @@ pub(crate) fn lower(
                         labels: d_ctx.labels,
                         body: i::Block { stmts },
                     };
-                    assert_eq!(
-                        ctx.default_own[&(def, param_index as u32)].index(),
-                        ctx.out.items.len()
+                    assert!(
+                        ctx.default_own[&(def, param_index as u32)].index() <= ctx.out.items.len()
                     );
                     ctx.out.items.push(i::Item {
+                        cfg: kept.cfg.clone(),
                         kind: i::ItemKind::Fn(func),
                         origin,
                     });
@@ -593,35 +611,35 @@ pub(crate) fn lower(
     ctx.finish_lambdas();
     ctx.finish_equality();
     ctx.finish_comparison();
-    for (offset, (_, func, origin)) in std::mem::take(&mut ctx.raw_from).into_iter().enumerate() {
+    for (offset, (def, func, origin)) in std::mem::take(&mut ctx.raw_from).into_iter().enumerate() {
         assert_eq!(ctx.out.items.len(), ctx.raw_from_base as usize + offset);
         ctx.out.items.push(i::Item {
+            cfg: ctx.branches.native(def),
             kind: i::ItemKind::Fn(func),
             origin,
         });
     }
     if sigs.entry == Some(file)
-        && let Some((id, item)) = hir.items.iter().find(|(_, item)| {
+        && let Some((id, kept)) = kept.iter().find(|(id, _)| {
+            let item = &hir.items[*id];
             item.parent.is_none()
                 && hir.names.name(item.name) == "main"
                 && matches!(item.kind, h::ItemKind::Fn { .. })
         })
     {
-        let main = ctx.own[&h::DefId {
-            file,
-            decl: item.decl.expect("main has a declaration"),
-        }];
+        let main = ctx.own[&kept.def.expect("main has a declaration")];
         let i::ItemKind::Fn(func) = &ctx.out.items[main.index()].kind else {
             unreachable!("main is a function")
         };
         ctx.out.items.push(i::Item {
+            cfg: None,
             kind: i::ItemKind::Main(i::MainFn {
                 main,
                 takes_args: !func.params.is_empty(),
                 returns_int: ctx.out.types[func.result] == i::Type::Int,
                 is_async: func.is_async,
             }),
-            origin: i::Origin::Made(hir.index.items[id]),
+            origin: i::Origin::Made(hir.index.items[*id]),
         });
     }
     ctx.finish_formats();
@@ -629,7 +647,7 @@ pub(crate) fn lower(
     ctx.out.copy_fns.sort_by_key(|copy| copy.of);
     // A kept branch that leaves ends its block: a dropped one may be all that proves the rest
     // (ir, section 3.2, rule 5).
-    if !ctx.branches.0.is_empty() {
+    if !ctx.branches.stmts.is_empty() {
         crate::locals::drop_unreached(&mut ctx.out);
     }
     ctx.resolve_hidden_copies();
@@ -749,42 +767,98 @@ fn mark(int: bool, zero: bool) -> i::OpMark {
         in_index: false,
     }
 }
-/// The entries of the branch list by the statement that each one resolves.
-struct BranchMap(FxHashMap<(h::BodyId, h::StmtId), Branch>);
+/// The branch list by what each entry resolves.
+#[derive(Default)]
+struct BranchMap {
+    stmts: FxHashMap<(h::BodyId, h::StmtId), Branch>,
+    /// One entry for each region of the source index.
+    regions: Vec<Branch>,
+    names: FxHashMap<h::DefId, Branch>,
+}
 
 impl BranchMap {
-    fn new(hir: &h::FileHir, list: &[Branch]) -> BranchMap {
-        BranchMap(
-            crate::conditional_statements(hir)
+    fn new(
+        hir: &h::FileHir,
+        types: &h::FileTypes,
+        sigs: &h::Signatures,
+        list: &[Branch],
+    ) -> BranchMap {
+        let mut list = list.iter().cloned();
+        BranchMap {
+            stmts: crate::conditional_statements(hir)
                 .map(|(body, stmt, _)| (body, stmt))
-                .zip(list.iter().cloned())
+                .zip(list.by_ref())
                 .collect(),
-        )
+            regions: list.by_ref().take(hir.index.regions.len()).collect(),
+            names: h::conditional_names(hir, types, sigs)
+                .into_iter()
+                .zip(list)
+                .collect(),
+        }
+    }
+
+    /// The choice for the `#if` branches around a place.
+    fn at(&self, hir: &h::FileHir, span: Span) -> Branch {
+        hir.index
+            .regions
+            .iter()
+            .zip(&self.regions)
+            .rev()
+            .find(|((region, _), _)| region.start <= span.start && span.end <= region.end)
+            .map_or(Branch::First, |(_, branch)| branch.clone())
+    }
+
+    /// The items of this IR that stand under one name: a type has its first one only.
+    fn items(&self, hir: &h::FileHir, sigs: &h::Signatures) -> Vec<(h::ItemId, Kept)> {
+        let mut types = canoa_base::FxHashSet::default();
+        let mut kept = Vec::new();
+        for (id, item) in hir.items.iter() {
+            let cfg = match self.at(hir, hir.index.items[id]) {
+                Branch::First => None,
+                Branch::Second => continue,
+                Branch::Native(cond) => Some(cond),
+            };
+            let def = item.decl.map(|decl| {
+                let def = h::DefId {
+                    file: hir.file,
+                    decl,
+                };
+                sigs.twins.get(&def).copied().unwrap_or(def)
+            });
+            let again = matches!(
+                item.kind,
+                h::ItemKind::Record { .. } | h::ItemKind::Enum { .. }
+            ) && def.is_some_and(|def| !types.insert(def));
+            kept.push((id, Kept { def, cfg, again }));
+        }
+        kept
+    }
+
+    fn drops(&self, def: h::DefId) -> bool {
+        self.names.get(&def) == Some(&Branch::Second)
+    }
+
+    /// What the native build decides about a declaration.
+    fn native(&self, def: h::DefId) -> Option<i::NativeCond> {
+        match self.names.get(&def) {
+            Some(Branch::Native(cond)) => Some(cond.clone()),
+            _ => None,
+        }
     }
 
     fn of(&self, body: h::BodyId, stmt: h::StmtId) -> &Branch {
-        &self.0[&(body, stmt)]
+        &self.stmts[&(body, stmt)]
     }
+}
 
-    /// The statements that no configuration of this IR runs.
-    fn dropped(&self, hir: &h::FileHir, body: h::BodyId) -> Vec<h::StmtId> {
-        hir.bodies[body]
-            .stmts
-            .iter()
-            .filter_map(|(id, stmt)| match stmt {
-                h::Stmt::CfgIf {
-                    then, otherwise, ..
-                } => match self.of(body, id) {
-                    Branch::First => Some(otherwise),
-                    Branch::Second => Some(then),
-                    Branch::Native(_) => None,
-                },
-                _ => None,
-            })
-            .flatten()
-            .copied()
-            .collect()
-    }
+/// An item that the branch list keeps.
+struct Kept {
+    /// The first declaration of the name: every use resolves to it.
+    def: Option<h::DefId>,
+    cfg: Option<i::NativeCond>,
+    /// A later declaration of a type in another native branch. The two are equal, so one is printed for both;
+    /// only its field defaults are its own.
+    again: bool,
 }
 
 struct Module<'a> {
@@ -1555,6 +1629,39 @@ impl Module<'_> {
         }
     }
 
+    /// The native condition of a helper of a type: each declaration that the type names must exist.
+    fn native_type(&self, ty: i::TypeId) -> Option<i::NativeCond> {
+        let mut found: Vec<&i::NativeCond> = Vec::new();
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
+            match &self.out.types[ty] {
+                i::Type::Optional(inner) | i::Type::Array(inner) | i::Type::Set(inner) => {
+                    pending.push(*inner)
+                }
+                i::Type::Map(key, value) => pending.extend([*key, *value]),
+                i::Type::Tuple(parts) => pending.extend(parts),
+                i::Type::Shape { args, .. } => pending.extend(args),
+                i::Type::Named { decl, args } => {
+                    pending.extend(args);
+                    if let Some(cond) = &self.out.decls[*decl].cfg
+                        && !found.contains(&cond)
+                    {
+                        found.push(cond);
+                    }
+                }
+                i::Type::Fn { params, result } => {
+                    pending.extend(params);
+                    pending.push(*result);
+                }
+                _ => {}
+            }
+        }
+        found
+            .into_iter()
+            .cloned()
+            .reduce(|a, b| i::NativeCond::And(Box::new(a), Box::new(b)))
+    }
+
     fn finish_copy_functions(&mut self) {
         // Formatting may add applied field types. Solve once before generating their copiers.
         self.eq_finite = self.out.finite_values();
@@ -1586,6 +1693,7 @@ impl Module<'_> {
             let derived = self.fill_copy_function(ty, func, origin);
             let reference = i::ItemRef::Own(i::ItemId(self.out.items.len() as u32));
             self.out.items.push(i::Item {
+                cfg: self.native_type(ty),
                 kind: i::ItemKind::Derived(derived),
                 origin,
             });
@@ -1622,6 +1730,7 @@ impl Module<'_> {
                     let derived = self.fill_copy_function(template, head, origin);
                     let id = i::ItemId(self.out.items.len() as u32);
                     self.out.items.push(i::Item {
+                        cfg: None,
                         kind: i::ItemKind::Derived(derived),
                         origin,
                     });
@@ -1642,6 +1751,7 @@ impl Module<'_> {
                 );
                 let id = self.out.others.push(i::OtherItem {
                     local_name: None,
+                    cfg: self.branches.native(def),
                     module: declaration.module.clone(),
                     source: declaration.source.clone(),
                     kind: i::OtherKind::Derived(i::Derived {
@@ -1708,6 +1818,7 @@ impl Module<'_> {
             .unwrap_or_else(|| (self.out.module.clone(), self.out.source.file.clone()));
         let id = self.out.decls.push(i::TypeDecl {
             local_name: None,
+cfg: None,
             type_params: match &signature.kind {
                 h::DefKind::Record { type_params, .. } | h::DefKind::Enum { type_params, .. } => generic_parameters(type_params),
                 _ => Vec::new(),
@@ -1903,6 +2014,7 @@ impl Module<'_> {
         let source = declaration.source.clone();
         let id = self.out.others.push(i::OtherItem {
             local_name: None,
+            cfg: self.branches.native(def),
             module: module.clone(),
             source: source.clone(),
             kind: i::OtherKind::Fn(i::Func {
@@ -1956,6 +2068,7 @@ impl Module<'_> {
         let (module, source) = self.sigs.modules[&def.file].clone();
         let id = self.out.others.push(i::OtherItem {
             local_name: None,
+            cfg: self.branches.native(def),
             module: module.clone(),
             source: source.clone(),
             kind: i::OtherKind::Fn(i::Func {
@@ -2300,6 +2413,7 @@ impl Module<'_> {
         };
         let id = self.out.others.push(i::OtherItem {
             local_name: None,
+            cfg: self.branches.native(def),
             module: module.clone(),
             source: source.clone(),
             kind,

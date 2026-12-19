@@ -526,6 +526,7 @@ fn import_completions(
                 .iter()
                 .filter(|(def, decl)| {
                     def.file == *module
+                        && !sigs.twins.contains_key(def)
                         && decl.owner.is_none()
                         && decl.vis != canoa_check::Vis::Private
                         && decl.name.starts_with(typed)

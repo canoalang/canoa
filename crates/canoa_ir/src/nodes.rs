@@ -691,6 +691,8 @@ pub enum ImportName {
 pub struct OtherItem {
     /// Consumer binding; None uses the canonical native export name.
     pub local_name: Option<Name>,
+    /// The part of the `#if` around the declaration that the native build resolves.
+    pub cfg: Option<NativeCond>,
     /// The module that declares the item (MOD5).
     pub module: Box<str>,
     /// Source path of the declaring module, including its source extension.
@@ -719,6 +721,8 @@ pub enum OtherKind {
 
 #[derive(Clone, Debug)]
 pub struct Item {
+    /// The part of the `#if` around the item that the native build resolves.
+    pub cfg: Option<NativeCond>,
     pub kind: ItemKind,
     pub origin: Origin,
 }
@@ -770,6 +774,8 @@ pub fn shape_name<'a>(fields: impl IntoIterator<Item = &'a str>) -> String {
 pub struct TypeDecl {
     /// Consumer binding of an imported type; its producer name stays unchanged.
     pub local_name: Option<Name>,
+    /// The part of the `#if` around the declaration that the native build resolves.
+    pub cfg: Option<NativeCond>,
     pub type_params: Vec<TypeParam>,
     pub name: Name,
     pub module: Box<str>,

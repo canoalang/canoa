@@ -33,6 +33,7 @@ pub(crate) fn print_module(
         options,
         uses_runtime: &uses_runtime,
         native_if: &native_if,
+        cfg: None,
         type_params: &[],
         shadowed_types: ir
             .decls
@@ -64,6 +65,7 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
         options: &options,
         uses_runtime: &used,
         native_if: &used,
+        cfg: None,
         type_params: &func.type_params,
         shadowed_types: FxHashSet::default(),
     };
@@ -303,6 +305,8 @@ struct Module<'a> {
     uses_runtime: &'a Cell<bool>,
     /// The module holds a native condition.
     native_if: &'a Cell<bool>,
+    /// The native condition of the item that is printed: each native item of it carries the attribute.
+    cfg: Option<&'a CfgExpr>,
     type_params: &'a [canoa_ir::TypeParam],
     keys: &'a [FxHashSet<u32>],
     shadowed_types: FxHashSet<&'a str>,
@@ -345,7 +349,7 @@ impl Module<'_> {
             self.ir
                 .imports
                 .iter()
-                .filter_map(|import| self.import(import)),
+                .flat_map(|import| self.import(import)),
         );
         if !uses.is_empty() {
             w.newline();
@@ -379,7 +383,7 @@ impl Module<'_> {
 
     /// `use crate::canoa::<path>::{a, b};`: a module is `canoa::<path>` (MOD5), inside the name space
     /// of a conformance case.
-    fn import(&self, import: &Import) -> Option<String> {
+    fn import(&self, import: &Import) -> Vec<String> {
         let mut path = String::from("crate::canoa");
         let parts = self
             .options
@@ -390,10 +394,12 @@ impl Module<'_> {
             path += "::";
             path += &ident(&part.replace('-', "_"));
         }
-        let names: Vec<String> = import
-            .names
-            .iter()
-            .filter_map(|name| match *name {
+        let spelled = import.names.iter().filter_map(|name| {
+            let cfg = match *name {
+                ImportName::Type(id) => &self.ir.decls[id].cfg,
+                ImportName::Item(id) => &self.ir.others[id].cfg,
+            };
+            let name = match *name {
                 ImportName::Type(id) => {
                     let declaration = &self.ir.decls[id];
                     if matches!(
@@ -423,13 +429,29 @@ impl Module<'_> {
                     }
                     OtherKind::State { .. } => None,
                 },
-            })
-            .collect();
-        match names.as_slice() {
-            [] => None,
-            [name] => Some(format!("use {path}::{name};")),
-            _ => Some(format!("use {path}::{{{}}};", names.join(", "))),
+            };
+            name.map(|name| (cfg.as_ref(), name))
+        });
+        let mut groups: Vec<(Option<&CfgExpr>, Vec<String>)> = Vec::new();
+        for (cfg, name) in spelled {
+            match groups.iter_mut().find(|(other, _)| *other == cfg) {
+                Some((_, names)) => names.push(name),
+                None => groups.push((cfg, vec![name])),
+            }
         }
+        groups
+            .into_iter()
+            .map(|(cfg, names)| {
+                let attribute = cfg.map_or(String::new(), |cond| {
+                    self.native_if.set(true);
+                    format!("#[cfg({})]\n", condition(cond))
+                });
+                match names.as_slice() {
+                    [name] => format!("{attribute}use {path}::{name};"),
+                    _ => format!("{attribute}use {path}::{{{}}};", names.join(", ")),
+                }
+            })
+            .collect()
     }
 
     /// The position comment of TOOL11 (CD-architecture-45).
@@ -444,17 +466,31 @@ impl Module<'_> {
         w.text(&format!("// {}:{}", self.ir.source.file, line.max(1)));
     }
 
+    /// The attribute that each native item under a native condition carries (interop, section 7.2).
+    fn guard(&self, w: &mut CodeWriter) {
+        if let Some(cond) = self.cfg {
+            self.native_if.set(true);
+            w.text(&format!("#[cfg({})]", condition(cond)));
+            w.newline();
+        }
+    }
+
     fn item(&self, w: &mut CodeWriter, item: &Item) {
+        let scope = Module {
+            shadowed_types: self.shadowed_types.clone(),
+            cfg: item.cfg.as_ref(),
+            ..*self
+        };
+        scope.item_kind(w, item);
+    }
+
+    fn item_kind(&self, w: &mut CodeWriter, item: &Item) {
         match &item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                 let scope = Module {
-                    keys: self.keys,
-                    ir: self.ir,
-                    options: self.options,
-                    uses_runtime: self.uses_runtime,
-                    native_if: self.native_if,
                     shadowed_types: self.shadowed_types.clone(),
                     type_params: &func.type_params,
+                    ..*self
                 };
                 Body::new(&scope, func).func(w)
             }
@@ -481,6 +517,7 @@ impl Module<'_> {
                     body: Block::default(),
                 };
                 let body = Body::new(self, &func);
+                self.guard(w);
                 w.text(match cell.vis {
                     Vis::Private => "",
                     Vis::Export => "pub(crate) ",
@@ -530,6 +567,7 @@ impl Module<'_> {
         let body = Body::new(self, &function);
         let ty = body.type_text(cell.ty, false);
         let runtime = self.rt("CnCell");
+        self.guard(w);
         w.text(&format!(
             "::std::thread_local! {{ static cn_cell_{raw}: &'static {runtime}<{ty}> = ::std::boxed::Box::leak(::std::boxed::Box::new({runtime}::new({}, || ",
             string_literal(&label)
@@ -542,19 +580,23 @@ impl Module<'_> {
             Vis::Export => "pub(crate) ",
             Vis::Public => "pub ",
         };
+        self.guard(w);
         w.text(&format!(
             "{visibility}fn cn_get_{raw}() -> {ty} {{ cn_cell_{raw}.with(|cn_c| cn_c.get()) }}"
         ));
         if self.ir.classes[cell.ty] != canoa_ir::TypeClass::Plain {
             w.newline();
+            self.guard(w);
             w.text(&format!("{visibility}fn cn_view_{raw}() -> ::std::cell::Ref<'static, {ty}> {{ cn_cell_{raw}.with(|cn_c| cn_c.view()) }}"));
             if cell.is_let {
                 w.newline();
+                self.guard(w);
                 w.text(&format!("{visibility}fn cn_change_{raw}() -> ::std::cell::RefMut<'static, {ty}> {{ cn_cell_{raw}.with(|cn_c| cn_c.change()) }}"));
             }
         }
         if cell.is_let {
             w.newline();
+            self.guard(w);
             w.text(&format!("{visibility}fn cn_set_{raw}(cn_v: {ty}) {{ cn_cell_{raw}.with(|cn_c| cn_c.set(cn_v)); }}"));
         }
     }
@@ -741,6 +783,7 @@ impl Module<'_> {
             format!("<{}>", bounded.join(", "))
         };
         w.newline();
+        self.guard(w);
         w.text(&format!(
             "impl{bounded} {}{generics} {{",
             spell(&declaration.name)
@@ -752,6 +795,7 @@ impl Module<'_> {
                         let scope = Module {
                             type_params: &func.type_params,
                             shadowed_types: self.shadowed_types.clone(),
+                            cfg: item.cfg.as_ref(),
                             ..*self
                         };
                         w.newline();
@@ -917,6 +961,7 @@ impl Module<'_> {
             }
         );
         w.newline();
+        self.guard(w);
         w.text(&format!(
             "impl{generic} {} for {name} {{",
             self.rt("CnCompare")
@@ -1022,6 +1067,7 @@ impl Module<'_> {
             }
         );
         w.newline();
+        self.guard(w);
         w.text(&format!(
             "impl{generic} {} for {name} {{",
             self.rt("CnShow")
@@ -1089,6 +1135,7 @@ impl Module<'_> {
             .into_iter()
             .filter_map(|(enabled, name)| enabled.then_some(name))
             .collect::<Vec<_>>();
+            self.guard(w);
             if !derives.is_empty() {
                 w.text(&format!("#[derive({})]", derives.join(", ")));
                 w.newline();
@@ -1141,6 +1188,7 @@ impl Module<'_> {
             if native.rust_eq_hash && variants.iter().all(|v| v.fields.is_empty()) {
                 let name = spell(&declaration.name);
                 w.newline();
+                self.guard(w);
                 w.text(&format!(
                     "impl {parameters} {} for {name}{parameters} {{",
                     self.rt("CnHashKey")
@@ -1161,6 +1209,7 @@ impl Module<'_> {
                     canoa_ir::RawKind::Int => ("i64", "i64"),
                 };
                 w.newline();
+                self.guard(w);
                 w.text(&format!("impl {name} {{"));
                 w.indented(|w| {
                     w.newline();
@@ -1231,6 +1280,7 @@ impl Module<'_> {
         let canoa_ir::DeclKind::Record { fields } = &declaration.kind else {
             unreachable!()
         };
+        self.guard(w);
         if declaration.native.rust_clone {
             w.text(if declaration.native.rust_partial_eq {
                 "#[derive(Clone, PartialEq)]"
@@ -1546,6 +1596,7 @@ impl<'a> Body<'a> {
 
     fn function_head(&self, w: &mut CodeWriter) {
         let func = self.func;
+        self.m.guard(w);
         if matches!(func.name, Name::Made(_)) {
             w.text("#[allow(non_snake_case)]");
             w.newline();

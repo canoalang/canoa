@@ -19,6 +19,9 @@ pub fn dump(ir: &FileIr) -> String {
         if i > 0 {
             out.push('\n');
         }
+        if let Some(cond) = &item.cfg {
+            out.push_str(&format!("native_if {cond}\n"));
+        }
         if let ItemKind::Type(id) = &item.kind {
             let declaration = &ir.decls[*id];
             if let DeclKind::Enum { variants, .. } = &declaration.kind {

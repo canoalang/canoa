@@ -60,7 +60,7 @@ pub(crate) fn module(
                 item.kind,
                 ItemKind::Fn { .. } | ItemKind::Const { .. } | ItemKind::Let { .. }
             )
-            || used.contains(&def)
+            || used.contains(signatures.twins.get(&def).unwrap_or(&def))
             || crate::diag::pattern_cell(hir.names.name(item.name))
         {
             continue;

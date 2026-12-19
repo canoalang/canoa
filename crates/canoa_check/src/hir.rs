@@ -503,6 +503,19 @@ pub struct SourceIndex {
     pub bodies: IdVec<BodyId, BodySpans>,
     /// Every occurrence of a name, sorted by span, with its role: rename and references are lookups.
     pub occurrences: Vec<Occurrence>,
+    /// The part of the file in each `#if` branch with its whole condition; a branch follows the one around it.
+    pub regions: Vec<(Span, CfgExpr)>,
+}
+
+impl SourceIndex {
+    /// The condition of the `#if` branches around a place; `None` outside every `#if`.
+    pub fn region(&self, span: Span) -> Option<&CfgExpr> {
+        self.regions
+            .iter()
+            .rev()
+            .find(|(region, _)| region.start <= span.start && span.end <= region.end)
+            .map(|(_, cond)| cond)
+    }
 }
 
 #[derive(Clone, Debug)]

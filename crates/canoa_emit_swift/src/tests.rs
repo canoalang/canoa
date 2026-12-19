@@ -101,6 +101,7 @@ impl Module {
     fn item(&mut self, kind: ItemKind) -> ItemId {
         let n = u32::try_from(self.ir.items.len()).expect("a small module");
         self.ir.items.push(Item {
+            cfg: None,
             kind,
             origin: Origin::Source(Span::new(n * 10, n * 10 + 5)),
         });
@@ -2183,6 +2184,7 @@ fn uninhabited_enum_equality_has_no_unreachable_statements() {
         let mut module = Module::new("empty");
         let decl = module.ir.decls.push(TypeDecl {
             local_name: None,
+            cfg: None,
             type_params: Vec::new(),
             name: user("Empty"),
             module: "empty".into(),
@@ -2223,6 +2225,7 @@ fn generic_record_declarations_scope_their_own_binders() {
     ir.classes.push(canoa_ir::TypeClass::Owned);
     let declaration = ir.decls.push(canoa_ir::TypeDecl {
         local_name: None,
+        cfg: None,
         type_params: vec![canoa_ir::TypeParam {
             name: canoa_ir::Name::User("T".into()),
             constraints: Default::default(),
@@ -2244,6 +2247,7 @@ fn generic_record_declarations_scope_their_own_binders() {
         native: Default::default(),
     });
     ir.items.push(canoa_ir::Item {
+        cfg: None,
         origin: canoa_ir::Origin::Made(canoa_base::Span::default()),
         kind: canoa_ir::ItemKind::Type(declaration),
     });
@@ -2284,6 +2288,7 @@ fn generic_enum_declarations_keep_all_binders_on_partial_and_empty_variants() {
     };
     let declaration = ir.decls.push(canoa_ir::TypeDecl {
         local_name: None,
+        cfg: None,
         type_params: vec![binder("T"), binder("Other")],
         name: canoa_ir::Name::User("Choice".into()),
         module: "generic_enum".into(),
@@ -2301,6 +2306,7 @@ fn generic_enum_declarations_keep_all_binders_on_partial_and_empty_variants() {
         native: Default::default(),
     });
     ir.items.push(canoa_ir::Item {
+        cfg: None,
         origin: canoa_ir::Origin::Made(canoa_base::Span::default()),
         kind: canoa_ir::ItemKind::Type(declaration),
     });
@@ -2337,6 +2343,7 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
     };
     let decl = ir.decls.push(canoa_ir::TypeDecl {
         local_name: None,
+        cfg: None,
         type_params: vec![binder("T"), binder("E")],
         name: canoa_ir::Name::Made(canoa_ir::MadeName::Result),
         module: "canonical".into(),
@@ -2359,10 +2366,12 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
     ir.classes.push(canoa_ir::TypeClass::SharedHeap);
     let origin = canoa_ir::Origin::Made(canoa_base::Span::default());
     ir.items.push(canoa_ir::Item {
+        cfg: None,
         kind: canoa_ir::ItemKind::Type(decl),
         origin,
     });
     ir.items.push(canoa_ir::Item {
+        cfg: None,
         origin,
         kind: canoa_ir::ItemKind::Fn(canoa_ir::Func {
             type_params: vec![],

@@ -250,6 +250,7 @@ mod tests {
     fn record(ir: &mut FileIr, name: &str, fields: Vec<(TypeId, bool)>) -> DeclId {
         ir.decls.push(TypeDecl {
             local_name: None,
+            cfg: None,
             type_params: vec![TypeParam {
                 name: Name::User("T".into()),
                 constraints: Default::default(),
@@ -280,6 +281,7 @@ mod tests {
         let mut ir = crate::tests::sample();
         let empty = ir.decls.push(TypeDecl {
             local_name: None,
+            cfg: None,
             type_params: Vec::new(),
             name: Name::User("Empty".into()),
             module: "main".into(),
@@ -421,6 +423,7 @@ mod enum_tests {
     fn enumeration(ir: &mut FileIr, name: &str, n: usize, variants: Vec<Vec<TypeId>>) -> DeclId {
         ir.decls.push(TypeDecl {
             local_name: None,
+            cfg: None,
             type_params: (0..n)
                 .map(|n| TypeParam {
                     name: Name::User(format!("T{n}").into()),

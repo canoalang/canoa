@@ -196,6 +196,7 @@ impl Module<'_> {
                         func.vis = i::Vis::Export;
                         let id = self.out.others.push(i::OtherItem {
                             local_name: None,
+                            cfg: self.branches.native(def),
                             module,
                             source,
                             kind: i::OtherKind::Derived(i::Derived {
@@ -382,6 +383,7 @@ impl Module<'_> {
             );
             let derived = self.comparison_function(ty);
             self.out.items.push(i::Item {
+                cfg: self.native_type(ty),
                 origin: i::Origin::Made(Span::default()),
                 kind: i::ItemKind::Derived(derived),
             });

@@ -86,6 +86,7 @@ fn empty_hir(file: FileId, text: &str, panic: Diagnostic) -> FileHir {
             types: IdVec::new(),
             bodies: IdVec::new(),
             occurrences: Vec::new(),
+            regions: Vec::new(),
         },
         lines: LineIndex::new(text),
         syntax_errors: Vec::new(),

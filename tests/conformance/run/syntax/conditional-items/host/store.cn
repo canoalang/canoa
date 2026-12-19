@@ -1,0 +1,17 @@
+import { Note } from "./model"
+
+#if (!ts) {
+  export type Store = { notes: Note[] }
+  impl Store {
+    fn add(&self, note: Note) { self.notes.push(note) }
+    fn size(self): int { return self.notes.length }
+  }
+  export fn open(): Store { return { notes: [] } }
+}
+
+// One name with one body for each system: the native build chooses.
+#if (ios || android) {
+  export fn place(): string { return "phone" }
+} #else {
+  export fn place(): string { return "computer" }
+}

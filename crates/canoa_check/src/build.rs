@@ -81,6 +81,8 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
         diagnostics: Vec::new(),
         top_stmts: Vec::new(),
         module_aliases: Vec::new(),
+        cfg: CfgExpr::True,
+        regions: Vec::new(),
     };
     b.find_module_aliases(parse.tree.root());
     for node in b.syn.children(parse.tree.root()) {
@@ -102,6 +104,7 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
             types: b.type_spans,
             bodies: b.body_spans,
             occurrences: b.occurrences,
+            regions: b.regions,
         },
         lines: LineIndex::new(text),
         syntax_errors: parse
@@ -179,6 +182,9 @@ struct Builder<'a> {
     top_stmts: Vec<NodeId>,
     /// The names `m` of `import * as m`.
     module_aliases: Vec<Symbol>,
+    /// The condition of the `#if` branches around the node that is built.
+    cfg: CfgExpr,
+    regions: Vec<(Span, CfgExpr)>,
 }
 
 fn is_type_kind(kind: K) -> bool {
@@ -358,6 +364,9 @@ impl<'a> Builder<'a> {
     fn top(&mut self, node: NodeId) {
         match self.kind(node) {
             K::ImportDecl => self.import(node),
+            K::ExportFromDecl if self.cfg != CfgExpr::True => {
+                self.later(node, "A re-export under `#if`")
+            }
             K::ExportFromDecl => self.export_from(node),
             K::FnDecl => {
                 self.fn_decl(node, None);
@@ -369,9 +378,12 @@ impl<'a> Builder<'a> {
             K::TypeDecl => self.type_decl(node),
             K::EnumDecl => self.enum_decl(node),
             K::ExternTypeDecl => self.other_decl(node, "An `extern type` declaration"),
+            K::TestDecl if self.cfg != CfgExpr::True => self.later(node, "A `test` under `#if`"),
             K::TestDecl => self.test_decl(node),
             K::RawBlock => self.later(node, "Raw target text"),
-            K::IfDirective => self.later(node, "`#if`"),
+            K::IfDirective => {
+                self.branches(node, Self::top);
+            }
             K::Mark => {
                 self.marks(node);
             }
@@ -569,7 +581,7 @@ impl<'a> Builder<'a> {
         let decl = self.push_decl(DeclSig {
             name: name_text,
             vis,
-            cfg: CfgExpr::True,
+            cfg: self.cfg.clone(),
             owner: owner.map(|(decl, _)| decl),
             intrinsic,
             kind: if is_extern {
@@ -592,7 +604,7 @@ impl<'a> Builder<'a> {
             Item {
                 name,
                 vis,
-                cfg: CfgExpr::True,
+                cfg: self.cfg.clone(),
                 decl: Some(decl),
                 parent: owner.map(|(_, item)| item),
                 attrs: Vec::new(),
@@ -881,7 +893,7 @@ impl<'a> Builder<'a> {
         let decl = self.push_decl(DeclSig {
             name: name_text,
             vis: Vis::Private,
-            cfg: CfgExpr::True,
+            cfg: self.cfg.clone(),
             owner: None,
             intrinsic: None,
             kind: DeclKind::Impl {
@@ -892,7 +904,7 @@ impl<'a> Builder<'a> {
             Item {
                 name,
                 vis: Vis::Private,
-                cfg: CfgExpr::True,
+                cfg: self.cfg.clone(),
                 decl: Some(decl),
                 parent: None,
                 attrs: Vec::new(),
@@ -904,7 +916,7 @@ impl<'a> Builder<'a> {
             span,
         );
         if user {
-            for member in self.syn.children(node) {
+            for member in self.declarations(node) {
                 if matches!(self.kind(member), K::FnDecl | K::ConstDecl | K::LetDecl)
                     && let Some(token) = self
                         .token(member, K::PublicKw)
@@ -916,16 +928,26 @@ impl<'a> Builder<'a> {
         }
         let mut members = Vec::new();
         for member in self.syn.children(node) {
-            match self.kind(member) {
-                K::FnDecl => members.push(self.fn_decl(member, Some((decl, item)))),
-                K::ConstDecl | K::LetDecl => {
-                    members.extend(self.binding_decl(member, Some((decl, item))))
-                }
-                _ => {}
-            }
+            self.impl_member(member, (decl, item), &mut members);
         }
         if let ItemKind::Impl { members: slot, .. } = &mut self.items[item].kind {
             *slot = members;
+        }
+    }
+
+    fn impl_member(
+        &mut self,
+        member: NodeId,
+        owner: (DeclIndex, ItemId),
+        members: &mut Vec<ItemId>,
+    ) {
+        match self.kind(member) {
+            K::FnDecl => members.push(self.fn_decl(member, Some(owner))),
+            K::ConstDecl | K::LetDecl => members.extend(self.binding_decl(member, Some(owner))),
+            K::IfDirective => {
+                self.branches(member, |b, member| b.impl_member(member, owner, members));
+            }
+            _ => {}
         }
     }
 
@@ -991,7 +1013,7 @@ impl<'a> Builder<'a> {
         let decl = self.push_decl(DeclSig {
             name: name_text,
             vis,
-            cfg: CfgExpr::True,
+            cfg: self.cfg.clone(),
             owner: owner.map(|(decl, _)| decl),
             intrinsic,
             kind: if is_let {
@@ -1009,7 +1031,7 @@ impl<'a> Builder<'a> {
             Item {
                 name,
                 vis,
-                cfg: CfgExpr::True,
+                cfg: self.cfg.clone(),
                 decl: Some(decl),
                 parent: owner.map(|(_, item)| item),
                 attrs: Vec::new(),
@@ -1131,7 +1153,7 @@ impl<'a> Builder<'a> {
         let decl = self.push_decl(DeclSig {
             name: text,
             vis: if hidden { Vis::Private } else { vis },
-            cfg: CfgExpr::True,
+            cfg: self.cfg.clone(),
             owner: None,
             intrinsic: None,
             kind,
@@ -1140,7 +1162,7 @@ impl<'a> Builder<'a> {
             Item {
                 name,
                 vis,
-                cfg: CfgExpr::True,
+                cfg: self.cfg.clone(),
                 decl: Some(decl),
                 parent: None,
                 attrs: Vec::new(),
@@ -1318,7 +1340,7 @@ impl<'a> Builder<'a> {
             let decl = self.push_decl(DeclSig {
                 name: name_text,
                 vis: Vis::Private,
-                cfg: CfgExpr::True,
+                cfg: self.cfg.clone(),
                 owner: None,
                 intrinsic: Some(intrinsic),
                 kind: DeclKind::Opaque,
@@ -1327,7 +1349,7 @@ impl<'a> Builder<'a> {
                 Item {
                     name,
                     vis: Vis::Private,
-                    cfg: CfgExpr::True,
+                    cfg: self.cfg.clone(),
                     decl: Some(decl),
                     parent: None,
                     attrs: Vec::new(),
@@ -1355,7 +1377,7 @@ impl<'a> Builder<'a> {
             let decl = self.push_decl(DeclSig {
                 name: name_text,
                 vis,
-                cfg: CfgExpr::True,
+                cfg: self.cfg.clone(),
                 owner: None,
                 intrinsic: None,
                 kind: DeclKind::Alias {
@@ -1370,7 +1392,7 @@ impl<'a> Builder<'a> {
                 Item {
                     name,
                     vis,
-                    cfg: CfgExpr::True,
+                    cfg: self.cfg.clone(),
                     decl: Some(decl),
                     parent: None,
                     attrs: Vec::new(),
@@ -1406,7 +1428,7 @@ impl<'a> Builder<'a> {
         let decl = self.push_decl(DeclSig {
             name: name_text,
             vis,
-            cfg: CfgExpr::True,
+            cfg: self.cfg.clone(),
             owner: None,
             intrinsic: None,
             kind: DeclKind::Record {
@@ -1421,7 +1443,7 @@ impl<'a> Builder<'a> {
             Item {
                 name,
                 vis,
-                cfg: CfgExpr::True,
+                cfg: self.cfg.clone(),
                 decl: Some(decl),
                 parent: None,
                 attrs: Vec::new(),
@@ -1658,7 +1680,7 @@ impl<'a> Builder<'a> {
         let decl = self.push_decl(DeclSig {
             name: name_text,
             vis,
-            cfg: CfgExpr::True,
+            cfg: self.cfg.clone(),
             owner: None,
             intrinsic,
             kind: DeclKind::Enum {
@@ -1674,7 +1696,7 @@ impl<'a> Builder<'a> {
             Item {
                 name,
                 vis,
-                cfg: CfgExpr::True,
+                cfg: self.cfg.clone(),
                 decl: Some(decl),
                 parent: None,
                 attrs: Vec::new(),
@@ -1717,7 +1739,7 @@ impl<'a> Builder<'a> {
         let decl = self.push_decl(DeclSig {
             name: name_text,
             vis,
-            cfg: CfgExpr::True,
+            cfg: self.cfg.clone(),
             owner: None,
             intrinsic: None,
             kind: decl_kind,
@@ -1726,7 +1748,7 @@ impl<'a> Builder<'a> {
             Item {
                 name,
                 vis,
-                cfg: CfgExpr::True,
+                cfg: self.cfg.clone(),
                 decl: Some(decl),
                 parent: None,
                 attrs: Vec::new(),
@@ -1776,7 +1798,7 @@ impl<'a> Builder<'a> {
             Item {
                 name: symbol,
                 vis: Vis::Private,
-                cfg: CfgExpr::True,
+                cfg: self.cfg.clone(),
                 decl: None,
                 parent: None,
                 attrs: Vec::new(),
@@ -1791,7 +1813,7 @@ impl<'a> Builder<'a> {
 
     /// An import can follow the uses of its names.
     fn find_module_aliases(&mut self, root: NodeId) {
-        for node in self.syn.children(root) {
+        for node in self.declarations(root) {
             if self.kind(node) == K::ImportDecl
                 && self.token(node, K::Star).is_some()
                 && let Some(name) = self.token(node, K::Ident)
@@ -1882,7 +1904,7 @@ impl<'a> Builder<'a> {
         self.summary.imports.push(ImportSig {
             spec: spec.into(),
             names,
-            cfg: CfgExpr::True,
+            cfg: self.cfg.clone(),
         });
     }
 
@@ -1927,7 +1949,7 @@ impl<'a> Builder<'a> {
         self.summary.imports.push(ImportSig {
             spec: spec.into(),
             names,
-            cfg: CfgExpr::True,
+            cfg: self.cfg.clone(),
         });
     }
 
@@ -2353,6 +2375,45 @@ impl<'a> Builder<'a> {
         [body(then), body(otherwise)]
     }
 
+    /// The declarations of a module or an `impl`, with those that stand in an `#if` there.
+    fn declarations(&self, node: NodeId) -> Vec<NodeId> {
+        let mut found = Vec::new();
+        let mut pending = self.syn.children(node);
+        pending.reverse();
+        while let Some(node) = pending.pop() {
+            if self.kind(node) == K::IfDirective {
+                let [then, otherwise] = self.directive_branches(node);
+                pending.extend(then.into_iter().chain(otherwise).rev());
+            } else {
+                found.push(node);
+            }
+        }
+        found
+    }
+
+    /// Builds each node of both branches under the condition of its branch.
+    fn branches(&mut self, node: NodeId, mut build: impl FnMut(&mut Self, NodeId)) -> CfgExpr {
+        let cond = self.directive_condition(node);
+        let outer = self.cfg.clone();
+        let branches = self.directive_branches(node);
+        for (nodes, cond) in branches.into_iter().zip([cond.clone(), cond.negated()]) {
+            let (Some(&first), Some(&last)) = (nodes.first(), nodes.last()) else {
+                continue;
+            };
+            self.cfg = match &outer {
+                CfgExpr::True => cond,
+                outer => CfgExpr::And(Box::new(outer.clone()), Box::new(cond)),
+            };
+            let span = Span::new(self.span(first).start, self.span(last).end);
+            self.regions.push((span, self.cfg.clone()));
+            for node in nodes {
+                build(self, node);
+            }
+        }
+        self.cfg = outer;
+        cond
+    }
+
     /// The condition of a `#if` (interop, section 7.1). A part with an error holds everywhere.
     fn directive_condition(&mut self, node: NodeId) -> CfgExpr {
         match self.syn.children(node).first() {
@@ -2446,18 +2507,19 @@ impl<'a> Builder<'a> {
             }
             K::ErrorNode | K::TsForm | K::Block => return self.missing_stmt(b, span, out),
             K::IfDirective => {
-                let cond = self.directive_condition(node);
-                let mut branches = self.directive_branches(node).map(|branch| {
-                    let mut body = Vec::new();
-                    for child in branch {
-                        self.stmt(b, child, &mut body);
-                    }
-                    body
+                let mut then = Vec::new();
+                let mut otherwise = Vec::new();
+                let second = self.directive_branches(node)[1].first().copied();
+                let mut in_second = false;
+                let cond = self.branches(node, |builder, child| {
+                    in_second |= Some(child) == second;
+                    let body = if in_second { &mut otherwise } else { &mut then };
+                    builder.stmt(b, child, body);
                 });
                 Stmt::CfgIf {
                     cond,
-                    then: std::mem::take(&mut branches[0]),
-                    otherwise: std::mem::take(&mut branches[1]),
+                    then,
+                    otherwise,
                 }
             }
             _ => {

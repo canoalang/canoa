@@ -93,6 +93,7 @@ fn function(
     body: i::Expr,
 ) {
     ir.items.push(i::Item {
+        cfg: None,
         kind: i::ItemKind::Fn(i::Func {
             type_params: Vec::new(),
             name: i::Name::User(name.into()),
@@ -531,6 +532,7 @@ fn variant_operations_retain_types_needed_only_by_the_native_body() {
     ir.copies.clear();
     let get = ir.others.push(i::OtherItem {
         local_name: None,
+        cfg: None,
         module: "models".into(),
         source: "models.cn".into(),
         kind: i::OtherKind::Fn(i::Func {
