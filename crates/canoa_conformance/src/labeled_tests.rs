@@ -207,6 +207,8 @@ pub(super) fn print_ir(input: &i::FileIr, target: Target) -> crate::native::Prin
         id: "c0001".into(),
         entry: crate::native::entry_name(target, "c0001"),
         files,
+        host: Vec::new(),
+        alone: false,
     }
 }
 #[test]
@@ -273,9 +275,13 @@ pub(super) fn run_profiles(
             project.target
         );
         for launch in launches {
-            let run =
-                crate::native::run_case(&launch, "c0001", &[], std::time::Duration::from_secs(15))
-                    .unwrap();
+            let run = crate::native::run_case(
+                &launch,
+                Some("c0001"),
+                &[],
+                std::time::Duration::from_secs(15),
+            )
+            .unwrap();
             eprintln!("native IR profile: {:?}", launch.variant);
             assert_eq!(run.stdout, expected, "{:?}", launch.variant);
             assert_eq!(

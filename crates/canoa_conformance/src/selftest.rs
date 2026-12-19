@@ -103,6 +103,8 @@ pub fn printed(target: Target, count: usize) -> Vec<Printed> {
                 entry: entry_name(target, &id),
                 id,
                 files,
+                host: Vec::new(),
+                alone: false,
             }
         })
         .collect()
@@ -275,7 +277,7 @@ pub fn run(options: &Options) -> Result<bool, String> {
     let watch = Stopwatch::start();
     let ran = par_map(canoa_host::threads(), &jobs, |job| {
         let time = Stopwatch::start();
-        let run = native::run_case(job.launch, &job.id, &job.args, job.limit);
+        let run = native::run_case(job.launch, Some(&job.id), &job.args, job.limit);
         let said = run.map(|run| judge(job.out, job.end, &run.stdout, &native::end_of(&run)));
         (said, time.elapsed())
     });

@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use canoa_base::Target;
+
 use crate::json::{Skip, parse_skips};
 
 pub const RUN_PROJECT: &str = r#"{
@@ -40,6 +42,8 @@ pub struct RunCase {
     /// `exit: <code>` or `trap: <first line after the prefix>`.
     pub expected_end: String,
     pub args: Vec<String>,
+    /// The host files of each target: the name below `host/<target>/` and the text.
+    pub host: Vec<(Target, String, Arc<str>)>,
     pub bun: bool,
     pub node: bool,
 }
@@ -133,6 +137,7 @@ pub fn load(tests: &Path) -> Result<Suite, String> {
             expected_out: read(&dir.join("expected.txt"))?.map(|text| text.to_string()),
             expected_end,
             args: read(&dir.join("args.txt"))?.map_or_else(Vec::new, |text| parse_args(&text)),
+            host: host_files(&dir)?,
             bun,
             node,
         });
@@ -195,6 +200,19 @@ pub fn load(tests: &Path) -> Result<Suite, String> {
         None => Vec::new(),
     };
     Ok(Suite { run, check, skips })
+}
+
+fn host_files(case: &Path) -> Result<Vec<(Target, String, Arc<str>)>, String> {
+    let mut found = Vec::new();
+    for target in Target::ALL {
+        let dir = case.join("host").join(canoa_project::target_name(target));
+        let entries = canoa_host::folder_entries(&dir).map_err(|error| error.to_string())?;
+        for (path, _) in entries.into_iter().flatten() {
+            let text = read(&path)?.ok_or_else(|| format!("{}: no text", path.display()))?;
+            found.push((target, relative(&path, &dir)?, text));
+        }
+    }
+    Ok(found)
 }
 
 fn find(dir: &Path) -> Result<Vec<PathBuf>, String> {

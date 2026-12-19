@@ -1,0 +1,4 @@
+/// The host function has the name of the declaration, and other modules call it through this module.
+public extern fn deviceName(): string
+
+export extern fn nextOf(value: int): int

@@ -175,26 +175,6 @@ impl Snapshot {
             })
             .collect();
         broken.extend(importers);
-        if let (
-            Goal::Emit {
-                target,
-                platform: Some(platform),
-                emit,
-            },
-            Files::Some(selected),
-        ) = (&request.goal, &request.files)
-            && emit.tests
-        {
-            let configuration = canoa_base::Configuration {
-                target: *target,
-                platform: *platform,
-                debug: request.options.debug,
-            };
-            diagnostics.retain(|(file, diagnostic)| {
-                selected.contains(file)
-                    || !self.excluded_test_host_gate(*file, diagnostic, configuration)
-            });
-        }
         if all {
             self.declaration_diagnostics(diagnostics);
         }
@@ -349,6 +329,7 @@ impl Snapshot {
 
         // Dependency modules share the root output tree, never paths outside it.
         let mut emit = emit;
+        emit.source = self.project.packages[0].source.clone();
         emit.dependencies = self
             .project
             .packages

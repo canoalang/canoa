@@ -1,0 +1,24 @@
+import { share, size, wide } from "./other"
+
+extern fn name(): string
+
+/// Inline on every target where the other one is hosted.
+extern fn mixed(): int {
+  ts`1`
+  rust`1`
+}
+
+#if (ts) {
+  extern fn only(): int
+}
+
+export fn main() {
+  print(name())
+  print(mixed())
+  #if (ts) {
+    print(only())
+  }
+  print(share())
+  print(size())
+  print(wide())
+}

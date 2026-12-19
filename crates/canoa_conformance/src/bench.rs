@@ -365,6 +365,7 @@ fn source_case(dir: &Path, name: &str) -> Result<RunCase, String> {
         expected_out: None,
         expected_end: "exit: 0".into(),
         args: Vec::new(),
+        host: Vec::new(),
         node: true,
         bun: true,
     })

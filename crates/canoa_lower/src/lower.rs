@@ -774,6 +774,17 @@ fn raw_text(text: &h::RawText) -> i::RawText {
         origin: i::Origin::Raw(text.span),
     }
 }
+/// An `extern fn` of another module: its targets with an inline text.
+fn native_head(targets: &[canoa_base::Target]) -> Box<[Option<i::RawText>; 4]> {
+    canoa_base::Target::ALL
+        .map(|target| {
+            targets.contains(&target).then(|| i::RawText {
+                text: "".into(),
+                origin: i::Origin::Made(Span::default()),
+            })
+        })
+        .into()
+}
 /// The inline text of each target of an `extern fn`.
 fn native_texts(entries: &[h::RawText]) -> Box<[Option<i::RawText>; 4]> {
     let mut texts = [const { None }; 4];
@@ -2350,6 +2361,7 @@ cfg: None,
             .unwrap_or_else(|| ("module".into(), "module.cn".into()));
         let kind = match &sig.kind {
             h::DefKind::Fn {
+                native,
                 type_params,
                 receiver,
                 params,
@@ -2424,7 +2436,7 @@ cfg: None,
                         i::Isolation::MainActor
                     },
                     kotlin_inline: false,
-                    native: None,
+                    native: native.as_deref().map(native_head),
                     owner: owner_decl,
                     method,
                     locals,

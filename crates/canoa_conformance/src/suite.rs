@@ -223,17 +223,17 @@ fn run_mode(
     );
 
     // One project for each target with every case that printed, written and built one time.
-    let projects: Vec<(Target, Vec<&Printed>)> = targets
-        .iter()
-        .map(|&target| {
-            let ok = printed.iter().flatten().filter(|(on, _)| *on == target);
-            (
-                target,
-                ok.filter_map(|(_, printed)| printed.as_ref().ok())
-                    .collect(),
-            )
-        })
-        .collect();
+    let mut projects: Vec<(Target, Vec<&Printed>)> = Vec::new();
+    for &target in targets {
+        let ok = printed
+            .iter()
+            .flatten()
+            .filter(|(on, _)| *on == target)
+            .filter_map(|(_, printed)| printed.as_ref().ok());
+        let (alone, shared): (Vec<&Printed>, _) = ok.partition(|printed| printed.alone);
+        projects.push((target, shared));
+        projects.extend(alone.into_iter().map(|printed| (target, vec![printed])));
+    }
     for (target, printed) in &projects {
         native::project(*target, printed)?;
     }
@@ -265,35 +265,38 @@ fn run_mode(
         }
     }
 
+    // The project of a case on a target: its own one, or the shared one.
+    let project_of = |target: Target, id: &str| {
+        let of = || prepared.iter().filter(|p| p.target == target);
+        of().find(|p| p.alone.as_deref() == Some(id))
+            .or_else(|| of().find(|p| p.alone.is_none()))
+    };
+
     // Each case on each variant as one process with a time limit.
     let mut jobs = Vec::new();
     for (i, by_target) in printed.iter().enumerate() {
         for (target, _) in by_target.iter().filter(|(_, printed)| printed.is_ok()) {
-            let launches = prepared
-                .iter()
-                .filter(|prepared| prepared.target == *target);
-            for launch in launches
-                .filter_map(|prepared| prepared.launches.as_ref().ok())
-                .flatten()
-            {
-                let excluded = prepared
-                    .iter()
-                    .any(|p| p.target == *target && p.failed.contains_key(&cases[i].id));
+            let Some(project) = project_of(*target, &cases[i].id) else {
+                continue;
+            };
+            for launch in project.launches.iter().flatten() {
+                let excluded = project.failed.contains_key(&cases[i].id);
                 if !excluded
                     && (launch.variant != native::Variant::TsBun || cases[i].bun)
                     && (launch.variant != native::Variant::Ts
                         || cases[i].node
                         || mode != Mode::Normal)
                 {
-                    jobs.push((i, launch));
+                    let id = project.alone.is_none().then_some(cases[i].id.as_str());
+                    jobs.push((i, id, launch));
                 }
             }
         }
     }
     let watch = Stopwatch::start();
-    let ran: Vec<(Outcome, Duration)> = par_map(threads, &jobs, |&(i, launch)| {
+    let ran: Vec<(Outcome, Duration)> = par_map(threads, &jobs, |&(i, id, launch)| {
         let time = Stopwatch::start();
-        let run = native::run_case(launch, &cases[i].id, &cases[i].args, options.timeout);
+        let run = native::run_case(launch, id, &cases[i].args, options.timeout);
         let outcome = run
             .map(|run| {
                 let end = native::end_of(&run);
@@ -309,15 +312,9 @@ fn run_mode(
     for (i, case) in cases.iter().enumerate() {
         let mut outcomes = Vec::new();
         for (target, result) in &printed[i] {
-            let built = prepared
-                .iter()
-                .find(|prepared| prepared.target == *target)
-                .map(|p| &p.launches);
-            if let Some(error) = prepared
-                .iter()
-                .filter(|p| p.target == *target)
-                .find_map(|p| p.failed.get(&case.id))
-            {
+            let project = project_of(*target, &case.id);
+            let built = project.map(|p| &p.launches);
+            if let Some(error) = project.and_then(|p| p.failed.get(&case.id)) {
                 outcomes.push((*target, Err(error.clone()), None));
                 continue;
             }
@@ -331,7 +328,7 @@ fn run_mode(
                     ));
                 }
                 (Ok(_), Some(Ok(_))) => {
-                    for ((job, launch), (outcome, time)) in jobs.iter().zip(&ran) {
+                    for ((job, _, launch), (outcome, time)) in jobs.iter().zip(&ran) {
                         if *job == i && launch.variant.target() == *target {
                             outcomes.push((
                                 *target,

@@ -429,11 +429,7 @@ fn output_source(source: &str, options: &EmitOptions) -> String {
         && let Some((dir, name)) = options
             .dependencies
             .iter()
-            .filter(|(dir, _)| {
-                source
-                    .strip_prefix(dir.as_ref())
-                    .is_some_and(|rest| rest.starts_with('/'))
-            })
+            .filter(|(dir, _)| below(source, dir))
             .max_by_key(|(dir, _)| dir.len())
     {
         return format!("cn_deps/{name}{}", &source[dir.len()..]);
@@ -448,6 +444,27 @@ fn module_file(source: &str, options: &EmitOptions) -> String {
         Some(space) => format!("cases/{space}/{source}.ts"),
         None => format!("{source}.ts"),
     }
+}
+
+/// The specifier of `<src>/host.ts`, which keeps its extension in every layout (typescript, section 3.2).
+fn host_specifier(from: &str, options: &EmitOptions) -> String {
+    if options.vite && options.dependencies.iter().any(|(dir, _)| below(from, dir)) {
+        return "virtual:canoa/host".into();
+    }
+    let folder = match options.source.as_ref() {
+        "." => String::new(),
+        source => format!("{source}/"),
+    };
+    let disk = EmitOptions {
+        vite: false,
+        ..options.clone()
+    };
+    module_specifier(from, &format!("{folder}host"), &disk)
+}
+
+fn below(path: &str, dir: &str) -> bool {
+    path.strip_prefix(dir)
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// A relative import of a source path, keeping `.cn` or `.canoa` in every layout.
@@ -520,6 +537,26 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
         } else {
             w.text(&text);
         }
+    }
+    // The import of the host file comes last (typescript, section 3.6).
+    let hosts: Vec<_> = ir
+        .items
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ItemKind::Fn(func) if func.is_hosted(Target::Ts) => {
+                let local = host_name(func);
+                Some(format!("{} as {local}", &local["cn_h_".len()..]))
+            }
+            _ => None,
+        })
+        .collect();
+    if !hosts.is_empty() {
+        w.newline();
+        w.text(&format!(
+            "import {{ {} }} from \"{}\";",
+            hosts.join(", "),
+            host_specifier(&ir.source.file, options)
+        ));
     }
     for block in &ir.raw {
         if block.target == Target::Ts {
@@ -1153,13 +1190,24 @@ impl<'a> Printer<'a> {
         }
     }
 
-    /// The body of an inline `extern fn`: the flush of `print` (STR7), the native expression, then the entry
-    /// conversion of the result (interop, sections 3.3 and 9.4).
-    fn native_body(&self, w: &mut CodeWriter, result: TypeId, text: &canoa_ir::RawText) {
-        let raw = |w: &mut CodeWriter| {
-            w.text("(");
-            w.mapped(text.origin, |w| w.text(&text.text));
-            w.text(");");
+    /// The body of an `extern fn`: the flush of `print` (STR7), the native expression or the call of the host
+    /// function, then the entry conversion of the result (interop, sections 3.3 and 9.4).
+    fn native_body(&self, w: &mut CodeWriter, func: &Func) {
+        let result = func.result;
+        let raw = |w: &mut CodeWriter| match func.inline_text(Target::Ts) {
+            Some(text) => {
+                w.text("(");
+                w.mapped(text.origin, |w| w.text(&text.text));
+                w.text(");");
+            }
+            None => {
+                let args: Vec<_> = func
+                    .params
+                    .iter()
+                    .map(|param| spell(&func.locals[param.local].name))
+                    .collect();
+                w.text(&format!("{}({});", host_name(func), args.join(", ")));
+            }
         };
         w.text("{");
         w.indented(|w| {
@@ -1319,9 +1367,10 @@ impl<'a> Printer<'a> {
         w.text(")");
         self.annotation(w, func.result);
         w.text(" ");
-        match func.inline_text(Target::Ts) {
-            Some(text) => self.native_body(w, func.result, text),
-            None => self.block(w, fx, &func.body),
+        if func.native.is_some() {
+            self.native_body(w, func);
+        } else {
+            self.block(w, fx, &func.body);
         }
         Self::export_mangled(w, func.vis, &eff_name);
     }
@@ -4135,6 +4184,15 @@ fn is_scratch_let(fx: Fx, stmt: &Stmt) -> bool {
 }
 
 /// Whether a `bigint` holds the type (NUM3).
+/// The local name of a host function: the generated function has the name of the declaration.
+fn host_name(func: &Func) -> String {
+    let name = match &func.name {
+        Name::User(name) => name.strip_prefix("cn_b_").unwrap_or(name),
+        _ => unreachable!("an `extern fn` has a source name"),
+    };
+    format!("cn_h_{name}")
+}
+
 /// The test that refuses a value from native code, and its trap (interop, section 9.4).
 fn refused(ty: &Type, name: &str) -> Option<(String, Rt)> {
     match *ty {

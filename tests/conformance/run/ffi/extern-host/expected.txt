@@ -1,0 +1,17 @@
+device
+true
+false
+before
+native
+after
+null
+2
+5
+null
+n.
+p5
+1
+1.5
+é
+2
+[2, 3]

@@ -24,6 +24,25 @@ pub struct Printed {
     pub entry: String,
     /// Relative to the output folder.
     pub files: Vec<OutputFile>,
+    /// The hand-written host files, at their place in the project.
+    pub host: Vec<OutputFile>,
+    /// The case has host files on Rust, Swift or Kotlin, and its project holds no other case.
+    pub alone: bool,
+}
+
+/// The host files of a case at the places of interop, section 3.2.
+pub fn host_files(case: &crate::cases::RunCase, target: Target) -> Vec<OutputFile> {
+    let folder = match target {
+        Target::Ts => format!("cases/{}", case.id),
+        Target::Rust => "src".into(),
+        Target::Swift => "Sources/Conformance".into(),
+        Target::Kotlin => "src/conformance".into(),
+    };
+    case.host
+        .iter()
+        .filter(|(of, ..)| *of == target)
+        .map(|(_, name, text)| file(&format!("{folder}/{name}"), text.to_string()))
+        .collect()
 }
 
 /// The fixed start function inside a case namespace (MOD3, TEST1).
@@ -126,6 +145,11 @@ struct Start<'a> {
 
 /// Every file of the native project of `target`, with paths relative to its folder, sorted.
 pub fn project(target: Target, cases: &[&Printed]) -> Result<Vec<OutputFile>, String> {
+    if let [case] = cases
+        && case.alone
+    {
+        return single_project(target, case);
+    }
     let mut merged: BTreeMap<&str, (&str, &OutputFile)> = BTreeMap::new();
     let mut starts = Vec::new();
     for case in cases {
@@ -167,6 +191,7 @@ pub fn project(target: Target, cases: &[&Printed]) -> Result<Vec<OutputFile>, St
             path: place(target, &printed.path).into(),
             ..(*printed).clone()
         })
+        .chain(cases.iter().flat_map(|case| case.host.iter().cloned()))
         .collect();
     let own = match target {
         Target::Ts => vec![
@@ -201,6 +226,25 @@ pub fn project(target: Target, cases: &[&Printed]) -> Result<Vec<OutputFile>, St
         }
         files.push(written);
     }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
+/// The project of one case with host files: the program of a user build under the settings of TEST3.
+fn single_project(target: Target, case: &Printed) -> Result<Vec<OutputFile>, String> {
+    let mut files = benchmark_project(target, case)?;
+    if target == Target::Rust {
+        for file in &mut files {
+            if &*file.path == "Cargo.toml" {
+                file.text = CARGO_TOML.into();
+            } else if &*file.path == "src/main.rs" {
+                file.text = file
+                    .text
+                    .replace("include!", "#![deny(warnings)]\nmod host;\ninclude!");
+            }
+        }
+    }
+    files.extend(case.host.iter().cloned());
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
 }
@@ -461,6 +505,8 @@ fn kotlin_entry(starts: &[Start]) -> String {
 /// and the time of the write and the build.
 pub struct Prepared {
     pub target: Target,
+    /// The one case of a project with host files.
+    pub alone: Option<String>,
     pub launches: Result<Vec<Launch>, String>,
     pub time: Duration,
     pub failed: BTreeMap<String, String>,
@@ -476,7 +522,14 @@ pub fn prepare_all(
 ) -> Vec<Prepared> {
     let prepare = |target: Target, cases: &[&Printed]| {
         let watch = Stopwatch::start();
-        let dir = work.join(target_name(target));
+        let alone = cases
+            .iter()
+            .find(|case| case.alone)
+            .map(|case| case.id.clone());
+        let dir = work.join(match &alone {
+            Some(id) => format!("{}-{id}", target_name(target)),
+            None => target_name(target).into(),
+        });
         let mut active = cases.to_vec();
         let mut failed = BTreeMap::new();
         let launches = loop {
@@ -502,6 +555,7 @@ pub fn prepare_all(
         };
         Prepared {
             target,
+            alone,
             launches,
             time: watch.elapsed(),
             failed,
@@ -996,12 +1050,12 @@ fn kotlin_jars(dir: &Path, lib: Option<&Path>) -> Result<Vec<String>, String> {
 /// Runs one case with its arguments and a time limit.
 pub fn run_case(
     launch: &Launch,
-    id: &str,
+    id: Option<&str>,
     args: &[String],
     limit: Duration,
 ) -> Result<ToolRun, HostError> {
     let mut all: Vec<&str> = launch.first.iter().map(String::as_str).collect();
-    all.push(id);
+    all.extend(id);
     all.extend(args.iter().map(String::as_str));
     canoa_host::run(&launch.program, &all, &launch.dir, Some(limit))
 }
@@ -1045,6 +1099,7 @@ mod tests {
             expected_out: None,
             expected_end: "exit: 0".into(),
             args: Vec::new(),
+            host: Vec::new(),
             bun: false,
             node: true,
         };

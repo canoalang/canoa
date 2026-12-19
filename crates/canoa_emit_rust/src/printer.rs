@@ -1489,57 +1489,10 @@ impl<'a> Body<'a> {
 
     fn func(&self, w: &mut CodeWriter) {
         if self.func.vis == Vis::Public {
-            self.function_head(w);
-            w.text(" { ");
-            w.text(&self.rt("cn_entry"));
-            w.text("(|| { ");
-            for (index, parameter) in self.func.params.iter().enumerate() {
-                if index == 0 && self.func.method {
-                    continue;
-                }
-                let local = self.local(parameter.local);
-                if matches!(self.ty(local.ty), Type::Int) {
-                    let name = public_name(&local.name);
-                    w.text(&format!(
-                        "if !(-9007199254740991i64..=9007199254740991i64).contains(&{name}) {{ "
-                    ));
-                    w.text(&self.rt("trap"));
-                    w.text("(\"conversion out of range\"); } ");
-                }
+            // The host function of an `extern fn` is the native entry itself (interop, section 3.2, rule 6).
+            if !self.func.is_hosted(Target::Rust) {
+                self.native_entry(w);
             }
-            if self.func.owner.is_some() {
-                if self.func.method {
-                    let receiver = &self.func.params[0];
-                    let self_ty = self.local(receiver.local).ty;
-                    let clone_self = receiver.mode == ParamMode::Owned
-                        && (is_result(self.m.ir, self_ty)
-                            || self.m.ir.classes[self_ty] != canoa_ir::TypeClass::Plain);
-                    w.text(if clone_self { "self.clone()." } else { "self." });
-                } else {
-                    w.text("Self::");
-                }
-            }
-            w.text(&body_name(self.func));
-            w.text("(");
-            let mut sep = false;
-            for (index, parameter) in self.func.params.iter().enumerate() {
-                if index == 0 && self.func.method {
-                    continue;
-                }
-                if sep {
-                    w.text(", ");
-                }
-                sep = true;
-                let local = self.local(parameter.local);
-                w.text(&public_name(&local.name));
-                if parameter.mode == ParamMode::Owned
-                    && matches!(self.ty(local.ty), Type::String | Type::Bytes)
-                {
-                    w.text(".to_owned()");
-                }
-            }
-            w.text(") }) }");
-            w.newline();
             let mut body = self.func.clone();
             body.name = Name::User(body_name(self.func).into());
             body.vis = Vis::Export;
@@ -1548,15 +1501,71 @@ impl<'a> Body<'a> {
         }
         self.function_head(w);
         w.text(" ");
-        match self.func.inline_text(Target::Rust) {
-            Some(text) => self.native_body(w, text),
-            None => self.block(w, &self.func.body),
+        if self.func.native.is_some() {
+            self.native_body(w);
+        } else {
+            self.block(w, &self.func.body);
         }
     }
 
-    /// The body of an inline `extern fn`: the flush of `print` (STR7), then the native expression in the entry
-    /// conversion of the result (interop, sections 3.3 and 9.4).
-    fn native_body(&self, w: &mut CodeWriter, text: &canoa_ir::RawText) {
+    /// The native entry of a `public` function: the entry conversions, then the body (interop, section 10.1).
+    fn native_entry(&self, w: &mut CodeWriter) {
+        self.function_head(w);
+        w.text(" { ");
+        w.text(&self.rt("cn_entry"));
+        w.text("(|| { ");
+        for (index, parameter) in self.func.params.iter().enumerate() {
+            if index == 0 && self.func.method {
+                continue;
+            }
+            let local = self.local(parameter.local);
+            if matches!(self.ty(local.ty), Type::Int) {
+                let name = public_name(&local.name);
+                w.text(&format!(
+                    "if !(-9007199254740991i64..=9007199254740991i64).contains(&{name}) {{ "
+                ));
+                w.text(&self.rt("trap"));
+                w.text("(\"conversion out of range\"); } ");
+            }
+        }
+        if self.func.owner.is_some() {
+            if self.func.method {
+                let receiver = &self.func.params[0];
+                let self_ty = self.local(receiver.local).ty;
+                let clone_self = receiver.mode == ParamMode::Owned
+                    && (is_result(self.m.ir, self_ty)
+                        || self.m.ir.classes[self_ty] != canoa_ir::TypeClass::Plain);
+                w.text(if clone_self { "self.clone()." } else { "self." });
+            } else {
+                w.text("Self::");
+            }
+        }
+        w.text(&body_name(self.func));
+        w.text("(");
+        let mut sep = false;
+        for (index, parameter) in self.func.params.iter().enumerate() {
+            if index == 0 && self.func.method {
+                continue;
+            }
+            if sep {
+                w.text(", ");
+            }
+            sep = true;
+            let local = self.local(parameter.local);
+            w.text(&public_name(&local.name));
+            if parameter.mode == ParamMode::Owned
+                && matches!(self.ty(local.ty), Type::String | Type::Bytes)
+            {
+                w.text(".to_owned()");
+            }
+        }
+        w.text(") }) }");
+        w.newline();
+    }
+
+    /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
+    /// host function, in the entry conversion of the result (interop, sections 3.3 and 9.4).
+    fn native_body(&self, w: &mut CodeWriter) {
         let checked = match self.ty(self.func.result) {
             Type::Int => Some(format!("{}(cn_v)", self.m.rt("int_in"))),
             Type::Optional(inner) if *self.ty(*inner) == Type::Int => {
@@ -1573,7 +1582,23 @@ impl<'a> Body<'a> {
                 let ty = self.type_text(self.func.result, false);
                 w.text(&format!("let cn_v: {ty} = "));
             }
-            w.mapped(text.origin, |w| w.text(&text.text));
+            match self.func.inline_text(Target::Rust) {
+                Some(text) => w.mapped(text.origin, |w| w.text(&text.text)),
+                None => {
+                    let args: Vec<_> = self
+                        .func
+                        .params
+                        .iter()
+                        .map(|param| public_name(&self.local(param.local).name))
+                        .collect();
+                    let Name::User(name) = &self.func.name else {
+                        unreachable!("an `extern fn` has a source name")
+                    };
+                    let name = name.strip_prefix("cn_b_").unwrap_or(name);
+                    let name = ident(&canoa_base::native_snake_name(name));
+                    w.text(&format!("crate::host::{name}({})", args.join(", ")));
+                }
+            }
             if let Some(checked) = checked {
                 w.text(";");
                 w.newline();

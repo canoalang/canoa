@@ -1122,6 +1122,8 @@ impl<'a> File<'a> {
         }
         match f.vis {
             Vis::Public => self.top(&format!("cn_b_{}", public_name(&f.name))),
+            // The host function has the plain name in the same Swift module.
+            _ if f.is_hosted(Target::Swift) => self.top(&format!("cn_x_{}", plain_name(&f.name))),
             Vis::Private => self.top(&plain_name(&f.name)),
             Vis::Export => self.top(&crate::text::export_name(&plain_name(&f.name))),
         }
@@ -1463,7 +1465,7 @@ impl<'a> File<'a> {
         scope.func_scoped(w, f, origin);
     }
     fn func_scoped(&self, w: &mut CodeWriter, f: &'a Func, origin: Origin) {
-        if f.vis == Vis::Public {
+        if f.vis == Vis::Public && !f.is_hosted(Target::Swift) {
             self.position(w, origin);
             w.mapped(origin, |w| self.entry(w, f));
             w.newline();
@@ -1482,8 +1484,8 @@ impl<'a> File<'a> {
         w.mapped(origin, |w| {
             w.text(&self.head(f, &self.fn_name(f), access));
             w.text(" {");
-            if let Some(text) = f.inline_text(Target::Swift) {
-                return self.native_body(w, f.result, text);
+            if f.native.is_some() {
+                return self.native_body(w, f);
             }
             let body = Body {
                 file: *self,
@@ -1520,10 +1522,10 @@ impl<'a> File<'a> {
         });
     }
 
-    /// The body of an inline `extern fn`: the flush of `print` (STR7), then the native expression in the entry
-    /// conversion of the result (interop, sections 3.3 and 9.4).
-    fn native_body(&self, w: &mut CodeWriter, result: TypeId, text: &canoa_ir::RawText) {
-        let (head, tail) = match self.ty(result) {
+    /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
+    /// host function, in the entry conversion of the result (interop, sections 3.3 and 9.4).
+    fn native_body(&self, w: &mut CodeWriter, f: &Func) {
+        let (head, tail) = match self.ty(f.result) {
             Type::Int => ("cnIntIn", ""),
             Type::Optional(inner) if *self.ty(*inner) == Type::Int => ("", ".map(cnIntIn)"),
             _ => ("", ""),
@@ -1533,7 +1535,18 @@ impl<'a> File<'a> {
             w.text("cnFlushOut()");
             w.newline();
             w.text(&format!("return {head}("));
-            w.mapped(text.origin, |w| w.text(&text.text));
+            match f.inline_text(Target::Swift) {
+                Some(text) => w.mapped(text.origin, |w| w.text(&text.text)),
+                None => {
+                    let args: Vec<_> = f
+                        .params
+                        .iter()
+                        .map(|p| swift_name(&plain_name(&f.locals[p.local].name)))
+                        .collect();
+                    let name = swift_name(&public_name(&f.name));
+                    w.text(&format!("{name}({})", args.join(", ")));
+                }
+            }
             w.text(&format!("){tail}"));
         });
         w.newline();

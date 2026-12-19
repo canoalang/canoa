@@ -23,28 +23,6 @@ pub struct TestPlan {
     pub excluded: Vec<TestExclusion>,
 }
 impl Snapshot {
-    // An excluded host declaration is checked, but its unimplemented native emission is not requested.
-    // Other implementation gates, parser/name/type errors, and normal builds keep their diagnostics.
-    pub(crate) fn excluded_test_host_gate(
-        &self,
-        file: FileId,
-        diagnostic: &crate::Diagnostic,
-        configuration: Configuration,
-    ) -> bool {
-        if diagnostic.code.0 != 2699
-            || diagnostic.message
-                != "The host form of an `extern fn` is not supported yet in this version."
-        {
-            return false;
-        }
-        let Some(hir) = self.hir(file) else {
-            return false;
-        };
-        hir.items.iter().any(|(id, item)| {
-            configuration.eval(&item.cfg) && hir.index.items[id] == diagnostic.span
-                && matches!(&item.kind, ItemKind::Fn { sig, .. } if sig.native.as_ref().is_some_and(|inline| !inline.iter().any(|raw| raw.target == configuration.target)))
-        })
-    }
     pub fn test_plan(
         &self,
         target: Target,

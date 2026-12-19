@@ -61,6 +61,11 @@ pub(super) fn exports(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut 
     sigs.errors.extend(errors);
 }
 
+/// Whether the host function of an `extern fn` has the name in the Swift module (interop, section 3.2).
+fn hosted(signature: &DefSig) -> bool {
+    matches!(&signature.kind, DefKind::Fn { native: Some(inline), .. } if !inline.contains(&Target::Swift))
+}
+
 pub(super) fn swift_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signatures) {
     let active = active(configs, Target::Swift);
     if active == 0 {
@@ -93,7 +98,11 @@ pub(super) fn swift_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &
             if let Some(&first) = prior.iter().find(|&&first| {
                 let other = &sigs.defs[&first];
                 first.file != def.file
-                    && (other.vis != Vis::Private || signature.vis != Vis::Private)
+                    && [other, signature]
+                        .iter()
+                        .any(|one| one.vis != Vis::Private || hosted(one))
+                    // `extern-name-collision` reports two host functions.
+                    && !(hosted(other) && hosted(signature))
                     && other.cfg.0 & signature.cfg.0 & active != 0
             }) {
                 let other = &sigs.defs[&first];

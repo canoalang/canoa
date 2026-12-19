@@ -10,7 +10,7 @@ use canoa_project::{
 
 use crate::cases::{CheckCase, CheckText, RunCase};
 use crate::marks::{Place, compare, marks};
-use crate::native::{Printed, entry_name};
+use crate::native::{self, Printed, entry_name};
 
 /// Each mode changes exactly the specified build options (testing sections 5.7 and 8.2).
 pub fn build_options(mode: crate::options::Mode) -> BuildOptions {
@@ -93,6 +93,11 @@ fn print_cases(
     let printed = guarded(|| {
         let snapshot = snapshot(&case.files);
         let print = |target| {
+            let host = native::host_files(case, target);
+            // A host function has a fixed name on these targets, so the case has a project of its own
+            // (testing, section 6.3).
+            let alone = namespaced && !host.is_empty() && target != Target::Ts;
+            let namespaced = namespaced && !alone;
             let emit = EmitOptions {
                 namespace: namespaced.then(|| case.id.as_str().into()),
                 ..EmitOptions::default()
@@ -140,6 +145,8 @@ fn print_cases(
                     .into()
                 },
                 files: built.outputs,
+                host,
+                alone,
             })
         };
         targets
@@ -220,6 +227,7 @@ mod tests {
             expected_out: None,
             expected_end: "exit: 0".into(),
             args: Vec::new(),
+            host: Vec::new(),
             bun: false,
             node: true,
         };

@@ -427,8 +427,8 @@ pub enum DefKind {
         is_async: bool,
         intrinsic: Option<Box<str>>,
         marks: Marks,
-        /// An `extern fn` (FFI2).
-        native: bool,
+        /// The targets with an inline text of an `extern fn`; the others use the host form (FFI2).
+        native: Option<Box<[Target]>>,
     },
     Record {
         type_params: Vec<TypeParamTy>,
@@ -2093,7 +2093,10 @@ impl Types<'_> {
                     is_async: sig.is_async,
                     intrinsic: decl.intrinsic.clone(),
                     marks: sig.marks,
-                    native: matches!(decl.kind, DeclKind::ExternFn { .. }),
+                    native: match &decl.kind {
+                        DeclKind::ExternFn { inline, .. } => Some(inline.as_slice().into()),
+                        _ => None,
+                    },
                 }
             }
             DeclKind::Impl { type_params } => DefKind::Impl {

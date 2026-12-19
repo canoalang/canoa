@@ -1,0 +1,40 @@
+import { deviceName, nextOf } from "./lib/device"
+
+export type Point = { x: int, label: string }
+
+extern fn share(title: string, tags: string[]): bool
+extern fn say(line: string)
+extern fn find(text: string, by: int = 2): int?
+extern fn note(text: string?): string?
+extern fn shift(point: Point, by: int): string
+extern fn half(value: float): float
+extern fn initial(text: string): char
+extern fn large(): int
+
+/// Two targets have the text here, and two in the host file.
+extern fn side(firstValue: int): int {
+  ts`firstValue + 1`
+  swift`firstValue + 1`
+}
+
+export fn main() {
+  print(deviceName())
+  print(share("a", ["b"]))
+  print(share("", []))
+  print("before")
+  say("native")
+  print("after")
+  print(find(""))
+  print(find("a"))
+  print(find("a", 5))
+  print(note(null))
+  print(note("n"))
+  const point: Point = { x: 1, label: "p" }
+  print(shift(point, 4))
+  print(point.x)
+  print(half(3.0))
+  print(initial("éa"))
+  print(side(1))
+  print([1, 2].map(nextOf))
+  print(large())
+}

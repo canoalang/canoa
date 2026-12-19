@@ -40,6 +40,8 @@ pub struct EmitOptions {
     /// With a name space, `project_files` writes no native entry: the conformance build writes one
     /// entry for all its cases.
     pub namespace: Option<Box<str>>,
+    /// The source folder of the root package, which holds the TypeScript host file (FFI2).
+    pub source: Box<str>,
     /// Workspace directories and names of dependency packages, for disk TypeScript paths.
     pub dependencies: Vec<(Box<str>, Box<str>)>,
     pub tests: bool,

@@ -985,6 +985,11 @@ pub struct RawBlock {
 }
 
 impl Func {
+    /// Whether an `extern fn` calls a hand-written host function on the target (FFI2).
+    pub fn is_hosted(&self, target: Target) -> bool {
+        self.native.is_some() && self.inline_text(target).is_none()
+    }
+
     /// The inline text of an `extern fn` for one target.
     pub fn inline_text(&self, target: Target) -> Option<&RawText> {
         self.native.as_ref()?[target.index()].as_ref()

@@ -1,0 +1,9 @@
+{
+  "src": ".",
+  "targets": {
+    "ts": { "platform": "node" },
+    "rust": {},
+    "swift": { "module": "CheckCase" },
+    "kotlin": { "package": "checkcase", "platform": "jvm" }
+  }
+}

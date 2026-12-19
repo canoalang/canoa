@@ -485,6 +485,19 @@ impl Printer<'_> {
     }
 
     fn imports(&self, w: &mut CodeWriter) {
+        for item in &self.ir.items {
+            if let ItemKind::Fn(func) = &item.kind
+                && func.is_hosted(Target::Kotlin)
+            {
+                let name = raw(&func.name);
+                w.newline();
+                w.text(&format!(
+                    "import {}.{} as cn_h_{name}",
+                    crate::names::base(self.options),
+                    camel(&name)
+                ));
+            }
+        }
         for import in &self.ir.imports {
             for name in &import.names {
                 if let ImportName::Type(id) = name {
@@ -858,10 +871,10 @@ impl Printer<'_> {
         };
         scope.func_scoped(w, func);
     }
-    /// The body of an inline `extern fn`: the flush of `print` (STR7), then the native expression in the entry
-    /// conversion of the result (interop, sections 3.3 and 9.4).
-    fn native_body(&self, w: &mut CodeWriter, result: TypeId, text: &canoa_ir::RawText) {
-        let (optional, ty) = match self.ty(result) {
+    /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
+    /// host function, in the entry conversion of the result (interop, sections 3.3 and 9.4).
+    fn native_body(&self, w: &mut CodeWriter, func: &Func) {
+        let (optional, ty) = match self.ty(func.result) {
             Type::Optional(inner) => (true, self.ty(*inner)),
             ty => (false, ty),
         };
@@ -872,22 +885,35 @@ impl Printer<'_> {
             (Type::Char, true) => ("", "?.let { cnCharFrom(it.toLong()) }"),
             _ => ("", ""),
         };
-        if *ty == Type::Char {
-            self.need(INT);
+        match ty {
+            Type::Int => self.need(ENTRY),
+            Type::Char => self.need(INT),
+            _ => {}
         }
         w.indented(|w| {
             w.newline();
             w.text("cnFlush()");
             w.newline();
             w.text(&format!("return {head}("));
-            w.mapped(text.origin, |w| w.text(&text.text));
+            match func.inline_text(Target::Kotlin) {
+                Some(text) => w.mapped(text.origin, |w| w.text(&text.text)),
+                None => {
+                    let args: Vec<_> = func
+                        .params
+                        .iter()
+                        .map(|param| spell(&func.locals[param.local].name))
+                        .collect();
+                    let name = raw(&func.name);
+                    w.text(&format!("cn_h_{name}({})", args.join(", ")));
+                }
+            }
             w.text(&format!("){tail}"));
         });
         w.newline();
         w.text("}");
     }
     fn func_scoped(&self, w: &mut CodeWriter, func: &Func) {
-        if func.vis == Vis::Public {
+        if func.vis == Vis::Public && !func.is_hosted(Target::Kotlin) {
             // The native entry (CD-interop-37): the entry conversions, the catch of `cnEntry`, then the body.
             self.need(ENTRY);
             w.text(&entry_head(self.ir, func));
@@ -952,8 +978,8 @@ impl Printer<'_> {
                 format!(": {}", self.type_name(self.ty(func.result)))
             }
         ));
-        if let Some(text) = func.inline_text(Target::Kotlin) {
-            return self.native_body(w, func.result, text);
+        if func.native.is_some() {
+            return self.native_body(w, func);
         }
         let native_mut = func.native_mut();
         let fx = Fx {

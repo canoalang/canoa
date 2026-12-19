@@ -1,9 +1,10 @@
 //! The signature of an `extern fn`: the native types of the boundary (`language/interop.md`, sections 3 and 9).
 use super::*;
 
-/// The types of the signature, and the targets that need the host form.
+/// The types of the signature, and the names of the host functions.
 pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signatures) {
     let mut errors = Vec::new();
+    let mut hosts: FxHashMap<&str, Vec<DefId>> = FxHashMap::default();
     for input in files.iter().filter(|input| !input.file.is_declaration()) {
         for (index, declaration) in input.summary.decls.iter().enumerate() {
             let DeclKind::ExternFn { inline, .. } = &declaration.kind else {
@@ -47,17 +48,52 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
             } else if let Some(what) = unchecked(result, sigs) {
                 refuse(DeclPart::Result, "not-supported-yet", later(what));
             }
-            let hosted = configs
-                .list
-                .iter()
-                .any(|config| config.eval(&declaration.cfg) && !inline.contains(&config.target));
-            if hosted {
-                refuse(
-                    DeclPart::Whole,
-                    "not-supported-yet",
-                    later("The host form of an `extern fn`"),
+            // A host function name is unique in a build unit (types, section 12.4).
+            let same = hosts.entry(&declaration.name).or_default();
+            let first = same.iter().find(|&&first| {
+                let other = &files
+                    .iter()
+                    .find(|input| input.file == first.file)
+                    .expect("a file of the build unit")
+                    .summary
+                    .decls[first.decl.0 as usize];
+                let DeclKind::ExternFn { inline: theirs, .. } = &other.kind else {
+                    unreachable!("an `extern fn` is a function")
+                };
+                configs.list.iter().any(|config| {
+                    !inline.contains(&config.target)
+                        && !theirs.contains(&config.target)
+                        && config.eval(&declaration.cfg)
+                        && config.eval(&other.cfg)
+                })
+            });
+            if let Some(&first) = first
+                && first.file != def.file
+            {
+                let path = |file| files.iter().find(|input| input.file == file).unwrap().path;
+                let mut diagnostic = diag(
+                    "extern-name-collision",
+                    Span::default(),
+                    format!(
+                        "The host-form `extern fn` `{}` is declared in `{}` and in `{}`; a host function name is unique in a build unit.",
+                        declaration.name,
+                        path(first.file),
+                        input.path
+                    ),
                 );
+                diagnostic.labels.push(crate::diag::label(
+                    first.file,
+                    Span::default(),
+                    "First declaration of this host function.",
+                ));
+                errors.push(SigError {
+                    diagnostic,
+                    at: SigPlace::Decl(def, DeclPart::Name),
+                    label_at: vec![SigPlace::Decl(first, DeclPart::Name)],
+                    edit_at: Vec::new(),
+                });
             }
+            same.push(def);
         }
     }
     sigs.errors.extend(errors);

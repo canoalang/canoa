@@ -1,0 +1,19 @@
+extern fn name(): string //~ extern-name-collision
+/// The host function of the other module has this name in the one Swift module.
+extern fn mixed(): int { //~ swift-name-collision
+  swift`1`
+  kotlin`1L`
+}
+#if (rust) {
+  extern fn only(): int
+}
+
+export fn share(): string { return name() }
+export fn size(): int { return mixed() }
+export fn wide(): int {
+  #if (rust) {
+    return only()
+  } #else {
+    return 0
+  }
+}
