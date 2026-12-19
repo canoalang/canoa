@@ -30,7 +30,7 @@ struct Change {
 }
 
 impl BodyCheck<'_, '_> {
-    fn local_root(&self, mut place: ExprId) -> Option<(ExprId, LocalId)> {
+    pub(super) fn local_root(&self, mut place: ExprId) -> Option<(ExprId, LocalId)> {
         loop {
             place = match self.body.exprs[place] {
                 Expr::Member { receiver, .. } | Expr::Index { receiver, .. } => receiver,

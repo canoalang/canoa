@@ -1,4 +1,8 @@
-//! Seed selection for TEST7 replay. Program generation and execution land with M2-15.
+//! The random programs of TEST7, point 5 (testing, section 8.3): the seeds of a request, and the generator.
+
+mod program;
+
+pub use program::program;
 
 use std::path::PathBuf;
 
@@ -22,25 +26,17 @@ impl Replay {
         Ok(Self::Search { first, count })
     }
 
-    /// Validate replay input before reporting the unavailable generator; no seed can silently pass.
-    pub fn unavailable(&self) -> String {
-        let selection = match self {
+    /// The seeds of the request, in order.
+    pub fn seeds(&self) -> Result<Vec<u64>, String> {
+        match self {
             Self::File(path) => {
-                let text = match canoa_host::read_text(path) {
-                    Ok(Some(text)) => text,
-                    Ok(None) => return format!("{}: no seed file", path.display()),
-                    Err(error) => return error.to_string(),
-                };
-                match seeds(&text) {
-                    Ok(seeds) => format!("{} seeds from {}", seeds.len(), path.display()),
-                    Err(error) => return format!("{}: {error}", path.display()),
-                }
+                let text = canoa_host::read_text(path)
+                    .map_err(|error| error.to_string())?
+                    .ok_or_else(|| format!("{}: no seed file", path.display()))?;
+                seeds(&text).map_err(|error| format!("{}: {error}", path.display()))
             }
-            Self::Search { first, count } => format!("{count} seeds starting at {first}"),
-        };
-        format!(
-            "random replay ({selection}) requires the M2-15 SplitMix64 program generator; no programs ran"
-        )
+            Self::Search { first, count } => Ok((*first..=first + (count - 1)).collect()),
+        }
     }
 }
 

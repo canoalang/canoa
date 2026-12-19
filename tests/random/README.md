@@ -1,19 +1,13 @@
-# Deterministic random replay
+# Random programs
 
-`canoa_conformance --random tests/random/seeds.txt` selects the ordered seeds 1–200.
-`--random-search <first> <count>` selects a nonempty consecutive range of unsigned
-64-bit seeds; a range that would wrap is a usage error. Replay cannot combine with
-case filters, gate lists, explicit modes, blessing, or the native runner self-test.
+`canoa_conformance --random tests/random/seeds.txt` runs the program of each seed (testing, section 8.3). Each
+program runs on the four targets, with the ownership pass and without it, and the eight runs must give the same
+output and end with `exit: 0`. There is no golden file. `--random-search <first> <count>` runs a range of seeds. Neither
+combines with case filters, gate lists, modes or blessing.
 
-M2-04 prepares this input contract. Requests currently end with status 2 and name
-the unavailable generator, after validating the seed input. They do not report a
-passing random test. M2-15 connects the bounded SplitMix64 generator and real
-comparisons; its asynchronous forms depend on M5-04.
+One seed always gives the same text (`crates/canoa_conformance/src/random/program.rs`). The runner writes it to
+`target/conformance/random/<seed>/main.cn`, and the native projects to `target/conformance/random-<mode>/<target>/`.
 
-The generator must derive identical source from one seed and write it to
-`target/conformance/random/<seed>/main.cn`. The two native builds use
-`target/conformance/random-normal/<target>/` and
-`target/conformance/random-ownership-off/<target>/`, one variant per target.
-All eight runs must agree on stdout and end with `exit: 0`. Preserve a failing seed
-and its source for replay; add the seed to this list with the regression fix.
-See testing §8.3 for the complete generator limits and nightly search contract.
+The list starts with the seeds 1 to 200, and CI runs it on every change. `.github/workflows/nightly.yml` runs 10,000 new
+seeds each night. A change of the generator changes every program, so a seed in this list does not keep an old
+failure: the fix of a failure comes with a run case of its own, made from the shortest program that fails.

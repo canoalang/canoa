@@ -760,22 +760,26 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 }
                 _ => None,
             };
-            if let Some(path) = place.and_then(|place| self.write_paths[place.index()]) {
-                writes.push((spans.stmts[id], path));
-            }
+            writes.extend(place.map(|place| (spans.stmts[id], place)));
         }
         let mut lambdas = Vec::new();
         for (id, expression) in self.check.body.exprs.iter() {
             if matches!(expression, Expr::Lambda { .. }) {
                 lambdas.push(spans.exprs[id]);
             }
-            for (path, _) in self.call_writes(id) {
-                writes.push((spans.exprs[id], path));
+            if let Expr::Call { args, .. } | Expr::New { args, .. } = expression {
+                let changed = args.iter().filter_map(|arg| match arg {
+                    Arg::Mut(place) => Some(*place),
+                    _ => None,
+                });
+                let changed = changed.chain(self.changed_receiver(id));
+                writes.extend(changed.map(|place| (spans.exprs[id], place)));
             }
         }
-        for (write, path) in writes {
-            let root = self.flow.paths[path].root;
-            let Root::Local(local) = root else { continue };
+        for (write, place) in writes {
+            let Some((_, local)) = self.check.local_root(place) else {
+                continue;
+            };
             let declared = spans.locals[local];
             let shared = captured.iter().any(|&(lambda, name)| {
                 name == local
@@ -792,7 +796,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             if shared {
                 self.flow.shared_locals.insert(local);
                 for path in &mut self.flow.paths {
-                    path.shared |= path.root == root;
+                    path.shared |= path.root == Root::Local(local);
                 }
             }
         }

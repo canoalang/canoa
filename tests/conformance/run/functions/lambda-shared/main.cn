@@ -116,6 +116,17 @@ export fn main() {
   print(failures)
   print(countdown([1, -1, 5]))
 
+  // A change of an element alone makes the variable shared.
+  const marks = [0, 0, 0]
+  let cells: int[] = [...marks]
+  let mark = (at: int) => {
+    cells[at % cells.length] = at
+    return cells.length
+  }
+  print(mark(4))
+  mark = (at: int) => at
+  print(`${mark(5)} ${cells[1]}`)
+
   let open: int? = 4
   const close = () => { open = null }
   if (open != null) { print(open + 1) }

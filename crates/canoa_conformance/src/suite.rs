@@ -1,13 +1,14 @@
 //! The suite: the `check` cases (TEST2), then the `run` cases on every target (TEST1).
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use canoa_base::{Target, par_map};
 use canoa_host::Stopwatch;
 use canoa_project::{BuildOptions, OutputFile, target_name};
 
-use crate::cases::{self, RunCase, Suite};
+use crate::cases::{self, CheckCase, CheckText, RunCase, Suite};
 use crate::compile;
 use crate::json::{CaseRecord, RunRecord, SkipKind};
 use crate::native::{self, Printed, Tools};
@@ -17,7 +18,7 @@ use crate::report::{judge, seconds};
 /// `Ok(false)` when a case fails.
 pub fn run(given: &Options) -> Result<bool, String> {
     if let Some(replay) = &given.random {
-        return Err(replay.unavailable());
+        return run_random(given, &replay.seeds()?);
     }
     let mut configured = given.clone();
     if let Some(list) = &given.list {
@@ -77,6 +78,12 @@ pub fn run(given: &Options) -> Result<bool, String> {
     let mut records = Vec::new();
     let checked = check_cases(options, &suite, build, &mut records);
     let ran = run_cases(options, &root, &tests, &suite, &targets, &mut records)?;
+    write_report(options, &root, &records)?;
+    println!("total {}", seconds(total.elapsed()));
+    Ok(checked && ran)
+}
+
+fn write_report(options: &Options, root: &Path, records: &[CaseRecord]) -> Result<(), String> {
     let report = OutputFile {
         path: options
             .json
@@ -85,16 +92,114 @@ pub fn run(given: &Options) -> Result<bool, String> {
             .to_string_lossy()
             .into_owned()
             .into(),
-        text: crate::json::report(&records),
+        text: crate::json::report(records),
         map: Default::default(),
         type_text: Vec::new(),
     };
     native::write(
         &root.join(options.json.parent().unwrap_or(Path::new("."))),
         &[report],
-    )?;
+    )
+}
+
+/// How many random programs one set of native projects holds.
+const RANDOM_BATCH: usize = 200;
+
+/// The random programs of the seeds (testing, section 8.3): the eight runs of each agree, and it ends well.
+fn run_random(options: &Options, seeds: &[u64]) -> Result<bool, String> {
+    let total = Stopwatch::start();
+    let root = canoa_host::current_dir().map_err(|error| error.to_string())?;
+    let targets = options::targets(options);
+    let suite = Suite {
+        run: Vec::new(),
+        check: Vec::new(),
+        skips: Vec::new(),
+    };
+    let mut records = Vec::new();
+    let mut failed = 0;
+    for batch in seeds.chunks(RANDOM_BATCH) {
+        let mut cases = Vec::new();
+        for (at, seed) in batch.iter().enumerate() {
+            let text: Arc<str> = crate::random::program(*seed).into();
+            let file = OutputFile {
+                path: "main.cn".into(),
+                text: text.to_string(),
+                map: Default::default(),
+                type_text: Vec::new(),
+            };
+            let folder = root.join(&options.work_dir).join("random");
+            native::write(&folder.join(seed.to_string()), &[file])?;
+            cases.push(RunCase {
+                name: format!("random/{seed}"),
+                id: format!("c{:04}", at + 1),
+                files: vec![
+                    ("canoa.json".into(), cases::RUN_PROJECT.into()),
+                    ("main.cn".into(), text),
+                ],
+                expected_out: None,
+                expected_end: "exit: 0".into(),
+                args: Vec::new(),
+                host: Vec::new(),
+                bun: false,
+                node: true,
+            });
+        }
+        let build = compile::build_options(Mode::Normal);
+        let checked = par_map(options.jobs, &cases, |case| {
+            let files = (case.files.iter())
+                .map(|(path, text)| (path.clone(), CheckText::Utf8(text.clone())))
+                .collect();
+            let case = CheckCase {
+                name: case.name.clone(),
+                files,
+                missing_folders: Vec::new(),
+                recorded: None,
+            };
+            compile::check_case(&case, build).map(Option::unwrap_or_default)
+        });
+        let mut rows: Vec<Vec<Observation>> = cases.iter().map(|_| Vec::new()).collect();
+        for mode in [Mode::Normal, Mode::OwnershipOff] {
+            let observed = run_mode(options, &root, &cases, &targets, &suite, mode)?;
+            for (all, mut more) in rows.iter_mut().zip(observed) {
+                all.append(&mut more);
+            }
+        }
+        for ((case, mut rows), checked) in cases.iter().zip(rows).zip(checked) {
+            let mut problems = Vec::new();
+            let diagnostics = checked.unwrap_or_else(|error| vec![error]);
+            if !diagnostics.is_empty() {
+                let text = diagnostics.join("\n");
+                problems.push(format!(
+                    "the generator wrote a program with an error: {text}"
+                ));
+            }
+            let first = rows.iter().find_map(|row| row.outcome.as_ref().ok());
+            let expected = first.map_or_else(String::new, |(out, _)| out.clone());
+            for row in &mut rows {
+                row.record.failure = match &row.outcome {
+                    Err(error) => Some(error.clone()),
+                    Ok((out, end)) => judge(&expected, &case.expected_end, out, end),
+                };
+            }
+            let runs = rows.iter().filter_map(|row| {
+                let problem = row.record.failure.clone()?;
+                Some((row.label.as_str(), problem))
+            });
+            problems.extend(fold(runs.collect()));
+            failed += usize::from(!problems.is_empty());
+            verdict(&case.name, &problems, &[]);
+            records.push(CaseRecord {
+                case: case.name.clone(),
+                result: if problems.is_empty() { "ok" } else { "FAILED" }.into(),
+                reason: problems.join("\n"),
+                runs: rows.into_iter().map(|row| row.record).collect(),
+            });
+        }
+    }
+    write_report(options, &root, &records)?;
+    println!("random: {} programs, {failed} failed", seeds.len());
     println!("total {}", seconds(total.elapsed()));
-    Ok(checked && ran)
+    Ok(failed == 0)
 }
 
 /// One line for the case, then each problem and note; the lines of a long problem go deeper.
@@ -244,11 +349,13 @@ fn run_mode(
         node: options.node.clone(),
         kotlin_lib: options.kotlin_lib.clone(),
     };
+    let random = options.random.is_some();
+    let folder = format!("{}{}", if random { "random-" } else { "" }, mode.name());
     let prepared = native::prepare_all(
-        &root.join(&options.work_dir).join(mode.name()),
+        &root.join(&options.work_dir).join(folder),
         &projects,
         &tools,
-        mode == Mode::Normal,
+        mode == Mode::Normal && !random,
     );
     for ((_, printed), prepared) in projects.iter().zip(&prepared) {
         if let Err(error) = &prepared.launches

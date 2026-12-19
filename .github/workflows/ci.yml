@@ -103,6 +103,7 @@ jobs:
       - run: python3 ci/record.py error-conversion --report target/ci-evidence/error-conversion.report.json -- target/release/canoa_conformance --list tests/gates/error-conversion.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/error-conversion --json target/ci-evidence/error-conversion.report.json
       - run: python3 ci/record.py display --report target/ci-evidence/display.report.json -- target/release/canoa_conformance --list tests/gates/display.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/display --json target/ci-evidence/display.report.json
       - run: python3 ci/record.py testing --report target/ci-evidence/testing.report.json -- target/release/canoa_conformance --list tests/gates/testing.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/testing --json target/ci-evidence/testing.report.json
+      - run: python3 ci/record.py random -- target/release/canoa_conformance --random tests/random/seeds.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/random-seeds --json target/ci-evidence/random.report.json
       - name: Run all opt-in native conformance tests (Linux GNU time)
         run: python3 ci/record.py ignored-native -- python3 ci/test_ignored_native.py
       - name: Check array runtime boundaries on native targets

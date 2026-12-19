@@ -1,0 +1,40 @@
+name: Nightly random programs
+# 10,000 new seeds each night (testing, section 8.3). A seed that fails joins tests/random/seeds.txt with its fix.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  random:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: ./ci/install.sh linux
+      - run: cargo build --release -p canoa_conformance
+      - name: Search 2,000 seeds
+        run: |
+          first=$(( ${{ github.run_number }} * 1000000 + ${{ matrix.part }} * 2000 ))
+          target/release/canoa_conformance --random-search "$first" 2000 --kotlin-lib "$PWD/target/ci/kotlin/kotlinc/lib"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: random-${{ matrix.part }}
+          path: |
+            target/conformance/report.json
+            target/conformance/random/

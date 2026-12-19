@@ -17,8 +17,8 @@ usage: canoa_conformance [options] [filter...]
                                    names them: conformance/run/traps, check/types-unknown-name.cn (again for more)
   --list <file>                    select the gate list cases
   --bench [workload...]            run release benchmarks (default: every workload)
-  --random <file>                  replay seed file (generator awaits M2-15)
-  --random-search <first> <count>  replay a seed range (generator awaits M2-15)
+  --random <file>                  run the random program of each seed (TEST7)
+  --random-search <first> <count>  run the random programs of a seed range
   --mode <mode>                   normal, ownership-off, facts-conservative (repeatable)
                                    default: all three; probe/probe-off await instrumentation
   --jobs <n>                      maximum concurrent builds and runs
