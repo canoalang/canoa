@@ -545,7 +545,7 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
         .items
         .iter()
         .filter_map(|item| match &item.kind {
-            ItemKind::Fn(func) if func.is_hosted(Target::Ts) => {
+            ItemKind::Fn(func) if func.is_hosted(Target::Ts) && func.calls_native() => {
                 let local = host_name(func);
                 Some(format!("{} as {local}", &local["cn_h_".len()..]))
             }
@@ -1324,9 +1324,8 @@ impl<'a> Printer<'a> {
     /// The type of a value that native code gives: an absent value can be `null` (TGT2).
     fn native_name(&self, ty: TypeId) -> String {
         match self.ty(ty) {
-            Type::Optional(inner) => {
-                format!("{} | null | undefined", self.type_name(self.ty(*inner)))
-            }
+            // The type of an optional value ends with `| undefined`, with the parentheses that it needs.
+            optional @ Type::Optional(_) => format!("{} | null", self.type_name(optional)),
             ty => self.type_name(ty),
         }
     }
@@ -1377,7 +1376,12 @@ impl<'a> Printer<'a> {
         let checked = !checks.stmts.is_empty();
         let optional = checked && matches!(self.ty(result), Type::Optional(_));
         w.text(if optional { "const cn_n" } else { "const cn_v" });
-        if checked {
+        // A lambda in the text takes the types of its parameters from the annotation.
+        let function = match self.ty(result) {
+            Type::Optional(inner) => self.ty(*inner),
+            ty => ty,
+        };
+        if checked || matches!(function, Type::Fn { .. }) {
             w.type_text(|w| w.text(&format!(": {}", self.native_name(result))));
         }
         w.text(" = ");
@@ -1516,7 +1520,7 @@ impl<'a> Printer<'a> {
         w.text(")");
         self.annotation(w, func.result);
         w.text(" ");
-        if func.native.is_some() {
+        if func.calls_native() {
             self.native_body(w, fx, func);
         } else {
             self.block(w, fx, &func.body);
@@ -2064,6 +2068,19 @@ impl<'a> Printer<'a> {
                 w.text("();");
             }
             StmtKind::Drop(expr) => {
+                if let ExprKind::Call(call) = &expr.kind
+                    && matches!(call.callee, Callee::Intrinsic(Intrinsic::CoreNativeIn))
+                {
+                    let value = arg(call, 0);
+                    let mut text = CodeWriter::new(INDENT);
+                    self.expr(&mut text, fx, value);
+                    let text = text.finish("".into()).text;
+                    let (refused, trap) =
+                        refused(self.ty(value.ty), &text).expect("a type with a check");
+                    w.text(&format!("if ({refused}) "));
+                    self.rt(w, trap);
+                    return w.text("();");
+                }
                 let parens = matches!(expr.kind, ExprKind::Lit(Lit::Str(_)));
                 if parens {
                     w.text("(");
@@ -3602,12 +3619,20 @@ impl<'a> Printer<'a> {
                 let value = arg(call, 0);
                 let mut text = CodeWriter::new(INDENT);
                 self.expr(&mut text, fx, value);
-                let text = text.finish("".into()).text;
-                let (refused, trap) =
-                    refused(self.ty(value.ty), &text).expect("a type with a check");
-                w.text(&format!("if ({refused}) "));
-                self.rt(w, trap);
-                w.text("()");
+                let from = text.finish("".into()).text;
+                let (absent, ty) = match self.ty(value.ty) {
+                    Type::Optional(inner) => {
+                        (format!("{from} == null ? undefined : "), self.ty(*inner))
+                    }
+                    ty => (String::new(), ty),
+                };
+                w.text(&format!("({absent}"));
+                if let Some((refused, trap)) = refused(ty, &from) {
+                    w.text(&format!("{refused} ? "));
+                    self.rt(w, trap);
+                    w.text("() : ");
+                }
+                w.text(&format!("{})", accepted(ty, &from)));
             }
             Intrinsic::CoreTestCheck => {
                 self.rt(w, Rt::TestCheck);
@@ -4377,11 +4402,7 @@ fn is_scratch_let(fx: Fx, stmt: &Stmt) -> bool {
 /// Whether a `bigint` holds the type (NUM3).
 /// The local name of a host function: the generated function has the name of the declaration.
 fn host_name(func: &Func) -> String {
-    let name = match &func.name {
-        Name::User(name) => name.strip_prefix("cn_b_").unwrap_or(name),
-        _ => unreachable!("an `extern fn` has a source name"),
-    };
-    format!("cn_h_{name}")
+    format!("cn_h_{}", func.host_name())
 }
 
 /// The test that refuses a value from native code, and its trap (interop, section 9.4).

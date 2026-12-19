@@ -53,6 +53,8 @@ pub enum MadeName {
     EnumFrom(u32),
     /// The check of a type of a value from native code (interop, section 9.4, rule 6).
     NativeIn(u32),
+    /// The wrapper of a function value that crosses the native boundary (interop, section 9.4).
+    NativeCall(u32),
     Lambda {
         body: u32,
         expr: u32,
@@ -93,6 +95,7 @@ impl MadeName {
             MadeName::Import(index) => format!("cn_import_{index}"),
             MadeName::DerivedValue => "cn_v".into(),
             MadeName::NativeIn(index) => format!("cn_in{index}"),
+            MadeName::NativeCall(index) => format!("cn_call{index}"),
             MadeName::EnumFrom(index) => format!("cn_enum_from_{index}"),
             MadeName::Lambda { body, expr } => format!("cn_lambda_{body}_{expr}"),
             MadeName::DerivedArg(index) => format!("cn_a{index}"),
@@ -1030,6 +1033,8 @@ pub struct Func {
 pub struct Native {
     /// The inline text for each target (index `Target as usize`).
     pub texts: [Option<RawText>; 4],
+    /// Set by `legalize` when the body wraps the function values around a call of the native function `cn_n_<name>`.
+    pub wrapper: bool,
     /// Set by `legalize` when the function returns the values of its `&` parameters (VAL6).
     pub back: Option<NativeBack>,
 }
@@ -1060,6 +1065,22 @@ impl Func {
     /// Whether an `extern fn` calls a hand-written host function on the target (FFI2).
     pub fn is_hosted(&self, target: Target) -> bool {
         self.native.is_some() && self.inline_text(target).is_none()
+    }
+
+    /// Whether the function itself holds the native text, or calls the host function.
+    pub fn calls_native(&self) -> bool {
+        self.native.as_ref().is_some_and(|native| !native.wrapper)
+    }
+
+    /// The source name of an `extern fn`.
+    pub fn host_name(&self) -> &str {
+        let Name::User(name) = &self.name else {
+            unreachable!("an `extern fn` has a source name")
+        };
+        ["cn_b_", "cn_n_"]
+            .iter()
+            .find_map(|prefix| name.strip_prefix(prefix))
+            .unwrap_or(name)
     }
 
     /// The inline text of an `extern fn` for one target.

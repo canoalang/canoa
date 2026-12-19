@@ -1,0 +1,71 @@
+// A function value at the boundary: a value that enters Canoa through it is checked (interop, section 9.4).
+type Point = { x: int, label: string }
+type Job = { name: string, work: () => string }
+
+extern fn each(xs: int[], visit: (x: int, at: int) => void) {
+  ts`xs.forEach((x, at) => visit(x, at))`
+  rust`for (at, x) in xs.iter().enumerate() { visit(*x, at as i64) }`
+  swift`for (at, x) in xs.enumerated() { visit(x, at) }`
+  kotlin`xs.forEachIndexed { at, x -> visit(x, at.toLong()) }`
+}
+extern fn call(f: (points: Point[], by: int?) => string): string {
+  ts`f([{ x: 1, label: "a" }], undefined) + f([], 2)`
+  rust`f(&vec![Point { x: 1, label: "a".to_string() }], None) + &f(&[], Some(2))`
+  swift`f([Point(x: 1, label: "a")], nil) + f([], 2)`
+  kotlin`f(mutableListOf(Point(1L, "a")), null) + f(mutableListOf(), 2L)`
+}
+extern fn adder(by: int): (x: int) => int {
+  ts`(x) => x + by`
+  rust`std::rc::Rc::new(move |x| x + by)`
+  swift`{ x in x + by }`
+  kotlin`{ x -> x + by }`
+}
+extern fn later(text: (() => string)?): (() => string)? {
+  ts`text === undefined ? null : () => text() + "!"`
+  rust`text.map(|text| std::rc::Rc::new(move || text() + "!") as std::rc::Rc<dyn Fn() -> String>)`
+  swift`louder(text)`
+  kotlin`text?.let { text -> { text() + "!" } }`
+}
+extern fn twice(make: (by: int) => (x: int) => int): int {
+  ts`make(1)(2) + make(3)(4)`
+  rust`make(1)(2) + make(3)(4)`
+  swift`make(1)(2) + make(3)(4)`
+  kotlin`make(1L)(2L) + make(3L)(4L)`
+}
+extern fn nested(): (f: (x: int) => int) => int {
+  ts`(f) => f(5) + 1`
+  rust`std::rc::Rc::new(|f: &std::rc::Rc<dyn Fn(i64) -> i64>| f(5) + 1)`
+  swift`{ f in f(5) + 1 }`
+  kotlin`{ f -> f(5L) + 1L }`
+}
+extern fn runJob(job: Job): string {
+  ts`job.name + job.work()`
+  rust`format!("{}{}", job.name, (job.work)())`
+  swift`job.name + job.work()`
+  kotlin`job.name + job.work()`
+}
+extern fn spoil(f: (x: int) => int): int {
+  ts`f(2 ** 53)`
+  rust`f(9007199254740992)`
+  swift`f(9007199254740992)`
+  kotlin`f(9007199254740992L)`
+}
+
+export fn main() {
+  let sum = 0
+  each([5, 6], (x, at) => {
+    sum += x * at
+    print(`${at}: ${x}`)
+  })
+  print(sum)
+  print(call((points, by) => `${points} ${by};`))
+  const add = adder(10)
+  print(add(5))
+  const text = later(() => "later")
+  print(text != null ? text() : "none")
+  print(later(null) == null)
+  print(twice((by) => (x) => x * by))
+  print(nested()((x) => x * 3))
+  print(runJob({ name: "job ", work: () => "done" }))
+  print(spoil((x) => x))
+}

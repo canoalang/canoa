@@ -808,7 +808,11 @@ fn native_head(targets: &[canoa_base::Target]) -> Box<i::Native> {
             origin: i::Origin::Made(Span::default()),
         })
     });
-    Box::new(i::Native { texts, back: None })
+    Box::new(i::Native {
+        texts,
+        wrapper: false,
+        back: None,
+    })
 }
 /// The inline text of each target of an `extern fn`.
 fn native_texts(entries: &[h::RawText]) -> Box<i::Native> {
@@ -816,7 +820,11 @@ fn native_texts(entries: &[h::RawText]) -> Box<i::Native> {
     for entry in entries {
         texts[entry.target.index()] = Some(raw_text(entry));
     }
-    Box::new(i::Native { texts, back: None })
+    Box::new(i::Native {
+        texts,
+        wrapper: false,
+        back: None,
+    })
 }
 fn stmt(kind: i::StmtKind, origin: i::Origin) -> i::Stmt {
     i::Stmt {

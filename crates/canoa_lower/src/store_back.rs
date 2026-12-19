@@ -84,7 +84,9 @@ pub(crate) fn run(ir: &mut FileIr) -> FxHashMap<usize, Returned> {
                 if let Some(back) = &heads.items[index] {
                     let result = func.result;
                     declare(ir, func, back);
-                    if let Some(native) = &mut func.native {
+                    if func.calls_native()
+                        && let Some(native) = &mut func.native
+                    {
                         native.back = Some(NativeBack {
                             params: back.params.clone(),
                             result,

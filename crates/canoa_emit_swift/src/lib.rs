@@ -1519,7 +1519,7 @@ impl<'a> File<'a> {
                 element_places: &[],
                 self_local: f.method.then(|| f.params[0].local),
             };
-            if f.native.is_some() {
+            if f.calls_native() {
                 return self.native_body(w, f, &body);
             }
             w.indented(|w| {
@@ -1573,7 +1573,7 @@ impl<'a> File<'a> {
                         }
                     })
                     .collect();
-                let name = swift_name(&public_name(&f.name));
+                let name = swift_name(&public_name(&Name::User(f.host_name().into())));
                 w.text(&format!("{name}({})", args.join(", ")));
             }
         };
@@ -3282,7 +3282,13 @@ impl<'a> Body<'a> {
                 });
             }
             Intrinsic::CellNew => self.call_form(w, "CnVar", args),
-            Intrinsic::CoreNativeIn => self.call_form(w, "cnIntIn", args),
+            Intrinsic::CoreNativeIn => {
+                if matches!(self.ty(arg(call, 0).ty), Type::Optional(_)) {
+                    self.operand(w, args[0], Class::Atom);
+                    return w.text(".map(cnIntIn)");
+                }
+                self.call_form(w, "cnIntIn", args)
+            }
             Intrinsic::CoreTestCheck => self.call_form(w, "cnTestCheck", args),
             Intrinsic::CoreTestFail => self.call_form(w, "cnFailTest", args),
             Intrinsic::CoreTestFailEqual => self.call_form(w, "cnFailTestEqual", args),

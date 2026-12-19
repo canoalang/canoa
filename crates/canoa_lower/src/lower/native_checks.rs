@@ -2,17 +2,46 @@
 //!
 //! The printer converts a number or a `char` at the top of a result. Every other type with a part that needs
 //! work gets one private function for the target, which visits its parts and calls the function of each part.
-use super::equality::{binary, expr, project, read, variant_test};
+//!
+//! A function value at the top of a value gets a wrapper, when a value that crosses it needs work. The
+//! `extern fn` then wraps its function values around a call of `cn_n_<name>`, which holds the native text.
+use super::equality::{binary, conditional, expr, project, read, returned, variant_test};
 use super::*;
 use canoa_base::Target;
 
 const VOID: i::TypeId = i::TypeId(0);
 
+/// The direction in which a value crosses the boundary.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Way {
+    In,
+    Out,
+}
+
+impl Way {
+    fn back(self) -> Self {
+        match self {
+            Way::In => Way::Out,
+            Way::Out => Way::In,
+        }
+    }
+}
+
+/// A made function for one type.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Made {
+    Check,
+    /// The body of the wrapper of a function value.
+    Wrapper(Way),
+    /// The wrapper of an optional function value.
+    Present(Way),
+}
+
 struct Checks<'a> {
     ir: &'a mut i::FileIr,
     target: Target,
-    functions: FxHashMap<i::TypeId, i::ItemId>,
-    pending: Vec<i::TypeId>,
+    functions: FxHashMap<(i::TypeId, Made), i::ItemId>,
+    pending: Vec<(i::TypeId, Made)>,
 }
 
 /// Gives each `extern fn` the checks of its result as its body.
@@ -23,12 +52,16 @@ pub(crate) fn run(ir: &mut i::FileIr, target: Target) {
         functions: FxHashMap::default(),
         pending: Vec::new(),
     };
+    let split = checks.split();
     let sources = checks.ir.items.len();
+    for (index, inner) in split {
+        checks.wrap_values(index, inner);
+    }
     for index in 0..sources {
         let i::ItemKind::Fn(func) = &checks.ir.items[index].kind else {
             continue;
         };
-        if func.native.is_none() {
+        if !func.calls_native() {
             continue;
         }
         let (ty, _) = checks.ir.native_result(func);
@@ -47,30 +80,29 @@ pub(crate) fn run(ir: &mut i::FileIr, target: Target) {
             }
         }
         let result = !checks.converted(ty) && checks.needs(ty);
-        let item = result.then(|| checks.function(ty));
+        let item = result.then(|| checks.function(ty, Made::Check));
         let i::ItemKind::Fn(func) = &mut checks.ir.items[index].kind else {
             unreachable!()
         };
         if let Some(item) = item {
-            let value = func.locals.push(i::Local {
-                name: i::Name::Made(i::MadeName::DerivedValue),
+            let value = func.locals.push(local(
+                i::Name::Made(i::MadeName::DerivedValue),
                 ty,
-                kind: i::LocalKind::Temp,
-                repr: i::LocalRepr::Plain,
-                changed: false,
-                unused: false,
-                counter: None,
+                i::LocalKind::Temp,
                 origin,
-            });
+            ));
             stmts.push(invoke(item, read(value, ty, origin), origin));
         }
         func.body.stmts = stmts;
     }
-    let origin = i::Origin::Made(Span::default());
-    while let Some(ty) = checks.pending.pop() {
-        let item = checks.functions[&ty];
-        let mut func = head(ty, item.0 - sources as u32 + 1, origin);
-        func.body.stmts = checks.parts(&mut func.locals, ty, origin);
+    while let Some((ty, made)) = checks.pending.pop() {
+        let item = checks.functions[&(ty, made)];
+        let mut func = checks.made(ty, made);
+        let index = item.0 - sources as u32 + 1;
+        func.name = i::Name::Made(match made {
+            Made::Check => i::MadeName::NativeIn(index),
+            _ => i::MadeName::NativeCall(index),
+        });
         checks.ir.items[item.index()].kind = i::ItemKind::Fn(func);
     }
 }
@@ -81,29 +113,50 @@ fn target_stores(target: Target) -> bool {
     matches!(target, Target::Rust | Target::Swift)
 }
 
-fn head(ty: i::TypeId, index: u32, origin: i::Origin) -> i::Func {
-    let mut locals = IdVec::new();
-    let local = locals.push(i::Local {
-        name: i::Name::Made(i::MadeName::DerivedValue),
+fn made_origin() -> i::Origin {
+    i::Origin::Made(Span::default())
+}
+
+fn local(name: i::Name, ty: i::TypeId, kind: i::LocalKind, origin: i::Origin) -> i::Local {
+    i::Local {
+        name,
         ty,
-        kind: i::LocalKind::Param,
+        kind,
         repr: i::LocalRepr::Plain,
         changed: false,
         unused: false,
         counter: None,
         origin,
-    });
+    }
+}
+
+/// A made function without a body.
+fn head(
+    params: &[(i::MadeName, i::TypeId)],
+    result: i::TypeId,
+    isolation: i::Isolation,
+) -> i::Func {
+    let mut locals = IdVec::new();
+    let params = params
+        .iter()
+        .map(|(name, ty)| i::Param {
+            local: locals.push(local(
+                i::Name::Made(name.clone()),
+                *ty,
+                i::LocalKind::Param,
+                made_origin(),
+            )),
+            mode: i::ParamMode::Read,
+        })
+        .collect();
     i::Func {
         type_params: Vec::new(),
-        name: i::Name::Made(i::MadeName::NativeIn(index)),
+        name: i::Name::Made(i::MadeName::NativeIn(0)),
         vis: i::Vis::Private,
-        params: vec![i::Param {
-            local,
-            mode: i::ParamMode::Read,
-        }],
-        result: VOID,
+        params,
+        result,
         is_async: false,
-        isolation: i::Isolation::Nonisolated,
+        isolation,
         kotlin_inline: false,
         native: None,
         owner: None,
@@ -181,20 +234,271 @@ impl Checks<'_> {
         false
     }
 
-    fn function(&mut self, ty: i::TypeId) -> i::ItemId {
-        if let Some(item) = self.functions.get(&ty) {
+    fn function(&mut self, ty: i::TypeId, made: Made) -> i::ItemId {
+        if let Some(item) = self.functions.get(&(ty, made)) {
             return *item;
         }
+        let item = self.item(head(&[], VOID, i::Isolation::Nonisolated), made_origin());
+        self.functions.insert((ty, made), item);
+        self.pending.push((ty, made));
+        item
+    }
+
+    fn item(&mut self, func: i::Func, origin: i::Origin) -> i::ItemId {
         let item = i::ItemId(self.ir.items.len() as u32);
-        let origin = i::Origin::Made(Span::default());
         self.ir.items.push(i::Item {
             cfg: None,
-            kind: i::ItemKind::Fn(head(ty, 0, origin)),
+            kind: i::ItemKind::Fn(func),
             origin,
         });
-        self.functions.insert(ty, item);
-        self.pending.push(ty);
         item
+    }
+
+    /// The type without its optional part.
+    fn present(&self, ty: i::TypeId) -> i::TypeId {
+        match self.ir.types[ty] {
+            i::Type::Optional(inner) => inner,
+            _ => ty,
+        }
+    }
+
+    /// Whether the top of a value from native code changes.
+    fn top(&self, ty: i::TypeId) -> bool {
+        self.converted(ty)
+            || self.target == Target::Ts
+                && matches!(
+                    self.ir.types[ty],
+                    i::Type::Optional(_) | i::Type::Fixed(canoa_base::Fixed::F32)
+                )
+    }
+
+    /// Whether a function value needs a wrapper: a value that crosses it needs work.
+    fn wraps(&self, ty: i::TypeId, way: Way) -> bool {
+        let i::Type::Fn { params, result } = &self.ir.types[self.present(ty)] else {
+            return false;
+        };
+        params.iter().any(|ty| self.crosses(*ty, way.back())) || self.crosses(*result, way)
+    }
+
+    /// Whether a value that crosses the boundary needs work.
+    fn crosses(&self, ty: i::TypeId, way: Way) -> bool {
+        self.wraps(ty, way) || way == Way::In && (self.top(ty) || self.needs(ty))
+    }
+
+    /// The value of a local after it crosses the boundary; its checks go to `out`.
+    fn cross(
+        &mut self,
+        id: i::LocalId,
+        ty: i::TypeId,
+        way: Way,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let value = read(id, ty, origin);
+        if self.wraps(ty, way) {
+            let present = self.present(ty);
+            let kind = if present == ty {
+                let item = self.function(ty, Made::Wrapper(way));
+                i::ExprKind::FnRef(i::ItemRef::Own(item), vec![value])
+            } else {
+                let item = self.function(ty, Made::Present(way));
+                i::ExprKind::Call(call(
+                    i::Callee::Fn(i::ItemRef::Own(item)),
+                    vec![i::Arg::Value(value)],
+                    false,
+                    false,
+                ))
+            };
+            return expr(kind, ty, origin);
+        }
+        if way == Way::Out {
+            return value;
+        }
+        if !self.converted(ty) {
+            out.extend(self.part(value.clone(), origin));
+        }
+        if !self.top(ty) {
+            return value;
+        }
+        let converted = call(
+            i::Callee::Intrinsic(i::Intrinsic::CoreNativeIn),
+            vec![i::Arg::Value(value)],
+            false,
+            false,
+        );
+        expr(i::ExprKind::Call(converted), ty, origin)
+    }
+
+    /// Returns the value of a call after it crosses the boundary.
+    fn give(
+        &mut self,
+        called: i::Expr,
+        way: Way,
+        locals: &mut IdVec<i::LocalId, i::Local>,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) {
+        let ty = called.ty;
+        if matches!(self.ir.types[ty], i::Type::Void | i::Type::Never) {
+            return out.push(stmt(i::StmtKind::Expr(called), origin));
+        }
+        if !self.crosses(ty, way) {
+            return out.push(returned(called, origin));
+        }
+        let name = i::Name::Temp {
+            prefix: i::TempPrefix::T,
+            n: 1,
+        };
+        let value = locals.push(local(name, ty, i::LocalKind::Temp, origin));
+        out.push(stmt(
+            i::StmtKind::Let {
+                local: value,
+                init: Some(called),
+            },
+            origin,
+        ));
+        let mut given = self.cross(value, ty, way, out, origin);
+        if let i::ExprKind::Use { how, .. } = &mut given.kind {
+            *how = i::Use::Store(match self.ir.classes[ty] {
+                i::TypeClass::Plain => i::StoreMark::Plain,
+                _ => i::StoreMark::Move,
+            });
+        }
+        out.push(returned(given, origin));
+    }
+
+    /// Moves the native side of each `extern fn` with a function value to wrap into a function of its own.
+    fn split(&mut self) -> Vec<(usize, i::ItemId)> {
+        let mut split = Vec::new();
+        for index in 0..self.ir.items.len() {
+            let i::ItemKind::Fn(func) = &self.ir.items[index].kind else {
+                continue;
+            };
+            let params = func.params.iter().map(|param| func.locals[param.local].ty);
+            if !func.calls_native()
+                || !params.into_iter().any(|ty| self.wraps(ty, Way::Out))
+                    && !self.wraps(func.result, Way::In)
+            {
+                continue;
+            }
+            let mut inner = func.clone();
+            inner.name = i::Name::User(format!("cn_n_{}", func.host_name()).into());
+            inner.vis = i::Vis::Private;
+            let origin = self.ir.items[index].origin;
+            let cfg = self.ir.items[index].cfg.clone();
+            let item = self.item(inner, origin);
+            self.ir.items[item.index()].cfg = cfg;
+            split.push((index, item));
+        }
+        split
+    }
+
+    /// The body of an `extern fn` that wraps its function values.
+    fn wrap_values(&mut self, index: usize, inner: i::ItemId) {
+        let origin = self.ir.items[index].origin;
+        let i::ItemKind::Fn(func) = &self.ir.items[index].kind else {
+            unreachable!()
+        };
+        let mut func = func.clone();
+        func.native.as_mut().expect("an `extern fn`").wrapper = true;
+        let mut stmts = Vec::new();
+        let params: Vec<_> = func
+            .params
+            .iter()
+            .map(|param| (param.local, param.mode, func.locals[param.local].ty))
+            .collect();
+        let args = params
+            .into_iter()
+            .map(|(local, mode, ty)| {
+                if mode == i::ParamMode::Mut {
+                    let place = i::Place {
+                        root: i::Root::Local(local),
+                        steps: Vec::new(),
+                    };
+                    i::Arg::Mut(place, i::MutPass::InPlace)
+                } else {
+                    i::Arg::Value(self.cross(local, ty, Way::Out, &mut stmts, origin))
+                }
+            })
+            .collect();
+        let called = call(i::Callee::Fn(i::ItemRef::Own(inner)), args, false, false);
+        let called = expr(i::ExprKind::Call(called), func.result, origin);
+        if self.wraps(func.result, Way::In) {
+            self.give(called, Way::In, &mut func.locals, &mut stmts, origin);
+        } else if func.result == VOID {
+            stmts.push(stmt(i::StmtKind::Expr(called), origin));
+        } else {
+            // The native function converted every other result.
+            stmts.push(returned(called, origin));
+        }
+        func.body.stmts = stmts;
+        self.ir.items[index].kind = i::ItemKind::Fn(func);
+    }
+
+    fn made(&mut self, ty: i::TypeId, made: Made) -> i::Func {
+        let origin = made_origin();
+        let value = i::MadeName::DerivedValue;
+        let mut stmts = Vec::new();
+        let mut func;
+        match made {
+            Made::Check => {
+                func = head(&[(value, ty)], VOID, i::Isolation::Nonisolated);
+                stmts = self.parts(&mut func.locals, ty, origin);
+            }
+            Made::Present(way) => {
+                let present = self.present(ty);
+                func = head(&[(value, ty)], ty, i::Isolation::MainActor);
+                let whole = read(i::LocalId(0), ty, origin);
+                let null = expr(i::ExprKind::Lit(i::Lit::Null), ty, origin);
+                stmts.push(conditional(
+                    binary(i::BinOp::Eq, whole.clone(), null.clone(), origin),
+                    null,
+                    origin,
+                ));
+                let mut function = project(whole, i::Step::Unwrap { proved: true }, present);
+                if let i::ExprKind::Use { how, .. } = &mut function.kind {
+                    *how = i::Use::Store(i::StoreMark::Share);
+                }
+                self.give(function, way, &mut func.locals, &mut stmts, origin);
+            }
+            Made::Wrapper(way) => {
+                let i::Type::Fn { params, result } = self.ir.types[ty].clone() else {
+                    unreachable!("a function value")
+                };
+                // The wrapped function is the capture, which comes last.
+                let mut names: Vec<_> = params
+                    .iter()
+                    .enumerate()
+                    .map(|(index, ty)| {
+                        (
+                            i::MadeName::PatternParam {
+                                index: index as u32,
+                            },
+                            *ty,
+                        )
+                    })
+                    .collect();
+                names.push((value, ty));
+                func = head(&names, result, i::Isolation::MainActor);
+                let args = params
+                    .iter()
+                    .enumerate()
+                    .map(|(index, ty)| {
+                        let local = i::LocalId(index as u32);
+                        i::Arg::Value(self.cross(local, *ty, way.back(), &mut stmts, origin))
+                    })
+                    .collect();
+                let callee = i::Callee::Local(i::LocalId(params.len() as u32));
+                let called = expr(
+                    i::ExprKind::Call(call(callee, args, false, false)),
+                    result,
+                    origin,
+                );
+                self.give(called, way, &mut func.locals, &mut stmts, origin);
+            }
+        }
+        func.body.stmts = stmts;
+        func
     }
 
     /// The check of one part, when it has one.
@@ -213,7 +517,7 @@ impl Checks<'_> {
             ));
         }
         self.needs(value.ty).then(|| {
-            let item = self.function(value.ty);
+            let item = self.function(value.ty, Made::Check);
             invoke(item, value, origin)
         })
     }
@@ -347,19 +651,11 @@ impl Checks<'_> {
         kind: i::LoopKind,
         origin: i::Origin,
     ) -> i::Stmt {
-        let local = locals.push(i::Local {
-            name: i::Name::Temp {
-                prefix: i::TempPrefix::T,
-                n: locals.len() as u32,
-            },
-            ty: element,
-            kind: i::LocalKind::LoopVar,
-            repr: i::LocalRepr::Plain,
-            changed: false,
-            unused: false,
-            counter: None,
-            origin,
-        });
+        let name = i::Name::Temp {
+            prefix: i::TempPrefix::T,
+            n: locals.len() as u32,
+        };
+        let local = locals.push(local(name, element, i::LocalKind::LoopVar, origin));
         let stmts = self
             .part(read(local, element, origin), origin)
             .into_iter()

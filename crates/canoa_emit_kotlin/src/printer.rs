@@ -488,13 +488,14 @@ impl Printer<'_> {
         for item in &self.ir.items {
             if let ItemKind::Fn(func) = &item.kind
                 && func.is_hosted(Target::Kotlin)
+                && func.calls_native()
             {
-                let name = raw(&func.name);
+                let name = func.host_name();
                 w.newline();
                 w.text(&format!(
                     "import {}.{} as cn_h_{name}",
                     crate::names::base(self.options),
-                    camel(&name)
+                    camel(name)
                 ));
             }
         }
@@ -895,7 +896,7 @@ impl Printer<'_> {
                     .iter()
                     .map(|param| spell(&func.locals[param.local].name))
                     .collect();
-                w.text(&format!("cn_h_{}({})", raw(&func.name), args.join(", ")));
+                w.text(&format!("cn_h_{}({})", func.host_name(), args.join(", ")));
             }
         };
         let back = self.native_back(func);
@@ -931,7 +932,7 @@ impl Printer<'_> {
                 }
                 [] => {}
                 [(_, ty)] => w.text(&format!("val cn_v: {ty} = ")),
-                _ => w.text(&format!("val cn_r: cn_holder_{} = ", raw(&func.name))),
+                _ => w.text(&format!("val cn_r: cn_holder_{} = ", func.host_name())),
             }
             text(w);
             for (index, name, ty) in &back {
@@ -1007,7 +1008,7 @@ impl Printer<'_> {
             w.newline();
             w.text(&format!(
                 "{visibility}class cn_holder_{}({})",
-                raw(&func.name),
+                func.host_name(),
                 fields.join(", ")
             ));
         }
@@ -1132,7 +1133,7 @@ impl Printer<'_> {
             native_mut: &native_mut,
             block_labels: &[],
         };
-        if func.native.is_some() {
+        if func.calls_native() {
             return self.native_body(w, fx, func);
         }
         let param_slice = if func.method {
@@ -3165,17 +3166,10 @@ impl Printer<'_> {
             }
             Intrinsic::CoreNativeIn => {
                 let value = arg(call, 0);
-                if *self.ty(value.ty) == Type::Char {
-                    self.need(INT);
-                    w.text("cnCharFrom((");
-                    self.expr(w, fx, value);
-                    w.text(").toLong())");
-                } else {
-                    self.need(ENTRY);
-                    w.text("cnIntIn(");
-                    self.expr(w, fx, value);
-                    w.text(")");
-                }
+                let mut text = CodeWriter::new(INDENT);
+                self.expr(&mut text, fx, value);
+                let text = text.finish("".into()).text;
+                w.text(&self.native_converted(value.ty, &text));
             }
             Intrinsic::CoreTestCheck => {
                 w.text("cnTestCheck(");

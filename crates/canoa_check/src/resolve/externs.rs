@@ -29,21 +29,22 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
                 let at = DeclPart::ParamType(i as u32);
                 if let Some(message) = no_native_form(&param.ty, sigs) {
                     refuse(at, "boundary-type", message);
-                } else if holds(&param.ty, sigs, &|ty| matches!(ty, Ty::Fn { .. })) {
+                } else if param.written == Written::Mut && is_function(&param.ty) {
                     refuse(
                         at,
                         "not-supported-yet",
-                        later("A function value at the native boundary"),
+                        later("An `&` function value at the native boundary"),
                     );
                 }
             }
             if let Some(message) = no_native_form(result, sigs) {
                 refuse(DeclPart::Result, "boundary-type", message);
-            } else if holds(result, sigs, &|ty| matches!(ty, Ty::Fn { .. })) {
+            } else if matches!(result, Ty::Named(def, args) if def.file.is_declaration() && args.iter().any(is_function))
+            {
                 refuse(
                     DeclPart::Result,
                     "not-supported-yet",
-                    later("A function value at the native boundary"),
+                    later("A function value in the `Result` of an `extern fn`"),
                 );
             }
             // A host function name is unique in a build unit (types, section 12.4).
@@ -99,6 +100,13 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
 
 fn later(what: &str) -> String {
     format!("{what} is not supported yet in this version.")
+}
+
+fn is_function(ty: &Ty) -> bool {
+    match ty {
+        Ty::Optional(inner) => is_function(inner),
+        _ => matches!(ty, Ty::Fn { .. }),
+    }
 }
 
 /// The message of `boundary-type` for a type with no row in the table of interop, section 9.2.

@@ -1523,7 +1523,7 @@ impl<'a> Body<'a> {
         }
         self.function_head(w);
         w.text(" ");
-        if self.func.native.is_some() {
+        if self.func.calls_native() {
             self.native_body(w);
         } else {
             self.block(w, &self.func.body);
@@ -1604,6 +1604,18 @@ impl<'a> Body<'a> {
             w.newline();
             w.text(&format!("{}();", self.m.rt("cn_flush")));
             w.newline();
+            for param in &self.func.params {
+                // The native code can keep a function value, so it gets its own reference.
+                let local = self.local(param.local);
+                let own = match self.ty(local.ty) {
+                    Type::Fn { .. } => "clone",
+                    Type::Optional(inner) if matches!(self.ty(*inner), Type::Fn { .. }) => "cloned",
+                    _ => continue,
+                };
+                let name = public_name(&local.name);
+                w.text(&format!("let {name} = {name}.{own}();"));
+                w.newline();
+            }
             let ty = self.type_text(value, false);
             if fails {
                 // The host chooses the error type of its `Result`.
@@ -1620,11 +1632,7 @@ impl<'a> Body<'a> {
                         .iter()
                         .map(|param| public_name(&self.local(param.local).name))
                         .collect();
-                    let Name::User(name) = &self.func.name else {
-                        unreachable!("an `extern fn` has a source name")
-                    };
-                    let name = name.strip_prefix("cn_b_").unwrap_or(name);
-                    let name = ident(&canoa_base::native_snake_name(name));
+                    let name = ident(&canoa_base::native_snake_name(self.func.host_name()));
                     w.text(&format!("crate::host::{name}({})", args.join(", ")));
                 }
             }
@@ -1793,7 +1801,7 @@ impl<'a> Body<'a> {
                     w.text("mut ");
                 }
                 // The text of an `extern fn` names its parameters as MOD5 spells them.
-                w.text(&if func.vis == Vis::Public || func.native.is_some() {
+                w.text(&if func.vis == Vis::Public || func.calls_native() {
                     public_name(&local.name)
                 } else {
                     spell(&local.name)
@@ -4489,8 +4497,13 @@ impl<'a> Body<'a> {
                 w.text("))");
             }
             Intrinsic::CoreNativeIn => {
+                let value = arg(call, 0);
+                if matches!(self.ty(value.ty), Type::Optional(_)) {
+                    self.expr(w, value, At::Any, Want::Natural);
+                    return w.text(&format!(".map({})", self.rt("int_in")));
+                }
                 w.text(&self.rt("int_in("));
-                self.expr(w, arg(call, 0), At::Any, Want::Natural);
+                self.expr(w, value, At::Any, Want::Natural);
                 w.text(")");
             }
             Intrinsic::CoreTestCheck => {

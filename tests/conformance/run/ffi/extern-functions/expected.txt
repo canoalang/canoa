@@ -1,0 +1,10 @@
+0: 5
+1: 6
+6
+[{ x: 1, label: "a" }] null;[] 2;
+15
+later!
+true
+14
+16
+job done

@@ -1,0 +1,18 @@
+// The host form of function parameters: the host function can keep a function value and call it later.
+extern fn listen(name: string, done: (value: int?) => void)
+extern fn fire(value: int?)
+extern fn counter(): () => int
+
+export fn main() {
+  let last = 0
+  listen("a", (value) => {
+    last += value ?? 100
+    print(`a ${value}`)
+  })
+  listen("b", (value) => print(`b ${value}`))
+  fire(3)
+  fire(null)
+  print(last)
+  const next = counter()
+  print(next() + next())
+}

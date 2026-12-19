@@ -212,7 +212,7 @@ pub fn validate(ir: &FileIr) {
                     );
                 }
                 // The value of the native text, which the checks of the body read (interop, section 9.4).
-                if f.native.is_some() && f.locals.len() > f.params.len() {
+                if f.calls_native() && f.locals.len() > f.params.len() {
                     v.declare(LocalId(f.params.len() as u32), true, item.origin);
                 }
                 if let ItemKind::Derived(derived) = &item.kind
@@ -2547,9 +2547,12 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     )
                 }
                 Intrinsic::CoreTestCheck => *t == Type::Bool,
+                // The checker admits only the types with work at their top.
                 Intrinsic::CoreNativeIn => {
-                    matches!(t, Type::Int | Type::Fixed(_) | Type::Char)
-                        && *t == self.ir.types[e.ty]
+                    matches!(
+                        t,
+                        Type::Int | Type::Fixed(_) | Type::Char | Type::Optional(_)
+                    ) && *t == self.ir.types[e.ty]
                 }
                 Intrinsic::CoreTestFail => {
                     if n == 0 {

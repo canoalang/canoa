@@ -261,6 +261,8 @@ private fun cnStop(e: Throwable): Nothing {
     exitProcess(70)
 }
 
+/** A local variable that function values share (VAL7). */
+class CnVar<T>(@JvmField var v: T)
 // endregion
 // region entry
 
@@ -932,9 +934,6 @@ fun cnStrRepeat(s: String, n: Long): String {
     if (n < 0) cnTrap("invalid argument")
     return if (s.isEmpty()) "" else s.repeat(Math.toIntExact(n))
 }
-
-/** A local variable that function values share (VAL7). */
-class CnVar<T>(@JvmField var v: T)
 
 // endregion
 // region cell
