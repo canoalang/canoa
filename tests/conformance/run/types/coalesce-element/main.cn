@@ -1,0 +1,32 @@
+type Item = { name: string }
+
+fn pick(list: string[], maybe: string?): string {
+  return maybe ?? list[0]
+}
+fn pickItem(list: Item[], maybe: Item?): Item {
+  return maybe ?? list[0]
+}
+fn pickCall(list: (() => int)[], maybe: (() => int)?): () => int {
+  return maybe ?? list[0]
+}
+fn pickError(list: Error[], maybe: Error?): Error {
+  return maybe ?? list[0]
+}
+
+export fn main() {
+  print(pick(["a", "b"], null))
+  const list: Item[] = [{ name: "a" }]
+  let item = pickItem(list, null)
+  item.name = "b"
+  const other: Item? = null
+  let direct = other ?? list[0]
+  direct.name = "c"
+  let wide: Item? = other ?? list[0]
+  if (wide != null) {
+    wide.name = "d"
+    print(wide.name)
+  }
+  print(`${list[0].name} ${item.name} ${direct.name}`)
+  print(pickCall([() => 3], null)())
+  print(pickError([Error("x")], null))
+}

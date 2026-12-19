@@ -4003,7 +4003,7 @@ impl<'a, 'b> Function<'a, 'b> {
             return self.convert_and_store(lhs, ty, store);
         }
         let mut right_prefix = Vec::new();
-        let rhs = self.expr(right, &mut right_prefix, false);
+        let rhs = self.expr(right, &mut right_prefix, op == h::BinOp::Coalesce);
         let kind = if op == h::BinOp::Coalesce {
             let i::Type::Optional(inner) = self.ctx.out.types[lhs.ty] else {
                 return self.convert_and_store(lhs, ty, store);
