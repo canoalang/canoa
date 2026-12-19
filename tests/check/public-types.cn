@@ -29,3 +29,13 @@ impl Meter {
   fn read_value(self): int { return self.value }
   fn readValue(self): int { return self.value } //~ public-name-collision
 }
+
+public type Ids = int[]
+public type Rows<T> = Box<T>[]
+public type Hiddens = Hidden[] //~ non-public-type-in-public
+public type Run = Task<int> //~ boundary-type
+extern type Clock { ts`Date` rust`std::time::Duration` swift`Duration` kotlin`java.time.Duration` }
+public extern type Float { ts`Date` rust`std::time::Duration` swift`Duration` kotlin`java.time.Duration` } //~ swift-reserved-name
+public fn tick(clock: Clock): Rows<int> { return [] } //~ private-type-in-export
+export extern type Watch { ts`Date` rust`std::time::Duration` swift`Duration` kotlin`java.time.Duration` }
+public fn wind(watch: Watch): Ids { return [] }

@@ -221,7 +221,7 @@ pub fn print_api(api: &FileIr) -> String {
                     }
                 ),
             )),
-            ItemKind::Type(id) => {
+            ItemKind::Type(id) if api.decls[*id].kind.exists_on(Target::Kotlin) => {
                 let declaration = &api.decls[*id];
                 Some((
                     names::raw(&declaration.name),
@@ -234,7 +234,7 @@ pub fn print_api(api: &FileIr) -> String {
                 "const",
                 printer::constant_head(api, cell),
             )),
-            ItemKind::Fn(_) | ItemKind::Main(_) | ItemKind::Derived(_) => None,
+            _ => None,
         })
         .collect();
     if entries.is_empty() {

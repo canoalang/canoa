@@ -505,6 +505,9 @@ fn printed_type_uses<'a>(
                 for field in fields {
                     need(field.ty, true);
                 }
+                if let DeclKind::Alias(ty) = ir.decls[*id].kind {
+                    need(ty, true);
+                }
             }
             ItemKind::Fn(func)
             | ItemKind::Derived(Derived {
@@ -670,6 +673,12 @@ fn expr(
                     hidden(nested, visit);
                 }
             }
+            for arg in &mut call.args {
+                match arg {
+                    Arg::Value(value) => expr(value, visit, copy, printing),
+                    Arg::Mut(target, _) => place(target, visit, copy, printing),
+                }
+            }
             if printing == Some(Target::Rust) {
                 if matches!(
                     call.callee,
@@ -692,12 +701,6 @@ fn expr(
             } else {
                 for argument in &mut call.hidden {
                     hidden(argument, visit);
-                }
-            }
-            for arg in &mut call.args {
-                match arg {
-                    Arg::Value(value) => expr(value, visit, copy, printing),
-                    Arg::Mut(target, _) => place(target, visit, copy, printing),
                 }
             }
         }

@@ -90,7 +90,7 @@ impl Model<'_> {
             )
         };
         let mut result = match &self.ir.decls[decl].kind {
-            DeclKind::Opaque | DeclKind::Foreign { .. } => {
+            DeclKind::Opaque | DeclKind::Foreign { .. } | DeclKind::Alias(_) => {
                 Formula::Known(if self.mode == Analysis::Class {
                     TypeClass::SharedHeap as u8
                 } else {

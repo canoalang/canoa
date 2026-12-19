@@ -9,7 +9,7 @@ pub(super) fn exports(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut 
                 file: input.file,
                 decl: DeclIndex(index as u32),
             };
-            if sigs.defs[&def].vis != Vis::Export
+            if sigs.defs[&def].vis == Vis::Private
                 || matches!(declaration.kind, DeclKind::Impl { .. })
             {
                 continue;
@@ -25,6 +25,9 @@ pub(super) fn exports(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut 
                         && !private.file.is_declaration()
                         && let Some(target) = sigs.defs.get(private)
                         && target.vis == Vis::Private
+                        // The public rule has its own error for the other types.
+                        && (signature.vis == Vis::Export
+                            || matches!(target.kind, DefKind::ExternType { .. }))
                     {
                         let mut diagnostic = diag(
                             "private-type-in-export",

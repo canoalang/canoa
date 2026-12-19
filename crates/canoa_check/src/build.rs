@@ -404,7 +404,12 @@ impl<'a> Builder<'a> {
             if !self.prelude
                 && !matches!(
                     self.kind(node),
-                    K::FnDecl | K::ConstDecl | K::LetDecl | K::TypeDecl | K::EnumDecl
+                    K::FnDecl
+                        | K::ConstDecl
+                        | K::LetDecl
+                        | K::TypeDecl
+                        | K::EnumDecl
+                        | K::ExternTypeDecl
                 )
             {
                 let span = self.syn.tok_span(t);

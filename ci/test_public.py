@@ -145,6 +145,13 @@ public fn group<K extends Hashable, V>(keys: K[], value: V): Map<K, V> {
   for (const key of keys) { out.set(key, value) }
   return out
 }
+public type Ids = int[]
+public type Pairs<A> = [A, A][]
+public extern type When { ts`Date` rust`std::time::Duration` swift`Duration` kotlin`java.time.Duration` }
+export extern type Hidden { ts`Date` rust`std::time::Duration` swift`Duration` kotlin`java.time.Duration` }
+public fn pairs(ids: Ids): Pairs<int> { return ids.map((n) => [n, n + 1]) }
+public fn same_time(when: When): When { return when }
+public fn hidden_time(when: Hidden?): Hidden? { return when }
 public enum Level { Low, High }
 public const max_size: int = -3
 public const greeting = "hi"
@@ -183,7 +190,7 @@ public async fn tick(&n: int): int {
 }
 '''
 TYPES_EXPECTED = (
-    '1:Ada 2:Lin\n1 of 2 done\n2:Bob\n0:blank\n10\n5 none\na 7\n2 1 3\n2\n0 12 1\nright\nAda 0\n4\n1 empty\n3\n12 Bob\n0 14 0\n7 9 true\n5 6 8 4 9\nbad worse no\nt true u\n2 1 5 -4\nax y 5\n1 2 1\n3 8 4 8\n1 2 2 1 2\n2 1 3 1-2 b a 2\n-3 2 hi 120 18446744073709551615 0.5\n')
+    '1:Ada 2:Lin\n1 of 2 done\n2:Bob\n0:blank\n10\n5 none\na 7\n2 1 3\n2\n0 12 1\nright\nAda 0\n4\n1 empty\n3\n12 Bob\n0 14 0\n7 9 true\n5 6 8 4 9\nbad worse no\nt true u\n2 1 5 -4\nax y 5\n1 2 1\n3 8 4 8\n1 2 2 1 2\n2 1 3 1-2 b a 2\n-3 2 hi 120 18446744073709551615 0.5\n4 5 6\n')
 EXPECTED = 'ready\nHello, Ada\n42\n1.5\ntrue\n255 -3 4000000000 -5 18446744073709551615\n0\n0.05000000074505806\n98\n2 7 9\nnote 7\n'
 
 
@@ -244,6 +251,7 @@ const turned = todos.turn("a", "b", copy); assert.equal(todos.none(copy), undefi
 console.log(todos.twin(1, copy).length, todos.position([1, 2], 2, copy, same), todos.biggest([1, 3], copy, same, (a, b) => a - b), todos.join([1, 2], copy, show, show), turned.p0, turned.p1, todos.group(["x", "y"], 1, copy, copy, same).size);
 assert.throws(() => todos.Roll_first({ items: [], next: 0.5 }, copy), error => error.message.includes("conversion out of range"));
 console.log(todos.maxSize, todos.sizePlus(), todos.greeting, todos.mark, String(todos.most), todos.rate); assert.equal(todos.level, "High");
+const pairs = todos.pairs([3]), when = new Date(5); console.log(pairs[0][1], todos.sameTime(when).getTime(), todos.hiddenTime(new Date(6)).getTime());
 for (const bad of [() => todos.bump(0.5), () => todos.cut("", 0.5), () => todos.fill([0.5], [1, ""]), () => todos.nextAdder(1).result(0.5)])
   assert.throws(bad, error => error.message.includes("conversion out of range"));
 for (const bad of [() => todos.each([1], () => 0.5), () => todos.adder(1)(0.5), () => todos.maybeAdder(1)(0.5), () => todos.twice(run => run(0.5)), () => (todos.keep(() => 0.5), todos.fire(1))])
@@ -305,6 +313,7 @@ fn types() {
     let (mut x, mut y) = ("a".to_string(), "b".to_string()); turn(&mut x, &mut y); assert!(none::<i64>().is_none());
     println!("{} {} {} {} {x} {y} {}", twin(&1i64).len(), position(&[1i64, 2], &2).unwrap(), biggest(&[1i64, 3]).unwrap(), join(&[1i64, 2]), group(&["x".to_string(), "y".to_string()], &1i64).keys().len());
     assert!(LEVEL == Level::High); println!("{MAX_SIZE} {} {GREETING} {} {MOST} {RATE}", size_plus(), MARK as u32);
+    let ids: Ids = vec![3]; let pairs: Pairs<i64> = pairs(&ids); let when: When = std::time::Duration::from_millis(5); println!("{} {} {}", pairs[0].1, same_time(&when).as_millis(), hidden_time(Some(&std::time::Duration::from_millis(6))).unwrap().as_millis());
     for call in [|| { Roll::<i64> { items: vec![], next: Some(i64::MAX) }.first(); }, || { bump(&mut i64::MAX.clone()); }, || { cut(&mut String::new(), &mut Some(i64::MAX)); }, || { fill(&mut Some(vec![i64::MAX]), &mut (1, String::new())); }, || { total(&[vec![1], vec![i64::MAX]]); }, || { maybe(Some(i64::MAX)); }, || { swap(&(i64::MAX, String::new())); }, || { Todo { id: i64::MAX, title: String::new(), done: false, note: None }.label(); },
         || { area(&Shape::Circle { center: Point { x: 0, y: i64::MIN }, radius: 1.0 }); }, || { shift(&mut Point { x: i64::MAX, y: 0 }, 1); }, || { now(size(&[i64::MAX])); },
         || { each(&[1], Rc::new(|_| i64::MAX)); }, || { adder(1)(i64::MAX); }, || { maybe_adder(Some(1)).unwrap()(i64::MAX); }, || { twice(Rc::new(|run| run(i64::MAX))); }, || { keep(Some(Rc::new(|_| i64::MAX))); fire(1); }, || { now(wait(Rc::new(|_| Box::pin(async { i64::MAX })))); }] {
@@ -370,6 +379,7 @@ tokio = { version = "1.54.1", features = ["rt", "sync", "time"] }
     var x = "a", y = "b"; turn(&x, &y); let nothing: Int? = none(); precondition(nothing == nil)
     print(twin(1).count, position([1, 2], 2)!, biggest([1, 3])!, join([1, 2]), x, y, group(["x", "y"], 1).cnSize)
     precondition(level == .high); print(maxSize, sizePlus(), greeting, mark.value, most, rate)
+    let ids: Ids = [3]; let both2: Pairs<Int> = pairs(ids); let when: When = .seconds(5); print(both2[0].p1, sameTime(when).components.seconds, hiddenTime(.seconds(6))!.components.seconds)
 } }
 ''', encoding='utf-8')
                 program = output / 'entry'
@@ -436,6 +446,7 @@ suspend fun types() {
     val turned = example.todos.turn("a", "b", text, strings); check(example.todos.none<Long>(copy, longs) == null)
     println("${example.todos.twin(1L, copy, longs).size} ${example.todos.position(listOf(1L, 2L), 2L, copy, same, longs)} ${example.todos.biggest(listOf(1L, 3L), copy, same, { a, b -> a.compareTo(b).toLong() }, longs)} ${example.todos.join(listOf(1L, 2L), copy, show, show, longs)} ${turned.p0} ${turned.p1} ${example.todos.group(listOf("x", "y"), 1L, text, copy, { a, b -> a == b }, strings, longs).size}")
     check(example.todos.level == example.todos.Level.High); println("${example.todos.maxSize} ${example.todos.sizePlus()} ${example.todos.greeting} ${example.todos.mark} ${example.todos.most} ${example.todos.rate}")
+    val ids: example.todos.Ids = mutableListOf(3L); val pairs: example.todos.Pairs<Long> = example.todos.pairs(ids); val time: example.todos.When = java.time.Duration.ofMillis(5); println("${pairs[0].v1} ${example.todos.sameTime(time).toMillis()} ${example.todos.hiddenTime(java.time.Duration.ofMillis(6))!!.toMillis()}")
     check(example.todos.total(emptyList()) == 0L && example.todos.sumMap(emptyMap()) == 0L && example.todos.letters(emptySet()) == 0L)
     check(example.todos.word("\uD800") == "\uFFFD")
     val big = Long.MAX_VALUE

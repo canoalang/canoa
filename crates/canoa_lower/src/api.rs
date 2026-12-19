@@ -59,9 +59,10 @@ pub(crate) fn lower(
     };
     for (def, signature) in definitions {
         let kind = match &signature.kind {
-            DefKind::Record { .. } | DefKind::Enum { .. } => {
-                i::ItemKind::Type(api.declaration(*def))
-            }
+            DefKind::Record { .. }
+            | DefKind::Enum { .. }
+            | DefKind::Alias { .. }
+            | DefKind::ExternType { .. } => i::ItemKind::Type(api.declaration(*def)),
             DefKind::Fn {
                 type_params,
                 receiver,
@@ -206,7 +207,9 @@ impl Api<'_> {
         }
         let signature = &self.signatures.defs[&def];
         let type_params: &[_] = match &signature.kind {
-            DefKind::Record { type_params, .. } | DefKind::Enum { type_params, .. } => type_params,
+            DefKind::Record { type_params, .. }
+            | DefKind::Enum { type_params, .. }
+            | DefKind::Alias { type_params, .. } => type_params,
             _ => &[],
         };
         let (module, source) = self
@@ -241,6 +244,20 @@ impl Api<'_> {
         let kind = match &self.signatures.defs[&def].kind {
             // `Error` is a type of the runtime; its declaration has no parts.
             DefKind::Opaque { .. } => return,
+            DefKind::Alias { ty, .. } => i::DeclKind::Alias(self.ty(ty)),
+            DefKind::ExternType { entries } => i::DeclKind::Foreign {
+                entries: entries
+                    .iter()
+                    .map(|(target, text)| i::ForeignEntry {
+                        cfg: None,
+                        target: *target,
+                        text: i::RawText {
+                            text: text.clone(),
+                            origin: i::Origin::Made(Span::default()),
+                        },
+                    })
+                    .collect(),
+            },
             DefKind::Record { fields, .. } => i::DeclKind::Record {
                 fields: self.fields(fields),
             },

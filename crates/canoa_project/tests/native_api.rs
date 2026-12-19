@@ -167,7 +167,7 @@ fn recorded_heads_hold_hidden_parameters_constants_and_native_names() {
     workspace.set_text("canoa.json", Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"PublicApi"},"kotlin":{"platform":"jvm","package":"example"}}}"#));
     workspace.set_text(
         "src/api.cn",
-        Arc::from("public const max_size: int = 3\npublic type Item = { due_date: int }\npublic fn take_first<T extends Equatable>(&list: T[], &n: int): T? { n += 1; return list.at(0) }\npublic fn keep(act: (n: int) => int, error: Error) {}"),
+        Arc::from("public const max_size: int = 3\npublic type Item = { due_date: int }\npublic fn take_first<T extends Equatable>(&list: T[], &n: int): T? { n += 1; return list.at(0) }\npublic fn keep(act: (n: int) => int, error: Error) {}\npublic type Pairs<A> = [A, A][]\npublic extern type When { ts`Date` rust`std::time::Duration` swift`any Clock` kotlin`java.time.Duration` }\nexport extern type Hidden { ts`Date` rust`std::time::Duration` swift`any Clock` kotlin`java.time.Duration` }\npublic fn look(at: When?, hidden: Hidden?): Pairs<int> { return [] }"),
     );
     let snapshot = workspace.snapshot();
     for (name, heads) in [
@@ -205,6 +205,33 @@ fn recorded_heads_hold_hidden_parameters_constants_and_native_names() {
                 "pub fn keep(act: ::std::rc::Rc<dyn ::std::ops::Fn(i64) -> i64>, error: &cn_rt::CnError)",
                 "@MainActor public func keep(_ act: @escaping @MainActor (Int) -> Int, _ error: CnError)",
                 "fun keep(act: (Long) -> Long, error: CnError)",
+            ],
+        ),
+        (
+            "Pairs",
+            [
+                "export type Pairs<A> = (readonly [A, A])[]",
+                "pub type Pairs<A> = ::std::vec::Vec<(A, A)>;",
+                "public typealias Pairs<A> = [CnTuple2<A, A>]",
+                "typealias Pairs<A> = MutableList<CnTuple2<A, A>>",
+            ],
+        ),
+        (
+            "When",
+            [
+                "export type When = Date",
+                "pub type When = std::time::Duration;",
+                "public typealias When = any Clock",
+                "typealias When = java.time.Duration",
+            ],
+        ),
+        (
+            "look",
+            [
+                "export function look(at: When | undefined, hidden: Hidden | undefined): (readonly [number, number])[] [free]",
+                "pub fn look(at: ::std::option::Option<&When>, hidden: ::std::option::Option<&Hidden>) -> ::std::vec::Vec<(i64, i64)> [free]",
+                "nonisolated public func look(_ at: When?, _ hidden: (any Clock)?) -> [CnTuple2<Int, Int>] [free]",
+                "fun look(at: When?, hidden: Hidden?): MutableList<CnTuple2<Long, Long>> [free]",
             ],
         ),
     ] {

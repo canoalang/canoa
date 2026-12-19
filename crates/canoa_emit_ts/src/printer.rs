@@ -983,6 +983,7 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                 printer.type_declaration(&mut body, declaration);
                 match &declaration.kind {
                     canoa_ir::DeclKind::Opaque | canoa_ir::DeclKind::Foreign { .. } => {}
+                    canoa_ir::DeclKind::Alias(ty) => types.push(*ty),
                     canoa_ir::DeclKind::Record { fields } => {
                         types.extend(fields.iter().map(|field| field.ty))
                     }
@@ -1952,6 +1953,17 @@ impl<'a> Printer<'a> {
         if matches!(declaration.kind, canoa_ir::DeclKind::Opaque)
             || matches!(declaration.name, Name::Made(canoa_ir::MadeName::Result))
         {
+            return;
+        }
+        if let canoa_ir::DeclKind::Alias(ty) = declaration.kind {
+            w.type_text(|w| {
+                w.text(&format!(
+                    "export type {}{} = {};",
+                    spell(&declaration.name),
+                    type_parameters(&declaration.type_params),
+                    ts_type_in(self.ir, self.ty(ty), &declaration.type_params)
+                ))
+            });
             return;
         }
         if matches!(declaration.kind, canoa_ir::DeclKind::Foreign { .. }) {

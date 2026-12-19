@@ -13,7 +13,7 @@ fn native_fields(kind: &mut DeclKind, target: Target) {
             .iter_mut()
             .flat_map(|variant| &mut variant.fields)
             .collect(),
-        DeclKind::Opaque | DeclKind::Foreign { .. } => return,
+        DeclKind::Opaque | DeclKind::Foreign { .. } | DeclKind::Alias(_) => return,
     };
     for field in fields {
         if let Name::User(name) = &mut field.name {

@@ -1244,21 +1244,9 @@ fn public_signatures(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
             {
                 continue;
             }
-            let waits = match &signature.kind {
-                DefKind::Alias { .. } => Some("A `public` type alias"),
-                _ => None,
-            };
-            let mut errors: Vec<_> = waits
-                .map(|what| {
-                    (
-                        DeclPart::Name,
-                        crate::diag::unsupported(Span::default(), what),
-                    )
-                })
-                .into_iter()
-                .collect();
+            let mut errors = Vec::new();
             for (part, ty) in generic_records::signature(&signature.kind) {
-                if let Some((code, message)) = public_type_error(ty, sigs) {
+                if let Some((code, message)) = public_type_error(ty, def.file, sigs) {
                     errors.push((part, diag(code, Span::default(), message)));
                 }
             }
@@ -1353,7 +1341,10 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
                     && !constant
                     && !matches!(
                         declaration.kind,
-                        DeclKind::Record { .. } | DeclKind::Enum { .. }
+                        DeclKind::Record { .. }
+                            | DeclKind::Enum { .. }
+                            | DeclKind::Alias { .. }
+                            | DeclKind::ExternType { .. }
                     )
             {
                 continue;
@@ -1512,7 +1503,7 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
     }
 }
 
-fn public_type_error(ty: &Ty, sigs: &Signatures) -> Option<(&'static str, String)> {
+fn public_type_error(ty: &Ty, file: FileId, sigs: &Signatures) -> Option<(&'static str, String)> {
     let mut pending = vec![ty];
     let mut visited = canoa_base::FxHashSet::default();
     while let Some(current) = pending.pop() {
@@ -1526,10 +1517,12 @@ fn public_type_error(ty: &Ty, sigs: &Signatures) -> Option<(&'static str, String
                 if def.file.is_declaration() && (def.file.0 >= PRELUDE_FILES || matches!(target.name.as_ref(), "Task" | "Range")) {
                     return Some(("boundary-type", format!("`{}` has no native boundary form.", target.name)));
                 }
-                if matches!(target.kind, DefKind::ExternType { .. }) {
-                    return Some(("not-supported-yet", format!("`{}` in a public signature is not supported yet.", target.name)));
+                let is_extern = matches!(target.kind, DefKind::ExternType { .. });
+                // Swift needs the native text there, and its names can come from an import of the other file.
+                if is_extern && target.vis != Vis::Public && def.file != file {
+                    return Some(("not-supported-yet", format!("`{}` of another module in a public signature is not supported yet. Declare it `public`.", target.name)));
                 }
-                if target.vis != Vis::Public && !def.file.is_declaration() {
+                if target.vis != Vis::Public && !def.file.is_declaration() && !is_extern {
                     return Some(("non-public-type-in-public", format!("`{}` is not public and cannot stand in a public signature.", target.name)));
                 }
                 pending.extend(args.iter().rev());

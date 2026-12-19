@@ -380,7 +380,7 @@ pub fn print_api(api: &FileIr) -> String {
                 let head = file.head(f, &entry_name, "public ");
                 entries.push((name.clone(), format!("fn {name}: {head}{free}")));
             }
-            ItemKind::Type(id) => {
+            ItemKind::Type(id) if api.decls[*id].kind.exists_on(Target::Swift) => {
                 let declaration = &api.decls[*id];
                 let name = plain_name(&declaration.name);
                 let scope = File {
@@ -453,6 +453,23 @@ impl<'a> File<'a> {
         }
     }
 
+    /// The native text of an `extern type` of this module (section 5.9): a `public` signature cannot use an
+    /// alias that is not `public`.
+    fn native_text(&self, decl: canoa_ir::DeclId) -> Option<String> {
+        let declaration = &self.ir.decls[decl];
+        let mut entries = declaration.kind.foreign(Target::Swift);
+        let entry = entries.next()?;
+        if declaration.vis == Vis::Public || entries.next().is_some() {
+            return None;
+        }
+        let text = &entry.text.text;
+        Some(if text.contains(' ') {
+            format!("({text})") // `any View` before `?`
+        } else {
+            text.to_string()
+        })
+    }
+
     fn type_name(&self, ty: TypeId) -> String {
         match self.ty(ty) {
             Type::Param(index) => {
@@ -518,7 +535,9 @@ impl<'a> File<'a> {
                 );
             }
             Type::Named { decl, args } => {
-                let name = if self.ir.is_error(ty) {
+                let name = if let Some(text) = self.native_text(*decl) {
+                    text
+                } else if self.ir.is_error(ty) {
                     "CnError".to_string()
                 } else if self.ir.is_task(ty) {
                     "CnTask".to_string()
@@ -575,6 +594,15 @@ impl<'a> File<'a> {
         };
         let name = self.top(&plain_name(&declaration.name));
         let (word, raw, members) = match &declaration.kind {
+            canoa_ir::DeclKind::Alias(ty) => {
+                let ty = self.type_name(*ty);
+                return format!("public typealias {name}{parameters} = {ty}");
+            }
+            canoa_ir::DeclKind::Foreign { .. } => {
+                let entry = declaration.kind.foreign(Target::Swift).next();
+                let text = &entry.expect("an entry for Swift").text.text;
+                return format!("public typealias {name} = {text}");
+            }
             canoa_ir::DeclKind::Enum { variants, raw, .. } => {
                 let members = variants
                     .iter()
@@ -641,6 +669,11 @@ impl<'a> File<'a> {
             return;
         }
         let declaration = &self.ir.decls[id];
+        if matches!(declaration.kind, canoa_ir::DeclKind::Alias(_)) {
+            self.position(w, origin);
+            w.text(&self.type_head(id));
+            return;
+        }
         if matches!(declaration.kind, canoa_ir::DeclKind::Foreign { .. }) {
             let access = match declaration.vis {
                 Vis::Private => "private ",

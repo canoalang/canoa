@@ -359,7 +359,7 @@ impl FileIr {
             }
             let mut sub_cycled = false;
             let result = match &ir.decls[decl].kind {
-                DeclKind::Opaque | DeclKind::Foreign { .. } => false,
+                DeclKind::Opaque | DeclKind::Foreign { .. } | DeclKind::Alias(_) => false,
                 DeclKind::Record { fields } => fields
                     .iter()
                     .all(|field| eval_ty(ir, field.ty, &key.1, active, memo, &mut sub_cycled)),
@@ -441,7 +441,7 @@ impl FileIr {
             | Type::Shape { .. }
             | Type::Param(_) => true,
             Type::Named { decl, .. } => match &self.decls[*decl].kind {
-                DeclKind::Opaque | DeclKind::Foreign { .. } => false,
+                DeclKind::Opaque | DeclKind::Foreign { .. } | DeclKind::Alias(_) => false,
                 DeclKind::Record { .. } => true,
                 DeclKind::Enum { variants, .. } => {
                     variants.iter().any(|variant| !variant.fields.is_empty())
@@ -480,7 +480,7 @@ impl FileIr {
                         .flat_map(|variant| &variant.fields)
                         .map(|field| field.ty),
                 ),
-                DeclKind::Opaque | DeclKind::Foreign { .. } => {}
+                DeclKind::Opaque | DeclKind::Foreign { .. } | DeclKind::Alias(_) => {}
             }
             while let Some(ty) = types.pop() {
                 if wanted(&self.types[ty]) {
@@ -949,6 +949,8 @@ pub enum DeclKind {
     Foreign {
         entries: Vec<ForeignEntry>,
     },
+    /// A `public` alias (TYP11): a name for native code. No `Type` of the IR names it.
+    Alias(TypeId),
     Record {
         fields: Vec<FieldDecl>,
     },
@@ -966,6 +968,11 @@ impl DeclKind {
             Self::Enum { .. } => "enum",
             _ => "type",
         }
+    }
+
+    /// Whether the target has the type: an `extern type` needs an entry for it.
+    pub fn exists_on(&self, target: Target) -> bool {
+        !matches!(self, Self::Foreign { .. }) || self.foreign(target).next().is_some()
     }
 
     /// The native types of an `extern type` for one target.
@@ -994,7 +1001,7 @@ impl DeclKind {
         let (record, variants) = match self {
             Self::Record { fields } => (Some(fields.as_mut_slice()), &mut [][..]),
             Self::Enum { variants, .. } => (None, variants.as_mut_slice()),
-            Self::Opaque | Self::Foreign { .. } => (None, &mut [][..]),
+            Self::Opaque | Self::Foreign { .. } | Self::Alias(_) => (None, &mut [][..]),
         };
         record
             .into_iter()

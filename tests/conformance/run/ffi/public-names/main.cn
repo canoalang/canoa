@@ -1,5 +1,5 @@
 import * as json from "std:json"
-import { add_all, go, half, Item, least, level, Level, mark, most, Page, pair, touch, zero } from "./api"
+import { add_all, go, half, hide, Ids, Item, least, ledger, Ledger, level, Level, mark, most, Page, pair, reveal, rows, touch, Word, wordy, zero } from "./api"
 import { low_level, max_size } from "./shared"
 
 export fn main() {
@@ -18,4 +18,10 @@ export fn main() {
   print(`${low_level} ${mark} ${most} ${least} ${half}`)
   print(1.0 / zero)
   print(level == Level.High)
+  const ids: Ids = [1, 2]
+  print(rows(ids))
+  const book: Ledger = ledger(item)
+  print(book)
+  const kept: Word = wordy("four")
+  print(reveal(hide(kept)))
 }

@@ -8,3 +8,6 @@ Ok({ due_date: 2, isOK: true, note_text: "n" })
 low é 18446744073709551615 -9223372036854775808 0.5
 -Infinity
 true
+[{ all_items: [1] }, { all_items: [2] }]
+Map {"one": { due_date: 2, isOK: true, note_text: "n" }}
+4

@@ -187,7 +187,16 @@ pub(crate) fn type_head(ir: &FileIr, declaration: &canoa_ir::TypeDecl) -> String
         canoa_ir::DeclKind::Record { fields: all } => {
             format!("class {name}{parameters}({})", fields(all))
         }
-        _ => unreachable!("a checked `public` type"),
+        canoa_ir::DeclKind::Alias(ty) => {
+            let ty = kotlin_type_in(ir, &ir.types[*ty], &declaration.type_params);
+            format!("typealias {name}{parameters} = {ty}")
+        }
+        canoa_ir::DeclKind::Foreign { .. } => {
+            let entry = declaration.kind.foreign(Target::Kotlin).next();
+            let text = &entry.expect("an entry for Kotlin").text.text;
+            format!("typealias {name} = {text}")
+        }
+        canoa_ir::DeclKind::Opaque => unreachable!("a checked `public` type"),
     }
 }
 
@@ -832,6 +841,10 @@ impl Printer<'_> {
         if matches!(declaration.kind, canoa_ir::DeclKind::Opaque)
             || matches!(declaration.name, Name::Made(canoa_ir::MadeName::Result))
         {
+            return;
+        }
+        if matches!(declaration.kind, canoa_ir::DeclKind::Alias(_)) {
+            w.text(&type_head(self.ir, declaration));
             return;
         }
         if matches!(declaration.kind, canoa_ir::DeclKind::Foreign { .. }) {

@@ -194,7 +194,9 @@ pub fn print_api(api: &FileIr) -> String {
         .items
         .iter()
         .filter_map(|item| match &item.kind {
-            ItemKind::Type(id) => Some(printer::type_entry(api, *id)),
+            ItemKind::Type(id) if api.decls[*id].kind.exists_on(Target::Rust) => {
+                Some(printer::type_entry(api, *id))
+            }
             ItemKind::Fn(func) if func.vis == canoa_ir::Vis::Public => Some((
                 match &func.name {
                     canoa_ir::Name::User(name) => {

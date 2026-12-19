@@ -1254,6 +1254,25 @@ impl Module<'_> {
         if declaration.name.in_runtime() {
             return;
         }
+        if let canoa_ir::DeclKind::Alias(ty) = declaration.kind {
+            let names: Vec<_> = declaration
+                .type_params
+                .iter()
+                .map(|p| spell(&p.name))
+                .collect();
+            let parameters = if names.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", names.join(", "))
+            };
+            self.guard(w);
+            w.text(&format!(
+                "pub type {}{parameters} = {};",
+                spell(&declaration.name),
+                self.type_text(ty, false)
+            ));
+            return;
+        }
         if matches!(declaration.kind, canoa_ir::DeclKind::Foreign { .. }) {
             let vis = match declaration.vis {
                 Vis::Private => "",

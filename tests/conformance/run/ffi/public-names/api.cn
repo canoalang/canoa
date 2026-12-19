@@ -39,3 +39,37 @@ impl Page<T> {
 }
 
 public fn pair<T>(x: T): T[] { return [x, x] }
+
+// Native code has the name of an alias, and Canoa code has its type.
+public type Ids = int[]
+public type Rows<T> = Page<T>[]
+public type Ledger = Map<string, Item>
+public extern type Word { ts`string` rust`std::rc::Rc<str>` swift`String` kotlin`String` }
+export extern type Secret { ts`string` rust`std::rc::Rc<str>` swift`String` kotlin`String` }
+extern fn word(text: string): Word {
+  ts`text`
+  rust`std::rc::Rc::from(text)`
+  swift`text`
+  kotlin`text`
+}
+extern fn secret(text: Word): Secret {
+  ts`text`
+  rust`text.clone()`
+  swift`text`
+  kotlin`text`
+}
+extern fn size(text: Secret): int {
+  ts`text.length`
+  rust`text.len() as i64`
+  swift`text.utf8.count`
+  kotlin`text.length.toLong()`
+}
+public fn wordy(text: string): Word { return word(text) }
+public fn hide(text: Word): Secret? { return secret(text) }
+public fn reveal(text: Secret?): int { return text == null ? 0 : size(text) }
+public fn rows(ids: Ids): Rows<int> { return ids.map((id) => ({ all_items: [id] })) }
+public fn ledger(item: Item): Ledger {
+  let out = Map<string, Item>()
+  out.set("one", item)
+  return out
+}

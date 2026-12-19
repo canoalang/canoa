@@ -753,6 +753,37 @@ pub(crate) fn lower(
     ctx.finish_formats();
     ctx.finish_copy_functions();
     ctx.out.copy_fns.sort_by_key(|copy| copy.of);
+    // Canoa code has the target of an alias, so only native code needs its name. Its type comes after the
+    // helpers, which nothing needs for it.
+    for (id, kept) in &kept {
+        let Some(def) = kept.def else { continue };
+        let h::DefKind::Alias { ty, type_params } = &sigs.defs[&def].kind else {
+            continue;
+        };
+        if kept.again || sigs.defs[&def].vis != h::Vis::Public {
+            continue;
+        }
+        let ty = ctx.type_of(ty);
+        ctx.out.classes = ctx.out.type_classes();
+        let declaration = ctx.out.decls.push(i::TypeDecl {
+            local_name: None,
+            cfg: None,
+            type_params: generic_parameters(type_params),
+            name: i::Name::User(sigs.defs[&def].name.clone()),
+            module: ctx.out.module.clone(),
+            source: ctx.out.source.file.clone(),
+            vis: i::Vis::Public,
+            kind: i::DeclKind::Alias(ty),
+            native: i::NativeDerives::default(),
+        });
+        ctx.decl_order.push(def);
+        ctx.out.items.push(i::Item {
+            attrs: attributes(&hir.items[*id]),
+            cfg: ctx.branches.native(def),
+            kind: i::ItemKind::Type(declaration),
+            origin: i::Origin::Source(hir.index.items[*id]),
+        });
+    }
     // A kept branch that leaves ends its block: a dropped one may be all that proves the rest
     // (ir, section 3.2, rule 5).
     if !ctx.branches.stmts.is_empty() {

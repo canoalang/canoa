@@ -1283,18 +1283,6 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     "V3",
                     e.origin,
                 );
-                for argument in c
-                    .hidden
-                    .iter()
-                    .filter(|_| !matches!(c.callee, Callee::Fn(_)))
-                {
-                    require(
-                        argument.kind == HiddenKind::Derived(expected_kind),
-                        "V3",
-                        e.origin,
-                    );
-                    self.hidden_argument(argument, e.origin);
-                }
                 for arg in &c.args {
                     match arg {
                         Arg::Value(value) => self.expr(value),
@@ -1319,6 +1307,18 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             }
                         }
                     }
+                }
+                for argument in c
+                    .hidden
+                    .iter()
+                    .filter(|_| !matches!(c.callee, Callee::Fn(_)))
+                {
+                    require(
+                        argument.kind == HiddenKind::Derived(expected_kind),
+                        "V3",
+                        e.origin,
+                    );
+                    self.hidden_argument(argument, e.origin);
                 }
                 match c.callee {
                     Callee::Fn(r) => {
