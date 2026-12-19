@@ -1590,32 +1590,25 @@ impl<'a> Body<'a> {
     fn native_body(&self, w: &mut CodeWriter) {
         let (value, fails) = self.m.ir.native_result(self.func.result);
         let int_in = self.m.rt("int_in");
-        let check = match self.ty(value) {
-            Type::Int => Some(int_in),
+        let converted = match self.ty(value) {
+            Type::Int => format!("{int_in}(cn_v)"),
             Type::Optional(inner) if *self.ty(*inner) == Type::Int => {
-                Some(format!("|cn_v| cn_v.map({int_in})"))
+                format!("cn_v.map({int_in})")
             }
-            _ => None,
+            _ => "cn_v".to_string(),
         };
-        let checked = if fails {
-            let check = check.map_or(String::new(), |check| format!(".map({check})"));
-            Some(format!("cn_v{check}.map_err({})", self.m.rt("error_in")))
-        } else {
-            check.map(|_| match self.ty(value) {
-                Type::Int => format!("{}(cn_v)", self.m.rt("int_in")),
-                _ => format!("cn_v.map({})", self.m.rt("int_in")),
-            })
-        };
+        let checks = &self.func.body.stmts;
+        let held = fails || !checks.is_empty() || converted != "cn_v";
         w.text("{");
         w.indented(|w| {
             w.newline();
             w.text(&format!("{}();", self.m.rt("cn_flush")));
             w.newline();
+            let ty = self.type_text(value, false);
             if fails {
                 // The host chooses the error type of its `Result`.
                 w.text("let cn_v = ");
-            } else if checked.is_some() {
-                let ty = self.type_text(value, false);
+            } else if held {
                 w.text(&format!("let cn_v: {ty} = "));
             }
             match self.func.inline_text(Target::Rust) {
@@ -1635,11 +1628,35 @@ impl<'a> Body<'a> {
                     w.text(&format!("crate::host::{name}({})", args.join(", ")));
                 }
             }
-            if let Some(checked) = checked {
-                w.text(";");
-                w.newline();
-                w.text(&checked);
+            if !held {
+                return;
             }
+            w.text(";");
+            w.newline();
+            if fails {
+                w.text(&format!("let cn_v: {ty} = match cn_v {{"));
+                w.indented(|w| {
+                    w.newline();
+                    w.text("Ok(cn_v) => cn_v,");
+                    w.newline();
+                    w.text(&format!(
+                        "Err(cn_e) => return Err({}(cn_e)),",
+                        self.m.rt("error_in")
+                    ));
+                });
+                w.newline();
+                w.text("};");
+                w.newline();
+            }
+            for stmt in checks {
+                self.stmt(w, stmt);
+                w.newline();
+            }
+            w.text(&if fails {
+                format!("Ok({converted})")
+            } else {
+                converted
+            });
         });
         w.newline();
         w.text("}");
@@ -2790,6 +2807,7 @@ impl<'a> Body<'a> {
             | Intrinsic::ErrorEq
             | Intrinsic::ErrorShow
             | Intrinsic::CoreTestCheck
+            | Intrinsic::CoreNativeIn
             | Intrinsic::CellNew
             | Intrinsic::CoreTestFail
             | Intrinsic::CoreTestFailEqual
@@ -4469,6 +4487,11 @@ impl<'a> Body<'a> {
                 w.text("::std::rc::Rc::new(::std::cell::RefCell::new(");
                 self.expected(w, value, At::Any, Want::Owned, value.ty);
                 w.text("))");
+            }
+            Intrinsic::CoreNativeIn => {
+                w.text(&self.rt("int_in("));
+                self.expr(w, arg(call, 0), At::Any, Want::Natural);
+                w.text(")");
             }
             Intrinsic::CoreTestCheck => {
                 w.text(&self.rt("test_check("));

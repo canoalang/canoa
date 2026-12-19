@@ -1512,9 +1512,6 @@ impl<'a> File<'a> {
         w.mapped(origin, |w| {
             w.text(&self.head(f, &self.fn_name(f), access));
             w.text(" {");
-            if f.native.is_some() {
-                return self.native_body(w, f);
-            }
             let body = Body {
                 file: *self,
                 locals: &f.locals,
@@ -1522,6 +1519,9 @@ impl<'a> File<'a> {
                 element_places: &[],
                 self_local: f.method.then(|| f.params[0].local),
             };
+            if f.native.is_some() {
+                return self.native_body(w, f, &body);
+            }
             w.indented(|w| {
                 if f.params
                     .iter()
@@ -1552,7 +1552,7 @@ impl<'a> File<'a> {
 
     /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
     /// host function, in the entry conversion of the result (interop, sections 3.3 and 9.4).
-    fn native_body(&self, w: &mut CodeWriter, f: &Func) {
+    fn native_body(&self, w: &mut CodeWriter, f: &Func, body: &Body<'_>) {
         let (value, fails) = self.ir.native_result(f.result);
         let (head, tail) = match self.ty(value) {
             Type::Int => ("cnIntIn", ""),
@@ -1575,6 +1575,13 @@ impl<'a> File<'a> {
             w.newline();
             w.text("cnFlushOut()");
             w.newline();
+            if !fails && !f.body.stmts.is_empty() {
+                w.text(&format!("let cn_v: {} = ", self.type_name(value)));
+                text(w);
+                body.stmts(w, &f.body);
+                w.newline();
+                return w.text("return cn_v");
+            }
             if !fails {
                 w.text(&format!("return {head}("));
                 text(w);
@@ -1591,6 +1598,7 @@ impl<'a> File<'a> {
                 }
                 w.text(&format!("let cn_v: {} = try ", self.type_name(value)));
                 text(w);
+                body.stmts(w, &f.body);
                 w.newline();
                 w.text(&format!("return .ok({head}(cn_v){tail})"));
             });
@@ -3263,6 +3271,7 @@ impl<'a> Body<'a> {
                 });
             }
             Intrinsic::CellNew => self.call_form(w, "CnVar", args),
+            Intrinsic::CoreNativeIn => self.call_form(w, "cnIntIn", args),
             Intrinsic::CoreTestCheck => self.call_form(w, "cnTestCheck", args),
             Intrinsic::CoreTestFail => self.call_form(w, "cnFailTest", args),
             Intrinsic::CoreTestFailEqual => self.call_form(w, "cnFailTestEqual", args),

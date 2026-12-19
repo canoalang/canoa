@@ -7,6 +7,7 @@ pub(crate) mod generics;
 mod imports;
 mod lambda;
 mod matching;
+pub(crate) mod native_checks;
 mod result;
 mod testing;
 

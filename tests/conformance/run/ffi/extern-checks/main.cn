@@ -1,0 +1,103 @@
+// The numbers below the top of a value from native code are checked at every depth (interop, section 9.4).
+type Point = { x: int, label: string, tag: int? }
+type Tree = { value: int, children: Tree[] }
+type Box<T> = { value: T }
+enum Shape {
+  Empty,
+  Circle(center: Point, radius: float),
+  Named(name: string),
+}
+
+extern fn numbers(last: int): int[] {
+  ts`[1, 2, last]`
+  rust`vec![1, 2, last]`
+  swift`[1, 2, last]`
+  kotlin`mutableListOf(1L, 2L, last)`
+}
+extern fn points(x: int): Point[] {
+  ts`[{ x, label: "a", tag: undefined }, { x: 2, label: "b", tag: 3 }]`
+  rust`vec![Point { x, label: "a".to_string(), tag: None }, Point { x: 2, label: "b".to_string(), tag: Some(3) }]`
+  swift`[Point(x: x, label: "a", tag: nil), Point(x: 2, label: "b", tag: 3)]`
+  kotlin`mutableListOf(Point(x, "a", null), Point(2L, "b", 3L))`
+}
+extern fn tree(depth: int): Tree {
+  ts`{ value: depth, children: [{ value: 1, children: [] }] }`
+  rust`Tree { value: depth, children: vec![Tree { value: 1, children: vec![] }] }`
+  swift`Tree(value: depth, children: [Tree(value: 1, children: [])])`
+  kotlin`Tree(depth, mutableListOf(Tree(1L, mutableListOf())))`
+}
+extern fn shape(x: int): Shape {
+  ts`({ kind: "Circle", center: { x, label: "c", tag: undefined }, radius: 1.5 })`
+  rust`Shape::Circle { center: Point { x, label: "c".to_string(), tag: None }, radius: 1.5 }`
+  swift`.circle(center: Point(x: x, label: "c", tag: nil), radius: 1.5)`
+  kotlin`Shape.Circle(Point(x, "c", null), 1.5)`
+}
+extern fn boxed(x: int): Box<int?>? {
+  ts`x === 0 ? null : { value: x }`
+  rust`if x == 0 { None } else { Some(Box { value: Some(x) }) }`
+  swift`x == 0 ? nil : Box(value: x)`
+  kotlin`if (x == 0L) null else Box(x)`
+}
+extern fn pair(x: int): [string, int] {
+  ts`["p", x]`
+  rust`("p".to_string(), x)`
+  swift`CnTuple2("p", x)`
+  kotlin`CnTuple2("p", x)`
+}
+extern fn table(x: int): Map<string, int[]> {
+  ts`new Map([["k", [x]]])`
+  rust`cn_rt::CnMap::from_entries(vec![("k".to_string(), vec![x])])`
+  swift`CnMap(entries: [CnTuple2("k", [x])])`
+  kotlin`mutableMapOf("k" to mutableListOf(x))`
+}
+extern fn unique(x: int): Set<int> {
+  ts`new Set([x])`
+  rust`cn_rt::CnSet::from_values(vec![x])`
+  swift`CnSet(values: [x])`
+  kotlin`mutableSetOf(x)`
+}
+extern fn letters(): char[] {
+  ts`[97, 233]`
+  rust`vec!['a', 'é']`
+  swift`["a", "é"]`
+  kotlin`mutableListOf(97, 233)`
+}
+extern fn load(x: int): Result<int[], Error> {
+  ts`x === 0 ? JSON.parse("?") : [x]`
+  rust`if x == 0 { Err("empty") } else { Ok(vec![x]) }`
+  swift`numbersOrThrow(x)`
+  kotlin`if (x == 0L) error("empty") else mutableListOf(x)`
+}
+
+extern fn huge(): int {
+  ts`Number.MAX_SAFE_INTEGER`
+  rust`9007199254740991`
+  swift`9007199254740991`
+  kotlin`9007199254740991L`
+}
+extern fn deep(): Tree {
+  ts`{ value: 1, children: [{ value: 2 ** 53, children: [] }] }`
+  rust`Tree { value: 1, children: vec![Tree { value: 9007199254740992, children: vec![] }] }`
+  swift`Tree(value: 1, children: [Tree(value: 9007199254740992, children: [])])`
+  kotlin`Tree(1L, mutableListOf(Tree(9007199254740992L, mutableListOf())))`
+}
+
+export fn main() {
+  print(numbers(3))
+  print(points(1))
+  print(tree(2))
+  print(shape(4))
+  print(boxed(0))
+  print(boxed(5))
+  print(pair(6))
+  print(table(8))
+  print(unique(9))
+  print(letters())
+  print(load(7))
+  match (load(0)) {
+    .Ok(values) => print(values),
+    .Err(_) => print("failed"),
+  }
+  print(numbers(huge()))
+  print(deep())
+}

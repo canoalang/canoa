@@ -45,8 +45,12 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
             }
             if let Some(message) = no_native_form(result, sigs) {
                 refuse(DeclPart::Result, "boundary-type", message);
-            } else if let Some(what) = unchecked(result, sigs) {
-                refuse(DeclPart::Result, "not-supported-yet", later(what));
+            } else if holds(result, sigs, &|ty| matches!(ty, Ty::Fn { .. })) {
+                refuse(
+                    DeclPart::Result,
+                    "not-supported-yet",
+                    later("A function value at the native boundary"),
+                );
             }
             // A host function name is unique in a build unit (types, section 12.4).
             let same = hosts.entry(&declaration.name).or_default();
@@ -101,35 +105,6 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
 
 fn later(what: &str) -> String {
     format!("{what} is not supported yet in this version.")
-}
-
-/// A result whose entry conversion the printers do not write yet: they check a number or a `char` only at the
-/// top of the value (interop, section 9.4).
-fn unchecked(result: &Ty, sigs: &Signatures) -> Option<&'static str> {
-    let number = |ty: &Ty| matches!(ty, Ty::Int | Ty::Fixed(_) | Ty::Char);
-    // A failure of the native code becomes the `Err` of `Result<T, Error>` (ERR5).
-    let value = match result {
-        Ty::Named(_, args) if is_error_result(result, sigs) => &args[0],
-        _ => result,
-    };
-    let top = match value {
-        Ty::Optional(inner) => inner,
-        _ => value,
-    };
-    if holds(result, sigs, &|ty| matches!(ty, Ty::Fn { .. })) {
-        Some("A function value at the native boundary")
-    } else if !number(top) && holds(top, sigs, &number) {
-        Some("A number or a `char` inside the result of an `extern fn`")
-    } else {
-        None
-    }
-}
-
-fn is_error_result(ty: &Ty, sigs: &Signatures) -> bool {
-    matches!(ty, Ty::Named(def, args)
-        if def.file.is_declaration()
-            && sigs.defs[def].name.as_ref() == "Result"
-            && matches!(args.last(), Some(Ty::Named(error, _)) if sigs.prelude_error == Some(*error)))
 }
 
 /// The message of `boundary-type` for a type with no row in the table of interop, section 9.2.

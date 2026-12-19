@@ -169,6 +169,7 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         Intrinsic::CellNew => panic!("a cell has the type of its value"),
         Intrinsic::CoreTestQuote => STRING,
         Intrinsic::CoreTestCheck => BOOL,
+        Intrinsic::CoreNativeIn => panic!("the checked value gives the result type"),
         Intrinsic::CoreTrap => NEVER,
         Intrinsic::ArrayIncludes => BOOL,
         Intrinsic::IntParse | Intrinsic::ArrayIndexOf | Intrinsic::ArrayLastIndexOf => {

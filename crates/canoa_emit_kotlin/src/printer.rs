@@ -193,14 +193,14 @@ fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) ->
         }
         Type::Map(key, value) => {
             return format!(
-                "LinkedHashMap<{}, {}>",
+                "MutableMap<{}, {}>",
                 kotlin_type_in(ir, &ir.types[*key], parameters),
                 kotlin_type_in(ir, &ir.types[*value], parameters)
             );
         }
         Type::Set(element) => {
             return format!(
-                "LinkedHashSet<{}>",
+                "MutableSet<{}>",
                 kotlin_type_in(ir, &ir.types[*element], parameters)
             );
         }
@@ -884,7 +884,7 @@ impl Printer<'_> {
     }
     /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
     /// host function, in the entry conversion of the result (interop, sections 3.3 and 9.4).
-    fn native_body(&self, w: &mut CodeWriter, func: &Func) {
+    fn native_body(&self, w: &mut CodeWriter, fx: Fx<'_>, func: &Func) {
         let (value, fails) = self.ir.native_result(func.result);
         let (optional, ty) = match self.ty(value) {
             Type::Optional(inner) => (true, self.ty(*inner)),
@@ -917,6 +917,19 @@ impl Printer<'_> {
             w.newline();
             w.text("cnFlush()");
             w.newline();
+            let checks = !func.body.stmts.is_empty();
+            // The value stands in a local while its parts are checked.
+            let checked = |w: &mut CodeWriter| {
+                let ty = self.type_name(self.ty(value));
+                w.text(&format!("val cn_v: {ty} = "));
+                text(w);
+                self.stmts(w, fx, &func.body);
+                w.newline();
+            };
+            if checks && !fails {
+                checked(w);
+                return w.text("return cn_v");
+            }
             if !fails {
                 w.text(&format!("return {head}("));
                 text(w);
@@ -932,6 +945,10 @@ impl Printer<'_> {
                     text(w);
                     w.newline();
                     return w.text(&format!("return Result.Ok{types}(Unit)"));
+                }
+                if checks {
+                    checked(w);
+                    return w.text(&format!("return Result.Ok{types}(cn_v)"));
                 }
                 w.text(&format!("return Result.Ok{types}({head}("));
                 text(w);
@@ -1015,9 +1032,6 @@ impl Printer<'_> {
                 format!(": {}", self.type_name(self.ty(func.result)))
             }
         ));
-        if func.native.is_some() {
-            return self.native_body(w, func);
-        }
         let native_mut = func.native_mut();
         let fx = Fx {
             locals: &func.locals,
@@ -1028,6 +1042,9 @@ impl Printer<'_> {
             native_mut: &native_mut,
             block_labels: &[],
         };
+        if func.native.is_some() {
+            return self.native_body(w, fx, func);
+        }
         let param_slice = if func.method {
             &func.params[1..]
         } else {
@@ -2375,6 +2392,7 @@ impl Printer<'_> {
             | Intrinsic::ErrorEq
             | Intrinsic::ErrorShow
             | Intrinsic::CoreTestCheck
+            | Intrinsic::CoreNativeIn
             | Intrinsic::CellNew
             | Intrinsic::CoreTestFail
             | Intrinsic::CoreTestFailEqual
@@ -3056,6 +3074,20 @@ impl Printer<'_> {
                 w.text("CnVar(");
                 self.expr(w, fx, arg(call, 0));
                 w.text(")");
+            }
+            Intrinsic::CoreNativeIn => {
+                let value = arg(call, 0);
+                if *self.ty(value.ty) == Type::Char {
+                    self.need(INT);
+                    w.text("cnCharFrom((");
+                    self.expr(w, fx, value);
+                    w.text(").toLong())");
+                } else {
+                    self.need(ENTRY);
+                    w.text("cnIntIn(");
+                    self.expr(w, fx, value);
+                    w.text(")");
+                }
             }
             Intrinsic::CoreTestCheck => {
                 w.text("cnTestCheck(");

@@ -1,0 +1,15 @@
+// A number out of range inside the value of a `Result` is a trap, not an `Err` (interop, section 9.4, rule 4).
+extern fn load(): Result<int[], Error> {
+  ts`[2 ** 53]`
+  rust`Ok::<_, String>(vec![9007199254740992])`
+  swift`large()`
+  kotlin`mutableListOf(9007199254740992L)`
+}
+
+export fn main() {
+  print("before")
+  match (load()) {
+    .Ok(values) => print(values),
+    .Err(_) => print("failed"),
+  }
+}

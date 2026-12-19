@@ -211,6 +211,10 @@ pub fn validate(ir: &FileIr) {
                         item.origin,
                     );
                 }
+                // The value of the native text, which the checks of the body read (interop, section 9.4).
+                if f.native.is_some() && !f.body.stmts.is_empty() {
+                    v.declare(LocalId(f.params.len() as u32), true, item.origin);
+                }
                 if let ItemKind::Derived(derived) = &item.kind
                     && matches!(
                         derived.kind,
@@ -2405,7 +2409,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::MathSqrt
             | Intrinsic::StringCount
             | Intrinsic::CoreTestQuote
-            | Intrinsic::CoreTestCheck => 1,
+            | Intrinsic::CoreTestCheck
+            | Intrinsic::CoreNativeIn => 1,
             Intrinsic::CoreAssert => {
                 if args.len() == 1 {
                     1
@@ -2438,6 +2443,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ErrorShow => unreachable!("error intrinsic handled above"),
             Intrinsic::CellNew => unreachable!("a cell is handled above"),
             Intrinsic::CoreTestCheck => Type::Bool,
+            Intrinsic::CoreNativeIn => self.ir.types[e.ty].clone(),
             Intrinsic::CoreTrap => Type::Never,
             crate::text_intrinsics!() | crate::number_intrinsics!() => {
                 unreachable!("signature handled above")
@@ -2541,6 +2547,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     )
                 }
                 Intrinsic::CoreTestCheck => *t == Type::Bool,
+                Intrinsic::CoreNativeIn => {
+                    matches!(t, Type::Int | Type::Fixed(_) | Type::Char)
+                        && *t == self.ir.types[e.ty]
+                }
                 Intrinsic::CoreTestFail => {
                     if n == 0 {
                         *t == Type::String

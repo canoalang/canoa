@@ -6,6 +6,7 @@ use canoa_ir::*;
 
 pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     let mut ir = input.clone();
+    crate::lower::native_checks::run(&mut ir, caps.target);
     let returned = if matches!(caps.target, Target::Ts | Target::Kotlin) {
         crate::store_back::run(&mut ir)
     } else {

@@ -51,6 +51,8 @@ pub enum MadeName {
     Error,
     DerivedValue,
     EnumFrom(u32),
+    /// The check of a type of a value from native code (interop, section 9.4, rule 6).
+    NativeIn(u32),
     Lambda {
         body: u32,
         expr: u32,
@@ -90,6 +92,7 @@ impl MadeName {
             MadeName::Test(index) => format!("cn_test_{index}"),
             MadeName::Import(index) => format!("cn_import_{index}"),
             MadeName::DerivedValue => "cn_v".into(),
+            MadeName::NativeIn(index) => format!("cn_in{index}"),
             MadeName::EnumFrom(index) => format!("cn_enum_from_{index}"),
             MadeName::Lambda { body, expr } => format!("cn_lambda_{body}_{expr}"),
             MadeName::DerivedArg(index) => format!("cn_a{index}"),

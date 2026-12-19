@@ -1,0 +1,13 @@
+[1, 2, 3]
+[{ x: 1, label: "a", tag: null }, { x: 2, label: "b", tag: 3 }]
+{ value: 2, children: [{ value: 1, children: [] }] }
+Circle({ x: 4, label: "c", tag: null }, 1.5)
+null
+{ value: 5 }
+["p", 6]
+Map {"k": [8]}
+Set [9]
+["a", "é"]
+Ok([7])
+failed
+[1, 2, 9007199254740991]

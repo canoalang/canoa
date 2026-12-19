@@ -1194,7 +1194,7 @@ impl<'a> Printer<'a> {
 
     /// The body of an `extern fn`: the flush of `print` (STR7), the native expression or the call of the host
     /// function, then the entry conversion of the result (interop, sections 3.3 and 9.4).
-    fn native_body(&self, w: &mut CodeWriter, func: &Func) {
+    fn native_body(&self, w: &mut CodeWriter, fx: Fx, func: &Func) {
         let (result, fails) = self.ir.native_result(func.result);
         let raw = |w: &mut CodeWriter| match func.inline_text(Target::Ts) {
             Some(text) => {
@@ -1218,12 +1218,14 @@ impl<'a> Printer<'a> {
             w.text("();");
             w.newline();
             if !fails {
-                return self.native_value(w, result, raw, |value| format!("return {value};"));
+                return self.native_value(w, fx, (result, &func.body), raw, |value| {
+                    format!("return {value};")
+                });
             }
             w.text("try {");
             w.indented(|w| {
                 w.newline();
-                self.native_value(w, result, raw, |value| {
+                self.native_value(w, fx, (result, &func.body), raw, |value| {
                     format!("return {{ kind: \"Ok\", value: {value} }};")
                 });
             });
@@ -1246,7 +1248,8 @@ impl<'a> Printer<'a> {
     fn native_value(
         &self,
         w: &mut CodeWriter,
-        result: TypeId,
+        fx: Fx,
+        (result, checks): (TypeId, &Block),
         raw: impl Fn(&mut CodeWriter),
         done: impl Fn(&str) -> String,
     ) {
@@ -1259,6 +1262,29 @@ impl<'a> Printer<'a> {
             w.text(";");
             w.newline();
             return w.text(&done("undefined"));
+        }
+        if !checks.stmts.is_empty() {
+            let name = self.type_name(ty);
+            w.type_text(|w| {
+                w.text(&if optional {
+                    format!("const cn_n: {name} | null | undefined")
+                } else {
+                    format!("const cn_v: {name}")
+                });
+            });
+            w.text(" = ");
+            raw(w);
+            w.text(";");
+            w.newline();
+            if optional {
+                w.text("const cn_v = cn_n ?? undefined;");
+                w.newline();
+            }
+            for stmt in &checks.stmts {
+                self.stmt(w, fx, stmt);
+                w.newline();
+            }
+            return w.text(&done("cn_v"));
         }
         w.text("const cn_v = ");
         raw(w);
@@ -1403,7 +1429,7 @@ impl<'a> Printer<'a> {
         self.annotation(w, func.result);
         w.text(" ");
         if func.native.is_some() {
-            self.native_body(w, func);
+            self.native_body(w, fx, func);
         } else {
             self.block(w, fx, &func.body);
         }
@@ -2673,6 +2699,7 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ResultOk
                     | Intrinsic::ResultErr
                     | Intrinsic::CoreTestCheck
+                    | Intrinsic::CoreNativeIn
                     | Intrinsic::CellNew
                     | Intrinsic::CoreTestFail
                     | Intrinsic::CoreTestFailEqual
@@ -3467,6 +3494,17 @@ impl<'a> Printer<'a> {
                 w.text("{ v: ");
                 self.expr(w, fx, arg(call, 0));
                 w.text(" }");
+            }
+            Intrinsic::CoreNativeIn => {
+                let value = arg(call, 0);
+                let mut text = CodeWriter::new(INDENT);
+                self.expr(&mut text, fx, value);
+                let text = text.finish("".into()).text;
+                let (refused, trap) =
+                    refused(self.ty(value.ty), &text).expect("a type with a check");
+                w.text(&format!("if ({refused}) "));
+                self.rt(w, trap);
+                w.text("()");
             }
             Intrinsic::CoreTestCheck => {
                 self.rt(w, Rt::TestCheck);

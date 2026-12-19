@@ -13,6 +13,8 @@ pub enum Intrinsic {
     CoreTestFail,
     CoreTestQuote,
     CoreTestCheck,
+    /// The check of a number or a `char` from native code; the result is the value (interop, section 9.4).
+    CoreNativeIn,
     /// The cell of a shared variable with its first value (VAL7).
     CellNew,
     CoreTestFailEqual,
@@ -219,6 +221,7 @@ const fn global(key: &'static str, params: &'static [ParamInfo], effect: Effect)
 
 static CORE_PRINT: IntrinsicInfo = global("core.print", &[PLAIN], Effect::Effect);
 static CORE_ASSERT: IntrinsicInfo = global("core.assert", &[PLAIN, PLAIN], Effect::MayTrap);
+static CORE_NATIVE_IN: IntrinsicInfo = global("core.nativeIn", &[PLAIN], Effect::MayTrap);
 static CORE_TRAP: IntrinsicInfo = global("core.trap", &[PLAIN], Effect::MayTrap);
 static INT_CONSTRUCT: IntrinsicInfo = global("int.construct", &[PLAIN], Effect::MayTrap);
 static INT_PARSE: IntrinsicInfo = global("int.parse", &[PLAIN], Effect::Pure);
@@ -820,6 +823,7 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::CorePrint => &CORE_PRINT,
         Intrinsic::CoreAssert => &CORE_ASSERT,
         Intrinsic::CoreTestCheck => &CORE_TEST_CHECK,
+        Intrinsic::CoreNativeIn => &CORE_NATIVE_IN,
         Intrinsic::CellNew => &CELL_NEW,
         Intrinsic::CoreTestQuote => &CORE_TEST_QUOTE,
         Intrinsic::CoreTestFail => &CORE_TEST_FAIL,
@@ -956,12 +960,13 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 136] = [
+    const ALL: [Intrinsic; 137] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
         I::CoreTestQuote,
         I::CoreTestCheck,
+        I::CoreNativeIn,
         I::CellNew,
         I::CoreTestFailEqual,
         I::CoreTrap,
