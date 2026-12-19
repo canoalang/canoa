@@ -2445,6 +2445,8 @@ impl<'a> Body<'a> {
             | Intrinsic::MathSqrt
             | Intrinsic::StringConstruct => true,
             Intrinsic::ArrayLength => false,
+            // The comparison `s.is_empty()` and its siblings are method calls.
+            canoa_ir::text_intrinsics!() => true,
             Intrinsic::StringCount
             | Intrinsic::ArrayPush
             | Intrinsic::ArrayAt
@@ -3320,6 +3322,68 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// A method of `string` (numbers-and-text, sections 9.2 and 10.13). Its result is owned.
+    fn text_method(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
+        let (head, tail) = match key {
+            Intrinsic::StringIsEmpty => (".is_empty(", ")"),
+            Intrinsic::StringChars => (".chars(", ").collect::<Vec<char>>()"),
+            Intrinsic::StringIncludes => (".contains(", ")"),
+            Intrinsic::StringStartsWith => (".starts_with(", ")"),
+            Intrinsic::StringEndsWith => (".ends_with(", ")"),
+            Intrinsic::StringLines => (".lines(", ").map(String::from).collect::<Vec<String>>()"),
+            Intrinsic::StringToUpperCase => (".to_uppercase(", ")"),
+            Intrinsic::StringToLowerCase => (".to_lowercase(", ")"),
+            Intrinsic::StringBefore => (".split_once(", ").map(|(cn_v, _)| String::from(cn_v))"),
+            Intrinsic::StringAfter => (".split_once(", ").map(|(_, cn_v)| String::from(cn_v))"),
+            Intrinsic::StringBeforeLast => {
+                (".rsplit_once(", ").map(|(cn_v, _)| String::from(cn_v))")
+            }
+            Intrinsic::StringAfterLast => {
+                (".rsplit_once(", ").map(|(_, cn_v)| String::from(cn_v))")
+            }
+            Intrinsic::StringStripPrefix => (".strip_prefix(", ").map(String::from)"),
+            Intrinsic::StringStripSuffix => (".strip_suffix(", ").map(String::from)"),
+            Intrinsic::StringSplitOnce => (
+                ".split_once(",
+                ").map(|(cn_a, cn_b)| (String::from(cn_a), String::from(cn_b)))",
+            ),
+            Intrinsic::StringAt => ("str_at(", ")"),
+            Intrinsic::StringSlice => ("str_slice(", ").to_string()"),
+            Intrinsic::StringIndexOf => ("str_index_of(", ")"),
+            Intrinsic::StringLastIndexOf => ("str_last_index_of(", ")"),
+            Intrinsic::StringSplit => ("str_split(", ")"),
+            Intrinsic::StringTrim => ("str_trim(", ").to_string()"),
+            Intrinsic::StringTrimStart => ("str_trim_start(", ").to_string()"),
+            Intrinsic::StringTrimEnd => ("str_trim_end(", ").to_string()"),
+            Intrinsic::StringReplaceAll => ("str_replace_all(", ")"),
+            Intrinsic::StringPadStart => ("str_pad_start(", ")"),
+            Intrinsic::StringPadEnd => ("str_pad_end(", ")"),
+            Intrinsic::StringRepeat => ("str_repeat(", ")"),
+            _ => unreachable!("a method of `string`"),
+        };
+        let mut arguments = (0..call.args.len()).map(|n| arg(call, n));
+        if head.starts_with('.') {
+            let receiver = arguments.next().expect("the receiver");
+            let plain = matches!(receiver.kind, ExprKind::Lit(_))
+                || matches!(&receiver.kind, ExprKind::Use { place, .. } if place.steps.is_empty());
+            if plain {
+                self.expr(w, receiver, At::Operand, Want::Natural);
+            } else {
+                w.text("(");
+                self.expr(w, receiver, At::Any, Want::View);
+                w.text(")");
+            }
+            w.text(head);
+        } else {
+            w.text(&self.rt(head));
+        }
+        for (n, argument) in arguments.enumerate() {
+            w.text(if n == 0 { "" } else { ", " });
+            self.expr(w, argument, At::Any, Want::View);
+        }
+        w.text(tail);
+    }
+
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
         match key {
             Intrinsic::ArrayJoin => {
@@ -3768,6 +3832,7 @@ impl<'a> Body<'a> {
             Intrinsic::StringConstruct => {
                 self.template_value(w, &[Part::Hole(arg(call, 0))], call.scratch.s)
             }
+            canoa_ir::text_intrinsics!() => self.text_method(w, key, call),
             Intrinsic::IntParse | Intrinsic::StringCount => {
                 w.text(&self.rt(if key == Intrinsic::IntParse {
                     "parse_int("

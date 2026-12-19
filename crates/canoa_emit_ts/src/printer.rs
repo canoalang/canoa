@@ -62,12 +62,30 @@ enum Rt {
     ErrorShow,
     ResultOk,
     ResultErr,
+    StrAt,
+    StrSlice,
+    StrIndexOf,
+    StrLastIndexOf,
+    StrSplit,
+    StrLines,
+    StrReplaceAll,
+    StrPadStart,
+    StrPadEnd,
+    StrRepeat,
+    StrBefore,
+    StrAfter,
+    StrBeforeLast,
+    StrAfterLast,
+    StrStripPrefix,
+    StrStripSuffix,
+    StrSplitOnce,
+    StrChars,
 }
 
 const RESULT_TYPE: u64 = 1 << 62;
 const ERROR_TYPE: u64 = 1 << 63;
 
-const RT_NAMES: [&str; 36] = [
+const RT_NAMES: [&str; 54] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -104,6 +122,24 @@ const RT_NAMES: [&str; 36] = [
     "cn_errorShow",
     "cn_resultOk",
     "cn_resultErr",
+    "cn_strAt",
+    "cn_strSlice",
+    "cn_strIndexOf",
+    "cn_strLastIndexOf",
+    "cn_strSplit",
+    "cn_strLines",
+    "cn_strReplaceAll",
+    "cn_strPadStart",
+    "cn_strPadEnd",
+    "cn_strRepeat",
+    "cn_strBefore",
+    "cn_strAfter",
+    "cn_strBeforeLast",
+    "cn_strAfterLast",
+    "cn_strStripPrefix",
+    "cn_strStripSuffix",
+    "cn_strSplitOnce",
+    "cn_strChars",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -2348,6 +2384,7 @@ impl<'a> Printer<'a> {
                     | Intrinsic::MathTrunc
                     | Intrinsic::MathRound
                     | Intrinsic::MathSqrt => true,
+                    canoa_ir::text_intrinsics!() => true,
                     Intrinsic::StringCount
                     | Intrinsic::ArrayLength
                     | Intrinsic::MapConstruct
@@ -3089,11 +3126,63 @@ impl<'a> Printer<'a> {
                 self.seq(w, fx, x, x, &[T("Math.sqrt("), ArgA, T(")")]);
             }
             Intrinsic::StringConstruct => self.text_of(w, fx, arg(call, 0)),
+            canoa_ir::text_intrinsics!() => self.text_method(w, fx, key, call),
             Intrinsic::StringCount => {
                 self.rt(w, Rt::StrCount);
                 self.args(w, fx, call);
             }
         }
+    }
+
+    /// A method of `string` (numbers-and-text, sections 9.2 and 10.13).
+    fn text_method(&self, w: &mut CodeWriter, fx: Fx, key: Intrinsic, call: &Call) {
+        let s = Opd::Expr(arg(call, 0));
+        let native = |name: &str, w: &mut CodeWriter| {
+            self.operand(w, fx, s, true);
+            w.text(&format!(".{name}("));
+            if let Some(argument) = call.args.get(1) {
+                self.expr(w, fx, argument.as_value().expect("value argument"));
+            }
+            w.text(")");
+        };
+        let helper = match key {
+            Intrinsic::StringIsEmpty => {
+                return self.seq(w, fx, s, s, &[T("("), A, T(" === \"\")")]);
+            }
+            Intrinsic::StringIncludes => return native("includes", w),
+            Intrinsic::StringStartsWith => return native("startsWith", w),
+            Intrinsic::StringEndsWith => return native("endsWith", w),
+            Intrinsic::StringTrim => return native("trim", w),
+            Intrinsic::StringTrimStart => return native("trimStart", w),
+            Intrinsic::StringTrimEnd => return native("trimEnd", w),
+            Intrinsic::StringToUpperCase => return native("toUpperCase", w),
+            Intrinsic::StringToLowerCase => return native("toLowerCase", w),
+            // A literal separator is not empty: the checker rejects `split("")`.
+            Intrinsic::StringSplit if matches!(arg(call, 1).kind, ExprKind::Lit(_)) => {
+                return native("split", w);
+            }
+            Intrinsic::StringAt => Rt::StrAt,
+            Intrinsic::StringSlice => Rt::StrSlice,
+            Intrinsic::StringIndexOf => Rt::StrIndexOf,
+            Intrinsic::StringLastIndexOf => Rt::StrLastIndexOf,
+            Intrinsic::StringSplit => Rt::StrSplit,
+            Intrinsic::StringLines => Rt::StrLines,
+            Intrinsic::StringReplaceAll => Rt::StrReplaceAll,
+            Intrinsic::StringPadStart => Rt::StrPadStart,
+            Intrinsic::StringPadEnd => Rt::StrPadEnd,
+            Intrinsic::StringRepeat => Rt::StrRepeat,
+            Intrinsic::StringBefore => Rt::StrBefore,
+            Intrinsic::StringAfter => Rt::StrAfter,
+            Intrinsic::StringBeforeLast => Rt::StrBeforeLast,
+            Intrinsic::StringAfterLast => Rt::StrAfterLast,
+            Intrinsic::StringStripPrefix => Rt::StrStripPrefix,
+            Intrinsic::StringStripSuffix => Rt::StrStripSuffix,
+            Intrinsic::StringSplitOnce => Rt::StrSplitOnce,
+            Intrinsic::StringChars => Rt::StrChars,
+            _ => unreachable!("a method of `string`"),
+        };
+        self.rt(w, helper);
+        self.args(w, fx, call);
     }
 
     /// `Math.floor(x)` and its three siblings: the conversion to `int` with its range test (section 6.1).

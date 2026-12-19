@@ -2063,6 +2063,7 @@ impl Printer<'_> {
             | Intrinsic::MathRound
             | Intrinsic::MathSqrt
             | Intrinsic::StringConstruct => Shape::Call,
+            canoa_ir::text_intrinsics!() => Shape::Call,
             Intrinsic::IntParse
             | Intrinsic::StringCount
             | Intrinsic::ResultOk
@@ -2837,6 +2838,7 @@ impl Printer<'_> {
                     }
                 }
             }
+            canoa_ir::text_intrinsics!() => self.text_method(w, fx, key, call),
             Intrinsic::StringCount => {
                 self.need(STR);
                 w.text("cnStrCount(");
@@ -2847,6 +2849,53 @@ impl Printer<'_> {
     }
 
     // ----- Text -----
+
+    /// A method of `string` (numbers-and-text, sections 9.2 and 10.13).
+    fn text_method(&self, w: &mut CodeWriter, fx: Fx<'_>, key: Intrinsic, call: &Call) {
+        let head = match key {
+            Intrinsic::StringIsEmpty => ".isEmpty(",
+            Intrinsic::StringIncludes => ".contains(",
+            Intrinsic::StringStartsWith => ".startsWith(",
+            Intrinsic::StringEndsWith => ".endsWith(",
+            Intrinsic::StringToUpperCase => ".uppercase(",
+            Intrinsic::StringToLowerCase => ".lowercase(",
+            Intrinsic::StringChars => "cnStrChars(",
+            Intrinsic::StringAt => "cnStrAt(",
+            Intrinsic::StringSlice => "cnStrSlice(",
+            Intrinsic::StringIndexOf => "cnStrIndexOf(",
+            Intrinsic::StringLastIndexOf => "cnStrLastIndexOf(",
+            Intrinsic::StringSplit => "cnStrSplit(",
+            Intrinsic::StringLines => "cnStrLines(",
+            Intrinsic::StringTrim => "cnStrTrim(",
+            Intrinsic::StringTrimStart => "cnStrTrimStart(",
+            Intrinsic::StringTrimEnd => "cnStrTrimEnd(",
+            Intrinsic::StringReplaceAll => "cnStrReplaceAll(",
+            Intrinsic::StringPadStart => "cnStrPadStart(",
+            Intrinsic::StringPadEnd => "cnStrPadEnd(",
+            Intrinsic::StringRepeat => "cnStrRepeat(",
+            Intrinsic::StringBefore => "cnStrBefore(",
+            Intrinsic::StringAfter => "cnStrAfter(",
+            Intrinsic::StringBeforeLast => "cnStrBeforeLast(",
+            Intrinsic::StringAfterLast => "cnStrAfterLast(",
+            Intrinsic::StringStripPrefix => "cnStrStripPrefix(",
+            Intrinsic::StringStripSuffix => "cnStrStripSuffix(",
+            Intrinsic::StringSplitOnce => "cnStrSplitOnce(",
+            _ => unreachable!("a method of `string`"),
+        };
+        let mut arguments = (0..call.args.len()).map(|n| arg(call, n));
+        if head.starts_with('.') {
+            let receiver = arguments.next().expect("the receiver");
+            self.operand(w, fx, Opd::Expr(receiver), Ctx::Tight);
+        } else {
+            self.need(STR);
+        }
+        w.text(head);
+        for (n, argument) in arguments.enumerate() {
+            w.text(if n == 0 { "" } else { ", " });
+            self.expr(w, fx, argument);
+        }
+        w.text(")");
+    }
 
     /// The parts of a text: a template and `+` of two strings give their parts, nested ones included
     /// (numbers-and-text, section 11.1); any other value is one part.

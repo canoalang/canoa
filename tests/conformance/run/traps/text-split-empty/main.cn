@@ -1,0 +1,9 @@
+fn parts(text: string, separator: string): int {
+  return text.split(separator).length
+}
+
+export fn main() {
+  print(parts("a b", " "))
+  print(parts("a b", ""))
+  print("not reached")
+}

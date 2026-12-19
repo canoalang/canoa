@@ -1,0 +1,3 @@
+conformance/run/text/string-methods
+conformance/run/traps/text-split-empty
+conformance/run/traps/text-repeat-negative

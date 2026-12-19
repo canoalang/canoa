@@ -1,0 +1,37 @@
+😀 b null null null
+😀 😀b [] a😀b a😀b []
+😀b a ll true
+2 0 3 -9 2
+-9 0 -9 1
+true false 3
+true false true true false
+true true true false false
+[k] [v=w] [k=v] [w]
+null [] [abc] [abc] []
+[c] null [a] [abc] []
+[b] [😀] true
+k v=w
+true
+a||b | 1
+|a a|b| 2
+0 
+1 a
+1 a
+2 a|
+1 
+2 a|b
+1 aRb
+1 aR
+1 aR
+2 😀|́
+[a b] [a] [] 2 2 1
+[a ] [ a] []
+[KEPT]
+ba abc - -a-b- -😀-
+abc a$c a$&c a$1c a$c
+a[a|c]c []a[a]b[ab] (ab$)a(b$)b($)
+true true
+[] SS FI 2 σ ας ασβ ας. 😀SS I
+121abc abc121 abc abc a [  ] [x  ]
+ab😀 😀😀a a😀b😀 3
+[] ababab [] 😀😀

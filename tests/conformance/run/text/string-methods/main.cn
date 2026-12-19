@@ -1,0 +1,64 @@
+fn show(value: string?): string {
+  return value == null ? "null" : `[${value}]`
+}
+fn position(value: int?): int {
+  return value ?? -9
+}
+fn scalar(value: char?): string {
+  return value == null ? "null" : `${value}`
+}
+
+type Line = { text: string }
+
+fn separator(): string {
+  return ","
+}
+
+export fn main() {
+  const s = "a😀b"
+  print(`${scalar(s.at(1))} ${scalar(s.at(-1))} ${scalar(s.at(3))} ${scalar(s.at(-4))} ${scalar("".at(0))}`)
+  print(`${s.slice(1, 2)} ${s.slice(-2)} [${s.slice(2, 1)}] ${s.slice(-99, 99)} ${s.slice()} [${"".slice(-1, 5)}]`)
+  const end: int? = null
+  print(`${s.slice(1, end)} ${s.slice(0, "ab".indexOf("b"))} ${"hello".slice(-3, -1)} ${"hello".at(9007199254740991) == null}`)
+  print(`${position(s.indexOf("b"))} ${position(s.indexOf(""))} ${position(s.lastIndexOf(""))} ${position(s.indexOf("x"))} ${position("abab".lastIndexOf("ab"))}`)
+  print(`${position("e\u{301}x".indexOf("\u{E9}"))} ${position("".lastIndexOf(""))} ${position("abc".lastIndexOf("abcd"))} ${position("aab".indexOf("ab"))}`)
+  print(`${"".isEmpty} ${s.isEmpty} ${s.chars().length}`)
+
+  print(`${"".includes("")} ${"".includes("a")} ${s.includes("😀")} ${"e\u{301}".includes("e")} ${"\u{E9}".includes("e")}`)
+  print(`${"e\u{301}".startsWith("e")} ${"e\u{301}".endsWith("\u{301}")} ${"😀".endsWith("")} ${"ab".startsWith("abc")} ${"ab".endsWith("cab")}`)
+
+  const pair = "k=v=w"
+  print(`${show(pair.before("="))} ${show(pair.after("="))} ${show(pair.beforeLast("="))} ${show(pair.afterLast("="))}`)
+  print(`${show("abc".before("x"))} ${show("abc".before(""))} ${show("abc".after(""))} ${show("abc".beforeLast(""))} ${show("abc".afterLast(""))}`)
+  print(`${show("abc".stripPrefix("ab"))} ${show("abc".stripPrefix("b"))} ${show("abc".stripSuffix("bc"))} ${show("abc".stripSuffix(""))} ${show("".stripPrefix(""))}`)
+  print(`${show(s.after("😀"))} ${show("😀😀".beforeLast("😀"))} ${show("e\u{301}x".after("e")) == "[\u{301}x]"}`)
+  const cut = pair.splitOnce("=")
+  if (cut != null) {
+    const [key, rest] = cut
+    print(`${key} ${rest}`)
+  }
+  print(`${"abc".splitOnce("x") == null}`)
+
+  print("a,,b".split(",").join("|") + " " + ",".split(separator()).join("|") + " " + `${"".split(",").length}`)
+  print("aaa".split("aa").join("|") + " " + "a😀b😀".split("😀").join("|") + ` ${"e\u{301}".split("e").length}`)
+  for (const text of ["", "a", "a\n", "a\n\n", "\n", "a\r\nb", "a\rb", "a\r", "a\r\r\n", "😀\n\u{301}"]) {
+    const lines = text.lines()
+    print(`${lines.length} ${lines.join("|").replaceAll("\r", "R")}`)
+  }
+
+  print(`[${" \t\n a b \r\n".trim()}] [${"\u{FEFF}\u{3000}a\u{A0}".trim()}] [${" ".trim()}] ${"\u{85}a".trim().count()} ${"\u{200B}a".trim().count()} ${" \u{301}".trim().count()}`)
+  print(`[${"  a ".trimStart()}] [${" a  ".trimEnd()}] [${"".trimStart()}${"".trimEnd()}]`)
+  const line: Line = { text: " kept " }
+  print(`[${line.text.trim().toUpperCase()}]`)
+
+  print("aaa".replaceAll("aa", "b") + " " + "abc".replaceAll("x", "y") + " " + "".replaceAll("", "-") + " " + "ab".replaceAll("", "-") + " " + "😀".replaceAll("", "-"))
+  print("abc".replaceAll("b", "$&") + " " + "abc".replaceAll("b", "$$") + " " + "abc".replaceAll("b", "$$&") + " " + "abc".replaceAll("b", "$1") + " " + "abc".replaceAll("b", "$"))
+  print("abc".replaceAll("b", "[$`|$']") + " " + "ab".replaceAll("", "[$`]") + " " + "ab".replaceAll("", "($&$'$$)"))
+  print(`${"\u{E9}".replaceAll("e", "x") == "\u{E9}"} ${"e\u{301}".replaceAll("e", "x") == "x\u{301}"}`)
+
+  print(`[${"".toUpperCase()}] ${"ß".toUpperCase()} ${"\u{FB01}".toUpperCase()} ${"\u{130}".toLowerCase().count()} ${"Σ".toLowerCase()} ${"ΑΣ".toLowerCase()} ${"ΑΣΒ".toLowerCase()} ${"ΑΣ.".toLowerCase()} ${"😀ß".toUpperCase()} ${"i".toUpperCase()}`)
+
+  print(`${"abc".padStart(6, "12")} ${"abc".padEnd(6, "12")} ${"abc".padStart(2)} ${"abc".padStart(-1)} ${"a".padStart(3, "")} [${"".padStart(2)}] [${"x".padEnd(3)}]`)
+  print(`${"😀".padStart(3, "ab")} ${"a".padStart(3, "😀")} ${"a".padEnd(4, "😀b")} ${"e\u{301}".padStart(3, "x").count()}`)
+  print(`[${"ab".repeat(0)}] ${"ab".repeat(3)} [${"".repeat(9007199254740991)}] ${"😀".repeat(2)}`)
+}

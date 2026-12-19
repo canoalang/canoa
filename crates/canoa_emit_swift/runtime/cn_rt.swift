@@ -471,6 +471,221 @@ nonisolated func cnStrCompare(_ a: String, _ b: String) -> Int {
     }
 }
 
+// MARK: - The methods of `string` (`language/numbers-and-text.md`, sections 9 and 10)
+
+/// The index of the scalar position `p`, at most the end.
+nonisolated private func cnStrPosition(_ s: String, _ p: Int) -> String.Index {
+    let scalars = s.unicodeScalars
+    return scalars.index(scalars.startIndex, offsetBy: p, limitedBy: scalars.endIndex) ?? scalars.endIndex
+}
+
+nonisolated func cnStrAt(_ s: String, _ i: Int) -> Unicode.Scalar? {
+    let p = i < 0 ? s.unicodeScalars.count + i : i
+    if p < 0 { return nil }
+    let at = cnStrPosition(s, p)
+    return at == s.endIndex ? nil : s.unicodeScalars[at]
+}
+
+nonisolated func cnStrSlice(_ s: String, _ a: Int, _ b: Int) -> Substring {
+    let n = a < 0 || b < 0 ? s.unicodeScalars.count : 0
+    let from = a < 0 ? max(n + a, 0) : a
+    let to = b < 0 ? max(n + b, 0) : b
+    if from >= to { return "" }
+    return Substring(s.unicodeScalars[cnStrPosition(s, from)..<cnStrPosition(s, to)])
+}
+
+/// The place of `t` in `s` from `start`, by UTF-8 bytes: no canonical equivalence (STR5).
+nonisolated private func cnStrFind(_ s: String, _ t: String, _ start: String.Index) -> Range<String.Index>? {
+    let text = s.utf8, search = t.utf8
+    guard let first = search.first else { return start..<start }
+    var at = start
+    while let found = text[at...].firstIndex(of: first) {
+        var i = found, j = search.startIndex
+        while j != search.endIndex, i != text.endIndex, text[i] == search[j] {
+            text.formIndex(after: &i)
+            search.formIndex(after: &j)
+        }
+        if j == search.endIndex { return found..<i }
+        if i == text.endIndex { return nil }
+        at = text.index(after: found)
+    }
+    return nil
+}
+
+nonisolated private func cnStrFindLast(_ s: String, _ t: String) -> Range<String.Index>? {
+    let text = s.utf8, size = t.utf8.count
+    guard var at = text.index(text.endIndex, offsetBy: -size, limitedBy: text.startIndex) else { return nil }
+    while true {
+        if text[at...].starts(with: t.utf8) { return at..<text.index(at, offsetBy: size) }
+        if at == text.startIndex { return nil }
+        text.formIndex(before: &at)
+    }
+}
+
+nonisolated func cnStrIndexOf(_ s: String, _ t: String) -> Int? {
+    cnStrFind(s, t, s.startIndex).map { s.unicodeScalars[..<$0.lowerBound].count }
+}
+
+nonisolated func cnStrLastIndexOf(_ s: String, _ t: String) -> Int? {
+    cnStrFindLast(s, t).map { s.unicodeScalars[..<$0.lowerBound].count }
+}
+
+nonisolated func cnStrIncludes(_ s: String, _ t: String) -> Bool { cnStrFind(s, t, s.startIndex) != nil }
+
+nonisolated func cnStrStartsWith(_ s: String, _ t: String) -> Bool { s.utf8.starts(with: t.utf8) }
+
+nonisolated func cnStrEndsWith(_ s: String, _ t: String) -> Bool {
+    s.utf8.count >= t.utf8.count && s.utf8.suffix(t.utf8.count).elementsEqual(t.utf8)
+}
+
+nonisolated func cnStrBefore(_ s: String, _ t: String) -> Substring? {
+    cnStrFind(s, t, s.startIndex).map { s[..<$0.lowerBound] }
+}
+
+nonisolated func cnStrAfter(_ s: String, _ t: String) -> Substring? {
+    cnStrFind(s, t, s.startIndex).map { s[$0.upperBound...] }
+}
+
+nonisolated func cnStrBeforeLast(_ s: String, _ t: String) -> Substring? {
+    cnStrFindLast(s, t).map { s[..<$0.lowerBound] }
+}
+
+nonisolated func cnStrAfterLast(_ s: String, _ t: String) -> Substring? {
+    cnStrFindLast(s, t).map { s[$0.upperBound...] }
+}
+
+nonisolated func cnStrStripPrefix(_ s: String, _ t: String) -> Substring? {
+    cnStrStartsWith(s, t) ? s[s.utf8.index(s.startIndex, offsetBy: t.utf8.count)...] : nil
+}
+
+nonisolated func cnStrStripSuffix(_ s: String, _ t: String) -> Substring? {
+    cnStrEndsWith(s, t) ? s[..<s.utf8.index(s.endIndex, offsetBy: -t.utf8.count)] : nil
+}
+
+nonisolated func cnStrSplitOnce(_ s: String, _ t: String) -> CnTuple2<String, String>? {
+    cnStrFind(s, t, s.startIndex).map { CnTuple2(String(s[..<$0.lowerBound]), String(s[$0.upperBound...])) }
+}
+
+nonisolated func cnStrSplit(_ s: String, _ t: String) -> [String] {
+    if t.isEmpty { cnTrap("invalid argument") }
+    var parts: [String] = [], start = s.startIndex
+    while let found = cnStrFind(s, t, start) {
+        parts.append(String(s[start..<found.lowerBound]))
+        start = found.upperBound
+    }
+    parts.append(String(s[start...]))
+    return parts
+}
+
+nonisolated func cnStrLines(_ s: String) -> [String] {
+    var parts = s.utf8.split(separator: 10, omittingEmptySubsequences: false).map { Substring($0) }
+    let last = parts.removeLast()
+    var lines = parts.map { String($0.utf8.last == 13 ? Substring($0.utf8.dropLast()) : $0) }
+    if !last.isEmpty { lines.append(String(last)) }
+    return lines
+}
+
+/// The white space of ECMAScript (STR3).
+nonisolated private func cnIsSpace(_ c: Unicode.Scalar) -> Bool {
+    switch c.value {
+    case 0x9...0xD, 0x20, 0xA0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF: true
+    default: false
+    }
+}
+
+nonisolated func cnStrTrimStart(_ s: String) -> Substring {
+    Substring(s.unicodeScalars.drop(while: cnIsSpace))
+}
+
+nonisolated func cnStrTrimEnd(_ s: String) -> Substring { cnTrimEnd(s[...]) }
+
+nonisolated func cnStrTrim(_ s: String) -> Substring { cnTrimEnd(cnStrTrimStart(s)) }
+
+nonisolated private func cnTrimEnd(_ s: Substring) -> Substring {
+    let scalars = s.unicodeScalars
+    guard let last = scalars.lastIndex(where: { !cnIsSpace($0) }) else { return "" }
+    return Substring(scalars[...last])
+}
+
+/// `r` is read with the four patterns of `$` (section 10.7).
+nonisolated func cnStrReplaceAll(_ s: String, _ t: String, _ r: String) -> String {
+    var out = String.UnicodeScalarView()
+    let replacement = Array(r.unicodeScalars)
+    func insert(_ match: Range<String.Index>) {
+        var i = 0
+        while i < replacement.count {
+            let next = i + 1 < replacement.count ? replacement[i + 1] : " "
+            if replacement[i] == "$", next == "$" || next == "&" || next == "`" || next == "'" {
+                switch next {
+                case "&": out.append(contentsOf: t.unicodeScalars)
+                case "`": out.append(contentsOf: s.unicodeScalars[..<match.lowerBound])
+                case "'": out.append(contentsOf: s.unicodeScalars[match.upperBound...])
+                default: out.append("$")
+                }
+                i += 2
+            } else {
+                out.append(replacement[i])
+                i += 1
+            }
+        }
+    }
+    if t.isEmpty {
+        for at in s.unicodeScalars.indices {
+            insert(at..<at)
+            out.append(s.unicodeScalars[at])
+        }
+        insert(s.endIndex..<s.endIndex)
+        return String(out)
+    }
+    var start = s.startIndex
+    while let found = cnStrFind(s, t, start) {
+        out.append(contentsOf: s.unicodeScalars[start..<found.lowerBound])
+        insert(found)
+        start = found.upperBound
+    }
+    out.append(contentsOf: s.unicodeScalars[start...])
+    return String(out)
+}
+
+/// The native mapping has no `Final_Sigma` (section 10.8).
+nonisolated func cnStrLower(_ s: String) -> String {
+    guard s.unicodeScalars.contains("\u{3A3}") else { return s.lowercased() }
+    let scalars = Array(s.unicodeScalars)
+    func cased(_ range: some Sequence<Int>) -> Bool {
+        for i in range where !scalars[i].properties.isCaseIgnorable { return scalars[i].properties.isCased }
+        return false
+    }
+    var out = ""
+    for (i, c) in scalars.enumerated() {
+        if c == "\u{3A3}" {
+            let final = cased((0..<i).reversed()) && !cased((i + 1)..<scalars.count)
+            out.unicodeScalars.append(final ? "\u{3C2}" : "\u{3C3}")
+        } else {
+            out.unicodeScalars.append(contentsOf: c.properties.lowercaseMapping.unicodeScalars)
+        }
+    }
+    return out
+}
+
+/// The scalars that fill `s` up to `n`.
+nonisolated private func cnStrFill(_ s: String, _ n: Int, _ f: String) -> String {
+    let m = n - s.unicodeScalars.count
+    if m <= 0 || f.isEmpty { return "" }
+    let fill = Array(f.unicodeScalars)
+    var out = String.UnicodeScalarView()
+    for i in 0..<m { out.append(fill[i % fill.count]) }
+    return String(out)
+}
+
+nonisolated func cnStrPadStart(_ s: String, _ n: Int, _ f: String) -> String { cnStrFill(s, n, f) + s }
+
+nonisolated func cnStrPadEnd(_ s: String, _ n: Int, _ f: String) -> String { s + cnStrFill(s, n, f) }
+
+nonisolated func cnStrRepeat(_ s: String, _ n: Int) -> String {
+    if n < 0 { cnTrap("invalid argument") }
+    return s.isEmpty ? "" : String(repeating: s, count: n)
+}
+
 // MARK: - `CnWriter` (`language/numbers-and-text.md`, section 11.5)
 
 /// The bytes of a `CnWriter`, in raw memory.

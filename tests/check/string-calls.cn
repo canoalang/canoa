@@ -1,0 +1,20 @@
+fn calls(s: string, t: string) {
+  print(s.split("").length) //~ ts-string-split-empty
+  print(s.split(",", 2).length) //~ argument-count
+  print(s.includes(t, 1)) //~ argument-count
+  print(s.startsWith(t, 1)) //~ argument-count
+  print(s.endsWith(t, 1)) //~ argument-count
+  const from = s.indexOf(t, 1) //~ argument-count
+  const last = s.lastIndexOf(t, 1) //~ argument-count
+  print((from ?? 0) + (last ?? 0))
+  print(s.slice(0, 1, 2)) //~ argument-count
+  print(s.padStart()) //~ argument-count
+  print(s.repeat("2")) //~ type-mismatch
+  print(s.isEmpty()) //~ property-call
+  print(s.length) //~ unknown-member
+  print(s.trim().count())
+}
+
+export fn main() {
+  calls("a", "b")
+}

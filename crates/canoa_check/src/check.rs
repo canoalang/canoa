@@ -3534,14 +3534,25 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Named(def, _) => &self.sigs.defs[&def].name,
             _ => "type",
         };
-        if (owner == "int" && word == "div") || (owner == "string" && word == "count") {
-            self.out.res[id] = self.prelude_member(owner, &word).map(Res::Def);
-            let result = self.table.put(TypeData::Int);
-            let params = if word == "div" {
-                vec![result].into_boxed_slice()
-            } else {
-                Box::new([])
-            };
+        if matches!(owner, "int" | "float" | "string")
+            && let Some(def) = self.prelude_member(owner, &word)
+            && let DefKind::Fn {
+                receiver: Some(_),
+                params,
+                result,
+                marks,
+                ..
+            } = &self.sigs.defs[&def].kind
+        {
+            self.out.res[id] = Some(Res::Def(def));
+            let result = self.table.ty(result);
+            if marks.0 & (1 << 4) != 0 {
+                return result;
+            }
+            let params = params
+                .iter()
+                .map(|param| self.table.ty(&param.ty))
+                .collect();
             return self.table.put(TypeData::Fn {
                 params,
                 result,
@@ -3569,6 +3580,71 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             );
         }
         self.table.put(TypeData::Error)
+    }
+    /// The calls of SYN14 that a method of `string` has in TypeScript and not here.
+    fn typescript_text_call(
+        &self,
+        key: &str,
+        call: ExprId,
+        callee: ExprId,
+        args: &[Arg],
+    ) -> Option<Diagnostic> {
+        let word = key.strip_prefix("string.")?;
+        let Expr::Member { receiver, .. } = self.body.exprs[callee] else {
+            return None;
+        };
+        let text = |arg: &Arg| self.text(arg_expr(arg));
+        let s = self.text(receiver);
+        let (code, message, write) = match (word, args) {
+            ("split", [Arg::Value(t)])
+                if matches!(&self.body.exprs[*t], Expr::Lit(Lit::Str(value)) if value.is_empty())
+                    || matches!(&self.body.exprs[*t], Expr::Template(parts) if parts.is_empty()) =>
+            {
+                let write = format!("{s}.chars()");
+                let message =
+                    format!("`split(\"\")` is not the list of scalars in Canoa: write `{write}`.");
+                ("ts-string-split-empty", message, Some(write))
+            }
+            ("split", [t, n]) => {
+                let write = format!("{s}.split({}).slice(0, {})", text(t), text(n));
+                let message = format!("`split` takes one argument in Canoa: write `{write}`.");
+                ("argument-count", message, Some(write))
+            }
+            ("includes" | "startsWith", [t, p]) => {
+                let write = format!("{s}.slice({}).{word}({})", text(p), text(t));
+                let message = format!("`{word}` takes one argument in Canoa: write `{write}`.");
+                ("argument-count", message, Some(write))
+            }
+            ("endsWith", [t, p]) => {
+                let write = format!("{s}.slice(0, {}).endsWith({})", text(p), text(t));
+                let message = format!("`endsWith` takes one argument in Canoa: write `{write}`.");
+                ("argument-count", message, Some(write))
+            }
+            ("indexOf", [t, p]) => {
+                let (t, p) = (text(t), text(p));
+                let message = format!(
+                    "`indexOf` takes one argument in Canoa: write `{s}.slice({p}).indexOf({t})`, whose result counts from `{p}`."
+                );
+                ("argument-count", message, None)
+            }
+            ("lastIndexOf", [t, p]) => {
+                let (t, p) = (text(t), text(p));
+                let message = format!(
+                    "`lastIndexOf` takes one argument in Canoa: write `{s}.slice(0, {p} + {t}.count()).lastIndexOf({t})`."
+                );
+                ("argument-count", message, None)
+            }
+            _ => return None,
+        };
+        let span = self.spans.exprs[call];
+        let mut diagnostic = diag(code, span, message);
+        if let Some(write) = write {
+            let title = format!("Write `{write}`");
+            diagnostic
+                .fixes
+                .push(fix(self.file, title, false, vec![(span, write)]));
+        }
+        Some(diagnostic)
     }
     fn user_type_member(&self, def: DefId, word: &str) -> Option<DefId> {
         if def.file.is_declaration() {
@@ -4478,7 +4554,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 s[..fixed_len].iter().take_while(|p| !p.has_default).count()
             }),
         };
-        if args.len() < min || (!has_rest && args.len() > fixed_len) {
+        if let Some(diagnostic) =
+            intrinsic.and_then(|key| self.typescript_text_call(key, id, callee, &args))
+        {
+            self.diagnostics.push(diagnostic);
+        } else if args.len() < min || (!has_rest && args.len() > fixed_len) {
             self.error(
                 "argument-count",
                 span,

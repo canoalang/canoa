@@ -1,0 +1,6 @@
+export fn main() {
+  for (const count of [2, 0, -1]) {
+    print(`[${"ab".repeat(count)}]`)
+  }
+  print("not reached")
+}

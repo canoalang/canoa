@@ -244,6 +244,123 @@ export function cn_strCount(s) {
         n++;
     return n;
 }
+// The methods of `string` by scalars (STR2, STR3; numbers-and-text, sections 9 and 10). A text with no
+// surrogate has one unit for each scalar, so unit positions serve.
+const cn_surrogate = /[\uD800-\uDFFF]/;
+/** The unit position of the scalar position `p >= 0`, at most the length. */
+function cn_unit(s, p) {
+    let i = 0;
+    for (; p > 0 && i < s.length; p--)
+        i += s.codePointAt(i) > 0xffff ? 2 : 1;
+    return i;
+}
+export function cn_strChars(s) {
+    return [...s];
+}
+export function cn_strAt(s, i) {
+    if (i < 0) {
+        if (cn_surrogate.test(s))
+            i += cn_strCount(s);
+        else
+            i += s.length;
+        if (i < 0)
+            return undefined;
+    }
+    const c = s.codePointAt(cn_unit(s, i));
+    return c === undefined ? undefined : String.fromCodePoint(c);
+}
+export function cn_strSlice(s, a, b = CN_MAX) {
+    if (!cn_surrogate.test(s))
+        return s.slice(a, b);
+    const n = a < 0 || b < 0 ? cn_strCount(s) : 0;
+    const from = a < 0 ? Math.max(n + a, 0) : a;
+    const to = b < 0 ? Math.max(n + b, 0) : b;
+    return from >= to ? "" : s.slice(cn_unit(s, from), cn_unit(s, to));
+}
+/** A unit position of a match as a scalar position. */
+function cn_scalar(s, p) {
+    if (p < 0)
+        return undefined;
+    return cn_surrogate.test(s) ? cn_strCount(s.slice(0, p)) : p;
+}
+export function cn_strIndexOf(s, t) {
+    return cn_scalar(s, s.indexOf(t));
+}
+export function cn_strLastIndexOf(s, t) {
+    return cn_scalar(s, s.lastIndexOf(t));
+}
+export function cn_strBefore(s, t) {
+    const p = s.indexOf(t);
+    return p < 0 ? undefined : s.slice(0, p);
+}
+export function cn_strAfter(s, t) {
+    const p = s.indexOf(t);
+    return p < 0 ? undefined : s.slice(p + t.length);
+}
+export function cn_strBeforeLast(s, t) {
+    const p = s.lastIndexOf(t);
+    return p < 0 ? undefined : s.slice(0, p);
+}
+export function cn_strAfterLast(s, t) {
+    const p = s.lastIndexOf(t);
+    return p < 0 ? undefined : s.slice(p + t.length);
+}
+export function cn_strStripPrefix(s, t) {
+    return s.startsWith(t) ? s.slice(t.length) : undefined;
+}
+export function cn_strStripSuffix(s, t) {
+    return s.endsWith(t) ? s.slice(0, s.length - t.length) : undefined;
+}
+export function cn_strSplitOnce(s, t) {
+    const p = s.indexOf(t);
+    return p < 0 ? undefined : [s.slice(0, p), s.slice(p + t.length)];
+}
+export function cn_strSplit(s, t) {
+    if (t === "")
+        cn_trap("invalid argument");
+    return s.split(t);
+}
+export function cn_strLines(s) {
+    const parts = s.split("\n");
+    const last = parts.pop();
+    const lines = parts.map((part) => (part.endsWith("\r") ? part.slice(0, -1) : part));
+    if (last !== "")
+        lines.push(last);
+    return lines;
+}
+export function cn_strReplaceAll(s, t, r) {
+    if (t !== "")
+        return s.replaceAll(t, r);
+    let out = "";
+    let p = 0;
+    for (const c of [...s, ""]) {
+        out += r.replace(/\$([$&`'])/g, (_all, kind) => kind === "$" ? "$" : kind === "`" ? s.slice(0, p) : kind === "'" ? s.slice(p) : "");
+        out += c;
+        p += c.length;
+    }
+    return out;
+}
+/** The scalars that fill `s` up to `n`. */
+function cn_fill(s, n, f) {
+    const m = n - cn_strCount(s);
+    if (m <= 0 || f === "")
+        return "";
+    if (!cn_surrogate.test(f))
+        return f.repeat(Math.ceil(m / f.length)).slice(0, m);
+    const scalars = [...f];
+    return f.repeat(Math.trunc(m / scalars.length)) + scalars.slice(0, m % scalars.length).join("");
+}
+export function cn_strPadStart(s, n, f) {
+    return cn_fill(s, n, f) + s;
+}
+export function cn_strPadEnd(s, n, f) {
+    return s + cn_fill(s, n, f);
+}
+export function cn_strRepeat(s, n) {
+    if (n < 0)
+        cn_trap("invalid argument");
+    return s === "" ? "" : s.repeat(n);
+}
 // Array growth (TYP5; targets/typescript.md, section 7.12).
 export function cn_sizeLimit() {
     const error = new RangeError("Invalid array length");
@@ -409,6 +526,8 @@ export function cn_testCheck(condition) {
         cn_trap("test assertion outside a test");
     return condition;
 }
+export function cn_resultOk(value) { return value.kind === "Ok" ? value.value : undefined; }
+export function cn_resultErr(value) { return value.kind === "Err" ? value.error : undefined; }
 /** The opaque immutable failure value (ERR5). */
 export class CnError {
     name;

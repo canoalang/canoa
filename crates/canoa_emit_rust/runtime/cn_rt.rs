@@ -506,6 +506,122 @@ pub fn str_count(s: &str) -> i64 {
     s.chars().count() as i64
 }
 
+/// The byte position of the scalar position `p`, at most the length.
+fn str_byte(s: &str, p: i64) -> usize {
+    s.char_indices().nth(p as usize).map_or(s.len(), |(i, _)| i)
+}
+
+/// `s.at(i)` (STR2): a negative position counts from the end.
+pub fn str_at(s: &str, i: i64) -> Option<char> {
+    if i < 0 {
+        s.chars().rev().nth((-1 - i) as usize)
+    } else {
+        s.chars().nth(i as usize)
+    }
+}
+
+/// `s.slice(a, b)` (STR2).
+pub fn str_slice(s: &str, a: i64, b: i64) -> &str {
+    let n = if a < 0 || b < 0 { str_count(s) } else { 0 };
+    let from = if a < 0 { (n + a).max(0) } else { a };
+    let to = if b < 0 { (n + b).max(0) } else { b };
+    if from >= to {
+        return "";
+    }
+    let rest = &s[str_byte(s, from)..];
+    &rest[..str_byte(rest, to - from)]
+}
+
+pub fn str_index_of(s: &str, t: &str) -> Option<i64> {
+    s.find(t).map(|p| str_count(&s[..p]))
+}
+
+pub fn str_last_index_of(s: &str, t: &str) -> Option<i64> {
+    s.rfind(t).map(|p| str_count(&s[..p]))
+}
+
+pub fn str_split(s: &str, t: &str) -> Vec<String> {
+    if t.is_empty() {
+        trap("invalid argument");
+    }
+    s.split(t).map(String::from).collect()
+}
+
+/// The white space of ECMAScript (STR3), which is not that of `char::is_whitespace`.
+fn is_space(c: char) -> bool {
+    matches!(c, '\u{9}'..='\u{D}' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}'
+        | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}')
+}
+
+pub fn str_trim(s: &str) -> &str {
+    s.trim_matches(is_space)
+}
+
+pub fn str_trim_start(s: &str) -> &str {
+    s.trim_start_matches(is_space)
+}
+
+pub fn str_trim_end(s: &str) -> &str {
+    s.trim_end_matches(is_space)
+}
+
+/// `s.replaceAll(t, r)`: `r` is read with the four patterns of `$` (numbers-and-text, section 10.7).
+pub fn str_replace_all(s: &str, t: &str, r: &str) -> String {
+    if !r.contains('$') {
+        return s.replace(t, r);
+    }
+    let mut out = String::new();
+    let mut end = 0;
+    for (at, _) in s.match_indices(t) {
+        out.push_str(&s[end..at]);
+        end = at + t.len();
+        let mut rest = r;
+        while let Some(p) = rest.find('$') {
+            out.push_str(&rest[..p]);
+            let part = match rest.as_bytes().get(p + 1) {
+                Some(b'$') => Some("$"),
+                Some(b'&') => Some(t),
+                Some(b'`') => Some(&s[..at]),
+                Some(b'\'') => Some(&s[end..]),
+                _ => None,
+            };
+            out.push_str(part.unwrap_or("$"));
+            rest = &rest[p + 1 + usize::from(part.is_some())..];
+        }
+        out.push_str(rest);
+    }
+    out.push_str(&s[end..]);
+    out
+}
+
+/// The scalars that fill `s` up to `n`.
+fn str_fill<'a>(s: &str, n: i64, f: &'a str) -> impl Iterator<Item = char> + 'a {
+    let m = (n - str_count(s)).max(0) as usize;
+    f.chars().cycle().take(m)
+}
+
+pub fn str_pad_start(s: &str, n: i64, f: &str) -> String {
+    let mut out: String = str_fill(s, n, f).collect();
+    out.push_str(s);
+    out
+}
+
+pub fn str_pad_end(s: &str, n: i64, f: &str) -> String {
+    let mut out = String::from(s);
+    out.extend(str_fill(s, n, f));
+    out
+}
+
+pub fn str_repeat(s: &str, n: i64) -> String {
+    if n < 0 {
+        trap("invalid argument");
+    }
+    if s.is_empty() {
+        return String::new();
+    }
+    s.repeat(n as usize)
+}
+
 // ----- Arrays (TYP5; targets/rust.md, sections 8 and 12) -----
 
 /// Collection growth past 2^31 - 1 is a limit, never a catchable trap.

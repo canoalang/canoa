@@ -8,4 +8,85 @@ impl string {
 
   @intrinsic("string.construct")
   fn construct<T extends Display>(value: T): string
+
+  @intrinsic("string.isEmpty") @property
+  fn isEmpty(self): bool
+
+  @intrinsic("string.chars")
+  fn chars(self): char[]
+
+  @intrinsic("string.at")
+  fn at(self, index: int): char?
+
+  @intrinsic("string.slice")
+  fn slice(self, start: int = 0, end?: int): string
+
+  @intrinsic("string.indexOf")
+  fn indexOf(self, search: string): int?
+
+  @intrinsic("string.lastIndexOf")
+  fn lastIndexOf(self, search: string): int?
+
+  @intrinsic("string.includes")
+  fn includes(self, search: string): bool
+
+  @intrinsic("string.startsWith")
+  fn startsWith(self, search: string): bool
+
+  @intrinsic("string.endsWith")
+  fn endsWith(self, search: string): bool
+
+  @intrinsic("string.split")
+  fn split(self, separator: string): string[]
+
+  @intrinsic("string.lines")
+  fn lines(self): string[]
+
+  @intrinsic("string.trim") @view
+  fn trim(self): string
+
+  @intrinsic("string.trimStart")
+  fn trimStart(self): string
+
+  @intrinsic("string.trimEnd")
+  fn trimEnd(self): string
+
+  @intrinsic("string.replaceAll")
+  fn replaceAll(self, search: string, replacement: string): string
+
+  @intrinsic("string.toUpperCase")
+  fn toUpperCase(self): string
+
+  @intrinsic("string.toLowerCase")
+  fn toLowerCase(self): string
+
+  @intrinsic("string.padStart")
+  fn padStart(self, length: int, fill: string = " "): string
+
+  @intrinsic("string.padEnd")
+  fn padEnd(self, length: int, fill: string = " "): string
+
+  @intrinsic("string.repeat")
+  fn repeat(self, count: int): string
+
+  @intrinsic("string.before")
+  fn before(self, search: string): string?
+
+  @intrinsic("string.after")
+  fn after(self, search: string): string?
+
+  @intrinsic("string.beforeLast")
+  fn beforeLast(self, search: string): string?
+
+  @intrinsic("string.afterLast")
+  fn afterLast(self, search: string): string?
+
+  @intrinsic("string.stripPrefix")
+  fn stripPrefix(self, prefix: string): string?
+
+  @intrinsic("string.stripSuffix")
+  fn stripSuffix(self, suffix: string): string?
+
+  @intrinsic("string.splitOnce")
+  fn splitOnce(self, separator: string): [string, string]?
 }

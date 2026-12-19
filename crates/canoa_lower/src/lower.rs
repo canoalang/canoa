@@ -2982,7 +2982,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 intrinsic: Some(ref key),
                 ..
             } = self.ctx.sigs.defs[&def].kind
-            && matches!(key.as_ref(), "map.size" | "set.size")
+            && matches!(key.as_ref(), "map.size" | "set.size" | "string.isEmpty")
         {
             let op = intrinsic(key);
             let receiver = self.expr(receiver, out, false);
@@ -3070,7 +3070,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 intrinsic: Some(ref key),
                 ..
             } = self.ctx.sigs.defs[&def].kind
-            && matches!(key.as_ref(), "map.size" | "set.size")
+            && matches!(key.as_ref(), "map.size" | "set.size" | "string.isEmpty")
         {
             let op = intrinsic(key);
             let receiver = self.expr(receiver, out, false);
@@ -3365,6 +3365,7 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         if operation != Some(i::Intrinsic::CoreAssert)
             && !matches!(key, Some("array.slice" | "array.join"))
+            && !key.is_some_and(|key| key.starts_with("string.") && key != "string.construct")
         {
             for (p_idx, param_sig) in param_sigs
                 .iter()
@@ -3444,6 +3445,7 @@ impl<'a, 'b> Function<'a, 'b> {
         if operation == Some(i::Intrinsic::CoreAssert) {
             values.truncate(1);
         }
+        self.text_defaults(operation, &mut values, origin);
         let div = key == Some("int.div");
         let mut invocation = call(callee_kind, values, div, div);
         if !call_type_args.is_empty() {
@@ -4910,6 +4912,46 @@ impl<'a, 'b> Function<'a, 'b> {
             result
         };
         self.convert_and_store(result, want, store)
+    }
+    /// The arguments that a call of a `string` method leaves out (numbers-and-text, sections 9.2 and
+    /// 10.9). A `null` end of `slice` is the end of the text.
+    fn text_defaults(
+        &mut self,
+        operation: Option<i::Intrinsic>,
+        values: &mut Vec<i::Arg>,
+        origin: i::Origin,
+    ) {
+        let literal = |this: &mut Self, value, ty| {
+            equality::expr(i::ExprKind::Lit(value), this.primitive(ty), origin)
+        };
+        match operation {
+            Some(i::Intrinsic::StringSlice) => {
+                if values.len() == 1 {
+                    let start = literal(self, i::Lit::Int(0), i::Type::Int);
+                    values.push(i::Arg::Value(start));
+                }
+                let last = literal(self, i::Lit::Int(9_007_199_254_740_991), i::Type::Int);
+                if values.len() == 2 {
+                    values.push(i::Arg::Value(last));
+                } else if let Some(i::Arg::Value(end)) = values.get_mut(2)
+                    && matches!(self.ctx.out.types[end.ty], i::Type::Optional(_))
+                {
+                    let ty = last.ty;
+                    *end = equality::expr(
+                        i::ExprKind::Coalesce(Box::new(end.clone()), Box::new(last)),
+                        ty,
+                        origin,
+                    );
+                }
+            }
+            Some(i::Intrinsic::StringPadStart | i::Intrinsic::StringPadEnd)
+                if values.len() == 2 =>
+            {
+                let space = literal(self, i::Lit::Str(" ".into()), i::Type::String);
+                values.push(i::Arg::Value(space));
+            }
+            _ => {}
+        }
     }
     fn enum_raw_value(
         &mut self,
@@ -7166,6 +7208,33 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "int.div" => i::Intrinsic::IntDiv,
         "string.construct" => i::Intrinsic::StringConstruct,
         "string.count" => i::Intrinsic::StringCount,
+        "string.isEmpty" => i::Intrinsic::StringIsEmpty,
+        "string.chars" => i::Intrinsic::StringChars,
+        "string.at" => i::Intrinsic::StringAt,
+        "string.slice" => i::Intrinsic::StringSlice,
+        "string.indexOf" => i::Intrinsic::StringIndexOf,
+        "string.lastIndexOf" => i::Intrinsic::StringLastIndexOf,
+        "string.includes" => i::Intrinsic::StringIncludes,
+        "string.startsWith" => i::Intrinsic::StringStartsWith,
+        "string.endsWith" => i::Intrinsic::StringEndsWith,
+        "string.split" => i::Intrinsic::StringSplit,
+        "string.lines" => i::Intrinsic::StringLines,
+        "string.trim" => i::Intrinsic::StringTrim,
+        "string.trimStart" => i::Intrinsic::StringTrimStart,
+        "string.trimEnd" => i::Intrinsic::StringTrimEnd,
+        "string.replaceAll" => i::Intrinsic::StringReplaceAll,
+        "string.toUpperCase" => i::Intrinsic::StringToUpperCase,
+        "string.toLowerCase" => i::Intrinsic::StringToLowerCase,
+        "string.padStart" => i::Intrinsic::StringPadStart,
+        "string.padEnd" => i::Intrinsic::StringPadEnd,
+        "string.repeat" => i::Intrinsic::StringRepeat,
+        "string.before" => i::Intrinsic::StringBefore,
+        "string.after" => i::Intrinsic::StringAfter,
+        "string.beforeLast" => i::Intrinsic::StringBeforeLast,
+        "string.afterLast" => i::Intrinsic::StringAfterLast,
+        "string.stripPrefix" => i::Intrinsic::StringStripPrefix,
+        "string.stripSuffix" => i::Intrinsic::StringStripSuffix,
+        "string.splitOnce" => i::Intrinsic::StringSplitOnce,
         "array.at" => i::Intrinsic::ArrayAt,
         "array.includes" => i::Intrinsic::ArrayIncludes,
         "array.indexOf" => i::Intrinsic::ArrayIndexOf,

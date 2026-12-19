@@ -3048,11 +3048,58 @@ impl<'a> Body<'a> {
                     panic!("the argument of `string` has a `Display` type")
                 }
             },
+            canoa_ir::text_intrinsics!() => self.text_method(w, key, args),
             Intrinsic::StringCount => {
                 self.operand(w, args[0], Class::Atom);
                 w.text(".unicodeScalars.count");
             }
         }
+    }
+
+    /// A method of `string` (numbers-and-text, sections 9.2 and 10.13). Its result is a `String`.
+    fn text_method(&self, w: &mut CodeWriter, key: Intrinsic, args: &[Operand]) {
+        let (head, tail) = match key {
+            Intrinsic::StringIsEmpty => {
+                self.operand(w, args[0], Class::Atom);
+                return w.text(".isEmpty");
+            }
+            Intrinsic::StringToUpperCase => {
+                self.operand(w, args[0], Class::Atom);
+                return w.text(".uppercased()");
+            }
+            Intrinsic::StringChars => {
+                w.text("Array(");
+                self.operand(w, args[0], Class::Atom);
+                return w.text(".unicodeScalars)");
+            }
+            Intrinsic::StringSlice => ("String(cnStrSlice", ")"),
+            Intrinsic::StringTrim => ("String(cnStrTrim", ")"),
+            Intrinsic::StringTrimStart => ("String(cnStrTrimStart", ")"),
+            Intrinsic::StringTrimEnd => ("String(cnStrTrimEnd", ")"),
+            Intrinsic::StringBefore => ("cnStrBefore", ".map(String.init)"),
+            Intrinsic::StringAfter => ("cnStrAfter", ".map(String.init)"),
+            Intrinsic::StringBeforeLast => ("cnStrBeforeLast", ".map(String.init)"),
+            Intrinsic::StringAfterLast => ("cnStrAfterLast", ".map(String.init)"),
+            Intrinsic::StringStripPrefix => ("cnStrStripPrefix", ".map(String.init)"),
+            Intrinsic::StringStripSuffix => ("cnStrStripSuffix", ".map(String.init)"),
+            Intrinsic::StringSplitOnce => ("cnStrSplitOnce", ""),
+            Intrinsic::StringAt => ("cnStrAt", ""),
+            Intrinsic::StringIndexOf => ("cnStrIndexOf", ""),
+            Intrinsic::StringLastIndexOf => ("cnStrLastIndexOf", ""),
+            Intrinsic::StringIncludes => ("cnStrIncludes", ""),
+            Intrinsic::StringStartsWith => ("cnStrStartsWith", ""),
+            Intrinsic::StringEndsWith => ("cnStrEndsWith", ""),
+            Intrinsic::StringSplit => ("cnStrSplit", ""),
+            Intrinsic::StringLines => ("cnStrLines", ""),
+            Intrinsic::StringReplaceAll => ("cnStrReplaceAll", ""),
+            Intrinsic::StringToLowerCase => ("cnStrLower", ""),
+            Intrinsic::StringPadStart => ("cnStrPadStart", ""),
+            Intrinsic::StringPadEnd => ("cnStrPadEnd", ""),
+            Intrinsic::StringRepeat => ("cnStrRepeat", ""),
+            _ => unreachable!("a method of `string`"),
+        };
+        self.call_form(w, head, args);
+        w.text(tail);
     }
 
     /// `cnIntFromFloat(x.rounded(rule))` (section 6.1).

@@ -546,6 +546,173 @@ fun cnStrCompare(a: String, b: String): Long {
 /** Counts Unicode scalar values, not UTF-16 units (STR2). */
 fun cnStrCount(s: String): Long = s.codePointCount(0, s.length).toLong()
 
+// The methods of `string` by scalars (numbers-and-text, sections 9 and 10).
+
+/** The unit position of the scalar position `p >= 0`, at most the length. */
+private fun cnStrUnit(s: String, p: Long): Int {
+    val n = s.codePointCount(0, s.length)
+    return if (p >= n) s.length else if (n == s.length) p.toInt() else s.offsetByCodePoints(0, p.toInt())
+}
+
+fun cnStrChars(s: String): MutableList<Int> {
+    val out = ArrayList<Int>(s.length)
+    var i = 0
+    while (i < s.length) {
+        val c = s.codePointAt(i)
+        out.add(c)
+        i += Character.charCount(c)
+    }
+    return out
+}
+
+fun cnStrAt(s: String, i: Long): Int? {
+    val p = if (i < 0) cnStrCount(s) + i else i
+    if (p < 0) return null
+    val unit = cnStrUnit(s, p)
+    return if (unit == s.length) null else s.codePointAt(unit)
+}
+
+fun cnStrSlice(s: String, a: Long, b: Long): String {
+    val n = if (a < 0 || b < 0) cnStrCount(s) else 0L
+    val from = if (a < 0) maxOf(n + a, 0L) else a
+    val to = if (b < 0) maxOf(n + b, 0L) else b
+    return if (from >= to) "" else s.substring(cnStrUnit(s, from), cnStrUnit(s, to))
+}
+
+fun cnStrIndexOf(s: String, t: String): Long? {
+    val p = s.indexOf(t)
+    return if (p < 0) null else s.codePointCount(0, p).toLong()
+}
+
+fun cnStrLastIndexOf(s: String, t: String): Long? {
+    val p = s.lastIndexOf(t, s.length) // The default start misses an empty `t` at the end.
+    return if (p < 0) null else s.codePointCount(0, p).toLong()
+}
+
+fun cnStrBefore(s: String, t: String): String? {
+    val p = s.indexOf(t)
+    return if (p < 0) null else s.substring(0, p)
+}
+
+fun cnStrAfter(s: String, t: String): String? {
+    val p = s.indexOf(t)
+    return if (p < 0) null else s.substring(p + t.length)
+}
+
+fun cnStrBeforeLast(s: String, t: String): String? {
+    val p = s.lastIndexOf(t, s.length) // The default start misses an empty `t` at the end.
+    return if (p < 0) null else s.substring(0, p)
+}
+
+fun cnStrAfterLast(s: String, t: String): String? {
+    val p = s.lastIndexOf(t, s.length) // The default start misses an empty `t` at the end.
+    return if (p < 0) null else s.substring(p + t.length)
+}
+
+fun cnStrStripPrefix(s: String, t: String): String? = if (s.startsWith(t)) s.substring(t.length) else null
+
+fun cnStrStripSuffix(s: String, t: String): String? =
+    if (s.endsWith(t)) s.substring(0, s.length - t.length) else null
+
+fun cnStrSplitOnce(s: String, t: String): CnTuple2<String, String>? {
+    val p = s.indexOf(t)
+    return if (p < 0) null else CnTuple2(s.substring(0, p), s.substring(p + t.length))
+}
+
+fun cnStrSplit(s: String, t: String): MutableList<String> {
+    if (t.isEmpty()) cnTrap("invalid argument")
+    val out = ArrayList<String>()
+    var start = 0
+    while (true) {
+        val p = s.indexOf(t, start)
+        if (p < 0) break
+        out.add(s.substring(start, p))
+        start = p + t.length
+    }
+    out.add(s.substring(start))
+    return out
+}
+
+fun cnStrLines(s: String): MutableList<String> {
+    val out = ArrayList<String>()
+    var start = 0
+    while (true) {
+        val p = s.indexOf('\n', start)
+        if (p < 0) break
+        out.add(s.substring(start, if (p > start && s[p - 1] == '\r') p - 1 else p))
+        start = p + 1
+    }
+    if (start < s.length) out.add(s.substring(start))
+    return out
+}
+
+/** The white space of ECMAScript (STR3), which is not that of `Char.isWhitespace`. */
+private fun cnIsSpace(c: Char): Boolean = when (c.code) {
+    in 0x9..0xD, 0x20, 0xA0, 0x1680, in 0x2000..0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF -> true
+    else -> false
+}
+
+fun cnStrTrim(s: String): String = s.trim(::cnIsSpace)
+
+fun cnStrTrimStart(s: String): String = s.trimStart(::cnIsSpace)
+
+fun cnStrTrimEnd(s: String): String = s.trimEnd(::cnIsSpace)
+
+/** `r` is read with the four patterns of `$` (section 10.7). */
+fun cnStrReplaceAll(s: String, t: String, r: String): String {
+    val out = StringBuilder()
+    fun insert(at: Int) {
+        var i = 0
+        while (i < r.length) {
+            val next = if (r[i] == '$' && i + 1 < r.length) r[i + 1] else ' '
+            when (next) {
+                '$' -> out.append('$')
+                '&' -> out.append(t)
+                '`' -> out.append(s, 0, at)
+                '\'' -> out.append(s, at + t.length, s.length)
+                else -> { out.append(r[i]); i-- }
+            }
+            i += 2
+        }
+    }
+    var start = 0
+    if (t.isEmpty()) {
+        while (start < s.length) {
+            insert(start)
+            val c = s.codePointAt(start)
+            out.appendCodePoint(c)
+            start += Character.charCount(c)
+        }
+        insert(start)
+        return out.toString()
+    }
+    while (true) {
+        val p = s.indexOf(t, start)
+        if (p < 0) break
+        out.append(s, start, p)
+        insert(p)
+        start = p + t.length
+    }
+    return out.append(s, start, s.length).toString()
+}
+
+/** The scalars that fill `s` up to `n`. */
+private fun cnStrFill(s: String, n: Long, f: String): String {
+    val m = n - cnStrCount(s)
+    if (m <= 0 || f.isEmpty()) return ""
+    val size = cnStrCount(f)
+    return f.repeat((m / size).toInt()) + f.substring(0, cnStrUnit(f, m % size))
+}
+
+fun cnStrPadStart(s: String, n: Long, f: String): String = cnStrFill(s, n, f) + s
+
+fun cnStrPadEnd(s: String, n: Long, f: String): String = s + cnStrFill(s, n, f)
+
+fun cnStrRepeat(s: String, n: Long): String {
+    if (n < 0) cnTrap("invalid argument")
+    return if (s.isEmpty()) "" else s.repeat(Math.toIntExact(n))
+}
+
 /** A local variable that function values share (VAL7). */
 class CnVar<T>(@JvmField var v: T)
 

@@ -2163,6 +2163,35 @@ impl<'a, 'b> Visitor<'a, 'b> {
             .iter()
             .map(|arg| arg.as_value().expect("validated value argument"))
             .collect::<Vec<_>>();
+        if let Some((parameters, result)) = crate::intrinsic::text_signature(key) {
+            require(
+                args.len() == parameters.len() + 1 && c.type_args.is_empty(),
+                "V3",
+                e.origin,
+            );
+            for (argument, want) in args
+                .iter()
+                .zip([&Type::String].into_iter().chain(parameters))
+            {
+                self.is(argument.ty, want.clone(), argument.origin);
+            }
+            let of = |id: TypeId, want: &Type| self.ir.types[id] == *want;
+            require(
+                match (self.ty(e.ty, e.origin), result) {
+                    (found, TextResult::Plain(want)) => *found == want,
+                    (Type::Optional(inner), TextResult::Optional(want)) => of(*inner, &want),
+                    (Type::Array(inner), TextResult::Array(want)) => of(*inner, &want),
+                    (Type::Optional(inner), TextResult::Pair) => {
+                        matches!(&self.ir.types[*inner], Type::Tuple(parts)
+                            if parts.len() == 2 && parts.iter().all(|part| of(*part, &Type::String)))
+                    }
+                    _ => false,
+                },
+                "V3",
+                e.origin,
+            );
+            return;
+        }
         if key == Intrinsic::IntParse {
             require(args.len() == 1 && c.type_args.is_empty(), "V3", e.origin);
             self.is(args[0].ty, Type::String, args[0].origin);
@@ -2258,6 +2287,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             Intrinsic::CellNew => unreachable!("a cell is handled above"),
             Intrinsic::CoreTestCheck => Type::Bool,
             Intrinsic::CoreTrap => Type::Never,
+            crate::text_intrinsics!() => unreachable!("text method handled above"),
             Intrinsic::IntParse | Intrinsic::ResultOk | Intrinsic::ResultErr => {
                 unreachable!("optional result handled above")
             }

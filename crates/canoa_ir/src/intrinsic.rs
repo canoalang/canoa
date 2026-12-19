@@ -1,6 +1,6 @@
 //! The prelude and `std` functions as intrinsics (`toolchain/ir.md`, section 7).
 
-use crate::TargetSet;
+use crate::{TargetSet, Type};
 
 /// One variant for each key of `language/prelude-and-std.md`, in the order of its appendices. M1 has
 /// the keys of the M1 declaration files (`crates/canoa_check/prelude/`); the variant name follows
@@ -37,6 +37,33 @@ pub enum Intrinsic {
     MathSqrt,
     StringConstruct,
     StringCount,
+    StringIsEmpty,
+    StringChars,
+    StringAt,
+    StringSlice,
+    StringIndexOf,
+    StringLastIndexOf,
+    StringIncludes,
+    StringStartsWith,
+    StringEndsWith,
+    StringSplit,
+    StringLines,
+    StringTrim,
+    StringTrimStart,
+    StringTrimEnd,
+    StringReplaceAll,
+    StringToUpperCase,
+    StringToLowerCase,
+    StringPadStart,
+    StringPadEnd,
+    StringRepeat,
+    StringBefore,
+    StringAfter,
+    StringBeforeLast,
+    StringAfterLast,
+    StringStripPrefix,
+    StringStripSuffix,
+    StringSplitOnce,
     ArrayLength,
     ArrayPush,
     ArrayAt,
@@ -179,6 +206,118 @@ static STRING_COUNT: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     ..global("string.count", &[], Effect::Pure)
 };
+
+/// A method of `string` besides `count` (STR3).
+const fn text(key: &'static str, params: &'static [ParamInfo], effect: Effect) -> IntrinsicInfo {
+    IntrinsicInfo {
+        receiver: true,
+        ..global(key, params, effect)
+    }
+}
+static STRING_IS_EMPTY: IntrinsicInfo = text("string.isEmpty", &[], Effect::Pure);
+static STRING_CHARS: IntrinsicInfo = text("string.chars", &[], Effect::Pure);
+static STRING_AT: IntrinsicInfo = text("string.at", &[PLAIN], Effect::Pure);
+static STRING_SLICE: IntrinsicInfo = text("string.slice", &[PLAIN, PLAIN], Effect::Pure);
+static STRING_INDEX_OF: IntrinsicInfo = text("string.indexOf", &[PLAIN], Effect::Pure);
+static STRING_LAST_INDEX_OF: IntrinsicInfo = text("string.lastIndexOf", &[PLAIN], Effect::Pure);
+static STRING_INCLUDES: IntrinsicInfo = text("string.includes", &[PLAIN], Effect::Pure);
+static STRING_STARTS_WITH: IntrinsicInfo = text("string.startsWith", &[PLAIN], Effect::Pure);
+static STRING_ENDS_WITH: IntrinsicInfo = text("string.endsWith", &[PLAIN], Effect::Pure);
+static STRING_SPLIT: IntrinsicInfo = text("string.split", &[PLAIN], Effect::MayTrap);
+static STRING_LINES: IntrinsicInfo = text("string.lines", &[], Effect::Pure);
+static STRING_TRIM: IntrinsicInfo = text("string.trim", &[], Effect::Pure);
+static STRING_TRIM_START: IntrinsicInfo = text("string.trimStart", &[], Effect::Pure);
+static STRING_TRIM_END: IntrinsicInfo = text("string.trimEnd", &[], Effect::Pure);
+static STRING_REPLACE_ALL: IntrinsicInfo = text("string.replaceAll", &[PLAIN, PLAIN], Effect::Pure);
+static STRING_TO_UPPER_CASE: IntrinsicInfo = text("string.toUpperCase", &[], Effect::Pure);
+static STRING_TO_LOWER_CASE: IntrinsicInfo = text("string.toLowerCase", &[], Effect::Pure);
+static STRING_PAD_START: IntrinsicInfo = text("string.padStart", &[PLAIN, PLAIN], Effect::Pure);
+static STRING_PAD_END: IntrinsicInfo = text("string.padEnd", &[PLAIN, PLAIN], Effect::Pure);
+static STRING_REPEAT: IntrinsicInfo = text("string.repeat", &[PLAIN], Effect::MayTrap);
+static STRING_BEFORE: IntrinsicInfo = text("string.before", &[PLAIN], Effect::Pure);
+static STRING_AFTER: IntrinsicInfo = text("string.after", &[PLAIN], Effect::Pure);
+static STRING_BEFORE_LAST: IntrinsicInfo = text("string.beforeLast", &[PLAIN], Effect::Pure);
+static STRING_AFTER_LAST: IntrinsicInfo = text("string.afterLast", &[PLAIN], Effect::Pure);
+static STRING_STRIP_PREFIX: IntrinsicInfo = text("string.stripPrefix", &[PLAIN], Effect::Pure);
+static STRING_STRIP_SUFFIX: IntrinsicInfo = text("string.stripSuffix", &[PLAIN], Effect::Pure);
+static STRING_SPLIT_ONCE: IntrinsicInfo = text("string.splitOnce", &[PLAIN], Effect::Pure);
+
+/// The patterns of the intrinsics that [`text_signature`] describes.
+#[macro_export]
+macro_rules! text_intrinsics {
+    () => {
+        $crate::Intrinsic::StringIsEmpty
+            | $crate::Intrinsic::StringChars
+            | $crate::Intrinsic::StringAt
+            | $crate::Intrinsic::StringSlice
+            | $crate::Intrinsic::StringIndexOf
+            | $crate::Intrinsic::StringLastIndexOf
+            | $crate::Intrinsic::StringIncludes
+            | $crate::Intrinsic::StringStartsWith
+            | $crate::Intrinsic::StringEndsWith
+            | $crate::Intrinsic::StringSplit
+            | $crate::Intrinsic::StringLines
+            | $crate::Intrinsic::StringTrim
+            | $crate::Intrinsic::StringTrimStart
+            | $crate::Intrinsic::StringTrimEnd
+            | $crate::Intrinsic::StringReplaceAll
+            | $crate::Intrinsic::StringToUpperCase
+            | $crate::Intrinsic::StringToLowerCase
+            | $crate::Intrinsic::StringPadStart
+            | $crate::Intrinsic::StringPadEnd
+            | $crate::Intrinsic::StringRepeat
+            | $crate::Intrinsic::StringBefore
+            | $crate::Intrinsic::StringAfter
+            | $crate::Intrinsic::StringBeforeLast
+            | $crate::Intrinsic::StringAfterLast
+            | $crate::Intrinsic::StringStripPrefix
+            | $crate::Intrinsic::StringStripSuffix
+            | $crate::Intrinsic::StringSplitOnce
+    };
+}
+
+/// What a method of `string` takes after the receiver and gives.
+pub fn text_signature(key: Intrinsic) -> Option<(&'static [Type], TextResult)> {
+    const S: Type = Type::String;
+    const I: Type = Type::Int;
+    Some(match key {
+        Intrinsic::StringIsEmpty => (&[], TextResult::Plain(Type::Bool)),
+        Intrinsic::StringChars => (&[], TextResult::Array(Type::Char)),
+        Intrinsic::StringAt => (&[I], TextResult::Optional(Type::Char)),
+        Intrinsic::StringSlice => (&[I, I], TextResult::Plain(S)),
+        Intrinsic::StringIndexOf | Intrinsic::StringLastIndexOf => (&[S], TextResult::Optional(I)),
+        Intrinsic::StringIncludes | Intrinsic::StringStartsWith | Intrinsic::StringEndsWith => {
+            (&[S], TextResult::Plain(Type::Bool))
+        }
+        Intrinsic::StringSplit => (&[S], TextResult::Array(S)),
+        Intrinsic::StringLines => (&[], TextResult::Array(S)),
+        Intrinsic::StringTrim
+        | Intrinsic::StringTrimStart
+        | Intrinsic::StringTrimEnd
+        | Intrinsic::StringToUpperCase
+        | Intrinsic::StringToLowerCase => (&[], TextResult::Plain(S)),
+        Intrinsic::StringReplaceAll => (&[S, S], TextResult::Plain(S)),
+        Intrinsic::StringPadStart | Intrinsic::StringPadEnd => (&[I, S], TextResult::Plain(S)),
+        Intrinsic::StringRepeat => (&[I], TextResult::Plain(S)),
+        Intrinsic::StringBefore
+        | Intrinsic::StringAfter
+        | Intrinsic::StringBeforeLast
+        | Intrinsic::StringAfterLast
+        | Intrinsic::StringStripPrefix
+        | Intrinsic::StringStripSuffix => (&[S], TextResult::Optional(S)),
+        Intrinsic::StringSplitOnce => (&[S], TextResult::Pair),
+        _ => return None,
+    })
+}
+
+/// The result type of a method of `string`.
+pub enum TextResult {
+    Plain(Type),
+    Optional(Type),
+    Array(Type),
+    /// `[string, string]?`
+    Pair,
+}
 
 static ARRAY_JOIN: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
@@ -519,6 +658,33 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::MathSqrt => &MATH_SQRT,
         Intrinsic::StringConstruct => &STRING_CONSTRUCT,
         Intrinsic::StringCount => &STRING_COUNT,
+        Intrinsic::StringIsEmpty => &STRING_IS_EMPTY,
+        Intrinsic::StringChars => &STRING_CHARS,
+        Intrinsic::StringAt => &STRING_AT,
+        Intrinsic::StringSlice => &STRING_SLICE,
+        Intrinsic::StringIndexOf => &STRING_INDEX_OF,
+        Intrinsic::StringLastIndexOf => &STRING_LAST_INDEX_OF,
+        Intrinsic::StringIncludes => &STRING_INCLUDES,
+        Intrinsic::StringStartsWith => &STRING_STARTS_WITH,
+        Intrinsic::StringEndsWith => &STRING_ENDS_WITH,
+        Intrinsic::StringSplit => &STRING_SPLIT,
+        Intrinsic::StringLines => &STRING_LINES,
+        Intrinsic::StringTrim => &STRING_TRIM,
+        Intrinsic::StringTrimStart => &STRING_TRIM_START,
+        Intrinsic::StringTrimEnd => &STRING_TRIM_END,
+        Intrinsic::StringReplaceAll => &STRING_REPLACE_ALL,
+        Intrinsic::StringToUpperCase => &STRING_TO_UPPER_CASE,
+        Intrinsic::StringToLowerCase => &STRING_TO_LOWER_CASE,
+        Intrinsic::StringPadStart => &STRING_PAD_START,
+        Intrinsic::StringPadEnd => &STRING_PAD_END,
+        Intrinsic::StringRepeat => &STRING_REPEAT,
+        Intrinsic::StringBefore => &STRING_BEFORE,
+        Intrinsic::StringAfter => &STRING_AFTER,
+        Intrinsic::StringBeforeLast => &STRING_BEFORE_LAST,
+        Intrinsic::StringAfterLast => &STRING_AFTER_LAST,
+        Intrinsic::StringStripPrefix => &STRING_STRIP_PREFIX,
+        Intrinsic::StringStripSuffix => &STRING_STRIP_SUFFIX,
+        Intrinsic::StringSplitOnce => &STRING_SPLIT_ONCE,
         Intrinsic::ArrayLength => &ARRAY_LENGTH,
         Intrinsic::ArrayPush => &ARRAY_PUSH,
         Intrinsic::ArrayAt => &ARRAY_AT,
@@ -573,7 +739,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 74] = [
+    const ALL: [Intrinsic; 101] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -602,6 +768,33 @@ mod tests {
         I::MathSqrt,
         I::StringConstruct,
         I::StringCount,
+        I::StringIsEmpty,
+        I::StringChars,
+        I::StringAt,
+        I::StringSlice,
+        I::StringIndexOf,
+        I::StringLastIndexOf,
+        I::StringIncludes,
+        I::StringStartsWith,
+        I::StringEndsWith,
+        I::StringSplit,
+        I::StringLines,
+        I::StringTrim,
+        I::StringTrimStart,
+        I::StringTrimEnd,
+        I::StringReplaceAll,
+        I::StringToUpperCase,
+        I::StringToLowerCase,
+        I::StringPadStart,
+        I::StringPadEnd,
+        I::StringRepeat,
+        I::StringBefore,
+        I::StringAfter,
+        I::StringBeforeLast,
+        I::StringAfterLast,
+        I::StringStripPrefix,
+        I::StringStripSuffix,
+        I::StringSplitOnce,
         I::ArrayLength,
         I::ArrayPush,
         I::ArrayAt,
@@ -679,6 +872,33 @@ mod tests {
                 I::ErrorMessage,
                 I::IntDiv,
                 I::StringCount,
+                I::StringIsEmpty,
+                I::StringChars,
+                I::StringAt,
+                I::StringSlice,
+                I::StringIndexOf,
+                I::StringLastIndexOf,
+                I::StringIncludes,
+                I::StringStartsWith,
+                I::StringEndsWith,
+                I::StringSplit,
+                I::StringLines,
+                I::StringTrim,
+                I::StringTrimStart,
+                I::StringTrimEnd,
+                I::StringReplaceAll,
+                I::StringToUpperCase,
+                I::StringToLowerCase,
+                I::StringPadStart,
+                I::StringPadEnd,
+                I::StringRepeat,
+                I::StringBefore,
+                I::StringAfter,
+                I::StringBeforeLast,
+                I::StringAfterLast,
+                I::StringStripPrefix,
+                I::StringStripSuffix,
+                I::StringSplitOnce,
                 I::ArrayLength,
                 I::ArrayPush,
                 I::ArrayAt,

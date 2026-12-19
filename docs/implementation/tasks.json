@@ -867,6 +867,7 @@
       "id": "M2-17",
       "phase": "M2",
       "title": "Implement integer parsing and interval optimizations",
+      "progress": "`int.parse` and its edge table run on the four targets. L8, the proofs and the benchmarks remain.",
       "repo": "canoa",
       "depends_on": [
         "M2-16"
@@ -976,6 +977,7 @@
       "id": "M3-02",
       "phase": "M3",
       "title": "Complete Unicode text, char and Bytes",
+      "progress": "The 28 methods of `string` run on the four targets by scalars, with the tables of numbers-and-text 9 and 10 as their case (run/text/string-methods), the traps of `split` and `repeat`, and `ts-string-split-empty` and the position and limit rows of SYN14 (check/string-calls.cn). A text result is an owned string on every target: the view of `trim` and the borrowed append forms remain. `char` members, `Bytes`, `fromUtf8`, `TextWriter`, foreign surrogates, L7 and the benchmarks remain.",
       "repo": "canoa",
       "depends_on": [
         "M3-01"

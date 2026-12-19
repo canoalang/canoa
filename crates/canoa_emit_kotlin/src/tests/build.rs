@@ -215,6 +215,7 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         | Intrinsic::FloatInfinity
         | Intrinsic::MathSqrt => FLOAT,
         Intrinsic::StringConstruct | Intrinsic::ArrayJoin => STRING,
+        canoa_ir::text_intrinsics!() => panic!("a text method gives its own result type"),
         Intrinsic::MapHas | Intrinsic::MapDelete | Intrinsic::SetHas | Intrinsic::SetDelete => BOOL,
         Intrinsic::MapConstruct
         | Intrinsic::MapConstructEntries

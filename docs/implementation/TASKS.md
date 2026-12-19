@@ -566,6 +566,8 @@ Verification · rust, feature, differential
 - [ ] All four targets pass the three index-rule cases and parsing limits. Scaled and side-effecting counterexamples retain checks.
 - [ ] Numeric kernels match the references and meet the specified budgets.
 
+Progress · `int.parse` and its edge table run on the four targets. L8, the proofs and the benchmarks remain.
+
 Verification · rust, feature, differential
 
 ### M2-18 · Audit M2 parity and performance
@@ -625,6 +627,8 @@ Verification · rust, feature
 
 - [ ] The same samples produce the specified bytes or errors everywhere. Copied buffers remain independent.
 - [ ] Record text-scan and builder results against the reference.
+
+Progress · The 28 methods of `string` run on the four targets by scalars, with the tables of numbers-and-text 9 and 10 as their case (run/text/string-methods), the traps of `split` and `repeat`, and `ts-string-split-empty` and the position and limit rows of SYN14 (check/string-calls.cn). A text result is an owned string on every target: the view of `trim` and the borrowed append forms remain. `char` members, `Bytes`, `fromUtf8`, `TextWriter`, foreign surrogates, L7 and the benchmarks remain.
 
 Verification · rust, feature
 
