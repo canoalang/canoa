@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::fmt::Write as _;
 
-use canoa_base::{Fixed, FxHashSet, Idx};
+use canoa_base::{CfgExpr, CfgName, Fixed, FxHashSet, Idx, Platform};
 use canoa_ir::{
     Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
     FileIr, Func, Import, ImportName, Intrinsic, Item, ItemKind, ItemRef, LabelId, Lit, Local,
@@ -19,14 +19,20 @@ use canoa_ir::{
 pub(crate) const UNIT: &str = "    ";
 
 /// The output file of one module at `path`, and whether the module names the runtime.
-pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions, path: String) -> (OutputFile, bool) {
+pub(crate) fn print_module(
+    ir: &FileIr,
+    options: &EmitOptions,
+    path: String,
+) -> (OutputFile, bool, bool) {
     let uses_runtime = Cell::new(false);
+    let native_if = Cell::new(false);
     let keys = ir.key_parameters();
     let module = Module {
         keys: &keys,
         ir,
         options,
         uses_runtime: &uses_runtime,
+        native_if: &native_if,
         type_params: &[],
         shadowed_types: ir
             .decls
@@ -44,7 +50,7 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions, path: String) -> 
     module.write(&mut CodeWriter::new(UNIT));
     let mut w = CodeWriter::new(UNIT);
     module.write(&mut w);
-    (w.finish(path.into()), module.uses_runtime.get())
+    (w.finish(path.into()), uses_runtime.get(), native_if.get())
 }
 
 /// Exactly the head printed in a module, without its body.
@@ -57,6 +63,7 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
         ir,
         options: &options,
         uses_runtime: &used,
+        native_if: &used,
         type_params: &func.type_params,
         shadowed_types: FxHashSet::default(),
     };
@@ -294,6 +301,8 @@ struct Module<'a> {
     options: &'a EmitOptions,
     /// The module names `cn_rt`.
     uses_runtime: &'a Cell<bool>,
+    /// The module holds a native condition.
+    native_if: &'a Cell<bool>,
     type_params: &'a [canoa_ir::TypeParam],
     keys: &'a [FxHashSet<u32>],
     shadowed_types: FxHashSet<&'a str>,
@@ -443,6 +452,7 @@ impl Module<'_> {
                     ir: self.ir,
                     options: self.options,
                     uses_runtime: self.uses_runtime,
+                    native_if: self.native_if,
                     shadowed_types: self.shadowed_types.clone(),
                     type_params: &func.type_params,
                 };
@@ -1346,7 +1356,9 @@ impl<'a> Body<'a> {
                     | StmtKind::While { body, .. }
                     | StmtKind::Scope(body)
                     | StmtKind::Labeled { body, .. } => blocks.push(body),
-                    StmtKind::If { then, els, .. } => blocks.extend([then, els]),
+                    StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
+                        blocks.extend([then, els])
+                    }
                     _ => {}
                 }
             }
@@ -1702,6 +1714,29 @@ impl<'a> Body<'a> {
                     .map(|arm| (&arm.pattern, arm.guard.as_ref(), Some(&arm.body), None)),
             ),
             StmtKind::If { cond, then, els } => self.if_stmt(w, cond, then, els),
+            StmtKind::NativeIf { cond, then, els } => {
+                self.m.native_if.set(true);
+                let mut branch = |cond: &CfgExpr, body: &Block, first: bool| {
+                    if body.stmts.is_empty() {
+                        return;
+                    }
+                    if !first {
+                        w.newline();
+                    }
+                    w.text(&format!("#[cfg({})] ", condition(cond)));
+                    match body.stmts.as_slice() {
+                        [
+                            Stmt {
+                                kind: StmtKind::Scope(body),
+                                ..
+                            },
+                        ] => self.block(w, body),
+                        _ => self.block(w, body),
+                    }
+                };
+                branch(cond, then, true);
+                branch(&cond.negated(), els, then.stmts.is_empty());
+            }
             StmtKind::While { label, cond, body } => {
                 self.label(w, *label);
                 // The native unconditional loop avoids the while_true lint.
@@ -4709,6 +4744,27 @@ fn moves_unwrapped(e: &Expr) -> bool {
         place: Place { root: Root::Local(_), steps },
         how: Use::Store(StoreMark::Move),
     } if matches!(steps[..], [canoa_ir::Step::Unwrap { .. }]))
+}
+
+/// A condition of `#[cfg(...)]` (interop, section 7.2).
+pub(crate) fn condition(cond: &CfgExpr) -> String {
+    match cond {
+        CfgExpr::Name(CfgName::Platform(platform)) => {
+            let system = match platform {
+                Platform::Ios => "ios",
+                Platform::Macos => "macos",
+                Platform::Linux => "linux",
+                Platform::Windows => "windows",
+                _ => unreachable!("Canoa resolves the other names"),
+            };
+            format!("target_os = \"{system}\"")
+        }
+        CfgExpr::Name(CfgName::Debug) => "debug_assertions".into(),
+        CfgExpr::Not(a) => format!("not({})", condition(a)),
+        CfgExpr::And(a, b) => format!("all({}, {})", condition(a), condition(b)),
+        CfgExpr::Or(a, b) => format!("any({}, {})", condition(a), condition(b)),
+        _ => unreachable!("a native condition holds names"),
+    }
 }
 
 #[cfg(test)]

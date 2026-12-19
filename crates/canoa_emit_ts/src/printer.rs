@@ -1829,6 +1829,7 @@ impl<'a> Printer<'a> {
                 self.label(w, fx, Some(*label));
                 self.block(w, fx, body);
             }
+            StmtKind::NativeIf { .. } => unreachable!("Canoa resolves every condition"),
             StmtKind::Scope(block) => self.block(w, fx, block),
         });
     }

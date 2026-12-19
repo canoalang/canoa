@@ -1149,6 +1149,7 @@ impl Printer<'_> {
                     body,
                 );
             }
+            StmtKind::NativeIf { .. } => unreachable!("Canoa resolves every condition"),
             StmtKind::Scope(block) => {
                 w.text("when { else -> ");
                 self.block(w, fx, block);

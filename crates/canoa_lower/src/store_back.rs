@@ -273,7 +273,9 @@ fn completes(body: &Block) -> bool {
         .last()
         .is_none_or(|statement| match &statement.kind {
             StmtKind::Return(_) | StmtKind::Unreachable => false,
-            StmtKind::If { then, els, .. } => completes(then) || completes(els),
+            StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
+                completes(then) || completes(els)
+            }
             StmtKind::Scope(body) => completes(body),
             StmtKind::Match { arms, .. } => arms.iter().any(|arm| completes(&arm.body)),
             _ => true,
@@ -297,7 +299,7 @@ fn blocks(body: &mut Block, visit: &mut impl FnMut(&mut Block)) {
                     blocks(&mut arm.body, visit);
                 }
             }
-            StmtKind::If { then, els, .. } => {
+            StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
                 blocks(then, visit);
                 blocks(els, visit);
             }

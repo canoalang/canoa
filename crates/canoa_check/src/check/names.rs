@@ -155,7 +155,12 @@ impl Names<'_> {
                     self.block(&body, scopes, false);
                     scopes.pop();
                 }
-                Stmt::CfgIf { .. } => {}
+                Stmt::CfgIf {
+                    then, otherwise, ..
+                } => {
+                    self.block(&then, scopes, true);
+                    self.block(&otherwise, scopes, true);
+                }
             }
         }
         if nested {

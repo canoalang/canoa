@@ -1,0 +1,11 @@
+true
+true
+0
+7
+6
+{ text: "NOTE", size: 2 }
+{ text: "note", size: 2 }
+inner
+outer kept
+small
+5

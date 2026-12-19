@@ -445,6 +445,27 @@ fn swift_legalization_must_remove_expression_exits() {
     validate(&ir);
 }
 
+fn native_condition(target: canoa_base::Target) {
+    let mut ir = sample();
+    function(&mut ir).body.stmts.insert(
+        0,
+        stmt(StmtKind::NativeIf {
+            cond: canoa_base::CfgExpr::Name(canoa_base::CfgName::Debug),
+            then: Block::default(),
+            els: Block::default(),
+        }),
+    );
+    assert!(dump(&ir).contains("native_if debug {"));
+    validate(&ir);
+    ir.legal_for = Some(target);
+    validate(&ir);
+}
+#[test]
+#[should_panic(expected = "V10")]
+fn only_swift_and_rust_keep_a_native_condition() {
+    native_condition(canoa_base::Target::Kotlin);
+}
+
 pub(super) fn optional_proof_ir() -> (FileIr, TypeId) {
     let mut ir = sample();
     let optional = ir.types.push(Type::Optional(INT));

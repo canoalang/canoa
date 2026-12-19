@@ -903,6 +903,20 @@ impl Dump<'_> {
                         out.push_str(&format!("{}}}", "  ".repeat(depth)));
                     }
                 }
+                StmtKind::NativeIf { cond, then, els } => {
+                    out.push_str(&format!(
+                        "native_if {cond} {{
+"
+                    ));
+                    self.block(then, depth + 1, out);
+                    out.push_str(&format!(
+                        "{}}} else {{
+",
+                        "  ".repeat(depth)
+                    ));
+                    self.block(els, depth + 1, out);
+                    out.push_str(&format!("{}}}", "  ".repeat(depth)));
+                }
                 StmtKind::While { label, cond, body } => {
                     if let Some(l) = label {
                         out.push_str(&format!("{}: ", self.label(*l)));

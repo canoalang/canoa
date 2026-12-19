@@ -35,7 +35,8 @@ fn trim(
 ) -> bool {
     let mut kept = Vec::new();
     let mut ended = false;
-    for mut statement in std::mem::take(&mut body.stmts) {
+    let mut rest = std::mem::take(&mut body.stmts).into_iter();
+    while let Some(mut statement) = rest.next() {
         for value in statement_values_mut(&mut statement) {
             expr_blocks_mut(value, &mut |body| {
                 trim(body, types, quiet, loops);
@@ -68,6 +69,7 @@ fn trim(
             ended = true;
             break;
         }
+        let native = matches!(statement.kind, StmtKind::NativeIf { .. });
         ended = match &mut statement.kind {
             StmtKind::Match { arms, .. } => {
                 let mut all_leave = true;
@@ -82,9 +84,17 @@ fn trim(
                 }
                 all_leave
             }
-            StmtKind::If { then, els, .. } => {
+            StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
                 let left = trim(then, types, quiet, loops);
                 let right = trim(els, types, quiet, loops);
+                // The code after a native branch that leaves belongs to the other branch.
+                if native && left != right {
+                    let completing = if left { els } else { then };
+                    completing.stmts.extend(rest.by_ref());
+                    trim(completing, types, quiet, loops);
+                    kept.push(statement);
+                    break;
+                }
                 left && right
             }
             StmtKind::Labeled { label, body } => {
@@ -332,7 +342,7 @@ pub(crate) fn has_exit_match(body: &Block, types: &IdVec<TypeId, Type>) -> bool 
             return true;
         }
         match &stmt.kind {
-            StmtKind::If { then, els, .. } => {
+            StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
                 has_exit_match(then, types) || has_exit_match(els, types)
             }
             StmtKind::Scope(body)

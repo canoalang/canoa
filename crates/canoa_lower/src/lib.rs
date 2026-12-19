@@ -11,8 +11,10 @@ mod matching;
 mod never;
 mod store_back;
 
-use canoa_base::{CfgExpr, FileId, Platform, Target};
-use canoa_check::{DeclIndex, Facts, FactsView, FileHir, FileTypes, Signatures};
+use canoa_base::{CfgExpr, CfgName, FileId, Platform, Target};
+use canoa_check::{
+    BodyId, DeclIndex, Facts, FactsView, FileHir, FileTypes, Signatures, Stmt, StmtId,
+};
 use canoa_ir::{FileIr, LowerOptions};
 
 pub use caps::*;
@@ -35,8 +37,44 @@ pub enum Branch {
 
 /// One entry for each import, item and statement under `#if`, in source order (`language/interop.md`, section 7.2).
 pub fn branches(hir: &FileHir, config: &LowerConfig) -> Vec<Branch> {
-    let _ = (hir, config);
-    Vec::new()
+    let known = |name: CfgName| match name {
+        CfgName::Target(target) => Some(target == config.target),
+        CfgName::Debug => config.debug,
+        CfgName::Platform(platform) => match config.target {
+            // The native build of Swift and Rust resolves the system.
+            Target::Swift | Target::Rust
+                if matches!(
+                    platform,
+                    Platform::Ios | Platform::Macos | Platform::Linux | Platform::Windows
+                ) =>
+            {
+                None
+            }
+            _ => Some(Some(platform) == config.platform),
+        },
+    };
+    conditional_statements(hir)
+        .map(|(_, _, cond)| match cond.resolve(&known) {
+            CfgExpr::True => Branch::First,
+            CfgExpr::False => Branch::Second,
+            cond => Branch::Native(cond),
+        })
+        .collect()
+}
+
+/// The `#if` statements of a file, in the order of the branch list.
+pub(crate) fn conditional_statements(
+    hir: &FileHir,
+) -> impl Iterator<Item = (BodyId, StmtId, &CfgExpr)> {
+    hir.bodies.iter().flat_map(|(body, content)| {
+        content
+            .stmts
+            .iter()
+            .filter_map(move |(id, stmt)| match stmt {
+                Stmt::CfgIf { cond, .. } => Some((body, id, cond)),
+                _ => None,
+            })
+    })
 }
 
 /// Step 5: HIR, types, control-flow graphs and facts to IR with ownership. Sugar is rewritten here.
@@ -52,8 +90,9 @@ pub fn lower(
     branches: &[Branch],
     options: &LowerOptions,
 ) -> FileIr {
-    let _ = branches;
-    lower::lower(file, module, hir, types, signatures, facts, options)
+    lower::lower(
+        file, module, hir, types, signatures, facts, branches, options,
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -920,6 +920,8 @@ Verification · lab
 - [ ] Each native output contains only selected code. An unavailable symbol has a Canoa diagnostic and correct configuration.
 - [ ] Compare separate builds, a combined build and a target switch in watch.
 
+Progress · Partial local implementation: `#if` in a block keeps the branch of each build over targets, platforms and `debug`. Swift and Rust keep conditions over systems and `debug` as `#if` and `#[cfg(...)]`, and the code after a branch that leaves moves to the other branch (run/syntax/conditional-blocks, check/syntax-conditional-blocks.cn). `#if` around imports and declarations and inside `impl`, availability over configurations, and the CRM-shaped client and server modules remain outstanding.
+
 Verification · rust, feature
 
 ### M5-04 · Implement native async and tasks

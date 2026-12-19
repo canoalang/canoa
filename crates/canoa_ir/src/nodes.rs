@@ -1,7 +1,7 @@
 //! The IR of one module (`toolchain/ir.md`, section 4), for the language of M1. Each type has the shape
 //! that the chapter gives it; a later step adds the fields and variants of its forms.
 
-use canoa_base::{Diagnostic, Fixed, FxHashSet, IdVec, Idx, Span, Target};
+use canoa_base::{CfgExpr, Diagnostic, Fixed, FxHashSet, IdVec, Idx, Span, Target};
 
 use crate::{DeclId, Intrinsic, ItemId, LabelId, LocalId, OtherId, ShapeId, TypeId};
 
@@ -1129,6 +1129,12 @@ pub enum StmtKind {
         arms: Vec<Arm>,
         consumed: bool,
     },
+    /// The branch that the native condition chooses when Swift or Rust compiles (FFI4).
+    NativeIf {
+        cond: NativeCond,
+        then: Block,
+        els: Block,
+    },
     While {
         label: Option<LabelId>,
         cond: Expr,
@@ -1154,6 +1160,10 @@ pub enum StmtKind {
     /// A point that no execution reaches.
     Unreachable,
 }
+
+/// The condition that stays for the native build of Swift and Rust: the names
+/// `Platform(Ios | Macos | Linux | Windows)` and `Debug` only (FFI4).
+pub type NativeCond = CfgExpr;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LoopBinding {

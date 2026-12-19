@@ -2,8 +2,9 @@
 use canoa_base::{FxHashSet, IdVec};
 use canoa_ir::*;
 
-pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
-    let own: Vec<_> = ir
+/// The cells of this file and of the others that hold a constant.
+fn constants(ir: &FileIr) -> (Vec<bool>, Vec<bool>) {
+    let own = ir
         .items
         .iter()
         .map(|item| {
@@ -17,11 +18,65 @@ pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
             )
         })
         .collect();
-    let others: Vec<_> = ir
+    let others = ir
         .others
         .iter()
         .map(|(_, item)| matches!(item.kind, OtherKind::State { constant: true, .. }))
         .collect();
+    (own, others)
+}
+
+/// A dropped branch, and the code after a kept one that leaves, take their locals with them (ir, section 3.2).
+pub(crate) fn drop_unreached(ir: &mut FileIr) {
+    trim(ir);
+    for item in &mut ir.items {
+        let (body, locals) = match &mut item.kind {
+            ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
+                (&func.body, &mut func.locals)
+            }
+            ItemKind::State(StateCell {
+                init: StateInit::Lazy(body),
+                locals,
+                ..
+            }) => (&*body, locals),
+            _ => continue,
+        };
+        let mut read = vec![false; locals.len()];
+        read_block(body, &mut |local| read[local.0 as usize] = true);
+        for (local, read) in read.into_iter().enumerate() {
+            locals[LocalId(local as u32)].unused = !read;
+        }
+    }
+}
+
+/// Row 21: no statement stays after one that does not complete.
+pub(crate) fn trim(ir: &mut FileIr) {
+    let (own, others) = constants(ir);
+    let quiet = Quiet {
+        types: &ir.types,
+        own,
+        others,
+    };
+    for item in &mut ir.items {
+        let body = match &mut item.kind {
+            ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
+                &mut func.body
+            }
+            ItemKind::State(StateCell {
+                init: StateInit::Lazy(body),
+                ..
+            }) => body,
+            _ => continue,
+        };
+        crate::never::block(body, &ir.types, &quiet);
+    }
+}
+
+pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
+    if trim_never {
+        trim(ir);
+    }
+    let (own, others) = constants(ir);
     let quiet = Quiet {
         types: &ir.types,
         own,
@@ -31,9 +86,6 @@ pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
     for item in &mut ir.items {
         match &mut item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
-                if trim_never {
-                    crate::never::block(&mut func.body, &ir.types, &quiet);
-                }
                 let protected = func.native_mut().into_iter().collect();
                 clean(
                     &mut func.body,
@@ -46,9 +98,6 @@ pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
             }
             ItemKind::State(state) => {
                 if let StateInit::Lazy(body) = &mut state.init {
-                    if trim_never {
-                        crate::never::block(body, &ir.types, &quiet);
-                    }
                     clean(
                         body,
                         &mut state.locals,
@@ -178,7 +227,9 @@ fn clean(
                 | StmtKind::While { body, .. }
                 | StmtKind::Scope(body)
                 | StmtKind::Labeled { body, .. } => blocks.push(body),
-                StmtKind::If { then, els, .. } => blocks.extend([then, els]),
+                StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
+                    blocks.extend([then, els])
+                }
                 StmtKind::Match { arms, .. } => {
                     for arm in arms {
                         blocks.push(&arm.body);
@@ -364,7 +415,7 @@ impl Changes {
                     }
                     self.initialize(*local);
                 }
-                StmtKind::If { then, els, .. } => {
+                StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
                     let checkpoint = self.journal.len();
                     let a = self.block(then, locals, types);
                     let then_changes = self.rollback(checkpoint);
@@ -504,7 +555,9 @@ fn breaks_to(body: &Block, label: LabelId) -> bool {
             | StmtKind::While { body, .. }
             | StmtKind::ForRange { body, .. }
             | StmtKind::ForEach { body, .. } => breaks_to(body, label),
-            StmtKind::If { then, els, .. } => breaks_to(then, label) || breaks_to(els, label),
+            StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
+                breaks_to(then, label) || breaks_to(els, label)
+            }
             StmtKind::Match { arms, .. } => arms.iter().any(|arm| {
                 arm.guard
                     .as_ref()
@@ -537,7 +590,7 @@ fn strip_labels(body: &mut Block, locals: &IdVec<LocalId, Local>) {
                     strip_labels(&mut arm.body, locals);
                 }
             }
-            StmtKind::If { then, els, .. } => {
+            StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
                 strip_labels(then, locals);
                 strip_labels(els, locals);
             }
@@ -604,7 +657,7 @@ fn number_labels(body: &Block, labels: &mut IdVec<LabelId, Name>, next: &mut u32
                 number_labels(body, labels, next);
             }
             StmtKind::Scope(body) => number_labels(body, labels, next),
-            StmtKind::If { then, els, .. } => {
+            StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
                 number_labels(then, labels, next);
                 number_labels(els, labels, next);
             }
@@ -716,7 +769,7 @@ fn numbers(body: &Block, locals: &mut IdVec<LocalId, Local>, next: &mut u32) {
                     numbers(&arm.body, locals, next);
                 }
             }
-            StmtKind::If { then, els, .. } => {
+            StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
                 numbers(then, locals, next);
                 numbers(els, locals, next);
             }
@@ -847,6 +900,10 @@ fn read_block(body: &Block, read: &mut impl FnMut(LocalId)) {
             }
             StmtKind::If { cond, then, els } => {
                 read_expr(cond, read);
+                read_block(then, read);
+                read_block(els, read);
+            }
+            StmtKind::NativeIf { then, els, .. } => {
                 read_block(then, read);
                 read_block(els, read);
             }
@@ -991,6 +1048,10 @@ fn reads(
                 reads(then, quiet, counts, removable, protected);
                 reads(els, quiet, counts, removable, protected);
             }
+            StmtKind::NativeIf { then, els, .. } => {
+                reads(then, quiet, counts, removable, protected);
+                reads(els, quiet, counts, removable, protected);
+            }
             StmtKind::Match { subject, arms, .. } => {
                 reads_value(subject, quiet, counts, removable, protected);
                 for arm in arms {
@@ -1051,7 +1112,7 @@ fn prune(body: &mut Block, locals: &IdVec<LocalId, Local>, quiet: &Quiet<'_>) {
                         prune(&mut arm.body, locals, quiet);
                     }
                 }
-                StmtKind::If { then, els, .. } => {
+                StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
                     prune(then, locals, quiet);
                     prune(els, locals, quiet);
                 }

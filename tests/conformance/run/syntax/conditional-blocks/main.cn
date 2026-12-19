@@ -1,0 +1,106 @@
+// A `#if` in a block keeps the branch of the build. Every target prints the same text here.
+type Note = { text: string, size: int }
+
+fn target(): string {
+  #if (ts) {
+    return "typescript"
+  } #else {
+    #if (kotlin || (rust && !ts)) { return "kotlin or rust" }
+  }
+  return "swift"
+}
+
+// Code after a branch that leaves belongs to the other branch.
+fn mode(): int {
+  #if (debug) {
+    return 1
+  }
+  return 2
+}
+
+fn early(y: int?): int {
+  #if (debug) {
+    if (y == null) { return 0 }
+  } #else {
+    #if (ts || kotlin || linux || macos) {
+      if (y == null) { return 0 }
+    } #else {
+      return 7
+    }
+  }
+  return y + 5
+}
+
+fn helper(n: int): int { return n * 2 }
+
+// Names that only one branch uses: a parameter, a local, a function and a lambda.
+fn partial(xs: int[], scale: int): int {
+  let total = 0
+  const extra = 3
+  #if (swift && ios) {
+    const all = xs.map((x) => x * scale + extra)
+    total += all.length + helper(scale)
+  }
+  for (const x of xs) {
+    #if (android || ios) {
+      if (x > 1) { continue }
+    } #else {
+      total += x
+    }
+    #if (!debug) { total += 0 } #else { total += 0 }
+  }
+  return total
+}
+
+fn changed(note: Note): Note {
+  let copy = note
+  #if (windows) { copy.text = `${note.text}!` } #else { copy.text = note.text.toUpperCase() }
+  #if (debug && windows || !debug && windows) { copy.size = 0 }
+  return copy
+}
+
+// A branch is a scope: its `text` hides the one of the function.
+fn scopes(): string {
+  let text = "outer"
+  #if (debug) {
+    const text = "inner"
+    print(text)
+  } #else {
+    const text = "inner"
+    print(text)
+  }
+  #if (ts || rust || swift || kotlin) { text = `${text} kept` }
+  return text
+}
+
+fn nested(n: int): string {
+  while (true) {
+    #if (debug) {
+      if (n > 2) { break }
+      return "small"
+    } #else {
+      if (n <= 2) { return "small" }
+    }
+    break
+  }
+  const pick: (k: int) => string = (k) => {
+    #if (windows) { return "w" }
+    return `${k}`
+  }
+  return pick(n)
+}
+
+export fn main() {
+  const names = ["typescript", "kotlin or rust", "swift"]
+  print(names.includes(target()))
+  print(mode() == 1 || mode() == 2)
+  print(early(null))
+  print(early(2))
+  print(partial([1, 2, 3], 4))
+  const note: Note = { text: "note", size: 2 }
+  print(changed(note))
+  print(note)
+  print(scopes())
+  print(nested(1))
+  print(nested(5))
+}

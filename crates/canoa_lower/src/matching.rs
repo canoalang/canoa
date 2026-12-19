@@ -383,7 +383,7 @@ pub(crate) fn header_jumps(body: &mut Block, jump: &mut impl FnMut(&mut Option<L
             match &mut stmt.kind {
                 StmtKind::Break(label) | StmtKind::Continue(label) => jump(label),
                 StmtKind::Scope(body) | StmtKind::Labeled { body, .. } => block(body, jump),
-                StmtKind::If { then, els, .. } => {
+                StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
                     block(then, jump);
                     block(els, jump);
                 }

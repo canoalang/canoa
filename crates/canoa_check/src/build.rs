@@ -4,7 +4,7 @@
 //! The diagnostics of step 1 here are the forms that the tree shows and later steps cannot see: a form
 //! that M1 does not have (`not-supported-yet`), and the errors that need the syntax.
 
-use canoa_base::{CfgExpr, Diagnostic, FileId, IdVec, Interner, LineIndex, Span, Symbol};
+use canoa_base::{CfgExpr, CfgName, Diagnostic, FileId, IdVec, Interner, LineIndex, Span, Symbol};
 use canoa_syntax::{NodeId, Parse, SyntaxKind as K};
 
 use crate::PatStep;
@@ -2338,6 +2338,73 @@ impl<'a> Builder<'a> {
         out
     }
 
+    /// What the two branches of a `#if` hold. A `#else #if` (an error) holds the second directive.
+    fn directive_branches(&self, node: NodeId) -> [Vec<NodeId>; 2] {
+        let body = |branch: Option<NodeId>| match branch {
+            Some(body) if self.kind(body) == K::DirectiveBody => self.syn.children(body),
+            other => other.into_iter().collect(),
+        };
+        let otherwise = self.node_after(node, K::HashElse);
+        let then = self
+            .syn
+            .children(node)
+            .into_iter()
+            .find(|&child| self.kind(child) == K::DirectiveBody && Some(child) != otherwise);
+        [body(then), body(otherwise)]
+    }
+
+    /// The condition of a `#if` (interop, section 7.1). A part with an error holds everywhere.
+    fn directive_condition(&mut self, node: NodeId) -> CfgExpr {
+        match self.syn.children(node).first() {
+            Some(&cond) if self.kind(cond) != K::DirectiveBody => self.condition(cond),
+            _ => CfgExpr::True,
+        }
+    }
+
+    fn condition(&mut self, node: NodeId) -> CfgExpr {
+        let parts = self.syn.children(node);
+        let kind = self.kind(node);
+        let mut part = |at: usize| match parts.get(at) {
+            Some(&child) => Box::new(self.condition(child)),
+            None => Box::new(CfgExpr::True),
+        };
+        match kind {
+            K::ParenExpr => *part(0),
+            K::PrefixExpr => CfgExpr::Not(part(0)),
+            K::BinaryExpr => {
+                let (a, b) = (part(0), part(1));
+                if self.token(node, K::Amp2).is_some() {
+                    CfgExpr::And(a, b)
+                } else {
+                    CfgExpr::Or(a, b)
+                }
+            }
+            K::NameExpr => {
+                let Some(token) = self.token(node, K::Ident) else {
+                    return CfgExpr::True;
+                };
+                let span = self.syn.tok_span(token);
+                let word = self.syn.tok_text(token).to_owned();
+                match CfgName::parse(&word) {
+                    Some(name) => CfgExpr::Name(name),
+                    None => {
+                        let names: Vec<_> = CfgName::WORDS
+                            .iter()
+                            .map(|(word, _)| format!("`{word}`"))
+                            .collect();
+                        let message = format!(
+                            "`{word}` is not a condition name. The names are {}.",
+                            names.join(", ")
+                        );
+                        self.report(node, diag("unknown-condition", span, message));
+                        CfgExpr::True
+                    }
+                }
+            }
+            _ => CfgExpr::True,
+        }
+    }
+
     fn missing_stmt(&mut self, b: &mut BodyB, span: Span, out: &mut Vec<StmtId>) {
         let missing = b.expr(Expr::Missing, span);
         out.push(b.stmt(Stmt::Expr(missing), span));
@@ -2379,8 +2446,19 @@ impl<'a> Builder<'a> {
             }
             K::ErrorNode | K::TsForm | K::Block => return self.missing_stmt(b, span, out),
             K::IfDirective => {
-                self.later(node, "`#if`");
-                return self.missing_stmt(b, span, out);
+                let cond = self.directive_condition(node);
+                let mut branches = self.directive_branches(node).map(|branch| {
+                    let mut body = Vec::new();
+                    for child in branch {
+                        self.stmt(b, child, &mut body);
+                    }
+                    body
+                });
+                Stmt::CfgIf {
+                    cond,
+                    then: std::mem::take(&mut branches[0]),
+                    otherwise: std::mem::take(&mut branches[1]),
+                }
             }
             _ => {
                 self.later(node, "This statement");

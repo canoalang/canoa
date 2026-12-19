@@ -2688,9 +2688,21 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 StmtKind::Scope(inner) => {
                     completes &= self.block(inner);
                 }
-                StmtKind::If { cond, then, els } => {
-                    self.expr(cond);
-                    self.is(cond.ty, Type::Bool, cond.origin);
+                StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
+                    match &st.kind {
+                        StmtKind::If { cond, .. } => {
+                            self.expr(cond);
+                            self.is(cond.ty, Type::Bool, cond.origin);
+                        }
+                        _ => require(
+                            !matches!(
+                                self.ir.legal_for,
+                                Some(canoa_base::Target::Ts | canoa_base::Target::Kotlin)
+                            ),
+                            "V10",
+                            st.origin,
+                        ),
+                    }
                     let before = self.initialized.clone();
                     let a = self.block(then);
                     let after_then = self.initialized.clone();
@@ -2948,9 +2960,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
         for (id, l) in self.locals.iter() {
             let n = id.0 as usize;
             if !self.declared[n] {
-                // Legalization leaves removed bindings in the local table (IR 11.3, step 12).
+                // Legalization leaves removed bindings in the local table (IR 11.3, step 12), and
+                // lowering those of a dropped `#if` branch.
                 require(
-                    self.ir.legal_for.is_some() && l.kind != LocalKind::Param,
+                    (self.ir.legal_for.is_some() || l.unused) && l.kind != LocalKind::Param,
                     "V4",
                     l.origin,
                 );

@@ -13,7 +13,7 @@ mod target_tests;
 #[cfg(test)]
 mod tests;
 
-use canoa_base::{Fixed, FxHashSet, IdVec, Idx, Span, Target};
+use canoa_base::{CfgName, Fixed, FxHashSet, IdVec, Idx, Platform, Span, Target};
 use canoa_ir::{
     Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
     FileIr, Func, Intrinsic, Isolation, ItemKind, ItemRef, LabelId, Lit, Local, LocalId, LocalRepr,
@@ -1877,6 +1877,23 @@ impl<'a> Body<'a> {
                     .map(|arm| (&arm.pattern, arm.guard.as_ref(), Some(&arm.body), None)),
             ),
             StmtKind::If { cond, then, els } => self.if_stmt(w, cond, then, els),
+            StmtKind::NativeIf { cond, then, els } => {
+                // An active branch of `#if` is not a scope; a branch that needs one holds a `Scope`.
+                let (cond, then, els) = if then.stmts.is_empty() {
+                    (&cond.negated(), els, then)
+                } else {
+                    (cond, then, els)
+                };
+                w.text(&format!("#if {}", cond.spell(&condition_name)));
+                self.stmts(w, then);
+                if !els.stmts.is_empty() {
+                    w.newline();
+                    w.text("#else");
+                    self.stmts(w, els);
+                }
+                w.newline();
+                w.text("#endif");
+            }
             StmtKind::While { label, cond, body } => {
                 if let Some(label) = label {
                     w.text(&format!("{}: ", self.label(*label)));
@@ -3588,4 +3605,16 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
 
 fn is_result(ir: &FileIr, ty: TypeId) -> bool {
     matches!(&ir.types[ty], Type::Named { decl, .. } if matches!(ir.decls[*decl].name, Name::Made(canoa_ir::MadeName::Result)))
+}
+
+/// The native name of a condition (interop, section 7.2).
+fn condition_name(name: CfgName) -> &'static str {
+    match name {
+        CfgName::Platform(Platform::Ios) => "os(iOS)",
+        CfgName::Platform(Platform::Macos) => "os(macOS)",
+        CfgName::Platform(Platform::Linux) => "os(Linux)",
+        CfgName::Platform(Platform::Windows) => "os(Windows)",
+        CfgName::Debug => "DEBUG",
+        _ => unreachable!("Canoa resolves the other names"),
+    }
 }

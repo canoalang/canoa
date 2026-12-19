@@ -42,7 +42,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         || module_file(&ir.module),
         |ns| format!("{ns}/{}", module_file(&ir.module)),
     );
-    let (file, uses_runtime) = printer::print_module(ir, options, path);
+    let (file, uses_runtime, native_if) = printer::print_module(ir, options, path);
     let meta = ModuleMeta {
         json_shapes: Vec::new(),
         spawns: ir.spawns,
@@ -74,7 +74,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
                 }
             })
             .collect(),
-        native_if: false,
+        native_if,
         mirror: "".into(),
     };
     Output {

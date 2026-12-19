@@ -457,6 +457,10 @@ pub(crate) fn walk_block(block: &mut i::Block, visit: &mut impl FnMut(&mut i::Ex
                 walk_block(then, visit);
                 walk_block(els, visit);
             }
+            i::StmtKind::NativeIf { then, els, .. } => {
+                walk_block(then, visit);
+                walk_block(els, visit);
+            }
             i::StmtKind::While { cond, body, .. } => {
                 walk_expr(cond, visit);
                 walk_block(body, visit);

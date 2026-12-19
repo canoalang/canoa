@@ -224,7 +224,7 @@ fn block_jump(body: &Block, depth: usize, target: Target) -> bool {
                     )
             }),
             StmtKind::Scope(body) => block_jump(body, depth, target),
-            StmtKind::If { then, els, .. } => {
+            StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
                 block_jump(then, depth, target) || block_jump(els, depth, target)
             }
             _ => false,
@@ -572,6 +572,10 @@ impl Pass<'_> {
                 }
                 StmtKind::If { cond, then, els } => {
                     self.expr(cond, &mut prefix);
+                    self.block(then);
+                    self.block(els);
+                }
+                StmtKind::NativeIf { then, els, .. } => {
                     self.block(then);
                     self.block(els);
                 }

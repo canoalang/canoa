@@ -238,14 +238,21 @@ fn build(
             "run case produced no plain IR: {:?}",
             plain.diagnostics
         );
-        for (file, _, ir) in &plain.irs {
+        for (file, configs, ir) in &plain.irs {
             let plain_result = std::panic::catch_unwind(|| validate(ir));
             assert!(
                 plain_result.is_ok(),
                 "{context}, {}: invalid plain IR",
                 snapshot.path(*file)
             );
+            // Every configuration without a native condition shares one IR, which every target takes.
+            let native = configs
+                .iter()
+                .all(|config| matches!(config.target, Target::Rust | Target::Swift));
             for target in Target::ALL {
+                if native && !configs.iter().any(|config| config.target == target) {
+                    continue;
+                }
                 let result = std::panic::catch_unwind(|| validate(&legalize(ir, caps(target))));
                 assert!(
                     result.is_ok(),

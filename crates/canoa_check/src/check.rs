@@ -6725,12 +6725,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.loops.pop();
                 false
             }
-            Stmt::CfgIf { .. } => {
-                self.diagnostics.push(unsupported(
-                    self.spans.stmts[id],
-                    "A conditional target form",
-                ));
-                false
+            Stmt::CfgIf {
+                then, otherwise, ..
+            } => {
+                if self.typing.replay.is_some() {
+                    return self.typing.leaves[id.index()];
+                }
+                let a = self.block(&then, true);
+                let b = self.block(&otherwise, true);
+                matches!(self.table.values[a], TypeData::Never)
+                    && matches!(self.table.values[b], TypeData::Never)
             }
         }
     }

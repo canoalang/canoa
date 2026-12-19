@@ -760,6 +760,10 @@ impl<'a> Proofs<'a> {
                     self.discover(then);
                     self.discover(els);
                 }
+                StmtKind::NativeIf { then, els, .. } => {
+                    self.discover(then);
+                    self.discover(els);
+                }
                 StmtKind::While { cond, body, .. } => {
                     let key = body as *const Block as usize;
                     self.effects.insert(
@@ -1368,6 +1372,15 @@ impl<'a> Proofs<'a> {
                     let parts = self.test(cond);
                     let yes = self.branch(&parts.yes, |this| this.block(then));
                     let no = self.branch(&parts.no, |this| this.block(els));
+                    self.merge(&[yes, no]);
+                }
+                StmtKind::NativeIf { then, els, .. } => {
+                    let start = Exit {
+                        live: self.live,
+                        changes: Vec::new(),
+                    };
+                    let yes = self.branch(&start, |this| this.block(then));
+                    let no = self.branch(&start, |this| this.block(els));
                     self.merge(&[yes, no]);
                 }
                 StmtKind::While { label, cond, body } => self.loop_body(*label, Some(cond), body),

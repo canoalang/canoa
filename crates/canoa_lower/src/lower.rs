@@ -14,6 +14,9 @@ use canoa_base::{FileId, FxHashMap, IdVec, Idx, Span, Symbol};
 use canoa_check as h;
 use canoa_ir as i;
 
+use crate::Branch;
+
+#[allow(clippy::too_many_arguments)] // the inputs of step 5 (architecture, section 11.2)
 pub(crate) fn lower(
     file: FileId,
     module: &str,
@@ -21,8 +24,10 @@ pub(crate) fn lower(
     types: &h::FileTypes,
     sigs: &h::Signatures,
     facts: &h::FactsView,
+    branches: &[Branch],
     options: &i::LowerOptions,
 ) -> i::FileIr {
+    let branches = BranchMap::new(hir, branches);
     let source = sigs
         .modules
         .get(&file)
@@ -168,9 +173,11 @@ pub(crate) fn lower(
             index += 1;
         }
     }
-    let (lambda_items, lambda_order) = lambda::slots(hir, types, options.tests, &mut index);
+    let (lambda_items, lambda_order) =
+        lambda::slots(hir, types, &branches, options.tests, &mut index);
     let mut ctx = Module {
         file,
+        branches,
         hir,
         types,
         sigs,
@@ -620,6 +627,11 @@ pub(crate) fn lower(
     ctx.finish_formats();
     ctx.finish_copy_functions();
     ctx.out.copy_fns.sort_by_key(|copy| copy.of);
+    // A kept branch that leaves ends its block: a dropped one may be all that proves the rest
+    // (ir, section 3.2, rule 5).
+    if !ctx.branches.0.is_empty() {
+        crate::locals::drop_unreached(&mut ctx.out);
+    }
     ctx.resolve_hidden_copies();
     for item in &mut ctx.out.items {
         match &mut item.kind {
@@ -737,8 +749,47 @@ fn mark(int: bool, zero: bool) -> i::OpMark {
         in_index: false,
     }
 }
+/// The entries of the branch list by the statement that each one resolves.
+struct BranchMap(FxHashMap<(h::BodyId, h::StmtId), Branch>);
+
+impl BranchMap {
+    fn new(hir: &h::FileHir, list: &[Branch]) -> BranchMap {
+        BranchMap(
+            crate::conditional_statements(hir)
+                .map(|(body, stmt, _)| (body, stmt))
+                .zip(list.iter().cloned())
+                .collect(),
+        )
+    }
+
+    fn of(&self, body: h::BodyId, stmt: h::StmtId) -> &Branch {
+        &self.0[&(body, stmt)]
+    }
+
+    /// The statements that no configuration of this IR runs.
+    fn dropped(&self, hir: &h::FileHir, body: h::BodyId) -> Vec<h::StmtId> {
+        hir.bodies[body]
+            .stmts
+            .iter()
+            .filter_map(|(id, stmt)| match stmt {
+                h::Stmt::CfgIf {
+                    then, otherwise, ..
+                } => match self.of(body, id) {
+                    Branch::First => Some(otherwise),
+                    Branch::Second => Some(then),
+                    Branch::Native(_) => None,
+                },
+                _ => None,
+            })
+            .flatten()
+            .copied()
+            .collect()
+    }
+}
+
 struct Module<'a> {
     file: FileId,
+    branches: BranchMap,
     hir: &'a h::FileHir,
     types: &'a h::FileTypes,
     sigs: &'a h::Signatures,
@@ -7496,7 +7547,39 @@ impl<'a, 'b> Function<'a, 'b> {
                     origin,
                 ));
             }
-            h::Stmt::CfgIf { .. } => unreachable!("target forms outside M1"),
+            h::Stmt::CfgIf {
+                then, otherwise, ..
+            } => {
+                let branch = self.ctx.branches.of(self.body_id, id).clone();
+                let lowered = |this: &mut Self, stmts: &[h::StmtId]| {
+                    let mut body = Vec::new();
+                    this.block(stmts, &mut body);
+                    // A branch that declares a name in its own scope stays one block (FFI4).
+                    if stmts
+                        .iter()
+                        .any(|stmt| matches!(this.body.stmts[*stmt], h::Stmt::Bind { .. }))
+                    {
+                        body = vec![stmt(i::StmtKind::Scope(i::Block { stmts: body }), origin)];
+                    }
+                    body
+                };
+                match branch {
+                    Branch::First => out.extend(lowered(self, &then)),
+                    Branch::Second => out.extend(lowered(self, &otherwise)),
+                    Branch::Native(cond) => {
+                        let then = lowered(self, &then);
+                        let els = lowered(self, &otherwise);
+                        out.push(stmt(
+                            i::StmtKind::NativeIf {
+                                cond,
+                                then: i::Block { stmts: then },
+                                els: i::Block { stmts: els },
+                            },
+                            origin,
+                        ));
+                    }
+                }
+            }
         }
     }
     fn label(&mut self, label: Option<Symbol>) -> Option<i::LabelId> {

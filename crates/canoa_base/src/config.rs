@@ -38,6 +38,34 @@ pub enum CfgName {
     Debug,
 }
 
+impl CfgName {
+    /// The closed list of `language/interop.md`, section 7.1, in its order.
+    pub const WORDS: [(&'static str, CfgName); 15] = [
+        ("ts", CfgName::Target(Target::Ts)),
+        ("rust", CfgName::Target(Target::Rust)),
+        ("swift", CfgName::Target(Target::Swift)),
+        ("kotlin", CfgName::Target(Target::Kotlin)),
+        ("browser", CfgName::Platform(Platform::Browser)),
+        ("node", CfgName::Platform(Platform::Node)),
+        ("bun", CfgName::Platform(Platform::Bun)),
+        ("deno", CfgName::Platform(Platform::Deno)),
+        ("android", CfgName::Platform(Platform::Android)),
+        ("jvm", CfgName::Platform(Platform::Jvm)),
+        ("ios", CfgName::Platform(Platform::Ios)),
+        ("macos", CfgName::Platform(Platform::Macos)),
+        ("linux", CfgName::Platform(Platform::Linux)),
+        ("windows", CfgName::Platform(Platform::Windows)),
+        ("debug", CfgName::Debug),
+    ];
+
+    pub fn parse(word: &str) -> Option<CfgName> {
+        Self::WORDS
+            .iter()
+            .find(|(name, _)| *name == word)
+            .map(|(_, name)| *name)
+    }
+}
+
 /// An `#if` condition as written: names, not configurations.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum CfgExpr {
@@ -47,6 +75,83 @@ pub enum CfgExpr {
     Not(Box<CfgExpr>),
     And(Box<CfgExpr>, Box<CfgExpr>),
     Or(Box<CfgExpr>, Box<CfgExpr>),
+}
+
+impl CfgExpr {
+    /// Replaces the names that `known` resolves and simplifies (`language/interop.md`, section 7.2).
+    pub fn resolve(&self, known: &impl Fn(CfgName) -> Option<bool>) -> CfgExpr {
+        use CfgExpr::{And, False, Name, Not, Or, True};
+        match self {
+            True | False => self.clone(),
+            Name(name) => match known(*name) {
+                Some(true) => True,
+                Some(false) => False,
+                None => self.clone(),
+            },
+            Not(a) => match a.resolve(known) {
+                True => False,
+                False => True,
+                a => Not(Box::new(a)),
+            },
+            And(a, b) => match (a.resolve(known), b.resolve(known)) {
+                (False, _) | (_, False) => False,
+                (True, x) | (x, True) => x,
+                (a, b) => And(Box::new(a), Box::new(b)),
+            },
+            Or(a, b) => match (a.resolve(known), b.resolve(known)) {
+                (True, _) | (_, True) => True,
+                (False, x) | (x, False) => x,
+                (a, b) => Or(Box::new(a), Box::new(b)),
+            },
+        }
+    }
+
+    pub fn negated(&self) -> CfgExpr {
+        match self {
+            CfgExpr::Not(a) => (**a).clone(),
+            _ => CfgExpr::Not(Box::new(self.clone())),
+        }
+    }
+
+    /// How tightly the operator binds: `||`, `&&`, `!`, a name.
+    fn level(&self) -> u8 {
+        match self {
+            CfgExpr::Or(..) => 1,
+            CfgExpr::And(..) => 2,
+            _ => 3,
+        }
+    }
+
+    /// The text with the names that `word` gives; `!`, `&&` and `||` are those of Canoa and Swift.
+    pub fn spell(&self, word: &impl Fn(CfgName) -> &'static str) -> String {
+        let part = |part: &CfgExpr, level: u8| {
+            let text = part.spell(word);
+            if part.level() < level {
+                format!("({text})")
+            } else {
+                text
+            }
+        };
+        match self {
+            CfgExpr::True => "true".into(),
+            CfgExpr::False => "false".into(),
+            CfgExpr::Name(name) => word(*name).into(),
+            CfgExpr::Not(a) => format!("!{}", part(a, 3)),
+            CfgExpr::And(a, b) => format!("{} && {}", part(a, 2), part(b, 2)),
+            CfgExpr::Or(a, b) => format!("{} || {}", part(a, 1), part(b, 1)),
+        }
+    }
+}
+
+impl std::fmt::Display for CfgExpr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.spell(&|name| {
+            CfgName::WORDS
+                .iter()
+                .find(|(_, other)| *other == name)
+                .map_or("other", |(word, _)| word)
+        }))
+    }
 }
 
 /// One build configuration (`language/interop.md`, section 7.2).
@@ -166,5 +271,30 @@ mod tests {
         assert!(debug.is_subset(configs.all()));
         assert!(!configs.all().is_subset(debug));
         assert_eq!(configs.eval(&CfgExpr::False), CfgSet::default());
+    }
+
+    #[test]
+    fn a_condition_keeps_only_the_names_that_stay_open() {
+        use CfgExpr::{And, Not, Or};
+        let name = |word: &str| Box::new(CfgExpr::Name(CfgName::parse(word).unwrap()));
+        let swift = |name: CfgName| match name {
+            CfgName::Target(target) => Some(target == Target::Swift),
+            CfgName::Platform(Platform::Ios) | CfgName::Debug => None,
+            CfgName::Platform(_) => Some(false),
+        };
+        let ios = And(name("swift"), name("ios"));
+        assert_eq!(ios.resolve(&swift), *name("ios"));
+        assert_eq!(ios.to_string(), "swift && ios");
+        assert_eq!(
+            Or(name("rust"), name("node")).resolve(&swift),
+            CfgExpr::False
+        );
+        let either = And(
+            Box::new(Not(Box::new(Or(name("ios"), name("debug"))))),
+            name("swift"),
+        );
+        assert_eq!(either.resolve(&swift).to_string(), "!(ios || debug)");
+        assert_eq!(either.resolve(&swift).negated().to_string(), "ios || debug");
+        assert!(CfgName::parse("release").is_none());
     }
 }

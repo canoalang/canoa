@@ -1,0 +1,39 @@
+// The names of a condition are a closed list, and each branch is a scope (interop, section 7.1).
+export fn main() {
+  #if (chrome) { //~ unknown-condition
+    print("a")
+  } #else {
+    #if (debug && !(ts || release)) { //~ unknown-condition
+      print("b")
+    }
+  }
+  #if (swift && ios) {
+    const inside = 1
+    print(inside)
+  }
+  print(inside) //~ use-before-declaration
+  // Each branch is checked one time, also one that no target of this package keeps.
+  #if (android) {
+    const wrong: int = "text" //~ type-mismatch
+    print(wrong)
+  }
+}
+
+fn always(): int {
+  #if (debug) { return 1 } #else { return 2 }
+}
+
+fn sometimes(): int { //~ missing-return
+  #if (debug) { return 1 }
+}
+
+fn both(y: int?): int {
+  #if (debug) {
+    if (y == null) { return 0 }
+  }
+  return y //~ type-mismatch
+}
+
+export fn use(y: int?): int {
+  return always() + sometimes() + both(y)
+}

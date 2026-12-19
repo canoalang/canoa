@@ -412,6 +412,10 @@ fn printed_type_uses<'a>(
                     body(ir, then, locals, need, target);
                     body(ir, els, locals, need, target);
                 }
+                StmtKind::NativeIf { then, els, .. } => {
+                    body(ir, then, locals, need, target);
+                    body(ir, els, locals, need, target);
+                }
                 StmtKind::While {
                     cond, body: block, ..
                 } => {
@@ -727,6 +731,10 @@ fn block(
                 block(then, visit, copy, printing);
                 block(els, visit, copy, printing);
             }
+            StmtKind::NativeIf { then, els, .. } => {
+                block(then, visit, copy, printing);
+                block(els, visit, copy, printing);
+            }
             StmtKind::While { cond, body, .. } => {
                 expr(cond, visit, copy, printing);
                 block(body, visit, copy, printing);
@@ -808,7 +816,7 @@ fn pattern_block_copies(
                     pattern_block_copies(&arm.body, locals, copy);
                 }
             }
-            StmtKind::If { then, els, .. } => {
+            StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
                 pattern_block_copies(then, locals, copy);
                 pattern_block_copies(els, locals, copy);
             }

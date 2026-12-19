@@ -159,7 +159,7 @@ impl Pass<'_> {
                         scratch: Scratch::default(),
                     };
                 }
-                StmtKind::If { then, els, .. } => {
+                StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
                     Self::binding_assignments(&mut then.stmts, locals);
                     Self::binding_assignments(&mut els.stmts, locals);
                 }
