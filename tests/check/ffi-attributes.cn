@@ -1,0 +1,13 @@
+// An attribute needs a generated declaration of its target (interop, section 8, rule 2).
+
+@ts(/* fine */)
+@swift(@inline(never)) //~ attribute-host-form
+extern fn now(): int { ts`Date.now()` rust`1` kotlin`1L` }
+
+@rust(#[inline]) //~ misplaced-attribute
+extern fn name(): string
+
+export fn main() {
+  print(now())
+  print(name())
+}

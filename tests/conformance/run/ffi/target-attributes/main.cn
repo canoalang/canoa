@@ -1,0 +1,38 @@
+// The text of `@<target>(...)` stands before the native declaration of its target (interop, section 8).
+@rust(#[must_use])
+@swift(@inline(never))
+@ts(/** @internal `half (of) x` */)
+fn half(x: int): int {
+  return x.div(2)
+}
+
+@rust(#[derive(Default)]) @rust(#[repr(C)])
+@kotlin(@JvmSuppressWildcards)
+type Point = { x: int, y: int }
+
+impl Point {
+  @rust(#[inline(never)])
+  @swift(@inline(never))
+  @kotlin(@JvmName("total"))
+  fn sum(self): int {
+    return self.x + self.y
+  }
+}
+
+@swift(@inline(__always))
+@rust(#[inline])
+extern fn one(): int { ts`1` rust`1` swift`1` kotlin`1L` }
+
+@ts(/* a limit */)
+@rust(#[allow(dead_code)])
+const limit = 3
+
+@kotlin(@JvmSuppressWildcards)
+enum Level { Low, High }
+
+export fn main() {
+  const p: Point = { x: half(8), y: one() }
+  print(p.sum() + limit)
+  const level: Level = Level.High
+  print(level)
+}

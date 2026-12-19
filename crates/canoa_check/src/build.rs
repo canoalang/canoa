@@ -23,6 +23,12 @@ use crate::{
 /// The type names of the prelude that are not in the language of M1.
 const LATER_TYPES: [&str; 3] = ["Array", "Task", "Range"];
 
+fn target(tag: &str) -> Option<canoa_base::Target> {
+    canoa_base::Target::ALL
+        .into_iter()
+        .find(|target| target.word() == tag)
+}
+
 fn unsigned_shift(span: Span, op: &str) -> canoa_base::Diagnostic {
     diag(
         "unsigned-shift",
@@ -452,14 +458,36 @@ impl<'a> Builder<'a> {
                 self.report(mark, error);
             }
         }
-        if !self.prelude
-            && let Some(t) = self.token(node, K::AttributeText)
-        {
-            let span = self.syn.tok_span(t);
-            self.diagnostics
-                .push(unsupported(span, "A target attribute"));
-        }
         key
+    }
+
+    /// The target attributes before a declaration, in source order (SYN13).
+    fn attributes(&self, node: NodeId) -> Vec<crate::RawText> {
+        let attribute = |element| {
+            let El::Token(token) = element else {
+                return None;
+            };
+            if self.syn.tok(token) != K::AttributeText {
+                return None;
+            }
+            let (tag, text) = self
+                .syn
+                .tok_text(token)
+                .strip_prefix('@')?
+                .split_once('(')?;
+            let start = self.syn.tok_span(token).start + tag.len() as u32 + 2;
+            let text = text.strip_suffix(')')?;
+            Some(crate::RawText {
+                target: target(tag)?,
+                text: text.into(),
+                span: Span::new(start, start + text.len() as u32),
+            })
+        };
+        self.syn
+            .elems(node)
+            .into_iter()
+            .filter_map(attribute)
+            .collect()
     }
 
     fn push_decl(&mut self, decl: DeclSig) -> DeclIndex {
@@ -572,6 +600,25 @@ impl<'a> Builder<'a> {
                 Marks::default()
             },
         };
+        let attrs = self.attributes(node);
+        // An `extern fn` without a body has the error of its syntax (grammar, section 5.3).
+        if let Some(entries) = &native
+            && !self.error_after(span)
+            && self.child(node, |kind| kind == K::RawBody).is_some()
+        {
+            for attr in &attrs {
+                if entries.iter().all(|entry| entry.target != attr.target) {
+                    self.diagnostics.push(diag(
+                        "attribute-host-form",
+                        attr.span,
+                        format!(
+                            "An attribute needs a generated declaration; `extern fn {fn_name}` uses the host form on target `{}`.",
+                            attr.target.word()
+                        ),
+                    ));
+                }
+            }
+        }
         let decl = self.push_decl(DeclSig {
             name: name_text,
             vis,
@@ -606,7 +653,7 @@ impl<'a> Builder<'a> {
                 cfg: self.cfg.clone(),
                 decl: Some(decl),
                 parent: owner.map(|(_, item)| item),
-                attrs: Vec::new(),
+                attrs,
                 kind: ItemKind::Fn { sig, body },
             },
             span,
@@ -717,13 +764,7 @@ impl<'a> Builder<'a> {
     fn raw_entry(&self, token: u32) -> Option<crate::RawText> {
         let text = self.syn.tok_text(token);
         let fence = text.find('`')?;
-        let target = match text[..fence].trim_end() {
-            "ts" => canoa_base::Target::Ts,
-            "rust" => canoa_base::Target::Rust,
-            "swift" => canoa_base::Target::Swift,
-            "kotlin" => canoa_base::Target::Kotlin,
-            _ => return None,
-        };
+        let target = target(text[..fence].trim_end())?;
         let width = text[fence..]
             .bytes()
             .take_while(|&byte| byte == b'`')
@@ -1126,7 +1167,7 @@ impl<'a> Builder<'a> {
                 cfg: self.cfg.clone(),
                 decl: Some(decl),
                 parent: owner.map(|(_, item)| item),
-                attrs: Vec::new(),
+                attrs: self.attributes(node),
                 kind,
             },
             span,
@@ -1444,7 +1485,7 @@ impl<'a> Builder<'a> {
                     cfg: self.cfg.clone(),
                     decl: Some(decl),
                     parent: None,
-                    attrs: Vec::new(),
+                    attrs: self.attributes(node),
                     kind: ItemKind::Opaque,
                 },
                 self.span(node),
@@ -1487,7 +1528,7 @@ impl<'a> Builder<'a> {
                     cfg: self.cfg.clone(),
                     decl: Some(decl),
                     parent: None,
-                    attrs: Vec::new(),
+                    attrs: self.attributes(node),
                     kind: ItemKind::Alias { type_params, ty },
                 },
                 span,
@@ -1538,7 +1579,7 @@ impl<'a> Builder<'a> {
                 cfg: self.cfg.clone(),
                 decl: Some(decl),
                 parent: None,
-                attrs: Vec::new(),
+                attrs: self.attributes(node),
                 kind: ItemKind::Record {
                     type_params,
                     fields,
@@ -1791,7 +1832,7 @@ impl<'a> Builder<'a> {
                 cfg: self.cfg.clone(),
                 decl: Some(decl),
                 parent: None,
-                attrs: Vec::new(),
+                attrs: self.attributes(node),
                 kind: ItemKind::Enum {
                     type_params,
                     raw,
@@ -1840,7 +1881,7 @@ impl<'a> Builder<'a> {
                 cfg,
                 decl: Some(decl),
                 parent: None,
-                attrs: Vec::new(),
+                attrs: self.attributes(node),
                 kind: ItemKind::ExternType { entries },
             },
             span,

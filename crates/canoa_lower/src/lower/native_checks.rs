@@ -313,6 +313,7 @@ impl Checks<'_> {
     fn item(&mut self, func: i::Func, origin: i::Origin) -> i::ItemId {
         let item = i::ItemId(self.ir.items.len() as u32);
         self.ir.items.push(i::Item {
+            attrs: Vec::new(),
             cfg: None,
             kind: i::ItemKind::Fn(func),
             origin,

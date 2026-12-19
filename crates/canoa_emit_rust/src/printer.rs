@@ -381,7 +381,7 @@ impl Module<'_> {
                 _ => {}
             }
             w.newline();
-            self.position(w, item.origin);
+            self.position(w, item);
             w.newline();
             w.mapped(item.origin, |w| self.item(w, item));
             w.newline();
@@ -461,16 +461,20 @@ impl Module<'_> {
             .collect()
     }
 
-    /// The position comment of TOOL11 (CD-architecture-45).
-    fn position(&self, w: &mut CodeWriter, origin: Origin) {
+    /// The position comment of TOOL11 (CD-architecture-45), then the attributes of the item.
+    fn position(&self, w: &mut CodeWriter, item: &Item) {
         let (Origin::Source(span) | Origin::Made(span) | Origin::Raw(span) | Origin::Host(span)) =
-            origin;
+            item.origin;
         let line = self
             .ir
             .source
             .line_starts
             .partition_point(|&start| start <= span.start);
         w.text(&format!("// {}:{}", self.ir.source.file, line.max(1)));
+        for text in item.attributes(Target::Rust) {
+            w.newline();
+            w.mapped(text.origin, |w| w.text(&text.text));
+        }
     }
 
     /// The attribute that each native item under a native condition carries (interop, section 7.2).
@@ -808,7 +812,7 @@ impl Module<'_> {
                             ..*self
                         };
                         w.newline();
-                        self.position(w, item.origin);
+                        self.position(w, item);
                         w.newline();
                         w.mapped(item.origin, |w| Body::new(&scope, func).func(w));
                     }
@@ -816,7 +820,7 @@ impl Module<'_> {
                         if cell.owner == Some(id) && declaration.type_params.is_empty() =>
                     {
                         w.newline();
-                        self.position(w, item.origin);
+                        self.position(w, item);
                         w.newline();
                         w.mapped(item.origin, |w| self.impl_state(w, id, cell));
                     }

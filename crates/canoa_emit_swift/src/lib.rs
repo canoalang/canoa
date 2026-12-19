@@ -65,7 +65,9 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         })
         .collect();
     let keys = ir.key_parameters();
+    let attrs = std::cell::Cell::default();
     let file = File {
+        attrs: &attrs,
         keys: &keys,
         ir,
         type_params: &[],
@@ -88,7 +90,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             w.text("#endif");
         }
     }
-    for item in &ir.items {
+    for (item_id, item) in ir.items.iter().enumerate() {
         if matches!(&item.kind, ItemKind::Derived(derived) if derived.native) {
             continue;
         }
@@ -109,6 +111,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             w.text(&format!("#if {}", cond.spell(&condition_name)));
             w.newline();
         }
+        attrs.set(Some(item_id));
         match &item.kind {
             ItemKind::Fn(f) | ItemKind::Derived(canoa_ir::Derived { func: f, .. }) => {
                 file.func(&mut w, f, item.origin)
@@ -324,7 +327,9 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
 /// Canoa name; nothing for a module with no `public` declaration (`language/interop.md`, section 10.2).
 pub fn print_api(api: &FileIr) -> String {
     let keys = api.key_parameters();
+    let attrs = std::cell::Cell::default();
     let file = File {
+        attrs: &attrs,
         keys: &keys,
         ir: api,
         type_params: &[],
@@ -394,6 +399,8 @@ pub fn print_api(api: &FileIr) -> String {
 /// One module: the IR and the prefix of the name space.
 #[derive(Clone, Copy)]
 struct File<'a> {
+    /// The attributes of the item that comes next: its first position comment takes them.
+    attrs: &'a std::cell::Cell<Option<usize>>,
     finite: &'a [bool],
     empty_enums: &'a FxHashSet<canoa_ir::DeclId>,
     keys: &'a [FxHashSet<u32>],
@@ -656,7 +663,7 @@ impl<'a> File<'a> {
         w.newline();
         w.text(&format!("extension {type_name} {{"));
         w.indented(|w| {
-            for item in &self.ir.items {
+            for (item_id, item) in self.ir.items.iter().enumerate() {
                 match &item.kind {
                     ItemKind::Fn(f) if f.owner == Some(id) => {
                         w.newline();
@@ -664,6 +671,7 @@ impl<'a> File<'a> {
                             w.text(&format!("#if {}", cond.spell(&condition_name)));
                             w.newline();
                         }
+                        self.attrs.set(Some(item_id));
                         self.func(w, f, item.origin);
                         if item.cfg.is_some() {
                             w.newline();
@@ -674,6 +682,7 @@ impl<'a> File<'a> {
                         if cell.owner == Some(id) && declaration.type_params.is_empty() =>
                     {
                         w.newline();
+                        self.attrs.set(Some(item_id));
                         self.impl_state(w, id, cell, item.origin);
                     }
                     _ => {}
@@ -1231,6 +1240,12 @@ impl<'a> File<'a> {
         let line = self.ir.source.line_starts.partition_point(|&s| s <= start);
         w.text(&format!("// {}:{line}", self.ir.source.file));
         w.newline();
+        if let Some(id) = self.attrs.take() {
+            for text in self.ir.items[id].attributes(Target::Swift) {
+                w.mapped(text.origin, |w| w.text(&text.text));
+                w.newline();
+            }
+        }
     }
 
     /// The head of a function up to its body: `<isolation> <access>func <name>(<params>) [async] [-> <result>]`.

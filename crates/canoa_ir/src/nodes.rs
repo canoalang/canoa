@@ -764,8 +764,20 @@ pub enum OtherKind {
 pub struct Item {
     /// The part of the `#if` around the item that the native build resolves.
     pub cfg: Option<NativeCond>,
+    /// `@ts(...)`, `@rust(...)`, `@swift(...)`, `@kotlin(...)` (SYN13).
+    pub attrs: Vec<TargetAttr>,
     pub kind: ItemKind,
     pub origin: Origin,
+}
+
+impl Item {
+    /// The texts that stand before the native declaration on this target.
+    pub fn attributes(&self, target: Target) -> impl Iterator<Item = &RawText> {
+        self.attrs
+            .iter()
+            .filter(move |attr| attr.target == target)
+            .map(|attr| &attr.text)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1065,6 +1077,12 @@ pub struct NativeBack {
 pub struct RawText {
     pub text: Box<str>,
     pub origin: Origin,
+}
+
+#[derive(Clone, Debug)]
+pub struct TargetAttr {
+    pub target: Target,
+    pub text: RawText,
 }
 
 /// A top-level raw block (FFI3).

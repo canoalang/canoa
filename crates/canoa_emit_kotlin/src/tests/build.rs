@@ -623,6 +623,7 @@ pub(crate) fn module_with(path: &str, others: Vec<OtherItem>, items: Vec<ItemKin
         .map(|(k, kind)| {
             let start = LINE * (4 * u32::try_from(k).expect("a small item index") + 2);
             Item {
+                attrs: Vec::new(),
                 cfg: None,
                 kind,
                 origin: Origin::Source(Span::new(start, start + 1)),

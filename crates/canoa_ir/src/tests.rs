@@ -82,6 +82,7 @@ pub(crate) fn sample() -> FileIr {
         tests: Vec::new(),
         items: vec![
             Item {
+                attrs: Vec::new(),
                 cfg: None,
                 origin: ORIGIN,
                 kind: ItemKind::Fn(Func {
@@ -110,6 +111,7 @@ pub(crate) fn sample() -> FileIr {
                 }),
             },
             Item {
+                attrs: Vec::new(),
                 cfg: None,
                 origin: ORIGIN,
                 kind: ItemKind::Main(MainFn {
@@ -730,6 +732,7 @@ fn v5_calls_invalidate_shared_state_but_keep_read_only_roots() {
         let (mut ir, optional) = optional_proof_ir();
         let state = ItemRef::Own(ItemId(ir.items.len() as u32));
         ir.items.push(Item {
+            attrs: Vec::new(),
             cfg: None,
             origin: ORIGIN,
             kind: ItemKind::State(StateCell {
@@ -1986,6 +1989,7 @@ mod matches {
             let (mut ir, optional) = optional_proof_ir();
             let state = ItemRef::Own(ItemId(ir.items.len() as u32));
             ir.items.push(Item {
+                attrs: Vec::new(),
                 cfg: None,
                 origin: ORIGIN,
                 kind: ItemKind::State(StateCell {
@@ -2011,6 +2015,7 @@ mod matches {
             };
             let callee = ItemRef::Own(ItemId(ir.items.len() as u32));
             ir.items.push(Item {
+                attrs: Vec::new(),
                 cfg: None,
                 kind: ItemKind::Fn(gate),
                 origin: ORIGIN,

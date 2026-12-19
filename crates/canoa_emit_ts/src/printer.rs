@@ -1153,6 +1153,10 @@ impl<'a> Printer<'a> {
                 self.position(w, item.origin);
                 w.newline();
             }
+            for text in item.attributes(Target::Ts) {
+                w.mapped(text.origin, |w| w.text(&text.text));
+                w.newline();
+            }
             w.mapped(item.origin, |w| match &item.kind {
                 ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                     self.func(w, func)

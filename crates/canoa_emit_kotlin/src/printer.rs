@@ -64,7 +64,7 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
         }
         w.newline();
         w.newline();
-        printer.position(&mut w, item.origin);
+        printer.position(&mut w, item);
         w.mapped(item.origin, |w| match &item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                 printer.func(w, func)
@@ -470,8 +470,9 @@ impl Printer<'_> {
         self.ty(id) == ty
     }
 
-    fn position(&self, w: &mut CodeWriter, origin: Origin) {
-        let offset = span_of(origin).start;
+    /// The position comment of an item, then its attributes.
+    fn position(&self, w: &mut CodeWriter, item: &canoa_ir::Item) {
+        let offset = span_of(item.origin).start;
         let line = self
             .ir
             .source
@@ -480,6 +481,10 @@ impl Printer<'_> {
             .max(1);
         w.text(&format!("// {}:{line}", self.ir.source.file));
         w.newline();
+        for text in item.attributes(Target::Kotlin) {
+            w.mapped(text.origin, |w| w.text(&text.text));
+            w.newline();
+        }
     }
 
     fn imports(&self, w: &mut CodeWriter) {
@@ -620,12 +625,12 @@ impl Printer<'_> {
                 match &item.kind {
                     ItemKind::State(cell) if cell.owner == Some(id) => {
                         w.newline();
-                        self.position(w, item.origin);
+                        self.position(w, item);
                         w.mapped(item.origin, |w| self.state(w, cell));
                     }
                     ItemKind::Fn(func) if func.owner == Some(id) && !func.method => {
                         w.newline();
-                        self.position(w, item.origin);
+                        self.position(w, item);
                         w.mapped(item.origin, |w| self.func(w, func));
                     }
                     _ => {}
@@ -744,7 +749,7 @@ impl Printer<'_> {
                         && func.method
                     {
                         w.newline();
-                        self.position(w, item.origin);
+                        self.position(w, item);
                         w.mapped(item.origin, |w| self.func(w, func));
                     }
                 }
@@ -792,7 +797,7 @@ impl Printer<'_> {
                         && func.method
                     {
                         w.newline();
-                        self.position(w, item.origin);
+                        self.position(w, item);
                         w.mapped(item.origin, |w| self.func(w, func));
                     }
                 }

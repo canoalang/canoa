@@ -320,6 +320,7 @@ pub(crate) fn lower(
             let declaration = ctx.decl_ids[&kept.def.expect("type declaration")];
             if !kept.again {
                 ctx.out.items.push(i::Item {
+                    attrs: attributes(item),
                     cfg: None,
                     kind: i::ItemKind::Type(declaration),
                     origin: i::Origin::Source(hir.index.items[id]),
@@ -346,6 +347,7 @@ pub(crate) fn lower(
             let cfg = ctx.branches.native(def);
             if !kept.again {
                 ctx.out.items.push(i::Item {
+                    attrs: attributes(item),
                     cfg: cfg.clone(),
                     kind: i::ItemKind::Type(declaration),
                     origin: i::Origin::Source(hir.index.items[id]),
@@ -392,6 +394,7 @@ pub(crate) fn lower(
                     };
                     assert!(ctx.default_own[&(def, index as u32)].index() <= ctx.out.items.len());
                     ctx.out.items.push(i::Item {
+                        attrs: Vec::new(),
                         cfg: kept.cfg.clone(),
                         kind: i::ItemKind::Fn(func),
                         origin,
@@ -408,6 +411,7 @@ pub(crate) fn lower(
                 let derived = ctx.copy_function(def, origin);
                 assert_eq!(ctx.copy_own[&def].index(), ctx.out.items.len());
                 ctx.out.items.push(i::Item {
+                    attrs: Vec::new(),
                     cfg: cfg.clone(),
                     kind: i::ItemKind::Derived(derived),
                     origin,
@@ -420,6 +424,7 @@ pub(crate) fn lower(
             let derived = ctx.equality_function(ty);
             assert_eq!(ctx.eq_own[&def].index(), ctx.out.items.len());
             ctx.out.items.push(i::Item {
+                attrs: Vec::new(),
                 cfg: cfg.clone(),
                 kind: i::ItemKind::Derived(derived),
                 origin,
@@ -432,6 +437,7 @@ pub(crate) fn lower(
                 let func = ctx.format_function(kind, ty, None);
                 assert_eq!(item.index(), ctx.out.items.len());
                 ctx.out.items.push(i::Item {
+                    attrs: Vec::new(),
                     cfg: cfg.clone(),
                     kind: i::ItemKind::Derived(i::Derived {
                         kind,
@@ -576,6 +582,7 @@ pub(crate) fn lower(
             _ => unreachable!("only M1 items are lowered"),
         };
         ctx.out.items.push(i::Item {
+            attrs: attributes(item),
             cfg: kept.cfg.clone(),
             kind,
             origin: i::Origin::Source(hir.index.items[id]),
@@ -640,6 +647,7 @@ pub(crate) fn lower(
                         ctx.default_own[&(def, param_index as u32)].index() <= ctx.out.items.len()
                     );
                     ctx.out.items.push(i::Item {
+                        attrs: Vec::new(),
                         cfg: kept.cfg.clone(),
                         kind: i::ItemKind::Fn(func),
                         origin,
@@ -660,6 +668,7 @@ pub(crate) fn lower(
     for (offset, (def, func, origin)) in std::mem::take(&mut ctx.raw_from).into_iter().enumerate() {
         assert_eq!(ctx.out.items.len(), ctx.raw_from_base as usize + offset);
         ctx.out.items.push(i::Item {
+            attrs: Vec::new(),
             cfg: ctx.branches.native(def),
             kind: i::ItemKind::Fn(func),
             origin,
@@ -678,6 +687,7 @@ pub(crate) fn lower(
             unreachable!("main is a function")
         };
         ctx.out.items.push(i::Item {
+            attrs: Vec::new(),
             cfg: None,
             kind: i::ItemKind::Main(i::MainFn {
                 main,
@@ -797,6 +807,14 @@ fn raw_text(text: &h::RawText) -> i::RawText {
         origin: i::Origin::Raw(text.span),
     }
 }
+fn attributes(item: &h::Item) -> Vec<i::TargetAttr> {
+    let attribute = |attr: &h::RawText| i::TargetAttr {
+        target: attr.target,
+        text: raw_text(attr),
+    };
+    item.attrs.iter().map(attribute).collect()
+}
+
 /// An `extern fn` of another module: its targets with an inline text.
 fn native_head(targets: &[canoa_base::Target]) -> Box<i::Native> {
     let texts = canoa_base::Target::ALL.map(|target| {
@@ -1770,6 +1788,7 @@ impl Module<'_> {
             let derived = self.fill_copy_function(ty, func, origin);
             let reference = i::ItemRef::Own(i::ItemId(self.out.items.len() as u32));
             self.out.items.push(i::Item {
+                attrs: Vec::new(),
                 cfg: self.native_type(ty),
                 kind: i::ItemKind::Derived(derived),
                 origin,
@@ -1807,6 +1826,7 @@ impl Module<'_> {
                     let derived = self.fill_copy_function(template, head, origin);
                     let id = i::ItemId(self.out.items.len() as u32);
                     self.out.items.push(i::Item {
+                        attrs: Vec::new(),
                         cfg: None,
                         kind: i::ItemKind::Derived(derived),
                         origin,

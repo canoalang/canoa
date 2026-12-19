@@ -55,6 +55,7 @@ fn enumeration(
         args: Vec::new(),
     });
     ir.items.push(i::Item {
+        attrs: Vec::new(),
         cfg: None,
         kind: i::ItemKind::Type(decl),
         origin: MADE,
@@ -168,6 +169,7 @@ fn construct(ty: i::TypeId, variant: u32, payload: Vec<i::Expr>) -> i::Expr {
 }
 fn factory(ir: &mut i::FileIr, name: &str, value: i::Expr) {
     ir.items.push(i::Item {
+        attrs: Vec::new(),
         cfg: None,
         kind: i::ItemKind::Fn(i::Func {
             type_params: Vec::new(),
@@ -270,6 +272,7 @@ fn reader(
         });
     }
     ir.items.push(i::Item {
+        attrs: Vec::new(),
         cfg: None,
         kind: i::ItemKind::Fn(i::Func {
             type_params: Vec::new(),
@@ -977,6 +980,7 @@ fn calls_invalidate_variant_proofs_of_mutable_shared_state() {
         let ty = f.locals[i::LocalId(0)].ty;
         let state = i::ItemId(ir.items.len() as u32);
         ir.items.push(i::Item {
+            attrs: Vec::new(),
             cfg: None,
             kind: i::ItemKind::State(i::StateCell {
                 name: i::Name::User("current_event".into()),

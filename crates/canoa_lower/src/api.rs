@@ -88,6 +88,7 @@ pub(crate) fn lower(
             .collect();
         let result = ty(&mut ir, result);
         ir.items.push(i::Item {
+            attrs: Vec::new(),
             cfg: None,
             origin: i::Origin::Made(Span::default()),
             kind: i::ItemKind::Fn(i::Func {

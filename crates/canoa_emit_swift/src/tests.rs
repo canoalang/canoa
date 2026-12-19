@@ -102,6 +102,7 @@ impl Module {
     fn item(&mut self, kind: ItemKind) -> ItemId {
         let n = u32::try_from(self.ir.items.len()).expect("a small module");
         self.ir.items.push(Item {
+            attrs: Vec::new(),
             cfg: None,
             kind,
             origin: Origin::Source(Span::new(n * 10, n * 10 + 5)),
@@ -2249,6 +2250,7 @@ fn generic_record_declarations_scope_their_own_binders() {
         native: Default::default(),
     });
     ir.items.push(canoa_ir::Item {
+        attrs: Vec::new(),
         cfg: None,
         origin: canoa_ir::Origin::Made(canoa_base::Span::default()),
         kind: canoa_ir::ItemKind::Type(declaration),
@@ -2308,6 +2310,7 @@ fn generic_enum_declarations_keep_all_binders_on_partial_and_empty_variants() {
         native: Default::default(),
     });
     ir.items.push(canoa_ir::Item {
+        attrs: Vec::new(),
         cfg: None,
         origin: canoa_ir::Origin::Made(canoa_base::Span::default()),
         kind: canoa_ir::ItemKind::Type(declaration),
@@ -2368,11 +2371,13 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
     ir.classes.push(canoa_ir::TypeClass::SharedHeap);
     let origin = canoa_ir::Origin::Made(canoa_base::Span::default());
     ir.items.push(canoa_ir::Item {
+        attrs: Vec::new(),
         cfg: None,
         kind: canoa_ir::ItemKind::Type(decl),
         origin,
     });
     ir.items.push(canoa_ir::Item {
+        attrs: Vec::new(),
         cfg: None,
         origin,
         kind: canoa_ir::ItemKind::Fn(canoa_ir::Func {

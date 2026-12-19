@@ -397,6 +397,7 @@ impl Module<'_> {
                 body: i::Block { stmts },
             };
             self.out.items.push(i::Item {
+                attrs: Vec::new(),
                 cfg: match self
                     .branches
                     .at(self.hir, self.hir.index.bodies[body_id].exprs[expr])

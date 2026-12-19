@@ -242,6 +242,7 @@ impl Module<'_> {
             remap.insert(old, id);
             let func = self.format_function(kind, of, Some(index as u32 + 1));
             self.out.items.push(i::Item {
+                attrs: Vec::new(),
                 cfg: self.native_type(of),
                 kind: i::ItemKind::Derived(i::Derived {
                     kind,

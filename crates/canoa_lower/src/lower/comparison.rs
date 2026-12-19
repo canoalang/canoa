@@ -384,6 +384,7 @@ impl Module<'_> {
             );
             let derived = self.comparison_function(ty);
             self.out.items.push(i::Item {
+                attrs: Vec::new(),
                 cfg: self.native_type(ty),
                 origin: i::Origin::Made(Span::default()),
                 kind: i::ItemKind::Derived(derived),

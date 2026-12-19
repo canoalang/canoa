@@ -93,6 +93,7 @@ fn function(
     body: i::Expr,
 ) {
     ir.items.push(i::Item {
+        attrs: Vec::new(),
         cfg: None,
         kind: i::ItemKind::Fn(i::Func {
             type_params: Vec::new(),

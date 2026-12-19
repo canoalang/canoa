@@ -157,6 +157,7 @@ export fn main() {}
     };
     *how = i::Use::Store(i::StoreMark::Copy(i::CopyReason::Unproved));
     ir.items.push(i::Item {
+        attrs: Vec::new(),
         cfg: None,
         kind: i::ItemKind::Fn(i::Func {
             type_params: Vec::new(),
@@ -184,6 +185,7 @@ export fn main() {}
     let input = locals.push(local(impossible, "input", i::LocalKind::Param));
     let value = is(read(input, vec![], impossible), 0);
     ir.items.push(i::Item {
+        attrs: Vec::new(),
         cfg: None,
         kind: i::ItemKind::Fn(i::Func {
             type_params: Vec::new(),
