@@ -388,7 +388,12 @@ impl<'a> File<'a> {
             }
             Type::Fn { params, result } => {
                 let params: Vec<_> = params.iter().map(|ty| self.type_name(*ty)).collect();
-                return format!("({}) -> {}", params.join(", "), self.type_name(*result));
+                // A function without a result gives `Void`, not the value form of `void`.
+                let result = match self.ty(*result) {
+                    Type::Void => "Void".to_owned(),
+                    _ => self.type_name(*result),
+                };
+                return format!("({}) -> {result}", params.join(", "));
             }
             Type::Void => "CnVoid",
             Type::Never => "Never",
@@ -632,6 +637,7 @@ impl<'a> File<'a> {
                     labels: None,
                     element_places: &[],
                     self_local: None,
+                    main_actor: false,
                 };
                 body.block(w, block);
                 w.text(")");
@@ -653,6 +659,7 @@ impl<'a> File<'a> {
                     labels: None,
                     element_places: &[],
                     self_local: None,
+                    main_actor: false,
                 };
                 body.expr(w, init);
             }
@@ -1397,6 +1404,7 @@ impl<'a> File<'a> {
                 labels: Some(&f.labels),
                 element_places: &[],
                 self_local: f.method.then(|| f.params[0].local),
+                main_actor: f.isolation == Isolation::MainActor,
             };
             w.indented(|w| {
                 if f.params
@@ -1517,6 +1525,7 @@ impl<'a> File<'a> {
                     labels: None,
                     element_places: &[],
                     self_local: None,
+                    main_actor: false,
                 };
                 body.block(w, block);
                 w.text(")");
@@ -1559,6 +1568,7 @@ impl<'a> File<'a> {
                         labels: None,
                         element_places: &[],
                         self_local: None,
+                        main_actor: false,
                     };
                     body.expr(w, init);
                 }
@@ -1677,6 +1687,7 @@ struct Body<'a> {
     labels: Option<&'a IdVec<LabelId, Name>>,
     element_places: &'a [(LocalId, String)],
     self_local: Option<LocalId>,
+    main_actor: bool,
 }
 
 impl<'a> Body<'a> {
@@ -1934,7 +1945,12 @@ impl<'a> Body<'a> {
             return;
         }
         let binding = if local.changed { "var" } else { "let" };
-        let ty = self.file.type_name(local.ty);
+        let mut ty = self.file.type_name(local.ty);
+        // A stored function value belongs to the main actor, as the function around it does
+        // (section 4.4).
+        if self.main_actor && matches!(self.ty(local.ty), Type::Fn { .. }) {
+            ty.insert_str(0, "@MainActor ");
+        }
         match init {
             Some(init) if local.unused => {
                 w.text("_ = ");

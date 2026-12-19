@@ -825,6 +825,21 @@ impl BodyCheck<'_, '_> {
                 self.diagnostics.push(diagnostic);
             }
         }
+        if matches!(self.out.res[callee], Some(Res::Def(def))
+            if matches!(self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: None, .. }))
+        {
+            let unbound = vec![None; type_params.len()];
+            for (argument, &pattern) in args.iter().zip(params.iter()) {
+                if matches!(self.table.values[pattern], TypeData::Fn { .. })
+                    && self.unbound_type(pattern, &unbound)
+                {
+                    self.diagnostics.push(crate::diag::unsupported(
+                        self.spans.exprs[arg_expr(argument)],
+                        "A function value for a parameter whose type has a type parameter",
+                    ));
+                }
+            }
+        }
         self.out.type_args.insert(call, arguments.clone());
         let mut instantiated = self.substitute_type(ty, &arguments);
         if matches!(self.out.res[callee], Some(Res::Variant(owner, 0)) if self.sigs.prelude_result == Some(owner))

@@ -30,12 +30,12 @@ impl Function<'_, '_> {
                 args: vec![success, destination],
             },
         );
-        self.match_result(value, converted, 1, origin, |this, payload| {
+        let arms = self.match_arms(&value, converted, 1, origin, |this, payload, _| {
             let payload = payload.expect("an error has a payload");
             let name = h::closed_error_type_name(&signature_type(this.ctx, error), this.ctx.sigs)
                 .expect("closed error conversion type name");
             let text = this.ctx.show_text(payload, origin);
-            equality::expr(
+            Some(equality::expr(
                 i::ExprKind::Call(call(
                     i::Callee::Intrinsic(i::Intrinsic::ErrorFrom),
                     vec![
@@ -51,8 +51,9 @@ impl Function<'_, '_> {
                 )),
                 destination,
                 origin,
-            )
-        })
+            ))
+        });
+        match_value(value, arms, converted, origin)
     }
 
     /// `Result.map` and `Result.mapErr` (prelude 12.1): the callback runs at most one time.
@@ -84,21 +85,72 @@ impl Function<'_, '_> {
             unreachable!("checked result type")
         };
         let mapped = args[changed as usize];
-        let value = self.match_result(receiver, actual, changed, origin, |_, payload| {
-            callback.call(payload.into_iter().collect(), mapped, origin)
+        let arms = self.match_arms(&receiver, actual, changed, origin, |this, payload, out| {
+            this.invoke(
+                &callback,
+                payload.into_iter().collect(),
+                mapped,
+                out,
+                origin,
+            )
         });
+        let value = if callback.inlined() {
+            self.temps += 1;
+            let result = self.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::T,
+                    n: self.temps,
+                },
+                ty: actual,
+                kind: i::LocalKind::Temp,
+                repr: i::LocalRepr::Plain,
+                changed: false,
+                unused: false,
+                counter: None,
+                origin,
+            });
+            out.push(stmt(
+                i::StmtKind::Let {
+                    local: result,
+                    init: None,
+                },
+                origin,
+            ));
+            let arms = arms
+                .into_iter()
+                .map(|(pattern, mut stmts, value)| {
+                    stmts.extend(value.map(|value| self.assign_result(result, value, origin)));
+                    i::Arm {
+                        pattern,
+                        guard: None,
+                        body: i::Block { stmts },
+                    }
+                })
+                .collect();
+            out.push(stmt(
+                i::StmtKind::Match {
+                    subject: receiver,
+                    arms,
+                    consumed: false,
+                },
+                origin,
+            ));
+            self.read(result, origin)
+        } else {
+            match_value(receiver, arms, actual, origin)
+        };
         self.convert_and_store(value, want, store)
     }
 
     /// Rebuilds a `Result` as `converted`, with the payload of one variant given by `with`.
-    fn match_result(
+    fn match_arms(
         &mut self,
-        value: i::Expr,
+        value: &i::Expr,
         converted: i::TypeId,
         changed: u32,
         origin: i::Origin,
-        mut with: impl FnMut(&mut Self, Option<i::Expr>) -> i::Expr,
-    ) -> i::Expr {
+        mut with: impl FnMut(&mut Self, Option<i::Expr>, &mut Vec<i::Stmt>) -> Option<i::Expr>,
+    ) -> Vec<ResultArm> {
         let i::Type::Named { args, .. } = &self.ctx.out.types[value.ty] else {
             unreachable!("checked result operand")
         };
@@ -110,6 +162,7 @@ impl Function<'_, '_> {
             if !finite[ty.index()] {
                 continue;
             }
+            let mut stmts = Vec::new();
             let (pattern, payload) = if ty == i::TypeId(0) {
                 assert_eq!(variant, 0, "void only in success");
                 (
@@ -118,9 +171,9 @@ impl Function<'_, '_> {
                         payload: None,
                     },
                     if changed == 0 {
-                        vec![with(self, None)]
+                        with(self, None, &mut stmts).map(|value| vec![value])
                     } else {
-                        Vec::new()
+                        Some(Vec::new())
                     },
                 )
             } else {
@@ -145,22 +198,20 @@ impl Function<'_, '_> {
                 };
                 let payload = equality::read(local, ty, origin);
                 let payload = if variant == changed {
-                    with(self, Some(payload))
+                    with(self, Some(payload), &mut stmts)
                 } else {
-                    self.store(payload)
+                    Some(self.store(payload))
                 };
                 (
                     i::Pattern::Variant {
                         variant,
                         payload: Some(vec![i::Pattern::Bind { local, mark }]),
                     },
-                    vec![payload],
+                    payload.map(|value| vec![value]),
                 )
             };
-            arms.push(i::ValueArm {
-                pattern,
-                guard: None,
-                value: i::ArmValue::Expr(equality::expr(
+            let value = payload.map(|payload| {
+                equality::expr(
                     i::ExprKind::Variant {
                         ty: converted,
                         variant,
@@ -168,19 +219,40 @@ impl Function<'_, '_> {
                     },
                     converted,
                     origin,
-                )),
+                )
             });
+            arms.push((pattern, stmts, value));
         }
-        equality::expr(
-            i::ExprKind::Match {
-                subject: Box::new(value),
-                arms,
-                consumed: false,
-            },
-            converted,
-            origin,
-        )
+        arms
     }
+}
+
+/// The pattern of one variant, the statements of its callback, and the rebuilt value.
+type ResultArm = (i::Pattern, Vec<i::Stmt>, Option<i::Expr>);
+
+fn match_value(
+    subject: i::Expr,
+    arms: Vec<ResultArm>,
+    ty: i::TypeId,
+    origin: i::Origin,
+) -> i::Expr {
+    let arms = arms
+        .into_iter()
+        .map(|(pattern, _, value)| i::ValueArm {
+            pattern,
+            guard: None,
+            value: i::ArmValue::Expr(value.expect("a called callback has a value")),
+        })
+        .collect();
+    equality::expr(
+        i::ExprKind::Match {
+            subject: Box::new(subject),
+            arms,
+            consumed: false,
+        },
+        ty,
+        origin,
+    )
 }
 
 fn signature_type(module: &Module<'_>, ty: i::TypeId) -> h::Ty {

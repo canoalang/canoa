@@ -1,0 +1,43 @@
+let count: int = 0
+const step: int = 2
+
+fn bump(x: int) { count += x }
+
+fn pick<T extends Equatable>(values: T[], wanted: T): T[] {
+  let seen = 0
+  const same = (value: T) => value == wanted
+  const found = values.filter((value) => { seen += 1; return same(value) })
+  print(seen)
+  return found
+}
+
+fn pairs(values: int[], name: (value: int) => string): [int, string][] {
+  return values.map((value) => [value, name(value)])
+}
+
+fn apply(act: (x: int) => void, times: int) {
+  for (const turn of 0..<times) { act(turn) }
+}
+
+fn relay(x: int) { apply(bump, x) }
+
+export fn main() {
+  [1, 2].forEach((x) => bump(x))
+  const direct = (x: int) => { count += x * step }
+  direct(3)
+  print(count)
+  // The second lambda reads what the first one wrote.
+  const read = () => count
+  direct(1)
+  print(read())
+  print([1, 2].map((x) => { bump(x); return count }))
+  print([1, 2].map((x) => x * step))
+  print(pick(["a", "b", "a"], "a"))
+  print(pick([1, 2], 3))
+  print(pairs([1, 2], (x) => `n${x}`))
+  // A function and a lambda that change the state, as values.
+  relay(3)
+  print(count)
+  apply((x) => { count -= x }, 3)
+  print(count)
+}

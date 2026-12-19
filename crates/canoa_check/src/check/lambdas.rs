@@ -53,7 +53,7 @@ impl BodyCheck<'_, '_> {
     }
 
     /// The names in a lambda that stand for a local of an enclosing body.
-    fn captured_names(&self, lambda: ExprId) -> Vec<(ExprId, LocalId)> {
+    pub(super) fn captured_names(&self, lambda: ExprId) -> Vec<(ExprId, LocalId)> {
         let range = self.spans.exprs[lambda];
         let inside = |span: Span| range.start <= span.start && span.end <= range.end;
         self.body
@@ -154,7 +154,10 @@ impl BodyCheck<'_, '_> {
         }
         match self.out.res[id] {
             Some(Res::Local(local)) => match self.local_lambdas.get(&local) {
-                Some(&lambda) => self.called.contains(&id) || self.noncapturing(lambda),
+                Some(&lambda) => {
+                    self.called.contains(&id)
+                        || self.type_parameters().is_empty() && self.noncapturing(lambda)
+                }
                 None => matches!(
                     self.table.values[self.out.locals[local]],
                     TypeData::Fn { .. }
@@ -261,8 +264,10 @@ impl BodyCheck<'_, '_> {
         let bound = self.local_lambdas.values().any(|&id| id == expression);
         let unsupported = if is_async {
             Some("An async lambda")
-        } else if !self.type_parameters().is_empty() {
-            Some("A lambda in a generic function")
+        } else if !self.type_parameters().is_empty()
+            && (!bound && !self.called.contains(&expression) || self.lambda_exits_early(expression))
+        {
+            Some("This lambda in a generic function")
         } else if !bound
             && self.body.stmts.iter().any(|(_, statement)| {
                 matches!(statement, Stmt::Bind { init, .. } if *init == expression)
@@ -434,13 +439,36 @@ impl BodyCheck<'_, '_> {
         })
     }
 
-    /// The captures and module names of a body that have no lowering yet.
+    /// Whether the body holds `try`, which an inlined lambda cannot leave with yet.
+    fn lambda_exits_early(&self, lambda: ExprId) -> bool {
+        let range = self.spans.exprs[lambda];
+        self.body.exprs.iter().any(|(id, expr)| {
+            let span = self.spans.exprs[id];
+            matches!(expr, Expr::Try(_)) && range.start <= span.start && span.end <= range.end
+        })
+    }
+
+    /// The captures of a body that have no lowering yet. The lowering writes a lambda that
+    /// names a variable that can change, or another lambda, where it is called.
     fn lambda_names(&mut self, lambda: ExprId, bound: bool) {
         let captured = self.captured_names(lambda);
+        let called = bound || self.called.contains(&lambda);
+        let exits = self.lambda_exits_early(lambda);
         for &(id, local) in &captured {
-            let what = if !self.capturable(local) {
+            let inlined = called
+                && !exits
+                && match self.local_lambdas.get(&local) {
+                    Some(&named) => named != lambda,
+                    None => {
+                        matches!(self.body.locals[local].kind, crate::LocalKind::Let)
+                            || !self.lambda_value(self.out.locals[local]) && self.capturable(local)
+                    }
+                };
+            let what = if inlined && self.local_lambdas.contains_key(&local) {
+                continue;
+            } else if !inlined && !self.capturable(local) {
                 "A lambda capture of a variable that can change"
-            } else if !self.lambda_value(self.out.locals[local]) {
+            } else if !inlined && !self.lambda_value(self.out.locals[local]) {
                 "A lambda capture of a function value"
             } else if !bound && !self.called.contains(&lambda) {
                 "A lambda value that captures a variable"
@@ -449,24 +477,6 @@ impl BodyCheck<'_, '_> {
             };
             self.diagnostics
                 .push(crate::diag::unsupported(self.spans.exprs[id], what));
-        }
-        let range = self.spans.exprs[lambda];
-        for (id, expr) in self.body.exprs.iter() {
-            let span = self.spans.exprs[id];
-            if matches!(expr, Expr::Name(_))
-                && range.start <= span.start
-                && span.end <= range.end
-                && let Some(Res::Def(def)) = self.out.res[id]
-                && matches!(
-                    self.sigs.defs[&def].kind,
-                    DefKind::Let(_) | DefKind::Const(_)
-                )
-            {
-                self.diagnostics.push(crate::diag::unsupported(
-                    span,
-                    "A lambda reference to a module variable",
-                ));
-            }
         }
     }
 
@@ -599,10 +609,10 @@ mod tests {
     #[test]
     fn lambda_captures_and_function_value_escape_stay_gated() {
         for source in [
-            "export fn run() { let value = 1; value += 1; const f = (x: int) => x + value; print(f(1)) }",
-            "const value: int = 3; export fn run() { const f = (x: int) => x + value; print(f(1)) }",
+            "export fn run() { let value = 1; run2((x: int) => { value += x }); print(value) }; fn run2(f: (x: int) => void) { f(1) }",
+            "fn g(): Result<int, string> { return .Ok(1) }; export fn run(): Result<int, string> { let n = 0; const f = (x: int) => { n += try g(); return .Ok(n) }; return f(1) }",
             "export fn run() { let f = (x: int) => x; print(f(1)) }",
-            "export fn run<T>(value: T) { const f = (x: int) => x; print(f(1)); _ = value }",
+            "fn use2(f: (x: int) => int) { print(f(1)) }; export fn run<T>(value: T) { use2((x: int) => x); _ = value }",
         ] {
             let (_, _, typed) = checked(source);
             assert!(
@@ -612,6 +622,60 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn called_lambdas_share_variables_module_state_and_generic_bodies() {
+        for source in [
+            "export fn run() { let value = 1; value += 1; const f = (x: int) => x + value; print(f(1)) }",
+            "export fn run(xs: int[]) { let sum = 0; xs.forEach((x) => { sum += x }); print(sum) }",
+            "const value: int = 3; export fn run() { const f = (x: int) => x + value; print(f(1)) }",
+            "export fn run<T>(value: T) { const f = (x: int) => x; print(f(1)); _ = value }",
+            "export fn run() { const a = (x: int) => x; const b = (x: int) => a(x); print(b(1)) }",
+        ] {
+            let (_, _, typed) = checked(source);
+            assert!(
+                typed.diagnostics.is_empty(),
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+        }
+    }
+
+    #[test]
+    fn a_call_ends_the_facts_of_a_shared_local() {
+        for (body, narrowed) in [
+            (
+                "const f = () => { x = null }; if (x != null) { f(); print(x + 1) }",
+                false,
+            ),
+            (
+                "const f = () => { print(x ?? 0) }; if (x != null) { f(); print(x + 1) }; x = 2",
+                false,
+            ),
+            (
+                "const f = () => { print(x ?? 0) }; if (x != null) { f(); print(x + 1) }",
+                true,
+            ),
+            (
+                "[1].forEach((v) => { x = v }); if (x != null) { print(1); print(x + 1) }",
+                true,
+            ),
+        ] {
+            let source = format!("export fn run(start: int?) {{ let x: int? = start; {body} }}");
+            let (_, _, typed) = checked(&source);
+            let found: Vec<_> = typed
+                .diagnostics
+                .iter()
+                .map(|d| d.code.0)
+                .filter(|code| *code < 9000)
+                .collect();
+            assert_eq!(
+                found,
+                if narrowed { vec![] } else { vec![2316] },
+                "{source}"
+            );
+        }
+    }
+
     #[test]
     fn read_only_captures_block_bodies_and_aggregate_values_are_accepted() {
         for source in [

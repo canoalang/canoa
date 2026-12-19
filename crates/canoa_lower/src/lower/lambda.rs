@@ -1,4 +1,6 @@
-//! Noncapturing scalar lambdas become private functions, without a runtime closure value.
+//! Lambdas without a runtime closure value: most become private functions that take their
+//! captures as parameters. One that names a variable that can change is inlined where it is
+//! called, so that it reads and changes the variable itself (VAL7).
 use super::*;
 use canoa_base::FxHashSet;
 
@@ -6,12 +8,18 @@ type Slots = FxHashMap<(h::BodyId, h::ExprId), i::ItemId>;
 
 pub(super) fn slots(
     hir: &h::FileHir,
+    types: &h::FileTypes,
     tests: bool,
     next: &mut u32,
 ) -> (Slots, Vec<(h::BodyId, h::ExprId)>) {
     let mut slots = Slots::default();
     let mut order = Vec::new();
+    let generic = generic_bodies(hir);
     for (body_id, body) in hir.bodies.iter() {
+        // A lifted function has no type parameters, so a lambda there is always inlined.
+        if generic.contains(&body_id) {
+            continue;
+        }
         if !tests
             && hir.items.iter().any(
                 |(_, item)| matches!(item.kind, h::ItemKind::Test { body, .. } if body == body_id),
@@ -20,7 +28,15 @@ pub(super) fn slots(
             continue;
         }
         for (expr, value) in body.exprs.iter() {
-            if matches!(value, h::Expr::Lambda { .. }) {
+            if matches!(value, h::Expr::Lambda { .. })
+                && !inlined(
+                    body,
+                    types,
+                    &types.bodies[body_id],
+                    &hir.index.bodies[body_id],
+                    expr,
+                )
+            {
                 slots.insert((body_id, expr), i::ItemId(*next));
                 order.push((body_id, expr));
                 *next += 1;
@@ -28,6 +44,31 @@ pub(super) fn slots(
         }
     }
     (slots, order)
+}
+
+fn generic_bodies(hir: &h::FileHir) -> FxHashSet<h::BodyId> {
+    let mut found = FxHashSet::default();
+    let mut add = |item: h::ItemId, outer: bool| {
+        if let h::ItemKind::Fn { sig, body } = &hir.items[item].kind
+            && (outer || !sig.type_params.is_empty())
+        {
+            found.insert(*body);
+        }
+    };
+    for (id, item) in hir.items.iter() {
+        if let h::ItemKind::Impl {
+            type_params,
+            members,
+        } = &item.kind
+        {
+            for &member in members {
+                add(member, !type_params.is_empty());
+            }
+        } else {
+            add(id, false);
+        }
+    }
+    found
 }
 
 /// Locals a lambda reads from its enclosing body, in first-use order.
@@ -55,6 +96,38 @@ pub(super) fn captures(
         .into_iter()
         .filter_map(|(_, local)| seen.insert(local).then_some(local))
         .collect()
+}
+
+/// Whether the lambda names a variable that can change, or a function value.
+fn inlined(
+    body: &h::Body,
+    types: &h::FileTypes,
+    typed: &h::BodyTypes,
+    spans: &h::BodySpans,
+    lambda: h::ExprId,
+) -> bool {
+    captures(body, typed, spans, lambda)
+        .into_iter()
+        .any(|local| {
+            matches!(body.locals[local].kind, h::LocalKind::Let)
+                || matches!(types.types[typed.locals[local]], h::TypeData::Fn { .. })
+                || bound_lambda(body, local).is_some()
+        })
+}
+
+/// The lambda that a `const` names.
+fn bound_lambda(body: &h::Body, local: h::LocalId) -> Option<h::ExprId> {
+    body.stmts
+        .iter()
+        .find_map(|(_, statement)| match statement {
+            h::Stmt::Bind { pat, init, .. }
+                if matches!(body.exprs[*init], h::Expr::Lambda { .. })
+                    && matches!(body.pats[*pat], h::Pat::Bind(binding) if binding == local) =>
+            {
+                Some(*init)
+            }
+            _ => None,
+        })
 }
 
 fn within(range: canoa_base::Span, span: canoa_base::Span) -> bool {
@@ -106,14 +179,34 @@ pub(super) fn local_scope(
 
 /// A function value that a prelude operation only calls.
 pub(super) struct Callback {
-    callee: i::Callee,
+    target: Target,
     arity: usize,
     captured: Vec<i::Expr>,
 }
 
+enum Target {
+    Call(i::Callee),
+    Inline(h::ExprId),
+}
+
+/// The exit of an inlined lambda body.
+#[derive(Clone, Copy)]
+pub(super) struct InlineExit {
+    label: i::LabelId,
+    result: Option<i::LocalId>,
+    used: bool,
+}
+
 impl Callback {
+    pub(super) fn inlined(&self) -> bool {
+        matches!(self.target, Target::Inline(_))
+    }
+
     /// Passes as many of `values` as the function takes (TYP6), then its captures.
     pub(super) fn call(&self, values: Vec<i::Expr>, ty: i::TypeId, origin: i::Origin) -> i::Expr {
+        let Target::Call(callee) = &self.target else {
+            unreachable!("an inlined callback has no call")
+        };
         let args = values
             .into_iter()
             .take(self.arity)
@@ -121,7 +214,7 @@ impl Callback {
             .map(i::Arg::Value)
             .collect();
         equality::expr(
-            i::ExprKind::Call(call(self.callee.clone(), args, false, false)),
+            i::ExprKind::Call(call(callee.clone(), args, false, false)),
             ty,
             origin,
         )
@@ -129,6 +222,25 @@ impl Callback {
 }
 
 impl Module<'_> {
+    /// Whether the body touches no module state, itself or through a function that it names.
+    fn lambda_free(&self, body: h::BodyId, lambda: h::ExprId) -> bool {
+        let spans = &self.hir.index.bodies[body].exprs;
+        self.types.bodies[body].res.iter().all(|(id, found)| {
+            let Some(h::Res::Def(def)) = found else {
+                return true;
+            };
+            !within(spans[lambda], spans[id])
+                || match self.sigs.defs.get(def).map(|sig| &sig.kind) {
+                    Some(h::DefKind::Fn {
+                        intrinsic: None, ..
+                    }) => self.facts.free.contains(&h::FnKey::Def(*def)),
+                    Some(h::DefKind::Const(_)) => self.facts.constants.contains(def),
+                    Some(h::DefKind::Let(_)) => false,
+                    _ => true,
+                }
+        })
+    }
+
     pub(super) fn finish_lambdas(&mut self) {
         for (body_id, expr) in self.lambda_order.clone() {
             assert_eq!(
@@ -145,6 +257,7 @@ impl Module<'_> {
             };
             let result = self.type_ids[result.index()];
             let origin = i::Origin::Source(self.hir.index.bodies[body_id].exprs[expr]);
+            let free = self.lambda_free(body_id, expr);
             let mut function = Function::new_scoped(self, body_id, Some(expr));
             let captured = captures(function.body, function.typed, function.spans, expr);
             let params = params
@@ -185,7 +298,11 @@ impl Module<'_> {
                 params,
                 result,
                 is_async: false,
-                isolation: i::Isolation::Nonisolated,
+                isolation: if free {
+                    i::Isolation::Nonisolated
+                } else {
+                    i::Isolation::MainActor
+                },
                 kotlin_inline: false,
                 owner: None,
                 method: false,
@@ -211,31 +328,56 @@ impl Function<'_, '_> {
         origin: i::Origin,
     ) {
         let mut values = Vec::new();
-        for local in captures(self.body, self.typed, self.spans, lambda) {
-            let local = self.local(local);
+        for source in captures(self.body, self.typed, self.spans, lambda) {
+            if bound_lambda(self.body, source).is_some() {
+                continue;
+            }
+            let local = self.local(source);
+            if self.names_variable(source) {
+                self.unshadow(source);
+                continue;
+            }
             let value = self.read(local, origin);
             values.push(self.temp(value, out));
         }
         self.lambda_captures.insert(lambda, values);
     }
 
-    pub(super) fn lambda_callee(&self, callee: h::ExprId) -> Option<i::ItemId> {
+    /// A capture without a snapshot: a variable that can change, or a function value.
+    fn names_variable(&self, source: h::LocalId) -> bool {
+        matches!(self.body.locals[source].kind, h::LocalKind::Let)
+            || matches!(
+                self.ctx.types.types[self.typed.locals[source]],
+                h::TypeData::Fn { .. }
+            )
+    }
+
+    /// An inlined body names the variable itself, also where another local has its name.
+    fn unshadow(&mut self, source: h::LocalId) {
+        let name = self.body.locals[source].name;
+        if self
+            .body
+            .locals
+            .iter()
+            .any(|(id, local)| id != source && local.name == name)
+        {
+            let local = self.local(source);
+            self.temps += 1;
+            self.locals[local].name = i::Name::Temp {
+                prefix: i::TempPrefix::T,
+                n: self.temps,
+            };
+        }
+    }
+
+    pub(super) fn lambda_callee(&self, callee: h::ExprId) -> Option<h::ExprId> {
         if matches!(self.body.exprs[callee], h::Expr::Lambda { .. }) {
-            return self.ctx.lambda_items.get(&(self.body_id, callee)).copied();
+            return Some(callee);
         }
         let Some(h::Res::Local(local)) = self.typed.res[callee] else {
             return None;
         };
-        self.body.stmts.iter().find_map(|(_, statement)| {
-            let h::Stmt::Bind { pat, init, .. } = statement else {
-                return None;
-            };
-            if matches!(self.body.pats[*pat], h::Pat::Bind(binding) if binding == local) {
-                self.ctx.lambda_items.get(&(self.body_id, *init)).copied()
-            } else {
-                None
-            }
-        })
+        bound_lambda(self.body, local)
     }
 
     /// The target of a `@called` argument (VAL7). Its value and the captures of a lambda
@@ -246,8 +388,7 @@ impl Function<'_, '_> {
             unreachable!("checked callback")
         };
         let arity = params.len();
-        if let Some(item) = self.lambda_callee(expr) {
-            let lambda = self.lambda_expression(item);
+        if let Some(lambda) = self.lambda_callee(expr) {
             if lambda == expr {
                 let origin = i::Origin::Source(self.spans.exprs[expr]);
                 self.snapshot_captures(lambda, out, origin);
@@ -256,7 +397,7 @@ impl Function<'_, '_> {
                 unreachable!("lambda declaration")
             };
             return Callback {
-                callee: i::Callee::Fn(i::ItemRef::Own(item)),
+                target: self.lambda_target(lambda),
                 arity: params.len(),
                 captured: self.lambda_captures[&lambda].clone(),
             };
@@ -267,19 +408,201 @@ impl Function<'_, '_> {
             _ => unreachable!("checked callback target"),
         };
         Callback {
-            callee,
+            target: Target::Call(callee),
             arity,
             captured: Vec::new(),
         }
     }
 
-    fn lambda_expression(&self, item: i::ItemId) -> h::ExprId {
-        let index = self
-            .ctx
-            .lambda_order
-            .binary_search_by_key(&item, |id| self.ctx.lambda_items[id])
-            .expect("lambda item");
-        self.ctx.lambda_order[index].1
+    fn lambda_target(&self, lambda: h::ExprId) -> Target {
+        match self.ctx.lambda_items.get(&(self.body_id, lambda)) {
+            Some(item) => Target::Call(i::Callee::Fn(i::ItemRef::Own(*item))),
+            None => Target::Inline(lambda),
+        }
+    }
+
+    /// The collection that an operation walks. An inlined callback may change it, so the
+    /// operation then walks its own value.
+    pub(super) fn callback_receiver(
+        &mut self,
+        callback: &Callback,
+        receiver: i::Expr,
+        out: &mut Vec<i::Stmt>,
+    ) -> i::Expr {
+        if callback.inlined() && matches!(receiver.kind, i::ExprKind::Use { .. }) {
+            self.temp(receiver, out)
+        } else {
+            receiver
+        }
+    }
+
+    /// Calls a callback, or writes its body to `out`. The result is absent when the body was
+    /// written and gives no value.
+    pub(super) fn invoke(
+        &mut self,
+        callback: &Callback,
+        values: Vec<i::Expr>,
+        ty: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> Option<i::Expr> {
+        match callback.target {
+            Target::Call(_) => Some(callback.call(values, ty, origin)),
+            Target::Inline(lambda) => self.inline_lambda(lambda, values, ty, out, origin),
+        }
+    }
+
+    fn inline_lambda(
+        &mut self,
+        lambda: h::ExprId,
+        values: Vec<i::Expr>,
+        ty: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> Option<i::Expr> {
+        let h::Expr::Lambda { params, body, .. } = self.body.exprs[lambda].clone() else {
+            unreachable!("lambda declaration")
+        };
+        let captured = captures(self.body, self.typed, self.spans, lambda);
+        let mut own = local_scope(self.body, self.typed, self.spans, Some(lambda));
+        for local in &captured {
+            own.remove(local);
+        }
+        // Each expansion has its own locals; a `const` capture is the value at the lambda.
+        let outer_ids = self.local_ids.clone();
+        self.declare_locals(&own);
+        let snapshots = self
+            .lambda_captures
+            .get(&lambda)
+            .cloned()
+            .unwrap_or_default();
+        let constants: Vec<_> = captured
+            .into_iter()
+            .filter(|local| {
+                !self.names_variable(*local) && bound_lambda(self.body, *local).is_none()
+            })
+            .collect();
+        for (source, value) in constants.into_iter().zip(snapshots) {
+            let i::ExprKind::Use { place, .. } = value.kind else {
+                unreachable!("a captured value is a temporary")
+            };
+            let i::Root::Local(local) = place.root else {
+                unreachable!("a captured value is a local")
+            };
+            self.local_ids[source.index()] = Some(local);
+        }
+        let void = matches!(self.ctx.out.types[ty], i::Type::Void | i::Type::Never);
+        let result = (!void).then(|| {
+            self.temps += 1;
+            let local = self.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::T,
+                    n: self.temps,
+                },
+                ty,
+                kind: i::LocalKind::Temp,
+                repr: i::LocalRepr::Plain,
+                changed: false,
+                unused: false,
+                counter: None,
+                origin,
+            });
+            out.push(stmt(i::StmtKind::Let { local, init: None }, origin));
+            local
+        });
+        let label = self.condition_label();
+        let outer_exit = self.inline.replace(InlineExit {
+            label,
+            result,
+            used: false,
+        });
+        let outer_loops = std::mem::take(&mut self.loop_labels);
+        let mut stmts = Vec::new();
+        for (&param, value) in params.iter().zip(values) {
+            self.bind_pattern(param, value, &mut stmts, origin);
+        }
+        let mut completes = true;
+        if let h::Expr::Block(statements) = &self.body.exprs[body] {
+            self.block(statements, &mut stmts);
+        } else if void {
+            self.expression_statement(body, &mut stmts, origin);
+        } else {
+            let value = self.expr(body, &mut stmts, true);
+            if self.ctx.out.types[value.ty] == i::Type::Never {
+                stmts.push(stmt(i::StmtKind::Expr(value), origin));
+                completes = false;
+            } else {
+                stmts.push(self.assign_result(result.expect("a value result"), value, origin));
+            }
+        }
+        self.loop_labels = outer_loops;
+        self.local_ids = outer_ids;
+        let exit = std::mem::replace(&mut self.inline, outer_exit).expect("the inline exit");
+        let block = i::Block { stmts };
+        out.push(if exit.used {
+            let made = i::Origin::Made(origin_span(origin));
+            stmt(i::StmtKind::Labeled { label, body: block }, made)
+        } else {
+            stmt(i::StmtKind::Scope(block), origin)
+        });
+        result
+            .filter(|_| completes || exit.used)
+            .map(|local| self.read(local, origin))
+    }
+
+    /// The value of an operation that its statements did already; nothing is printed for it.
+    pub(super) fn void_marker(&mut self, ty: i::TypeId, origin: i::Origin) -> i::Expr {
+        let boolean = self.primitive(i::Type::Bool);
+        let done = equality::expr(i::ExprKind::Lit(i::Lit::Bool(true)), boolean, origin);
+        equality::expr(
+            i::ExprKind::Call(call(
+                i::Callee::Intrinsic(i::Intrinsic::CoreTestCheck),
+                vec![i::Arg::Value(done)],
+                false,
+                false,
+            )),
+            ty,
+            origin,
+        )
+    }
+
+    pub(super) fn assign_result(
+        &self,
+        local: i::LocalId,
+        value: i::Expr,
+        origin: i::Origin,
+    ) -> i::Stmt {
+        stmt(
+            i::StmtKind::Assign {
+                place: i::Place {
+                    root: i::Root::Local(local),
+                    steps: Vec::new(),
+                },
+                op: None,
+                value,
+                mark: mark(false, false),
+                scratch: i::Scratch::default(),
+            },
+            origin,
+        )
+    }
+
+    /// Stores the value of a `return` in an inlined body, and gives the label to leave.
+    pub(super) fn inline_return(
+        &mut self,
+        value: Option<i::Expr>,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::LabelId {
+        let exit = self.inline.as_mut().expect("an inlined lambda body");
+        exit.used = true;
+        let InlineExit { label, result, .. } = *exit;
+        match (value, result) {
+            (Some(value), Some(local)) => out.push(self.assign_result(local, value, origin)),
+            (Some(value), None) => out.push(stmt(i::StmtKind::Expr(value), origin)),
+            (None, _) => {}
+        }
+        label
     }
 
     /// A call of a local or parameter that holds a function value.
@@ -323,7 +646,7 @@ impl Function<'_, '_> {
 
     pub(super) fn lambda_call(
         &mut self,
-        item: i::ItemId,
+        lambda: h::ExprId,
         args: Vec<h::Arg>,
         ty: i::TypeId,
         out: &mut Vec<i::Stmt>,
@@ -344,24 +667,19 @@ impl Function<'_, '_> {
             } else {
                 self.temp(value, out)
             };
-            values.push(i::Arg::Value(value));
+            values.push(value);
         }
-        let lambda = self.lambda_expression(item);
-        let captured = self
-            .lambda_captures
-            .get(&lambda)
-            .cloned()
-            .unwrap_or_default();
-        values.extend(captured.into_iter().map(i::Arg::Value));
-        let value = i::Expr {
-            kind: i::ExprKind::Call(call(
-                i::Callee::Fn(i::ItemRef::Own(item)),
-                values,
-                false,
-                false,
-            )),
-            ty,
-            origin,
+        let callback = Callback {
+            target: self.lambda_target(lambda),
+            arity: values.len(),
+            captured: self
+                .lambda_captures
+                .get(&lambda)
+                .cloned()
+                .unwrap_or_default(),
+        };
+        let Some(value) = self.invoke(&callback, values, ty, out, origin) else {
+            return self.void_marker(ty, origin);
         };
         self.convert_and_store(value, ty, store)
     }
@@ -388,6 +706,20 @@ mod tests {
         i::validate(&ir);
         for target in canoa_base::Target::ALL {
             i::validate(&crate::legalize(&ir, crate::caps(target)));
+        }
+    }
+
+    #[test]
+    fn inlined_lambdas_validate_on_four_targets() {
+        for source in [
+            include_str!("../../../../tests/conformance/run/functions/lambda-shared/main.cn"),
+            include_str!("../../../../tests/conformance/run/functions/lambda-state/main.cn"),
+        ] {
+            let ir = crate::source_tests::from_source(source);
+            i::validate(&ir);
+            for target in canoa_base::Target::ALL {
+                i::validate(&crate::legalize(&ir, crate::caps(target)));
+            }
         }
     }
 

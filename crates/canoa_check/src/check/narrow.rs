@@ -709,6 +709,79 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             _ => {}
         }
     }
+    /// Locals that a lambda value captures and that change inside a lambda, or in code that
+    /// can run after the lambda is made, are shared variables (VAL1).
+    fn mark_shared_locals(&mut self) {
+        let spans = self.check.spans;
+        let inside = |outer: Span, span: Span| outer.start <= span.start && span.end <= outer.end;
+        let captured: Vec<_> = self
+            .check
+            .local_lambdas
+            .values()
+            .flat_map(|&lambda| {
+                self.check
+                    .captured_names(lambda)
+                    .into_iter()
+                    .map(move |(_, local)| (spans.exprs[lambda], local))
+            })
+            .filter(|(_, local)| {
+                matches!(self.check.body.locals[*local].kind, crate::LocalKind::Let)
+            })
+            .collect();
+        if captured.is_empty() {
+            return;
+        }
+        let mut writes = Vec::new();
+        let mut loops = Vec::new();
+        for (id, statement) in self.check.body.stmts.iter() {
+            let place = match statement {
+                Stmt::Assign { place, .. } | Stmt::Step { place, .. } => Some(*place),
+                Stmt::For { over, in_place, .. } => {
+                    loops.push(spans.stmts[id]);
+                    in_place.then_some(*over)
+                }
+                Stmt::While { .. } => {
+                    loops.push(spans.stmts[id]);
+                    None
+                }
+                _ => None,
+            };
+            if let Some(path) = place.and_then(|place| self.write_paths[place.index()]) {
+                writes.push((spans.stmts[id], path));
+            }
+        }
+        let mut lambdas = Vec::new();
+        for (id, expression) in self.check.body.exprs.iter() {
+            if matches!(expression, Expr::Lambda { .. }) {
+                lambdas.push(spans.exprs[id]);
+            }
+            for (path, _) in self.call_writes(id) {
+                writes.push((spans.exprs[id], path));
+            }
+        }
+        for (write, path) in writes {
+            let root = self.flow.paths[path].root;
+            let Root::Local(local) = root else { continue };
+            let declared = spans.locals[local];
+            let shared = captured.iter().any(|&(lambda, name)| {
+                name == local
+                    && (write.start >= lambda.end
+                        || lambdas
+                            .iter()
+                            .any(|&other| inside(other, write) && !inside(other, declared))
+                        || loops.iter().any(|&repeated| {
+                            inside(repeated, write)
+                                && inside(repeated, lambda)
+                                && !inside(repeated, declared)
+                        }))
+            });
+            if shared {
+                for path in &mut self.flow.paths {
+                    path.shared |= path.root == root;
+                }
+            }
+        }
+    }
     fn discover(&mut self) {
         for (id, _) in self.check.body.exprs.iter() {
             self.expression_paths[id.index()] = self.path(id, false, false);
@@ -767,6 +840,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 _ => {}
             }
         }
+        self.mark_shared_locals();
         for path in 0..self.flow.paths.len() {
             let variants = self.variants(path);
             self.flow.paths[path].all = Cases::all(1 + variants.len().max(1));

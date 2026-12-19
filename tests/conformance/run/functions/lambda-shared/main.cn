@@ -1,0 +1,107 @@
+type Point = { x: int, tags: string[] }
+
+fn countdown(values: int[]): int {
+  let seen = 0
+  values.forEach((value) => {
+    if (value < 0) { return }
+    for (const step of 0..<value) {
+      if (step == 2) { return }
+      seen += 1
+    }
+  })
+  return seen
+}
+
+fn parse(value: int): Result<int, string> {
+  if (value < 0) { return .Err("negative") }
+  return .Ok(value)
+}
+
+export fn main() {
+  let total = 0
+  const add = (x: int) => {
+    total += x
+  }
+  add(5)
+  total += 100
+  print(total)
+  add(total)
+  print(total)
+
+  // Both lambdas and the function see one variable.
+  let n = 0
+  const next = () => {
+    n += 1
+    return n
+  }
+  const reset = () => { n = 0 }
+  print(next())
+  print(`${next()} ${next()}`)
+  print([n, next(), n, next()])
+  print(n + next())
+  print(next() + n)
+  reset()
+  print(n)
+
+  // A call site that has its own variable with the captured name.
+  if (total > 0) {
+    const total = "inner"
+    const n = 7
+    add(n)
+    print(`${total} ${n}`)
+  }
+  print(total)
+
+  let words: string[] = []
+  const names = ["ada", "bob", "cy"]
+  names.forEach((name, index) => { words.push(`${index}:${name}`) })
+  print(words)
+
+  // The operation walks the value it started with.
+  let grown = [1, 2, 3]
+  grown.forEach((value) => { grown.push(value * 10) })
+  print(grown)
+
+  let calls = 0
+  print([1, 2, 3].map((value) => { calls += 1; return value * calls }))
+  print([1, 2, 3, 4].filter((value) => { calls += 1; return value % 2 == 0 }))
+  print([1, 2, 3, 4].some((value) => { calls += 1; return value == 2 }))
+  print([1, 2, 3].reduce(0, (sum, value) => { calls += 1; return sum + value }))
+  print([3, 4].find((value) => value > n))
+  print(calls)
+
+  const scores = Map([["a", 1], ["b", 2]])
+  let sum = 0
+  scores.forEach((value, key) => { sum += value; words.push(key) })
+  Set([4, 5]).forEach((value) => { sum += value })
+  print(`${sum} ${words.length}`)
+
+  let point: Point = { x: 1, tags: [] }
+  const move = (by: int, tag: string) => {
+    point.x += by
+    point.tags.push(tag)
+    return point
+  }
+  const before = move(2, "a")
+  const after = move(3, "b")
+  print(`${before.x} ${before.tags.length} ${after.x} ${after.tags.length}`)
+
+  // A local lambda that another one calls.
+  const twice = (x: int) => { add(x); add(x) }
+  total = 0
+  const pair = [1, 2]
+  pair.forEach((value) => twice(value))
+  print(total)
+
+  let failures = 0
+  print(parse(-1).mapErr((text) => { failures += 1; return `${text}!` }))
+  print(parse(4).map((value) => { failures += 10; return value + failures }))
+  print(failures)
+  print(countdown([1, -1, 5]))
+
+  let open: int? = 4
+  const close = () => { open = null }
+  if (open != null) { print(open + 1) }
+  close()
+  print(open ?? -1)
+}

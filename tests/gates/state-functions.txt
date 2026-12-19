@@ -7,3 +7,5 @@ conformance/run/functions/array-callbacks
 conformance/run/functions/lambda-values
 conformance/run/functions/lambda-blocks
 conformance/run/errors/result-map
+conformance/run/functions/lambda-shared
+conformance/run/functions/lambda-state

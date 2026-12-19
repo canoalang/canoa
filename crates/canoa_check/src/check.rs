@@ -1871,6 +1871,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.table.put(TypeData::Error)
             }
         };
+        // Whoever gets a function as a value can call it.
+        if self.callee != Some(id)
+            && let Some(Res::Def(def)) = self.out.res[id]
+            && self.function_value_name(id)
+        {
+            self.call_fact((FnKey::Def(def), span));
+        }
         let ty = if matches!(self.table.values[ty], TypeData::Fn { .. })
             && self.callee != Some(id)
             && !matches!(self.body.exprs[id], Expr::Lambda { .. })
