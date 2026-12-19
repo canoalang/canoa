@@ -390,7 +390,7 @@ pub(crate) fn decl_span(hir: &FileHir, decl: DeclIndex, part: DeclPart) -> Span 
 }
 
 /// The span of the name of the item at `whole`: its first declaring occurrence.
-pub(crate) fn name_span(hir: &FileHir, whole: Span) -> Span {
+pub fn name_span(hir: &FileHir, whole: Span) -> Span {
     let occurrences = &hir.index.occurrences;
     let first = occurrences.partition_point(|o| o.span.start < whole.start);
     occurrences[first..]

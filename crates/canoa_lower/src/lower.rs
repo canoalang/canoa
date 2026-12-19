@@ -631,11 +631,18 @@ pub(crate) fn lower(
             }
             _ => unreachable!("only M1 items are lowered"),
         };
+        let whole = hir.index.items[id];
+        // An error in the code around the native text belongs to the name of the `extern fn` (FFI11).
+        let native = matches!(&kind, i::ItemKind::Fn(func) if func.native.is_some());
         ctx.out.items.push(i::Item {
             attrs: attributes(item),
             cfg: kept.cfg.clone(),
             kind,
-            origin: i::Origin::Source(hir.index.items[id]),
+            origin: i::Origin::Source(if native {
+                h::name_span(hir, whole)
+            } else {
+                whole
+            }),
         });
         if let h::ItemKind::Fn { sig, .. } = &item.kind
             && let Some(def) = def

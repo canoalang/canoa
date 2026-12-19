@@ -457,7 +457,7 @@ impl Module<'_> {
             w.newline();
             self.position(w, item);
             w.newline();
-            w.mapped(item.origin, |w| self.item(w, item));
+            w.mapped(item.printed_origin(Target::Rust), |w| self.item(w, item));
             w.newline();
         }
     }
@@ -4867,8 +4867,11 @@ impl<'a> Body<'a> {
             }
             Intrinsic::CellNew => {
                 let value = arg(call, 0);
+                let &Type::Cell(held) = self.ty(result) else {
+                    unreachable!()
+                };
                 w.text("::std::rc::Rc::new(::std::cell::RefCell::new(");
-                self.expected(w, value, At::Any, Want::Owned, value.ty);
+                self.expected(w, value, At::Any, Want::Owned, held);
                 w.text("))");
             }
             Intrinsic::CoreNativeIn => {

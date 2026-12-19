@@ -877,19 +877,27 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
         .iter()
         .filter_map(|item| match &item.kind {
             ItemKind::Fn(func) if func.is_hosted(Target::Ts) && func.calls_native() => {
-                let local = host_name(func);
-                Some(format!("{} as {local}", &local["cn_h_".len()..]))
+                Some((item.printed_origin(Target::Ts), host_name(func)))
             }
             _ => None,
         })
         .collect();
-    if !hosts.is_empty() {
+    if let Some(&(first, _)) = hosts.first() {
         w.newline();
-        w.text(&format!(
-            "import {{ {} }} from \"{}\";",
-            hosts.join(", "),
-            host_specifier(&ir.source.file, options)
-        ));
+        w.text("import { ");
+        for (index, (origin, local)) in hosts.iter().enumerate() {
+            if index > 0 {
+                w.text(", ");
+            }
+            w.mapped(*origin, |w| {
+                w.text(&format!("{} as {local}", &local["cn_h_".len()..]))
+            });
+        }
+        w.text(" } from ");
+        w.mapped(first, |w| {
+            w.text(&format!("\"{}\"", host_specifier(&ir.source.file, options)))
+        });
+        w.text(";");
     }
     for block in &ir.raw {
         if block.target == Target::Ts {
@@ -1472,7 +1480,7 @@ impl<'a> Printer<'a> {
                 w.mapped(text.origin, |w| w.text(&text.text));
                 w.newline();
             }
-            w.mapped(item.origin, |w| match &item.kind {
+            w.mapped(item.printed_origin(Target::Ts), |w| match &item.kind {
                 ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                     self.func(w, func)
                 }

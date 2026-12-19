@@ -2,7 +2,8 @@
 import { half } from "ts:./lib.ts"
 
 #if (ts) {
-  fn halve(n: int): float { return half(n) }
+  import { half as divided } from "ts:./lib.ts"
+  fn halve(n: int): float { return divided(n) }
 } #else {
   fn halve(n: int): float { return float(n) / 2 }
 }

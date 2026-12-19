@@ -389,7 +389,9 @@ impl Module<'_> {
             let mut stmts = Vec::new();
             for (pat, local) in patterns {
                 let mut value = function.read(local, origin);
+                let mut origin = origin;
                 if function.callback {
+                    origin = i::Origin::Source(function.spans.pats[pat]);
                     let ty = function.ctx.type_ids[typed.pats[pat].index()];
                     function.ctx.out.materialize_conversion(ty);
                     value = equality::expr(i::ExprKind::ToCanoa(Box::new(value)), ty, origin);

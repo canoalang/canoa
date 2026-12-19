@@ -122,3 +122,14 @@ export async fn main() {
   const n: int = await later(1)
   print(n)
 }
+
+// Reading a member may run a getter that calls Canoa code, so a fact about a top-level `let` ends there.
+let current: string? = "a"
+fn facts() {
+  if (current != null) {
+    const before: string = current
+    const title: string = box.name
+    const after: string = current //~ type-mismatch
+    print(`${before}${title}${after}`)
+  }
+}

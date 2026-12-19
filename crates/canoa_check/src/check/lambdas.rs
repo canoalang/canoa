@@ -21,15 +21,6 @@ impl BodyCheck<'_, '_> {
                     == Some(span)
         })
     }
-    /// Whether the lowering can lift the body: it holds no task and changes no capture.
-    fn lambda_body_supported(&self, lambda: ExprId) -> bool {
-        let range = self.spans.exprs[lambda];
-        let inside = |span: Span| range.start <= span.start && span.end <= range.end;
-        self.body.exprs.iter().all(|(id, expr)| {
-            !inside(self.spans.exprs[id]) || !matches!(expr, Expr::New { .. } | Expr::As { .. })
-        })
-    }
-
     fn lambda_body_pure(&self, body: ExprId) -> bool {
         let mut pending = vec![body];
         while let Some(expression) = pending.pop() {
@@ -299,13 +290,6 @@ impl BodyCheck<'_, '_> {
             .map(|(_, _, result)| *result)
             .filter(|result| !matches!(self.table.values[*result], TypeData::Error));
         let expected_params = expected_fn.map(|(_, params, _)| params);
-        if !malformed && !self.lambda_body_supported(expression) {
-            self.diagnostics.push(crate::diag::unsupported(
-                self.spans.exprs[expression],
-                "This lambda body",
-            ));
-            return self.table.put(TypeData::Error);
-        }
         if let Some(expected) = &expected_params
             && params.len() > expected.len()
             && !malformed

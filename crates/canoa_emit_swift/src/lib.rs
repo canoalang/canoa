@@ -129,7 +129,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         attrs.set(Some(item_id));
         match &item.kind {
             ItemKind::Fn(f) | ItemKind::Derived(canoa_ir::Derived { func: f, .. }) => {
-                file.func(&mut w, f, item.origin)
+                file.func(&mut w, f, item.printed_origin(Target::Swift))
             }
             ItemKind::Type(id) => file.type_declaration(&mut w, *id, item.origin),
             ItemKind::State(cell) => file.state(&mut w, cell, item.origin),

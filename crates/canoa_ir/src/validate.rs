@@ -2603,12 +2603,11 @@ impl<'a, 'b> Visitor<'a, 'b> {
             return;
         }
         if key == Intrinsic::CellNew {
-            require(
-                args.len() == 1
-                    && matches!(self.ty(e.ty, e.origin), Type::Cell(inner) if *inner == args[0].ty),
-                "V3",
-                e.origin,
-            );
+            let (&[value], &Type::Cell(inner)) = (args.as_slice(), self.ty(e.ty, e.origin)) else {
+                require(false, "V3", e.origin);
+                return;
+            };
+            self.same(value.ty, inner, e.origin);
             return;
         }
         let count = match key {

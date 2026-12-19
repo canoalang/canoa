@@ -927,6 +927,16 @@ impl Item {
             .filter(move |attr| attr.target == target)
             .map(|attr| &attr.text)
     }
+
+    /// The origin of the printed item: the wrapper of a host function is a host reference (FFI11).
+    pub fn printed_origin(&self, target: Target) -> Origin {
+        match (&self.kind, self.origin) {
+            (ItemKind::Fn(func), Origin::Source(span)) if func.is_hosted(target) => {
+                Origin::Host(span)
+            }
+            _ => self.origin,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]

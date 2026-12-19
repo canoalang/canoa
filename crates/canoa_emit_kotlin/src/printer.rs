@@ -79,7 +79,7 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
         w.newline();
         w.newline();
         printer.position(&mut w, item);
-        w.mapped(item.origin, |w| match &item.kind {
+        w.mapped(item.printed_origin(Target::Kotlin), |w| match &item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                 printer.func(w, func)
             }
@@ -695,11 +695,13 @@ impl Printer<'_> {
             {
                 let name = func.host_name();
                 w.newline();
-                w.text(&format!(
-                    "import {}.{} as cn_h_{name}",
-                    crate::names::base(self.options),
-                    camel(name)
-                ));
+                w.mapped(item.printed_origin(Target::Kotlin), |w| {
+                    w.text(&format!(
+                        "import {}.{} as cn_h_{name}",
+                        crate::names::base(self.options),
+                        camel(name)
+                    ))
+                });
             }
         }
         for import in &self.ir.imports {

@@ -1,0 +1,81 @@
+// A TypeScript getter, setter or constructor may run Canoa code, so no fact about shared state lives across it.
+import { Probe, made } from "ts:./lib.ts"
+
+let xs: int[] = []
+let name: string? = null
+let total = 0
+
+fn drop() {
+  xs = []
+  name = null
+  total += 1
+}
+
+// The getter runs `drop` between two reads of the same state.
+fn sizes(): string {
+  xs = [1, 2, 3]
+  const p = new Probe(drop)
+  const before = xs.length
+  const v: int = p.value
+  return `${before} ${xs.length} ${v} ${xs.at(0) ?? -1}`
+}
+
+fn narrowed(): string {
+  name = "Ada"
+  const p = new Probe(drop)
+  if (name != null) {
+    p.value = 1
+    return name ?? "gone"
+  }
+  return "none"
+}
+
+fn order(): string {
+  xs = [1, 2, 3]
+  const p = new Probe(() => { xs.push(9) })
+  const one: int[] = [xs.length, p.next.value, xs.length]
+  p.value = 4
+  return `${one} ${xs.length}`
+}
+
+fn loop(): int {
+  xs = [1, 2, 3]
+  const p = new Probe(() => { xs = [5] })
+  let seen = 0
+  for (const x of xs) {
+    const v: int = p.value
+    seen += x + v
+  }
+  return seen
+}
+
+fn bounds(): string {
+  xs = [1, 2, 3]
+  const p = new Probe(() => { xs.pop() })
+  let text = ""
+  for (const i of 0..<xs.length) {
+    const v: int = p.value
+    text += `${xs.at(i) ?? 0}${v}|`
+  }
+  return text
+}
+
+fn local(): string {
+  let own: int[] = [1, 2]
+  let limit: int? = 3
+  const p = new Probe(() => { own.push(7); limit = null })
+  const before = own.length
+  const v: int = p.value
+  return `${before} ${own.length} ${v} ${limit ?? 0}`
+}
+
+export fn main() {
+  print(sizes())
+  print(narrowed())
+  print(order())
+  print(loop())
+  print(bounds())
+  print(local())
+  const v: int = made(() => new Probe(drop))
+  print(`${v} ${total}`)
+}

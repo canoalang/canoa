@@ -17,7 +17,24 @@ fn parse(value: int): Result<int, string> {
   return .Ok(value)
 }
 
+fn twice(f: () => void) { f(); f() }
+
+// A variable that outlives its block as an optional, given a value at the start.
+fn kept(): string {
+  let left: int? = 2
+  let name: string? = "a"
+  let tags: string[]? = ["t"]
+  twice(() => {
+    left = left == 2 ? 1 : null
+    name = name == null ? "b" : null
+    tags?.push("u")
+  })
+  return `${left ?? 0} ${name ?? "none"} ${tags?.length ?? 0}`
+}
+
 export fn main() {
+  print(kept())
+
   let total = 0
   const add = (x: int) => {
     total += x
