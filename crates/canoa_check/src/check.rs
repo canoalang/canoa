@@ -3966,6 +3966,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             if !literal(self, arg) {
                 *ty = self.value(arg_expr(arg), None);
             }
+            if let Arg::Spread(_) = arg
+                && let TypeData::Array(element) = self.table.values[*ty]
+            {
+                *ty = element;
+            }
         }
         let fixed = found.iter().copied().find(|ty| self.is_fixed(*ty));
         for (arg, ty) in args.iter().zip(&mut found) {
@@ -4000,18 +4005,23 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             );
             return error;
         }
-        if let Some(arg) = args.iter().find(|arg| !matches!(arg, Arg::Value(_))) {
-            let at = self.spans.exprs[arg_expr(arg)];
-            if matches!(arg, Arg::Mut(_)) {
-                self.error(
-                    "amp-not-expected",
-                    at,
-                    "This argument is a value, without `&`.",
-                );
-            } else {
-                self.diagnostics
-                    .push(unsupported(at, "A spread after the arguments of `Math`"));
-            }
+        // `(a: N, b: N, ...more: N[])`: a spread stands after the first two arguments.
+        for (position, arg) in args.iter().enumerate() {
+            let value = arg_expr(arg);
+            let (code, message) = match arg {
+                Arg::Value(_) => continue,
+                Arg::Mut(_) => ("amp-not-expected", "This argument is a value, without `&`."),
+                Arg::Spread(_) if !many || position < 2 => (
+                    "spread-argument",
+                    "This parameter takes one value, without a spread.",
+                ),
+                Arg::Spread(_) => match self.table.values[self.out.exprs[value]] {
+                    TypeData::Array(_) => continue,
+                    TypeData::Error => return error,
+                    _ => ("type-mismatch", "A spread argument needs an array value."),
+                },
+            };
+            self.error(code, self.spans.exprs[value], message);
             return error;
         }
         let mut result = TypeData::Int;
@@ -4049,8 +4059,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let result = fixed.unwrap_or_else(|| self.table.put(result));
         for (arg, ty) in args.iter().zip(found) {
-            let value = arg_expr(arg);
-            self.out.exprs[value] = self.coerce(value, ty, result);
+            if let Arg::Value(value) = *arg {
+                self.out.exprs[value] = self.coerce(value, ty, result);
+            }
         }
         result
     }

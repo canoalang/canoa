@@ -12,6 +12,11 @@ fn calls(x: float, n: int, s: string, xs: int[]) {
   print(Math.max(n)) //~ argument-count
   print(Math.abs(n, n)) //~ argument-count
   print(Math.max(...xs)) //~ argument-count
+  print(Math.max(n, 1, ...xs))
+  print(Math.max(n, ...xs)) //~ spread-argument
+  print(Math.abs(...xs)) //~ spread-argument
+  print(Math.max(n, 1, ...n)) //~ type-mismatch
+  print(Math.max(n, 1, ...[s])) //~ constraint-not-met
   print(Math.min(s, s)) //~ constraint-not-met
   print(Math.hypot(x, x, x)) //~ argument-count
   print(Math.sqrt(s)) //~ type-mismatch

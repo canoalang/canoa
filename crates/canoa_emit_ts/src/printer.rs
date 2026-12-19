@@ -1093,11 +1093,23 @@ impl<'a> Printer<'a> {
             w.text("(() => { ");
             for parameter in &func.params {
                 let local = &func.locals[parameter.local];
-                if matches!(self.ty(local.ty), Type::Int) {
-                    w.text(&format!(
-                        "if (!Number.isSafeInteger({})) ",
-                        spell(&local.name)
-                    ));
+                let name = spell(&local.name);
+                let refused = match *self.ty(local.ty) {
+                    Type::Int => Some(format!("!Number.isSafeInteger({name})")),
+                    Type::Fixed(fixed) if is_wide(fixed) => {
+                        let (head, tail) = kept(fixed);
+                        Some(format!("{head}{name}{tail} !== {name}"))
+                    }
+                    Type::Fixed(fixed) if fixed.is_whole() => {
+                        let (least, most) = fixed.range();
+                        Some(format!(
+                            "!Number.isInteger({name}) || {name} < {least} || {name} > {most}"
+                        ))
+                    }
+                    _ => None,
+                };
+                if let Some(refused) = refused {
+                    w.text(&format!("if ({refused}) "));
                     self.rt(w, Rt::ConvTrap);
                     w.text("(); ");
                 }
@@ -1108,9 +1120,14 @@ impl<'a> Printer<'a> {
                     w.text(", ");
                 }
                 let local = &func.locals[parameter.local];
-                w.text(&spell(&local.name));
-                if matches!(self.ty(local.ty), Type::String) {
-                    w.text(".toWellFormed()");
+                let name = spell(&local.name);
+                match *self.ty(local.ty) {
+                    Type::String => w.text(&format!("{name}.toWellFormed()")),
+                    // `-0` becomes `0` (NUM1).
+                    Type::Int => w.text(&format!("{name} + 0")),
+                    Type::Fixed(Fixed::F32) => w.text(&format!("Math.fround({name})")),
+                    Type::Fixed(fixed) if !is_wide(fixed) => w.text(&format!("{name} + 0")),
+                    _ => w.text(&name),
                 }
             }
             w.text("); }); }");

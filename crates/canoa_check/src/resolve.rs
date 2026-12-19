@@ -1313,7 +1313,14 @@ fn public_type_error(ty: &Ty, sigs: &Signatures) -> Option<(&'static str, String
     }
     if !matches!(
         ty,
-        Ty::Error | Ty::Bool | Ty::Int | Ty::Float | Ty::String | Ty::Void | Ty::Param(_)
+        Ty::Error
+            | Ty::Bool
+            | Ty::Int
+            | Ty::Fixed(_)
+            | Ty::Float
+            | Ty::String
+            | Ty::Void
+            | Ty::Param(_)
     ) {
         return Some((
             "not-supported-yet",

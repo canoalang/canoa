@@ -1,0 +1,28 @@
+// `Math.min(a, b, ...more)` and `Math.max`: spreads and values from the left, each evaluated once and in order.
+let calls = 0
+
+fn next(value: int): int {
+  calls += 1
+  print(`call ${calls}: ${value}`)
+  return value
+}
+
+fn many(value: int): int[] {
+  return [next(value), next(value * 10)]
+}
+
+fn widest(first: u8, second: u8, rest: u8[]): u8 {
+  return Math.max(first, second, ...rest)
+}
+
+export fn main() {
+  const xs = [4, -7, 9]
+  const none: int[] = []
+  print(`${Math.min(1, 2, ...xs)} ${Math.max(1, 2, ...xs)} ${Math.max(1, 2, ...none)}`)
+  print(Math.max(next(1), next(2), ...many(3), next(4), ...many(5)))
+  print(`${Math.max(0.5, 2, ...xs)} ${Math.min(1, 2, ...[0.25, 3.0])}`)
+  print(`${Math.min(0.0, 1, ...[float.NaN, 2])} ${1 / Math.min(0.0, 1, ...[-0.0])}`)
+  print(`${widest(3, 4, [200, 7])} ${widest(3, 4, [])}`)
+  print(xs)
+  if (Math.min(5, 6, ...xs) < 0 && Math.max(5, 6, ...xs) == 9) { print("both") }
+}

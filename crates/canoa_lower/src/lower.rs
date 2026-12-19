@@ -4991,9 +4991,15 @@ impl<'a, 'b> Function<'a, 'b> {
         origin: i::Origin,
     ) -> i::Expr {
         let mut values = Vec::with_capacity(args.len());
-        for arg in args {
-            let h::Arg::Value(id) = arg else {
-                unreachable!("a checked argument of `Math`")
+        let mut spread = args.len();
+        for (position, arg) in args.into_iter().enumerate() {
+            let id = match arg {
+                h::Arg::Value(id) => id,
+                h::Arg::Spread(id) => {
+                    spread = spread.min(position);
+                    id
+                }
+                h::Arg::Mut(_) => unreachable!("a checked argument of `Math`"),
             };
             let value = self.expr(id, out, false);
             if self.ctx.out.types[value.ty] == i::Type::Never {
@@ -5005,6 +5011,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 self.temp(value, out)
             });
         }
+        let rest = values.split_off(spread);
         let invoke = |values: Vec<i::Expr>| {
             equality::expr(
                 i::ExprKind::Call(call(
@@ -5025,6 +5032,77 @@ impl<'a, 'b> Function<'a, 'b> {
                 invoke(vec![left, right])
             }),
         };
+        if rest.is_empty() {
+            return self.convert_and_store(result, ty, store);
+        }
+        // From the first spread on, a variable holds the result so far.
+        let new_local = |this: &mut Self, ty, kind, changed| {
+            this.temps += 1;
+            this.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::T,
+                    n: this.temps,
+                },
+                ty,
+                kind,
+                repr: i::LocalRepr::Plain,
+                changed,
+                unused: false,
+                counter: None,
+                origin,
+            })
+        };
+        let total = new_local(self, original, i::LocalKind::Temp, true);
+        out.push(stmt(
+            i::StmtKind::Let {
+                local: total,
+                init: Some(result),
+            },
+            origin,
+        ));
+        for value in rest {
+            let element = match self.ctx.out.types[value.ty] {
+                i::Type::Array(element) => Some(element),
+                _ => None,
+            };
+            let item =
+                element.map(|element| new_local(self, element, i::LocalKind::LoopVar, false));
+            let next = match item {
+                Some(item) => {
+                    let item = self.read(item, origin);
+                    self.convert_and_store(item, original, false)
+                }
+                None => value.clone(),
+            };
+            let step = stmt(
+                i::StmtKind::Assign {
+                    place: i::Place {
+                        root: i::Root::Local(total),
+                        steps: Vec::new(),
+                    },
+                    op: None,
+                    value: invoke(vec![self.read(total, origin), next]),
+                    mark: mark(false, false),
+                    scratch: i::Scratch::default(),
+                },
+                origin,
+            );
+            out.push(match item {
+                Some(item) => stmt(
+                    i::StmtKind::ForEach {
+                        label: None,
+                        binding: i::LoopBinding::One(item),
+                        over: value,
+                        kind: i::LoopKind::Consume,
+                        body: i::Block { stmts: vec![step] },
+                        scratch: i::Scratch::default(),
+                    },
+                    origin,
+                ),
+                None => step,
+            });
+        }
+        let result = self.read(total, origin);
         self.convert_and_store(result, ty, store)
     }
 
