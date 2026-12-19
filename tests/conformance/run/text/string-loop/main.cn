@@ -1,0 +1,31 @@
+fn source(): string {
+  print("once")
+  return "é😀z"
+}
+
+fn vowels(s: string): int {
+  let n = 0
+  for (const c of s) {
+    if (c == 'a' || c == 'e' || c == 'o') { n += 1 }
+  }
+  return n
+}
+
+export fn main() {
+  for (const c of source()) { print(c) }
+  for (const c of "") { print(c) }
+  print(vowels("banana boat"))
+  let text = "abc"
+  outer: for (const c of text) {
+    text += "!"
+    for (const d of "xy") {
+      if (c == 'b') { continue outer }
+      if (d == 'y') { break }
+      print(`${c}${d}`)
+    }
+  }
+  print(text)
+  let readers: (() => string)[] = []
+  for (const c of "hi") { readers.push(() => `${c}?`) }
+  for (const read of readers) { print(read()) }
+}

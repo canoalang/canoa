@@ -1,0 +1,9 @@
+type Todo = { title: string, done: bool }
+
+export fn main() {
+  const todos: Todo[] = [{ title: "a", done: true }, { title: "b", done: false }]
+  print(todos.filter((t) => t.done).length) //~ filter-length
+  print(todos.count((t) => t.done))
+  const open = todos.filter((t) => !t.done)
+  print(open.length)
+}

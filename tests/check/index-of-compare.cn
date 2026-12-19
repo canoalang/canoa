@@ -1,0 +1,14 @@
+fn find(names: string[], name: string, text: string) {
+  if (names.indexOf(name) == -1) { print("absent") } //~ ts-index-of
+  if (names.indexOf(name) != -1) { print("present") } //~ ts-index-of
+  if (text.lastIndexOf(name) == -1) { print("absent") } //~ ts-index-of
+  if (names.indexOf(name) >= 0) { print("present") } //~ optional-compare
+  if (names.indexOf(name) > -1) { print("present") } //~ optional-compare
+  if (text.indexOf(name) < 0) { print("absent") } //~ optional-compare
+  if (names.indexOf(name) == null) { print("absent") }
+  if (names.indexOf(name) == 2) { print("third") }
+}
+
+export fn main() {
+  find(["a"], "a", "a")
+}

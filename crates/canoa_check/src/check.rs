@@ -10,6 +10,7 @@ mod error;
 mod generics;
 mod inhabited;
 mod lambdas;
+mod lints;
 mod loops;
 mod matching;
 mod names;
@@ -460,7 +461,7 @@ struct Checker<'a> {
     item_types: IdVec<ItemId, TypeId>,
     globals: FxHashMap<DefId, TypeId>,
     initializers_no_code: canoa_base::FxHashSet<DefId>,
-    visiting: Vec<bool>,
+    visiting: Vec<ItemId>,
     diagnostics: Vec<Diagnostic>,
     facts: Vec<FnLocalFacts>,
 }
@@ -481,7 +482,7 @@ impl<'a> Checker<'a> {
             item_types,
             globals: FxHashMap::default(),
             initializers_no_code: initializer_flags(file, hir),
-            visiting: vec![false; hir.items.len()],
+            visiting: Vec::new(),
             diagnostics: Vec::new(),
             facts: Vec::new(),
         }
@@ -495,12 +496,7 @@ impl<'a> Checker<'a> {
         if self.bodies[body.index()].is_some() {
             return;
         }
-        if self.visiting[id.index()] {
-            let name = self.hir.names.name(item.name);
-            self.diagnostics.push(diag("inference-cycle", self.hir.index.items[id], format!("The types of `{name}` and `{name}` depend on each other. Write the type of one.")));
-            return;
-        }
-        self.visiting[id.index()] = true;
+        self.visiting.push(id);
         for (_, expr) in self.hir.bodies[body].exprs.iter() {
             if let Expr::Name(name) = expr {
                 let name = self.hir.names.name(*name);
@@ -516,9 +512,12 @@ impl<'a> Checker<'a> {
                         .items
                         .iter()
                         .find(|(_, i)| i.decl == Some(def.decl))
-                    && !self.visiting[other.index()]
                 {
-                    self.binding(other);
+                    if let Some(start) = self.visiting.iter().position(|item| *item == other) {
+                        self.inference_cycle(start);
+                    } else {
+                        self.binding(other);
+                    }
                 }
             }
         }
@@ -569,7 +568,39 @@ impl<'a> Checker<'a> {
                 result,
             );
         }
-        self.visiting[id.index()] = false;
+        self.visiting.pop();
+    }
+    /// The bindings from `start` read each other: an error when none of them writes its type (TYP8).
+    fn inference_cycle(&mut self, start: usize) {
+        let cycle = &self.visiting[start..];
+        if cycle.iter().any(|item| {
+            matches!(
+                self.hir.items[*item].kind,
+                ItemKind::Const { ty: Some(_), .. } | ItemKind::Let { ty: Some(_), .. }
+            )
+        }) {
+            return;
+        }
+        let name = |item: ItemId| self.hir.names.name(self.hir.items[item].name);
+        let (first, last) = (cycle[0], cycle[cycle.len() - 1]);
+        let span = crate::resolve::decl_span(
+            self.hir,
+            self.hir.items[first].decl.expect("a binding declaration"),
+            crate::DeclPart::Name,
+        );
+        let message = format!(
+            "The types of `{}` and `{}` depend on each other. Write the type of one.",
+            name(first),
+            name(last)
+        );
+        if !self
+            .diagnostics
+            .iter()
+            .any(|found| found.span == span && found.message == message)
+        {
+            self.diagnostics
+                .push(diag("inference-cycle", span, message));
+        }
     }
     /// Whether native code can read the binding as a constant: one literal or one variant of a type
     /// that interop 10.1, rule 11, lists.
@@ -733,6 +764,7 @@ impl<'a> Checker<'a> {
         check.finish_warnings();
         if !incomplete_body {
             check.check_changes();
+            check.check_lints();
         }
         let fact = item.and_then(|item| {
             if matches!(self.hir.items[item].kind, ItemKind::Test { .. }) {
@@ -2085,7 +2117,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     fn coerce(&mut self, id: ExprId, ty: TypeId, want: TypeId) -> TypeId {
         let span = self.spans.exprs[id];
         if !self.table.fits(ty, want) && !self.shorter_function_value(id, ty, want) {
-            if self.char_string_mismatch(id, ty, want) {
+            if self.char_string_mismatch(id, ty, want) || self.array_is_tuple(id, ty, want) {
                 return self.table.put(TypeData::Error);
             }
             if matches!(self.table.values[want], TypeData::Int)
@@ -2399,6 +2431,115 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         self.diagnostics.push(diagnostic);
         true
+    }
+
+    fn array_is_tuple(&mut self, id: ExprId, got: TypeId, want: TypeId) -> bool {
+        let Some(Res::Local(local)) = self.out.res[id] else {
+            return false;
+        };
+        let Some(literal) = self.inferred_initializers[local.index()] else {
+            return false;
+        };
+        if !matches!(self.table.values[want], TypeData::Array(_))
+            || !matches!(self.table.values[got], TypeData::Tuple(_))
+            || !matches!(self.body.exprs[literal], Expr::Array(_))
+        {
+            return false;
+        }
+        let tuple = self.table.text(got, self.sigs);
+        let mut diagnostic = diag(
+            "array-is-tuple",
+            self.spans.exprs[id],
+            format!(
+                "This literal is the tuple `{tuple}`, because its elements have different types."
+            ),
+        );
+        diagnostic.labels.push(canoa_base::Label {
+            file: self.file,
+            span: self.spans.exprs[literal],
+            message: "The literal is here.".into(),
+        });
+        self.diagnostics.push(diagnostic);
+        true
+    }
+
+    /// The fixes of `xs.indexOf(x) == -1` and of its ordered forms (SYN14).
+    fn index_of_fixes(
+        &self,
+        op: BinOp,
+        left: ExprId,
+        right: ExprId,
+        id: ExprId,
+    ) -> Vec<canoa_base::Fix> {
+        let Expr::Call {
+            callee, ref args, ..
+        } = self.body.exprs[left]
+        else {
+            return Vec::new();
+        };
+        let Expr::Member { receiver, name, .. } = self.body.exprs[callee] else {
+            return Vec::new();
+        };
+        let [Arg::Value(item)] = args[..] else {
+            return Vec::new();
+        };
+        let one = self.literal_int(right) == Some(-1);
+        let zero = self.literal_int(right) == Some(0);
+        let found = match op {
+            BinOp::Eq if one => false,
+            BinOp::Ne | BinOp::Gt if one => true,
+            BinOp::Ge if zero => true,
+            BinOp::Lt if zero => false,
+            _ => return Vec::new(),
+        };
+        if !matches!(self.name(name), "indexOf" | "lastIndexOf")
+            || !matches!(
+                self.table.values[self.out.exprs[receiver]],
+                TypeData::Array(_) | TypeData::String
+            )
+        {
+            return Vec::new();
+        }
+        let tail = Span::new(self.spans.exprs[left].end, self.spans.exprs[id].end);
+        let (compare, not) = if found {
+            ("!= null", "")
+        } else {
+            ("== null", "!")
+        };
+        let includes = format!("{not}{}.includes({})", self.text(receiver), self.text(item));
+        vec![
+            fix(
+                self.file,
+                format!("Write `{compare}`"),
+                true,
+                vec![(tail, format!(" {compare}"))],
+            ),
+            fix(
+                self.file,
+                format!("Write `{includes}`"),
+                false,
+                vec![(self.spans.exprs[id], includes)],
+            ),
+        ]
+    }
+
+    fn index_of_message(&self, left: ExprId) -> String {
+        let Expr::Call {
+            callee, ref args, ..
+        } = self.body.exprs[left]
+        else {
+            unreachable!("a call with fixes")
+        };
+        let Expr::Member { receiver, name, .. } = self.body.exprs[callee] else {
+            unreachable!("a call with fixes")
+        };
+        format!(
+            "`{}` gives `null` when nothing is found: write `{} == null`, or `{}.includes({})`.",
+            self.name(name),
+            self.text(left),
+            self.text(receiver),
+            self.text(arg_expr(&args[0]))
+        )
     }
 
     fn record_mismatch(&mut self, id: ExprId, got: TypeId, want: TypeId) -> bool {
@@ -5253,6 +5394,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.bool(right, right_ty);
             return self.table.put(TypeData::Bool);
         }
+        let index_of = self.index_of_fixes(op, left, right, id);
+        if !index_of.is_empty() {
+            let key = if matches!(op, BinOp::Eq | BinOp::Ne) {
+                "ts-index-of"
+            } else {
+                "optional-compare"
+            };
+            let mut diagnostic = diag(key, self.spans.exprs[id], self.index_of_message(left));
+            diagnostic.fixes = index_of;
+            self.diagnostics.push(diagnostic);
+            return self.table.put(TypeData::Bool);
+        }
         if !matches!(op, BinOp::Eq | BinOp::Ne)
             && (matches!(self.table.values[left_ty], TypeData::Optional(_))
                 || matches!(self.table.values[right_ty], TypeData::Optional(_)))
@@ -5971,11 +6124,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         }
                         TypeData::Set(element) => element,
                         TypeData::Error | TypeData::Never => over_ty,
-                        TypeData::String => {
-                            self.diagnostics
-                                .push(unsupported(self.spans.exprs[over], "This iteration"));
-                            self.table.put(TypeData::Error)
-                        }
+                        TypeData::String => self.table.put(TypeData::Char),
                         _ => {
                             self.error(
                                 "not-iterable",

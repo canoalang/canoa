@@ -1,0 +1,10 @@
+fn total(xs: int[]): int { return xs.length }
+
+export fn main() {
+  const mixed = [1, "two"]
+  print(total(mixed)) //~ array-is-tuple
+  const list: int[] = mixed //~ array-is-tuple
+  print(list.length)
+  const [first, second] = mixed
+  print(`${first} ${second}`)
+}

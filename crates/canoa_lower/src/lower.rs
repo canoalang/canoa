@@ -7190,6 +7190,20 @@ impl<'a, 'b> Function<'a, 'b> {
                                     origin,
                                 }
                             }
+                            i::Type::String => {
+                                let scalar = self.primitive(i::Type::Char);
+                                let chars_ty = self.primitive(i::Type::Array(scalar));
+                                i::Expr {
+                                    kind: i::ExprKind::Call(call(
+                                        i::Callee::Intrinsic(i::Intrinsic::StringChars),
+                                        vec![i::Arg::Value(source)],
+                                        false,
+                                        false,
+                                    )),
+                                    ty: chars_ty,
+                                    origin,
+                                }
+                            }
                             _ => source,
                         };
                         self.array_each(label, pat, source, &body, out, origin);

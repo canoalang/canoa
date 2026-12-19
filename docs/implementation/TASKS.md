@@ -545,7 +545,7 @@ Verification · rust, feature
 - [ ] Optimized and oracle runs agree on results, traps and probes. Measure solver time against 10 ms and run the four linear-time inputs.
 - [ ] Report copy improvements and any remaining slow paths without changing budgets.
 
-Progress · Partial local implementation: a separate call-graph isolation/free proof now drives Swift isolation and recorded [free] signatures, including generated defaults. Ownership/copy facts remain conservative. Full MOD7 optimization, probes and solver performance acceptance remain outstanding.
+Progress · Partial local implementation: a separate call-graph isolation/free proof now drives Swift isolation and recorded [free] signatures, including generated defaults. Ownership/copy facts remain conservative. The lint `filter-length` is reported with its safe fix (check/filter-length.cn). Full MOD7 optimization, probes and solver performance acceptance remain outstanding.
 
 Verification · rust, feature, differential
 
@@ -630,7 +630,7 @@ Verification · rust, feature
 - [ ] The same samples produce the specified bytes or errors everywhere. Copied buffers remain independent.
 - [ ] Record text-scan and builder results against the reference.
 
-Progress · The 28 methods of `string` run on the four targets by scalars, with the tables of numbers-and-text 9 and 10 as their case (run/text/string-methods), the traps of `split` and `repeat`, and `ts-string-split-empty` and the position and limit rows of SYN14 (check/string-calls.cn). A text result is an owned string on every target: the view of `trim` and the borrowed append forms remain. `Bytes`, `fromUtf8`, `TextWriter`, foreign surrogates, L7 and the benchmarks remain.
+Progress · The 28 methods of `string` run on the four targets by scalars, with the tables of numbers-and-text 9 and 10 as their case (run/text/string-methods), the traps of `split` and `repeat`, and `ts-string-split-empty` and the position and limit rows of SYN14 (check/string-calls.cn). A text result is an owned string on every target: the view of `trim` and the borrowed append forms remain. `for (const c of s)` runs on the four targets over the list of `chars()` (run/text/string-loop); the loops that decode in place, as numbers-and-text 8.6 writes them, remain. The lint `text-index-loop` and the rows `ts-index-of` and `ts-index-of-compare` with their fixes are checked (check/text-index-loops.cn, check/index-of-compare.cn). `Bytes`, `fromUtf8`, `TextWriter`, foreign surrogates, L7 and the benchmarks remain.
 
 Verification · rust, feature
 

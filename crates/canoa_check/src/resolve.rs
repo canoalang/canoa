@@ -772,7 +772,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                     let converted = canoa_base::swift_variant_name(&variant.name);
                     if swift && raw.is_some() && converted == "allCases" {
                         sigs.errors.push(SigError {
-                            diagnostic: diag(if sig.vis == Vis::Public { "public-name-collision" } else { "swift-variant-collision" }, Span::default(), "A raw-value enum reserves `AllCases` for its Swift `CaseIterable` API."),
+                            diagnostic: diag("allcases-variant", Span::default(), "A raw-value enum cannot have the variant `AllCases` when the build unit has the Swift target."),
                             at, label_at: Vec::new(), edit_at: Vec::new(),
                         });
                     }

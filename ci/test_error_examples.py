@@ -25,7 +25,9 @@ def main():
         (project / 'src').mkdir()
         (project / 'canoa.json').write_text('{"src":"src","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"Example"},"kotlin":{"package":"examples","platform":"jvm"}}}')
         for page in pages:
-            programs = re.findall(r'```canoa\n(.*?)\n```', page.read_text(), re.DOTALL)
+            text = page.read_text()
+            failing = int('Severity: **warning**' not in text)
+            programs = re.findall(r'```canoa\n(.*?)\n```', text, re.DOTALL)
             assert len(programs) == 2, f'{page}: expected failing and corrected programs'
             for index, program in enumerate(programs):
                 (project / 'src/main.cn').write_text(program + '\n')
@@ -34,9 +36,9 @@ def main():
                 messages = [json.loads(line) for line in result.stdout.splitlines()]
                 codes = [message.get('code') for message in messages if message.get('type') == 'diagnostic']
                 if index == 0:
-                    assert result.returncode == 1 and page.stem in codes, (page, result.stdout, result.stderr)
+                    assert result.returncode == failing and page.stem in codes, (page, result.stdout, result.stderr)
                 else:
-                    assert result.returncode == 0, (page, result.stdout, result.stderr)
+                    assert result.returncode == 0 and page.stem not in codes, (page, result.stdout, result.stderr)
                 count += 1
     print(f'PASS: {count} runnable examples in {len(pages)} diagnostic pages')
 
