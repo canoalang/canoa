@@ -14,6 +14,7 @@ mod lints;
 mod loops;
 mod matching;
 mod names;
+pub(crate) use names::lexical_names;
 mod narrow;
 mod records;
 mod regex;
@@ -2442,6 +2443,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Some(Binding::Error) => self.table.put(TypeData::Error),
             Some(Binding::Module(file)) => {
                 self.out.res[id] = Some(Res::Module(file));
+                self.error(
+                    "unknown-name",
+                    self.spans.exprs[id],
+                    format!("`{spelling}` is a module, not a value: write `{spelling}.name`."),
+                );
+                self.table.put(TypeData::Error)
+            }
+            None if spelling.contains('.') => {
+                self.missing_name(&spelling, self.spans.exprs[id], || {
+                    unreachable!("a qualified name")
+                });
                 self.table.put(TypeData::Error)
             }
             _ => {
@@ -6224,6 +6236,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Void
         })
     }
+    fn missing_name(&mut self, name: &str, span: Span, other: impl FnOnce() -> Diagnostic) {
+        let scope = self.sigs.scopes.get(&self.file);
+        if let Some(mut error) = crate::resolve::missing_name(scope, name, other) {
+            error.span = span;
+            self.diagnostics.push(error);
+        }
+    }
     /// The alias that the file sees by `name`.
     fn alias_named(&self, name: Symbol) -> Option<DefId> {
         self.sigs
@@ -6364,11 +6383,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             .map(|name| self.hir.names.name(*name))
                             .collect::<Vec<_>>()
                             .join(".");
-                        self.error(
-                            "unknown-type",
-                            self.hir.index.types[id],
-                            format!("Unknown type `{name}`."),
-                        );
+                        let span = self.hir.index.types[id];
+                        self.missing_name(&name, span, || {
+                            diag("unknown-type", span, format!("Unknown type `{name}`."))
+                        });
                     }
                 }
                 crate::TypeExpr::Shape(fields) => {

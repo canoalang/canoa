@@ -1,0 +1,8 @@
+export { area } from "./shapes"
+
+export type Pair<T> = { left: T, right: T }
+export type Names = string[]
+
+export fn swap<T>(pair: Pair<T>): Pair<T> {
+  return { left: pair.right, right: pair.left }
+}

@@ -845,14 +845,17 @@ pub fn completion(
                         item("raw", 5, format!("raw: {}", ty_name(raw, sigs))),
                     );
                 }
-                if let Some(Res::Module(module)) = types.res[expr] {
-                    for (def, d) in &sigs.defs {
-                        if def.file == module
-                            && d.owner.is_none()
-                            && d.vis != canoa_check::Vis::Private
+                if let Some(Res::Module(_)) = types.res[expr]
+                    && let canoa_check::Expr::Name(alias) = body.exprs[expr]
+                {
+                    let alias = file.hir.names.name(alias);
+                    for (name, bindings) in sigs.scopes.get(&file.file).into_iter().flatten() {
+                        if let Some((module, name)) = name.split_once('.')
+                            && module == alias
+                            && let Some(Binding::Def(def)) = bindings.first()
                         {
                             let (k, v) = def_detail(*def, sigs);
-                            out.insert(d.name.to_string(), item(&d.name, k, v));
+                            out.insert(name.to_string(), item(name, k, v));
                         }
                     }
                 }
@@ -911,7 +914,7 @@ pub fn completion(
             out.insert((*keyword).into(), item(keyword, 14, String::new()));
         }
         if let Some(scope) = sigs.scopes.get(&file.file) {
-            for (name, bindings) in scope {
+            for (name, bindings) in scope.iter().filter(|(name, _)| !name.contains('.')) {
                 if let Some(Binding::Module(module)) = bindings.first() {
                     let path = sigs
                         .modules
@@ -1067,6 +1070,16 @@ pub fn hover_markdown(
     }
     Some((markdown, span))
 }
+/// The name in the module scope of a name in a type: `m.T` for the `T` after a module alias.
+fn scope_name(text: &str, span: Span) -> Option<&str> {
+    let before = text.get(..span.start as usize)?;
+    let start = before.strip_suffix('.').map_or(before.len(), |alias| {
+        alias
+            .trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '$')
+            .len()
+    });
+    text.get(start..span.end as usize)
+}
 pub fn hover(file: &FileResult, sigs: &Signatures, at: u32) -> Option<(String, Span)> {
     let occurrence = file
         .hir
@@ -1170,7 +1183,7 @@ pub fn hover(file: &FileResult, sigs: &Signatures, at: u32) -> Option<(String, S
         }
     }
     let span = occurrence?;
-    let name = file.hir.text.get(span.start as usize..span.end as usize)?;
+    let name = scope_name(&file.hir.text, span)?;
     let def = sigs
         .scopes
         .get(&file.file)?
@@ -1265,10 +1278,7 @@ pub fn definition(
             }
         }
     }
-    let name = file
-        .hir
-        .text
-        .get(occurrence.span.start as usize..occurrence.span.end as usize)?;
+    let name = scope_name(&file.hir.text, occurrence.span)?;
     let binding = built
         .signatures
         .scopes
@@ -1839,6 +1849,58 @@ mod generic_enum_tests {
             assert!(help.label.contains("value: string?"), "{}", help.label);
             assert!(help.label.ends_with(": string"), "{}", help.label);
         }
+    }
+    #[test]
+    fn a_module_alias_completes_and_leads_to_the_exports_of_its_module() {
+        let mut workspace = Workspace::new(1);
+        workspace.set_text(
+            "canoa.json",
+            Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#),
+        );
+        workspace.set_text(
+            "src/other.cn",
+            Arc::from("export type Extra = { own: int }"),
+        );
+        workspace.set_text("src/lib.cn", Arc::from("export { Extra } from \"./other\"; export type Item = { size: int }; export const top = 1; const hidden = 2; export fn make(): Item { return { size: hidden } }"));
+        let source = "import * as lib from \"./lib\"; export fn inspect(item: lib.Item): int { return lib.top + item.size }";
+        workspace.set_text("src/main.cn", Arc::from(source));
+        let snapshot = workspace.snapshot();
+        let built = snapshot.build(&Request {
+            files: Files::All,
+            goal: Goal::Check,
+            options: BuildOptions {
+                debug: true,
+                ownership: true,
+                facts: canoa_project::FactsMode::Inferred,
+                probe: false,
+            },
+        });
+        let find = |path: &str| {
+            let mut files = built.files.iter();
+            files.find(|file| snapshot.path(file.file) == path).unwrap()
+        };
+        let (file, library) = (find("src/main.cn"), find("src/lib.cn"));
+        let alias = source.find("lib.top").unwrap() as u32;
+        let names = |at| {
+            completion(&snapshot, file, &built.signatures, at)
+                .into_iter()
+                .map(|item| item.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(alias + 4), ["Extra", "Item", "make", "top"]);
+        let scope = names(alias);
+        assert!(scope.contains(&"lib".into()) && !scope.iter().any(|name| name.contains('.')));
+        let ty = source.find("lib.Item").unwrap() as u32 + 4;
+        for (at, name) in [(ty, "Item"), (alias + 4, "top")] {
+            let (target, span) = definition(file, &built, &snapshot, at).unwrap();
+            assert_eq!(target, library.file);
+            let text = &library.hir.text[span.start as usize..span.end as usize];
+            assert_eq!(text, name);
+            let text = hover(file, &built.signatures, at).unwrap().0;
+            assert!(text.contains(name), "{text}");
+        }
+        let text = hover(file, &built.signatures, alias).unwrap().0;
+        assert_eq!(text, "module lib");
     }
     #[test]
     fn canonical_error_getters_are_properties_and_shadowing_updates_completion() {

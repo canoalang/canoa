@@ -1,0 +1,21 @@
+import * as lib from "./lib"
+import * as unused from "./lib" //~ unused-import
+import * as gone from "./gone" //~ module-not-found
+
+type Holder = { a: lib.Missing, b: gone.Any } //~ name-not-exported
+
+fn f(x: gone.Any): lib.Hidden { return x } //~ name-not-exported
+
+export fn main() {
+  print(lib.shown)
+  print(lib.hidden) //~ name-not-exported
+  print(lib.nothing()) //~ name-not-exported
+  print(lib.Kind) //~ type-as-value
+  print(lib) //~ unknown-name
+  const x: lib.Missing = 1 //~ name-not-exported
+  const y: gone.Any = 1
+  const z: other.Any = 1 //~ unknown-type
+  const w: lib.shown = 1 //~ unknown-type
+  print(gone.any(x, y, z, w))
+  lib.shown = 2 //~ assign-to-read-only
+}

@@ -1,0 +1,14 @@
+import { a, Kind } from "./lib"
+import { b, b } from "./lib" //~ duplicate-name
+import { b as a } from "./lib" //~ duplicate-name
+import * as lib from "./lib"
+import * as Kind from "./lib" //~ duplicate-name
+import * as cn_lib from "./lib" //~ reserved-prefix
+
+const b = 2 //~ duplicate-name swift-name-collision
+
+// A pattern is a use of the import.
+export fn main() {
+  print(match (a) { Kind.A => b, .B => 2, })
+  print(match (a) { lib.Kind.A => 1, .B => 2, })
+}

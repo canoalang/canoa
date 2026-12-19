@@ -36,6 +36,18 @@ pub enum ImportNames {
     ReExportAll(Option<Box<str>>),
 }
 
+impl ImportNames {
+    /// The names that the import declares in its module.
+    pub(crate) fn locals(&self) -> impl Iterator<Item = &str> {
+        let (names, alias) = match self {
+            Self::Names(names) => (names.as_slice(), None),
+            Self::All(alias) => (&[][..], Some(&**alias)),
+            _ => (&[][..], None),
+        };
+        names.iter().map(|(_, local)| &**local).chain(alias)
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct DeclSig {
     pub name: Box<str>,

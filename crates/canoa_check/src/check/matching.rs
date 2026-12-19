@@ -779,27 +779,18 @@ impl BodyCheck<'_, '_> {
         }
     }
     fn pattern_owner(&self, path: &[Symbol]) -> Option<DefId> {
-        let mut binding = self
+        let [name] = path else {
+            return None;
+        };
+        match self
             .sigs
             .scopes
             .get(&self.file)?
-            .get(self.name(path[0]))?
-            .first()?;
-        for name in &path[1..] {
-            let Binding::Module(file) = binding else {
-                return None;
-            };
-            binding = self.sigs.scopes.get(file)?.get(self.name(*name))?.first()?;
-            if let Binding::Def(def) = binding
-                && self.sigs.defs[def].vis == crate::Vis::Private
-            {
-                return None;
-            }
-        }
-        if let Binding::Def(def) = binding {
-            Some(*def)
-        } else {
-            None
+            .get(self.name(*name))?
+            .first()?
+        {
+            Binding::Def(def) => Some(*def),
+            _ => None,
         }
     }
     fn literal_pattern(&mut self, pat: PatId, literal: &Lit, ty: TypeId) -> Pattern {

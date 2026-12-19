@@ -38,7 +38,9 @@ impl Module<'_> {
             for (name, bindings) in scope {
                 for binding in bindings {
                     if let h::Binding::Def(def) = binding {
-                        names.entry(*def).or_default().push(name.clone());
+                        // A use `m.x` of a module alias has the binding `x`.
+                        let name = name.rsplit('.').next().expect("a name");
+                        names.entry(*def).or_default().push(name.into());
                     }
                 }
             }

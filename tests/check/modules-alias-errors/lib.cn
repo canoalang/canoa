@@ -1,0 +1,9 @@
+export enum Kind { A, B }
+export const shown = 1
+const hidden = 2
+type Hidden = { a: int }
+
+export fn use(): int {
+  const value: Hidden = { a: hidden }
+  return value.a
+}

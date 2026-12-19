@@ -202,16 +202,11 @@ fn place_span<'a>(at: SigPlace, hir_of: &impl Fn(FileId) -> &'a FileHir) -> Span
             else {
                 return Span::default();
             };
-            let Some(crate::ImportSig {
-                names: ImportNames::Names(names),
-                ..
-            }) = hir.summary.imports.get(i as usize)
-            else {
-                return entry.whole;
-            };
-            names
-                .get(n as usize)
-                .map(|(_, local)| Span::new(entry.whole.end - local.len() as u32, entry.whole.end))
+            hir.summary
+                .imports
+                .get(i as usize)
+                .and_then(|import| import.names.locals().nth(n as usize))
+                .map(|local| Span::new(entry.whole.end - local.len() as u32, entry.whole.end))
                 .unwrap_or(entry.whole)
         }
         SigPlace::Test(_, i) => hir
@@ -632,25 +627,23 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 edit_at: Vec::new(),
             });
         }
-        if !input.file.is_declaration() {
-            for (index, import) in input.summary.imports.iter().enumerate() {
-                if let ImportNames::Names(names) = &import.names {
-                    for (n, (_, local)) in names
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, (_, local))| crate::diag::reserved_prefix(local))
-                    {
-                        sigs.errors.push(SigError {
-                            diagnostic: crate::diag::reserved_name(local, Span::default()),
-                            at: SigPlace::ImportLocal(input.file, index as u32, n as u32),
-                            label_at: Vec::new(),
-                            edit_at: Vec::new(),
-                        });
-                    }
+        let mut names: FxHashMap<&str, SigPlace> = FxHashMap::default();
+        for (index, import) in input.summary.imports.iter().enumerate() {
+            for (n, local) in import.names.locals().enumerate() {
+                let at = SigPlace::ImportLocal(input.file, index as u32, n as u32);
+                if crate::diag::reserved_prefix(local) {
+                    sigs.errors.push(SigError {
+                        diagnostic: crate::diag::reserved_name(local, Span::default()),
+                        at,
+                        label_at: Vec::new(),
+                        edit_at: Vec::new(),
+                    });
+                }
+                if let Some(first) = names.insert(local, at) {
+                    sigs.errors.push(duplicate_name(local, at, first));
                 }
             }
         }
-        let mut names: FxHashMap<&str, DefId> = FxHashMap::default();
         for (n, decl) in input.summary.decls.iter().enumerate() {
             if !names_a_decl(decl) {
                 continue;
@@ -667,26 +660,9 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                     edit_at: Vec::new(),
                 });
             }
-            if let Some(first) = names.insert(&decl.name, def) {
-                let mut diagnostic = diag(
-                    "duplicate-name",
-                    Span::default(),
-                    format!(
-                        "`{}` is declared two times in this scope; the first is on line `<line>`.",
-                        decl.name
-                    ),
-                );
-                diagnostic.labels.push(crate::diag::label(
-                    input.file,
-                    Span::default(),
-                    "First declaration.",
-                ));
-                sigs.errors.push(SigError {
-                    diagnostic,
-                    at: SigPlace::Decl(def, DeclPart::Name),
-                    label_at: vec![SigPlace::Decl(first, DeclPart::Name)],
-                    edit_at: Vec::new(),
-                });
+            let at = SigPlace::Decl(def, DeclPart::Name);
+            if let Some(first) = names.insert(&decl.name, at) {
+                sigs.errors.push(duplicate_name(&decl.name, at, first));
             }
         }
         let scope = scope(input, &by_file, &mut sigs.errors);
@@ -1489,6 +1465,25 @@ fn names_a_decl(decl: &DeclSig) -> bool {
     decl.owner.is_none() && !matches!(decl.kind, DeclKind::Impl { .. })
 }
 
+fn duplicate_name(name: &str, at: SigPlace, first: SigPlace) -> SigError {
+    let mut diagnostic = diag(
+        "duplicate-name",
+        Span::default(),
+        format!("`{name}` is declared two times in this scope; the first is on line `<line>`."),
+    );
+    diagnostic.labels.push(crate::diag::label(
+        place_file(at),
+        Span::default(),
+        "First declaration.",
+    ));
+    SigError {
+        diagnostic,
+        at,
+        label_at: vec![first],
+        edit_at: Vec::new(),
+    }
+}
+
 /// The top-level names of one file: its own declarations, its imports, then the prelude. The first
 /// binding of a name wins.
 fn scope(
@@ -1580,6 +1575,16 @@ fn scope(
                         }
                     }
                 }
+                if let ImportNames::All(alias) = &import.names {
+                    add(alias, Binding::Module(other.file));
+                    for name in exports(other.summary) {
+                        let binding = match exported(by_file, other.file, name) {
+                            Exported::Def(def) => Binding::Def(def),
+                            _ => Binding::Error,
+                        };
+                        add(&format!("{alias}.{name}"), binding);
+                    }
+                }
                 let ImportNames::Names(names) = &import.names else {
                     continue;
                 };
@@ -1615,6 +1620,9 @@ fn scope(
                 for (_, local) in names {
                     add(local, Binding::Error);
                 }
+                if let ImportNames::All(alias) = &import.names {
+                    add(alias, Binding::Error);
+                }
             }
         }
     }
@@ -1638,6 +1646,43 @@ enum Exported {
     Missing(Option<DefId>),
     /// The error of an import or a re-export on the way is the one diagnostic of the mistake.
     Broken,
+}
+
+/// The names that a module exports: its declarations, then its re-exports.
+fn exports(summary: &Summary) -> impl Iterator<Item = &str> {
+    let decls = summary
+        .decls
+        .iter()
+        .filter(|decl| names_a_decl(decl) && decl.vis != Vis::Private)
+        .map(|decl| &*decl.name);
+    let reexports = summary
+        .imports
+        .iter()
+        .flat_map(|import| match &import.names {
+            ImportNames::ReExport(names) => names.as_slice(),
+            _ => &[],
+        });
+    decls.chain(reexports.map(|name| &**name))
+}
+
+/// The error of a name that the module scope lacks or that binds to no declaration. It is nothing when the
+/// import of the name has the error, and `other` when the name is no name `m.x` of a module alias.
+pub(crate) fn missing_name(
+    scope: Option<&FxHashMap<Box<str>, Vec<Binding>>>,
+    name: &str,
+    other: impl FnOnce() -> Diagnostic,
+) -> Option<Diagnostic> {
+    let binding = |name: &str| scope?.get(name)?.first();
+    if matches!(binding(name), Some(Binding::Error)) {
+        return None;
+    }
+    match name.split_once('.') {
+        Some((alias, member)) if binding(name).is_none() => match binding(alias) {
+            Some(Binding::Module(_)) => Some(not_exported_by(alias, member)),
+            _ => None,
+        },
+        _ => Some(other()),
+    }
 }
 
 /// The module after `from` of the first re-export of `name` in a file, with its place.
@@ -1832,11 +1877,7 @@ fn not_exported(
     name: &str,
     private: Option<DefId>,
 ) -> SigError {
-    let mut diagnostic = diag(
-        "name-not-exported",
-        Span::default(),
-        format!("`{spec}` does not export `{name}`."),
-    );
+    let mut diagnostic = not_exported_by(spec, name);
     let mut edit_at = Vec::new();
     if let Some(def) = private {
         diagnostic.fixes.push(fix(
@@ -1853,6 +1894,14 @@ fn not_exported(
         label_at: Vec::new(),
         edit_at,
     }
+}
+
+fn not_exported_by(module: &str, name: &str) -> Diagnostic {
+    diag(
+        "name-not-exported",
+        Span::default(),
+        format!("`{module}` does not export `{name}`."),
+    )
 }
 
 /// A use of an alias in a signature, as the alias applied to its arguments.
@@ -2389,7 +2438,12 @@ impl Types<'_> {
                     }
                     Some(def) => Ty::Named(def, args.into()),
                     None => {
-                        errors.push(unknown_type(name, at));
+                        let mut error = unknown_type(name, at);
+                        let diagnostic = error.diagnostic.clone();
+                        if let Some(found) = missing_name(Some(self.scope), name, || diagnostic) {
+                            error.diagnostic = found;
+                            errors.push(error);
+                        }
                         Ty::Error
                     }
                 }

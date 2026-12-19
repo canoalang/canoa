@@ -1,8 +1,8 @@
 //! The source-use warnings of scalar M1. They read no cross-body facts.
 use crate::diag::{diag, fix};
 use crate::{
-    Binding, DefId, DefKind, Expr, FileHir, FileTypes, ImportNames, ItemKind, Res, SigPlace,
-    Signatures, Ty, TypeData, Vis,
+    Binding, DefId, DefKind, Expr, FileHir, FileTypes, ItemKind, Pat, Res, SigPlace, Signatures,
+    Ty, TypeData, Vis,
 };
 use canoa_base::{Diagnostic, FileId, FxHashSet, Severity, Span};
 
@@ -24,6 +24,13 @@ pub(crate) fn module(
                 if let Expr::Name(name) = body.exprs[expr] {
                     imported_names.insert(hir.names.name(name));
                 }
+            }
+        }
+        for (_, pat) in body.pats.iter() {
+            if let Pat::Variant { qualifier, .. } = pat
+                && let Some(name) = qualifier.first()
+            {
+                imported_names.insert(hir.names.name(*name));
             }
         }
     }
@@ -78,32 +85,33 @@ pub(crate) fn module(
         warnings.push(diagnostic);
     }
     for (index, import) in hir.summary.imports.iter().enumerate() {
-        let ImportNames::Names(names) = &import.names else {
-            continue;
-        };
         let Some(site) = hir.index.imports.get(index) else {
             continue;
         };
         if broken(site.whole, hir, types) {
             continue;
         }
-        for (n, (_, local)) in names.iter().enumerate() {
-            if imported_names.contains(local.as_ref()) || signatures.errors.iter().any(|error| matches!(error.at, SigPlace::Import(file_id,i) if file_id == file && i as usize == index) || matches!(error.at, SigPlace::ImportName(file_id,i,name)|SigPlace::ImportLocal(file_id,i,name) if file_id == file && i as usize == index && name as usize == n)) {
+        for (n, local) in import.names.locals().enumerate() {
+            if imported_names.contains(local) || signatures.errors.iter().any(|error| matches!(error.at, SigPlace::Import(file_id,i) if file_id == file && i as usize == index) || matches!(error.at, SigPlace::ImportName(file_id,i,name)|SigPlace::ImportLocal(file_id,i,name) if file_id == file && i as usize == index && name as usize == n)) {
                 continue;
             }
             let binding = signatures
                 .scopes
                 .get(&file)
-                .and_then(|scope| scope.get(local.as_ref()))
+                .and_then(|scope| scope.get(local))
                 .and_then(|bindings| bindings.first());
-            let Some(Binding::Def(def)) = binding else {
-                continue;
-            };
-            let Some(signature) = signatures.defs.get(def) else {
-                continue;
-            };
-            if error_type(&signature.kind) {
-                continue;
+            match binding {
+                Some(Binding::Def(def))
+                    if signatures
+                        .defs
+                        .get(def)
+                        .is_some_and(|signature| !error_type(&signature.kind)) => {}
+                Some(Binding::Module(_))
+                    if !imported_names.iter().any(|name| {
+                        name.split_once('.')
+                            .is_some_and(|(alias, _)| alias == local)
+                    }) => {}
+                _ => continue,
             }
             let Some(entry) = site.entries.get(n) else {
                 continue;

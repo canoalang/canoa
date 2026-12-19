@@ -1,0 +1,21 @@
+export enum Kind {
+  Wide,
+  Tall(height: int),
+}
+export type Shape = { size: int, kind: Kind }
+export type Corner = { x: int, y: int }
+
+impl Corner {
+  fn origin(): Corner {
+    return { x: 0, y: 0 }
+  }
+}
+
+export const limit = 3
+export const names: string[] = ["one", "two"]
+export let hits = 0
+
+export fn area(shape: Shape): int {
+  hits += 1
+  return shape.size * shape.size
+}

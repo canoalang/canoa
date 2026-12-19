@@ -79,7 +79,9 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
         import_sites: Vec::new(),
         diagnostics: Vec::new(),
         top_stmts: Vec::new(),
+        module_aliases: Vec::new(),
     };
+    b.find_module_aliases(parse.tree.root());
     for node in b.syn.children(parse.tree.root()) {
         b.top(node);
     }
@@ -174,6 +176,8 @@ struct Builder<'a> {
     import_sites: Vec<crate::ImportSite>,
     diagnostics: Vec<Diagnostic>,
     top_stmts: Vec<NodeId>,
+    /// The names `m` of `import * as m`.
+    module_aliases: Vec<Symbol>,
 }
 
 fn is_type_kind(kind: K) -> bool {
@@ -1653,6 +1657,54 @@ impl<'a> Builder<'a> {
         );
     }
 
+    /// An import can follow the uses of its names.
+    fn find_module_aliases(&mut self, root: NodeId) {
+        for node in self.syn.children(root) {
+            if self.kind(node) == K::ImportDecl
+                && self.token(node, K::Star).is_some()
+                && let Some(name) = self.token(node, K::Ident)
+            {
+                let name = self.sym(name);
+                self.module_aliases.push(name);
+            }
+        }
+    }
+
+    /// The path of a qualified name: `m.x` of the module alias `m` is one name.
+    fn qualified(&mut self, mut path: Vec<Symbol>) -> Vec<Symbol> {
+        if path.len() > 1 && self.module_aliases.contains(&path[0]) {
+            let name = format!("{}.{}", self.names.name(path[0]), self.names.name(path[1]));
+            path.splice(..2, [self.names.intern(&name)]);
+        }
+        path
+    }
+
+    /// Writes `m.x` as one name where no local hides the module alias `m`.
+    fn join_qualified_names(&mut self, body: &mut Body) {
+        if self.module_aliases.is_empty() {
+            return;
+        }
+        let aliases: Vec<_> =
+            crate::check::lexical_names(body, vec![canoa_base::FxHashMap::default()])
+                .into_iter()
+                .filter(|(_, name, local)| local.is_none() && self.module_aliases.contains(name))
+                .map(|(id, ..)| id)
+                .collect();
+        for index in 0..body.exprs.len() {
+            let id = ExprId(index as u32);
+            if let Expr::Member {
+                receiver,
+                name,
+                optional: false,
+            } = body.exprs[id]
+                && aliases.contains(&receiver)
+                && let Expr::Name(alias) = body.exprs[receiver]
+            {
+                body.exprs[id] = Expr::Name(self.qualified(vec![alias, name])[0]);
+            }
+        }
+    }
+
     fn import(&mut self, node: NodeId) {
         let occurrence_start = self.occurrences.len();
         let spec = self
@@ -1667,7 +1719,11 @@ impl<'a> Builder<'a> {
             }
             ImportNames::Names(names)
         } else if self.token(node, K::Star).is_some() {
-            self.later(node, "`import * as`");
+            if foreign {
+                self.later(node, "`import * as` of a foreign module");
+            } else if spec.starts_with("std:") {
+                self.later(node, "A `std` module");
+            }
             ImportNames::All(self.alias(node))
         } else if self.token(node, K::Ident).is_some() {
             if foreign {
@@ -1744,6 +1800,11 @@ impl<'a> Builder<'a> {
     }
 
     fn import_entries(&self, node: NodeId) -> Vec<crate::ImportEntrySite> {
+        if let (Some(star), Some(alias)) = (self.token(node, K::Star), self.token(node, K::Ident)) {
+            let whole = Span::new(self.syn.tok_span(star).start, self.syn.tok_span(alias).end);
+            let remove = self.span(node);
+            return vec![crate::ImportEntrySite { whole, remove }];
+        }
         let entries: Vec<_> = self
             .syn
             .children(node)
@@ -1882,11 +1943,8 @@ impl<'a> Builder<'a> {
                 let args = self.child(node, |k| k == K::TypeArgList);
                 let first = idents.first().map(|&t| self.syn.tok_text(t));
                 let later = first.is_some_and(|name| LATER_TYPES.contains(&name));
-                if user && (idents.len() != 1 || later) {
-                    let what = match first {
-                        Some(name) if later => format!("The type `{name}`"),
-                        _ => "This type".to_string(),
-                    };
+                if user && idents.len() == 1 && later {
+                    let what = format!("The type `{}`", first.expect("a later type has a name"));
                     self.report(node, unsupported(span, &what));
                     return self.new_type(TypeExpr::Missing, span);
                 }
@@ -1895,6 +1953,13 @@ impl<'a> Builder<'a> {
                     let at = self.syn.tok_span(t);
                     self.occ(at, Role::Ref);
                     path.push(self.sym(t));
+                }
+                let path = self.qualified(path);
+                if user && path.len() != 1 {
+                    let name = self.syn.slice(span);
+                    let message = format!("Cannot find the type `{name}`.");
+                    self.report(node, diag("unknown-type", span, message));
+                    return self.new_type(TypeExpr::Missing, span);
                 }
                 let args = match args {
                     Some(list) => {
@@ -2074,7 +2139,7 @@ impl<'a> Builder<'a> {
             locals: b.local_spans,
             local_keywords: b.local_keywords,
         });
-        self.bodies.push(Body {
+        let mut body = Body {
             initializer_runs_no_code: false,
             self_local: b.self_local,
             parenthesized: b.parenthesized,
@@ -2084,7 +2149,9 @@ impl<'a> Builder<'a> {
             pats: b.pats,
             locals: b.locals,
             root,
-        })
+        };
+        self.join_qualified_names(&mut body);
+        self.bodies.push(body)
     }
 
     /// The body of a function: its parameters, then its block. With no block, the root is `Missing`.
@@ -2440,6 +2507,7 @@ impl<'a> Builder<'a> {
                         self.sym(token)
                     })
                     .collect();
+                let qualifier = self.qualified(qualifier);
                 let fields = self.token(node, K::LParen).map(|_| {
                     self.syn
                         .children(node)
@@ -4169,9 +4237,9 @@ mod tests {
     #[test]
     fn forms_outside_m1_get_one_diagnostic_each() {
         check(
-            "import * as m from \"./m\"\ntype P = { x: int }\nexport fn f(xs: int[], c: char) {\n  const g = (x: int) => x\n  print(null)\n}\n",
+            "import * as m from \"std:json\"\ntype P = { x: int }\nexport fn f(xs: int[], c: char) {\n  const g = (x: int) => x\n  print(null)\n}\n",
             expect![[r#"
-                CN2699 not-supported-yet `import * as m from "./m"`: `import * as` is not supported yet in this version.
+                CN2699 not-supported-yet `import * as m from "std:json"`: A `std` module is not supported yet in this version.
             "#]],
         );
     }

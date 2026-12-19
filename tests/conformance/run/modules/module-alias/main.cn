@@ -1,0 +1,50 @@
+// `m.x` names the exported declaration `x` of the module, and `m.T` its type (types 3.5, rule 2).
+import * as shapes from "./shapes"
+import * as more from "./more"
+
+type Holder = { shape: shapes.Shape, corners: more.Pair<shapes.Corner>[] }
+
+fn scaled(shape: shapes.Shape, by: int = shapes.limit): shapes.Shape {
+  return { ...shape, size: shape.size * by }
+}
+
+fn describe(kind: shapes.Kind): string {
+  return match (kind) {
+    shapes.Kind.Wide => "wide",
+    .Tall(height) => `tall ${height}`,
+  }
+}
+
+fn hidden(shapes: shapes.Shape): int {
+  return shapes.size
+}
+
+const start = shapes.limit
+
+export fn main() {
+  const shape: shapes.Shape = { size: 2, kind: shapes.Kind.Tall(7) }
+  print(shapes.area(shape))
+  print(shape.kind is .Tall)
+  print(describe(shape.kind))
+  print(describe(shapes.Kind.Wide))
+  print(scaled(shape))
+  shapes.hits += 10
+  print(shapes.hits)
+  print(shapes.Corner.origin())
+  print(more.swap<int>({ left: 1, right: 2 }))
+  const area = shapes.area
+  print([shape].map(area))
+  print([shape, shape].map(shapes.area))
+  print(shapes.names.length + shapes.names[0].count())
+  print(hidden(shape))
+  // A local hides the module alias from here on.
+  for (const more of [{ swap: 5 }]) {
+    print(more.swap)
+  }
+  const holder: Holder = { shape: shape, corners: [{ left: shapes.Corner.origin(), right: { x: 1, y: 1 } }] }
+  print(holder)
+  print(start)
+  print(more.area(shape))
+  const texts: more.Names = ["a"]
+  print(texts)
+}
